@@ -41,7 +41,10 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 	if err := queue.put(q); err != nil {
 		return err
 	}
-	return queue.save()
+	if err := queue.save(); err != nil {
+		return err
+	}
+	return saveIf(tx, s, wroteIn(s))
 }
 
 func (a *App) reorderQueue(tx state.Tx, m *apppb.ReorderQueue) error {

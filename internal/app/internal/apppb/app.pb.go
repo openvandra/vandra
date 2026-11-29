@@ -1610,7 +1610,10 @@ type Session struct {
 	StopAtMs     int64 `protobuf:"varint,26,opt,name=stop_at_ms,json=stopAtMs,proto3" json:"stop_at_ms,omitempty"`
 	// unlisted keeps it out of the lists of conversations, where its agent's
 	// past session stands for it: one opened to read, or closed with
-	// "session.archive". Asking a turn of it lists it again.
+	// "session.archive". Asking a turn of it lists it again. The Node
+	// archives by itself one that another session started, that no one has
+	// sent a message to through a client, once it has been at rest with
+	// nothing pending for 24 hours.
 	Unlisted bool `protobuf:"varint,30,opt,name=unlisted,proto3" json:"unlisted,omitempty"`
 	// parent is the URI of the session whose agent started this one, and
 	// depth how many such starts lead to it from a session the user started.
@@ -1651,7 +1654,14 @@ type Session struct {
 	Subagents []*Subagent `protobuf:"bytes,40,rep,name=subagents,proto3" json:"subagents,omitempty"`
 	// active_ms is when its latest turn started, in Unix milliseconds; 0
 	// before its first.
-	ActiveMs      int64 `protobuf:"varint,41,opt,name=active_ms,json=activeMs,proto3" json:"active_ms,omitempty"`
+	ActiveMs int64 `protobuf:"varint,41,opt,name=active_ms,json=activeMs,proto3" json:"active_ms,omitempty"`
+	// user_sent says whether someone has written in the session through a
+	// client, themselves or as a guest (sent, edited a queued message or
+	// compacted), not only other sessions: the Node leaves such a session
+	// started by another listed until it is archived. Set false as the
+	// session is made; absent on one made before it was kept, which the
+	// Node never archives by itself.
+	UserSent      *bool `protobuf:"varint,42,opt,name=user_sent,json=userSent,proto3,oneof" json:"user_sent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1915,6 +1925,13 @@ func (x *Session) GetActiveMs() int64 {
 		return x.ActiveMs
 	}
 	return 0
+}
+
+func (x *Session) GetUserSent() bool {
+	if x != nil && x.UserSent != nil {
+		return *x.UserSent
+	}
+	return false
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -18743,7 +18760,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xcc\b\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xfc\b\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x121\n" +
@@ -18784,7 +18801,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04asks\x18& \x03(\v2\x12.vandra.app.v1.AskR\x04asks\x12*\n" +
 	"\x05retry\x18' \x01(\v2\x14.vandra.app.v1.RetryR\x05retry\x125\n" +
 	"\tsubagents\x18( \x03(\v2\x17.vandra.app.v1.SubagentR\tsubagents\x12\x1b\n" +
-	"\tactive_ms\x18) \x01(\x03R\bactiveMsJ\x04\b\x1b\x10\x1c\"\x83\x01\n" +
+	"\tactive_ms\x18) \x01(\x03R\bactiveMs\x12 \n" +
+	"\tuser_sent\x18* \x01(\bH\x00R\buserSent\x88\x01\x01B\f\n" +
+	"\n" +
+	"_user_sentJ\x04\b\x1b\x10\x1c\"\x83\x01\n" +
 	"\bSubagent\x12\x12\n" +
 	"\x04call\x18\x01 \x01(\tR\x04call\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x19\n" +
@@ -20736,6 +20756,7 @@ func file_vandra_app_v1_app_proto_init() {
 	}
 	file_vandra_app_v1_agent_manage_proto_init()
 	file_vandra_app_v1_relay_sync_proto_init()
+	file_vandra_app_v1_app_proto_msgTypes[0].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[5].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[6].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[12].OneofWrappers = []any{

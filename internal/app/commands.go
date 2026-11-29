@@ -104,6 +104,7 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 		CreatedMs: time.Now().UnixMilli(),
 		Cwd:       m.GetCwd(),
 		Agent:     m.GetAgent(),
+		UserSent:  proto.Bool(false),
 	}
 	switch {
 	case m.GetCopy() != "":
@@ -332,7 +333,8 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) erro
 	if m.GetText() == "" && len(attachments) == 0 {
 		return invalid("a message needs text or files")
 	}
-	dirty := s.GetUnlisted()
+	wrote := wroteIn(s)
+	dirty := s.GetUnlisted() || wrote
 	s.Unlisted = false
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}

@@ -70,7 +70,10 @@ message Session {
   reserved 27;
   // unlisted keeps it out of the lists of conversations, where its agent's
   // past session stands for it: one opened to read, or closed with
-  // "session.archive". Asking a turn of it lists it again.
+  // "session.archive". Asking a turn of it lists it again. The Node
+  // archives by itself one that another session started, that no one has
+  // sent a message to through a client, once it has been at rest with
+  // nothing pending for 24 hours.
   bool unlisted = 30;
   // parent is the URI of the session whose agent started this one, and
   // depth how many such starts lead to it from a session the user started.
@@ -112,6 +115,13 @@ message Session {
   // active_ms is when its latest turn started, in Unix milliseconds; 0
   // before its first.
   int64 active_ms = 41;
+  // user_sent says whether someone has written in the session through a
+  // client, themselves or as a guest (sent, edited a queued message or
+  // compacted), not only other sessions: the Node leaves such a session
+  // started by another listed until it is archived. Set false as the
+  // session is made; absent on one made before it was kept, which the
+  // Node never archives by itself.
+  optional bool user_sent = 42;
 }
 
 // Subagent is one that a session's agent ran within a tool call.

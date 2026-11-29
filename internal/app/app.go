@@ -401,6 +401,8 @@ type App struct {
 	retries     map[string]time.Time
 	retryPoke   chan struct{}
 	retryDelays []time.Duration
+	// childSweep is where the quiet-child sweep goes on from.
+	childSweep childSweep
 	// providersListed says an endpoint is to have its models listed.
 	providersListed chan struct{}
 	// relaysMu orders the changes to the Network's relay list;
@@ -842,6 +844,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.devicesLoop(ctx) })
 	a.turns.Go(func() { a.outboxLoop(ctx) })
 	a.turns.Go(func() { a.retryLoop(ctx) })
+	a.turns.Go(func() { a.childArchiveLoop(ctx) })
 	if err := a.convertLegacyProviders(ctx); err != nil {
 		return err
 	}

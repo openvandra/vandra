@@ -28,7 +28,8 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, guest *apppb.Guest
 	if s.GetNative() == "" && s.GetForkFrom() == "" {
 		return invalid("nothing to compact")
 	}
-	dirty := s.GetUnlisted()
+	wrote := wroteIn(s)
+	dirty := s.GetUnlisted() || wrote
 	s.Unlisted = false
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		q, err := loadQueue(tx, s.GetId())

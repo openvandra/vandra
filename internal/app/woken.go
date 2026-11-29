@@ -62,6 +62,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	s.Turns++
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING
 	s.ActiveMs = time.Now().UnixMilli()
+	s.Unlisted = false
 	r := ref(s)
 	r.Provider = provider
 	r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))

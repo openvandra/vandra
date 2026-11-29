@@ -6,6 +6,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func (a *App) rename(tx state.Tx, m *apppb.RenameSession) error {
@@ -35,11 +36,9 @@ func (a *App) archive(tx state.Tx, m *apppb.ArchiveSession) error {
 // unlist takes s, and the sessions it started that are at rest, out of
 // the lists.
 func (a *App) unlist(tx state.Tx, s *apppb.Session) error {
-	s.Unlisted = true
-	if err := saveSession(tx, s); err != nil {
+	if err := a.unlistOnly(tx, s); err != nil {
 		return err
 	}
-	a.releaseBridges(s.GetId(), true)
 	started, err := a.descendants(tx, s)
 	if err != nil {
 		return err
@@ -48,11 +47,30 @@ func (a *App) unlist(tx state.Tx, s *apppb.Session) error {
 		if c.GetUnlisted() || c.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 			continue
 		}
-		c.Unlisted = true
-		if err := saveSession(tx, c); err != nil {
+		if err := a.unlistOnly(tx, c); err != nil {
 			return err
 		}
-		a.releaseBridges(c.GetId(), true)
 	}
 	return nil
+}
+
+// unlistOnly takes s out of the lists, and none it started.
+func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
+	s.Unlisted = true
+	if err := saveSession(tx, s); err != nil {
+		return err
+	}
+	a.releaseBridges(s.GetId(), true)
+	return nil
+}
+
+// wroteIn marks s as one someone wrote in through a client, and says
+// whether that changed it: the Node never archives such a session on its
+// own. Messages from other sessions come through hand instead.
+func wroteIn(s *apppb.Session) bool {
+	if s.GetUserSent() {
+		return false
+	}
+	s.UserSent = proto.Bool(true)
+	return true
 }

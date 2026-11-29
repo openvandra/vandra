@@ -44,6 +44,8 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 func (a *App) started(s *apppb.Session) {
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING
 	s.ActiveMs = time.Now().UnixMilli()
+	// Asking a turn of an archived session lists it again.
+	s.Unlisted = false
 	a.touch(s.GetId())
 }
 
