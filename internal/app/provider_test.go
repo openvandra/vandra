@@ -1,0 +1,319 @@
+package app
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	pid    = "sessionaaaaaaaaaaaaaaaaaaa"
+	secret = "sk-test-0000000000000000wxyz"
+)
+
+func seenProvider(p *Provider) string {
+	if p == nil {
+		return ""
+	}
+	b, err := os.ReadFile(p.SecretFile)
+	if err != nil {
+		return p.ID + ":" + err.Error()
+	}
+	return p.ID + ":" + p.BaseURL + ":" + string(b)
+}
+
+// providedGate can use endpoints of the Responses API.
+type providedGate struct{ modeledGate }
+
+func (providedGate) ProviderDialects() []string { return []string{"openai.responses"} }
+func (providedGate) ClaudeAccount() bool        { return false }
+
+func newProvidedFixture(t *testing.T) *fixture {
+	secrets := filepath.Join(t.TempDir(), "secrets")
+	return waitModels(t, newFixtureWith(t, func(g *gate) Agent { return providedGate{modeledGate{g}} }, func(a *App) { a.Secrets = secrets }))
+}
+
+func manualTarget(base string, mode apppb.BaseMode) *apppb.ProviderTarget {
+	return &apppb.ProviderTarget{Target: &apppb.ProviderTarget_Manual{Manual: &apppb.ManualTarget{BaseUrl: base, Mode: mode}}}
+}
+
+func catalogTarget(c *apppb.CatalogTarget) *apppb.ProviderTarget {
+	return &apppb.ProviderTarget{Target: &apppb.ProviderTarget_Catalog{Catalog: c}}
+}
+
+const (
+	dMessages  = "anthropic.messages"
+	dResponses = "openai.responses"
+)
+
+// endpoint is a relay at its root, used through both dialects, offering
+// models through each.
+func endpoint(models ...string) *apppb.SaveProvider {
+	m := &apppb.SaveProvider{Id: pid, Name: "Relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Target: manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT), Dialects: []string{dMessages, dResponses}, Secret: secret}
+	if len(models) > 0 {
+		m.Models = map[string]*apppb.ModelIds{dMessages: {Ids: models}, dResponses: {Ids: models}}
+	}
+	return m
+}
+
+func (f *fixture) providerRow() *apppb.Provider {
+	p := &apppb.Provider{}
+	if err := proto.Unmarshal(f.rows(providers)[pid], p); err != nil {
+		f.t.Fatal(err)
+	}
+	return p
+}
+
+func TestProviderSecretsStayOffTheStore(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", endpoint())
+	for _, c := range []string{providers, agents} {
+		for _, b := range f.rows(c) {
+			if bytes.Contains(b, []byte(secret)) || bytes.Contains(b, []byte(secret[4:20])) {
+				t.Fatalf("%s holds the secret", c)
+			}
+		}
+	}
+	p := f.providerRow()
+	if p.GetKeyHint() != "…wxyz" || p.GetTarget().GetManual().GetBaseUrl() != "https://relay.example/" {
+		t.Fatalf("provider %v", p)
+	}
+	st, err := os.Stat(f.app.secretFile(pid))
+	if err != nil || !privateMode(st.Mode()) {
+		t.Fatalf("secret file %v %v", st, err)
+	}
+	// Saved again without a secret, it keeps the one it has.
+	m := endpoint()
+	m.Name, m.Secret = "Renamed", ""
+	f.must("provider.save", m)
+	if b, _ := os.ReadFile(f.app.secretFile(pid)); string(b) != secret || f.providerRow().GetKeyHint() != "…wxyz" {
+		t.Fatalf("secret %q after a save without one", b)
+	}
+	// A short secret shows none of itself.
+	m.Secret = "short-key"
+	f.must("provider.save", m)
+	if f.providerRow().GetKeyHint() != "" {
+		t.Fatal("a short secret was hinted")
+	}
+}
+
+func TestTurnsUseTheProviderChosen(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", endpoint())
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Provider: pid, Model: "big"})
+	f.must("session.send", send("one"))
+	f.started("one")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	// Back to the agent's own.
+	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("session.send", send("two"))
+	f.started("two")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	// The agent is given the base URL of the dialect it speaks.
+	equal(t, f.agent.providers, pid+":https://relay.example/v1:"+secret, "")
+	equal(t, f.agent.models, "big/", "/")
+	// What the relay charges is its own.
+	if !f.turn(1).GetUnpriced() || f.turn(2).GetUnpriced() {
+		t.Fatalf("turns unpriced: %v, %v", f.turn(1).GetUnpriced(), f.turn(2).GetUnpriced())
+	}
+}
+
+func TestProviderModelsReplaceTheAgents(t *testing.T) {
+	f := newProvidedFixture(t)
+	create(f)
+	saved := endpoint("kimi-k2", "glm-4.6")
+	saved.Models[dMessages] = &apppb.ModelIds{Ids: []string{"claude-x"}}
+	f.must("provider.save", saved)
+	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "big", Effort: "low"})
+	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "glm-4.6"})
+	// None named, it is the provider's first through the agent's API, never
+	// a default.
+	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	if s := f.session(sid); s.GetProvider() != pid || s.GetModel() != "kimi-k2" {
+		t.Fatalf("session %v", s)
+	}
+}
+
+func TestAProvidersModelIsNamedNotTheAgentsDefault(t *testing.T) {
+	f := newProvidedFixture(t)
+	create(f)
+	// A provider listing none: the agent's own models, its default named.
+	f.must("provider.save", endpoint())
+	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	if s := f.session(sid); s.GetModel() != "big" {
+		t.Fatalf("model %q", s.GetModel())
+	}
+	if got := namedDefault([]*apppb.Model{{StandsFor: "Opus"}, {Id: "sonnet", Name: "Sonnet"}, {Id: "opus", Name: "Opus"}}); got != "opus" {
+		t.Fatalf("default stands for %q", got)
+	}
+	// Back to the agent's own, its default is the agent's to choose.
+	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	if s := f.session(sid); s.GetProvider() != "" || s.GetModel() != "" {
+		t.Fatalf("session %v", s)
+	}
+}
+
+func TestRemovedProviderFailsTheNextTurn(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", endpoint())
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Provider: pid})
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	if _, err := os.Stat(f.app.secretFile(pid)); !os.IsNotExist(err) {
+		t.Fatalf("secret left behind: %v", err)
+	}
+	f.must("session.send", send("one"))
+	f.waitIdle(sid)
+	if got := f.lastTurn(sid); got != "TURN_STATUS_FAILED"+goneProvider {
+		t.Fatalf("last turn %s", got)
+	}
+	if len(f.agent.providers) != 0 {
+		t.Fatal("the agent ran a turn")
+	}
+}
+
+const goneProvider = "the provider this session uses was removed or no longer serves its agent: choose another"
+
+func TestProvidersServeEveryAgentOfTheirDialects(t *testing.T) {
+	f := newProvidedFixture(t)
+	create(f)
+	// Used only through a dialect the agent does not speak, the provider
+	// is not its.
+	m := endpoint()
+	m.Dialects = []string{dMessages}
+	f.must("provider.save", m)
+	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	m.Dialects = []string{dMessages, dResponses}
+	f.must("provider.save", m)
+	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	// Once it is no longer used through the agent's dialect, the next turn
+	// fails.
+	m.Dialects = []string{dMessages}
+	f.must("provider.save", m)
+	f.must("session.send", send("one"))
+	f.waitIdle(sid)
+	if got := f.lastTurn(sid); got != "TURN_STATUS_FAILED"+goneProvider {
+		t.Fatalf("last turn %s", got)
+	}
+	// An agent that cannot use providers has none.
+	dir := t.TempDir()
+	plain := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Secrets = dir })
+	plain.must("provider.save", endpoint())
+	create(plain)
+	plain.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+}
+
+func TestInvalidProvidersAreRefused(t *testing.T) {
+	f := newProvidedFixture(t)
+	bad := map[string]func(*apppb.SaveProvider){
+		"id":          func(m *apppb.SaveProvider) { m.Id = "x" },
+		"no name":     func(m *apppb.SaveProvider) { m.Name = " " },
+		"kind":        func(m *apppb.SaveProvider) { m.Kind = 9 },
+		"account url": func(m *apppb.SaveProvider) { m.Kind = apppb.ProviderKind_PROVIDER_KIND_ACCOUNT },
+		"no target":   func(m *apppb.SaveProvider) { m.Target = nil },
+		"no dialect":  func(m *apppb.SaveProvider) { m.Dialects = nil },
+		"dialect":     func(m *apppb.SaveProvider) { m.Dialects = []string{"openai.images"} },
+		"no mode":     func(m *apppb.SaveProvider) { m.Target = manualTarget("https://relay.example", 0) },
+		"scheme":      func(m *apppb.SaveProvider) { m.Target = manualTarget("file:///etc", apppb.BaseMode_BASE_MODE_ROOT) },
+		"userinfo": func(m *apppb.SaveProvider) {
+			m.Target = manualTarget("https://u:p@relay.example", apppb.BaseMode_BASE_MODE_ROOT)
+		},
+		"query": func(m *apppb.SaveProvider) {
+			m.Target = manualTarget("https://relay.example/?key=1", apppb.BaseMode_BASE_MODE_ROOT)
+		},
+		"no version": func(m *apppb.SaveProvider) {
+			m.Target = manualTarget("https://relay.example", apppb.BaseMode_BASE_MODE_CHECKED)
+		},
+		"official": func(m *apppb.SaveProvider) {
+			m.Target = manualTarget("https://api.openai.com/v1", apppb.BaseMode_BASE_MODE_EXACT)
+		},
+		"provider":  func(m *apppb.SaveProvider) { m.Target = catalogTarget(&apppb.CatalogTarget{Provider: "no-such"}) },
+		"no secret": func(m *apppb.SaveProvider) { m.Secret = "" },
+		"two lines": func(m *apppb.SaveProvider) { m.Secret = "a\nb" },
+		"spaces":    func(m *apppb.SaveProvider) { m.Secret = " sk " },
+		"model": func(m *apppb.SaveProvider) {
+			m.Models = map[string]*apppb.ModelIds{dResponses: {Ids: []string{"has space"}}}
+		},
+		"model's dialect": func(m *apppb.SaveProvider) {
+			m.Dialects, m.Models = []string{dResponses}, map[string]*apppb.ModelIds{dMessages: {Ids: []string{"claude-x"}}}
+		},
+	}
+	for name, change := range bad {
+		m := endpoint()
+		change(m)
+		f.reject("invalid", "provider.save", m)
+		if len(f.rows(providers)) != 0 || f.app.providerCount() != 0 {
+			t.Fatalf("%s: saved", name)
+		}
+	}
+	// A provider changes kind only with the secret of the new kind.
+	f.must("provider.save", endpoint())
+	account := &apppb.SaveProvider{Id: pid, Name: "Relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}
+	f.reject("invalid", "provider.save", account)
+	account.Secret = "sk-ant-oat-0000000000000000"
+	f.must("provider.save", account)
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	// Nor can a session pick a provider that is not there.
+	create(f)
+	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+}
+
+func TestCatalogTargetsArePricedAndRelaysNot(t *testing.T) {
+	f := newProvidedFixture(t)
+	m := endpoint()
+	m.Target, m.Dialects = catalogTarget(&apppb.CatalogTarget{Provider: "openai"}), []string{dResponses}
+	f.must("provider.save", m)
+	p, err := f.app.reached(f.providerRow(), dResponses)
+	if err != nil || p.BaseURL != "https://api.openai.com/v1" || p.CatalogProvider != "openai" || priceThrough(p) != (turnPrice{at: "openai"}) {
+		t.Fatalf("catalogued provider %+v %v", p, err)
+	}
+	f.must("provider.save", endpoint())
+	if p, err = f.app.reached(f.providerRow(), dResponses); err != nil || p.CatalogProvider != "" || !priceThrough(p).unpriced {
+		t.Fatalf("relay %+v %v", p, err)
+	}
+	for _, p := range []*Provider{nil, {Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}} {
+		if priceThrough(p) != (turnPrice{}) {
+			t.Errorf("%+v is not priced as the agent reports", p)
+		}
+	}
+}
+
+func TestANodeKeepsAtMost32Providers(t *testing.T) {
+	f := newProvidedFixture(t)
+	for i := range maxProviders + 1 {
+		m := endpoint()
+		m.Id = uri.NewID().String()
+		if i == maxProviders {
+			f.reject("invalid", "provider.save", m)
+			return
+		}
+		f.must("provider.save", m)
+	}
+}
+
+// bareProvidedGate offers no models of its own, as an agent with no
+// sign-in of its own may.
+type bareProvidedGate struct{ *gate }
+
+func (bareProvidedGate) ProviderDialects() []string { return []string{"openai.responses"} }
+func (bareProvidedGate) ClaudeAccount() bool        { return false }
+
+func TestAModelIsNamedForAProviderListingNone(t *testing.T) {
+	secrets := filepath.Join(t.TempDir(), "secrets")
+	f := newFixtureWith(t, func(g *gate) Agent { return bareProvidedGate{g} }, func(a *App) { a.Secrets = secrets })
+	create(f)
+	f.must("provider.save", endpoint())
+	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Model: "gpt-x"})
+	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "gpt-x"})
+	if s := f.session(sid); s.GetProvider() != pid || s.GetModel() != "gpt-x" {
+		t.Fatalf("session %v", s)
+	}
+}

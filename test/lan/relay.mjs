@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+import { pastFirstLook } from "./firstLook.mjs";
+
+// Pairs at home, keeps working through the Relay once away, and moves back
+// to the direct path at home without the page showing a reconnect.
+const [link] = process.argv.slice(2);
+assert.ok(link, "missing invite link");
+let browser;
+let page;
+
+async function reportFailure(error) {
+  console.error(`relay: ${error.stack ?? error}`);
+  if (page) {
+    // biome-ignore lint/performance/useDomNodeTextContent: Rendered text keeps failure output readable.
+    console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
+    await page.screenshot({ path: "/io/browser.png", timeout: 2_000 }).catch(() => {});
+  }
+}
+
+const timeout = setTimeout(() => {
+  void reportFailure(new Error("timed out after 240 seconds")).finally(() => process.exit(1));
+}, 240_000);
+
+async function report(name, value) {
+  const path = `/io/browser.${name}`;
+  await writeFile(`${path}.tmp`, value);
+  await rename(`${path}.tmp`, path);
+}
+
+// waitFor reads the shell's word, one file per step.
+async function waitFor(name, seconds = 60) {
+  const deadline = Date.now() + seconds * 1000;
+  const path = `/io/shell.${name}`;
+  while (Date.now() < deadline) {
+    try {
+      const text = await readFile(path, "utf8");
+      await rm(path);
+      return text;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    await delay(100);
+  }
+  throw new Error(`timed out waiting for the shell's ${name}`);
+}
+
+// The mark beside the app's title is the Node the page came from; once
+// measured, it ends with the round trip.
+const status = (text) =>
+  page
+    .getByRole("status")
+    .filter({ hasText: new RegExp(`^${text}( · \\d+ ms)?$`) })
+    .first();
+
+try {
+  browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  context.setDefaultTimeout(15_000);
+  page = await context.newPage();
+  page.on("pageerror", (error) => console.error(`relay: page error: ${error.message}`));
+  await page.goto(link);
+  const output = page.locator('[role=img][aria-label^="Pairing code"]');
+  await output.waitFor();
+  const code = (await output.textContent()).replace(/\s/g, "");
+  assert.match(code, /^\d{6}$/);
+  await report("code", code);
+  assert.equal(await waitFor("answer", 30), "allow\n");
+  await pastFirstLook(page, status("Connected"));
+  console.log("relay: paired at home over the direct path");
+
+  await report("home", "1");
+  assert.equal(await waitFor("away"), "1\n");
+  // Losing the direct path is noticed by keepalive; the race then turns to
+  // the Relay the Node's record names.
+  await status("Connected · relayed").waitFor({ timeout: 90_000 });
+  await page.evaluate(() => {
+    location.hash = "#/new";
+  });
+  await page
+    .getByRole("textbox", { name: "Message the agent", exact: true })
+    .fill("Away from home");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText("You said: Away from home", { exact: true }).waitFor({ timeout: 30_000 });
+  console.log("relay: away from home, the agent answered through the Relay");
+
+  // From here on, any reconnect shown is a failure.
+  await page.evaluate(() => {
+    const seen = [];
+    window.__statuses = seen;
+    new MutationObserver(() => {
+      for (const el of document.querySelectorAll("[role=status]")) seen.push(el.textContent);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await report("away", "1");
+  assert.equal(await waitFor("back"), "1\n");
+  // Probes run every 30 s (±10 %) while relayed.
+  await status("Connected").waitFor({ timeout: 60_000 });
+  const seen = await page.evaluate(() => window.__statuses);
+  assert.ok(
+    !seen.some((text) => /Reconnecting|Connecting/.test(text)),
+    `showed a reconnect while moving back: ${seen.join(", ")}`,
+  );
+  await page.evaluate(() => {
+    location.hash = "#/new";
+  });
+  await page.getByRole("textbox", { name: "Message the agent", exact: true }).fill("Back home");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText("You said: Back home", { exact: true }).waitFor({ timeout: 30_000 });
+  console.log("relay: back home, moved to the direct path without showing a reconnect");
+  await report("done", "1");
+} catch (error) {
+  await reportFailure(error);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  clearTimeout(timeout);
+}

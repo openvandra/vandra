@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+// What a session an agent starts through session_start runs, where the
+// call leaves it out. The Network has one setting, which its Nodes share;
+// a project may override any part of it, on its Node. What a call names
+// wins over both; what neither sets comes from the session that starts it,
+// as it would with no setting. A default that cannot run on the Node the
+// session starts on, its agent missing or its provider not there, is
+// passed over as if unset.
+
+// ChildDefaults is one such setting, the Network's or a project's.
+message ChildDefaults {
+  // agent is the agent's id; empty for that of the session that starts it.
+  string agent = 1;
+  // agents are what each agent runs, at most one row per agent id.
+  repeated AgentDefault agents = 2;
+  // changed_ms is when a device last changed it.
+  int64 changed_ms = 3;
+}
+
+// AgentDefault is what one agent runs. Each field unset follows the
+// setting below it.
+message AgentDefault {
+  string agent = 1;
+  // model is set for a choice of model.
+  DefaultModel model = 2;
+  // effort is one of the model's, empty if unset; where the model has no
+  // such effort, it runs at its default.
+  string effort = 3;
+}
+
+// DefaultModel is where a default runs its model, and which.
+message DefaultModel {
+  // provider is the provider's id, empty for the agent's own sign-in.
+  string provider = 1;
+  // model is empty for the provider's or the agent's default.
+  string model = 2;
+}
+
+// Collection "child_defaults" holds the Network's setting under id
+// "network", once a device set it.
+//
+// Command "child_defaults.save" sets it, for every Node of the Network.
+// Refused as "invalid" where an id or name is malformed, an agent has two
+// rows, or there are more than 64.
+message SaveChildDefaults {
+  ChildDefaults defaults = 1;
+}
+
+// Collection "project_child_defaults" holds a project's override, by the
+// project's path, where it sets any part.
+//
+// Command "project.child_defaults" sets a project's override; one setting
+// nothing removes it. Refused as "invalid" as "child_defaults.save" is, or
+// where path is not absolute and clean, and as "limit" past 200 projects.
+message SetProjectChildDefaults {
+  string path = 1;
+  ChildDefaults defaults = 2;
+}
+
+// The Nodes of a Network share their setting as they share the voice
+// setting: each asks the others and takes what is newer. Only the
+// Network's other Nodes may ask.
+
+// Query "child_defaults.shared" answers ChildDefaults, the Network's
+// setting as this Node holds it: all empty if it never held one. The
+// later change wins; at a tie, the larger sum of it.
+message GetSharedChildDefaults {}
+
+// Query "child_defaults.changed" tells a Node that the asking one's
+// setting changed, so that it asks for it.
+message ChildDefaultsChanged {}

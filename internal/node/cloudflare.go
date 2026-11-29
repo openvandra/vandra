@@ -1,0 +1,98 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/cloudflare"
+)
+
+// cloudflareDeployer deploys the Worker this build carries through the
+// Cloudflare API.
+type cloudflareDeployer struct{}
+
+var _ app.Cloudflare = cloudflareDeployer{}
+
+func (cloudflareDeployer) Available() bool { return cloudflare.Embedded() }
+
+func (cloudflareDeployer) TokenURL() string { return cloudflare.TokenURL("Vandra relay") }
+
+func (cloudflareDeployer) Accounts(ctx context.Context, token string) ([]app.CloudflareAccount, error) {
+	accounts, err := cloudflare.Accounts(ctx, token)
+	if err != nil {
+		return nil, cloudflareError(err)
+	}
+	out := make([]app.CloudflareAccount, len(accounts))
+	for i, a := range accounts {
+		out[i] = app.CloudflareAccount{ID: a.ID, Name: a.Name}
+	}
+	return out, nil
+}
+
+func (cloudflareDeployer) Zones(ctx context.Context, token, account string) ([]app.CloudflareZone, error) {
+	zones, err := cloudflare.Zones(ctx, token, account)
+	if err != nil {
+		return nil, cloudflareError(err)
+	}
+	out := make([]app.CloudflareZone, len(zones))
+	for i, z := range zones {
+		out[i] = app.CloudflareZone{ID: z.ID, Name: z.Name}
+	}
+	return out, nil
+}
+
+func (cloudflareDeployer) Deploy(ctx context.Context, token string, at app.CloudflareTarget, network string, built int64, progress func(app.CloudflareStage)) (app.CloudflareDeployment, error) {
+	stages := map[cloudflare.Stage]app.CloudflareStage{
+		cloudflare.StageChecking:  app.CloudflareChecking,
+		cloudflare.StageUploading: app.CloudflareUploading,
+		cloudflare.StageRouting:   app.CloudflareRouting,
+		cloudflare.StageAnswering: app.CloudflareAnswering,
+	}
+	d, err := cloudflare.Deploy(ctx, token, cloudflare.Options{Domain: app.Domain.String(),
+		Account: at.Account, Network: network, Script: at.Script, Built: built, Zone: at.Zone, Host: at.Host,
+		Origins:  []string{app.WebApp},
+		Progress: func(s cloudflare.Stage) { progress(stages[s]) },
+	})
+	if err != nil {
+		return app.CloudflareDeployment{}, cloudflareError(err)
+	}
+	return app.CloudflareDeployment{URL: d.URL, Account: d.Account, Script: d.Script, Unreached: d.Unreached}, nil
+}
+
+func (cloudflareDeployer) Inspect(ctx context.Context, token, account, script string) (app.CloudflareWorker, error) {
+	w, err := cloudflare.Inspect(ctx, token, account, script)
+	if err != nil {
+		return app.CloudflareWorker{}, cloudflareError(err)
+	}
+	return app.CloudflareWorker{Exists: w.Exists, Current: w.Current, Healthy: w.Healthy, Built: w.Built}, nil
+}
+
+func (cloudflareDeployer) Remove(ctx context.Context, token, account, script string) error {
+	return cloudflareError(cloudflare.Remove(ctx, token, account, script))
+}
+
+func (cloudflareDeployer) WorkersDevMisdirected(ctx context.Context) bool {
+	return cloudflare.WorkersDevMisdirected(ctx)
+}
+
+// cloudflareError gives the app the kind of a failure it can show.
+func cloudflareError(err error) error {
+	for _, kind := range []struct{ from, to error }{
+		{cloudflare.ErrBadToken, app.ErrCloudflareToken},
+		{cloudflare.ErrPermission, app.ErrCloudflarePermission},
+		{cloudflare.ErrNoAccount, app.ErrCloudflareNoAccount},
+		{cloudflare.ErrUnhealthy, app.ErrCloudflareUnhealthy},
+		{cloudflare.ErrHostname, app.ErrCloudflareHost},
+	} {
+		if errors.Is(err, kind.from) {
+			// A health check's failure keeps what it says: where and why.
+			if kind.from == cloudflare.ErrUnhealthy {
+				return fmt.Errorf("%w: %w", kind.to, err)
+			}
+			return kind.to
+		}
+	}
+	return err
+}

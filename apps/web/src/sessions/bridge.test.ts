@@ -1,0 +1,139 @@
+import { create } from "@bufbuild/protobuf";
+import { AgentSchema, type Engine, ModelSchema, ProviderKind, ProviderSchema } from "@vandra/app";
+import { describe, expect, it } from "vitest";
+import { bridgeOf } from "./bridge.ts";
+import {
+  agentGroups,
+  BRIDGE_PAGE,
+  bridgeGroups,
+  bridgeValue,
+  customTarget,
+  fromBridgeValue,
+} from "./ModelPicker.tsx";
+import { askEngines } from "./useBridging.ts";
+
+const bridge = create(ProviderSchema, {
+  id: "r",
+  name: "Tower · Codex",
+  kind: ProviderKind.BRIDGE,
+  node: "n2",
+  engine: "codex",
+});
+const relay = create(ProviderSchema, {
+  id: "e",
+  name: "Relay",
+  kind: ProviderKind.ENDPOINT,
+  dialects: ["anthropic.messages"],
+});
+const model = (id: string, family = "", efforts = [] as string[]) =>
+  create(ModelSchema, { id, name: id, family, efforts: efforts.map((id) => ({ id, name: id })) });
+
+const codex = {
+  agent: "codex",
+  name: "Codex",
+  models: [
+    model(""),
+    model("mini", "gpt-mini"),
+    model("other"),
+    model("gpt", "gpt-mini", ["high"]),
+  ],
+  providers: [
+    { id: "or", name: "OpenRouter", kind: ProviderKind.ENDPOINT, models: ["z/b", "a/c"] },
+  ],
+} as unknown as Engine;
+
+describe("bridges", () => {
+  it("is a bridge's agent and provider, and no other provider's", () => {
+    expect(bridgeOf([bridge, relay], "r")).toEqual({
+      node: "n2",
+      engine: "codex",
+      engineProvider: "",
+    });
+    expect(bridgeOf([bridge, relay], "e")).toBeUndefined();
+    expect(bridgeOf([bridge, relay], "")).toBeUndefined();
+  });
+
+  it("lists each machine's engines, and picks a bridge to one", () => {
+    const groups = bridgeGroups(
+      [{ node: "n2", name: "Tower", engines: [codex], limits: new Map() }],
+      { bridge: { node: "n2", engine: "codex", engineProvider: "or" }, model: "x/typed" },
+    );
+    expect(groups.map((g) => [g.section, g.label, g.models.map((m) => m.label)])).toEqual([
+      ["Tower", "Codex", ["Default", "mini", "gpt", "other"]],
+      ["Tower", "OpenRouter", ["x/typed", "a/c", "z/b"]],
+    ]);
+    // Models under their families, the default first and those of none last.
+    expect(groups[0]!.models.map((m) => m.section)).toEqual([
+      undefined,
+      "GPT Mini",
+      "GPT Mini",
+      "Other",
+    ]);
+    expect(groups[1]!.models.some((m) => m.section)).toBe(false);
+    // The session's agent sets the effort, not the bridged one.
+    expect(groups.flatMap((g) => g.models).some((m) => m.efforts)).toBe(false);
+    const picked = groups[1]!.models.find((m) => m.label === "a/c")!.id;
+    expect(fromBridgeValue(picked)).toEqual({
+      bridge: { node: "n2", engine: "codex", engineProvider: "or" },
+      model: "a/c",
+    });
+    expect(
+      fromBridgeValue(bridgeValue({ node: "n2", engine: "codex", engineProvider: "" }, "gpt")),
+    ).toEqual({ bridge: { node: "n2", engine: "codex", engineProvider: "" }, model: "gpt" });
+    expect(fromBridgeValue("claude\u0002\u0000opus")).toBeUndefined();
+  });
+
+  it("takes a typed model id for the machine's agent and provider it was typed under", () => {
+    const [own, viaOr] = bridgeGroups([
+      { node: "n2", name: "Tower", engines: [codex], limits: new Map() },
+    ]);
+    const here = { agent: "claude", provider: "" };
+    const on = { page: BRIDGE_PAGE };
+    expect(customTarget({ ...on, group: own!.id }, here)).toEqual({
+      bridge: { node: "n2", engine: "codex", engineProvider: "" },
+    });
+    expect(customTarget({ ...on, group: viaOr!.id }, here)).toEqual({
+      bridge: { node: "n2", engine: "codex", engineProvider: "or" },
+    });
+    // The bridge chosen, before its machine has listed it.
+    const bridge = { node: "n3", engine: "claude", engineProvider: "p" };
+    expect(customTarget({ ...on, group: bridgeValue(bridge, "x") }, here)).toEqual({ bridge });
+  });
+
+  it("keeps bridges off the agent's own sources", () => {
+    const agent = create(AgentSchema, {
+      id: "claude",
+      models: [model(""), model("opus")],
+      providerDialects: ["anthropic.messages"],
+    });
+    const groups = agentGroups(
+      agent,
+      [bridge, relay],
+      { provider: "", model: "", effort: "" },
+      false,
+    );
+    expect(groups.map((g) => g.label)).toEqual(["claude's own configuration", "Relay"]);
+  });
+});
+
+describe("asking machines for their engines", () => {
+  it("gives each answer, none for a machine that fails or is late, and ends", async () => {
+    // Engines { engines: [{ agent: "x" }] }
+    const answer = new Uint8Array([0x0a, 0x03, 0x0a, 0x01, 0x78]);
+    const given = new Map<string, string[]>();
+    await askEngines(
+      [
+        { key: "up", client: { query: () => Promise.resolve(answer) } },
+        { key: "down", client: { query: () => Promise.reject(new Error("gone")) } },
+        { key: "stuck", client: { query: () => new Promise<Uint8Array>(() => {}) } },
+      ],
+      (key, engines) =>
+        given.set(
+          key,
+          engines.map((e) => e.agent),
+        ),
+      20,
+    );
+    expect(Object.fromEntries(given)).toEqual({ up: ["x"], down: [], stuck: [] });
+  });
+});

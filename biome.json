@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!**/src/gen",
+      "!testdata",
+      "!apps/web/src/components",
+      "!apps/web/src/hooks",
+      "!apps/web/src/lib/describe-command.ts",
+      "!apps/web/src/lib/dictation.ts",
+      "!apps/web/src/lib/full-screen.ts",
+      "!apps/web/src/lib/highlighter.tsx",
+      "!apps/web/src/lib/message-scroller-primitive.tsx",
+      "!apps/web/src/lib/phone-sheet.tsx",
+      "!apps/web/src/lib/unified-diff.ts",
+      "!apps/web/src/lib/utils.ts",
+      "!apps/web/src/lib/zoom.ts",
+      "!apps/web/src/styles.css",
+      "!apps/web/components.json",
+      "!apps/web/scripts/check-grid.ts",
+      "!apps/web/public",
+      "!apps/ios/Vandra/Assets.xcassets"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 100
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "noNonNullAssertion": "off"
+      },
+      "correctness": {
+        "noUnusedImports": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error"
+      }
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
+}

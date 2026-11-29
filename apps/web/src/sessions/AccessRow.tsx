@@ -1,0 +1,56 @@
+import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import type { ComponentProps } from "react";
+import { StatusMark, type StatusTone } from "@/components/status-mark";
+import { Item, ItemContent, ItemMedia, ItemMeta, ItemTitle } from "@/components/ui/item";
+import { Pending } from "../shared/Pending.tsx";
+import { SkeletonLine } from "../shared/Skeletons.tsx";
+import { type Route, routeHref } from "./route.ts";
+
+export function AccessRow({
+  icon,
+  title,
+  value,
+  tone,
+  status,
+  route,
+}: {
+  icon: ComponentProps<typeof HugeiconsIcon>["icon"];
+  title: string;
+  // value is undefined until the Node has told it.
+  value: string | undefined;
+  tone: StatusTone;
+  status?: string | undefined;
+  route:
+    | (Extract<Route, { kind: "devices" }> & { page: "lan" | "https" | "password" })
+    | { kind: "relays" };
+}) {
+  const heading = `${route.kind === "relays" ? "relays" : route.page}-heading`;
+  return (
+    <Item size="compact" render={<a href={routeHref(route)} aria-labelledby={heading} />}>
+      <ItemMedia variant="icon" className="text-muted-foreground">
+        <HugeiconsIcon icon={icon} strokeWidth={2} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle id={heading}>{title}</ItemTitle>
+      </ItemContent>
+      <ItemMeta className="flex min-w-0 items-center gap-1">
+        {value === undefined ? (
+          <Pending>
+            <SkeletonLine className="w-16" />
+          </Pending>
+        ) : (
+          <>
+            <StatusMark tone={tone} label={status ?? value} />
+            <span role="status" className="truncate">
+              {value}
+            </span>
+          </>
+        )}
+      </ItemMeta>
+      <ItemMedia variant="icon" className="text-muted-foreground">
+        <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} />
+      </ItemMedia>
+    </Item>
+  );
+}

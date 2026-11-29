@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+import "vandra/app/v1/app.proto";
+
+// The Nodes of a Network share their endpoint providers, keys included: each
+// asks the others what they hold and takes what is newer. Accounts and
+// bridges stay on their Node. Only the Network's other Nodes may ask.
+
+// Query "providers.stamps" answers ProviderStamps: what this Node holds of
+// the shared providers, and which it removed.
+message ListProviderStamps {}
+
+message ProviderStamps {
+  repeated ProviderStamp stamps = 1;
+}
+
+// ProviderStamp is one shared provider's version: when it last changed and
+// a sum of all of it, key included, which breaks a tie; or when it was
+// removed.
+message ProviderStamp {
+  string id = 1;
+  int64 at_ms = 2;
+  bytes sum = 3;
+  bool removed = 4;
+}
+
+// Query "providers.pull" answers SharedProviders: the shared providers
+// asked for, with their keys.
+message PullProviders {
+  repeated string ids = 1;
+}
+
+message SharedProviders {
+  repeated SharedProvider providers = 1;
+}
+
+message SharedProvider {
+  Provider provider = 1;
+  string secret = 2;
+}
+
+// Query "providers.changed" tells a Node that the asking one's shared
+// providers changed, so that it asks for them.
+message ProvidersChanged {}
+
+// ProviderRemoved, in "provider_removed", keeps a shared provider's removal
+// for a while, so that a Node holding an older copy removes it too rather
+// than give it back.
+message ProviderRemoved {
+  string id = 1;
+  int64 at_ms = 2;
+}

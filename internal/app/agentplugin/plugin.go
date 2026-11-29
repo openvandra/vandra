@@ -1,0 +1,675 @@
+package agentplugin
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os/exec"
+	"reflect"
+	"slices"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// startTimeout bounds starting a plugin and its answer to initialize.
+	startTimeout = 30 * time.Second
+	// callTimeout bounds a call the Node makes without a context of its
+	// own, as reading a transcript's line.
+	callTimeout = 30 * time.Second
+	// restartAfter is how soon a plugin that stopped is started again.
+	restartAfter = time.Second
+	// stopWait is how long a plugin has to end once told to stop.
+	stopWait = 5 * time.Second
+	// maxLogLine bounds a line the plugin writes to standard error.
+	maxLogLine = 64 << 10
+)
+
+// Plugin is an agent run as a plugin: an app.Agent whose optional
+// interfaces are those the plugin declares. It starts the plugin again,
+// at the next call, if its process ends.
+type Plugin struct {
+	name string
+	argv []string
+	init Init
+	log  *slog.Logger
+
+	mu      sync.Mutex
+	c       *conn
+	cmd     *exec.Cmd
+	stdin   io.Closer
+	info    *apppb.PluginInfo
+	started time.Time
+	closed  bool
+	// woke is told a session as the plugin reports one beginning a turn on
+	// its own; tasked answers the plugin which sessions have background
+	// tasks running. Both are registered again when the plugin restarts.
+	woke   func(id string)
+	tasked func(id string) (tasked, known bool)
+
+	outs    sync.Map // out id → app.Output
+	signIns sync.Map // out id → func(app.SignInChallenge) error
+	bridges sync.Map // out id → func(*apppb.BridgeEvent) error
+	nextOut atomic.Int64
+}
+
+// Start starts the plugin run by argv, giving it dir, and returns once it
+// has said what it can do; an error, as from initialize, says the agent
+// cannot run here.
+func Start(ctx context.Context, name string, argv []string, init Init) (*Plugin, error) {
+	p := &Plugin{name: name, argv: argv, init: init, log: slog.With("agent", name)}
+	if _, err := p.conn(ctx); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// conn is the plugin's conversation, starting the plugin where it is not
+// running.
+func (p *Plugin) conn(ctx context.Context) (*conn, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return nil, ErrStopped
+	}
+	// Stopped as soon as its calls fail, before run has finished: a call
+	// made just after a turn saw it stop starts it again.
+	if p.c != nil && !p.c.stopped() {
+		return p.c, nil
+	}
+	if wait := restartAfter - time.Since(p.started); !p.started.IsZero() && wait > 0 {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		}
+	}
+	p.started = time.Now()
+	cmd := hidden.Command(p.argv[0], p.argv[1:]...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	go p.relayLog(stderr)
+	c := newConn(stdout, stdin, p.handle)
+	go func() {
+		err := c.run()
+		_ = stdin.Close()
+		werr := cmd.Wait()
+		if !errors.Is(err, ErrStopped) || werr != nil {
+			p.log.Warn("agent plugin stopped", "err", err, "exit", werr)
+		}
+	}()
+	start, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	var info apppb.PluginInfo
+	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path}, &info); err != nil {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+		return nil, fmt.Errorf("%s: %w", p.name, err)
+	}
+	if info.GetProtocol() != Protocol {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+		return nil, fmt.Errorf("%s: protocol %d, not %d", p.name, info.GetProtocol(), Protocol)
+	}
+	p.c, p.cmd, p.stdin, p.info = c, cmd, stdin, &info
+	// A plugin started again is told to report woken turns and to ask
+	// about background tasks once more, as the first start was.
+	if p.woke != nil && slices.Contains(info.GetCapabilities(), capWaker) {
+		_ = c.call(start, "woken", &apppb.PluginEmpty{}, nil)
+	}
+	if p.tasked != nil && slices.Contains(info.GetCapabilities(), capPrune) {
+		_ = c.call(start, "prune", &apppb.PluginEmpty{}, nil)
+	}
+	return c, nil
+}
+
+func (p *Plugin) relayLog(r io.Reader) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 4096), maxLogLine)
+	for sc.Scan() {
+		p.log.Info("agent plugin", "said", sc.Text())
+	}
+	// A line too long ends the scan; drain the rest so the plugin never
+	// blocks writing it.
+	_, _ = io.Copy(io.Discard, r)
+}
+
+// Close stops the plugin: it is told to by its standard input closing,
+// and killed if it has not ended soon after.
+func (p *Plugin) Close() {
+	p.mu.Lock()
+	p.closed = true
+	c, cmd, stdin := p.c, p.cmd, p.stdin
+	p.mu.Unlock()
+	if c == nil {
+		return
+	}
+	_ = stdin.Close()
+	select {
+	case <-c.done:
+	case <-time.After(stopWait):
+		_ = cmd.Process.Kill()
+		<-c.done
+	}
+}
+
+// Detach stops the plugin, telling it first to let go of its sessions for
+// the next Node rather than end them, as the Node does when it stops for a
+// while and its agents have work in the background.
+func (p *Plugin) Detach() {
+	p.mu.Lock()
+	c := p.c
+	p.mu.Unlock()
+	if c != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), stopWait)
+		_ = c.call(ctx, "detach", &apppb.PluginEmpty{}, nil)
+		cancel()
+	}
+	p.Close()
+}
+
+func (p *Plugin) about() *apppb.PluginInfo {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.info
+}
+
+func (p *Plugin) call(ctx context.Context, method string, in, out proto.Message) error {
+	c, err := p.conn(ctx)
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, method, in, out)
+}
+
+// quick calls method where the Node gives no context, bounded.
+func (p *Plugin) quick(method string, in, out proto.Message) error {
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	return p.call(ctx, method, in, out)
+}
+
+// Declares says whether the plugin has the optional interface c.
+func (p *Plugin) Declares(c reflect.Type) bool {
+	info := p.about()
+	has := func(name string) bool { return slices.Contains(info.GetCapabilities(), name) }
+	switch c {
+	case reflect.TypeFor[app.Modeled]():
+		return has(capModels)
+	case reflect.TypeFor[app.Commanded]():
+		return has(capCommands)
+	case reflect.TypeFor[app.Accounted]():
+		return has(capAccount)
+	case reflect.TypeFor[app.Restricting]():
+		return has(capAccount) && has(capRestrict)
+	case reflect.TypeFor[app.Steerer]():
+		return has(capSteer)
+	case reflect.TypeFor[app.Compactor]():
+		return has(capCompact)
+	case reflect.TypeFor[app.Metered]():
+		return has(capUsage)
+	case reflect.TypeFor[app.Linewise]():
+		return has(capUsage) && has(capLinewise)
+	case reflect.TypeFor[app.Reattacher]():
+		return has(capReattach)
+	case reflect.TypeFor[app.Delegating]():
+		return has(capSubagent)
+	case reflect.TypeFor[app.Engine]():
+		return has(capEngine)
+	case reflect.TypeFor[app.Resolver]():
+		return has(capResolve)
+	case reflect.TypeFor[app.PermissionChanger]():
+		return has(capPermit)
+	case reflect.TypeFor[app.Installed]():
+		return has(capInstall)
+	case reflect.TypeFor[app.Shared]():
+		return has(capShared)
+	case reflect.TypeFor[app.Tasking]():
+		return has(capTasking)
+	case reflect.TypeFor[app.Waker]():
+		return has(capWaker)
+	case reflect.TypeFor[app.Pruner]():
+		return has(capPrune)
+	case reflect.TypeFor[app.Recording]():
+		return has(capRecord)
+	case reflect.TypeFor[app.SignIner]():
+		return has(capSignIn)
+	case reflect.TypeFor[app.Resting]():
+		return has(capResting)
+	case reflect.TypeFor[app.Batching]():
+		return true
+	case reflect.TypeFor[app.Running]():
+		return has(capRunning)
+	case reflect.TypeFor[app.Resumable]():
+		return info.GetResume() != ""
+	case reflect.TypeFor[app.Interleaving]():
+		return info.GetInlineFiles()
+	case reflect.TypeFor[app.Provided]():
+		return len(info.GetProviderDialects()) > 0 || info.GetClaudeAccount()
+	}
+	return false
+}
+
+// withOut registers out for a call that reports to it, under the id
+// returned, until done is called.
+func (p *Plugin) withOut(out app.Output) (string, func()) {
+	id := strconv.FormatInt(p.nextOut.Add(1), 10)
+	p.outs.Store(id, out)
+	return id, func() { p.outs.Delete(id) }
+}
+
+// served is a served turn as the plugin reaches it: where its events go,
+// and its caller's seed.
+type served struct {
+	send func(*apppb.BridgeEvent) error
+	seed func(context.Context) (*apppb.BridgeSeed, error)
+}
+
+// withBridge registers a served turn, under the id returned, until done is
+// called.
+func (p *Plugin) withBridge(s served) (string, func()) {
+	id := strconv.FormatInt(p.nextOut.Add(1), 10)
+	p.bridges.Store(id, s)
+	return id, func() { p.bridges.Delete(id) }
+}
+
+func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output) error {
+	id, done := p.withOut(out)
+	defer done()
+	return p.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+}
+
+func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {
+	var got apppb.PluginTranscript
+	if err := p.quick("transcript", sessionOut(s), &got); err != nil {
+		p.log.Warn("agent plugin transcript", "err", err)
+		return app.Transcript{}
+	}
+	return transcriptIn(&got)
+}
+
+func (p *Plugin) Project(line []byte) ([]*apppb.Item, error) {
+	got, err := p.readLine(line, true, nil)
+	return got.Items, err
+}
+
+func (p *Plugin) History(ctx context.Context, limit int) ([]app.Past, error) {
+	var got apppb.PluginHistory
+	if err := p.call(ctx, "history", &apppb.PluginHistoryRequest{Limit: uint32(max(limit, 0))}, &got); err != nil {
+		return nil, err
+	}
+	out := make([]app.Past, 0, len(got.GetSessions()))
+	for _, s := range got.GetSessions() {
+		out = append(out, pastIn(s))
+	}
+	return out, nil
+}
+
+func (p *Plugin) Permissions() []*apppb.PermissionLevel { return p.about().GetPermissions() }
+
+func (p *Plugin) Resume() string { return p.about().GetResume() }
+
+func (p *Plugin) Interleaves() bool { return p.about().GetInlineFiles() }
+
+func (p *Plugin) ProviderDialects() []string { return p.about().GetProviderDialects() }
+
+func (p *Plugin) ClaudeAccount() bool { return p.about().GetClaudeAccount() }
+
+func (p *Plugin) Models(ctx context.Context) ([]*apppb.Model, error) {
+	var got apppb.PluginModels
+	err := p.call(ctx, "models", &apppb.PluginEmpty{}, &got)
+	return got.GetModels(), err
+}
+
+func (p *Plugin) Commands(ctx context.Context) ([]*apppb.Command, error) {
+	var got apppb.PluginCommands
+	err := p.call(ctx, "commands", &apppb.PluginEmpty{}, &got)
+	return got.GetCommands(), err
+}
+
+func (p *Plugin) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
+	var got apppb.PluginAccount
+	err := p.call(ctx, "account", &apppb.PluginEmpty{}, &got)
+	return got.GetAccount(), got.GetRestrictions(), err
+}
+
+// RestrictsUses is declared by the plugins whose account may restrict uses.
+func (p *Plugin) RestrictsUses() {}
+
+func (p *Plugin) StopResting(ctx context.Context) error {
+	return p.call(ctx, "stop-resting", &apppb.PluginEmpty{}, nil)
+}
+
+func (p *Plugin) SignIn(ctx context.Context, challenge func(app.SignInChallenge) error) (bool, string, error) {
+	id := strconv.FormatInt(p.nextOut.Add(1), 10)
+	p.signIns.Store(id, challenge)
+	defer p.signIns.Delete(id)
+	var got apppb.PluginSignInResult
+	err := p.call(ctx, "sign-in", &apppb.PluginSignIn{Out: id}, &got)
+	return got.GetSignedIn(), got.GetProblem(), err
+}
+
+func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) error {
+	return p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+}
+
+func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
+	id, done := p.withOut(out)
+	defer done()
+	return p.call(ctx, "compact", &apppb.PluginCompact{Out: id, Session: sessionOut(s)}, nil)
+}
+
+func (p *Plugin) Reattach(ctx context.Context, s app.SessionRef, out app.Output) error {
+	id, done := p.withOut(out)
+	defer done()
+	return p.call(ctx, "reattach", &apppb.PluginReattach{Out: id, Session: sessionOut(s)}, nil)
+}
+
+func (p *Plugin) Subagent(ctx context.Context, s app.SessionRef, call string) ([]*apppb.Item, bool, error) {
+	var got apppb.PluginSubagentResult
+	err := p.call(ctx, "subagent", &apppb.PluginSubagentRequest{Session: sessionOut(s), Call: call}, &got)
+	return got.GetItems(), got.GetOk(), err
+}
+
+func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task string, at int64, max int) (app.Printed, bool, error) {
+	var got apppb.PluginCommandOutput
+	err := p.call(ctx, "command-output", &apppb.PluginCommandOutputRequest{Session: sessionOut(s), Task: task, At: at, Max: int32(min(max, 1<<30))}, &got)
+	return app.Printed{Data: got.GetData(), At: got.GetAt(), Size: got.GetSize()}, got.GetOk(), err
+}
+
+func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	id, done := p.withBridge(served{send, caller.Seed})
+	defer done()
+	return p.call(ctx, "serve", &apppb.PluginServe{Out: id, Caller: caller.Node, Session: caller.Session,
+		Provider: providerOut(pr), Turn: turn, Seedable: caller.Seed != nil}, nil)
+}
+
+func (p *Plugin) Release(ctx context.Context, session string) error {
+	return p.call(ctx, "release", &apppb.PluginRelease{Session: session}, nil)
+}
+
+func (p *Plugin) Resolve(id string) string {
+	var got apppb.PluginResolved
+	if err := p.quick("resolve", &apppb.PluginResolve{Id: id}, &got); err != nil {
+		p.log.Warn("agent plugin resolve", "err", err)
+		return ""
+	}
+	return got.GetId()
+}
+
+func (p *Plugin) SetPermission(ctx context.Context, s app.SessionRef) error {
+	return p.call(ctx, "set-permission", sessionOut(s), nil)
+}
+
+func (p *Plugin) Installed() string {
+	var got apppb.PluginInstalled
+	if err := p.quick("installed", &apppb.PluginEmpty{}, &got); err != nil {
+		p.log.Warn("agent plugin installed", "err", err)
+		return ""
+	}
+	return got.GetInstalled()
+}
+
+func (p *Plugin) Elsewhere(ctx context.Context) ([]app.Outside, error) {
+	var got apppb.PluginOutside
+	if err := p.call(ctx, "elsewhere", &apppb.PluginEmpty{}, &got); err != nil {
+		return nil, err
+	}
+	return outsideIn(&got), nil
+}
+
+func (p *Plugin) TakeOver(ctx context.Context, native string) error {
+	return p.call(ctx, "take-over", &apppb.PluginTakeOver{Native: native}, nil)
+}
+
+func (p *Plugin) Live(ctx context.Context) (map[string]time.Time, error) {
+	var got apppb.PluginLiveSessions
+	if err := p.call(ctx, "live", &apppb.PluginEmpty{}, &got); err != nil {
+		return nil, err
+	}
+	return liveIn(&got), nil
+}
+
+func (p *Plugin) Processes(ctx context.Context) (map[string]int, error) {
+	var got apppb.PluginProcesses
+	if err := p.call(ctx, "processes", &apppb.PluginEmpty{}, &got); err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(got.GetProcesses()))
+	for _, r := range got.GetProcesses() {
+		out[r.GetId()] = int(r.GetPid())
+	}
+	return out, nil
+}
+
+func (p *Plugin) Awake(s app.SessionRef) bool {
+	var got apppb.PluginAwake
+	if err := p.quick("awake", sessionOut(s), &got); err != nil {
+		p.log.Warn("agent plugin awake", "err", err)
+		return false
+	}
+	return got.GetAwake()
+}
+
+func (p *Plugin) FollowWoken(ctx context.Context, s app.SessionRef, out app.Output) error {
+	id, done := p.withOut(out)
+	defer done()
+	return p.call(ctx, "follow-woken", &apppb.PluginFollowWoken{Out: id, Session: sessionOut(s)}, nil)
+}
+
+// Woken keeps woke and tells the plugin to report the sessions that begin
+// a turn on their own; a plugin started again is told once more.
+func (p *Plugin) Woken(woke func(id string)) {
+	p.mu.Lock()
+	p.woke = woke
+	p.mu.Unlock()
+	if err := p.quick("woken", &apppb.PluginEmpty{}, nil); err != nil {
+		p.log.Warn("agent plugin woken", "err", err)
+	}
+}
+
+// PruneAround keeps tasked and tells the plugin to ask it which sessions
+// have background tasks running; a plugin started again is told once more.
+func (p *Plugin) PruneAround(tasked func(id string) (tasked, known bool)) {
+	p.mu.Lock()
+	p.tasked = tasked
+	p.mu.Unlock()
+	if err := p.quick("prune", &apppb.PluginEmpty{}, nil); err != nil {
+		p.log.Warn("agent plugin prune", "err", err)
+	}
+}
+
+func (p *Plugin) Ledger(ctx context.Context) ([]app.LedgerFile, error) {
+	var got apppb.PluginLedger
+	if err := p.call(ctx, "ledger", &apppb.PluginEmpty{}, &got); err != nil {
+		return nil, err
+	}
+	out := make([]app.LedgerFile, 0, len(got.GetFiles()))
+	for _, f := range got.GetFiles() {
+		out = append(out, app.LedgerFile{Path: f.GetPath(), Native: f.GetNative(), Main: f.GetMain()})
+	}
+	return out, nil
+}
+
+func (p *Plugin) Meter() app.Meter { return &meter{p: p} }
+
+// MetersLinewise is declared by "usage-linewise".
+func (p *Plugin) MetersLinewise() {}
+
+// meter reads a ledger file through the plugin, keeping what each line
+// leaves here: the plugin keeps nothing between lines.
+type meter struct {
+	p     *Plugin
+	state []byte
+}
+
+func (m *meter) Line(line []byte) []app.Usage {
+	got, err := m.p.readLine(line, false, m)
+	if err != nil {
+		m.p.log.Warn("agent plugin meter", "err", err)
+	}
+	return got.Used
+}
+
+func (m *meter) State() []byte { return slices.Clone(m.state) }
+
+func (m *meter) Resume(state []byte) error {
+	m.state = slices.Clone(state)
+	return nil
+}
+
+// handle answers what the plugin calls: what a turn or served turn
+// reports.
+func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessage) (proto.Message, error) {
+	switch method {
+	case "woke":
+		var in apppb.PluginWoke
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		woke := p.woke
+		p.mu.Unlock()
+		if woke != nil {
+			woke(in.GetId())
+		}
+		return &apppb.PluginEmpty{}, nil
+	case "prune/tasked":
+		var in apppb.PluginPruneQuery
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		tasked := p.tasked
+		p.mu.Unlock()
+		if tasked == nil {
+			return &apppb.PluginTasked{}, nil
+		}
+		yes, known := tasked(in.GetId())
+		return &apppb.PluginTasked{Tasked: yes, Known: known}, nil
+	}
+	var head apppb.PluginOut
+	if err := decode(params, &head); err != nil {
+		return nil, err
+	}
+	if method == "output/sign-in" {
+		var in apppb.PluginSignInChallenge
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		v, ok := p.signIns.Load(in.GetOut())
+		if !ok {
+			return nil, fmt.Errorf("agentplugin: no sign-in open as %q", in.GetOut())
+		}
+		ch := app.SignInChallenge{URL: in.GetUrl(), Code: in.GetCode()}
+		if in.GetExpiresMs() > 0 {
+			ch.Expires = time.UnixMilli(in.GetExpiresMs())
+		}
+		return nil, v.(func(app.SignInChallenge) error)(ch)
+	}
+	if method == "output/bridge" {
+		var in apppb.PluginBridgeEvent
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		v, ok := p.bridges.Load(in.GetOut())
+		if !ok {
+			return nil, fmt.Errorf("agentplugin: no served turn open as %q", in.GetOut())
+		}
+		return nil, v.(served).send(in.GetEvent())
+	}
+	if method == "output/bridge-seed" {
+		v, ok := p.bridges.Load(head.GetOut())
+		if !ok || v.(served).seed == nil {
+			return nil, fmt.Errorf("agentplugin: no seed for %q", head.GetOut())
+		}
+		return v.(served).seed(ctx)
+	}
+	v, ok := p.outs.Load(head.GetOut())
+	if !ok {
+		return nil, fmt.Errorf("agentplugin: no call open as %q", head.GetOut())
+	}
+	out := v.(app.Output)
+	switch method {
+	case "output/live":
+		var in apppb.PluginLive
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, out.Live(app.Live{Item: in.GetItem(), Replaces: in.GetReplaces()})
+	case "output/ask":
+		var in apppb.PluginAsk
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		got, err := out.Ask(ctx, in.GetRequest())
+		return &apppb.PluginAnswer{Option: got.Option, Message: got.Message, Answers: got.Answers}, err
+	case "output/bind":
+		var in apppb.PluginBind
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, out.Bind(in.GetNative())
+	case "output/applied":
+		return nil, out.Applied()
+	case "output/alive":
+		out.Alive()
+		return nil, nil
+	case "output/moved":
+		var in apppb.PluginMoved
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, out.Moved(in.GetLevel())
+	case "output/commands":
+		var in apppb.PluginOutCommands
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, out.Commands(in.GetCommands())
+	case "output/account":
+		var in apppb.PluginOutAccount
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, out.Account(in.GetAccount(), in.GetRestrictions())
+	case "output/limits":
+		var in apppb.PluginLimits
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, out.Limits(in.GetWindows())
+	case "output/call":
+		var in apppb.PluginCall
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		text, err := out.Call(app.WithCall(ctx, in.GetCall()), in.GetTool(), json.RawMessage(in.GetArgs()))
+		return &apppb.PluginCallResult{Text: text}, err
+	}
+	return nil, fmt.Errorf("%w: %s", errNotFound, method)
+}

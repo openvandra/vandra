@@ -1,0 +1,44 @@
+package app
+
+import (
+	"context"
+	"path/filepath"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// partyQuery is how another Node learns what a session of this one is, to
+// show whom a message went to.
+const partyQuery = "messages.party"
+
+// party is session id of this Node as messages show it, without the Node's
+// name: the Node a message reaches names the one it came from.
+func (a *App) party(tx state.Tx, id string) (*apppb.MessageParty, error) {
+	s, err := loadSession(tx, id)
+	if err != nil {
+		return nil, err
+	}
+	p := &apppb.MessageParty{Uri: a.sessionURI(id), Title: s.GetTitle(), Agent: s.GetAgent()}
+	if s.GetCwd() != "" && !s.GetScratch() {
+		p.Project = filepath.Base(s.GetCwd())
+	}
+	return p, nil
+}
+
+type partyLookup struct{ a *App }
+
+func (q partyLookup) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	var p *apppb.MessageParty
+	err := q.a.srv.Update(ctx, func(tx state.Tx) error {
+		var err error
+		p, err = q.a.party(tx, string(args))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(p)
+}

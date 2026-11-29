@@ -1,0 +1,4 @@
+/* The app's stylesheet: shadcn's, plus the classes of the packages that
+   render with Tailwind, which Tailwind does not scan in node_modules. */
+@import "./styles.css";
+@source "../node_modules/streamdown/dist/*.js";

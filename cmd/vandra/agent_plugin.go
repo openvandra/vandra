@@ -1,0 +1,231 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/app/agy"
+	"github.com/Bowl42/vandra/internal/app/claude"
+	"github.com/Bowl42/vandra/internal/app/codex"
+	"github.com/Bowl42/vandra/internal/app/fakeagent"
+	"github.com/Bowl42/vandra/internal/app/pi"
+	"github.com/Bowl42/vandra/internal/node"
+)
+
+// pluginCommand is the subcommand a Node runs an agent Vandra ships as a
+// plugin with; it is not for people to run.
+const pluginCommand = "agent-plugin"
+
+// shipped are the agents Vandra ships as plugins, by id.
+var shipped = map[string]agentplugin.Open{
+	"agy": agy.Open("", buildVersion()),
+	"pi": func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
+		dir := init.Dir
+		cmd, err := init.Command("pi")
+		if err != nil {
+			return nil, err
+		}
+		p, err := pi.New(dir, cmd)
+		if err != nil {
+			return nil, err
+		}
+		p.Holds = filepath.Join(node.HoldsDir(filepath.Dir(filepath.Dir(dir))), "pi")
+		if p.Holder, err = holder(); err != nil {
+			return nil, err
+		}
+		// One too old cannot run, as one not installed.
+		if err := p.CheckVersion(ctx); err != nil {
+			return nil, err
+		}
+		return p, nil
+	},
+	"codex": func(_ context.Context, init agentplugin.Init) (app.Agent, error) {
+		cmd, err := init.Command("codex")
+		if err != nil {
+			return nil, err
+		}
+		return codex.New(cmd)
+	},
+	"claude": func(_ context.Context, init agentplugin.Init) (app.Agent, error) {
+		dir := init.Dir
+		cmd, err := init.Command("claude")
+		if err != nil {
+			return nil, err
+		}
+		c, err := claude.New(cmd)
+		if err != nil {
+			return nil, err
+		}
+		// startPlugin gives the plugin <node dir>/agents/claude; Claude
+		// Code's uploads and holders stay with the Node, so the holders
+		// an upgrade leaves running outlive this process for the next.
+		nodeDir := filepath.Dir(filepath.Dir(dir))
+		c.Files = node.UploadsDir(nodeDir)
+		c.Engine = filepath.Join(dir, "engine")
+		c.Holds = node.HoldsDir(nodeDir)
+		if c.Holder, err = holder(); err != nil {
+			return nil, err
+		}
+		return c, nil
+	},
+	"fake": func(_ context.Context, init agentplugin.Init) (app.Agent, error) {
+		dir := init.Dir
+		transcripts := filepath.Join(dir, "transcripts")
+		if err := os.MkdirAll(transcripts, 0o700); err != nil {
+			return nil, err
+		}
+		return fakeagent.Agent{Dir: transcripts, Delay: 80 * time.Millisecond}, nil
+	},
+}
+
+// runAgentPlugin serves a shipped agent on standard input and output.
+func runAgentPlugin(args []string) error {
+	var open agentplugin.Open
+	if len(args) > 0 && args[0] == acpPlugin {
+		id, argv, err := acpArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		open = acpagent.Open(id, argv, buildVersion())
+	} else {
+		if len(args) != 1 {
+			return errors.New("usage: vandra " + pluginCommand + " <agent>, or " + acpPlugin + " <id> -- <command>")
+		}
+		var ok bool
+		if open, ok = shipped[args[0]]; !ok {
+			return fmt.Errorf("unknown agent %q", args[0])
+		}
+	}
+	// Standard output is the protocol's: what is logged goes to standard
+	// error, which the Node logs.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	return agentplugin.Serve(open, os.Stdin, os.Stdout)
+}
+
+// acpPlugin is the shipped plugin that runs any agent speaking the Agent
+// Client Protocol, given its id and command: "acp <id> -- <command>".
+const acpPlugin = "acp"
+
+// acpArgs reads the id and command the ACP plugin is given, each argument
+// as it is.
+func acpArgs(args []string) (id string, argv []string, err error) {
+	if len(args) < 3 || args[1] != "--" || args[0] == "" {
+		return "", nil, errors.New("usage: vandra " + pluginCommand + " " + acpPlugin + " <id> -- <command>")
+	}
+	return args[0], args[2:], nil
+}
+
+// pluginArgv is the command that runs the plugin of l, exe being this
+// program, and the program the plugin is to run, if it is told one.
+func pluginArgv(exe string, l app.AgentLaunch) ([]string, string, error) {
+	switch {
+	case l.ACP:
+		return append([]string{exe, pluginCommand, acpPlugin, l.ID, "--"}, l.Argv...), "", nil
+	case l.Plugin != "":
+		if _, ok := shipped[l.Plugin]; !ok {
+			return nil, "", fmt.Errorf("no shipped plugin %q", l.Plugin)
+		}
+		// A shipped plugin runs the program chosen; a custom one is it.
+		return []string{exe, pluginCommand, l.Plugin}, l.Program, nil
+	}
+	return l.Argv, "", nil
+}
+
+// startPlugin runs the command argv as the agent id's plugin, its files
+// under the Node's dir, running program with path first on its search
+// path where they are set.
+func startPlugin(ctx context.Context, id string, argv []string, dir, program string, path []string) (*agentplugin.Plugin, error) {
+	own := filepath.Join(dir, "agents", id)
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return nil, err
+	}
+	return agentplugin.Start(ctx, id, argv, agentplugin.Init{Dir: own, Program: program, Path: path})
+}
+
+// externalPlugin names an agent Vandra does not ship and the command that
+// runs it as a plugin.
+type externalPlugin struct {
+	id   string
+	argv []string
+}
+
+// parsePlugin reads a --plugin value, "id=command" with command's
+// arguments separated by spaces.
+func parsePlugin(spec string) (externalPlugin, error) {
+	id, command, ok := strings.Cut(spec, "=")
+	if !ok {
+		return externalPlugin{}, fmt.Errorf("plugin %q is not id=command", spec)
+	}
+	argv := strings.Fields(command)
+	if id == "" || len(argv) == 0 {
+		return externalPlugin{}, fmt.Errorf("plugin %q is not id=command", spec)
+	}
+	if _, shipped := shipped[id]; shipped {
+		return externalPlugin{}, fmt.Errorf("plugin id %q is one Vandra ships", id)
+	}
+	return externalPlugin{id: id, argv: argv}, nil
+}
+
+// agentManagement is how the Node manages its agents, as its --agents and
+// --plugin flags say: "auto" adds the catalog's agents found installed;
+// a list adds those named alone. Each is added once: one removed since
+// stays removed.
+func agentManagement(names string, plugins, acps []string, dir string) (*app.AgentManagement, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	m := &app.AgentManagement{Automatic: names == "auto", Launch: launcher(exe, dir)}
+	if names != "auto" {
+		for _, name := range strings.Split(names, ",") {
+			switch name {
+			case "claude", "codex", "pi", "agy":
+				m.Given = append(m.Given, app.GivenAgent{ID: name, Recipe: name})
+			case "fake":
+				m.Given = append(m.Given, app.GivenAgent{ID: name, Name: "Fake agent", Argv: []string{exe, pluginCommand, name}})
+			default:
+				return nil, fmt.Errorf("unknown agent %q", name)
+			}
+		}
+	}
+	for _, spec := range plugins {
+		ext, err := parsePlugin(spec)
+		if err != nil {
+			return nil, err
+		}
+		m.Given = append(m.Given, app.GivenAgent{ID: ext.id, Argv: ext.argv})
+	}
+	for _, spec := range acps {
+		ext, err := parsePlugin(spec)
+		if err != nil {
+			return nil, err
+		}
+		m.Given = append(m.Given, app.GivenAgent{ID: ext.id, Argv: ext.argv, ACP: true})
+	}
+	return m, nil
+}
+
+// launcher starts the plugins of the agents the Node manages, exe being
+// this program, their files under the Node's dir.
+func launcher(exe, dir string) func(context.Context, app.AgentLaunch) (app.Agent, error) {
+	return func(ctx context.Context, l app.AgentLaunch) (app.Agent, error) {
+		argv, program, err := pluginArgv(exe, l)
+		if err != nil {
+			return nil, err
+		}
+		p, err := startPlugin(ctx, l.ID, argv, dir, program, l.Path)
+		if err != nil {
+			return nil, err
+		}
+		return p, nil
+	}
+}

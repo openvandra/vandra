@@ -1,0 +1,496 @@
+package agentprocess
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/tail"
+)
+
+// A holder is a small process that runs one agent and holds its pipes, so
+// that the agent carries on while the Node restarts. It keeps what went in
+// and came out since the turn started for the next Node to catch up on,
+// and serves one Node at a time on a unix socket.
+
+const (
+	// maxOutLog bounds the output kept since the mark unless a Spec says
+	// otherwise; past it the log starts again from the pinned output, and
+	// a Node attaching then learns only that and what follows.
+	maxOutLog = 64 << 20
+	// maxInLog bounds the input kept since the mark.
+	maxInLog = 4 << 20
+	// maxPins and maxPinned bound the output pinned at once, such as the
+	// requests waiting for the user.
+	maxPins   = 64
+	maxPinned = 8 << 20
+	// maxStderr bounds the agent's stderr kept, of which only the end
+	// explains why it stopped.
+	maxStderr = 8 << 10
+	// maxSpec bounds what a holder is told to run.
+	maxSpec = 1 << 20
+	// readChunk is how much output is read at once.
+	readChunk = 32 << 10
+	// inputQueue bounds the frames waiting for the agent to take them.
+	inputQueue = 16
+)
+
+var (
+	// sendTimeout bounds writing to the Node or to the agent: one that takes
+	// nothing for that long is wedged.
+	sendTimeout = 10 * time.Second
+	// orphanAfter is how long a holder carries on with no Node before it
+	// ends its agent: the Node it served has gone for good.
+	orphanAfter = 30 * time.Minute
+	// drainGrace bounds waiting for what the Node before wrote ahead of
+	// letting go, when another attaches.
+	drainGrace = time.Second
+)
+
+// Spec is what a holder runs, and where it serves.
+type Spec struct {
+	Socket string          `json:"socket"`
+	Name   string          `json:"name"`
+	Args   []string        `json:"args"`
+	Env    []string        `json:"env"`
+	Dir    string          `json:"dir"`
+	Tag    json.RawMessage `json:"tag,omitempty"`
+	// WriteTimeout bounds the agent taking a frame of input; one that
+	// takes none for that long is wedged, and killed. Zero is ten seconds.
+	WriteTimeout time.Duration `json:"writeTimeout,omitempty"`
+	// MaxOutput bounds the output kept since the mark. Zero is 64 MiB.
+	MaxOutput int `json:"maxOutput,omitempty"`
+}
+
+type hello struct {
+	Version int  `json:"v"`
+	Pid     int  `json:"pid"`
+	Lost    bool `json:"lost,omitempty"`
+	Input   int  `json:"in"`
+	// Output is how much output since the mark follows the input; an
+	// earlier holder says nothing of it.
+	Output *int            `json:"out"`
+	Tag    json.RawMessage `json:"tag,omitempty"`
+}
+
+// Exit is how a held agent ended.
+type Exit struct {
+	Status string `json:"status,omitempty"`
+	Stderr string `json:"stderr,omitempty"`
+}
+
+type holder struct {
+	// unlisten stops taking Nodes, once one has let the holder go.
+	unlisten func()
+	tree     *Tree
+	cmd      *agent
+	stdin    *os.File
+	// input holds frames for the agent, nil for closing its input.
+	input        chan []byte
+	writeTimeout time.Duration
+	quit         chan struct{}
+	// orphanAfter is taken when the holder starts.
+	orphanAfter time.Duration
+	maxOut      int
+
+	mu sync.Mutex
+	// node is the Node attached last, whose frames are carried out until
+	// it hangs up or another attaches; conn is it while it takes output.
+	node, conn net.Conn
+	// served is closed once node's frames have all been carried out.
+	served   chan struct{}
+	lastSeen time.Time
+	out, in  []byte
+	// lost says the logs miss some of what passed since the mark.
+	lost   bool
+	inLost bool
+	// pins is the output kept apart from the log, oldest first.
+	pins     []pin
+	pinned   int
+	tag      json.RawMessage
+	exit     *Exit
+	quitOnce sync.Once
+	// failed is why the holder killed the agent, if it did.
+	failed string
+}
+
+// pin is output kept for a Node attaching after the log outgrew its bound.
+type pin struct {
+	key  string
+	data []byte
+}
+
+// agent is the held agent's command, with the end of its stderr.
+type agent struct {
+	*exec.Cmd
+	stderr *tail.Buffer
+}
+
+// RunHolder reads a Spec from spec and holds its agent, telling ready
+// once it serves. It returns when the agent has ended and a Node has
+// learned so, or when no Node has come for too long.
+func RunHolder(spec io.Reader, ready io.WriteCloser) error {
+	var s Spec
+	err := json.NewDecoder(io.LimitReader(spec, maxSpec)).Decode(&s)
+	if err != nil {
+		err = fmt.Errorf("hold: reading the spec: %w", err)
+	}
+	if err == nil {
+		err = Serve(s, func(err error) {
+			if err != nil {
+				_, _ = fmt.Fprintf(ready, "error: %v\n", err)
+			} else {
+				_, _ = io.WriteString(ready, "ok\n")
+			}
+			_ = ready.Close()
+		})
+		return err
+	}
+	_, _ = fmt.Fprintf(ready, "error: %v\n", err)
+	_ = ready.Close()
+	return err
+}
+
+// Serve holds s's agent, as RunHolder does, calling ready exactly once.
+func Serve(s Spec, ready func(error)) error {
+	ln, err := listen(s.Socket)
+	if err != nil {
+		ready(err)
+		return err
+	}
+	// Closing the listener unlinks the socket before it stops serving;
+	// removing it again could take away the socket of a holder started
+	// for the same session since.
+	defer func() { _ = ln.Close() }()
+	h, out, err := startHeld(s)
+	if err != nil {
+		ready(err)
+		return err
+	}
+	// Nothing the agent started outlives its holder.
+	defer h.tree.Kill()
+	h.unlisten = sync.OnceFunc(func() { _ = ln.Close() })
+	ready(nil)
+	go h.write()
+	go h.pump(out)
+	go h.accept(ln)
+	tick := time.NewTicker(min(h.orphanAfter/4, time.Minute))
+	defer tick.Stop()
+	for {
+		select {
+		case <-h.quit:
+			return nil
+		case <-tick.C:
+			if h.orphaned() {
+				return errors.New("hold: no Node came back")
+			}
+		}
+	}
+}
+
+// listen serves on socket, unless a holder already does.
+func listen(socket string) (net.Listener, error) {
+	if c, err := net.DialTimeout("unix", socket, time.Second); err == nil {
+		_ = c.Close()
+		return nil, fmt.Errorf("hold: %s is already held", socket)
+	}
+	_ = os.Remove(socket)
+	return net.Listen("unix", socket)
+}
+
+func startHeld(s Spec) (*holder, io.ReadCloser, error) {
+	cmd, err := Command(s.Name, s.Args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd.Dir, cmd.Env = s.Dir, s.Env
+	stderr := tail.New(maxStderr)
+	cmd.Stderr = stderr
+	cmd.WaitDelay = time.Second
+	stdin, in, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd.Stdin = stdin
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		_, _ = stdin.Close(), in.Close()
+		return nil, nil, err
+	}
+	tree, err := Start(cmd)
+	_ = stdin.Close()
+	if err != nil {
+		_, _ = in.Close(), out.Close()
+		return nil, nil, fmt.Errorf("hold: start: %w", err)
+	}
+	h := &holder{tree: tree, cmd: &agent{cmd, stderr}, stdin: in, input: make(chan []byte, inputQueue), writeTimeout: cmp.Or(s.WriteTimeout, sendTimeout),
+		quit: make(chan struct{}), lastSeen: time.Now(), tag: s.Tag, orphanAfter: orphanAfter, maxOut: cmp.Or(s.MaxOutput, maxOutLog)}
+	return h, out, nil
+}
+
+// write passes input on to the agent, apart from the Node's frames, so
+// that a wedged agent cannot hold up being killed.
+func (h *holder) write() {
+	for b := range h.input {
+		if b == nil {
+			_ = h.stdin.Close()
+			continue
+		}
+		// Killed if it takes none of it for a while, which ends the write:
+		// a pipe on Windows has no deadline.
+		wedged := time.AfterFunc(h.writeTimeout, func() { h.fail("writing its input: the write timed out") })
+		_, err := h.stdin.Write(b)
+		wedged.Stop()
+		if err != nil {
+			// A frame may be half written; nothing after it would parse.
+			h.fail("writing its input: " + err.Error())
+		}
+	}
+}
+
+// queue hands b to write, or kills the agent if it is not keeping up.
+func (h *holder) queue(b []byte) {
+	select {
+	case h.input <- b:
+	default:
+		h.fail("writing its input: the agent is not taking it")
+	}
+}
+
+// fail kills the agent, saying why.
+func (h *holder) fail(why string) {
+	h.mu.Lock()
+	if h.failed == "" {
+		h.failed = why
+	}
+	h.mu.Unlock()
+	h.tree.Kill()
+}
+
+// pump passes the agent's output on, keeping it for the next Node.
+func (h *holder) pump(out io.Reader) {
+	buf := make([]byte, readChunk)
+	for {
+		n, err := out.Read(buf)
+		if n > 0 {
+			h.mu.Lock()
+			h.keepOut(buf[:n])
+			if h.conn != nil {
+				h.send(frameOutput, buf[:n])
+			}
+			h.mu.Unlock()
+		}
+		if err != nil {
+			break
+		}
+	}
+	status := ""
+	if err := h.cmd.Wait(); err != nil {
+		status = err.Error()
+	}
+	h.mu.Lock()
+	if h.failed != "" {
+		status = h.failed
+	}
+	exit := &Exit{Status: status, Stderr: h.cmd.stderr.Last(maxStderr)}
+	b, _ := json.Marshal(exit)
+	h.exit = exit
+	if h.conn != nil {
+		h.send(frameExit, b)
+	}
+	h.mu.Unlock()
+}
+
+// keepOut appends b to the output log. One outgrowing its bound starts
+// again from the pinned output. Called with h.mu held.
+func (h *holder) keepOut(b []byte) {
+	if len(h.out)+len(b) > h.maxOut {
+		h.out = h.out[:0]
+		for _, p := range h.pins {
+			h.out = append(h.out, p.data...)
+		}
+		h.lost = true
+	}
+	if len(h.out)+len(b) <= h.maxOut {
+		h.out = append(h.out, b...)
+	}
+}
+
+// keepIn appends b to the input log, which is given up once it outgrows
+// its bound. Called with h.mu held.
+func (h *holder) keepIn(b []byte) {
+	switch {
+	case h.inLost:
+	case len(h.in)+len(b) > maxInLog:
+		h.in, h.inLost, h.lost = nil, true, true
+	default:
+		h.in = append(h.in, b...)
+	}
+}
+
+// pin keeps data under key apart from the log, within bounds. Called with
+// h.mu held.
+func (h *holder) pin(b []byte) {
+	key, data, ok := bytes.Cut(b, []byte{0})
+	if !ok {
+		return
+	}
+	h.unpin(key)
+	if len(h.pins) >= maxPins || h.pinned+len(data) > maxPinned {
+		return
+	}
+	h.pins = append(h.pins, pin{key: string(key), data: bytes.Clone(data)})
+	h.pinned += len(data)
+}
+
+// unpin forgets the data pinned under key. Called with h.mu held.
+func (h *holder) unpin(key []byte) {
+	for i, p := range h.pins {
+		if p.key == string(key) {
+			h.pinned -= len(p.data)
+			h.pins = slices.Delete(h.pins, i, i+1)
+			return
+		}
+	}
+}
+
+// send writes a frame to the Node, sending it no more if it does not
+// take it. What it wrote before hanging up is still carried out, as its
+// last tag. Called with h.mu held.
+func (h *holder) send(kind byte, b []byte) {
+	_ = h.conn.SetWriteDeadline(time.Now().Add(sendTimeout))
+	if err := writeChunks(h.conn, kind, b); err != nil {
+		// Hung up on for writing only: a Node that hung up may have left
+		// frames unread, and a wedged one learns it is let go.
+		_ = h.conn.(*net.UnixConn).CloseWrite()
+		h.conn, h.lastSeen = nil, time.Now()
+	}
+}
+
+func (h *holder) dropLocked(c net.Conn) {
+	_ = c.Close()
+	if h.conn == c {
+		h.conn, h.lastSeen = nil, time.Now()
+	}
+	if h.node == c {
+		h.node = nil
+	}
+}
+
+func (h *holder) accept(ln net.Listener) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		h.attach(c)
+	}
+}
+
+// attach serves a Node, in place of any before it: first what it missed.
+func (h *holder) attach(c net.Conn) {
+	h.mu.Lock()
+	served := h.served
+	h.mu.Unlock()
+	// A Node that lets go just after writing, as its last tag, has its
+	// frames carried out before the next one learns the state.
+	if served != nil {
+		select {
+		case <-served:
+		case <-time.After(drainGrace):
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.node != nil {
+		h.dropLocked(h.node)
+	}
+	out := len(h.out)
+	b, _ := json.Marshal(hello{Version: holdVersion, Pid: h.cmd.Process.Pid, Lost: h.lost, Input: len(h.in), Output: &out, Tag: h.tag})
+	h.node, h.conn = c, c
+	h.send(frameHello, b)
+	if len(h.in) > 0 && h.conn == c {
+		h.send(frameInput, h.in)
+	}
+	if len(h.out) > 0 && h.conn == c {
+		h.send(frameOutput, h.out)
+	}
+	if h.exit != nil && h.conn == c {
+		b, _ := json.Marshal(h.exit)
+		h.send(frameExit, b)
+	}
+	h.served = make(chan struct{})
+	go h.serve(c, h.served)
+}
+
+// serve carries out what the Node on c asks, then closes served.
+func (h *holder) serve(c net.Conn, served chan struct{}) {
+	defer close(served)
+	defer func() {
+		h.mu.Lock()
+		h.dropLocked(c)
+		h.mu.Unlock()
+	}()
+	for {
+		kind, b, err := readFrame(c)
+		if err != nil {
+			return
+		}
+		h.mu.Lock()
+		current := h.node == c
+		h.mu.Unlock()
+		if !current {
+			return
+		}
+		switch kind {
+		case frameWrite:
+			h.mu.Lock()
+			h.keepIn(b)
+			h.mu.Unlock()
+			h.queue(b)
+		case frameMark:
+			h.mu.Lock()
+			h.in, h.out, h.lost, h.inLost, h.pins, h.pinned = nil, nil, false, false, nil, 0
+			h.mu.Unlock()
+		case framePin:
+			h.mu.Lock()
+			h.pin(b)
+			h.mu.Unlock()
+		case frameUnpin:
+			h.mu.Lock()
+			h.unpin(b)
+			h.mu.Unlock()
+		case frameTag:
+			h.mu.Lock()
+			h.tag = json.RawMessage(b)
+			h.mu.Unlock()
+		case frameClose:
+			h.queue(nil)
+		case frameTerm:
+			h.tree.Terminate()
+		case frameKill:
+			h.tree.Kill()
+		case frameQuit:
+			// Unlistened before the Node is hung up on, so that no Node
+			// attaches to a holder that is going.
+			h.unlisten()
+			h.quitOnce.Do(func() { close(h.quit) })
+			return
+		}
+	}
+}
+
+func (h *holder) orphaned() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.conn == nil && time.Since(h.lastSeen) > h.orphanAfter
+}

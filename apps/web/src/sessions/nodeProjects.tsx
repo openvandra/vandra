@@ -1,0 +1,149 @@
+import { mergeSessions, parseUri, scopedId, uriNodeId } from "@vandra/app";
+import type { NodeClient } from "../node/nodes.ts";
+import { agentIcon } from "./agentIcon.tsx";
+import { NodeMark, NodeName } from "./NodeLabel.tsx";
+import type { NodeModel } from "./nodeModels.ts";
+import {
+  conversationOf,
+  emptiedByNesting,
+  inLists,
+  nestUnder,
+  projectsOf,
+  waitingSessions,
+} from "./projects.ts";
+import { subagentOfRow, subagentRows, withSubagents } from "./subagents.ts";
+
+// nodeProjects merges every Node's sessions and projects. Directories known
+// only from the agents' own history are left out unless withHistory. Where
+// there are several Nodes, a conversation on another than here is marked
+// with its machine.
+export function nodeProjects(
+  nodes: NodeClient[],
+  models: Map<string, NodeModel>,
+  { here, withHistory = false }: { here?: string; withHistory?: boolean } = {},
+) {
+  const sources = nodes.flatMap(({ entry }) => {
+    const model = models.get(entry.key);
+    return model
+      ? [
+          {
+            node: entry,
+            rows: model.sessions,
+            history: model.history,
+            projects: model.projects,
+            usage: [...model.usage.values()],
+          },
+        ]
+      : [];
+  });
+  const sessions = mergeSessions(sources);
+  // Projects keep to their names; conversations to when each started,
+  // newest first. Neither moves as an agent works.
+  const started = sessions.toSorted(
+    (a, b) =>
+      (a.row.createdMs > b.row.createdMs ? -1 : a.row.createdMs < b.row.createdMs ? 1 : 0) ||
+      a.id.localeCompare(b.id),
+  );
+  const order = new Map(started.map(({ id }, i) => [id, i]));
+  const multi = nodes.length > 1;
+  const byId = new Map(sessions.map((source) => [source.id, source]));
+  const waitingByNode = new Map(
+    [...models].map(([key, model]) => [key, waitingSessions(model.requests)]),
+  );
+  const conversation = (key: string, id: string) => {
+    const source = byId.get(scopedId(key, id))!;
+    const waiting = waitingByNode.get(key)!;
+    const row = conversationOf(source.row, waiting);
+    return {
+      ...row,
+      id: source.id,
+      ...(multi && source.node.key !== here
+        ? {
+            mark: <NodeMark node={source.node} />,
+            description: (
+              <>
+                <NodeName node={source.node} />
+                {row.description && <> · {row.description}</>}
+              </>
+            ),
+          }
+        : {}),
+    };
+  };
+  // A conversation started from another sits under it, where both are in
+  // one list.
+  const byNodeId = new Map(
+    nodes.flatMap(({ entry }) => (entry.node ? [[uriNodeId(entry.node), entry.key]] : [])),
+  );
+  const parentOf = (id: string) => {
+    const parent = byId.get(id)?.row.parent;
+    if (!parent) return undefined;
+    try {
+      const u = parseUri(parent);
+      const key = byNodeId.get(u.node);
+      return u.kind === "session" && u.session && key ? scopedId(key, u.session) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const listed = sources
+    .flatMap(({ node, rows, history, projects }) => {
+      const waiting = waitingSessions(models.get(node.key)!.requests);
+      return projectsOf(rows, waiting, projects, withHistory ? history : undefined).map(
+        (project) => ({
+          ...project,
+          id: scopedId(node.key, project.id),
+          added: projects.some((p) => p.path === project.path && !p.hidden),
+          conversations: project.conversations
+            .map((c) => conversation(node.key, c.id))
+            .sort((a, b) => order.get(a.id)! - order.get(b.id)!),
+        }),
+      );
+    })
+    .sort(
+      (a, b) =>
+        folderName(a.path).localeCompare(folderName(b.path), undefined, { sensitivity: "base" }) ||
+        a.path.localeCompare(b.path) ||
+        a.id.localeCompare(b.id),
+    );
+  const unplaced = started
+    .filter(({ row }) => inLists(row) && (row.scratch || row.home))
+    .map(({ node, row }) => conversation(node.key, row.id));
+  // Each under the conversation it was started from, in whichever list.
+  const nested = nestUnder(
+    [...listed.map((p) => p.conversations), unplaced],
+    parentOf,
+    (id) => order.get(id)!,
+  );
+  // And under each its agent's own subagents, as its Node lists them.
+  const subagentsOf = (id: string) => {
+    const row = byId.get(id)?.row;
+    return row?.subagents.length ? subagentRows(row, id, agentIcon(row.agent)) : [];
+  };
+  const startedAt = (id: string) => {
+    const sub = subagentOfRow(id);
+    if (!sub) return Number(byId.get(id)?.row.createdMs ?? 0n);
+    return Number(
+      byId.get(sub.conversation)?.row.subagents.find((s) => s.call === sub.call)?.sinceMs ?? 0n,
+    );
+  };
+  const withOwn = nested.map((rows) => withSubagents(rows, subagentsOf, startedAt));
+  const projects = listed.flatMap(({ added, ...p }, i) =>
+    withHistory || !emptiedByNesting(p.conversations, withOwn[i]!, added)
+      ? [{ ...p, conversations: withOwn[i]! }]
+      : [],
+  );
+  const loose = withOwn.at(-1)!;
+  return {
+    sessions,
+    projects,
+    loose,
+  };
+}
+
+// folderName is a project's name: its directory's.
+const folderName = (path: string) =>
+  path
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .at(-1) ?? path;

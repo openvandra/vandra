@@ -1,0 +1,62 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/nodekit"
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+type JoinConfig struct {
+	Dir   string
+	Name  string
+	Force bool
+	Out   io.Writer
+}
+
+// Join pairs fresh Node keys, pulls the roster, and writes the identity last.
+func Join(ctx context.Context, cfg JoinConfig, link string) error {
+	invite, err := parseJoinInvite(link)
+	if err != nil {
+		return err
+	}
+	name := cfg.Name
+	if name == "" {
+		name = nodeName()
+	}
+	if cleanNodeName(name) != name {
+		return errors.New("node: name must be valid UTF-8, at most 64 bytes, with no control characters")
+	}
+	if cfg.Out == nil {
+		cfg.Out = io.Discard
+	}
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return err
+	}
+	control, err := listenControl(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = control.Close() }()
+	if err := guardJoin(cfg); err != nil {
+		return err
+	}
+	_, err = nodekit.Join(ctx, &identityStore{dir: cfg.Dir, name: &cfg.Name}, &rosterFile{path: filepath.Join(cfg.Dir, "roster.json")}, nodekit.JoinOptions{Domain: app.Domain,
+		App: appName, URL: invite.url, Remote: invite.remote, Network: invite.network, Secret: invite.secret,
+		Self: nodekit.Self{Name: name, Meta: osMeta(nodeOS())}, Limits: keywire.DefaultLimits(), Force: cfg.Force,
+		Code: func(code string) {
+			_, _ = fmt.Fprintf(cfg.Out, "Code: %s. Allow it in Vandra or with `vandra pair allow %s` on the other Node.\n", code, code)
+		},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(cfg.Out, "Joined. Start it with `vandra node`.")
+	return err
+}

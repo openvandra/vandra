@@ -1,0 +1,219 @@
+import { create } from "@bufbuild/protobuf";
+import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
+import { describe, expect, it } from "vitest";
+import {
+  agentGroups,
+  BRIDGE_PAGE,
+  choiceLabel,
+  customTarget,
+  effortFor,
+  pickedId,
+  pickerGroups,
+} from "./ModelPicker.tsx";
+
+const agent = create(AgentSchema, {
+  id: "a",
+  models: [
+    { id: "", name: "Default", efforts: [{ id: "low", name: "Low" }] },
+    { id: "big", name: "Big", efforts: [{ id: "high", name: "High" }] },
+    { id: "plain", name: "" },
+  ],
+});
+
+describe("model choice", () => {
+  it("keeps an effort only for a model that has it", () => {
+    expect(effortFor(agent.models[1], "high")).toBe("high");
+    expect(effortFor(agent.models[0], "high")).toBe("");
+    expect(effortFor(undefined, "high")).toBe("");
+  });
+
+  it("names the model and the effort chosen", () => {
+    expect(choiceLabel(agent, [], { provider: "", model: "big", effort: "high" })).toBe(
+      "Big · High",
+    );
+    expect(choiceLabel(agent, [], { provider: "", model: "", effort: "" })).toBe("Default");
+    expect(choiceLabel(agent, [], { provider: "", model: "plain", effort: "" })).toBe("plain");
+    expect(choiceLabel(agent, [], { provider: "", model: "gone", effort: "x" })).toBe("gone");
+  });
+});
+
+describe("picker groups", () => {
+  it("lists the agent's models, each provider's, and a model named by the user", () => {
+    const providers = [
+      create(ProviderSchema, {
+        id: "r",
+        name: "Relay",
+        models: { "anthropic.messages": { ids: ["kimi-k2"] } },
+      }),
+    ];
+    const groups = pickerGroups(agent, providers, { provider: "r", model: "glm-5", effort: "" });
+    expect(
+      groups.map((g) => [g.label, g.models.map((m) => [m.label, m.efforts?.length ?? 0])]),
+    ).toEqual([
+      [
+        "a's own configuration",
+        [
+          ["Default", 1],
+          ["Big", 1],
+          ["plain", 0],
+        ],
+      ],
+      [
+        "Relay",
+        [
+          ["glm-5", 0],
+          ["kimi-k2", 0],
+        ],
+      ],
+    ]);
+    // Ids keep a provider's model apart from the agent's of the same name.
+    expect(new Set(groups.flatMap((g) => g.models.map((m) => m.id))).size).toBe(5);
+  });
+
+  it("shows the default as the model it stands for, marked", () => {
+    const own = create(AgentSchema, {
+      id: "a",
+      models: [
+        {
+          id: "",
+          name: "Default",
+          standsFor: "Big 2",
+          defaultEffort: "low",
+          efforts: [{ id: "low" }],
+        },
+        { id: "big", name: "Big 2", description: "For hard work", price: "$4/$20 per Mtok" },
+        { id: "small", name: "Small 1", description: "For quick answers" },
+        { id: "long", name: "Long 1", price: "$1/$5 per Mtok ($2/$10 for prompts over 100k)" },
+      ],
+    });
+    const [group] = pickerGroups(own, [], { provider: "", model: "", effort: "" });
+    expect(group?.models.map((m) => [m.label, m.detail, m.defaultEffort])).toEqual([
+      ["Big 2", "$4/$20 per Mtok", "low"],
+      ["Small 1", "For quick answers", undefined],
+      ["Long 1", "$1/$5 per Mtok", undefined],
+    ]);
+    // Picking the row picks the default; the model itself chosen shows there.
+    const row = group?.models[0]?.id;
+    expect(pickedId(own, [], { provider: "", model: "", effort: "" })).toBe(row);
+    expect(pickedId(own, [], { provider: "", model: "big", effort: "" })).toBe(row);
+    expect(pickedId(own, [], { provider: "", model: "small", effort: "" })).not.toBe(row);
+  });
+
+  it("leaves out a signed-out agent's own configuration unless it is chosen", () => {
+    const out = create(AgentSchema, { ...agent, state: AgentState.SIGNED_OUT });
+    const relay = create(ProviderSchema, { id: "r", name: "Relay" });
+    const on = (provider: string) =>
+      pickerGroups(out, [relay], { provider, model: "", effort: "" }).map((g) => g.id);
+    expect(on("r")).toEqual(["r"]);
+    expect(on("")).toEqual(["own", "r"]);
+    expect(pickerGroups(out, [], { provider: "x", model: "", effort: "" })).toHaveLength(1);
+  });
+
+  it("leaves out an own configuration turned off unless it is chosen", () => {
+    const off = create(AgentSchema, { ...agent, ownOff: true });
+    const relay = create(ProviderSchema, { id: "r", name: "Relay" });
+    const on = (provider: string) =>
+      pickerGroups(off, [relay], { provider, model: "", effort: "" }).map((g) => g.id);
+    expect(on("r")).toEqual(["r"]);
+    expect(on("")).toEqual(["own", "r"]);
+  });
+
+  it("keeps a default row when what it stands for is not listed", () => {
+    const own = create(AgentSchema, {
+      id: "a",
+      models: [
+        { id: "", name: "Default", standsFor: "Gone" },
+        { id: "big", name: "Big 2" },
+      ],
+    });
+    const [group] = pickerGroups(own, [], { provider: "", model: "", effort: "" });
+    expect(group?.models.map((m) => m.label)).toEqual(["Default · Gone", "Big 2"]);
+  });
+});
+
+describe("agent groups", () => {
+  it("names an agent's groups by it among others, and keeps its models apart from theirs", () => {
+    const other = create(AgentSchema, {
+      id: "b",
+      name: "Bee",
+      models: [{ id: "big", name: "Big" }],
+    });
+    const marked = agentGroups(other, [], { provider: "", model: "", effort: "" }, true);
+    expect(marked.map((g) => g.label)).toEqual(["Bee"]);
+    expect(marked[0]!.icon).toBeDefined();
+    const ids = [agent, other].flatMap((a) =>
+      agentGroups(a, [], { provider: "", model: "", effort: "" }, true).flatMap((g) =>
+        g.models.map((m) => m.id),
+      ),
+    );
+    expect(ids.filter((id) => id.endsWith("big"))).toHaveLength(2);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(agentGroups(agent, [], { provider: "", model: "", effort: "" }, false)[0]!.label).toBe(
+      "a's own configuration",
+    );
+  });
+});
+
+describe("an endpoint's models", () => {
+  it("are under their families as the Node names them, and its agent's name among others", () => {
+    const pi = create(AgentSchema, {
+      id: "pi",
+      name: "pi",
+      providerDialects: ["openai.responses"],
+    });
+    const endpoint = create(ProviderSchema, {
+      id: "e",
+      name: "Endpoint",
+      kind: ProviderKind.ENDPOINT,
+      dialects: ["openai.responses"],
+      listed: { "openai.responses": { ids: ["odd-1", "gpt-x", "claude-y"] } },
+      families: { "gpt-x": "gpt", "claude-y": "claude-opus" },
+    });
+    const none = { provider: "", model: "", effort: "" };
+    const [group] = agentGroups(pi, [endpoint], none, true, undefined, [endpoint]);
+    expect(group?.section).toBe("pi");
+    expect(group?.models.map((m) => [m.label, m.section])).toEqual([
+      ["gpt-x", "GPT"],
+      ["claude-y", "Claude Opus"],
+      ["odd-1", "Other"],
+    ]);
+  });
+});
+
+describe("a provider listing no models", () => {
+  it("stays a tab for a signed-out agent with none of its own, where one is named", () => {
+    const out = create(AgentSchema, { id: "p", state: AgentState.SIGNED_OUT });
+    const bare = create(ProviderSchema, { id: "r", name: "Relay" });
+    const value = { provider: "r", model: "", effort: "" };
+    const groups = agentGroups(out, [bare], value, false, undefined, [bare]);
+    expect(groups.map((g) => g.label)).toEqual(["Relay"]);
+    expect(customTarget({ group: groups[0]!.id }, { agent: "p", provider: "r" })).toEqual({
+      agent: "p",
+      provider: "r",
+    });
+  });
+});
+
+describe("typed model ids", () => {
+  const none = { provider: "", model: "", effort: "" };
+  const relay = create(ProviderSchema, {
+    id: "r",
+    name: "Relay",
+    models: { "anthropic.messages": { ids: ["kimi-k2"] } },
+  });
+  const here = { agent: "a", provider: "" };
+
+  it("go to the source of the group they were typed under", () => {
+    const [own, viaRelay] = agentGroups(agent, [relay], none, false, undefined, [relay]);
+    expect(customTarget({ group: own!.id }, here)).toEqual({ agent: "a", provider: "" });
+    expect(customTarget({ group: viaRelay!.id }, here)).toEqual({ agent: "a", provider: "r" });
+  });
+
+  it("go to the current choice's source under no group only on its own page", () => {
+    const bridged = { bridge: { node: "n", engine: "c", engineProvider: "" } };
+    expect(customTarget({}, here)).toEqual(here);
+    expect(customTarget({ page: BRIDGE_PAGE }, bridged)).toEqual(bridged);
+    expect(customTarget({}, bridged)).toBe(undefined);
+    expect(customTarget({ page: BRIDGE_PAGE }, here)).toBe(undefined);
+  });
+});

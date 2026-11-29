@@ -1,0 +1,427 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// turnScans holds each session's TurnScan.
+	turnScans = "turnscans"
+	// scanPage and scanPages bound the items one pass reads of a session,
+	// so that a long transcript read the first time does not hold up the
+	// others: the next pass goes on.
+	scanPage  = 256
+	scanPages = 8
+	// maxSeenUsage bounds the usage ids remembered of a turn: the agent writes
+	// the same request again only close by.
+	maxSeenUsage = 64
+)
+
+// externalID names the turn found starting at offset start.
+func externalID(start uint64) string { return fmt.Sprintf("x%016x", start) }
+
+// nodeTurn is what the scan needs of a turn this Node ran.
+type nodeTurn struct {
+	id         string
+	epoch      []byte
+	start      uint64
+	end        *uint64
+	unfinished bool
+	price      turnPrice
+}
+
+// nodeTurnLog is what is known of the turns this Node ran of a session,
+// by id, as read from its turns collection through version after.
+type nodeTurnLog struct {
+	node  map[string]nodeTurn
+	after uint64
+}
+
+// scanning is what the scan loop keeps of one session between passes.
+type scanning struct {
+	state *apppb.TurnScan
+	// owner is the record of the turn state.owner names, if one found.
+	owner *apppb.Turn
+	// steers says user messages within a turn this Node runs are its
+	// own, as Codex and pi steer it, rather than turns of their own.
+	steers bool
+	// turns are those this Node ran.
+	turns nodeTurnLog
+	// calls are the requests found so far, for "model-calls".
+	calls *modelCalls
+}
+
+// turnScanLoop keeps a record in turns/<session> of every turn of every
+// indexed transcript that this Node did not run, until ctx ends.
+func (a *App) turnScanLoop(ctx context.Context) {
+	kept := map[string]*scanning{}
+	t := time.NewTicker(elsewhereEvery)
+	defer t.Stop()
+	for {
+		heads := a.transcripts.heads()
+		for id := range kept {
+			if _, ok := heads[id]; !ok {
+				delete(kept, id)
+			}
+		}
+		for id, h := range heads {
+			if err := a.scanTurns(ctx, id, h, kept); err != nil {
+				delete(kept, id)
+				if ctx.Err() == nil && !isNotFound(err) {
+					slog.Warn("turns not found in a transcript", "error", err)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-a.scanPoke:
+		}
+	}
+}
+
+// pokeScan asks the scan loop to look again now.
+func (a *App) pokeScan() {
+	select {
+	case a.scanPoke <- struct{}{}:
+	default:
+	}
+}
+
+// scanTurns finds the turns of session id's transcript, which stands at h,
+// from where the last pass left off.
+func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, kept map[string]*scanning) error {
+	k := kept[id]
+	if k == nil {
+		var err error
+		if k, err = a.loadScan(ctx, id); err != nil {
+			return err
+		}
+		kept[id] = k
+	}
+	if !bytes.Equal(k.state.GetEpoch(), h.epoch) && h.prev != nil {
+		if err := a.rebaseTurns(ctx, id, h, k); err != nil {
+			return err
+		}
+	}
+	if !bytes.Equal(k.state.GetEpoch(), h.epoch) {
+		// Rewritten: what was found no longer locates anything.
+		if err := a.dropExternal(ctx, id); err != nil {
+			return err
+		}
+		k.state, k.owner = &apppb.TurnScan{Epoch: h.epoch}, nil
+		k.calls.reset()
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			if err := k.calls.save(tx, id); err != nil {
+				return err
+			}
+			return saveScan(tx, id, k.state)
+		}); err != nil {
+			return err
+		}
+	}
+	if k.state.GetScanned() < h.start {
+		// Its offsets start further on.
+		k.state.Scanned = h.start
+	}
+	if k.state.GetScanned() >= h.items {
+		return nil
+	}
+	if err := a.readNodeTurns(ctx, id, &k.turns); err != nil {
+		return err
+	}
+	nodes := k.turns.under(h.epoch)
+	for range scanPages {
+		from := k.state.GetScanned()
+		if from >= h.items {
+			return nil
+		}
+		page, err := a.transcripts.readLog(ctx, transcript(id), from, scanPage, 4<<20)
+		if err != nil || !bytes.Equal(page.Epoch[:], h.epoch) || len(page.Entries) == 0 {
+			// Changed meanwhile: the next pass sees how.
+			return err
+		}
+		var save []*apppb.Turn
+		for _, b := range page.Entries {
+			o := k.state.GetScanned()
+			if o >= h.items {
+				break
+			}
+			it := &apppb.Item{}
+			if proto.Unmarshal(b, it) == nil {
+				if it.GetUsage() != nil {
+					k.calls.add(it)
+				}
+				for _, r := range k.step(o, it, h.epoch, nodes) {
+					if !slices.Contains(save, r) {
+						save = append(save, r)
+					}
+				}
+			}
+			k.state.Scanned++
+		}
+		err = a.srv.Update(ctx, func(tx state.Tx) error {
+			for _, r := range save {
+				if err := saveTurn(tx, id, r); err != nil {
+					return err
+				}
+			}
+			if err := k.calls.save(tx, id); err != nil {
+				return err
+			}
+			return saveScan(tx, id, k.state)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// priceAt is how the usage at offset o is priced: as the turn this Node
+// ran that it is of says, else as the agent reports.
+func priceAt(nodes []nodeTurn, o uint64) turnPrice {
+	if i := lastStarting(nodes, o); i >= 0 && (nodes[i].end == nil || o < *nodes[i].end) {
+		return nodes[i].price
+	}
+	return turnPrice{}
+}
+
+// step takes the item at offset o into the turn it belongs to and returns
+// the records of found turns it changed.
+func (k *scanning) step(o uint64, it *apppb.Item, epoch []byte, nodes []nodeTurn) []*apppb.Turn {
+	var out []*apppb.Turn
+	// A turn this Node ran starts where it says, as one the agent began on
+	// its own has no message to start at.
+	if i := lastStarting(nodes, o); i >= 0 && int64(nodes[i].start) > k.ownerStart() {
+		out = k.close(o, out)
+		k.own(nodes[i].id, nil)
+		return out
+	}
+	u := it.GetUser()
+	boundary := it.GetCompaction() != nil || u != nil && u.GetAttachedTo() == "" && !u.GetSteer()
+	if n, ok := k.turns.node[k.state.GetOwner()]; boundary && ok && k.steers && (n.end != nil && o < *n.end || n.end == nil && n.unfinished) {
+		boundary = false
+	}
+	if boundary || k.state.GetOwner() == "" {
+		out = k.close(o, out)
+		r := &apppb.Turn{Id: externalID(o), Epoch: epoch, Start: o, External: true, StartedMs: it.GetAtMs(), EndedMs: it.GetAtMs()}
+		k.own(r.GetId(), r)
+		k.add(it)
+		return append(out, r)
+	}
+	if k.owner == nil {
+		return out
+	}
+	k.add(it)
+	return append(out, k.owner)
+}
+
+// own makes the turn id, found as r if found, the one items go to.
+func (k *scanning) own(id string, r *apppb.Turn) {
+	k.state.Owner, k.state.Seen, k.owner = id, nil, r
+}
+
+// ownerStart is where the turn items go to started; -1 before the first.
+func (k *scanning) ownerStart() int64 {
+	if k.owner != nil {
+		return int64(k.owner.GetStart())
+	}
+	if n, ok := k.turns.node[k.state.GetOwner()]; ok {
+		return int64(n.start)
+	}
+	return -1
+}
+
+// close ends the found turn items went to, if any, at o.
+func (k *scanning) close(o uint64, out []*apppb.Turn) []*apppb.Turn {
+	r := k.owner
+	if r == nil {
+		return out
+	}
+	r.End = &o
+	if r.Outcome == nil {
+		r.Outcome = &apppb.TurnOutcome{Status: apppb.TurnStatus_TURN_STATUS_COMPLETED}
+	}
+	if !slices.Contains(out, r) {
+		out = append(out, r)
+	}
+	return out
+}
+
+// add counts it to the found turn items go to.
+func (k *scanning) add(it *apppb.Item) {
+	r := k.owner
+	if at := it.GetAtMs(); at > r.GetEndedMs() {
+		r.EndedMs = at
+	}
+	if r.GetStartedMs() == 0 {
+		r.StartedMs = it.GetAtMs()
+	}
+	if it.GetInterruption() != nil {
+		// Stopped by its user: an agent outside the Node is not ended
+		// under it.
+		r.Outcome = &apppb.TurnOutcome{Status: apppb.TurnStatus_TURN_STATUS_CANCELLED}
+	}
+	u := it.GetUsage()
+	if u == nil || slices.Contains(k.state.GetSeen(), it.GetId()) {
+		return
+	}
+	if len(k.state.Seen) == maxSeenUsage {
+		k.state.Seen = slices.Delete(k.state.Seen, 0, 1)
+	}
+	k.state.Seen = append(k.state.Seen, it.GetId())
+	if r.Usage == nil {
+		r.Usage = &apppb.TurnUsage{}
+	}
+	countUsage(r.Usage, u, u.GetPriced())
+}
+
+// lastStarting is the index of the last of nodes, sorted by start, that
+// starts at or before o; -1 if none does.
+func lastStarting(nodes []nodeTurn, o uint64) int {
+	i, _ := slices.BinarySearchFunc(nodes, o+1, func(n nodeTurn, at uint64) int {
+		if n.start < at {
+			return -1
+		}
+		return 1
+	})
+	return i - 1
+}
+
+// nodeTurns are the turns this Node ran in the transcript under epoch,
+// by where they start; a first turn starts before there is an epoch.
+func (l *nodeTurnLog) under(epoch []byte) []nodeTurn {
+	var out []nodeTurn
+	for _, n := range l.node {
+		if bytes.Equal(n.epoch, epoch) || n.start == 0 {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(x, y nodeTurn) int {
+		if x.start != y.start {
+			return int(int64(x.start) - int64(y.start))
+		}
+		return strings.Compare(x.id, y.id)
+	})
+	return out
+}
+
+// readNodeTurns takes up into l the changes to the turns this Node ran of
+// session id since the last read.
+func (a *App) readNodeTurns(ctx context.Context, id string, l *nodeTurnLog) error {
+	if l.node == nil {
+		l.node = map[string]nodeTurn{}
+	}
+	for {
+		page, err := a.srv.Read(ctx, turnsOf(id), l.after, 256, 4<<20)
+		if err != nil {
+			return err
+		}
+		for _, e := range page.Rows {
+			l.after = e.Version
+			if e.Deleted {
+				delete(l.node, e.ID)
+				continue
+			}
+			r := &apppb.Turn{}
+			if proto.Unmarshal(e.Data, r) != nil || r.GetExternal() {
+				continue
+			}
+			l.node[r.GetId()] = nodeTurn{id: r.GetId(), epoch: r.GetEpoch(), start: r.GetStart(), end: r.End, unfinished: r.GetOutcome() == nil, price: priceOf(r)}
+		}
+		if !page.More {
+			return nil
+		}
+	}
+}
+
+// unmarkedSteers are the agents that record a message given to a running
+// turn as another user message, with nothing to tell it from a prompt.
+var unmarkedSteers = []string{"codex", "pi"}
+
+// loadScan takes up where the scan of session id left off.
+func (a *App) loadScan(ctx context.Context, id string) (*scanning, error) {
+	calls, err := a.loadModelCalls(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	k := &scanning{state: &apppb.TurnScan{}, turns: nodeTurnLog{node: map[string]nodeTurn{}}, calls: calls}
+	err = a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		k.steers = slices.Contains(unmarkedSteers, s.GetAgent())
+		b, ok, err := tx.Get(turnScans, id)
+		if err != nil || !ok {
+			return err
+		}
+		if err := proto.Unmarshal(b, k.state); err != nil {
+			k.state = &apppb.TurnScan{}
+			return nil
+		}
+		if strings.HasPrefix(k.state.GetOwner(), "x") {
+			r, ok, err := loadTurn(tx, id, k.state.GetOwner())
+			if err != nil {
+				return err
+			}
+			if !ok {
+				k.state = &apppb.TurnScan{}
+			}
+			k.owner = r
+		}
+		return nil
+	})
+	return k, err
+}
+
+func saveScan(tx state.Tx, id string, s *apppb.TurnScan) error {
+	b, err := proto.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return tx.Put(turnScans, id, b)
+}
+
+// dropExternal deletes the turns of session id found in its transcript.
+func (a *App) dropExternal(ctx context.Context, id string) error {
+	var drop []string
+	for after := uint64(0); ; {
+		page, err := a.srv.Read(ctx, turnsOf(id), after, 256, 4<<20)
+		if err != nil {
+			return err
+		}
+		for _, e := range page.Rows {
+			after = e.Version
+			if !e.Deleted && strings.HasPrefix(e.ID, "x") {
+				drop = append(drop, e.ID)
+			}
+		}
+		if !page.More {
+			break
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		for _, d := range drop {
+			if err := tx.Delete(turnsOf(id), d); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Vandra</string>
+	<key>CFBundleDisplayName</key>
+	<string>Vandra</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.vandra.app</string>
+	<key>CFBundleExecutable</key>
+	<string>Vandra</string>
+	<key>CFBundleIconFile</key>
+	<string>Vandra.icns</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A page you open beside a conversation can hear your microphone when you allow it.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>A page you open beside a conversation can see your camera when you allow it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Vandra finds your other machines on this network, and lets them find this one.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_vandra._tcp</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.vandra.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vandra</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>

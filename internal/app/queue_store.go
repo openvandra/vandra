@@ -1,0 +1,132 @@
+package app
+
+import (
+	"slices"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	queuePrefix = "queue/"
+	queueIndex  = "index"
+)
+
+func queueCollection(session string) string { return queuePrefix + session }
+
+// sessionQueue is a session's queue as one transaction sees it: the index
+// row, read once, and its entries, each in a row of its own, so changing
+// one rewrites neither the others nor the session.
+type sessionQueue struct {
+	tx      state.Tx
+	session string
+	index   *apppb.QueueIndex
+}
+
+func loadQueue(tx state.Tx, session string) (*sessionQueue, error) {
+	q := &sessionQueue{tx: tx, session: session, index: &apppb.QueueIndex{}}
+	b, ok, err := tx.Get(queueCollection(session), queueIndex)
+	if err != nil || !ok {
+		return q, err
+	}
+	return q, proto.Unmarshal(b, q.index)
+}
+
+func (q *sessionQueue) save() error {
+	return putMessage(q.tx, queueCollection(q.session), queueIndex, q.index)
+}
+
+// entry reads queued entry id.
+func (q *sessionQueue) entry(id int64) (*apppb.QueuedMessage, error) {
+	b, ok, err := q.tx.Get(queueCollection(q.session), turnID(id))
+	if err != nil || !ok {
+		return nil, err
+	}
+	m := &apppb.QueuedMessage{}
+	return m, proto.Unmarshal(b, m)
+}
+
+// queued reads entry id if it is in the queue, else nil.
+func (q *sessionQueue) queued(id int64) (*apppb.QueuedMessage, error) {
+	if !slices.Contains(q.index.GetOrder(), id) {
+		return nil, nil
+	}
+	return q.entry(id)
+}
+
+// entries reads the queue in order.
+func (q *sessionQueue) entries() ([]*apppb.QueuedMessage, error) {
+	out := make([]*apppb.QueuedMessage, 0, len(q.index.GetOrder()))
+	for _, id := range q.index.GetOrder() {
+		m, err := q.entry(id)
+		if err != nil {
+			return nil, err
+		}
+		if m != nil {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// starting is the entry about to start, or nil.
+func (q *sessionQueue) starting() *apppb.QueuedMessage { return q.index.GetStarting() }
+
+func (q *sessionQueue) put(m *apppb.QueuedMessage) error {
+	return putMessage(q.tx, queueCollection(q.session), turnID(m.GetId()), m)
+}
+
+// add names m and keeps it: as the starting entry, or queued, first with
+// ahead, within the queue's bounds.
+func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
+	if !start && (len(q.index.GetOrder()) >= maxQueued || q.index.GetBytes()+int64(len(m.GetText())) > maxQueuedBytes) {
+		return &state.Rejection{Code: "busy", Message: "a turn is running and the queue is full"}
+	}
+	q.index.Last++
+	m.Id = q.index.GetLast()
+	if start {
+		q.index.Starting = m
+		return q.save()
+	}
+	if err := q.put(m); err != nil {
+		return err
+	}
+	switch {
+	case ahead:
+		q.index.Order = slices.Insert(q.index.Order, 0, m.GetId())
+		q.index.Bytes += int64(len(m.GetText()))
+	default:
+		q.index.Order = append(q.index.Order, m.GetId())
+		q.index.Bytes += int64(len(m.GetText()))
+	}
+	return q.save()
+}
+
+// unlink takes m out of the order, keeping its row.
+func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
+	q.index.Order = slices.DeleteFunc(q.index.Order, func(id int64) bool { return id == m.GetId() })
+	q.index.Bytes -= int64(len(m.GetText()))
+}
+
+// remove drops queued entry m.
+func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
+	q.unlink(m)
+	if err := q.tx.Delete(queueCollection(q.session), turnID(m.GetId())); err != nil {
+		return err
+	}
+	return q.save()
+}
+
+// start makes queued entry m the starting one.
+func (q *sessionQueue) start(m *apppb.QueuedMessage) error {
+	q.index.Starting = m
+	return q.remove(m)
+}
+
+// clearStarting drops the starting entry, handed to the agent or
+// cancelled before it was.
+func (q *sessionQueue) clearStarting() error {
+	q.index.Starting = nil
+	return q.save()
+}

@@ -1,0 +1,8 @@
+version: v2
+inputs:
+  - directory: proto
+    paths: [proto/vandra/app]
+plugins:
+  - local: packages/app/node_modules/.bin/protoc-gen-es
+    out: packages/app/src/gen
+    opt: [target=ts, import_extension=ts]

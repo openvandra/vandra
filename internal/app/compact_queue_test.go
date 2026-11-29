@@ -1,0 +1,116 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// queueKinds names a session's queue, a compaction as "<compact>".
+func queueKinds(queue []*apppb.QueuedMessage) string {
+	var out []string
+	for _, q := range queue {
+		if q.GetCommand().GetCompact() != nil {
+			out = append(out, "<compact>")
+		} else {
+			out = append(out, q.GetText())
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func compactNow() *apppb.CompactSession { return &apppb.CompactSession{SessionId: sid} }
+
+func TestCompactionQueuesInOrderDuringATurn(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.must("session.send", send("a"))
+	f.started("a")
+	f.must("session.send", send("b"))
+	f.must("session.compact", compactNow())
+	f.must("session.compact", compactNow())
+	f.must("session.send", send("/compact \n"))
+	f.must("session.send", send("c"))
+	if q := queueKinds(f.queue(sid)); q != "b,<compact>,c" {
+		t.Fatalf("queue %q", q)
+	}
+	g.release <- nil
+	f.started("b")
+	g.release <- nil
+	f.started("compact")
+	if s := f.session(sid); queueKinds(f.queue(sid)) != "c" || s.GetTurns() != 3 {
+		t.Fatalf("compaction turn %v", s)
+	}
+	g.release <- nil
+	f.started("c")
+	g.release <- nil
+	f.waitIdle(sid)
+	if g.calls.Load() != 1 || f.session(sid).GetTurns() != 4 {
+		t.Fatalf("compactions %d, session %v", g.calls.Load(), f.session(sid))
+	}
+}
+
+func TestQueuedCompactionCanBeRemovedOrRunButNotEdited(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.must("session.send", send("a"))
+	f.started("a")
+	f.must("session.compact", compactNow())
+	f.must("session.send", send("b"))
+	id := f.queue(sid)[0].GetId()
+	f.reject("invalid", "session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: "text"})
+	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: id})
+	f.must("session.compact", compactNow())
+	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.waitIdle(sid)
+	if q := queueKinds(f.queue(sid)); q != "b,<compact>" {
+		t.Fatalf("queue %q", q)
+	}
+	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].GetId(), Run: true})
+	f.started("compact")
+	g.release <- nil
+	f.started("b")
+	g.release <- nil
+	f.waitIdle(sid)
+	if g.calls.Load() != 1 {
+		t.Fatalf("%d compactions", g.calls.Load())
+	}
+}
+
+func TestCompactionIsRefusedForAnAgentThatCannotWhileRunning(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("a"))
+	f.started("a")
+	f.reject("unavailable", "session.compact", compactNow())
+	// The agent's own command, if it has one, stays a message.
+	f.must("session.send", send("/compact"))
+	if q := queueKinds(f.queue(sid)); q != "/compact" {
+		t.Fatalf("queue %q", q)
+	}
+	f.agent.release <- nil
+	f.started("/compact")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+func TestQueuedEntriesSurviveARestartInOrder(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.stop()
+	f.must("session.compact", compactNow())
+	f.must("session.send", send("b"))
+	f.must("session.compact", compactNow())
+	if s := f.session(sid); f.starting(sid).GetCommand().GetCompact() == nil || queueKinds(f.queue(sid)) != "b,<compact>" {
+		t.Fatalf("before restart %v", s)
+	}
+	f.restart()
+	f.started("compact")
+	g.release <- nil
+	f.started("b")
+	g.release <- nil
+	f.started("compact")
+	g.release <- nil
+	f.waitIdle(sid)
+	if g.calls.Load() != 2 || f.session(sid).GetTurns() != 3 {
+		t.Fatalf("compactions %d, session %v", g.calls.Load(), f.session(sid))
+	}
+}

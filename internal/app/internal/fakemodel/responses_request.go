@@ -1,0 +1,84 @@
+package fakemodel
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+// ResponsesRequest is a Responses API request.
+type ResponsesRequest struct {
+	Model        string
+	Instructions string
+	Input        []json.RawMessage
+	Tools        []string
+	Stream       bool
+	Header       http.Header
+	Body         json.RawMessage
+}
+
+type inputItem struct {
+	Type    string
+	Role    string
+	Output  json.RawMessage
+	Content []struct{ Type, Text string }
+}
+
+// FunctionOutputs returns tool outputs after the last user message.
+func (r ResponsesRequest) FunctionOutputs() []string {
+	var outputs []string
+	for _, raw := range r.Input {
+		var item inputItem
+		if json.Unmarshal(raw, &item) != nil {
+			continue
+		}
+		if item.Type == "message" && item.Role == "user" {
+			outputs = nil
+		}
+		if !strings.HasSuffix(item.Type, "_output") {
+			continue
+		}
+		var text string
+		if json.Unmarshal(item.Output, &text) != nil {
+			var parts []struct{ Text string }
+			if json.Unmarshal(item.Output, &parts) != nil {
+				continue
+			}
+			texts := make([]string, len(parts))
+			for i, part := range parts {
+				texts[i] = part.Text
+			}
+			text = strings.Join(texts, "\n")
+		}
+		outputs = append(outputs, text)
+	}
+	return outputs
+}
+
+// LastUserText joins input_text parts in the last user message.
+func (r ResponsesRequest) LastUserText() string {
+	for i := len(r.Input) - 1; i >= 0; i-- {
+		var item inputItem
+		if json.Unmarshal(r.Input[i], &item) != nil || item.Type != "message" || item.Role != "user" {
+			continue
+		}
+		var texts []string
+		for _, part := range item.Content {
+			if part.Type == "input_text" {
+				texts = append(texts, part.Text)
+			}
+		}
+		return strings.Join(texts, "\n")
+	}
+	return ""
+}
+
+func (r ResponsesRequest) clone() ResponsesRequest {
+	r.Header, r.Body, r.Tools = r.Header.Clone(), slices.Clone(r.Body), slices.Clone(r.Tools)
+	r.Input = slices.Clone(r.Input)
+	for i := range r.Input {
+		r.Input[i] = slices.Clone(r.Input[i])
+	}
+	return r
+}

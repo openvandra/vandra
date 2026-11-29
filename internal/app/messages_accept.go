@@ -1,0 +1,101 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// maxMessageText bounds what one message says.
+	maxMessageText = 64 << 10
+	// maxHops bounds a chain of asks, each asking the next.
+	maxHops = 8
+)
+
+// accept takes d, which node sent, for a session of this Node: a reply
+// settles the ask it answers, anything else goes to the session's agent.
+func (a *App) accept(tx state.Tx, node keywire.NodeID, d *apppb.Deliver) error {
+	m, err := a.parseIn(d.GetUri(), uri.KindMessage)
+	if err != nil {
+		return err
+	}
+	from, err := a.parseIn(d.GetFrom().GetUri(), uri.KindSession)
+	if err != nil {
+		return err
+	}
+	if m.Node != uri.ID(node) || from.Node != m.Node || from.Session != m.Session {
+		return &state.Rejection{Code: "forbidden", Message: "a Node delivers only what its own sessions send"}
+	}
+	switch {
+	case len(d.GetText()) > maxMessageText:
+		return &state.Rejection{Code: "too_large", Message: "a message says at most 64 KiB"}
+	case d.GetHops() > maxHops:
+		return &state.Rejection{Code: "too_many_hops", Message: "the chain of asks is too long"}
+	}
+	// The Node it came from is named here, as this one's roster knows it.
+	d.From.Node = a.nodeName(node)
+	in := &apppb.Inbound{Uri: d.GetUri(), Kind: d.GetKind(), Text: d.GetText(), ReplyTo: d.GetReplyTo(),
+		Session: d.GetTo(), From: d.GetFrom(), ReceivedMs: time.Now().UnixMilli(), Hops: d.GetHops()}
+	switch d.GetKind() {
+	case apppb.MessageKind_MESSAGE_KIND_REPLY:
+		return a.settle(tx, in)
+	case apppb.MessageKind_MESSAGE_KIND_NOTICE:
+		if d.GetReplyTo() != "" {
+			return a.settle(tx, in)
+		}
+		return a.hand(tx, m.Message.String(), in)
+	case apppb.MessageKind_MESSAGE_KIND_MESSAGE, apppb.MessageKind_MESSAGE_KIND_ASK:
+		return a.hand(tx, m.Message.String(), in)
+	}
+	return invalid("unknown kind of message")
+}
+
+// hand gives in to its session's agent: it starts a turn, or follows the
+// running one.
+func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
+	if _, ok, err := tx.Get(inbox, id); err != nil || ok {
+		return err
+	}
+	s, err := loadSession(tx, in.GetSession())
+	if err != nil {
+		return err
+	}
+	if a.agent(s.GetAgent()) == nil {
+		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on that Node"}
+	}
+	b, err := proto.Marshal(in)
+	if err != nil {
+		return err
+	}
+	if err := tx.Put(inbox, id, b); err != nil {
+		return err
+	}
+	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}, false)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		// An agent waiting for some sessions hears any other at once.
+		a.interrupted(s.GetId())
+	}
+	return saveIf(tx, s, changed)
+}
+
+// deliverHandler takes "messages.deliver" from another Node, which must be
+// the Node its sender is on.
+func (a *App) deliverHandler(_ context.Context, call state.Call) error {
+	if call.Peer.Role != keywire.RoleOwner {
+		return &state.Rejection{Code: "forbidden", Message: "only Nodes deliver messages"}
+	}
+	var d apppb.Deliver
+	if err := proto.Unmarshal(call.Payload, &d); err != nil {
+		return invalid("malformed message")
+	}
+	return a.accept(call.Tx, call.Peer.Node, &d)
+}

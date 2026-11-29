@@ -1,0 +1,45 @@
+# Local, never committed. No trailing slash: it must match a symlink, not
+# only a directory.
+/docs
+
+# Build output
+/bin/
+dist/
+.build/
+*.app
+*.tsbuildinfo
+
+# Dependencies and caches
+node_modules/
+coverage/
+test-results/
+.vitest/
+playwright-report/
+
+# Runtime data
+.vandra/
+*.sqlite
+*.sqlite-*
+*.db
+*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Tools
+.claude/settings.local.json
+.claude/worktrees/
+.codex/
+.playwright-mcp/
+
+# OS and editors
+.DS_Store
+.idea/
+
+# Windows resources, made by scripts/build-windows.sh
+*.syso

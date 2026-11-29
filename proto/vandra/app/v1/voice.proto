@@ -1,0 +1,162 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+// Dictation: a device streams what its microphone hears to a Node, which
+// has a speech recognition engine make out the words and sends them back
+// as they come. The Network's Nodes share which engine to use and how to
+// reach it, its secrets included; a secret never reaches a device.
+
+// VoiceEngineKind is the speech recognition engine the Network uses.
+enum VoiceEngineKind {
+  // None: dictation is off.
+  VOICE_ENGINE_KIND_UNSPECIFIED = 0;
+  // Volcengine's (Doubao's) streaming speech recognition.
+  VOICE_ENGINE_KIND_VOLC = 1;
+  // A WebSocket service that makes out words as it hears them, speaking
+  // the streaming recognition protocol of hark's "ws" engine.
+  VOICE_ENGINE_KIND_WS = 2;
+}
+
+// Voice is how the Network makes out speech, as this Node holds it, with
+// no secret: collection "voice" has one entity, id "voice", once a device
+// set it, and none after it was removed.
+message Voice {
+  VoiceEngineKind kind = 1;
+  // volc is set for VOICE_ENGINE_KIND_VOLC alone, ws for _WS alone.
+  VolcVoice volc = 2;
+  WsVoice ws = 3;
+  // changed_ms is when a device last changed it.
+  int64 changed_ms = 4;
+}
+
+// VolcVoice is a Volcengine engine without its keys.
+message VolcVoice {
+  // resource_id, empty for Volcengine's default; urls, none for its
+  // default address.
+  string resource_id = 1;
+  repeated string urls = 2;
+  // key_hint is the end of the API key, or of the access key where the
+  // older app key and access key sign in, such as "…a1b2".
+  string key_hint = 3;
+  // app_key is set where the older app key and access key sign in; it is
+  // not secret.
+  string app_key = 4;
+}
+
+// WsVoice is a WebSocket engine without its token.
+message WsVoice {
+  // urls are the addresses of the one engine, ws:// or wss://, such as
+  // one on the local network and one public; each Node uses the best it
+  // reaches.
+  repeated string urls = 1;
+  // token_set says whether a bearer token is sent.
+  bool token_set = 2;
+}
+
+// Command "voice.save" sets how the Network makes out speech, for every
+// Node of it. A secret left empty keeps the one held for the same kind of
+// engine; a new kind needs its own. Refused as invalid if a field is
+// malformed or a needed secret is missing.
+message SaveVoice {
+  VoiceEngineKind kind = 1;
+  SaveVolcVoice volc = 2;
+  SaveWsVoice ws = 3;
+}
+
+// SaveVolcVoice signs in with api_key, or with app_key and access_key.
+message SaveVolcVoice {
+  string api_key = 1;
+  string app_key = 2;
+  string access_key = 3;
+  string resource_id = 4;
+  repeated string urls = 5;
+}
+
+message SaveWsVoice {
+  repeated string urls = 1;
+  string token = 2;
+  // clear_token stops sending a token.
+  bool clear_token = 3;
+}
+
+// Command "voice.remove" turns dictation off for the Network.
+message RemoveVoice {}
+
+// Channel "voice.dictate", with StartDictation as its payload, makes out
+// the words of one take. The device sends the audio as it records it: raw
+// PCM, signed 16-bit little-endian, 16 kHz, mono, a positive even number
+// of bytes per message; then an empty message once the take is done, and
+// nothing after it. The Node sends a Dictation each time the words change,
+// the last one once the engine has made out all it heard, then ends the
+// channel. A device that ends or abandons the channel first drops the take. Only the Network's devices
+// may open it; it fails with "unavailable" while no engine is set, or
+// neither this Node nor another of the Network reaches the engine, and
+// with "invalid" for a take too long. A Node that does not reach the
+// engine itself has the reachable Node with the lowest latency make out
+// the take, over channel "voice.forward".
+message StartDictation {
+  // language is a BCP 47 tag the speaker is likely to use, such as
+  // "zh-CN"; empty to let the engine tell.
+  string language = 1;
+}
+
+// Dictation is the words made out so far: text will not change, interim,
+// which follows it, may. The words are text then interim, joined as they
+// are: where a language puts spaces, they are in them.
+message Dictation {
+  string text = 1;
+  string interim = 2;
+}
+
+// The Nodes of a Network share the voice setting as they share the
+// Cloudflare token: each asks the others and takes what is newer. Only the
+// Network's other Nodes may ask.
+
+// Query "voice.shared" answers SharedVoice, the setting as this Node holds
+// it, secrets included: all empty if it never held one.
+message GetSharedVoice {}
+
+// SharedVoice is the Network's voice setting, or, if removed, that a
+// device removed it at changed_ms. The later change wins; at a tie, a
+// removal, then the larger sum of it.
+message SharedVoice {
+  VoiceEngineKind kind = 1;
+  SaveVolcVoice volc = 2;
+  SaveWsVoice ws = 3;
+  int64 changed_ms = 4;
+  bool removed = 5;
+}
+
+// Query "voice.changed" tells a Node that the asking one's setting
+// changed, so that it asks for it.
+message VoiceChanged {}
+
+// VoiceReach is whether this Node reaches the Network's engine, as it
+// last probed it: collection "voice.reach" has one entity, id
+// "voice.reach", while an engine is set. Probing opens no take and sends
+// no audio.
+message VoiceReach {
+  bool reachable = 1;
+  // url is the address used: one of the setting's urls, or the engine's
+  // default address where it has none of its own.
+  string url = 2;
+  // latency_ms is how long reaching that address took.
+  int32 latency_ms = 3;
+  // probed_ms is when it was last probed; changed_ms, the setting probed.
+  int64 probed_ms = 4;
+  int64 changed_ms = 5;
+}
+
+// Query "voice.reach" answers VoiceReach to the Network's other Nodes:
+// how this Node reaches the engine, so that one which does not can choose
+// where to forward a take.
+message GetVoiceReach {}
+
+// Channel "voice.forward", with StartDictation as its payload, makes out
+// a take a device gave another Node of the Network, which did not reach
+// the engine itself: it carries what "voice.dictate" does. Only the
+// Network's other Nodes may open it; a Node never forwards a take it was
+// forwarded, and fails with "unavailable" if it does not reach the engine.

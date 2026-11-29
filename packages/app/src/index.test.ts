@@ -1,0 +1,105 @@
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import { fromBinary } from "@bufbuild/protobuf";
+import { expect, test, vi } from "vitest";
+import {
+  AnswerRequestSchema,
+  AppCommands,
+  CreateSessionSchema,
+  EditQueuedSchema,
+  RenameNetworkSchema,
+  ReorderQueueSchema,
+  renameNetwork,
+} from "./index.ts";
+
+test("renaming waits for the Node's query result and propagates failures", async () => {
+  const reply = Promise.withResolvers<Uint8Array>();
+  const query = vi.fn((_method: string, _payload: Uint8Array) => reply.promise);
+  const client = { query } as unknown as Remote;
+  const done = vi.fn();
+  const renamed = renameNetwork(client, "Avery Chen").then(done);
+  const [method, payload] = query.mock.calls[0]!;
+  expect(method).toBe("network.rename");
+  expect(fromBinary(RenameNetworkSchema, payload).name).toBe("Avery Chen");
+  await Promise.resolve();
+  expect(done).not.toHaveBeenCalled();
+  reply.resolve(new Uint8Array());
+  await renamed;
+  expect(done).toHaveBeenCalledOnce();
+  query.mockRejectedValueOnce(new Error("not an owner"));
+  await expect(renameNetwork(client, "Morgan Li")).rejects.toThrow("not an owner");
+});
+
+test("queue commands carry message ids and return the Node outcome", async () => {
+  const sent: [string, Uint8Array][] = [];
+  const outcome: CommandOutcome = { accepted: false, code: "invalid", message: "queue changed" };
+  const client = {
+    command(name: string, payload: Uint8Array): Promise<CommandOutcome> {
+      sent.push([name, payload]);
+      return Promise.resolve(outcome);
+    },
+  } as unknown as Remote;
+  const app = new AppCommands(client);
+  const id = 9007199254740993n;
+  expect(await app.editQueued("s", id, "edited")).toBe(outcome);
+  expect(await app.reorderQueue("s", [id + 1n, id])).toBe(outcome);
+  expect(sent.map(([name]) => name)).toEqual(["session.editQueued", "session.reorderQueue"]);
+  expect(fromBinary(EditQueuedSchema, sent[0]![1])).toMatchObject({
+    sessionId: "s",
+    id,
+    text: "edited",
+  });
+  expect(fromBinary(ReorderQueueSchema, sent[1]![1])).toMatchObject({
+    sessionId: "s",
+    ids: [id + 1n, id],
+  });
+});
+
+test("commands carry their payloads", async () => {
+  const sent: [string, Uint8Array][] = [];
+  const client = {
+    command(name: string, payload: Uint8Array): Promise<CommandOutcome> {
+      sent.push([name, payload]);
+      return Promise.resolve({ accepted: true });
+    },
+  } as unknown as Remote;
+  const app = new AppCommands(client);
+  await app.createSession("s", "title", "/tmp/project", "claude");
+  await app.answer("r", "allow");
+  expect(sent.map(([n]) => n)).toEqual(["session.create", "request.answer"]);
+  expect(fromBinary(CreateSessionSchema, sent[0]![1])).toMatchObject({
+    id: "s",
+    title: "title",
+    cwd: "/tmp/project",
+    agent: "claude",
+  });
+  expect(fromBinary(AnswerRequestSchema, sent[1]![1])).toMatchObject({
+    requestId: "r",
+    optionId: "allow",
+    message: "",
+  });
+});
+
+test("creation carries model and permission settings", async () => {
+  const sent: Uint8Array[] = [];
+  const app = new AppCommands({
+    command: (_name: string, payload: Uint8Array) => {
+      sent.push(payload);
+      return Promise.resolve({ accepted: false, code: "invalid", message: "Invalid branch" });
+    },
+  } as unknown as Remote);
+  expect(
+    await app.createSession("s", "title", "/work/orchard", "codex", {
+      permission: "ask",
+      provider: "relay",
+      model: "fast",
+      effort: "",
+    }),
+  ).toMatchObject({ accepted: false, message: "Invalid branch" });
+  expect(fromBinary(CreateSessionSchema, sent[0]!)).toMatchObject({
+    cwd: "/work/orchard",
+    permission: "ask",
+    provider: "relay",
+    model: "fast",
+    effort: "",
+  });
+});

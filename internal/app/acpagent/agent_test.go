@@ -1,0 +1,408 @@
+package acpagent
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+)
+
+// fakeEnv, set, makes the test binary the fake agent, with these options.
+const fakeEnv = "VANDRA_FAKE_ACP"
+
+func TestMain(m *testing.M) {
+	if o := os.Getenv(fakeEnv); o != "" {
+		var opts fakeacp.Options
+		_ = json.Unmarshal([]byte(o), &opts)
+		if fakeacp.Serve(os.Stdin, os.Stdout, opts) != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func fake(t *testing.T, o fakeacp.Options) *Agent {
+	t.Helper()
+	if o.Dir == "" {
+		o.Dir = t.TempDir()
+	}
+	b, _ := json.Marshal(o)
+	a, err := New(ctx(t), Config{
+		Name:    "Fake",
+		Command: acp.Command{Path: os.Args[0], Env: append(os.Environ(), fakeEnv+"="+string(b))},
+		Dir:     t.TempDir(),
+		Version: "1.2.3",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	return a
+}
+
+func ctx(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// output records what a turn reports.
+type output struct {
+	mu       sync.Mutex
+	bound    string
+	applied  bool
+	live     []*apppb.Item
+	commands []*apppb.Command
+	asked    chan *apppb.Request
+	answer   func(*apppb.Request) app.Answer
+}
+
+func (o *output) Live(l app.Live) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.live = append(o.live, l.Item)
+	return nil
+}
+
+func (o *output) Ask(ctx context.Context, r *apppb.Request) (app.Answer, error) {
+	if o.asked != nil {
+		o.asked <- r
+	}
+	if o.answer == nil {
+		<-ctx.Done()
+		return app.Answer{}, ctx.Err()
+	}
+	return o.answer(r), nil
+}
+
+func (o *output) Bind(native string) error { o.bound = native; return nil }
+func (o *output) Applied() error           { o.applied = true; return nil }
+func (o *output) Alive()                   {}
+func (o *output) Moved(string) error       { return nil }
+func (o *output) Commands(list []*apppb.Command) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.commands = list
+	return nil
+}
+func (o *output) Account(*apppb.AgentAccount, *apppb.AgentRestrictions) error   { return nil }
+func (o *output) Limits([]*apppb.LimitWindow) error                             { return nil }
+func (o *output) Call(context.Context, string, json.RawMessage) (string, error) { return "", nil }
+
+// items projects a session's transcript.
+func items(t *testing.T, a *Agent, s app.SessionRef) []*apppb.Item {
+	t.Helper()
+	f, err := os.Open(a.Transcript(s).Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var out []*apppb.Item
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		got, err := a.Project(sc.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, got...)
+	}
+	return out
+}
+
+func summary(items []*apppb.Item) string {
+	var out []string
+	for _, it := range items {
+		switch k := it.Kind.(type) {
+		case *apppb.Item_User:
+			out = append(out, "user:"+k.User.Text)
+		case *apppb.Item_Agent:
+			out = append(out, "agent:"+k.Agent.Text)
+		case *apppb.Item_Reasoning:
+			out = append(out, "thought:"+k.Reasoning.Text)
+		case *apppb.Item_ToolCall:
+			out = append(out, "call:"+k.ToolCall.Title)
+		case *apppb.Item_ToolResult:
+			r := "result:" + k.ToolResult.Output
+			if k.ToolResult.Error {
+				r += "!"
+			}
+			out = append(out, r)
+		case *apppb.Item_Usage:
+			out = append(out, "usage")
+		case *apppb.Item_Interruption:
+			out = append(out, "interrupted")
+		}
+	}
+	return strings.Join(out, " | ")
+}
+
+func TestATurnRecordsWhatTheAgentSaid(t *testing.T) {
+	a := fake(t, fakeacp.Options{})
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hello"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if out.bound == "" || !out.applied || len(out.commands) != 1 || out.commands[0].Name != "help" {
+		t.Fatalf("bound %q, applied %v, commands %v", out.bound, out.applied, out.commands)
+	}
+	s.Native = out.bound
+	got := items(t, a, s)
+	if want := "user:hello | thought:Thinking | agent:Heard: hello | usage"; summary(got) != want {
+		t.Fatalf("transcript %s", summary(got))
+	}
+	if u := got[3].GetUsage(); u.Input != 100 || u.CacheRead != 40 || u.Output != 7 || u.Window != 200000 {
+		t.Fatalf("usage %v", u)
+	}
+	// What was shown live is what the transcript keeps, by id.
+	reply := got[2]
+	var shown *apppb.Item
+	for _, it := range out.live {
+		if it.Id == reply.Id {
+			shown = it
+		}
+	}
+	if shown.GetAgent().GetText() != "Heard: hello" {
+		t.Fatalf("live %v", out.live)
+	}
+
+	// After its program restarts, the session is resumed.
+	a.Close()
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "again"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := summary(items(t, a, s)); !strings.HasSuffix(got, "user:again | thought:Thinking | agent:Heard: again | usage") {
+		t.Fatalf("transcript %s", got)
+	}
+}
+
+func TestPermissionRequestsAskThePerson(t *testing.T) {
+	for _, tc := range []struct {
+		option, want string
+	}{
+		{"allow", "call:ls | result:ran: ls | agent:Ran it."},
+		{"deny", "call:ls | result:denied! | agent:Not allowed."},
+		// An answer that is none of its options is the agent's rejection.
+		{"", "call:ls | result:denied! | agent:Not allowed."},
+	} {
+		a := fake(t, fakeacp.Options{})
+		out := &output{asked: make(chan *apppb.Request, 1), answer: func(*apppb.Request) app.Answer { return app.Answer{Option: tc.option} }}
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "run ls"}, out); err != nil {
+			t.Fatal(err)
+		}
+		r := <-out.asked
+		p := r.GetPermission()
+		if r.Call == "" || r.Id != "acp:"+r.Call || p.Title != "ls" || p.Input != `{"command":"ls"}` ||
+			len(p.Options) != 2 || p.Options[0].Kind != apppb.OptionKind_OPTION_KIND_ALLOW_ONCE || p.Options[1].Kind != apppb.OptionKind_OPTION_KIND_REJECT {
+			t.Fatalf("asked %v", r)
+		}
+		s.Native = out.bound
+		if got := summary(items(t, a, s)); !strings.Contains(got, tc.want) {
+			t.Fatalf("answered %q: %s", tc.option, got)
+		}
+	}
+}
+
+func TestStoppingATurnCancelsIt(t *testing.T) {
+	for _, prompt := range []string{"wait", "run sleep 100"} {
+		a := fake(t, fakeacp.Options{})
+		out := &output{asked: make(chan *apppb.Request, 1)}
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+		turn, stop := context.WithCancel(ctx(t))
+		done := make(chan error, 1)
+		go func() { done <- a.Turn(turn, s, app.Prompt{Text: prompt}, out) }()
+		if prompt == "wait" {
+			for !strings.Contains(summary(liveOf(out)), "agent:Working") {
+				time.Sleep(10 * time.Millisecond)
+			}
+		} else {
+			<-out.asked
+		}
+		stop()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("%s: stopped with %v", prompt, err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s: the turn did not stop", prompt)
+		}
+		s.Native = out.bound
+		if got := summary(items(t, a, s)); !strings.Contains(got, "interrupted") {
+			t.Fatalf("%s: %s", prompt, got)
+		}
+	}
+}
+
+func liveOf(o *output) []*apppb.Item {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]*apppb.Item(nil), o.live...)
+}
+
+func TestItDoesOnlyWhatInitializeSays(t *testing.T) {
+	bare := fake(t, fakeacp.Options{Bare: true})
+	if past, err := bare.History(ctx(t), 10); err != nil || past != nil {
+		t.Fatalf("history %v, %v", past, err)
+	}
+	out := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	if err := bare.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatal(err)
+	}
+	bare.Close()
+	s.Native = out.bound
+	if err := bare.Turn(ctx(t), s, app.Prompt{Text: "hi"}, &output{}); !errors.Is(err, ErrCannotContinue) {
+		t.Fatalf("went on with %v", err)
+	}
+
+	// One that lists sessions has history, including those it ran
+	// without Vandra.
+	full := fake(t, fakeacp.Options{})
+	p, err := full.Process(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside, err := p.NewSession(ctx(t), "/elsewhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Prompt(ctx(t), acp.PromptRequest{SessionID: outside.SessionID, Prompt: []acp.ContentBlock{{Type: "text", Text: "outside"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := full.Turn(ctx(t), app.SessionRef{ID: "v2", Cwd: "/w"}, app.Prompt{Text: "inside"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	past, err := full.History(ctx(t), 10)
+	if err != nil || len(past) != 2 || past[0].Title != "inside" || past[0].Cwd != "/w" || past[1].Native != outside.SessionID || past[0].Updated.IsZero() {
+		t.Fatalf("history %v, %v", past, err)
+	}
+}
+
+func TestATranscriptIsFilledFromTheAgentsReplay(t *testing.T) {
+	a := fake(t, fakeacp.Options{})
+	p, err := a.Process(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside, err := p.NewSession(ctx(t), "/elsewhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Prompt(ctx(t), acp.PromptRequest{SessionID: outside.SessionID, Prompt: []acp.ContentBlock{{Type: "text", Text: "outside"}}}); err != nil {
+		t.Fatal(err)
+	}
+	s := app.SessionRef{ID: "v1", Native: outside.SessionID, Cwd: "/elsewhere"}
+	path := a.Transcript(s).Path
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no transcript")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := summary(items(t, a, s)); got != "user:outside | agent:Heard: outside" {
+		t.Fatalf("transcript %s", got)
+	}
+	// Going on with it adds to the replay rather than replaying it again.
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "more"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := summary(items(t, a, s)); got != "user:outside | agent:Heard: outside | user:more | thought:Thinking | agent:Heard: more | usage" {
+		t.Fatalf("transcript %s", got)
+	}
+}
+
+func TestAProgramThatEndsIsStartedAgain(t *testing.T) {
+	a := fake(t, fakeacp.Options{})
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "exit"}, &output{}); err == nil || !strings.Contains(err.Error(), "exit") {
+		t.Fatalf("turn ended with %v", err)
+	}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "v2", Cwd: t.TempDir()}, app.Prompt{Text: "hi"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An agent that goes on by itself with a turn it was stopped in, as it
+// loads the session, is stopped before it runs a tool: whether it loads
+// to fill a transcript or to go on with the session in a turn.
+func TestATurnTheAgentGoesOnWithByItselfIsStopped(t *testing.T) {
+	stopped := func(t *testing.T, dir string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if _, err := os.Stat(filepath.Join(dir, "stopped")); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("not stopped")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "went-on")); err == nil {
+			t.Fatal("it went on")
+		}
+	}
+	stopTurn := func(t *testing.T, a *Agent, s app.SessionRef) string {
+		t.Helper()
+		out := &output{}
+		turn, stop := context.WithCancel(ctx(t))
+		done := make(chan error, 1)
+		go func() { done <- a.Turn(turn, s, app.Prompt{Text: "wait"}, out) }()
+		for !strings.Contains(summary(liveOf(out)), "Working") {
+			time.Sleep(10 * time.Millisecond)
+		}
+		stop()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("stopped with %v", err)
+		}
+		return out.bound
+	}
+
+	t.Run("filling a transcript", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{GoesOn: true, Dir: dir})
+		native := stopTurn(t, a, app.SessionRef{ID: "v1", Cwd: "/w"})
+		a.Close()
+		// Another plugin directory has no transcript of it.
+		b := fake(t, fakeacp.Options{GoesOn: true, Dir: dir})
+		s := app.SessionRef{ID: "v1", Native: native, Cwd: "/w"}
+		b.Transcript(s)
+		stopped(t, dir)
+		if got := summary(items(t, b, s)); strings.Contains(got, "Going on") {
+			t.Fatalf("transcript %s", got)
+		}
+	})
+	t.Run("going on in a turn", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{GoesOn: true, NoResume: true, Dir: dir})
+		s := app.SessionRef{ID: "v1", Cwd: "/w"}
+		s.Native = stopTurn(t, a, s)
+		a.Close()
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, &output{}); err != nil {
+			t.Fatal(err)
+		}
+		stopped(t, dir)
+		if got := summary(items(t, a, s)); strings.Contains(got, "Going on") || !strings.HasSuffix(got, "agent:Heard: hi | usage") {
+			t.Fatalf("transcript %s", got)
+		}
+	})
+}

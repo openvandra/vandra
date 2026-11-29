@@ -1,0 +1,157 @@
+package node
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+func TestLANSettingsRestart(t *testing.T) {
+	dir := t.TempDir()
+	m, _ := testLANManager(t, dir, nil)
+	if _, err := m.SetLAN(true); err != nil {
+		t.Fatal(err)
+	}
+	stat, err := os.Stat(filepath.Join(dir, "lan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !privateMode(stat.Mode()) {
+		t.Fatalf("settings mode: %o", stat.Mode().Perm())
+	}
+	m.Close()
+	restarted, _ := testLANManager(t, dir, nil)
+	if err := restarted.start(false); err != nil {
+		t.Fatal(err)
+	}
+	if info := restarted.Info(); !info.Enabled || info.Fixed || info.Error != "" || len(info.URLs) != 1 {
+		t.Fatalf("restart: %+v", info)
+	}
+	for _, s := range lanServers(restarted) {
+		requestLAN(t, s)
+	}
+	if _, err := restarted.SetLAN(false); err != nil {
+		t.Fatal(err)
+	}
+	restarted.Close()
+	off, _ := testLANManager(t, dir, nil)
+	if err := off.start(false); err != nil || off.Info().Enabled || len(lanServers(off)) != 0 {
+		t.Fatalf("off did not survive restart: %+v, %v", off.Info(), err)
+	}
+}
+
+func TestLANServedUntilTurnedOff(t *testing.T) {
+	dir := t.TempDir()
+	m, _ := testLANManager(t, dir, nil)
+	m.byDefault = true
+	if err := m.start(false); err != nil {
+		t.Fatal(err)
+	}
+	if info := m.Info(); !info.Enabled || len(info.URLs) == 0 {
+		t.Fatalf("a new Node does not serve its network: %+v", info)
+	}
+	if _, err := m.SetLAN(false); err != nil {
+		t.Fatal(err)
+	}
+	m.Close()
+	off, _ := testLANManager(t, dir, nil)
+	off.byDefault = true
+	if err := off.start(false); err != nil || off.Info().Enabled {
+		t.Fatalf("turned off, served again: %+v, %v", off.Info(), err)
+	}
+}
+
+func TestLANSettingsRejectBrokenFiles(t *testing.T) {
+	for _, tc := range []struct{ name, data, want string }{
+		{"oversized", strings.Repeat(" ", maxLANFile+1), "too large"},
+		{"garbled", "{broken", "malformed"},
+		{"trailing JSON", "{} {}", "malformed"},
+		{"wrong type", `{"enabled":"yes"}`, "malformed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "lan.json"), []byte(tc.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadLAN(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("load error: %v", err)
+			}
+			p := &lanPublications{}
+			m, _ := testLANManager(t, dir, p.publish)
+			if err := m.start(false); err != nil {
+				t.Fatalf("saved setting stopped startup: %v", err)
+			}
+			if info, count := p.snapshot(); !strings.Contains(info.Error, tc.want) || len(info.URLs) != 0 || count != 1 {
+				t.Fatalf("broken file publication: %+v (%d)", info, count)
+			}
+		})
+	}
+}
+
+func TestLANSettingsPersistenceFailure(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "lan.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := testLANManager(t, dir, nil)
+	info, err := m.SetLAN(true)
+	if err == nil || !strings.Contains(info.Error, "persist LAN") || !info.Enabled || len(info.URLs) != 1 {
+		t.Fatalf("persistence failure lost live setting: %+v, %v", info, err)
+	}
+	for _, s := range lanServers(m) {
+		requestLAN(t, s)
+	}
+}
+
+func TestLANManagerFixed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lan.json")
+	if err := os.WriteFile(path, []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := testLANManager(t, dir, nil)
+	if err := m.start(true); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		info, err := m.SetLAN(enabled)
+		if !errors.Is(err, app.ErrLANFixed) || !info.Fixed || !info.Enabled || len(info.URLs) != 1 {
+			t.Fatalf("fixed: %+v, %v", info, err)
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "broken" {
+		t.Fatalf("fixed overwrote settings: %q, %v", b, err)
+	}
+}
+
+func TestLANStartupBindFailure(t *testing.T) {
+	for _, fixed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "saved", true: "flag"}[fixed], func(t *testing.T) {
+			dir := t.TempDir()
+			if !fixed {
+				if err := saveLAN(dir, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := &lanPublications{}
+			m, n := testLANManager(t, dir, p.publish)
+			n.fail = true
+			if err := m.start(fixed); (err != nil) != fixed {
+				t.Fatalf("startup failure: %v (fixed %v)", err, fixed)
+			}
+			if info, count := p.snapshot(); info.Error == "" || len(info.URLs) != 0 || info.Fixed != fixed || !info.Enabled || count != 1 {
+				t.Fatalf("startup publication: %+v (%d)", info, count)
+			}
+			if fixed {
+				if _, err := os.Stat(filepath.Join(dir, "lan.json")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("flags persisted settings: %v", err)
+				}
+			}
+		})
+	}
+}

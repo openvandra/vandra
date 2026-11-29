@@ -1,0 +1,342 @@
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import type { SentFile } from "@vandra/app";
+import {
+  type ReactNode,
+  type Ref,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type {
+  ComposerActions,
+  ComposerLabels,
+  ComposerTakeoverLabels,
+} from "@/components/composer";
+import {
+  Composer,
+  ComposerAttach,
+  ComposerAttachments,
+  ComposerEditor,
+  type ComposerFollowUp,
+  ComposerSubmit,
+  ComposerTakeover,
+  ComposerToolbar,
+  type ComposerValue,
+} from "@/components/composer";
+import { FieldError } from "@/components/ui/field";
+import type { MessageFile } from "../node/keptCommands.ts";
+import { contentLang } from "../shared/contentLang.ts";
+import { t } from "../shared/messages.ts";
+import { askToNotify } from "../shared/shell.ts";
+import {
+  attachmentsOf,
+  chips,
+  messageFiles,
+  placeFiles,
+  queueable,
+  ready,
+  useUploads,
+} from "./attachments.ts";
+import { ComposerDictation, useVoice } from "./ComposerDictation.tsx";
+import { MentionLook } from "./MentionLook.tsx";
+import { markdownProps } from "./markdownProps.ts";
+import { StartOpener, StartPicker } from "./StartPicker.tsx";
+import { said } from "./said.ts";
+import { useEnterSends } from "./useEnterSends.ts";
+
+export type ComposerStatus = "ready" | "running" | "stopping";
+
+// SessionComposerHandle loads a message into the composer, after any draft.
+// Files yet uploaded come too, as data, and are uploaded again.
+export type SessionComposerHandle = {
+  load: (text: string, attachments: SentFile[], waiting?: { name: string; data: Blob }[]) => void;
+};
+
+// ComposerState is a message box's draft, its files, and its sending:
+// one for each session, for every box that edits it.
+export type ComposerState = ReturnType<typeof useComposerState>;
+
+// useComposerState holds a session's draft for the boxes that show it.
+export function useComposerState(
+  upload?: (data: Uint8Array) => Promise<string>,
+  uploadScope?: string,
+) {
+  // The draft lives outside React state, so a keystroke renders only the
+  // boxes that show it, not the conversation that holds them.
+  const [draft] = useState(newDraft);
+  const [error, setError] = useState("");
+  const files = useUploads(upload ?? noUpload, t("files.tooLarge"), failed, uploadScope);
+  // Each message waits for the one before to be accepted, so that the
+  // Node queues them in the order they were sent.
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  return { draft, setDraft: draft.set, error, setError, files, sending };
+}
+
+type Draft = ReturnType<typeof newDraft>;
+
+function newDraft() {
+  let value: ComposerValue = [];
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set(next: ComposerValue | ((current: ComposerValue) => ComposerValue)) {
+      const v = typeof next === "function" ? next(value) : next;
+      if (v === value) return;
+      value = v;
+      for (const l of listeners) l();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+function useDraft(d: Draft) {
+  return useSyncExternalStore(d.subscribe, d.get);
+}
+
+type SessionComposerProps = Parameters<typeof SessionComposerBox>[0];
+
+// SessionComposer is the message box of a session, or of one about to
+// start. The message stays in it until the Node accepts it. Boxes given
+// one state edit one draft.
+export function SessionComposer({
+  state,
+  ...props
+}: Omit<SessionComposerProps, "state"> & { state?: ComposerState }) {
+  return state ? (
+    <SessionComposerBox {...props} state={state} />
+  ) : (
+    <OwnSessionComposer {...props} />
+  );
+}
+
+function OwnSessionComposer(props: Omit<SessionComposerProps, "state">) {
+  const state = useComposerState(props.upload, props.uploadScope);
+  return <SessionComposerBox {...props} state={state} />;
+}
+
+function SessionComposerBox({
+  state,
+  ref,
+  status,
+  canSend,
+  onSend,
+  onSendFiles,
+  onStop,
+  above,
+  context,
+  tools,
+  suggestions,
+  notice,
+  upload,
+  request,
+  requestStatus,
+  aside = false,
+  onAsideChange,
+  inlineFiles = false,
+  voice,
+}: {
+  state: ComposerState;
+  ref?: Ref<SessionComposerHandle>;
+  status: ComposerStatus;
+  // canSend says whether text, with files files, can be sent.
+  canSend: (text: string, files: number) => boolean;
+  // steer gives this message to the running turn, which takes it between its
+  // steps, rather than queueing it.
+  onSend: (text: string, attachments: SentFile[], steer: boolean) => Promise<CommandOutcome>;
+  // onSendFiles, where given, sends in onSend's place, and takes files yet
+  // to be uploaded with the message rather than waiting for them.
+  onSendFiles?: (text: string, files: MessageFile[], steer: boolean) => Promise<CommandOutcome>;
+  // upload gives the Node a file to send; without it no files are taken.
+  upload?: (data: Uint8Array) => Promise<string>;
+  // Uploaded blobs belong to one Node; local files transfer when it changes.
+  uploadScope?: string;
+  onStop?: () => void;
+  // above sits over the box, outside it: e.g. a new conversation's choices.
+  above?: ReactNode;
+  // context is the row above the text, e.g. a ComposerContext.
+  context?: ReactNode;
+  // tools go in the bar below the text, before the send button.
+  tools?: ReactNode;
+  // suggestions open from the text as it is typed, e.g. ComposerSuggestions.
+  suggestions?: ReactNode;
+  // notice says something about the session above the box, e.g. that a
+  // change could not be put in force.
+  notice?: string;
+  // request is what the agent waits for, shown in the composer's place;
+  // requestStatus says it over it.
+  request?: ReactNode;
+  requestStatus?: string;
+  // aside says the reader has set the request aside to chat; without
+  // onAsideChange it cannot be.
+  aside?: boolean;
+  onAsideChange?: (aside: boolean) => void;
+  // inlineFiles says the agent is given files where they sit in the text,
+  // so they are put there.
+  inlineFiles?: boolean;
+  // voice is the Node words are dictated to, where it has an engine.
+  voice?: Remote;
+}) {
+  const { setDraft, error, setError, files, sending } = state;
+  const draft = useDraft(state.draft);
+  const enterSends = useEnterSends();
+  // The directory of a new conversation being picked to mention.
+  const [starting, setStarting] = useState<string>();
+  const actions = useRef<ComposerActions>(null);
+  useImperativeHandle(ref, () => ({
+    load(text, attachments, waiting = []) {
+      const value: ComposerValue = [
+        ...placeFiles(text, attachments, files.load(attachments)),
+        ...(waiting.length
+          ? files.add(waiting.map(({ name, data }) => new File([data], name, { type: data.type })))
+          : []),
+      ];
+      setDraft((current) => appendDraft(current, value));
+    },
+  }));
+  const sendable = (message: ComposerValue) =>
+    onSendFiles
+      ? queueable(message, files.uploads) && canSend(said(message), chips(message).length)
+      : ready(message, files.uploads) &&
+        canSend(said(message), attachmentsOf(message, files.uploads).length);
+  const empty = (message: ComposerValue) =>
+    said(message).trim() === "" && chips(message).length === 0;
+  const errorId = useId();
+  const dictates = useVoice(voice) !== undefined;
+  const submit = (
+    message: ComposerValue,
+    _: unknown,
+    options: { followUp: ComposerFollowUp; talk: boolean },
+  ) => {
+    if (!sendable(message)) return;
+    const sent = said(message);
+    const attachments = attachmentsOf(message, files.uploads);
+    // Sending is when the reader may want to hear back.
+    askToNotify();
+    // Words talked are sent alone; the draft stays in the box.
+    if (!options.talk) setDraft([]);
+    const taken = files.take(message);
+    // Handed over at once, so that it is kept even before those sent ahead
+    // of it are answered; their answers are heard in order.
+    const steer = options.followUp === "steer";
+    const answer = onSendFiles
+      ? onSendFiles(sent, messageFiles(message, files.uploads), steer)
+      : onSend(sent, attachments, steer);
+    sending.current = sending.current.then(async () => {
+      const out = await answer;
+      if (!out.accepted && out.code === "withdrawn") return;
+      if (!out.accepted) {
+        setDraft((current) => appendDraft(message, current));
+        files.restore(taken);
+        setError(t("command.rejected", { message: out.message }));
+      } else {
+        files.release(taken);
+        setError("");
+      }
+    });
+  };
+  return (
+    <div className="grid grid-cols-1 gap-2">
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+      {notice && <FieldError>{notice}</FieldError>}
+      {above}
+      <ComposerTakeover
+        request={request}
+        status={requestStatus}
+        {...(onStop ? { onStop } : {})}
+        {...(onAsideChange ? { aside, onAsideChange } : {})}
+        labels={
+          {
+            stop: t("session.stop"),
+            setAside: t("request.setAside"),
+            resume: t("request.resume"),
+            held: t("request.held"),
+          } satisfies ComposerTakeoverLabels
+        }
+      >
+        <Composer
+          value={draft}
+          onValueChange={(v) => {
+            setDraft(v);
+            files.keep(v);
+          }}
+          onSubmit={submit}
+          {...(onStop ? { onStop } : {})}
+          status={status}
+          followUp="queue"
+          submitOnEnter={enterSends}
+          actionsRef={actions}
+          // A command keeps the composer's own look.
+          renderMention={(m) =>
+            m.trigger === "@" ? <MentionLook id={m.id} label={m.label} chip /> : undefined
+          }
+          // An empty box the composer knows itself; this says the
+          // message can't go, e.g. the queue is full or files still upload.
+          submitDisabled={!empty(draft) && !sendable(draft)}
+          {...(upload ? { onAddFiles: (accepted: File[]) => files.add(accepted) } : {})}
+          attachmentState={(a) => {
+            const u = files.uploads.get(a.id);
+            return u?.state === "uploading"
+              ? // A blob is written whole: how far along is not known.
+                { progress: null }
+              : u?.error
+                ? { error: u.error }
+                : undefined;
+          }}
+          labels={
+            {
+              submit: t("session.send"),
+              queue: t("composer.queue"),
+              steer: t("composer.steer"),
+              followUpHint: (mode, modifier) =>
+                t(mode === "queue" ? "composer.queueHint" : "composer.steerHint", { modifier }),
+              more: (n) => (n === 1 ? t("files.moreOne") : t("files.more", { n: String(n) })),
+              stop: t("session.stop"),
+              attach: t("files.attach"),
+            } satisfies Partial<ComposerLabels>
+          }
+        >
+          {context}
+          {/* An agent given a message's files apart from its text has
+              them in a row of their own. */}
+          <ComposerAttachments placement={inlineFiles ? "inline" : "row"} />
+          <ComposerEditor
+            lang={contentLang}
+            previewProps={markdownProps()}
+            aria-label={t("session.placeholder")}
+            placeholder={t("session.placeholder")}
+            {...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
+          />
+          <StartOpener value={(cwd) => setStarting(cwd)}>{suggestions}</StartOpener>
+          <ComposerToolbar>
+            <ComposerAttach />
+            {starting !== undefined && (
+              <StartPicker
+                cwd={starting}
+                open
+                onOpenChange={(open) => !open && setStarting(undefined)}
+                onPick={(mention) => actions.current?.insert([mention, " "])}
+              />
+            )}
+            {tools}
+            {voice && dictates && <ComposerDictation client={voice} className="ms-auto" />}
+            <ComposerSubmit className={dictates ? undefined : "ms-auto"} />
+          </ComposerToolbar>
+        </Composer>
+      </ComposerTakeover>
+    </div>
+  );
+}
+
+export const appendDraft = (draft: ComposerValue, value: ComposerValue): ComposerValue => [
+  ...draft,
+  ...(draft.length && value.length ? ["\n\n"] : []),
+  ...value,
+];
+
+const noUpload = () => Promise.reject(new Error("no uploads"));
+const failed = (message: string) => t("files.failed", { message });

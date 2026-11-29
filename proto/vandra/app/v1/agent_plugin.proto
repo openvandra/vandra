@@ -1,0 +1,661 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+import "vandra/app/v1/agent_manage.proto";
+import "vandra/app/v1/app.proto";
+import "vandra/app/v1/bridge.proto";
+
+// The agent plugin protocol connects a Node to an agent run as a plugin, a
+// process of its own. They speak JSON-RPC 2.0 over the plugin's standard
+// input and output, one JSON object a line, each line at most 32 MiB. The
+// params and result of every method are the messages below, in protobuf's
+// JSON form; a method's comment names them. Either side may call the
+// other while calls are open, and calls answer in any order.
+//
+// The Node calls first "initialize" (PluginInitialize, PluginInfo). Then:
+//
+//   turn            PluginTurn, PluginEmpty
+//   transcript      PluginSessionRef, PluginTranscript
+//   read            PluginRead, PluginReadResult
+//   stream          PluginStream, PluginEmpty, streamed as PluginChunk
+//   history         PluginHistoryRequest, PluginHistory
+//   models          PluginEmpty, PluginModels            capability "models"
+//   commands        PluginEmpty, PluginCommands          capability "commands"
+//   account         PluginEmpty, PluginAccount           capability "account"
+//   steer           PluginSteer, PluginEmpty             capability "steer"
+//   compact         PluginCompact, PluginEmpty           capability "compact"
+//   ledger          PluginEmpty, PluginLedger            capability "usage"
+//   reattach        PluginReattach, PluginEmpty          capability "reattach"
+//   subagent        PluginSubagentRequest,               capability "subagent"
+//                     PluginSubagentResult
+//   serve           PluginServe, PluginEmpty             capability "engine"
+//   release         PluginRelease, PluginEmpty           capability "engine"
+//   resolve         PluginResolve, PluginResolved        capability "resolve"
+//   set-permission  PluginSessionRef, PluginEmpty        capability "permission"
+//   installed       PluginEmpty, PluginInstalled         capability "installed"
+//   elsewhere       PluginEmpty, PluginOutside           capability "shared"
+//   take-over       PluginTakeOver, PluginEmpty          capability "shared"
+//   live            PluginEmpty, PluginLiveSessions      capability "tasking"
+//   awake           PluginSessionRef, PluginAwake        capability "waker"
+//   follow-woken    PluginFollowWoken, PluginEmpty       capability "waker"
+//   woken           PluginEmpty, PluginEmpty             capability "waker"
+//   prune           PluginEmpty, PluginEmpty             capability "prune"
+//   processes       PluginEmpty, PluginProcesses         capability "processes"
+//   detach          PluginEmpty, PluginEmpty
+//   sign-in         PluginSignIn, PluginSignInResult     capability "sign_in"
+//   stop-resting    PluginEmpty, PluginEmpty             capability "resting"
+//
+// "stop-resting" ends the processes the plugin keeps between turns for
+// its sessions, with their holders, as the Node needs before it replaces
+// the agent's program: the Node calls it only once no turn of the agent
+// runs and none of its sessions has background tasks. The next turn of a
+// session starts its process anew. A plugin that keeps none between turns
+// does not declare "resting"; the Node then only closes it.
+//
+// A plugin whose account may permit only some uses also declares
+// "restricts": until its "account" first answers, the Node starts no turn
+// on it but a person's. One that does not is never waited on.
+//
+// A method whose capability the plugin does not declare is never called.
+// While a turn, reattachment or compaction runs, the plugin calls the
+// Node's methods named "output/…" for it, giving the call's "out":
+//
+//   output/live      PluginLive, PluginEmpty
+//   output/ask       PluginAsk, PluginAnswer
+//   output/bind      PluginBind, PluginEmpty
+//   output/applied   PluginOut, PluginEmpty
+//   output/alive     PluginOut, a notification
+//   output/moved     PluginMoved, PluginEmpty
+//   output/commands  PluginOutCommands, PluginEmpty
+//   output/account   PluginOutAccount, PluginEmpty
+//   output/limits    PluginLimits, PluginEmpty
+//   output/call      PluginCall, PluginCallResult
+//
+// While it signs in, the plugin calls, giving the call's "out":
+//
+//   output/sign-in   PluginSignInChallenge, PluginEmpty
+//
+// While it serves another agent's turn (the model bridge), the plugin
+// calls the Node's method for each event it sends:
+//
+//   output/bridge    PluginBridgeEvent, PluginEmpty
+//
+// Once the Node has called "woken" the plugin reports each session that
+// begins a turn on its own, and once it has called "prune" the plugin
+// asks the Node which sessions have background tasks running:
+//
+//   woke             PluginWoke, a notification
+//   prune/tasked     PluginPruneQuery, PluginTasked
+//
+// "stream" answers once it has sent what it reads, a chunk at a time, as
+// "stream/chunk" notifications (PluginChunk) naming the call. It sends a
+// chunk only into room the Node has granted: window chunks to begin
+// with, and one more with each "stream/credit" (PluginCredit) the Node
+// sends as it takes one. A plugin that sends beyond its room has the
+// stream given up; either side ends one early with "$/cancel".
+//
+// "$/cancel" (PluginCancel), a notification either side sends, gives up a
+// call it made. "detach", which the Node calls before it closes the
+// plugin's input, has the plugin let go of its sessions with work in
+// flight for the next Node rather than end them; it may still ask the
+// Node's methods until it answers. An error's data, where it means more than its
+// message, names it in "kind": "signed_out" (account), "no_turn",
+// "canceled".
+
+// PluginInitialize starts the conversation.
+message PluginInitialize {
+  // protocol is the version the Node speaks, now 3.
+  uint32 protocol = 1;
+  // dir is a directory the plugin may keep files in, its own.
+  string dir = 2;
+  // program is the absolute path of the agent's program to run, the
+  // installation the Node chose; empty leaves the plugin to find it. A
+  // plugin given one runs that program alone: if it is missing or cannot
+  // run, the plugin fails to start saying so, and never looks for
+  // another.
+  string program = 3;
+  // path are directories to put first on the search path the program
+  // runs with, such as that of the runtime an npm script needs.
+  repeated string path = 4;
+}
+
+// PluginInfo is what the plugin is and can do.
+message PluginInfo {
+  uint32 protocol = 1;
+  // capabilities name the optional methods it answers.
+  repeated string capabilities = 2;
+  // permissions are the levels sessions can run at; the first is the
+  // default.
+  repeated PermissionLevel permissions = 3;
+  // resume is the command that continues a session outside Vandra, its
+  // native id as {id}; empty if there is none.
+  string resume = 4;
+  reserved 5;
+  // provider_dialects are the model API dialects, by the model catalog's
+  // names, it can reach a provider's endpoint through, preferred first.
+  repeated string provider_dialects = 7;
+  // claude_account says it can run on a Claude subscription account. With
+  // neither, it runs only on its own configuration.
+  bool claude_account = 8;
+  // inline_files says it gives the model a prompt's files where they sit
+  // in its text, by PluginFile.at.
+  bool inline_files = 6;
+}
+
+message PluginEmpty {}
+
+// PluginSessionRef identifies a session to the agent.
+message PluginSessionRef {
+  string id = 1;
+  string cwd = 2;
+  // native is what the agent last bound the session to.
+  string native = 3;
+  // fork_from is the agent's session this one copies, through fork_at.
+  string fork_from = 4;
+  string fork_at = 5;
+  string permission = 6;
+  string model = 7;
+  string effort = 8;
+  // provider, turn and tools are set for turns only.
+  PluginProvider provider = 9;
+  string turn = 10;
+  repeated PluginTool tools = 11;
+}
+
+// PluginProvider is where a turn's model runs, other than where the
+// agent's own configuration says.
+message PluginProvider {
+  string id = 1;
+  string name = 2;
+  ProviderKind kind = 3;
+  reserved 4;
+  // dialect is the one the agent reaches an endpoint through, of those it
+  // declares; base_url is where, for that dialect.
+  string dialect = 8;
+  string base_url = 5;
+  // secret_file holds the key or token alone, readable only by the user.
+  string secret_file = 6;
+  repeated string models = 7;
+  // context_window is, in tokens, the window of the model answering, where
+  // the Node knows it, as for a bridge whose engine said: the agent
+  // compacts within it.
+  int64 context_window = 9;
+}
+
+// PluginTool is a tool the Node offers the model, run by output/call.
+message PluginTool {
+  string name = 1;
+  string description = 2;
+  // schema is the JSON Schema of its arguments, as JSON text.
+  string schema = 3;
+}
+
+message PluginFile {
+  string name = 1;
+  string media_type = 2;
+  int64 size = 3;
+  // path is absolute; the file is the user's to read.
+  string path = 4;
+  // at is where the file sits in the prompt's text, as a byte offset into
+  // it; 0, before the text. Set only for a plugin with inline_files.
+  uint32 at = 5;
+}
+
+message PluginPrompt {
+  string text = 1;
+  repeated PluginFile files = 2;
+}
+
+// PluginTurn runs one turn; it answers when the turn has finished.
+message PluginTurn {
+  string out = 1;
+  PluginSessionRef session = 2;
+  PluginPrompt prompt = 3;
+}
+
+message PluginTranscriptPart {
+  string path = 1;
+  int64 size = 2;
+}
+
+// PluginTranscript is where a session's transcript is: stretches of
+// other files, then the file the agent appends to.
+message PluginTranscript {
+  repeated PluginTranscriptPart copied = 1;
+  string path = 2;
+}
+
+// PluginRead reads lines of a transcript, or of a ledger file, in one
+// call: those of range, read by the plugin from its agent's file, or the
+// lines given. With project, each line is projected to items. With meter,
+// the lines are metered in order, on from its state, what the last line
+// metered of the file left; empty before its first. Only a plugin that
+// declares "usage" is given meter. One that declares "usage-linewise" too
+// meters each line on its own, as a new meter would, and leaves its state
+// empty: it may meter the lines apart, as it projects them. The items'
+// images come described, as their bytes say: media_type, empty where they
+// are not a picture, size, width and height; their bytes are left out unless images asks for them.
+// The Node asks for them only to show one image, reading its line alone.
+message PluginRead {
+  oneof source {
+    PluginRange range = 1;
+    PluginLines lines = 2;
+  }
+  bool project = 3;
+  PluginMeterState meter = 4;
+  bool images = 5;
+}
+
+// PluginRange is the whole lines of the file at path from byte from up to
+// byte to: at most max_lines of them, ending once max_bytes are read. A
+// line unfinished at to is left out; one longer than 64 MiB has no items
+// or usage. The Node keeps max_lines to 2048 and max_bytes to 4 MiB.
+message PluginRange {
+  string path = 1;
+  int64 from = 2;
+  int64 to = 3;
+  uint32 max_lines = 4;
+  int64 max_bytes = 5;
+}
+
+message PluginLines {
+  repeated bytes lines = 1;
+}
+
+message PluginMeterState {
+  bytes state = 1;
+}
+
+// PluginReadResult is what the lines were read as: read is a
+// PluginLinesRead in protobuf's binary form, as their JSON form would be
+// much larger and slower to make and read. Read from a range, the lines
+// may end early, before a line whose items would take read past 16 MiB; a
+// line whose items alone would has each item reduced to its id. state is
+// the meter's after the last line read, where it was asked to meter.
+message PluginReadResult {
+  bytes read = 1;
+  bytes state = 2;
+}
+
+// PluginStream reads the whole lines of range, as a read does, until it
+// holds no whole line more: each chunk holds lines from where the one
+// before ended, as many as a read of range would, and the meter moves on
+// from one to the next. window is at most 4.
+message PluginStream {
+  PluginRange range = 1;
+  bool project = 2;
+  PluginMeterState meter = 3;
+  bool images = 4;
+  uint32 window = 5;
+}
+
+// PluginChunk is a chunk of the stream the call with id stream reads:
+// read and state as a read answers them.
+message PluginChunk {
+  int64 stream = 1;
+  bytes read = 2;
+  bytes state = 3;
+}
+
+// PluginCredit grants the stream the call with id stream reads room for
+// chunks more.
+message PluginCredit {
+  int64 stream = 1;
+  uint32 chunks = 2;
+}
+
+message PluginLinesRead {
+  repeated PluginLineRead lines = 1;
+}
+
+// PluginLineRead is one line read: the bytes it took, newline included,
+// its items, none for a line the plugin cannot project, and what its
+// requests used.
+message PluginLineRead {
+  int64 size = 1;
+  repeated Item items = 2;
+  repeated PluginUsage usage = 3;
+}
+
+message PluginHistoryRequest {
+  uint32 limit = 1;
+}
+
+message PluginPast {
+  string native = 1;
+  string cwd = 2;
+  string title = 3;
+  int64 updated_ms = 4;
+  string branch = 5;
+}
+
+message PluginHistory {
+  repeated PluginPast sessions = 1;
+}
+
+message PluginModels {
+  repeated Model models = 1;
+}
+
+message PluginCommands {
+  repeated Command commands = 1;
+}
+
+// PluginAccount is how the agent signs in, and the uses that permits:
+// restrictions unset permits every use. A plugin whose restrictions
+// depend on an account it cannot yet tell sends restricted with nothing
+// allowed, never unset.
+message PluginAccount {
+  AgentAccount account = 1;
+  AgentRestrictions restrictions = 2;
+}
+
+message PluginSteer {
+  PluginSessionRef session = 1;
+  PluginPrompt prompt = 2;
+}
+
+message PluginCompact {
+  string out = 1;
+  PluginSessionRef session = 2;
+}
+
+message PluginLedgerFile {
+  string path = 1;
+  string native = 2;
+  bool main = 3;
+}
+
+message PluginLedger {
+  repeated PluginLedgerFile files = 1;
+}
+
+message PluginTokens {
+  int64 input = 1;
+  int64 cache_read = 2;
+  int64 cache_write = 3;
+  int64 cache_write_hour = 4;
+  int64 output = 5;
+  // cache_write_unstated is written to the cache for a lifetime the
+  // agent's record does not say.
+  int64 cache_write_unstated = 6;
+}
+
+message PluginUsage {
+  string id = 1;
+  int64 at_ms = 2;
+  string provider = 3;
+  string model = 4;
+  string cwd = 5;
+  PluginTokens tokens = 6;
+  bool unpriced = 7;
+  bool subagent = 8;
+  // window is the most tokens the model's context held; 0 if not known.
+  int64 window = 9;
+}
+
+message PluginOut {
+  string out = 1;
+}
+
+message PluginLive {
+  string out = 1;
+  Item item = 2;
+  string replaces = 3;
+}
+
+message PluginAsk {
+  string out = 1;
+  Request request = 2;
+}
+
+message PluginAnswer {
+  string option = 1;
+  string message = 2;
+  repeated QuestionAnswer answers = 3;
+}
+
+message PluginBind {
+  string out = 1;
+  string native = 2;
+}
+
+message PluginMoved {
+  string out = 1;
+  string level = 2;
+}
+
+message PluginOutCommands {
+  string out = 1;
+  repeated Command commands = 2;
+}
+
+message PluginOutAccount {
+  string out = 1;
+  // account unset clears an earlier report; restrictions are as in
+  // PluginAccount.
+  AgentAccount account = 2;
+  AgentRestrictions restrictions = 3;
+}
+
+message PluginLimits {
+  string out = 1;
+  repeated LimitWindow windows = 2;
+}
+
+// PluginCall runs a tool; call is the agent's id for the tool call.
+message PluginCall {
+  string out = 1;
+  string call = 2;
+  string tool = 3;
+  // args is a JSON object, as text.
+  string args = 4;
+}
+
+message PluginCallResult {
+  string text = 1;
+}
+
+// PluginCancel gives up the call with the JSON-RPC id given; detached
+// says the Node is restarting rather than stopping the call for good.
+message PluginCancel {
+  int64 id = 1;
+  bool detached = 2;
+}
+
+// PluginReattach follows the turn a session was running when the last
+// Node stopped; it answers when the turn ends, as turn does, and reports
+// to the call's "out" meanwhile. "kind": "no_turn" if none runs.
+message PluginReattach {
+  string out = 1;
+  PluginSessionRef session = 2;
+}
+
+// PluginSubagentRequest asks for the items of the subagent a tool call
+// started.
+message PluginSubagentRequest {
+  PluginSessionRef session = 1;
+  string call = 2;
+}
+
+// PluginSubagentResult holds a subagent's items; ok is false if the call
+// started none, or none is recorded yet.
+message PluginSubagentResult {
+  repeated Item items = 1;
+  bool ok = 2;
+}
+
+// PluginServe answers another agent's turn through this agent's sign-in
+// or provider (the model bridge); it reports each event to the call's
+// "out" with output/bridge and answers when the turn is done. caller is
+// the Node the turn comes from and session the uri of its session asking,
+// empty for none; provider is unset for the agent's own sign-in.
+message PluginServe {
+  string out = 1;
+  string caller = 2;
+  PluginProvider provider = 3;
+  BridgeTurn turn = 4;
+  string session = 5;
+  // seedable says the plugin may ask output/bridge-seed, PluginOut and
+  // BridgeSeed, for the session's agent's own record.
+  bool seedable = 6;
+}
+
+// PluginRelease ends the runs answering session's conversations.
+message PluginRelease {
+  string session = 1;
+}
+
+// PluginBridgeEvent is one event of a served turn.
+message PluginBridgeEvent {
+  string out = 1;
+  BridgeEvent event = 2;
+}
+
+// PluginResolve names a model id to resolve from an alias.
+message PluginResolve {
+  string id = 1;
+}
+
+// PluginResolved is the model id an alias stood for when last listed, as
+// the prices know it; empty if unknown.
+message PluginResolved {
+  string id = 1;
+}
+
+// PluginInstalled names the program the agent runs as it is installed
+// now, another name once an upgrade replaces it; empty if there is none.
+message PluginInstalled {
+  string installed = 1;
+}
+
+// PluginOutsideSession is a session a process outside this Node runs.
+message PluginOutsideSession {
+  string native = 1;
+  // busy is set while it works on a turn; terminal where it was started
+  // from a terminal.
+  bool busy = 2;
+  bool terminal = 3;
+}
+
+// PluginOutside lists the sessions processes outside this Node run.
+message PluginOutside {
+  repeated PluginOutsideSession sessions = 1;
+}
+
+// PluginTakeOver ends the process outside this Node running a session.
+message PluginTakeOver {
+  string native = 1;
+}
+
+// PluginLiveSession is a session some process runs now, by native id and
+// since when: since_ms is 0 where not known.
+message PluginLiveSession {
+  string native = 1;
+  int64 since_ms = 2;
+}
+
+// PluginCommandOutputRequest reads what a session's background command
+// task printed, as the agent records it: from byte at, at most max bytes;
+// at below 0 reads the last max.
+message PluginCommandOutputRequest {
+  PluginSessionRef session = 1;
+  string task = 2;
+  int64 at = 3;
+  int32 max = 4;
+}
+
+// PluginCommandOutput is what was read: data, from byte at of a record
+// size bytes long now; ok is false where the agent keeps none of it.
+message PluginCommandOutput {
+  bytes data = 1;
+  int64 at = 2;
+  int64 size = 3;
+  bool ok = 4;
+}
+
+// PluginLiveSessions lists the sessions some process runs now, on this
+// Node or outside it.
+message PluginLiveSessions {
+  repeated PluginLiveSession sessions = 1;
+}
+
+// PluginProcess is a process the agent runs for a session now: pid is the
+// root of its process tree.
+message PluginProcess {
+  string id = 1;
+  int64 pid = 2;
+}
+
+// PluginProcesses lists the processes the agent runs for its sessions now.
+message PluginProcesses {
+  repeated PluginProcess processes = 1;
+}
+
+// PluginAwake says whether the agent runs a turn of a session that it
+// began on its own and that no one follows.
+message PluginAwake {
+  bool awake = 1;
+}
+
+// PluginFollowWoken follows the turn a session began on its own, from
+// where the agent began it; it answers when the turn ends, as turn does,
+// and reports to the call's "out" meanwhile. "kind": "no_turn" if none.
+message PluginFollowWoken {
+  string out = 1;
+  PluginSessionRef session = 2;
+}
+
+// PluginWoke names a session whose agent began a turn on its own.
+message PluginWoke {
+  string id = 1;
+}
+
+// PluginPruneQuery asks whether a session has background tasks running.
+message PluginPruneQuery {
+  string id = 1;
+}
+
+// PluginTasked says whether a session has background tasks running.
+// known says the Node has read the session's transcript to say so; until
+// it has, tasked may say false of a session with tasks running.
+message PluginTasked {
+  bool tasked = 1;
+  bool known = 2;
+}
+
+// PluginSignIn has the plugin sign its agent's own configuration in by
+// the vendor's device flow, run headless on the Node: the plugin runs
+// the vendor's login, as installers run, in a neutral directory, its
+// output bounded, for at most the code's lifetime or 15 minutes, and
+// ended when the call is canceled. From what the login prints it takes
+// the page and one-time code alone and sends them, as "output/sign-in";
+// it passes nothing else of the login's output on, and never a token.
+// The agent keeps its credentials where it always does. A plugin whose
+// vendor documents no such flow does not declare "sign_in".
+message PluginSignIn {
+  string out = 1;
+}
+
+// PluginSignInChallenge is what the person opens and enters to sign in.
+message PluginSignInChallenge {
+  string out = 1;
+  // url is the vendor's page, https only.
+  string url = 2;
+  // code is the one-time code to enter there; empty if the page needs
+  // none.
+  string code = 3;
+  // expires_ms is when the code stops working; 0 if not known.
+  int64 expires_ms = 4;
+}
+
+// PluginSignInResult is how the sign-in ended: signed_in once the agent
+// reports an account, and otherwise problem says why not, without the
+// login's output.
+message PluginSignInResult {
+  bool signed_in = 1;
+  string problem = 2;
+}

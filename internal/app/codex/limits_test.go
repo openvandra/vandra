@@ -1,0 +1,137 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+const limitUpdate = `{"rateLimits":{"limitId":"codex","primary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":93,"windowDurationMins":10080,"resetsAt":1900000000},"credits":{"hasCredits":true,"unlimited":false,"balance":"10"},"planType":"plus"}}`
+
+func TestLimitsNotificationRoutesWithoutThread(t *testing.T) {
+	a, s := newServer(t)
+	r, err := a.connect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs, stop := r.subscribe("synthetic-thread", "")
+	defer stop()
+	s.send(map[string]any{"method": "account/rateLimits/updated", "params": json.RawMessage(limitUpdate)})
+	rec := &recorder{}
+	tr := &turn{out: rec}
+	select {
+	case m := <-msgs:
+		if _, err := tr.handle(m); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("account notification was dropped without a thread id")
+	}
+	if len(rec.limits) != 1 || len(rec.limits[0]) != 2 {
+		t.Fatalf("limits: %v", rec.limits)
+	}
+	w := rec.limits[0]
+	if w[0].GetKind() != apppb.LimitKind_LIMIT_KIND_FIVE_HOUR || w[0].GetUsedFraction() != .4 || w[0].GetResetsAtMs() != 1800000000000 || w[1].GetStatus() != apppb.LimitStatus_LIMIT_STATUS_WARNING {
+		t.Fatalf("windows: %v", w)
+	}
+}
+
+func TestLimitsIgnoreMalformedAndOversized(t *testing.T) {
+	for _, raw := range []string{`null`, `{}`, `{"rateLimits":{"primary":{}}}`, `{"rateLimits":{"primary":{"usedPercent":-1}}}`, `{"rateLimits":{"primary":{"usedPercent":1,"resetsAt":9223372036854775807}}}`, `{"rateLimits":{"primary":{"usedPercent":"40"}}}`, `{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":0}}}`, strings.Repeat(" ", 16<<10) + limitUpdate, `{"rateLimits":{"limitId":"` + strings.Repeat("x", 129) + `","primary":{"usedPercent":40}}}`} {
+		if got := parseLimits(json.RawMessage(raw)); len(got) != 0 {
+			t.Fatalf("malformed %q: %v", raw, got)
+		}
+	}
+	w := parseLimits(json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":110,"windowDurationMins":null,"resetsAt":null}}}`))
+	if len(w) != 1 || w[0].GetUsedFraction() != 1.1 || w[0].GetStatus() != apppb.LimitStatus_LIMIT_STATUS_REACHED {
+		t.Fatalf("unknown duration and over-cap usage: %v", w)
+	}
+	sparse := parseLimits(json.RawMessage(`{"rateLimits":{"secondary":{"usedPercent":12,"windowDurationMins":10080}}}`))
+	if len(sparse) != 1 || sparse[0].GetId() != "codex:secondary" {
+		t.Fatalf("sparse: %v", sparse)
+	}
+}
+
+func TestLimitsNotificationRequiresOneLiveProviderKey(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, second string
+		want                int
+	}{
+		{name: "different keys", second: "provider-a", want: 0},
+		{name: "same home", want: 1},
+		{name: "same provider", first: "provider-a", second: "provider-a", want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newServer(t)
+			r, err := a.connect(ctx(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, stopFirst := r.subscribe("first", tc.first)
+			defer stopFirst()
+			second, stopSecond := r.subscribe("second", tc.second)
+			defer stopSecond()
+			r.route(message{Method: "turn/started", Params: []byte(`{"threadId":"first","turn":{"id":"turn-1"}}`)})
+			r.route(message{Method: "turn/started", Params: []byte(`{"threadId":"second","turn":{"id":"turn-2"}}`)})
+			// An idle thread status can precede completion; the turn still
+			// participates in attribution for its response's limit notification.
+			r.route(message{Method: "thread/status/changed", Params: []byte(`{"threadId":"second","status":{"type":"idle"}}`)})
+			update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+			r.route(update)
+			rec := &recorder{}
+			consume := func() {
+				for _, msgs := range []<-chan message{first, second} {
+					for len(msgs) > 0 {
+						m := <-msgs
+						if m.Method == update.Method {
+							if _, err := (&turn{out: rec}).handle(m); err != nil {
+								t.Fatal(err)
+							}
+						}
+					}
+				}
+			}
+			consume()
+			if len(rec.limits) != tc.want {
+				t.Fatalf("recorded %d observations, want %d", len(rec.limits), tc.want)
+			}
+			// Completion is routed but not consumed: the next notification
+			// must already see only the remaining turn's key.
+			r.route(message{Method: "turn/completed", Params: []byte(`{"threadId":"second","turn":{"id":"turn-2"}}`)})
+			r.route(update)
+			consume()
+			if len(rec.limits) != tc.want+1 {
+				t.Fatalf("completion left the old key live: %v", rec.limits)
+			}
+		})
+	}
+}
+
+func TestLimitsExplicitReachedReason(t *testing.T) {
+	for _, tc := range []struct {
+		reason                     string
+		primary, secondary         int
+		wantPrimary, wantSecondary apppb.LimitStatus
+	}{
+		{"rate_limit_reached", 99, 40, apppb.LimitStatus_LIMIT_STATUS_REACHED, apppb.LimitStatus_LIMIT_STATUS_OK},
+		{"rate_limit_reached", 95, 100, apppb.LimitStatus_LIMIT_STATUS_OK, apppb.LimitStatus_LIMIT_STATUS_REACHED},
+		{"workspace_owner_credits_depleted", 110, 93, apppb.LimitStatus_LIMIT_STATUS_UNSPECIFIED, apppb.LimitStatus_LIMIT_STATUS_UNSPECIFIED},
+	} {
+		raw, err := json.Marshal(map[string]any{"rateLimits": map[string]any{
+			"rateLimitReachedType": tc.reason,
+			"primary":              map[string]any{"usedPercent": tc.primary},
+			"secondary":            map[string]any{"usedPercent": tc.secondary},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := parseLimits(raw)
+		if len(w) != 2 || w[0].GetStatus() != tc.wantPrimary || w[1].GetStatus() != tc.wantSecondary {
+			t.Fatalf("%s (%d/%d): %v", tc.reason, tc.primary, tc.secondary, w)
+		}
+	}
+}

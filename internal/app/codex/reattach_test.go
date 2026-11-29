@@ -1,0 +1,111 @@
+package codex
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+// detachDuring starts prompt as a turn and stops the Node for a while once
+// the turn shows something; it returns the session as bound.
+func detachDuring(t *testing.T, a *Agent, prompt string) app.SessionRef {
+	t.Helper()
+	began := make(chan struct{}, 1)
+	r := &recorder{onLive: func() {
+		select {
+		case began <- struct{}{}:
+		default:
+		}
+	}}
+	c, stop := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	s := session
+	s.Turn = "synthetic-session/1"
+	go func() { errc <- a.Turn(c, s, app.Prompt{Text: prompt}, r) }()
+	<-began
+	stop(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("the turn ended with %v", err)
+	}
+	a.Close()
+	s.Native = r.bound[0]
+	return s
+}
+
+// nextNode is the Agent of a Node started after a's stopped.
+func nextNode(t *testing.T, a *Agent) *Agent {
+	n := &Agent{Home: a.Home, dial: a.dial}
+	t.Cleanup(n.Close)
+	return n
+}
+
+func (s *server) activeTurn() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.active
+}
+
+func TestADetachedTurnCarriesOnAndIsFollowedAgain(t *testing.T) {
+	a, s := newServer(t)
+	bound := detachDuring(t, a, "stubborn")
+	s.mu.Lock()
+	interrupts := len(s.interrupts)
+	s.mu.Unlock()
+	if interrupts != 0 {
+		t.Fatal("the turn was interrupted")
+	}
+	turn := s.activeTurn()
+	if turn == "" {
+		t.Fatal("the turn is not running")
+	}
+	from := len(methodsAfter(s, 0))
+	errc := make(chan error, 1)
+	go func() { errc <- nextNode(t, a).Reattach(ctx(t), bound, &recorder{}) }()
+	for !slices.Contains(methodsAfter(s, from), "thread/resume") {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	s.done(turn, "completed", "")
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestATurnThatEndedMeanwhileEndsAsItDid(t *testing.T) {
+	a, s := newServer(t)
+	bound := detachDuring(t, a, "stubborn")
+	s.done(s.activeTurn(), "failed", "model unavailable")
+	err := nextNode(t, a).Reattach(ctx(t), bound, &recorder{})
+	if err == nil || !strings.Contains(err.Error(), "model unavailable") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestNoThreadNoTurn(t *testing.T) {
+	a, _ := newServer(t)
+	if err := a.Reattach(ctx(t), session, &recorder{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A Node that stopped before starting its turn left none to follow, even
+// though the thread ran turns before.
+func TestATurnNeverStartedIsNotTakenForTheOneBefore(t *testing.T) {
+	a, _ := newServer(t)
+	r := &recorder{}
+	first := session
+	first.Turn = "synthetic-session/1"
+	if err := a.Turn(ctx(t), first, app.Prompt{Text: "hi"}, r); err != nil {
+		t.Fatal(err)
+	}
+	next := first
+	next.Native, next.Turn = r.bound[0], "synthetic-session/2"
+	if err := nextNode(t, a).Reattach(ctx(t), next, &recorder{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("got %v", err)
+	}
+}

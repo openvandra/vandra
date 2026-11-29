@@ -1,0 +1,729 @@
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import {
+  create,
+  type DescMessage,
+  fromBinary,
+  type MessageInitShape,
+  toBinary,
+} from "@bufbuild/protobuf";
+import {
+  AddProjectSchema,
+  AddWorktreeSchema,
+  type Agent,
+  type AgentProcess,
+  AgentProcessSchema,
+  AgentSchema,
+  AnswerPairingSchema,
+  AnswerRequestSchema,
+  ArchiveSessionSchema,
+  CancelCloudflareSchema,
+  CancelTurnSchema,
+  type ChangeScope,
+  type Changes,
+  ChangesSchema,
+  type Checkout,
+  CheckoutSchema,
+  type CloudflareConnect,
+  CloudflareConnectSchema,
+  CompactSessionSchema,
+  ConnectCloudflareSchema,
+  type Connection,
+  ConnectionSchema,
+  CreateSessionSchema,
+  DeleteProviderSchema,
+  type Device,
+  DeviceSchema,
+  type Directories,
+  DirectoriesSchema,
+  DisconnectCloudflareSchema,
+  EditQueuedSchema,
+  FindFilesSchema,
+  type FoundFiles,
+  FoundFilesSchema,
+  GetRelaysSchema,
+  type Handoff,
+  HandoffSchema,
+  type HourUsage,
+  HourUsageSchema,
+  type Https,
+  HttpsSchema,
+  type Invite,
+  InviteSchema,
+  type Item,
+  ItemSchema,
+  type Items,
+  ItemsSchema,
+  KeepDeviceSchema,
+  type Lan,
+  LanSchema,
+  ListChangesSchema,
+  ListDirectoriesSchema,
+  ListProviderCatalogSchema,
+  ListProviderModelsSchema,
+  ListWorktreesSchema,
+  type MissingAgent,
+  MissingAgentSchema,
+  type ModelCall,
+  ModelCallSchema,
+  type ModelCalls,
+  ModelCallsSchema,
+  ModelIdsSchema,
+  OpenHandoffSchema,
+  OpenInviteSchema,
+  type Pairing,
+  PairingSchema,
+  type Password,
+  PasswordSchema,
+  type PastSession,
+  PastSessionSchema,
+  type Prices,
+  PricesSchema,
+  type Provider,
+  type ProviderCatalog,
+  ProviderCatalogSchema,
+  type ProviderKind,
+  type ProviderLimits,
+  ProviderLimitsSchema,
+  type ProviderModelList,
+  ProviderModelListSchema,
+  type ProviderResolution,
+  ProviderResolutionSchema,
+  ProviderSchema,
+  type ProviderTarget,
+  RefreshHistorySchema,
+  type Relays,
+  RelaysSchema,
+  RemoveProjectSchema,
+  RenameDeviceSchema,
+  RenameNetworkSchema,
+  RenameSessionSchema,
+  ReorderQueueSchema,
+  type Request,
+  RequestSchema,
+  ResolveProviderSchema,
+  RetrySessionSchema,
+  RevokeDeviceSchema,
+  SaveProviderSchema,
+  type Scratch,
+  ScratchSchema,
+  type SearchResults,
+  SearchResultsSchema,
+  SearchSchema,
+  SendMessageSchema,
+  type Session,
+  type SessionCommands,
+  SessionCommandsSchema,
+  SessionSchema,
+  type SessionUsage,
+  SessionUsageSchema,
+  SetHttpsSchema,
+  SetLanSchema,
+  SetModelSchema,
+  SetOwnConfigurationSchema,
+  SetPasswordSchema,
+  SetPermissionSchema,
+  SetPriceSourceSchema,
+  SetRelaysSchema,
+  SetScratchSchema,
+  type StartChoiceSchema,
+  TakeOverSchema,
+  type TranscriptLoad,
+  TranscriptLoadSchema,
+  type Turn,
+  TurnSchema,
+  UnqueueSchema,
+  type Worktrees,
+  WorktreesSchema,
+} from "./gen/vandra/app/v1/app_pb.ts";
+import {
+  BridgeOpenedSchema,
+  type Engine,
+  EnginesSchema,
+  ListEnginesSchema,
+  OpenBridgeSchema,
+} from "./gen/vandra/app/v1/bridge_pb.ts";
+
+export * from "./agents.ts";
+export * from "./child-defaults.ts";
+export * from "./compat.ts";
+export * from "./gen/vandra/app/v1/app_pb.ts";
+export type { Engine, EngineProvider } from "./gen/vandra/app/v1/bridge_pb.ts";
+export { type RelaySource, RelaySourceKind } from "./gen/vandra/app/v1/relay_sync_pb.ts";
+export * from "./links.ts";
+export * from "./live.ts";
+export * from "./refs.ts";
+export * from "./update.ts";
+export * from "./uri.ts";
+
+export const AGENTS = "agents";
+export const MISSING_AGENTS = "missing-agents";
+export const PROVIDERS = "providers";
+export const LIMITS = "limits";
+// limitsId names a provider's plan observations, or the agent's own sign-in.
+export const limitsId = (provider: string, agent: string) => provider || `home:${agent}`;
+export const SESSIONS = "sessions";
+export const REQUESTS = "requests";
+export const HISTORY = "history";
+export const USAGE = "usage";
+export const USAGE_HOURS = "usage-hours";
+export const COMMANDS = "commands";
+export const DEVICES = "devices";
+export const PAIRINGS = "pairings";
+// CONNECTIONS holds how a Node is connected now: to each device and Node by
+// its key, and to each relay it is registered at.
+export const CONNECTIONS = "connections";
+export const HTTPS = "https";
+export const LAN = "lan";
+export const PASSWORD = "password";
+export const PROJECTS = "projects";
+export const PRICES = "prices";
+export const SCRATCH = "scratch";
+// LOADING holds a row, by session id, for each transcript the Node is
+// still reading before it can serve it.
+export const LOADING = "loading";
+// PROCESSES holds a row, by session id, for each agent process the Node
+// runs for a session now.
+export const PROCESSES = "processes";
+// usageId names a session's row in USAGE.
+export const usageId = (agent: string, native: string) => `${agent}:${native}`;
+export const transcriptLog = (session: string) => `transcript/${session}`;
+// liveCollection holds whole the items being written, for a Node that
+// keeps no live log.
+export const liveCollection = (session: string) => `live/${session}`;
+export const turnsCollection = (session: string) => `turns/${session}`;
+// modelCallsCollection holds a session's requests to its model: row
+// MODEL_CALLS_SUM their sum, and the latest each a row.
+export const modelCallsCollection = (session: string) => `model-calls/${session}`;
+export const MODEL_CALLS_SUM = "sum";
+// turnId names a session's n-th turn in its turns collection.
+export const turnId = (n: bigint) => n.toString(16).padStart(16, "0");
+
+export const decodeAgent = (data: Uint8Array): Agent => fromBinary(AgentSchema, data);
+export const decodeMissingAgent = (data: Uint8Array): MissingAgent =>
+  fromBinary(MissingAgentSchema, data);
+export const decodeSessionCommands = (data: Uint8Array): SessionCommands =>
+  fromBinary(SessionCommandsSchema, data);
+export const decodeSession = (data: Uint8Array): Session => fromBinary(SessionSchema, data);
+export const decodeProviderLimits = (data: Uint8Array): ProviderLimits =>
+  fromBinary(ProviderLimitsSchema, data);
+export const decodeProvider = (data: Uint8Array): Provider => fromBinary(ProviderSchema, data);
+export const decodeItem = (data: Uint8Array): Item => fromBinary(ItemSchema, data);
+export const decodeItems = (data: Uint8Array): Items => fromBinary(ItemsSchema, data);
+// subagentBlob names what the subagent session's tool call call started did.
+export const subagentBlob = (session: string, call: string) => `subagent/${session}/${call}`;
+export const decodeRequest = (data: Uint8Array): Request => fromBinary(RequestSchema, data);
+export const decodeDevice = (data: Uint8Array): Device => fromBinary(DeviceSchema, data);
+export const decodeConnection = (data: Uint8Array): Connection =>
+  fromBinary(ConnectionSchema, data);
+export const decodeHttps = (data: Uint8Array): Https => fromBinary(HttpsSchema, data);
+export const decodeLan = (data: Uint8Array): Lan => fromBinary(LanSchema, data);
+export const decodePassword = (data: Uint8Array): Password => fromBinary(PasswordSchema, data);
+export const decodePrices = (data: Uint8Array): Prices => fromBinary(PricesSchema, data);
+export const decodeScratch = (data: Uint8Array): Scratch => fromBinary(ScratchSchema, data);
+export const decodeTranscriptLoad = (data: Uint8Array): TranscriptLoad =>
+  fromBinary(TranscriptLoadSchema, data);
+export const decodeAgentProcess = (data: Uint8Array): AgentProcess =>
+  fromBinary(AgentProcessSchema, data);
+export const decodePairing = (data: Uint8Array): Pairing => fromBinary(PairingSchema, data);
+export const decodeTurn = (data: Uint8Array): Turn => fromBinary(TurnSchema, data);
+export const decodeModelCall = (data: Uint8Array): ModelCall => fromBinary(ModelCallSchema, data);
+export const decodeModelCalls = (data: Uint8Array): ModelCalls =>
+  fromBinary(ModelCallsSchema, data);
+export const decodeSessionUsage = (data: Uint8Array): SessionUsage =>
+  fromBinary(SessionUsageSchema, data);
+export const decodeHourUsage = (data: Uint8Array): HourUsage => fromBinary(HourUsageSchema, data);
+export const decodePastSession = (data: Uint8Array): PastSession =>
+  fromBinary(PastSessionSchema, data);
+
+// search finds, on the Node client is connected to, up to limit sessions
+// whose messages mention text, the latest first. It fails with the Node's
+// Failure, as "unavailable" where it keeps no index. A project, its
+// directory, keeps to the sessions in it.
+export async function search(
+  client: Remote,
+  text: string,
+  limit = 0,
+  project = "",
+): Promise<SearchResults> {
+  const args = toBinary(SearchSchema, create(SearchSchema, { text, limit, project }));
+  return fromBinary(SearchResultsSchema, await client.query("search", args));
+}
+
+// findFiles lists files under a session's directory, or under cwd, whose
+// paths match text loosely, best first. It fails with the Node's Failure.
+export async function findFiles(
+  client: Pick<Remote, "query">,
+  where: { sessionId: string } | { cwd: string },
+  text: string,
+  limit = 0,
+): Promise<FoundFiles> {
+  const args = toBinary(FindFilesSchema, create(FindFilesSchema, { ...where, text, limit }));
+  return fromBinary(FoundFilesSchema, await client.query("files", args));
+}
+
+// listProviderModels asks an endpoint, through the Node, for the models
+// it lists for each dialect: with the key given, or else the one saved for
+// provider id at its saved target. It fails with the Node's Failure.
+export async function listProviderModels(
+  client: Pick<Remote, "query">,
+  ask: { id: string; target: ProviderTarget; dialects: string[]; secret: string },
+): Promise<ProviderModelList> {
+  const args = toBinary(ListProviderModelsSchema, create(ListProviderModelsSchema, ask));
+  return fromBinary(ProviderModelListSchema, await client.query("provider.models", args));
+}
+
+// listProviderCatalog lists the catalogued providers that serve a dialect
+// the Node's agents, or those given, speak. It fails with the Node's
+// Failure.
+export async function listProviderCatalog(
+  client: Pick<Remote, "query">,
+  dialects: string[],
+): Promise<ProviderCatalog> {
+  const args = toBinary(ListProviderCatalogSchema, create(ListProviderCatalogSchema, { dialects }));
+  return fromBinary(ProviderCatalogSchema, await client.query("provider.catalog", args));
+}
+
+// resolveProvider resolves a target for dialects as saving it would: where
+// each goes, or what keeps it from resolving. It fails with the Node's
+// Failure.
+export async function resolveProvider(
+  client: Pick<Remote, "query">,
+  target: ProviderTarget,
+  dialects: string[],
+): Promise<ProviderResolution> {
+  const args = toBinary(ResolveProviderSchema, create(ResolveProviderSchema, { target, dialects }));
+  return fromBinary(ProviderResolutionSchema, await client.query("provider.resolve", args));
+}
+
+// listDirectories lists the directories in path on the Node's machine, or in
+// its home directory if path is empty. It fails with the Node's Failure.
+export async function listDirectories(
+  client: Remote,
+  path: string,
+  hidden = false,
+): Promise<Directories> {
+  const args = toBinary(ListDirectoriesSchema, create(ListDirectoriesSchema, { path, hidden }));
+  return fromBinary(DirectoriesSchema, await client.query("dirs", args));
+}
+
+// listWorktrees lists a repository's checkouts, main first; a directory
+// outside a repository has none. It fails with the Node's Failure.
+export async function listWorktrees(client: Remote, path: string): Promise<Worktrees> {
+  const args = toBinary(ListWorktreesSchema, create(ListWorktreesSchema, { path }));
+  return fromBinary(WorktreesSchema, await client.query("worktrees", args));
+}
+
+// listChanges asks what a session's directory changed in git, in scope;
+// with path, that file's diff alone.
+export async function listChanges(
+  client: Pick<Remote, "query">,
+  sessionId: string,
+  scope: ChangeScope,
+  path = "",
+): Promise<Changes> {
+  const args = toBinary(ListChangesSchema, create(ListChangesSchema, { sessionId, scope, path }));
+  return fromBinary(ChangesSchema, await client.query("changes", args));
+}
+
+// addWorktree creates a linked checkout of the repository path is in, on
+// a new branch (named by the Node when branch is empty) from path's HEAD
+// or from the branch from. It fails with the Node's Failure.
+export async function addWorktree(
+  client: Remote,
+  path: string,
+  branch: string,
+  start: { from?: string } = {},
+): Promise<Checkout> {
+  const args = toBinary(AddWorktreeSchema, create(AddWorktreeSchema, { path, branch, ...start }));
+  return fromBinary(CheckoutSchema, await client.query("worktree.add", args));
+}
+
+// openInvite opens a new invite, replacing any open one, and returns the
+// links a new device pairs by opening.
+export async function openInvite(client: Remote): Promise<Invite> {
+  const args = toBinary(OpenInviteSchema, create(OpenInviteSchema, {}));
+  return fromBinary(InviteSchema, await client.query("invite", args));
+}
+
+// openHandoff opens a handoff invite to session, replacing any open one,
+// and returns the links a phone opens to continue it there.
+export async function openHandoff(client: Remote, session: string): Promise<Handoff> {
+  const args = toBinary(OpenHandoffSchema, create(OpenHandoffSchema, { session }));
+  return fromBinary(HandoffSchema, await client.query("handoff", args));
+}
+
+// setHttps changes how the Node serves other devices over HTTPS; an empty
+// listen turns it off.
+export async function setHttps(
+  client: Remote,
+  settings: { listen: string; certFile: string; keyFile: string },
+): Promise<Https> {
+  const args = toBinary(SetHttpsSchema, create(SetHttpsSchema, settings));
+  return fromBinary(HttpsSchema, await client.query("https.set", args));
+}
+
+// getRelays reads the Node's registration URLs and current relay session states.
+export async function getRelays(client: Remote): Promise<Relays> {
+  const args = toBinary(GetRelaysSchema, create(GetRelaysSchema));
+  return fromBinary(RelaysSchema, await client.query("relays", args));
+}
+
+// setRelays replaces the Node's external relay URLs; an empty list clears them.
+export async function setRelays(client: Remote, urls: string[]): Promise<Relays> {
+  const args = toBinary(SetRelaysSchema, create(SetRelaysSchema, { urls }));
+  return fromBinary(RelaysSchema, await client.query("relays.set", args));
+}
+
+// connectCloudflare has the Node deploy the relay Worker with token, in
+// the background, at place: on workers.dev alone with an empty host, or at
+// a host in one of the account's zones too. A token reaching several
+// accounts answers them instead, and without a place the Node answers the
+// account's zones to choose from.
+export async function connectCloudflare(
+  client: Remote,
+  token: string,
+  account = "",
+  place?: { zone: string; host: string },
+): Promise<CloudflareConnect> {
+  const args = toBinary(
+    ConnectCloudflareSchema,
+    create(ConnectCloudflareSchema, { token, account, placed: !!place, ...place }),
+  );
+  return fromBinary(CloudflareConnectSchema, await client.query("relays.cloudflare.connect", args));
+}
+
+// cancelCloudflare stops this Node's deploy under way, or clears its last
+// deploy's failure.
+export async function cancelCloudflare(client: Remote): Promise<Relays> {
+  const args = toBinary(CancelCloudflareSchema, create(CancelCloudflareSchema));
+  return fromBinary(RelaysSchema, await client.query("relays.cloudflare.cancel", args));
+}
+
+// disconnectCloudflare drops this Node's Worker from the list and forgets
+// its token, deleting the Worker too if deleteWorker.
+export async function disconnectCloudflare(client: Remote, deleteWorker: boolean): Promise<Relays> {
+  const args = toBinary(
+    DisconnectCloudflareSchema,
+    create(DisconnectCloudflareSchema, { deleteWorker }),
+  );
+  return fromBinary(RelaysSchema, await client.query("relays.cloudflare.disconnect", args));
+}
+
+// renameNetwork resolves once the Node has put the name in its roster.
+export async function renameNetwork(client: Remote, name: string): Promise<void> {
+  const args = toBinary(RenameNetworkSchema, create(RenameNetworkSchema, { name }));
+  await client.query("network.rename", args);
+}
+
+// setLan turns serving devices on the local network over plain HTTP on or
+// off.
+export async function setLan(client: Remote, enabled: boolean): Promise<Lan> {
+  const args = toBinary(SetLanSchema, create(SetLanSchema, { enabled }));
+  return fromBinary(LanSchema, await client.query("lan.set", args));
+}
+
+// setPassword sets the Node's password, which lets a browser on its network
+// in at once, or with "" takes it away.
+export async function setPassword(client: Remote, password: string): Promise<Password> {
+  const args = toBinary(SetPasswordSchema, create(SetPasswordSchema, { password }));
+  return fromBinary(PasswordSchema, await client.query("password.set", args));
+}
+
+// listEngines lists the Node's agents that answer bridges, each with the
+// providers it can answer with.
+export async function listEngines(client: Pick<Remote, "query">): Promise<Engine[]> {
+  const args = toBinary(ListEnginesSchema, create(ListEnginesSchema));
+  return fromBinary(EnginesSchema, await client.query("bridges.engines", args)).engines;
+}
+
+// openBridge is the id of the Node's bridge to agent engine on Node node, with
+// that Node's provider engineProvider or the agent's own sign-in: the one
+// it keeps, else a new one named name.
+export async function openBridge(
+  client: Pick<Remote, "query">,
+  bridge: { node: string; engine: string; engineProvider: string; name: string },
+): Promise<string> {
+  const args = toBinary(OpenBridgeSchema, create(OpenBridgeSchema, bridge));
+  return fromBinary(BridgeOpenedSchema, await client.query("bridge.open", args)).provider;
+}
+
+// AppCommands submits the application's commands through a protocol client.
+// SentFile is a file sent with a message: the blob the Node named it,
+// its name, and where it sits in the message's text, as a byte offset into
+// its UTF-8 (0, before the text).
+export type SentFile = { blob: string; name: string; at?: number };
+
+export class AppCommands {
+  readonly #client: Pick<Remote, "command" | "writeBlob">;
+
+  constructor(client: Pick<Remote, "command" | "writeBlob">) {
+    this.#client = client;
+  }
+
+  // createSession starts a session in cwd, or in no project if cwd is
+  // empty, at the agent's permission level and with its provider, model
+  // and effort; empty ones are the agent's own.
+  createSession(
+    id: string,
+    title: string,
+    cwd: string,
+    agent: string,
+    settings: {
+      permission?: string;
+      provider?: string;
+      model?: string;
+      effort?: string;
+    } = {},
+  ): Promise<CommandOutcome> {
+    return this.#send("session.create", CreateSessionSchema, {
+      id,
+      title,
+      cwd,
+      agent,
+      ...settings,
+    });
+  }
+
+  // continuePast starts session id from an agent's past session, which it
+  // goes on with in place, or as a copy if fork.
+  continuePast(id: string, from: string, fork: boolean, permission = ""): Promise<CommandOutcome> {
+    return this.#send("session.create", CreateSessionSchema, { id, from, fork, permission });
+  }
+
+  // viewPast opens session id on an agent's past session to read: it is
+  // left out of the lists of conversations until a message is sent to it.
+  viewPast(id: string, from: string): Promise<CommandOutcome> {
+    return this.#send("session.create", CreateSessionSchema, { id, from, view: true });
+  }
+
+  // forkSession starts session id as a copy of session from on the same
+  // Node, kept through its item at, with the given settings.
+  forkSession(
+    id: string,
+    from: string,
+    at: string,
+    settings: { permission?: string; provider?: string; model?: string; effort?: string } = {},
+  ): Promise<CommandOutcome> {
+    return this.#send("session.create", CreateSessionSchema, {
+      id,
+      copy: from,
+      forkAt: at,
+      ...settings,
+    });
+  }
+
+  // refreshHistory asks the Node to read the agents' past sessions again.
+  refreshHistory(): Promise<CommandOutcome> {
+    return this.#send("history.refresh", RefreshHistorySchema, {});
+  }
+
+  // setPermission changes a session's level; revision is the session's
+  // permissionRevision the change is based on.
+  setPermission(sessionId: string, level: string, revision: bigint): Promise<CommandOutcome> {
+    return this.#send("session.permission", SetPermissionSchema, { sessionId, level, revision });
+  }
+
+  rename(sessionId: string, title: string): Promise<CommandOutcome> {
+    return this.#send("session.rename", RenameSessionSchema, { sessionId, title });
+  }
+
+  // addProject adds a directory on the Node's machine as a project.
+  addProject(path: string): Promise<CommandOutcome> {
+    return this.#send("project.add", AddProjectSchema, { path });
+  }
+
+  // removeProject hides a directory from the projects.
+  removeProject(path: string): Promise<CommandOutcome> {
+    return this.#send("project.remove", RemoveProjectSchema, { path });
+  }
+
+  // setPriceSource chooses where the Node reads the prices it estimates
+  // spending with: "snapshot" or "models.dev".
+  setPriceSource(source: string): Promise<CommandOutcome> {
+    return this.#send("prices.source", SetPriceSourceSchema, { source });
+  }
+
+  // setScratch chooses the directory the Node makes the directories of
+  // sessions in no project under, from now on.
+  setScratch(path: string): Promise<CommandOutcome> {
+    return this.#send("scratch.place", SetScratchSchema, { path });
+  }
+
+  // archive takes a session, and those it started, out of the lists; its
+  // agent's past session stands for it until a message is sent to it.
+  archive(sessionId: string): Promise<CommandOutcome> {
+    return this.#send("session.archive", ArchiveSessionSchema, { sessionId });
+  }
+
+  // setModel changes the provider, model and effort a session's next
+  // turns use; empty is the agent's own.
+  setModel(
+    sessionId: string,
+    choice: { provider: string; model: string; effort: string },
+  ): Promise<CommandOutcome> {
+    return this.#send("session.model", SetModelSchema, { sessionId, ...choice });
+  }
+
+  // saveProvider adds a provider or changes one; an empty secret keeps the
+  // one the Node has. models are by dialect.
+  saveProvider(p: {
+    id: string;
+    name: string;
+    kind: ProviderKind;
+    target?: ProviderTarget;
+    dialects: string[];
+    secret: string;
+    models: Record<string, string[]>;
+  }): Promise<CommandOutcome> {
+    const models = Object.fromEntries(
+      Object.entries(p.models).map(([d, ids]) => [d, create(ModelIdsSchema, { ids })]),
+    );
+    return this.#send("provider.save", SaveProviderSchema, { ...p, models });
+  }
+
+  deleteProvider(id: string): Promise<CommandOutcome> {
+    return this.#send("provider.delete", DeleteProviderSchema, { id });
+  }
+
+  // setOwnConfiguration turns an agent's own configuration on or off for
+  // its sessions: off, they run only through providers.
+  setOwnConfiguration(agent: string, off: boolean): Promise<CommandOutcome> {
+    return this.#send("agent.own", SetOwnConfigurationSchema, { agent, off });
+  }
+
+  // revokeDevice unpairs the device with key and closes its connections.
+  revokeDevice(key: string): Promise<CommandOutcome> {
+    return this.#send("device.revoke", RevokeDeviceSchema, { key });
+  }
+
+  // keepDevice makes a temporary device one like any paired device.
+  keepDevice(key: string): Promise<CommandOutcome> {
+    return this.#send("device.keep", KeepDeviceSchema, { key });
+  }
+
+  // renameDevice names a paired device anew, for the whole Network.
+  renameDevice(key: string, name: string): Promise<CommandOutcome> {
+    return this.#send("device.rename", RenameDeviceSchema, { key, name });
+  }
+
+  // answerPairing lets a waiting device in, or turns it away.
+  answerPairing(id: string, allow: boolean): Promise<CommandOutcome> {
+    return this.#send("pairing.answer", AnswerPairingSchema, { id, allow });
+  }
+
+  // unqueue drops a message queued in a session, or with run sends it
+  // now, which needs the session idle.
+  unqueue(sessionId: string, id: bigint, run = false): Promise<CommandOutcome> {
+    return this.#send("session.unqueue", UnqueueSchema, { sessionId, id, run });
+  }
+
+  // editQueued changes a queued message's text, keeping its attachments.
+  editQueued(sessionId: string, id: bigint, text: string): Promise<CommandOutcome> {
+    return this.#send("session.editQueued", EditQueuedSchema, { sessionId, id, text });
+  }
+
+  // reorderQueue gives the full new order of a session's queued messages.
+  reorderQueue(sessionId: string, ids: bigint[]): Promise<CommandOutcome> {
+    return this.#send("session.reorderQueue", ReorderQueueSchema, { sessionId, ids });
+  }
+
+  // send sends text, and the files named, as uploaded. With steer it goes
+  // into the running turn, or first in the queue if the turn cannot take it.
+  send(
+    sessionId: string,
+    text: string,
+    attachments: SentFile[] = [],
+    steer = false,
+  ): Promise<CommandOutcome> {
+    return this.#send("session.send", SendMessageSchema, {
+      sessionId,
+      text,
+      attachments,
+      steer,
+    });
+  }
+
+  // upload gives the Node a file to send, and resolves with the blob that
+  // names it.
+  upload(data: Uint8Array): Promise<string> {
+    return this.#client.writeBlob("upload/", new Blob([data as Uint8Array<ArrayBuffer>]));
+  }
+
+  // compact has the agent replace an idle session's context with a
+  // summary of it.
+  compact(sessionId: string): Promise<CommandOutcome> {
+    return this.#send("session.compact", CompactSessionSchema, { sessionId });
+  }
+
+  cancel(sessionId: string): Promise<CommandOutcome> {
+    return this.#send("session.cancel", CancelTurnSchema, { sessionId });
+  }
+
+  // retry resumes now a session whose failed turn the Node will resume, or,
+  // with drop, not at all.
+  retry(sessionId: string, drop = false): Promise<CommandOutcome> {
+    return this.#send("session.retry", RetrySessionSchema, { sessionId, drop });
+  }
+
+  // takeOver ends the process outside the Node running a session, so that
+  // the Node runs it from then on.
+  takeOver(sessionId: string): Promise<CommandOutcome> {
+    return this.#send("session.takeOver", TakeOverSchema, { sessionId });
+  }
+
+  answer(requestId: string, optionId: string, message = ""): Promise<CommandOutcome> {
+    return this.#send("request.answer", AnswerRequestSchema, { requestId, optionId, message });
+  }
+
+  // answerStart starts the session a request asks for with start, the
+  // choice as the user left it; remember starts later ones without asking.
+  answerStart(
+    requestId: string,
+    start: MessageInitShape<typeof StartChoiceSchema>,
+    remember: boolean,
+  ): Promise<CommandOutcome> {
+    return this.#send("request.answer", AnswerRequestSchema, {
+      requestId,
+      optionId: "start",
+      start,
+      remember,
+    });
+  }
+
+  // answerQuestions answers every question of a request; no answers
+  // decline them, with message saying why.
+  answerQuestions(
+    requestId: string,
+    answers: { questionId: string; choices: string[]; text: string }[],
+    message = "",
+  ): Promise<CommandOutcome> {
+    return this.#send("request.answer", AnswerRequestSchema, { requestId, answers, message });
+  }
+
+  #send<T extends DescMessage>(
+    name: string,
+    schema: T,
+    init: MessageInitShape<T>,
+  ): Promise<CommandOutcome> {
+    return this.#client.command(name, toBinary(schema, create(schema, init)));
+  }
+}
+
+export * from "./browser.ts";
+export * from "./command-output.ts";
+export { DOMAIN } from "./domain.ts";
+export {
+  mergePairings,
+  mergeRows,
+  mergeSessions,
+  type NodeIdentity,
+  type NodeRow,
+  type NodeRows,
+  scopedId,
+} from "./merge.ts";
+export * from "./queue.ts";
+export * from "./share-link.ts";
+export * from "./shares.ts";
+export * from "./start.ts";
+export * from "./voice.ts";
+export { WEB_APP } from "./webapp.ts";

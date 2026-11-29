@@ -1,0 +1,235 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	changesQuery = "changes"
+	// maxChangedFiles bounds the files a listing of changes names.
+	maxChangedFiles = 1000
+	// emptyTree is git's tree of nothing, what a repository without a
+	// commit is compared with.
+	emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+)
+
+type changeLister struct{ a *App }
+
+func (c changeLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	var q apppb.ListChanges
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed changes query")
+	}
+	if !validID(q.GetSessionId()) {
+		return nil, invalid("malformed session id")
+	}
+	scope := q.GetScope()
+	if scope != apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED && scope != apppb.ChangeScope_CHANGE_SCOPE_BRANCH {
+		return nil, invalid("unknown scope")
+	}
+	path := q.GetPath()
+	if path != "" && (filepath.IsAbs(path) || !filepath.IsLocal(path) || len(path) > 4096) {
+		return nil, invalid("path must be relative to the repository and within it")
+	}
+	s, _, ok, err := c.a.lookup(ctx, q.GetSessionId())
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, &state.Rejection{Code: "not_found", Message: "no such session"}
+	}
+	out, err := changes(ctx, s.Cwd, scope, path)
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(out)
+}
+
+// changes lists what dir's repository changed in scope.
+func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path string) (*apppb.Changes, error) {
+	out := &apppb.Changes{}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return out, nil
+	}
+	if ok, err := gitRepository(ctx, dir); err != nil || !ok {
+		return out, err
+	}
+	out.Repository = true
+	top, err := gitLine(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+	out.Branch, _ = gitLine(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD")
+	head := "HEAD"
+	if _, err := gitLine(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		head = emptyTree // no commit yet
+	}
+	from := head
+	if out.Base = baseOf(ctx, top, out.Branch); out.Base != "" && head == "HEAD" {
+		if counts, err := gitLine(ctx, top, "rev-list", "--left-right", "--count", out.Base+"...HEAD"); err == nil {
+			behind, ahead, _ := strings.Cut(counts, "\t")
+			b, _ := strconv.Atoi(behind)
+			a, _ := strconv.Atoi(ahead)
+			out.Behind, out.Ahead = int32(b), int32(a)
+		}
+		if scope == apppb.ChangeScope_CHANGE_SCOPE_BRANCH {
+			if from, err = gitLine(ctx, top, "merge-base", out.Base, "HEAD"); err != nil {
+				return nil, err
+			}
+		}
+	} else if scope == apppb.ChangeScope_CHANGE_SCOPE_BRANCH {
+		return out, nil // nothing to compare the branch with
+	}
+
+	env, done, err := newFilesIndex(ctx, top)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	diff := []string{"diff", "--no-color", "--no-ext-diff", "-M", from}
+	if path != "" {
+		diff = append(diff, "--", path)
+	}
+	numstat, partial, err := gitWith(ctx, top, env, slices.Insert(slices.Clone(diff), 1, "--numstat", "-z")...)
+	if err != nil {
+		return nil, err
+	}
+	out.Files, out.Partial = parseNumstat(numstat)
+	slices.SortFunc(out.Files, func(x, y *apppb.ChangedFile) int { return strings.Compare(x.GetPath(), y.GetPath()) })
+	out.Partial = out.Partial || partial
+	text, partial, err := gitWith(ctx, top, env, diff...)
+	if err != nil {
+		return nil, err
+	}
+	if partial {
+		// Only whole files: a cut one would read as if it ended there.
+		if i := bytes.LastIndex(text, []byte("\ndiff --git ")); i >= 0 {
+			text = text[:i+1]
+		}
+		out.Partial = true
+	}
+	out.Diff = string(text)
+	return out, nil
+}
+
+// newFilesIndex returns the environment for git to use a copy of top's
+// index in which every new file is meant to be added, so that a diff shows
+// new files as well, without the repository's own index changing.
+func newFilesIndex(ctx context.Context, top string) ([]string, func(), error) {
+	tmp, err := os.CreateTemp("", "vandra-index-")
+	if err != nil {
+		return nil, nil, err
+	}
+	done := func() { _ = os.Remove(tmp.Name()) }
+	index, err := gitLine(ctx, top, "rev-parse", "--git-path", "index")
+	if err == nil {
+		if !filepath.IsAbs(index) {
+			index = filepath.Join(top, index)
+		}
+		if src, err := os.Open(index); err == nil {
+			_, err = io.Copy(tmp, io.LimitReader(src, 1<<30))
+			_ = src.Close()
+			if err != nil {
+				_ = tmp.Close()
+				done()
+				return nil, nil, err
+			}
+		}
+	}
+	if err := tmp.Close(); err != nil {
+		done()
+		return nil, nil, err
+	}
+	env := []string{"GIT_INDEX_FILE=" + tmp.Name(), "GIT_OPTIONAL_LOCKS=0"}
+	if _, _, err := gitWith(ctx, top, env, "add", "--intent-to-add", "--all", "--", "."); err != nil {
+		done()
+		return nil, nil, err
+	}
+	return env, done, nil
+}
+
+// baseOf is what branch is compared with: the remote's default branch,
+// or failing that a local main or master; for that branch itself, its
+// upstream.
+func baseOf(ctx context.Context, top, branch string) string {
+	base, err := gitLine(ctx, top, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+	if err != nil {
+		base = ""
+		for _, b := range []string{"main", "master"} {
+			if _, err := gitLine(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+b); err == nil {
+				base = b
+				break
+			}
+		}
+	}
+	if base == "" || branch == "" || strings.TrimPrefix(base, "origin/") != branch {
+		return base
+	}
+	up, err := gitLine(ctx, top, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+	if err != nil {
+		return ""
+	}
+	return up
+}
+
+// gitLine runs git and returns its output's first line.
+func gitLine(ctx context.Context, dir string, args ...string) (string, error) {
+	b, _, err := worktreeGit(ctx, dir, args...)
+	if err != nil {
+		return "", err
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	if line == "" {
+		return "", errors.New("git printed nothing")
+	}
+	return line, nil
+}
+
+// parseNumstat reads `git diff --numstat -z`, reporting whether it was cut
+// short.
+func parseNumstat(b []byte) ([]*apppb.ChangedFile, bool) {
+	var files []*apppb.ChangedFile
+	fields := strings.Split(string(b), "\x00")
+	for i := 0; i < len(fields); i++ {
+		if fields[i] == "" {
+			continue
+		}
+		if len(files) == maxChangedFiles {
+			return files, true
+		}
+		parts := strings.SplitN(fields[i], "\t", 3)
+		if len(parts) != 3 {
+			return files, true
+		}
+		f := &apppb.ChangedFile{Path: parts[2]}
+		if parts[2] == "" { // a rename: its old and new paths follow
+			if i+2 >= len(fields) {
+				return files, true
+			}
+			f.OldPath, f.Path = fields[i+1], fields[i+2]
+			i += 2
+		}
+		if parts[0] == "-" {
+			f.Binary = true
+		} else {
+			added, _ := strconv.Atoi(parts[0])
+			removed, _ := strconv.Atoi(parts[1])
+			f.Added, f.Removed = int32(added), int32(removed)
+		}
+		files = append(files, f)
+	}
+	return files, false
+}

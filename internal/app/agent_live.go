@@ -1,0 +1,201 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// agent is the Agent of agent id's current generation; nil if there is
+// none.
+func (a *App) agent(id string) Agent {
+	if g := a.gens.currentOf(id); g != nil {
+		return g.Agent
+	}
+	return nil
+}
+
+// offeredNow are the agents registered now, by id.
+func (a *App) offeredNow() []Offered {
+	var list []Offered
+	for _, gen := range a.gens.all() {
+		list = append(list, gen.Offered)
+	}
+	slices.SortFunc(list, func(x, y Offered) int { return strings.Compare(x.ID, y.ID) })
+	return list
+}
+
+// offerAgent makes o its agent's current generation, running installation,
+// while the Node runs. The generation it replaces takes no new work and
+// is closed, if owned, once the work that leased it ends. owned says the
+// App closes o's Agent when it is done with it.
+func (a *App) offerAgent(ctx context.Context, o Offered, installation string, owned bool) *generation {
+	now, old := a.gens.register(o, installation)
+	now.owned = owned
+	a.startedLive(now)
+	if old != nil {
+		a.drain(old)
+	}
+	_ = a.publishAgents(ctx)
+	return now
+}
+
+// withdrawAgent takes agent id out of use: its row goes, and its generation is
+// closed, if owned, once the work that leased it ends.
+func (a *App) withdrawAgent(ctx context.Context, id string) {
+	old := a.gens.retire(id)
+	if old == nil {
+		return
+	}
+	a.mu.Lock()
+	delete(a.models, id)
+	delete(a.agentCommands, id)
+	a.mu.Unlock()
+	a.drain(old)
+	_ = a.srv.Update(ctx, func(tx state.Tx) error { return tx.Delete(agents, id) })
+}
+
+// drain stops gen's loops at once and closes its Agent, if owned, once
+// its last lease is released.
+func (a *App) drain(gen *generation) {
+	a.gens.stopped(gen)
+	go func() {
+		<-gen.done
+		if c, ok := gen.Agent.(interface{ Close() }); ok && gen.owned {
+			c.Close()
+		}
+	}()
+}
+
+// startedLive starts the loops of a generation registered while Run runs;
+// Run starts those registered before it.
+func (a *App) startedLive(gen *generation) {
+	a.mu.Lock()
+	run := a.runCtx
+	a.mu.Unlock()
+	if run == nil {
+		return
+	}
+	a.startGeneration(run, gen)
+}
+
+// startGeneration runs gen's loops until it is replaced or retired, or ctx
+// ends, and asks after it at once.
+func (a *App) startGeneration(ctx context.Context, gen *generation) {
+	ctx, stop := context.WithCancel(ctx)
+	if !a.gens.started(gen, stop) {
+		stop()
+		return
+	}
+	o := gen.Offered
+	if m, ok := as[Modeled](o.Agent); ok {
+		a.turns.Go(func() {
+			offerLoop(ctx, a, o.Agent, m.Models, func(list []*apppb.Model) []*apppb.Model {
+				return a.withFamilies(o.Agent, bounded(list))
+			}, a.models, o.ID)
+		})
+	}
+	if c, ok := as[Commanded](o.Agent); ok {
+		a.turns.Go(func() {
+			offerLoop(ctx, a, o.Agent, c.Commands, boundedCommands, a.agentCommands, o.ID)
+		})
+	}
+	a.listenWoken(o.Agent)
+	a.turns.Go(func() { a.probeAccount(ctx, gen) })
+	a.pokeHistory()
+	a.pokeLedger()
+}
+
+// agentIDs are the ids of the agents registered now, sorted.
+func (a *App) agentIDs() []string {
+	var ids []string
+	for _, o := range a.offeredNow() {
+		ids = append(ids, o.ID)
+	}
+	return ids
+}
+
+// waitGate has session looked at again once agent's gate is lifted.
+func (a *App) waitGate(agent, session string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.gated[agent] == nil {
+		a.gated[agent] = map[string]struct{}{}
+	}
+	a.gated[agent][session] = struct{}{}
+}
+
+// holdAgent gates agent id, as for an update: no turn starts on it until
+// release, which looks again at the sessions that waited meanwhile. It
+// returns the generation current now, nil if none.
+func (a *App) holdAgent(id string) (cur *generation, release func(), err error) {
+	cur, lift, err := a.gens.gate(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cur, func() {
+		lift()
+		a.lifted(id)
+	}, nil
+}
+
+// holdAgents holds each of ids as holdAgent does, all or none, and
+// returns the generations current now.
+func (a *App) holdAgents(ids []string) (curs []*generation, release func(), err error) {
+	var lifts []func()
+	release = func() {
+		for _, lift := range lifts {
+			lift()
+		}
+	}
+	for _, id := range ids {
+		cur, lift, err := a.holdAgent(id)
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+		lifts = append(lifts, lift)
+		if cur != nil {
+			curs = append(curs, cur)
+		}
+	}
+	return curs, release, nil
+}
+
+// lifted looks again at the sessions that waited on agent's gate.
+func (a *App) lifted(agent string) {
+	a.mu.Lock()
+	waiting := a.gated[agent]
+	delete(a.gated, agent)
+	a.mu.Unlock()
+	for id := range waiting {
+		a.touch(id)
+	}
+}
+
+// closeOwned ends the generations the App started, as the Node stops: a
+// Node stopping for a while leaves an agent that can between turns to
+// the next, with what it has at work in the background.
+func (a *App) closeOwned(cause error) {
+	for _, gen := range a.gens.all() {
+		if !gen.owned {
+			continue
+		}
+		if d, ok := gen.Agent.(interface{ Detach() }); ok && errors.Is(cause, ErrDetached) {
+			d.Detach()
+		} else if c, ok := gen.Agent.(interface{ Close() }); ok {
+			c.Close()
+		}
+	}
+}
+
+// logChanged tells the readers of log it has more, once the App serves.
+func (a *App) logChanged(log string) {
+	if a.srv != nil {
+		a.srv.LogChanged(log)
+	}
+}

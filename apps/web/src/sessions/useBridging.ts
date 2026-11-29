@@ -1,0 +1,111 @@
+import type { Remote } from "@bowl42/keywire/state";
+import { type Engine, listEngines, type Provider } from "@vandra/app";
+import { createContext, useCallback, useContext, useRef, useState } from "react";
+import type { NodeClient } from "../node/nodes.ts";
+import type { NodeModel } from "./nodeModels.ts";
+import type { PlanLimits } from "./planLimits.ts";
+
+// BridgeNodes are the Network's machines a conversation can bridge to, or
+// start another on, and the Network's id.
+export const BridgeNodes = createContext<{
+  nodes: NodeClient[];
+  models: ReadonlyMap<string, NodeModel>;
+  network?: Uint8Array;
+}>({ nodes: [], models: new Map() });
+
+export interface BridgeMachine {
+  // node is its Node id, as bridges name it.
+  node: string;
+  name: string;
+  os?: string | undefined;
+  engines: Engine[];
+  limits: PlanLimits;
+}
+
+export interface Bridging {
+  // client and providers are the Node the conversation is on: where its
+  // bridges are kept.
+  client: Pick<Remote, "query">;
+  providers: Provider[];
+  // machines are the Network's, this one first.
+  machines: BridgeMachine[];
+  // loading is while machines asked have not all answered.
+  loading: boolean;
+  // ask asks each machine which of its agents answer bridges, once until
+  // forget.
+  ask: () => void;
+  // forget lets ask ask again, and drops answers still coming.
+  forget: () => void;
+}
+
+// engineWaitMs bounds how long a machine is waited for: one that has not
+// answered by then offers none for now.
+const engineWaitMs = 10_000;
+
+// askEngines asks each client which of its agents answer bridges, giving
+// each answer as it comes, none for one that fails or is late, and
+// resolves once all have.
+export function askEngines(
+  clients: { key: string; client: Pick<Remote, "query"> }[],
+  give: (key: string, engines: Engine[]) => void,
+  waitMs = engineWaitMs,
+): Promise<void> {
+  return Promise.all(
+    clients.map(({ key, client }) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<Engine[]>((resolve) => {
+        timer = setTimeout(() => resolve([]), waitMs);
+      });
+      return Promise.race([listEngines(client).catch(() => []), late]).then((engines) => {
+        clearTimeout(timer);
+        give(key, engines);
+      });
+    }),
+  ).then(() => undefined);
+}
+
+// useBridging is how a conversation on Node key bridges to the Network's
+// agents; undefined outside the Network's own workspace.
+export function useBridging(key: string | undefined): Bridging | undefined {
+  const { nodes, models } = useContext(BridgeNodes);
+  const [engines, setEngines] = useState(new Map<string, Engine[]>());
+  const [loading, setLoading] = useState(false);
+  // Each ask's turn; answers of an earlier one are dropped.
+  const turn = useRef(0);
+  const asked = useRef(false);
+  const ask = useCallback(() => {
+    if (asked.current) return;
+    asked.current = true;
+    const mine = ++turn.current;
+    const clients = nodes
+      .filter((n) => n.entry.state === "connected")
+      .map((n) => ({ key: n.entry.key, client: n.client }));
+    setLoading(true);
+    void askEngines(clients, (key, list) => {
+      if (turn.current === mine) setEngines((now) => new Map(now).set(key, list));
+    }).then(() => {
+      if (turn.current === mine) setLoading(false);
+    });
+  }, [nodes]);
+  const forget = useCallback(() => {
+    asked.current = false;
+    turn.current++;
+    setLoading(false);
+  }, []);
+  const here = nodes.find((n) => n.entry.key === key);
+  const model = key === undefined ? undefined : models.get(key);
+  if (!here || !model) return undefined;
+  const machines = nodes
+    .filter((n) => n.entry.node)
+    .toSorted(
+      (a, b) => Number(b === here) - Number(a === here) || a.entry.name.localeCompare(b.entry.name),
+    )
+    .map(({ entry }) => ({
+      node: entry.node!,
+      name: entry.name,
+      os: entry.os,
+      engines: engines.get(entry.key) ?? [],
+      limits: models.get(entry.key)?.limits ?? new Map(),
+    }));
+  return { client: here.client, providers: model.providers, machines, loading, ask, forget };
+}

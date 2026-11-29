@@ -1,0 +1,168 @@
+package claude
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+)
+
+// adoptTimeout bounds taking on each process an earlier Node left resting.
+const adoptTimeout = 2 * time.Second
+
+// Detach stops as Close does, but lets go of each Claude Code between
+// turns with work in flight, for the next Node to take on: one with
+// subagents or commands at work in the background carries on with them,
+// and begins a turn on its own when they end; one that began a turn on its
+// own carries on with it. Those with nothing to do end, so that none
+// outlives the Node that started it.
+func (a *Agent) Detach() { a.stop(true) }
+
+// Close stops every Claude Code, letting idle ones finish writing. Those
+// whose turns the Node left running were let go of already.
+func (a *Agent) Close() { a.stop(false) }
+
+// PrepareDetach asks, while the Node can still answer, which sessions at
+// rest may have background tasks running, for Detach to let go of.
+func (a *Agent) PrepareDetach() {
+	a.mu.Lock()
+	var ids []string
+	for id, cur := range a.procs {
+		if cur.proc != nil && cur.proc.isResting() {
+			ids = append(ids, id)
+		}
+	}
+	a.mu.Unlock()
+	handover := map[string]bool{}
+	for _, id := range ids {
+		if !a.noTasks(id) {
+			handover[id] = true
+		}
+	}
+	a.mu.Lock()
+	a.handover = handover
+	a.mu.Unlock()
+}
+
+func (a *Agent) stop(detach bool) {
+	a.mu.Lock()
+	a.closing = true
+	procs := a.procs
+	a.procs = nil
+	handover := a.handover
+	busyWith := map[string]bool{}
+	for id, cur := range procs {
+		if cur.proc != nil && cur.ending == nil {
+			busyWith[id] = !settled(cur)
+		}
+	}
+	a.mu.Unlock()
+	var wg sync.WaitGroup
+	for id, cur := range procs {
+		p := cur.proc
+		switch {
+		case cur.ending != nil:
+			// Being ended already.
+			wg.Go(func() { <-cur.ending })
+		case p == nil:
+		case detach && p.alive() && (p.isOutstanding() || p.isResting() && (busyWith[id] || a.handedOver(handover, id))):
+			wg.Go(p.detach)
+		default:
+			wg.Go(p.close)
+		}
+	}
+	wg.Wait()
+	a.closeAllRuns()
+	// Settles holds' first use, so that its directory is seen here.
+	a.holdsOnce.Do(func() {})
+	if a.Holds == "" && a.holdsDir != "" {
+		_ = os.RemoveAll(a.holdsDir)
+	}
+}
+
+// handedOver says whether session id may have background tasks running,
+// as handover says or, asked for none, as tasked says now.
+func (a *Agent) handedOver(handover map[string]bool, id string) bool {
+	if handover != nil {
+		return handover[id]
+	}
+	return !a.noTasks(id)
+}
+
+// adoptResting takes on the Claude Codes an earlier Node left between
+// turns, telling woke of any that began a turn on its own since; how it
+// let go of them, orderly or not, says nothing of the work they carry, so
+// each is kept until the retire loop finds that work done. Those an
+// earlier Node left in a turn are left for Reattach.
+func (a *Agent) adoptResting(ctx context.Context) {
+	dir, err := a.holds()
+	if err != nil {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		// A session's socket is named by its id's hash.
+		if b, err := hex.DecodeString(e.Name()); err != nil || len(b) != 8 {
+			continue
+		}
+		a.adoptOne(ctx, filepath.Join(dir, e.Name()))
+	}
+}
+
+func (a *Agent) adoptOne(ctx context.Context, socket string) {
+	ctx, cancel := context.WithTimeout(ctx, adoptTimeout)
+	defer cancel()
+	h, err := agentprocess.Attach(ctx, socket)
+	if err != nil {
+		return
+	}
+	var k kept
+	if json.Unmarshal(h.Tag, &k) != nil || !k.Resting || k.Session == "" {
+		h.Release()
+		return
+	}
+	if want, err := a.socket(k.Session); err != nil || want != socket {
+		h.Release()
+		return
+	}
+	a.mu.Lock()
+	if a.closing || a.procs[k.Session] != nil || len(a.procs) >= maxProcesses {
+		a.mu.Unlock()
+		h.Release()
+		return
+	}
+	if a.procs == nil {
+		a.procs = map[string]*session{}
+	}
+	p := adopt(h)
+	p.accountReported = true
+	a.procs[k.Session] = &session{proc: p, used: time.Now(), retire: true}
+	a.watchWoken(app.SessionRef{ID: k.Session}, p)
+	// A turn takes it only once what its holder replayed has been read.
+	go p.read(h.Output())
+	a.mu.Unlock()
+	a.startRetiring()
+}
+
+// Processes gives the process id of each Claude Code running now, by
+// session id.
+func (a *Agent) Processes(context.Context) (map[string]int, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := map[string]int{}
+	for id, cur := range a.procs {
+		if cur.proc != nil && cur.proc.alive() {
+			out[id] = cur.proc.h.Pid
+		}
+	}
+	return out, nil
+}

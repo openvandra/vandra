@@ -1,0 +1,90 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+const nodeConnectTimeout = 10 * time.Second
+
+type appNodes struct {
+	id     keywire.NetworkID
+	roster *keywire.Roster
+	key    keywire.Key
+	net    *keywire.Network
+
+	mu sync.Mutex
+	// Each owner Node holds at most one client, kept by its static key. A
+	// client opens every request on the best connection of the moment, so it
+	// outlives any one connection; the roster's keys do not change.
+	clients map[keywire.Key]*state.Client
+}
+
+var _ app.Nodes = (*appNodes)(nil)
+
+func newAppNodes(id identity, net *keywire.Network) *appNodes {
+	return &appNodes{
+		id: id.Network, roster: id.Roster, key: id.Keypair.Public,
+		net:     net,
+		clients: make(map[keywire.Key]*state.Client),
+	}
+}
+
+func (n *appNodes) Self() (keywire.NetworkID, keywire.NodeID) {
+	node, _ := n.roster.NodeOf(n.key)
+	return n.id, node
+}
+
+func (n *appNodes) SelfName() string {
+	for _, owner := range n.roster.Owners() {
+		if owner.NoiseKey == n.key {
+			return owner.Name
+		}
+	}
+	return ""
+}
+
+func (n *appNodes) Others() []app.NodeInfo {
+	var others []app.NodeInfo
+	for _, owner := range n.roster.Owners() {
+		if owner.NoiseKey != n.key && !owner.Conflict {
+			others = append(others, app.NodeInfo{ID: owner.Node, Name: owner.Name})
+		}
+	}
+	return others
+}
+
+// nodeKey finds the static key of the owner Node node names, if admitted.
+func (n *appNodes) nodeKey(node keywire.NodeID) (keywire.Key, bool) {
+	for _, owner := range n.roster.Owners() {
+		if owner.Node == node && !owner.Conflict {
+			return owner.NoiseKey, true
+		}
+	}
+	return keywire.Key{}, false
+}
+
+func (n *appNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client, error) {
+	key, ok := n.nodeKey(node)
+	if !ok {
+		return nil, errors.New("node: no such owner Node in the roster")
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	cl := n.clients[key]
+	if cl == nil {
+		var err error
+		cl, err = state.NewClient(state.ForPeer(n.net, key), state.ClientOptions{RequestTimeout: nodeConnectTimeout})
+		if err != nil {
+			return nil, err
+		}
+		n.clients[key] = cl
+	}
+	return cl, nil
+}

@@ -1,0 +1,17 @@
+package node
+
+import (
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/nodekit"
+)
+
+func (d *devices) grantMember(key keywire.Key, name string, meta []byte) (bool, error) {
+	now := d.now()
+	for _, member := range d.roster.Members() {
+		if member.Key == key && member.ExpiresMs >= uint64(now.Add(nodekit.DefaultRenewBefore).UnixMilli()) {
+			return false, nil
+		}
+	}
+	err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: key, Name: name, Meta: meta, Expires: now.Add(nodekit.DefaultMemberLifetime)})
+	return err == nil, err
+}

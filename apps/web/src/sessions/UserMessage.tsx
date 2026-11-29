@@ -1,0 +1,216 @@
+import {
+  ArrowDownDoubleIcon,
+  CheckListIcon,
+  File01Icon,
+  MoreHorizontalIcon,
+  RepeatIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { parseRefs } from "@vandra/app";
+import { memo, type ReactNode, use } from "react";
+import { CopyButton } from "@/components/copy-button";
+import {
+  Attachment,
+  AttachmentContent,
+  AttachmentMedia,
+  AttachmentTitle,
+} from "@/components/ui/attachment";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
+import {
+  UserMessage as Message,
+  UserMessageCommand,
+  UserMessageFooter,
+  type UserMessageLabels,
+  UserMessageText,
+  type UserMessageTextLabels,
+} from "@/components/user-message";
+import { useFold } from "@/hooks/use-fold";
+import { t } from "../shared/messages.ts";
+import { isCommand } from "./commands.ts";
+import { GuestAttribution } from "./GuestAttribution.tsx";
+import { SentImageMention, SentImages } from "./images.tsx";
+import { lengthLabels } from "./lengthLabels.ts";
+import { messageEnvelope } from "./messageEnvelope.ts";
+import type { Entry, ToolImage } from "./model.ts";
+import { ReceivedMessage } from "./ReceivedMessage.tsx";
+import { retryMessage } from "./retryMessage.ts";
+import { SentMention } from "./SentMention.tsx";
+import { SelectionMessage, ShareSelectionContext } from "./ShareSelection.tsx";
+import { textIndex } from "./said.ts";
+
+export const UserMessage = memo(function UserMessage({
+  entry: e,
+  footer,
+  footerShown = false,
+}: {
+  entry: Entry & { kind: "message" };
+  // footer says something of the message under it, e.g. what it waits for;
+  // footerShown shows it always, not only while the message is pointed at.
+  footer?: ReactNode;
+  footerShown?: boolean;
+}) {
+  const [open, setOpen] = useFold(`${e.id}:clamp`, false);
+  const envelope =
+    e.text && !e.images?.length && !e.files?.length ? messageEnvelope(e.text) : undefined;
+  // The Node's own message resuming a failed turn is not the user's: a
+  // mark of the attempt, as why it failed shows with the failure above.
+  const retry = e.text ? retryMessage(e.text) : undefined;
+  if (retry)
+    return (
+      <SelectionMessage id={e.id} user>
+        <Marker role="status">
+          <MarkerIcon>
+            <HugeiconsIcon icon={RepeatIcon} strokeWidth={2} />
+          </MarkerIcon>
+          <MarkerContent>
+            {t("retry.label", { n: String(retry.attempt), of: String(retry.of) })}
+          </MarkerContent>
+        </Marker>
+      </SelectionMessage>
+    );
+  // Images placed in the text show there; the rest above it.
+  const inText = e.text ? (e.images ?? []).filter((im) => im.at !== undefined) : [];
+  const above = (e.images ?? []).filter((im) => !inText.includes(im));
+  if (envelope)
+    return (
+      <SelectionMessage id={e.id} user>
+        <div className="grid gap-2">
+          <GuestAttribution guest={e.guest} />
+          <ReceivedMessage
+            envelope={envelope}
+            {...(e.timeMs !== undefined ? { timeMs: e.timeMs } : {})}
+          />
+          <ShareMessageMenu id={e.id} live={e.live} />
+        </div>
+      </SelectionMessage>
+    );
+  return (
+    <SelectionMessage id={e.id} user>
+      <Message
+        aria-busy={e.live}
+        headingLevel={2}
+        labels={{ author: t("message.author") } satisfies UserMessageLabels}
+      >
+        <GuestAttribution guest={e.guest} />
+        {above.length > 0 && <SentImages images={above} />}
+        {e.files &&
+          keyedFiles(e.files).map(({ name, key }) => (
+            <Attachment key={key} size="sm" className="self-end">
+              <AttachmentMedia>
+                <HugeiconsIcon icon={File01Icon} strokeWidth={2} />
+              </AttachmentMedia>
+              <AttachmentContent>
+                <AttachmentTitle>{name}</AttachmentTitle>
+              </AttachmentContent>
+            </Attachment>
+          ))}
+        {!e.text && <ShareMessageMenu id={e.id} live={e.live} />}
+        {e.text && !e.images?.length && !e.files?.length && isCommand(e.text) ? (
+          <UserMessageCommand>{e.text}</UserMessageCommand>
+        ) : (
+          e.text && (
+            <UserMessageText
+              open={open}
+              onOpenChange={setOpen}
+              actions={
+                <>
+                  <CopyButton value={e.text} />
+                  <ShareMessageMenu id={e.id} live={e.live} />
+                </>
+              }
+              labels={
+                {
+                  title: t("message.yours"),
+                  open: t("answer.open"),
+                  more: t("markdown.more"),
+                  less: t("markdown.less"),
+                  collapse: t("markdown.collapse"),
+                  ...lengthLabels,
+                } satisfies UserMessageTextLabels
+              }
+            >
+              <SentText text={e.text} images={inText} all={e.images ?? []} />
+            </UserMessageText>
+          )
+        )}
+        {footer && (
+          <UserMessageFooter {...(footerShown && { className: "opacity-100" })}>
+            {footer}
+          </UserMessageFooter>
+        )}
+      </Message>
+    </SelectionMessage>
+  );
+});
+
+export function ShareMessageMenu({ id, live }: { id: string; live: boolean }) {
+  const selection = use(ShareSelectionContext);
+  if (!selection?.available.has(id) || live) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button size="icon-sm" variant="ghost" aria-label={t("turn.more")} />}
+      >
+        <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem onClick={() => selection.start(id)}>
+          <HugeiconsIcon icon={CheckListIcon} strokeWidth={2} />
+          {t("share.selection")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => selection.from(id)}>
+          <HugeiconsIcon icon={ArrowDownDoubleIcon} strokeWidth={2} />
+          {t("share.fromHere")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// keyedFiles keys names apart, the same name sent twice too.
+export const keyedFiles = (names: string[]) => {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    return { name, key: `${name}#${n}` };
+  });
+};
+
+// SentText is a sent message's text with its mentions and images, those
+// of all placed in it, as the composer showed them.
+function SentText({ text, images, all }: { text: string; images: ToolImage[]; all: ToolImage[] }) {
+  const cuts = images
+    .map((image) => ({ image, at: textIndex(text, image.at ?? 0) }))
+    .sort((a, b) => a.at - b.at);
+  const out: ReactNode[] = [];
+  let pos = 0;
+  for (const { image, at } of cuts) {
+    if (at > pos) out.push(<SentRefs key={`t${pos}`} text={text.slice(pos, at)} />);
+    pos = Math.max(pos, at);
+    const n = all.indexOf(image) + 1;
+    out.push(<SentImageMention key={`i${n}`} image={image} n={n} of={all.length} />);
+  }
+  if (pos < text.length) out.push(<SentRefs key={`t${pos}`} text={text.slice(pos)} />);
+  return out;
+}
+
+// SentRefs is text with its mentions as the composer showed them: a new
+// conversation's agent, or a conversation.
+function SentRefs({ text }: { text: string }) {
+  return parseRefs(text).map((part, i) =>
+    part.tag ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: parts keep their order.
+      <SentMention key={i} id={part.source} />
+    ) : (
+      part.source
+    ),
+  );
+}

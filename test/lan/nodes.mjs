@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+import { pastFirstLook } from "./firstLook.mjs";
+
+const [link] = process.argv.slice(2);
+assert.ok(link, "missing invite link");
+const prompt = "Browser coverage reaches the forwarded Node";
+let browser;
+let page;
+
+async function reportFailure(error) {
+  console.error(`nodes: ${error.stack ?? error}`);
+  if (page) {
+    // biome-ignore lint/performance/useDomNodeTextContent: Rendered text keeps failure output readable.
+    console.error(await page.locator("body").innerText({ timeout: 2_000 }).catch(String));
+    await page.screenshot({ path: "/io/browser.png", timeout: 2_000 }).catch(() => {});
+  }
+}
+
+// Bound the whole case, including browser startup and shutdown.
+const timeout = setTimeout(() => {
+  void reportFailure(new Error("timed out after 90 seconds")).finally(() => process.exit(1));
+}, 90_000);
+
+async function report(name, value) {
+  const path = `/io/browser.${name}`;
+  await writeFile(`${path}.tmp`, value);
+  await rename(`${path}.tmp`, path);
+}
+
+async function answer() {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      return await readFile("/io/browser.answer", "utf8");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    await delay(100);
+  }
+  throw new Error("timed out waiting for pairing approval");
+}
+
+async function deviceKey() {
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("vandra-device");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("device", "readonly");
+          const request = tx.objectStore("device").get("self");
+          tx.onabort = () => reject(tx.error);
+          tx.oncomplete = () => {
+            const key = request.result?.sealed?.publicKey ?? [];
+            resolve(Array.from(key, (b) => b.toString(16).padStart(2, "0")).join(""));
+            db.close();
+          };
+        };
+      }),
+  );
+}
+
+try {
+  browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  context.setDefaultTimeout(15_000);
+  page = await context.newPage();
+  page.on("pageerror", (error) => console.error(`nodes: page error: ${error.message}`));
+  await page.goto(link);
+  const output = page.locator('[role=img][aria-label^="Pairing code"]');
+  await output.waitFor();
+  const code = (await output.textContent()).replace(/\s/g, "");
+  assert.match(code, /^\d{6}$/);
+  await report("code", code);
+  assert.equal(await answer(), "allow\n");
+  await pastFirstLook(page, page.locator("[data-slot=machine-page]"));
+  assert.ok(!new URL(page.url()).hash.includes("secret="), "invite remains in URL");
+
+  await page
+    .getByRole("navigation", { name: "Areas" })
+    .getByRole("link", { name: "Network", exact: true })
+    .click();
+  // The area's sidebar lists the Nodes, each with how it is reached: a
+  // direct one as plainly connected, followed by its round trip once
+  // measured.
+  const nodeRow = (name) =>
+    page.getByRole("link").filter({ has: page.getByText(name, { exact: true }) });
+  for (const [name, path] of [
+    ["node-a", "Connected"],
+    ["node-b", "Connected"],
+    ["node-c", "Connected · forwarded"],
+  ]) {
+    await nodeRow(name)
+      .getByRole("status")
+      .filter({ hasText: new RegExp(`^${path}( · \\d+ ms)?$`) })
+      .waitFor();
+  }
+  await nodeRow("node-c").click();
+  // C's page is at C's key.
+  await page.waitForURL(/#\/n\/[0-9a-f]{12}\/nodes$/);
+  const cKey = new URL(page.url()).hash.split("/")[2];
+  // The page follows the address: C's whole key, once C's page is shown.
+  await page
+    .locator("[data-slot=agent-app-page]")
+    .getByText(new RegExp(`^${cKey}[0-9a-f]{52}$`))
+    .waitFor();
+  console.log("nodes: A and B connected directly; C connected through forwarding");
+
+  const navigation = page.getByRole("navigation", { name: "Projects and conversations" });
+  // C's own page starts a conversation there, in no project.
+  await page.evaluate((key) => {
+    location.hash = `#/n/${key}/new`;
+  }, cKey);
+  await pastFirstLook(
+    page,
+    page.locator("[data-slot=machine-page]").getByText("node-c", { exact: true }),
+  );
+  await page.getByText("Default · Sonnet", { exact: true }).waitFor();
+  await page.getByRole("textbox", { name: "Message the agent", exact: true }).fill(prompt);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.waitForURL(new RegExp(`#/n/${cKey}/c/[a-z2-7]{26}$`));
+  const session = new URL(page.url()).hash.split("/").at(-1);
+  assert.match(session, /^[a-z2-7]{26}$/);
+  await page.getByText(`You said: ${prompt}`, { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Copy reply", exact: true }).waitFor();
+  const conversation = navigation.locator(`a[href="#/n/${cKey}/c/${session}"]`);
+  await conversation.getByText(prompt, { exact: true }).waitFor();
+  await conversation.getByLabel("Node: node-c", { exact: true }).waitFor();
+  console.log("nodes: C replied and its labelled session appeared in the merged sidebar");
+
+  // A copied conversation link opens in another tab of the same browser,
+  // which reaches C as a second client with the same device key.
+  const tab = await context.newPage();
+  await tab.goto(`${new URL(page.url()).origin}/#/n/${cKey}/c/${session}`);
+  await tab.getByText(`You said: ${prompt}`, { exact: true }).waitFor();
+  await tab.getByRole("textbox", { name: "Message the agent", exact: true }).fill("From the link");
+  await tab.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText("You said: From the link", { exact: true }).waitFor();
+  await tab.close();
+  console.log(
+    "nodes: the conversation link opened in a second tab, and its turn reached the first",
+  );
+
+  const key = await deviceKey();
+  assert.match(key, /^[0-9a-f]{64}$/);
+  await report("session", session);
+  await report("prompt", prompt);
+  // The shell verifies ownership before revoking this device on B.
+  await report("key", key);
+  await page.getByText("This device was removed.", { exact: true }).waitFor();
+  await delay(1_000);
+  await page.getByText("This device was removed.", { exact: true }).waitFor();
+  console.log("nodes: revocation on B removed the browser from the Network");
+} catch (error) {
+  await reportFailure(error);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  clearTimeout(timeout);
+}

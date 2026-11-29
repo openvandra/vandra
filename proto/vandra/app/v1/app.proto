@@ -1,0 +1,3166 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+import "vandra/app/v1/agent_manage.proto";
+import "vandra/app/v1/relay_sync.proto";
+
+// Collection "sessions" holds one Session per session id.
+message Session {
+  // id is 26 lowercase base32 characters chosen by the client that
+  // creates it.
+  string id = 1;
+  string title = 2;
+  SessionState state = 3;
+  int64 created_ms = 5;
+  // last_turn is how the latest turn ended, as far as the Node knows.
+  TurnOutcome last_turn = 6;
+  // cwd is the absolute directory the agent works in.
+  string cwd = 7;
+  // agent is the id of the Agent running the session.
+  string agent = 8;
+  // native is the agent's own id for the session, for agents that choose
+  // it themselves; empty until the agent has one.
+  string native = 9;
+  // fork_from is the agent's id of the session this one is a copy of. The
+  // first turn makes the copy; until native is set, the transcript is the
+  // original's.
+  string fork_from = 10;
+  // fork_at is the item of the original's transcript the copy keeps
+  // through, those after it left out; empty keeps it all.
+  string fork_at = 29;
+  // permission is the id of the level, among the agent's, the session is
+  // to run at; any client may change it with "session.permission".
+  string permission = 11;
+  // permission_revision counts changes to permission, starting at 1.
+  int64 permission_revision = 12;
+  // applied is the level the agent last put in force, which lags
+  // permission until the agent takes the change.
+  AppliedPermission applied = 13;
+  // turns counts the turns this Node has run; the latest is turns/<id>
+  // entry turn_id(turns).
+  int64 turns = 14;
+  // scratch marks a session in no project: its cwd is a directory the
+  // Node made for it.
+  bool scratch = 15;
+  // model is the id, among the agent's models, the session's turns are to
+  // use, and effort how hard it is to think, among the model's efforts;
+  // empty means the agent's own default. Any client may change them with
+  // "session.model"; a change takes effect from the next turn.
+  string model = 16;
+  string effort = 17;
+  // checkout is the main checkout of the git repository whose linked
+  // worktree cwd is, if it is one, as the Node found when it made the
+  // session.
+  string checkout = 20;
+  // home marks a cwd that is the user's home directory itself.
+  bool home = 21;
+  // provider is the id of the provider its turns are to use, among those
+  // that serve an API its agent can use; empty means the agent's own
+  // configuration. It changes with "session.model". A turn whose provider
+  // is gone, or no longer serves its agent, fails.
+  string provider = 22;
+  // quiet_since_ms is set while the running turn's agent has shown no sign
+  // of life for long: since when; stop_at_ms is when the Node will stop
+  // the turn unless the agent shows one.
+  int64 quiet_since_ms = 25;
+  int64 stop_at_ms = 26;
+  reserved 27;
+  // unlisted keeps it out of the lists of conversations, where its agent's
+  // past session stands for it: one opened to read, or closed with
+  // "session.archive". Asking a turn of it lists it again.
+  bool unlisted = 30;
+  // parent is the URI of the session whose agent started this one, and
+  // depth how many such starts lead to it from a session the user started.
+  string parent = 32;
+  uint32 depth = 33;
+  // elsewhere is set while a process outside this Node runs the session,
+  // as one started in a terminal or by another app. This Node runs no turn
+  // of it until "session.takeOver" ends that process.
+  Elsewhere elsewhere = 34;
+  // removed marks a session opened to read whose cwd is no longer a
+  // directory. Its next turn first adds a git worktree at cwd again: on the
+  // branch its agent last recorded, made anew from the repository's HEAD
+  // if that branch is gone, or detached at HEAD if none was recorded. The
+  // repository is found from the nearest existing directory above cwd, or
+  // the checkout the Node recorded for one of its own worktrees. If that
+  // fails, the turn fails saying why and the agent is not started.
+  bool removed = 35;
+  // branch is the git branch its worktree was on when the Node found its
+  // checkout; empty outside a linked worktree, or detached.
+  string branch = 36;
+  // background are the tasks its agent left running in the background
+  // that still run: started by a tool call that returned, not yet ended,
+  // and by the agent's process that runs now. Oldest first, at most 32.
+  repeated BackgroundTask background = 37;
+  // asks are the asks it sent, as each now stands: all that no reply has
+  // settled yet, at most 32, and the 8 settled last. Oldest first.
+  repeated Ask asks = 38;
+  // retry is set while the Node will resume the session's last turn,
+  // which failed for what looks like a passing reason (a service busy,
+  // unavailable or rate limited): when it is due, unless a message comes
+  // first, which takes it over.
+  Retry retry = 39;
+  // subagents are those its agent ran within tool calls of its own, each
+  // with a transcript of its own that blob "subagent/<session id>/<call>"
+  // holds: for an agent with capability "subagent", the latest 16 its
+  // transcript records, oldest first. They are part of this session, not
+  // sessions of their own: nothing can be sent to one, nor one stopped.
+  repeated Subagent subagents = 40;
+  // active_ms is when its latest turn started, in Unix milliseconds; 0
+  // before its first.
+  int64 active_ms = 41;
+}
+
+// Subagent is one that a session's agent ran within a tool call.
+message Subagent {
+  // call is the id of the tool call that ran it.
+  string call = 1;
+  // title is that call's.
+  string title = 2;
+  // since_ms is when it started, in Unix milliseconds; 0 if unknown.
+  int64 since_ms = 3;
+  SubagentState state = 4;
+}
+
+enum SubagentState {
+  SUBAGENT_STATE_UNSPECIFIED = 0;
+  // RUNNING: its call has not returned, while the session's turn runs, or
+  // it was left running in the background and has not ended.
+  SUBAGENT_STATE_RUNNING = 1;
+  SUBAGENT_STATE_DONE = 2;
+  SUBAGENT_STATE_FAILED = 3;
+  // STOPPED: it ended without saying how, as when its turn was stopped.
+  SUBAGENT_STATE_STOPPED = 4;
+}
+
+// Ask is an ask a session sent.
+message Ask {
+  // message is the ask's id in "messages".
+  string message = 1;
+  // target is the session asked, as known when it was sent.
+  MessageParty target = 2;
+  // started marks one sent to a session the asking one started for it.
+  bool started = 3;
+  int64 since_ms = 4;
+  // status is QUEUED or DELIVERED while it waits for its reply.
+  MessageStatus status = 5;
+  // call is the id of the tool call that sent it, where known.
+  string call = 6;
+}
+
+// BackgroundTask is a subagent or command an agent left running past the
+// tool call that started it.
+message BackgroundTask {
+  // task names it, as the agent does.
+  string task = 1;
+  // call is the id of the tool call that started it.
+  string call = 2;
+  // kind is that call's: TOOL_KIND_DELEGATE for a subagent,
+  // TOOL_KIND_EXECUTE for a command.
+  ToolKind kind = 3;
+  // title is that call's.
+  string title = 4;
+  // since_ms is when it started, in Unix milliseconds; 0 if unknown.
+  int64 since_ms = 5;
+}
+
+// Channel "command.output", opened with a CommandOutputOpen, follows what
+// one of a session's background commands prints, as its agent records it.
+// The Node sends a CommandOutput at once, and another as the output grows
+// or the command's state changes, looking only while the channel is open;
+// it ends the channel once the command has ended and all of what it
+// printed is sent. Only the Node's own devices may open it.
+message CommandOutputOpen {
+  string session = 1;
+  // task names the command, as its BackgroundTask or the ToolResult that
+  // started it does.
+  string task = 2;
+}
+
+message CommandOutput {
+  // command is the title of the call that started it: the command, within
+  // a bound. cwd is where the session runs.
+  string command = 1;
+  string cwd = 2;
+  // since_ms is when it started, in Unix milliseconds; 0 if unknown.
+  int64 since_ms = 3;
+  // ended is set once it no longer runs. status says how, where the agent
+  // said: UNSPECIFIED for one that ended with its agent's process, unsaid.
+  bool ended = 4;
+  TaskStatus status = 5;
+  optional int32 exit_code = 6;
+  int64 ended_ms = 7;
+  // output is what it printed next, after what was sent before; with
+  // restart, all there is to show, in place of that: so the first, and any
+  // after the agent's record began again.
+  bytes output = 8;
+  bool restart = 9;
+  // truncated says, with restart, that what it printed before output was
+  // left out: the first holds the last 256 KiB at most, from a line's
+  // start.
+  bool truncated = 10;
+  // recorded is set where the agent keeps what it prints.
+  bool recorded = 11;
+}
+
+message Elsewhere {
+  // busy is set while that process works on a turn.
+  bool busy = 1;
+  // terminal is set where it was started from a terminal, not by an app.
+  bool terminal = 2;
+  // While busy: since_ms is when this Node first saw it so, and start the
+  // transcript log's head then, under epoch, if the Node had indexed it:
+  // what the turn adds comes at or after it.
+  int64 since_ms = 3;
+  bytes epoch = 4;
+  optional uint64 start = 5;
+}
+
+// Attachment is a file sent with a message, kept by the Node.
+message Attachment {
+  // blob names its bytes, as the Node named them when a client wrote them
+  // under "upload/".
+  string blob = 1;
+  // name is the file's own, without a directory.
+  string name = 2;
+  // media_type and size are as the Node found the bytes to be; the Node
+  // sets them.
+  string media_type = 3;
+  uint64 size = 4;
+  // image, on a turn's attachment that is a picture, shows it while the
+  // Node still has the file; the Node sets it.
+  Image image = 5;
+  // at is where the file sits in its message's text, as a byte offset
+  // into it, at the start of a character; 0, before the text. Only an
+  // agent with inline_files is given files where they sit.
+  uint32 at = 6;
+}
+
+// Collection "queue/<session id>" holds what a session was sent and has
+// not handed to its agent yet: the queued entries, by id as 16 lowercase
+// hex digits, and in the row "index" their order and the entry about to
+// start. Every message and command goes through it; in an idle session an
+// entry starts at once.
+message QueueIndex {
+  // order is the queue, oldest first, by entry id. The first starts the
+  // next turn once the running one completes; after a turn that did not,
+  // the queue waits for "session.unqueue".
+  repeated int64 order = 1;
+  // starting is the entry taken from the queue for the turn about to
+  // start, until the Node hands it to the agent and keeps it in the turn's
+  // record.
+  QueuedMessage starting = 2;
+  // last is the id of the latest entry, naming each.
+  int64 last = 3;
+  // bytes is the size of the queued entries' text.
+  int64 bytes = 4;
+  // steering are entries taken from the queue for the running turn, until
+  // the Node gives them to its agent; one the agent will not take goes back
+  // first in the queue.
+  repeated QueuedMessage steering = 5;
+}
+
+message QueuedMessage {
+  int64 id = 1;
+  string text = 2;
+  repeated Attachment attachments = 3;
+  // messages are the ids of the messages from other sessions, in "inbox",
+  // that text carries.
+  repeated string messages = 4;
+  // guest is who sent it through a share; unset for this Network's own.
+  Guest guest = 5;
+  // command, if set, is a session command to run when its turn comes
+  // instead of a message; text and attachments are then empty.
+  QueuedCommand command = 6;
+  // retry, if set, is the attempt of the Node's own message resuming a
+  // turn that failed for a passing reason, counting from 1.
+  uint32 retry = 7;
+}
+
+// Retry is how the Node will resume a session's failed turn.
+message Retry {
+  // at_ms is when; attempt counts from 1, up to of.
+  int64 at_ms = 1;
+  uint32 attempt = 2;
+  uint32 of = 3;
+  // why is how the turn failed.
+  string why = 4;
+  // messages are the asks from other sessions the failed turn carried,
+  // which the resumed turn answers.
+  repeated string messages = 5;
+}
+
+// Command "session.retry" resumes a session whose Retry is set now, or
+// with drop, not at all: the asks it carried are answered as failed.
+message RetrySession {
+  string session_id = 1;
+  bool drop = 2;
+}
+
+// QueuedCommand is a session command that starts a turn of its own, and
+// so waits in the queue like a message, accepted as the command it
+// carries. Commands that take effect at once stay out of the queue; an
+// agent's own commands typed as "/name" are messages, which its driver
+// interprets.
+message QueuedCommand {
+  oneof kind {
+    CompactSession compact = 1;
+  }
+}
+
+message AppliedPermission {
+  string level = 1;
+  // revision is the permission_revision it was chosen at.
+  int64 revision = 2;
+  // error says why the latest change could not be put in force.
+  string error = 3;
+}
+
+// Collection "agents" holds the agents this Node can run sessions with, by
+// id: those added, enabled and with a program that starts, each as its
+// current generation, changing while the Node runs. A session whose agent
+// is missing cannot run turns until the agent is back.
+message Agent {
+  // id is stable across restarts, such as "claude".
+  string id = 1;
+  string name = 2;
+  // permissions are the levels its sessions can run at; the first is the
+  // default.
+  repeated PermissionLevel permissions = 3;
+  // models are those its sessions can use. One with an empty id stands for
+  // the agent's own default, as its configuration chooses it.
+  repeated Model models = 4;
+  reserved 5;
+  // provider_dialects are the model API dialects, by the model catalog's
+  // names such as "anthropic.messages", through which its sessions can use
+  // an endpoint provider, in the order it prefers them.
+  repeated string provider_dialects = 14;
+  // claude_account says its sessions can use a Claude subscription
+  // account provider. With neither, they always use the agent's own
+  // configuration.
+  bool claude_account = 15;
+  // resume is the command that goes on with a session in the agent's own
+  // terminal interface, in its directory, with "{id}" for the session's
+  // native id; empty if there is none.
+  string resume = 6;
+  // commands are what a message starting with "/" and a command's name
+  // runs in any of its sessions; a session may offer others, in
+  // "commands".
+  repeated Command commands = 7;
+  // compact says its sessions can be compacted with "session.compact".
+  bool compact = 8;
+  // account is how its own configuration signs in, the one sessions use
+  // without a provider, as the agent last reported it through its own
+  // interface: when the Node starts and whenever one of its sessions
+  // starts. Unset until it has.
+  AgentAccount account = 9;
+  // state is what the Node found when it last asked the agent's own
+  // interface whether it can run.
+  AgentState state = 10;
+  // problem says why it cannot, when state is AGENT_STATE_FAILED.
+  string problem = 11;
+  // own_off says the user turned its own configuration off, as with
+  // "agent.own": its sessions run only through providers.
+  bool own_off = 12;
+  // inline_files says its sessions are given a message's files where they
+  // sit in its text, by Attachment.at, rather than apart from it.
+  bool inline_files = 13;
+  // installation is the id of the AgentInstallation its sessions run, and
+  // version that program's.
+  string installation = 16;
+  string version = 17;
+  // generation counts the times the Node started the agent's plugin anew,
+  // as with another installation or after an update. Turns run by the
+  // generation current when they start; an older one ends once its last
+  // turn, background task and process have.
+  uint64 generation = 18;
+  // restrictions are the uses its account permits.
+  AgentRestrictions restrictions = 19;
+  // checked_ms is when the Node last asked the agent's own interface
+  // whether it can run, as state says.
+  int64 checked_ms = 20;
+  // sign_in says it signs in through channel "agent.signIn".
+  bool sign_in = 21;
+  // processes says the Node lists in "processes" each process it runs for
+  // one of its sessions: one with no row there has none.
+  bool processes = 22;
+}
+
+// Command "agent.own" turns an agent's own configuration on or off for its
+// sessions on this Node. It fails as "invalid" for an agent that can use
+// no provider.
+message SetOwnConfiguration {
+  string agent = 1;
+  bool off = 2;
+}
+
+enum AgentState {
+  // Not asked yet since the Node started.
+  AGENT_STATE_UNSPECIFIED = 0;
+  AGENT_STATE_READY = 1;
+  // It runs, but its own configuration is not signed in.
+  AGENT_STATE_SIGNED_OUT = 2;
+  // Asking it failed.
+  AGENT_STATE_FAILED = 3;
+}
+
+// Collection "missing-agents" holds, by id, the agents this Node knows how to
+// run but did not find installed when it started.
+message MissingAgent {
+  string id = 1;
+  string name = 2;
+}
+
+// AgentAccount describes how an agent signs in, without its secrets.
+message AgentAccount {
+  // label names it the way a person would, such as "Claude Max",
+  // "ChatGPT Plus", "API key" or "Amazon Bedrock".
+  string label = 1;
+  // email is the signed-in account's, if it is an account.
+  string email = 2;
+}
+
+// Command is something the agent runs for a message starting with "/" and
+// its name, followed by any arguments.
+message Command {
+  // name is without the "/".
+  string name = 1;
+  string description = 2;
+  // argument_hint shows what may follow the name, such as "<file>".
+  string argument_hint = 3;
+}
+
+// Collection "commands" holds, by session id, the commands a session's
+// agent offers in it, as the agent last reported them; a session without
+// an entry offers its agent's. It is rebuilt as sessions run.
+message SessionCommands {
+  repeated Command commands = 1;
+}
+
+// ProviderKind is how a provider reaches models.
+enum ProviderKind {
+  PROVIDER_KIND_UNSPECIFIED = 0;
+  // An API with a key, at a target the Node resolves per dialect.
+  PROVIDER_KIND_ENDPOINT = 1;
+  // A Claude subscription account, signed in with a token from
+  // `claude setup-token`.
+  PROVIDER_KIND_ACCOUNT = 2;
+  // A bridge: another agent's own sign-in answers, on a Node of this
+  // Network, through whichever API the agent using it speaks.
+  PROVIDER_KIND_BRIDGE = 3;
+}
+
+// ProviderTarget is where an endpoint's requests go: a provider the model
+// catalog describes, or a relay or local server it does not.
+message ProviderTarget {
+  oneof target {
+    CatalogTarget catalog = 1;
+    ManualTarget manual = 2;
+  }
+}
+
+// CatalogTarget is a catalogued provider: its site, region and, where the
+// site has a choice, the endpoint each dialect goes to.
+message CatalogTarget {
+  // provider is the catalog's provider id, such as "deepseek".
+  string provider = 1;
+  // site is a site of the provider; empty where only one serves the
+  // dialects.
+  string site = 2;
+  // region is a region of the site; empty for requests that name none.
+  string region = 3;
+  // endpoints name, by dialect, the endpoint key its requests go to, as
+  // a plan's base beside the standard one.
+  map<string, string> endpoints = 4;
+  // variables are the account's values of the endpoints' placeholders,
+  // such as a workspace id.
+  map<string, string> variables = 5;
+}
+
+// ManualTarget is a relay or a local server, at a base URL as typed.
+message ManualTarget {
+  string base_url = 1;
+  BaseMode mode = 2;
+  // bases are, by dialect, the bases of dialects served elsewhere, as at
+  // another path or host.
+  map<string, DialectBase> bases = 3;
+}
+
+// DialectBase is a dialect's own base: its URL, empty for the target's,
+// and how it is read.
+message DialectBase {
+  string base_url = 1;
+  BaseMode mode = 2;
+}
+
+// BaseMode is how a manual base URL is read for each dialect.
+enum BaseMode {
+  BASE_MODE_UNSPECIFIED = 0;
+  // As typed, with the dialect's version checked and nothing corrected.
+  BASE_MODE_CHECKED = 4;
+  // With a doubled segment or a pasted operation URL corrected.
+  BASE_MODE_CORRECTED = 1;
+  // As typed, nothing checked.
+  BASE_MODE_EXACT = 2;
+  // As the server's root, each dialect adding its documented base path.
+  BASE_MODE_ROOT = 3;
+}
+
+// ModelIds are model ids, in order.
+message ModelIds {
+  repeated string ids = 1;
+}
+
+// Provider, in collection "providers" by id, is where sessions can have
+// their models run instead of where their agent's own configuration says.
+// Every agent that speaks a dialect it serves can use it. Its secret stays
+// on the Node: no client reads it back, only its last characters.
+message Provider {
+  string id = 1;
+  string name = 2;
+  ProviderKind kind = 3;
+  reserved 4, 5, 12, 13, 14, 15;
+  // target is an endpoint's.
+  ProviderTarget target = 18;
+  // dialects are those agents reach an endpoint through, by the model
+  // catalog's names.
+  repeated string dialects = 19;
+  // key_hint is the end of the secret, such as "…a1b2", if it is long
+  // enough to show some.
+  string key_hint = 6;
+  reserved 7;
+  // models are the ids of the models to offer through each dialect, by
+  // dialect: to the agents that speak it. None offers those listed, else
+  // the agent's own.
+  map<string, ModelIds> models = 20;
+  // listed are the models an endpoint lists for each dialect, as this
+  // Node last asked it, at listed_ms. Each Node asks for itself: they are
+  // not shared with the Network's others.
+  map<string, ModelIds> listed = 21;
+  int64 listed_ms = 16;
+  // families are the lines the models it offers or lists belong to, by
+  // model id, as this Node's prices name them; not shared either.
+  map<string, string> families = 17;
+  int64 updated_ms = 8;
+  // node and engine are a bridge's: the Node whose agent answers, by its
+  // node id, and that agent's id.
+  string node = 9;
+  string engine = 10;
+  // engine_provider is a bridge's provider on the answering Node, which
+  // that agent answers with; empty is the agent's own sign-in.
+  string engine_provider = 11;
+}
+
+// Model is a model an agent can run turns with.
+message Model {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  // efforts are the ids of how hard it can think, least first; none means
+  // it has no choice of effort.
+  repeated Effort efforts = 4;
+  // default_effort is the effort it uses when none is chosen, if known.
+  string default_effort = 5;
+  // stands_for names, for the agent's own default, the model the
+  // configuration chooses, if known.
+  string stands_for = 6;
+  // price is what it costs as the agent words it, e.g. "$4/$20 per Mtok",
+  // if it says.
+  string price = 7;
+  // family is the line of models it belongs to, as the prices name it,
+  // e.g. "claude-opus" or "gpt-codex"; empty if unknown.
+  string family = 8;
+}
+
+message Effort {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+}
+
+// PermissionLevel is a way an agent can run: what it may do without
+// asking. Levels are the agent's own and are not ordered.
+message PermissionLevel {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+  // risk is a hint for showing the level, not a guarantee.
+  PermissionRisk risk = 4;
+}
+
+enum PermissionRisk {
+  PERMISSION_RISK_UNSPECIFIED = 0;
+  // Changes nothing.
+  PERMISSION_RISK_READ_ONLY = 1;
+  // Asks before changing files or running commands.
+  PERMISSION_RISK_ASK = 2;
+  // Edits within the session's directory without asking; asks for more.
+  PERMISSION_RISK_AUTO_EDIT = 3;
+  // Does anything without asking.
+  PERMISSION_RISK_FULL = 4;
+}
+
+// Collection "usage" holds what each session's models used, by "<agent
+// id>:<native id>", for every session in the agents' own records, including
+// sessions started without Vandra and their subagents. It is rebuilt when
+// the Node starts and follows the records as they grow.
+message SessionUsage {
+  string agent = 1;
+  string native = 2;
+  string cwd = 3;
+  repeated ModelUsage models = 4;
+  // context is the prompt of the session's latest request, in tokens, and
+  // window the most its model holds; 0 if unknown.
+  int64 context = 5;
+  int64 window = 6;
+  // model is the latest request's.
+  string model = 7;
+  int64 updated_ms = 8;
+}
+
+// ModelUsage is what one model's requests used, and their cost at the
+// providers' public prices.
+message ModelUsage {
+  string model = 1;
+  int64 requests = 2;
+  Tokens tokens = 3;
+  // cost is in US dollars, of the requests priced; unpriced counts those
+  // the prices do not cover, such as an unknown model's.
+  double cost = 4;
+  int64 unpriced = 5;
+}
+
+message Tokens {
+  // input is the prompt read uncached.
+  int64 input = 1;
+  int64 cache_read = 2;
+  int64 cache_write = 3;
+  int64 output = 4;
+}
+
+// Collection "usage-hours" holds usage by hour, agent, project and model,
+// by "<hour ms>/<agent id>/<project hash>/<model>", for the last 400 days.
+message HourUsage {
+  int64 hour_ms = 1;
+  string agent = 2;
+  string cwd = 3;
+  ModelUsage usage = 4;
+  // checkout is cwd's main checkout when cwd is a worktree, as a Session's.
+  string checkout = 5;
+}
+
+// Collection "history" holds the sessions in each agent's own history, by
+// "<agent id>:<native id>", newest first per agent and at most 200 per
+// agent. It includes sessions started without Vandra. It is rebuilt when the
+// Node starts and on "history.refresh".
+message PastSession {
+  string id = 1;
+  string agent = 2;
+  // native is the agent's own id for the session.
+  string native = 3;
+  string cwd = 4;
+  string title = 5;
+  int64 updated_ms = 6;
+  // session is the Vandra session continuing it, if any.
+  string session = 7;
+  // checkout and home are as a Session's, for cwd.
+  string checkout = 8;
+  bool home = 9;
+  // gone marks a session whose project directory, its checkout or else its
+  // cwd, was not a directory when the history was last built: it is not a
+  // project.
+  bool gone = 10;
+  // elsewhere is set while a process outside this Node runs it.
+  Elsewhere elsewhere = 11;
+  // removed marks a session whose cwd itself was not a directory when the
+  // history was last built, as a worktree removed since.
+  bool removed = 12;
+  // branch is the git branch the agent last recorded the session on;
+  // empty if it recorded none.
+  string branch = 13;
+}
+
+enum SessionState {
+  SESSION_STATE_UNSPECIFIED = 0;
+  SESSION_STATE_IDLE = 1;
+  SESSION_STATE_RUNNING = 2;
+  SESSION_STATE_CANCELLING = 3;
+}
+
+message TurnOutcome {
+  TurnStatus status = 1;
+  string error = 2;
+}
+
+enum TurnStatus {
+  TURN_STATUS_UNSPECIFIED = 0;
+  TURN_STATUS_COMPLETED = 1;
+  TURN_STATUS_CANCELLED = 2;
+  TURN_STATUS_FAILED = 3;
+  // INTERRUPTED means the agent stopped running the turn before it ended,
+  // for example because the Node stopped.
+  TURN_STATUS_INTERRUPTED = 4;
+}
+
+// Collection "turns/<session id>" holds the turns this Node has run for a
+// session, by id: the n-th turn's id is n as 16 lowercase hex digits. A
+// turn is stored when it starts and updated when it ends. Turns run without
+// Vandra have none.
+message Turn {
+  string id = 1;
+  int64 started_ms = 2;
+  int64 ended_ms = 3;
+  // epoch is the transcript log's epoch that start and end are offsets
+  // in; under another epoch they mean nothing.
+  bytes epoch = 4;
+  // start is the transcript log's head when the turn started: what the
+  // turn adds comes at or after it.
+  uint64 start = 5;
+  // end is the log's head when the turn ended, unset while it runs or if
+  // the Node stopped without seeing it end.
+  optional uint64 end = 6;
+  // outcome is unset while the turn runs.
+  TurnOutcome outcome = 7;
+  // priced says at whose prices what the turn used is priced. Unset, the
+  // agent's own sign-in: each request at the provider the agent says
+  // served it.
+  oneof priced {
+    // priced_at is the catalog's id of the provider whose endpoint the
+    // turn reached its model through.
+    string priced_at = 20;
+    // unpriced marks a turn through an endpoint whose prices are not
+    // known: what it used counts without a cost.
+    bool unpriced = 8;
+  }
+  // prompt and attachments are what the user sent to start the turn, kept
+  // by the Node so a client can show them before the agent's transcript
+  // holds them, or if the turn failed before the agent recorded them.
+  string prompt = 9;
+  repeated Attachment attachments = 10;
+  // messages are the ids of the messages from other sessions, in "inbox",
+  // the prompt carried: an ask among them is answered with what the turn
+  // last said.
+  repeated string messages = 11;
+  // guest is who started the turn through a share; unset for this
+  // Network's own.
+  Guest guest = 12;
+  // usage is what the turn's requests to the model used, as the Node
+  // summed them from the transcript when the turn ended; unset while it
+  // runs, or for one that ended unseen.
+  TurnUsage usage = 13;
+  reserved 14;
+  // unrecorded marks a turn whose agent has yet to record a user message
+  // in the transcript since it started, as its prompt: a client shows
+  // prompt in its place meanwhile. Set as the turn starts.
+  bool unrecorded = 15;
+  // woken marks a turn the agent began on its own, with no prompt, as on
+  // news that a background task ended: the Node follows it from when it
+  // saw it begin.
+  bool woken = 16;
+  // external marks a turn this Node did not run, as one run in a terminal
+  // or before Vandra: the Node found it in the transcript, from its user's
+  // message, or the compaction before it, to where the next turn starts.
+  // Its id is "x" and its start; started_ms and ended_ms are when its
+  // first and last items were written; outcome is unset while it is the
+  // transcript's last, unless it was interrupted.
+  bool external = 17;
+  // shown are the files of this machine the agent showed the user in the
+  // turn, by the Node's tool, each kept as an upload is: its blob is
+  // "image/<session>/shown/<turn>/<n>" for the n-th, while the Node still
+  // has it.
+  repeated Attachment shown = 18;
+  // compaction marks a turn that compacts the session's context, asked
+  // for as a command: a client shows it as one under way.
+  bool compaction = 19;
+}
+
+// TurnScan is how far the Node has found the turns of a session's
+// transcript, in collection "turnscans" by session id.
+message TurnScan {
+  bytes epoch = 1;
+  // scanned is the offset of the next item to look at.
+  uint64 scanned = 2;
+  // owner is the id of the turn the item before belongs to; unset before
+  // the first.
+  string owner = 3;
+  // seen are the ids of the latest usage items owner counted.
+  repeated string seen = 4;
+}
+
+// TurnUsage is what a turn's requests used: the prompt read uncached,
+// read from the cache and written to it, and the output; the models asked,
+// in the order first asked; what the priced requests cost, in US dollars,
+// and how many were not priced.
+message TurnUsage {
+  int64 requests = 1;
+  int64 input = 2;
+  int64 cache_read = 3;
+  int64 cache_write = 4;
+  int64 output = 5;
+  repeated string models = 6;
+  double cost = 7;
+  int64 unpriced = 8;
+}
+
+// Collection "model-calls/<session id>" holds the requests to the model
+// found in a session's transcript, as the Node reads it: row "sum" what
+// they all used, a ModelCalls, and the latest 512 each a row, a ModelCall,
+// by its n as 16 hex digits. It starts again when the transcript is
+// rewritten.
+message ModelCalls {
+  // usage is of every request found; its requests is the n of the latest.
+  TurnUsage usage = 1;
+  // saved is what reading from the cache saved the priced requests, in
+  // US dollars.
+  double saved = 2;
+}
+
+message ModelCall {
+  // n is its place among the transcript's requests, from 1.
+  int64 n = 1;
+  // at_ms is when the agent recorded it, if its transcript says.
+  int64 at_ms = 2;
+  // usage is the request's, unpriced where its turn reached the model
+  // through an endpoint of unknown prices.
+  Usage usage = 3;
+  // key names the request, for one seen again to count once.
+  fixed64 key = 4;
+}
+
+// Log "transcript/<session id>" holds the items of the agent's own
+// transcript, in order. An item whose id appeared before replaces it.
+//
+// Collection "live/<session id>" holds items still being written, by item
+// id. Each is removed once the transcript holds it or the turn ends; until
+// then a client may see both and should show the transcript's.
+message Item {
+  string id = 1;
+  oneof kind {
+    UserMessage user = 2;
+    AgentMessage agent = 3;
+    Reasoning reasoning = 4;
+    ToolCall tool_call = 5;
+    ToolResult tool_result = 6;
+    Compaction compaction = 7;
+    Interruption interruption = 8;
+    Notice notice = 9;
+    Usage usage = 11;
+    Plan plan = 12;
+    TaskUpdate task = 13;
+  }
+  // at_ms is when the agent recorded the item, in Unix milliseconds, if its
+  // transcript says; 0 otherwise.
+  int64 at_ms = 10;
+}
+
+// LiveEntry is one entry of log "live-log/<session id>", which follows
+// the items of "live/<session id>" by what changes: read from its start,
+// in order, its entries give every item still being written. Its start
+// is always where each such item's latest whole entry is at or after.
+message LiveEntry {
+  oneof change {
+    // whole is an item as it now is, added or replacing the one held.
+    Item whole = 1;
+    // append adds text to an agent message or reasoning held.
+    LiveAppend append = 2;
+    // drop is the id of an item no longer being written.
+    string drop = 3;
+  }
+}
+
+// LiveAppend extends the text of item id, an agent message or reasoning,
+// at from, the length in UTF-8 bytes of the text it holds.
+message LiveAppend {
+  string id = 1;
+  uint64 from = 2;
+  string text = 3;
+}
+
+// Compaction marks where the agent compacted the conversation: what came
+// before is no longer in its context, only the summary, if it says.
+message Compaction {
+  string summary = 1;
+}
+
+// Interruption marks where the user stopped the agent.
+message Interruption {}
+
+// Plan is the agent's list of what it is doing, or a change to it. A whole
+// plan replaces the one before; otherwise each step changes the step of
+// the plan so far with its id, or adds it.
+message Plan {
+  bool whole = 1;
+  repeated PlanStep steps = 2;
+}
+
+message PlanStep {
+  // id names the step in later changes; a whole plan's steps may have none.
+  string id = 1;
+  // text says what the step does; a change leaves it as it was when empty.
+  string text = 2;
+  PlanStatus status = 3;
+}
+
+enum PlanStatus {
+  // A change that leaves the step's status as it was.
+  PLAN_STATUS_UNSPECIFIED = 0;
+  PLAN_STATUS_PENDING = 1;
+  PLAN_STATUS_IN_PROGRESS = 2;
+  PLAN_STATUS_COMPLETED = 3;
+  // Taken off the plan.
+  PLAN_STATUS_DELETED = 4;
+}
+
+// Notice is said by the agent's program rather than its model, such as the
+// output of a command it ran itself.
+message Notice {
+  string text = 1;
+  bool error = 2;
+}
+
+// TaskUpdate is what the agent was told of a task it left running in the
+// background: a subagent, a command, a watch on something. A task may
+// tell more than once: each of a watch's events, a subagent resumed.
+message TaskUpdate {
+  // task names the task, as the agent does.
+  string task = 1;
+  // call is the id of the tool call that started it, as the agent says,
+  // or the Node found from the result that named the task.
+  string call = 2;
+  TaskStatus status = 3;
+  // summary says what happened, in the agent's words.
+  string summary = 4;
+  // result is what a subagent handed back, within a bound.
+  string result = 5;
+  // event is what a watch saw, for an update that is one.
+  string event = 6;
+  // What it took, where the agent says: its tokens, tool calls and time.
+  int64 tokens = 7;
+  int64 tool_uses = 8;
+  int64 duration_ms = 9;
+  // exit_code is what a command that ended exited with, where the agent
+  // says.
+  optional int32 exit_code = 10;
+}
+
+enum TaskStatus {
+  // An update while it runs, such as a watch's event.
+  TASK_STATUS_UNSPECIFIED = 0;
+  TASK_STATUS_COMPLETED = 1;
+  TASK_STATUS_FAILED = 2;
+  // Stopped before it ended: killed, or left when its session ended.
+  TASK_STATUS_STOPPED = 3;
+}
+
+// Blob "subagent/<session id>/<call id>" holds, as Items, what the
+// subagent one of a session's tool calls started has done, as its agent
+// recorded it so far: its latest items, within a bound. Images are only
+// described. Reading it again reads what has been recorded since too.
+message Items {
+  repeated Item items = 1;
+  // truncated says earlier items were left out.
+  bool truncated = 2;
+}
+
+// Usage is what one request to the model used, for the turn it is in to
+// count; it is not shown on its own. Its item's id names the request, so
+// one seen again replaces it.
+message Usage {
+  // input is the prompt read uncached; cache_read and cache_write what
+  // was read from the cache and written to it.
+  int64 input = 1;
+  int64 cache_read = 2;
+  int64 cache_write = 3;
+  int64 output = 4;
+  // model is the one the request asked, if the agent says.
+  string model = 5;
+  // cost is in US dollars at the prices the Node uses, if priced: not
+  // where the prices know no model of that name, or the request was
+  // billed in a way they do not cover.
+  double cost = 6;
+  bool priced = 7;
+  // saved is what reading from the cache cost less than reading the same
+  // prompt uncached, in US dollars, if priced.
+  double saved = 8;
+  // window is the most tokens the model's context holds, if known.
+  int64 window = 9;
+}
+
+message UserMessage {
+  string text = 1;
+  // images are those sent with it that the agent looked at as images.
+  // Other files are named in text, where the agent was told of them.
+  repeated Image images = 2;
+  // attached_to is set on images the agent read afterwards for an earlier
+  // user message, whose text mentions them: that message's id, or that of
+  // another such part of it. text is the mention as written there.
+  string attached_to = 3;
+  // steer says the user gave it to a turn as the turn ran, rather than
+  // starting one with it.
+  bool steer = 4;
+}
+
+message AgentMessage {
+  string text = 1;
+}
+
+// Reasoning is the agent's thinking, as far as the agent shows it.
+message Reasoning {
+  string text = 1;
+}
+
+// ToolCall is the agent using a tool. Its outcome is a later ToolResult
+// with the same call_id; until one arrives the call has not finished, and
+// a call left without one when its turn ended never did.
+message ToolCall {
+  // call_id is the agent's own id for this use of the tool.
+  string call_id = 1;
+  // tool is the agent's own name for the tool.
+  string tool = 2;
+  // title summarizes the use, such as the command to run.
+  string title = 3;
+  ToolKind kind = 4;
+  // input is the tool's input as JSON, unless input_truncated.
+  string input = 5;
+  bool input_truncated = 6;
+  // changes are the files an edit tool changes, when the agent says.
+  repeated FileChange changes = 7;
+  // node_tool names the Node's own tool the agent called, such as "ask",
+  // when it is one: its input is then that tool's arguments, and its
+  // result the tool's answer as JSON.
+  string node_tool = 8;
+}
+
+// FileChange is one file an edit changes.
+message FileChange {
+  string path = 1;
+  FileChangeKind kind = 2;
+  // diff is a unified diff for an update, and the content for an add or a
+  // delete; cut short if diff_truncated.
+  string diff = 3;
+  bool diff_truncated = 4;
+  // move_path is where an update moves the file, if it does.
+  string move_path = 5;
+}
+
+enum FileChangeKind {
+  FILE_CHANGE_KIND_UNSPECIFIED = 0;
+  FILE_CHANGE_KIND_ADD = 1;
+  FILE_CHANGE_KIND_DELETE = 2;
+  FILE_CHANGE_KIND_UPDATE = 3;
+}
+
+enum ToolKind {
+  TOOL_KIND_UNSPECIFIED = 0;
+  TOOL_KIND_READ = 1;
+  TOOL_KIND_EDIT = 2;
+  TOOL_KIND_SEARCH = 3;
+  TOOL_KIND_EXECUTE = 4;
+  TOOL_KIND_FETCH = 5;
+  // A call that hands work to a subagent, whose items blob
+  // "subagent/<session id>/<call id>" holds.
+  TOOL_KIND_DELEGATE = 6;
+}
+
+message ToolResult {
+  string call_id = 1;
+  // error marks a tool use that failed or was refused.
+  bool error = 2;
+  // output is the tool's text output, cut short if output_truncated.
+  string output = 3;
+  bool output_truncated = 4;
+  // images the tool gave back, such as a screenshot or a picture it read.
+  repeated Image images = 5;
+  // task names the background task the call started, as the agent does;
+  // empty if none.
+  string task = 6;
+}
+
+// Image is a picture an agent or tool produced. Clients read it with
+// ReadBlob(blob).
+message Image {
+  // media_type is image/png, image/jpeg, image/gif or image/webp, as the
+  // Node found the bytes to be.
+  string media_type = 1;
+  uint64 size = 2;
+  // width and height are in pixels; 0 if unknown.
+  uint32 width = 3;
+  uint32 height = 4;
+  // blob names the bytes; empty where the Node does not keep them, as for
+  // an image too large.
+  string blob = 5;
+  // data holds the bytes only within the Node, from the agent's adapter
+  // until the blob is named; clients never get it. An agent's plugin
+  // leaves it out of what it reads, describing the image instead.
+  bytes data = 6;
+  // at is, on a user's message, where the image sits in its text, as a
+  // byte offset into it; 0, before the text.
+  uint32 at = 7;
+}
+
+// Collection "requests" holds what agents are waiting on users for, by
+// request id. A request is removed once its answer is delivered or its turn
+// ends; the first valid answer wins.
+message Request {
+  string id = 1;
+  string session_id = 2;
+  int64 created_ms = 3;
+  oneof kind {
+    Permission permission = 4;
+    Questions questions = 6;
+    StartRequest start = 9;
+  }
+  // answer is set between a user answering and the agent receiving it.
+  Answer answer = 5;
+  // guest is who started the turn the request is in, through a share.
+  Guest guest = 7;
+  // call is the id of the tool call it asks about, as in its ToolCall,
+  // where the agent says; empty for one the Node asks.
+  string call = 8;
+}
+
+// Permission asks whether the agent may use a tool.
+message Permission {
+  // tool is the agent's own name for the tool.
+  string tool = 1;
+  // title summarizes the use, such as the command to run.
+  string title = 2;
+  // input is the tool's input as JSON, exactly as the agent will use it,
+  // unless input_truncated.
+  string input = 3;
+  bool input_truncated = 4;
+  repeated Option options = 5;
+  // detail is Markdown the agent gives with the request: a plan to approve,
+  // or why it asks.
+  string detail = 6;
+  // node says the Node asks, not the agent: whether a session may stop or
+  // change another it did not start. Only the Network's own devices
+  // answer it, never a guest.
+  bool node = 7;
+}
+
+// StartRequest asks the user to start a session an agent asks for, as
+// the Node plans it from what the agent gave; the user may change any of
+// it. Only the Network's own devices answer it, never a guest. Answered
+// with option "start" and the choice to start it with, or "cancel".
+message StartRequest {
+  StartChoice choice = 1;
+  // prompt is what the new session is sent first, as the agent wrote it.
+  string prompt = 2;
+  // copy says it continues another session, whose agent and directory
+  // it keeps.
+  bool copy = 3;
+}
+
+// StartChoice is how a session an agent asks for starts.
+message StartChoice {
+  // node is the Node it starts on, by id.
+  string node = 1;
+  string agent = 2;
+  // provider is the id of the provider it runs through, empty for the
+  // agent's own sign-in.
+  string provider = 3;
+  string model = 4;
+  string effort = 5;
+  string permission = 6;
+  string cwd = 7;
+  string title = 8;
+  // child keeps it under the session that asked for it.
+  bool child = 9;
+  // prompt, in an answer, is what the new session is sent first as the
+  // user changed it; empty sends the agent's. It is never kept.
+  string prompt = 10;
+}
+
+// Collection "start_settings" holds, under id "start", how this Node
+// starts the sessions agents ask for. Command "start.settings" replaces it.
+message StartSettings {
+  // auto starts them without asking the user, filling in what an agent
+  // leaves out from the choice kept for its agent.
+  bool auto = 1;
+  // choices are the ones kept, at most one per agent; their node, cwd,
+  // title and child are not kept.
+  repeated StartChoice choices = 2;
+}
+
+message Option {
+  // id is the agent's own option id where it has one.
+  string id = 1;
+  string label = 2;
+  OptionKind kind = 3;
+}
+
+enum OptionKind {
+  OPTION_KIND_UNSPECIFIED = 0;
+  OPTION_KIND_ALLOW_ONCE = 1;
+  OPTION_KIND_REJECT = 2;
+  // Rejects and ends the turn.
+  OPTION_KIND_REJECT_AND_STOP = 3;
+}
+
+// Questions asks the user questions the agent needs answered to go on.
+message Questions {
+  repeated Question questions = 1;
+}
+
+message Question {
+  // id is unique within the request.
+  string id = 1;
+  // header is a short label for the question.
+  string header = 2;
+  string text = 3;
+  repeated Choice choices = 4;
+  // multiple lets more than one choice be picked.
+  bool multiple = 5;
+  // other lets the user type an answer instead of picking.
+  bool other = 6;
+}
+
+message Choice {
+  string label = 1;
+  string description = 2;
+}
+
+message Answer {
+  // option_id answers a Permission.
+  string option_id = 1;
+  // message goes to the agent with a rejection, or with declined questions.
+  string message = 2;
+  // answers answer Questions, one per question; none declines them.
+  repeated QuestionAnswer answers = 3;
+  // start is what a StartRequest is answered "start" with; remember
+  // keeps it and starts later ones without asking.
+  StartChoice start = 4;
+  bool remember = 5;
+}
+
+message QuestionAnswer {
+  string question_id = 1;
+  // choices are the labels picked.
+  repeated string choices = 2;
+  // text is an answer typed instead.
+  string text = 3;
+}
+
+// Command "session.create".
+message CreateSession {
+  string id = 1;
+  string title = 2;
+  // cwd must be an absolute, clean path to an existing directory, or
+  // empty for a session in no project, which the Node gives a directory
+  // of its own.
+  string cwd = 3;
+  // agent is the id of one of the Node's agents.
+  string agent = 4;
+  // from is the id of a "history" entry the session continues: in place,
+  // or as a copy when fork is set. The entry's agent and cwd are used;
+  // agent and cwd must be empty or match them. Only one session continues
+  // an entry in place.
+  string from = 5;
+  bool fork = 6;
+  // permission is the level to run at; empty means the agent's default.
+  string permission = 7;
+  // model and effort are as in Session; empty means the agent's default.
+  string model = 8;
+  string effort = 9;
+  // provider is as in Session.
+  string provider = 10;
+  // copy is the id of a session on this Node the session is a copy of,
+  // with its agent and cwd, as a fork of a past one is. Its agent must
+  // have made its transcript; agent, cwd and from must be empty.
+  string copy = 11;
+  // fork_at, with fork or copy, is the item of the original's transcript
+  // the copy keeps through, as in Session.
+  string fork_at = 12;
+  // view, with from and not fork, opens the entry to read: the session is
+  // unlisted until a turn is asked of it.
+  bool view = 13;
+}
+
+// Command "session.model" changes the provider, model and effort a
+// session's turns use, from the next turn on. Empty means the agent's
+// own.
+message SetModel {
+  string session_id = 1;
+  string model = 2;
+  string effort = 3;
+  string provider = 4;
+}
+
+// Command "session.rename" gives a session another title.
+message RenameSession {
+  string session_id = 1;
+  // title is 1 to 200 bytes on one line, without spaces at either end.
+  string title = 2;
+}
+
+// Command "session.archive" unlists a session, and those it started at
+// rest, while no turn runs; its past session, where the agent has one,
+// stands for it on its Node. Sessions are never deleted: what the Node
+// keeps of them stays.
+message ArchiveSession {
+  string session_id = 1;
+}
+
+// Command "provider.save" adds a provider or changes one. An empty secret
+// keeps the one saved; a new provider, or one changing kind, needs one.
+message SaveProvider {
+  // id is 26 lowercase base32 characters.
+  string id = 1;
+  string name = 2;
+  ProviderKind kind = 3;
+  reserved 4, 5, 11, 12;
+  // target and dialects are an endpoint's, none an account's or a
+  // bridge's. The Node resolves the target for every dialect up front and
+  // rejects it with what is wrong.
+  ProviderTarget target = 13;
+  repeated string dialects = 14;
+  // secret is the API key for an endpoint, the token for an account;
+  // a bridge has none.
+  string secret = 6;
+  reserved 7;
+  // models are offered through the dialects given.
+  map<string, ModelIds> models = 15;
+  // node and engine name a bridge's Node and agent, engine_provider the
+  // answering Node's provider it uses, if not the agent's own sign-in.
+  string node = 8;
+  string engine = 9;
+  string engine_provider = 10;
+}
+
+// Command "provider.delete" removes a provider and its secret. Sessions
+// using it fail their next turn until given another.
+message DeleteProvider {
+  string id = 1;
+}
+
+// Query "provider.models" lists the models an endpoint serves for each
+// dialect, as its model lists say. Without a secret it uses the key saved
+// for provider id, and only at that provider's saved target.
+message ListProviderModels {
+  string id = 1;
+  ProviderTarget target = 5;
+  repeated string dialects = 6;
+  string secret = 4;
+  reserved 2, 3;
+}
+
+message ProviderModelList {
+  // listed are the models listed for each dialect, sorted; one failing
+  // lists none.
+  map<string, ModelIds> listed = 5;
+  // errors say, by dialect, why its listing failed.
+  map<string, string> errors = 6;
+  reserved 1, 2, 3, 4;
+}
+
+// Query "provider.catalog" lists the catalogued providers that serve a
+// dialect some agent speaks: those of this Node's agents and those given.
+message ListProviderCatalog {
+  repeated string dialects = 1;
+}
+
+message ProviderCatalog {
+  repeated CatalogProvider providers = 1;
+}
+
+// CatalogProvider is a catalogued provider, with the sites, regions and
+// endpoints that serve the dialects asked for.
+message CatalogProvider {
+  string id = 1;
+  string name = 2;
+  repeated CatalogSite sites = 3;
+}
+
+message CatalogSite {
+  string key = 1;
+  repeated string regions = 2;
+  repeated CatalogEndpoint endpoints = 3;
+}
+
+message CatalogEndpoint {
+  string key = 1;
+  // base_url is as the catalog writes it, with its placeholders.
+  string base_url = 2;
+  // dialects are those asked for that it serves.
+  repeated string dialects = 3;
+  // regions are those it serves; none, any the site's other endpoints do
+  // not list.
+  repeated string regions = 4;
+  // variables name its placeholders other than the region.
+  repeated string variables = 5;
+  // purpose is what its pages say it is for, such as "plan"; empty for a
+  // provider's general endpoints.
+  string purpose = 6;
+}
+
+// Query "provider.resolve" resolves a target for dialects as saving it
+// would, without a key.
+message ResolveProvider {
+  ProviderTarget target = 1;
+  repeated string dialects = 2;
+}
+
+message ProviderResolution {
+  // dialects are where each dialect goes, once the target resolves.
+  repeated ResolvedDialect dialects = 1;
+  // problems are what keeps it from resolving.
+  repeated ProviderProblem problems = 2;
+}
+
+message ResolvedDialect {
+  string dialect = 1;
+  string base_url = 2;
+  // endpoint is the catalog endpoint's key, empty for a manual target.
+  string endpoint = 3;
+  // changes say what was made of a manual base URL, such as "added /v1".
+  repeated string changes = 4;
+}
+
+// ProviderProblem is one thing wrong with a target.
+message ProviderProblem {
+  // code is the kind of problem: "ambiguous_target", "missing_variable",
+  // "official_endpoint", "ambiguous_base", "region_not_served",
+  // "dialect_not_served", "invalid_target", "invalid_base", "other".
+  string code = 1;
+  // reason is the case of an ambiguity: "site_choice", "endpoint_choice",
+  // "correction", "version_missing", ...
+  string reason = 2;
+  string dialect = 3;
+  // endpoint is the catalog endpoint it is about, such as a plan's base
+  // that alone serves the dialect.
+  string endpoint = 8;
+  // name is the variable missing or the segment repeated.
+  string name = 4;
+  // candidates are the values that would do: site or endpoint keys,
+  // regions, dialects, base URLs.
+  repeated string candidates = 5;
+  // matches are, for an official endpoint, the catalog targets to use
+  // instead, the best first.
+  repeated CatalogTarget matches = 6;
+  // message says it in words.
+  string message = 7;
+}
+
+// Command "session.permission" changes the level a session runs at. It
+// takes effect as soon as the agent can apply it: for some agents within
+// the running turn, for others from the next turn. Requests already
+// answered stand; pending ones still need an answer.
+message SetPermission {
+  string session_id = 1;
+  string level = 2;
+  // revision is the session's permission_revision the change is based on;
+  // a change based on an older one is rejected as "stale".
+  int64 revision = 3;
+}
+
+// Command "history.refresh" reads the agents' history again into
+// "history".
+message RefreshHistory {}
+
+// Command "session.send" starts a turn, or while one runs queues the
+// message for after it; a full queue rejects it as "busy". In an idle
+// session it starts ahead of a queue left waiting. Text that is
+// "/compact" alone, for an agent that can compact, is "session.compact".
+message SendMessage {
+  string session_id = 1;
+  // text may be empty if attachments are not.
+  string text = 2;
+  repeated Attachment attachments = 3;
+  reserved 4;
+  // steer, while a turn runs, gives this message to the turn, which takes
+  // it between its steps, if its agent can; otherwise it goes first in the
+  // queue.
+  bool steer = 5;
+}
+
+// Command "session.unqueue" takes a message or command out of the queue:
+// dropping it, or with run sending it now: starting a turn with it, or
+// while one runs steering it as "session.send" does.
+message Unqueue {
+  string session_id = 1;
+  int64 id = 2;
+  bool run = 3;
+}
+
+// Command "session.editQueued" changes a queued message's text, keeping
+// its attachments. A message no longer queued is rejected as "not_found";
+// a queued command, which has no text, as "invalid".
+message EditQueued {
+  string session_id = 1;
+  int64 id = 2;
+  // text may be empty if the message has attachments. The same text and
+  // queue size limits apply as when sending.
+  string text = 3;
+}
+
+// Command "session.reorderQueue" changes the order messages will be sent.
+// ids must name every message currently queued, exactly once; a changed
+// queue rejects an order that no longer matches as "invalid".
+message ReorderQueue {
+  string session_id = 1;
+  // ids is the full new order, at most 16 messages.
+  repeated int64 ids = 2;
+}
+
+// Command "session.compact" has the agent replace a session's context with
+// a summary of it, as a turn of its own, which "session.cancel" stops.
+// While a turn runs it joins the queue, after the messages already there,
+// unless the queue's last entry is a compaction already; a full queue
+// rejects it as "busy". One whose agent cannot compact is rejected as
+// "unavailable"; one with no context yet, as "invalid".
+message CompactSession {
+  string session_id = 1;
+}
+
+// Command "session.cancel" ends the running turn.
+message CancelTurn {
+  string session_id = 1;
+}
+
+// Command "session.takeOver" ends the process outside this Node running a
+// session (Session.elsewhere), as its user would, so that this Node runs
+// it from then on. It is rejected where no such process runs.
+message TakeOver {
+  string session_id = 1;
+}
+
+// Command "request.answer" answers a pending request: a Permission with
+// one of its options, Questions with an answer to each or none.
+message AnswerRequest {
+  string request_id = 1;
+  string option_id = 2;
+  string message = 3;
+  repeated QuestionAnswer answers = 4;
+  StartChoice start = 5;
+  bool remember = 6;
+}
+
+// Query "sessions.list" is how another Node of the Network sees this one's
+// sessions: those listed, the latest changed first, with what names and
+// places them but nothing said in them. A Node reads what was said from
+// their "transcript/<id>" logs.
+message ListSessions {
+  // limit is at most 500; 0 means 500.
+  uint32 limit = 1;
+}
+
+message ListedSessions {
+  repeated ListedSession sessions = 1;
+  // partial says the limit, or the size of an answer, left some out.
+  bool partial = 2;
+}
+
+// Query "transcript.from" finds where a client starts following a
+// session's transcript to be sent about bytes of its latest items: the
+// offset of the earliest of them, at least the last one.
+message TranscriptFrom {
+  string session = 1;
+  uint64 bytes = 2;
+}
+
+// Query "transcript.back" finds where to read a session's transcript back
+// from to be sent about bytes of its items before before, under epoch:
+// the offset of the earliest of them, at least the one just before. It
+// fails "stale" once the transcript has moved to another epoch.
+message TranscriptBack {
+  string session = 1;
+  bytes epoch = 2;
+  uint64 before = 3;
+  uint64 bytes = 4;
+}
+
+// TranscriptPlace is an offset of a transcript log under its epoch.
+message TranscriptPlace {
+  bytes epoch = 1;
+  uint64 offset = 2;
+}
+
+// Query "sessions.read" reads a bounded page of another session's conversation.
+message ReadSession {
+  string id = 1;
+  // An empty epoch asks for the newest page.
+  bytes epoch = 2;
+  uint64 before = 3;
+  // limit is at most 200; 0 means 40.
+  uint32 limit = 4;
+}
+
+message SessionRead {
+  MessageParty session = 1;
+  repeated ReadTurn turns = 2;
+  bytes epoch = 3;
+  // start is the first transcript offset covered; 0 means nothing earlier.
+  uint64 start = 4;
+}
+
+// ReadTurn is one transcript item's role and bounded text.
+message ReadTurn {
+  string role = 1;
+  string text = 2;
+}
+
+message ListedSession {
+  string id = 1;
+  string title = 2;
+  string agent = 3;
+  string model = 4;
+  string effort = 5;
+  SessionState state = 6;
+  string cwd = 7;
+  int64 created_ms = 8;
+}
+
+// Query "search" finds the sessions whose messages, the user's or the
+// agent's, mention text whatever its case: in any agent's history, not only
+// Vandra's sessions. A Node that keeps no index refuses it as
+// "unavailable".
+message Search {
+  string text = 1;
+  // limit bounds the sessions found; 0 or more than 50 means 50.
+  uint32 limit = 2;
+  // project, if set, keeps to the sessions of that project: those whose
+  // checkout, or else the cwd their transcript first names, it is. It is an absolute, clean path of at most 4096 bytes, else "invalid".
+  string project = 3;
+}
+
+message SearchResults {
+  // hits are the latest first.
+  repeated SearchHit hits = 1;
+  // partial says the Node has not yet read everything to search.
+  bool partial = 2;
+}
+
+// SearchHit is a session that mentions what was looked for: its latest
+// mention, with some of the text around it on one line, and how many of its
+// messages do.
+// Query "files" lists, best first, files under a directory whose paths
+// match text loosely: those git does not ignore, else those a bounded walk
+// finds. It fails as "not_found" for a missing session and "invalid" for a
+// directory that is not absolute, clean and existing.
+message FindFiles {
+  // session_id names the session whose directory to look in; else cwd.
+  string session_id = 1;
+  string cwd = 2;
+  // text is at most 256 bytes; empty matches every file.
+  string text = 3;
+  // limit is at most 50; 0 means 50.
+  uint32 limit = 4;
+}
+
+message FoundFiles {
+  repeated FoundFile files = 1;
+  // partial says a limit cut the listing short, so a match may be missing.
+  bool partial = 2;
+}
+
+message FoundFile {
+  // path is relative to the directory, "/"-separated.
+  string path = 1;
+  // highlight are the indices, in characters, of path that matched text.
+  repeated uint32 highlight = 2;
+}
+
+message SearchHit {
+  string agent = 1;
+  string native = 2;
+  // item is the transcript item of the latest mention.
+  string item = 3;
+  int64 at_ms = 4;
+  string before = 5;
+  string match = 6;
+  string after = 7;
+  uint32 matches = 8;
+}
+
+// Collection "devices" holds the devices paired with this Node, by key.
+// Every paired device may see them; every one but a temporary device may
+// revoke them.
+message Device {
+  // key is the device's X25519 public key, 64 lowercase hex characters.
+  string key = 1;
+  int64 paired_ms = 2;
+  // last_seen_ms is when it last connected, to within an hour; 0 if never.
+  int64 last_seen_ms = 3;
+  // app marks the desktop app of a Node in this Network: this Node's, or
+  // another's.
+  bool app = 4;
+  // online says it has a connection open now.
+  bool online = 5;
+  // name is what the device called itself when it paired.
+  string name = 6;
+  // expires_ms is when its membership lapses unless renewed.
+  int64 expires_ms = 7;
+  // os is the device's operating system as it stated when it paired:
+  // "macos", "ios", "windows", "linux", "android", or empty if unknown.
+  string os = 8;
+  // temporary says it was let in by a handoff: it lapses at expires_ms, a
+  // day after it was last connected, unless kept.
+  bool temporary = 9;
+  // handoff is the id of the handoff it paired through, while this Node
+  // runs; empty for any other device.
+  string handoff = 10;
+  // node is, for a desktop app, the name of the Node it is the app of, as
+  // the Network's roster names it; empty if unknown.
+  string node = 11;
+  // node_key is, for a desktop app, the key of the Node it is the app of,
+  // 64 lowercase hex characters, as in Connection; empty if unknown.
+  string node_key = 12;
+}
+
+// Collection "connections" holds how this Node is connected now: a row for
+// each device or Node of the Network connected to it, by its key, and one
+// for each relay it is registered at, by "relay " followed by the relay's
+// URL. Guests are not among them.
+message Connection {
+  // peer is the key of the device or Node, 64 lowercase hex characters;
+  // empty on a relay's row.
+  string peer = 1;
+  // relay is the URL of the relay a relay's row is of; empty on a peer's.
+  string relay = 2;
+  // path is how new streams to the peer go; unspecified on a relay's row.
+  ConnectionPath path = 3;
+  // via is the relay's URL for a relayed path, and the key of the Node it
+  // runs through for a forwarded one; empty otherwise.
+  string via = 4;
+  // since_ms is when the connection was made: for a peer, the one its new
+  // streams take, which changes as it moves to a better path.
+  int64 since_ms = 5;
+}
+
+enum ConnectionPath {
+  CONNECTION_PATH_UNSPECIFIED = 0;
+  // CONNECTION_PATH_DIRECT runs straight between the two, by WebSocket or
+  // peer-to-peer.
+  CONNECTION_PATH_DIRECT = 1;
+  // CONNECTION_PATH_FORWARDED runs through another Node of the Network.
+  CONNECTION_PATH_FORWARDED = 2;
+  // CONNECTION_PATH_RELAYED runs through a relay.
+  CONNECTION_PATH_RELAYED = 3;
+}
+
+// Collection "pairings" holds devices that proved an invite and wait, for
+// a few minutes at most, for a paired device to let them in, by id.
+message Pairing {
+  string id = 1;
+  // key is the waiting device's key, as in Device.
+  string key = 2;
+  // code is the six digits the waiting device shows too: a person lets it
+  // in only if both match.
+  string code = 3;
+  int64 started_ms = 4;
+  int64 expires_ms = 5;
+  // node says another Node asks to join the Network as an owner, rather
+  // than a device asking to pair.
+  bool node = 6;
+  // name is what the waiting device or Node calls itself.
+  string name = 7;
+  reserved 8;
+  // os is the operating system the waiting device says it runs, as in
+  // Device; empty for a Node or a device that did not say.
+  string os = 9;
+}
+
+// Command "device.revoke" unpairs a device and closes its connections. An
+// unknown key is rejected as "not_found".
+message RevokeDevice {
+  string key = 1;
+}
+
+// Command "pairing.answer" lets a waiting device in, or turns it away. One
+// no longer waiting is rejected as "not_found".
+message AnswerPairing {
+  string id = 1;
+  bool allow = 2;
+  reserved 3;
+}
+
+// Query "invite" opens a new invite, replacing any open one, and returns
+// links a new device pairs by opening. The invite admits one device and
+// lasts ten minutes.
+message OpenInvite {}
+
+message Invite {
+  // links reach the Node by its addresses: loopback first, then those other
+  // devices can reach, such as its HTTPS hostname.
+  repeated string links = 1;
+  int64 expires_ms = 2;
+  // reach, while a relay naming a page is connected, is a code that,
+  // typed on that page, finds this Node there from any network to knock
+  // on it; it lasts as long as the invite.
+  string reach = 3;
+}
+
+// Query "handoff" opens a handoff invite to a session, replacing any open
+// one, and returns links a phone opens to continue the session there. The
+// invite admits one device, with no one to let it in, as a temporary
+// device for 24 hours; it lasts five minutes. A temporary device may not
+// open one; an unknown session is rejected as "not_found".
+message OpenHandoff {
+  string session = 1;
+}
+
+message Handoff {
+  // id names the handoff in Device.handoff once a device used it.
+  string id = 1;
+  // links are as in Invite, each also naming the session.
+  repeated string links = 2;
+  int64 expires_ms = 3;
+}
+
+// Command "device.keep" makes a temporary device a device like any paired
+// one. Only a device that is not temporary may submit it, and the device
+// must still be admitted. A device that is not temporary is rejected as
+// "not_temporary", one gone or lapsed as "not_found", and a temporary
+// device submitting it, even for itself, as "forbidden".
+message KeepDevice {
+  string key = 1;
+}
+
+// Command "device.rename" names a paired device anew, for the whole
+// Network. name is 1 to 64 bytes of UTF-8 without control characters,
+// trimmed. A desktop app is named by its Node and is rejected as
+// "forbidden", as is a temporary device submitting it; an unknown key is
+// rejected as "not_found".
+message RenameDevice {
+  string key = 1;
+  string name = 2;
+}
+
+// Collection "https" holds one row, "https": how the Node serves other
+// devices over HTTPS, which a phone's browser needs.
+message Https {
+  // listen, cert_file and key_file are as set; listen empty means off.
+  string listen = 1;
+  string cert_file = 2;
+  string key_file = 3;
+  // fixed says they were given when the Node started, so they cannot be
+  // changed here.
+  bool fixed = 4;
+  // url is where devices reach the Node, from the certificate's name; empty
+  // while off or if the certificate names no single host.
+  string url = 5;
+  // error says why the Node is not serving as set, such as a certificate
+  // that no longer loads.
+  string error = 6;
+}
+
+// Query "https.set" changes how the Node serves over HTTPS and answers with
+// the new Https. An empty listen turns it off. Paths must be absolute. It
+// fails as "invalid" when the certificate does not load or the address
+// cannot be listened on, leaving things as they were, and as "unavailable"
+// when the settings are fixed.
+message SetHttps {
+  string listen = 1;
+  string cert_file = 2;
+  string key_file = 3;
+}
+
+// Query "network.rename" names the Network: the Node signs a network record
+// with name, 1 to 64 bytes of UTF-8 without control characters, and answers
+// once it is in the roster, which carries it to every Node and device. It
+// fails as "invalid" for a bad name and "unavailable" on a Node that is not
+// an owner.
+message RenameNetwork {
+  string name = 1;
+}
+
+// Query "relays" returns the relays the Node registers at: the Network's
+// list, or the Node's own when fixed, with this Node's state at each.
+message GetRelays {}
+
+message Relays {
+  repeated string urls = 1;
+  bool fixed = 2;
+  repeated RelayState states = 3;
+  // sources tell how each of urls came to the list, in the same order.
+  repeated RelaySource sources = 4;
+  CloudflareRelay cloudflare = 5;
+  reserved 6;
+  // workers_dev_misdirected is whether this Node's resolver gives wrong
+  // answers for workers.dev, as some networks' do to block it, while a
+  // relay there is down: one this Node cannot reach.
+  bool workers_dev_misdirected = 7;
+}
+
+// CloudflareRelay is this Node's part in the relay Worker: whether it can
+// deploy one, and whether it holds the Network's Cloudflare token, which
+// the Network's Nodes share among themselves and never with a device.
+message CloudflareRelay {
+  // available is whether this Node carries the Worker and may deploy it.
+  bool available = 1;
+  // token_url opens Cloudflare's form for a token with the permissions a
+  // deploy needs.
+  string token_url = 2;
+  // connected is whether this Node holds the Network's token.
+  bool connected = 3;
+  CloudflareState state = 4;
+  // problem is why the last deploy failed, while state is FAILED; or,
+  // while it is DONE, what to know of the Worker deployed.
+  CloudflareProblem problem = 5;
+  reserved 6;
+  // account and script name the Worker the token manages, as the list's
+  // sources do; empty unless connected.
+  string account = 7;
+  string script = 8;
+  // stage is how far a deploy has got, while state is DEPLOYING.
+  CloudflareStage stage = 9;
+  // host is where the Worker answers besides workers.dev, deployed or
+  // being deployed; empty for workers.dev alone.
+  string host = 10;
+}
+
+enum CloudflareStage {
+  CLOUDFLARE_STAGE_UNSPECIFIED = 0;
+  // Checking the token, the account and its workers.dev subdomain.
+  CLOUDFLARE_STAGE_CHECKING = 1;
+  CLOUDFLARE_STAGE_UPLOADING = 2;
+  // Serving the Worker on workers.dev and at its host.
+  CLOUDFLARE_STAGE_ROUTING = 3;
+  // Waiting for the Worker to answer; at a new host, Cloudflare issues it
+  // a certificate first.
+  CLOUDFLARE_STAGE_ANSWERING = 4;
+}
+
+enum CloudflareState {
+  CLOUDFLARE_STATE_UNSPECIFIED = 0;
+  CLOUDFLARE_STATE_IDLE = 1;
+  CLOUDFLARE_STATE_DEPLOYING = 2;
+  CLOUDFLARE_STATE_FAILED = 3;
+  CLOUDFLARE_STATE_DONE = 4;
+}
+
+enum CloudflareProblem {
+  CLOUDFLARE_PROBLEM_UNSPECIFIED = 0;
+  // Cloudflare does not accept the token, or it was revoked.
+  CLOUDFLARE_PROBLEM_TOKEN = 1;
+  // The token lacks a permission the deploy needs.
+  CLOUDFLARE_PROBLEM_PERMISSION = 2;
+  // The token reaches no account.
+  CLOUDFLARE_PROBLEM_NO_ACCOUNT = 3;
+  // The Worker never answered its health check.
+  CLOUDFLARE_PROBLEM_UNHEALTHY = 4;
+  // The Worker is up but the relay list was full.
+  CLOUDFLARE_PROBLEM_LIST_FULL = 5;
+  // Anything else, such as Cloudflare being unreachable.
+  CLOUDFLARE_PROBLEM_FAILED = 6;
+  // A newer build of Vandra deployed the Worker; this Node's is older and
+  // does not replace it.
+  CLOUDFLARE_PROBLEM_NEWER = 7;
+  // Cloudflare would not put the Worker at the host chosen, as one that
+  // has DNS records of its own already.
+  CLOUDFLARE_PROBLEM_HOST = 8;
+  // The Worker runs and is on the list, with state DONE, but this Node did
+  // not reach it at its host: Cloudflare may still be issuing the host's
+  // certificate, or something on this Node's machine, as a proxy, keeps it
+  // from the host. The list shows whether each Node reaches it.
+  CLOUDFLARE_PROBLEM_UNREACHED = 9;
+}
+
+// Query "relays.cloudflare.connect" deploys the relay Worker into a
+// Cloudflare account with token, in the background, and adds it to the
+// Network's list, sharing the token with the Network's other Nodes; it
+// answers CloudflareConnect at once. Without an account, a token that
+// reaches several answers them instead, deploying nothing; not placed, it
+// answers the account's zones to choose where the Worker answers, also
+// deploying nothing. A Worker already there from a newer build is left as
+// it is.
+// It fails as "invalid" when the list is full or the arguments malformed,
+// "busy" while a deploy is under way, and "unavailable" on a Node that
+// cannot deploy or whose relays are fixed.
+message ConnectCloudflare {
+  string token = 1;
+  // account is the id of one of the accounts answered before; empty for
+  // the only one the token reaches.
+  string account = 2;
+  // placed is whether the device chose where the Worker answers: at host,
+  // in the account's zone whose id is zone, besides workers.dev; or, with
+  // host empty, on workers.dev alone. Not placed, the Node answers the
+  // account's zones to choose from.
+  bool placed = 3;
+  string zone = 4;
+  string host = 5;
+}
+
+message CloudflareConnect {
+  // accounts are the token's accounts to choose from; empty when deploying.
+  repeated CloudflareAccount accounts = 1;
+  Relays relays = 2;
+  // place asks where the Worker answers, in account: workers.dev, or a
+  // host in one of zones. zones_denied is a token that may not list them.
+  bool place = 3;
+  string account = 4;
+  repeated CloudflareZone zones = 5;
+  bool zones_denied = 6;
+}
+
+message CloudflareZone {
+  string id = 1;
+  string name = 2;
+}
+
+message CloudflareAccount {
+  string id = 1;
+  string name = 2;
+}
+
+// Query "relays.cloudflare.cancel" stops the deploy under way on this
+// Node, or clears its last deploy's failure; it answers Relays. A Worker
+// uploaded before the deploy stopped stays in the account, off the list.
+// Only the Network's devices may ask.
+message CancelCloudflare {}
+
+// Query "relays.cloudflare.disconnect" removes the Worker from the
+// Network's list and has every Node forget the token, deleting the Worker
+// first if delete_worker; it answers Relays. It fails as "unavailable" on a
+// Node that holds no token and "busy" while a deploy is under way.
+message DisconnectCloudflare {
+  bool delete_worker = 1;
+}
+
+message RelayState {
+  string url = 1;
+  bool connected = 2;
+  int64 since_ms = 3;
+  string last_error = 4;
+  // rtt_ms is the smoothed round trip to the relay while connected; 0 until
+  // measured.
+  uint32 rtt_ms = 5;
+  reserved 6;
+  // page is the web page the relay named as the Node registered, at which
+  // devices pair through it; empty if none.
+  string page = 7;
+  reserved 8;
+}
+
+// Query "relays.set" replaces the Network's list with up to three ws/wss
+// URLs, on every Node that follows it, and returns Relays. A URL already on
+// the list keeps its source; any other is added by hand. A Node whose
+// relays were given through flags is fixed and refuses it as unavailable.
+message SetRelays {
+  repeated string urls = 1;
+}
+
+// Collection "lan" holds one row, "lan": whether the Node serves devices on
+// its own local network over plain HTTP. Only private and link-local
+// addresses are served, and only to peers on them; the page itself then
+// travels unauthenticated, so this is meant for trusted networks.
+message Lan {
+  bool enabled = 1;
+  // fixed says it was set when the Node started, so it cannot be changed
+  // here.
+  bool fixed = 2;
+  // urls are where devices on the network reach the Node, one per local
+  // address served; empty while off.
+  repeated string urls = 3;
+  // error says why the Node is not serving as set.
+  string error = 4;
+}
+
+// Query "lan.set" turns serving on the local network on or off and answers
+// with the new Lan. It fails as "unavailable" when the setting is fixed,
+// and as "invalid" when no address can be served, leaving things as they
+// were.
+message SetLan {
+  bool enabled = 1;
+}
+
+// Collection "password" holds one row, "password": whether the Node has a
+// password, which a browser on its network brings to be let in at once,
+// without a person letting it in.
+message Password {
+  bool enabled = 1;
+}
+
+// Collection "loading" holds a row for each session whose transcript the
+// Node has been reading for a while before it can serve it, by session id:
+// how far it has read. The row goes once the reading ends.
+message TranscriptLoad {
+  // Bytes of the transcript's files read, of total.
+  uint64 read = 1;
+  uint64 total = 2;
+}
+
+// Collection "processes" holds a row for each session an agent process
+// runs for on this Node now, by session id; the row goes with the process.
+// Sampled every few seconds, a row changes only when its memory has
+// changed by more than a little.
+message AgentProcess {
+  // Resident memory of the process and all it started, in bytes.
+  uint64 rss_bytes = 1;
+  // When the process started, in Unix milliseconds.
+  int64 started_ms = 2;
+  // How many processes its tree holds: the agent and what it started.
+  uint32 processes = 3;
+}
+
+// Query "password.set" sets the Node's password, 8 to 128 bytes, or with
+// none takes it away, and answers with the new Password. It fails as
+// "invalid" for a password of another length.
+message SetPassword {
+  string password = 1;
+}
+
+// Collection "projects" holds, by path, the directories a person added as
+// projects on this Node and those they removed, so every device lists the
+// same projects. Directories sessions ran in or agents worked in before are
+// projects without a row here. At most 200.
+message Project {
+  // path is absolute and clean, on the Node's machine.
+  string path = 1;
+  // added_ms is when the row was last written.
+  int64 added_ms = 2;
+  // hidden marks a directory the person removed: it is not a project while
+  // it has no listed session.
+  bool hidden = 3;
+}
+
+// Command "project.add" adds a directory as a project, or shows a removed
+// one again, and touches its added_ms. It is rejected as "invalid" unless
+// path is an absolute, clean, existing directory, and as "limit" past 200
+// projects.
+message AddProject {
+  string path = 1;
+}
+
+// Command "project.remove" hides a directory from the projects; sessions in
+// it keep their directory. It is rejected as "invalid" unless path is
+// absolute and clean, and as "limit" past 200 projects.
+message RemoveProject {
+  string path = 1;
+}
+
+// Query "dirs" lists the directories in one directory on the Node's machine,
+// so a device can browse to a project. It fails as "invalid" for a path that
+// is not absolute and clean, and "not_found" for one that is not an existing
+// directory.
+message ListDirectories {
+  // path is the directory to list; empty means the home directory.
+  string path = 1;
+  // hidden includes names starting with a dot.
+  bool hidden = 2;
+}
+
+message Directories {
+  // path is the directory listed, absolute and clean.
+  string path = 1;
+  // parent is the directory above it; empty at a root.
+  string parent = 2;
+  // home is the Node's home directory, a place to start from.
+  string home = 3;
+  // dirs are its subdirectories by name, at most 500.
+  repeated DirectoryEntry dirs = 4;
+  // partial says the limit cut the listing short.
+  bool partial = 5;
+}
+
+// Query "worktrees" lists the checkouts of the git repository a directory
+// is in: its main checkout first, then its linked worktrees. A directory
+// in no repository has none. It fails as "invalid" for a path that is not
+// absolute and clean, and "not_found" for one that is not an existing
+// directory.
+message ListWorktrees {
+  string path = 1;
+}
+
+// Query "worktree.add" adds a linked worktree of the git repository a
+// directory is in, on a new branch from that directory's HEAD, in a
+// directory of the Node's own, and answers with its Checkout. It is a
+// query, not a command, so git runs without holding up the Node's other
+// writes. It fails as "invalid" for a path that is not absolute and clean,
+// a directory in no repository, or a name that is not that of a new
+// branch, and "not_found" for a path that is not an existing directory.
+message AddWorktree {
+  string path = 1;
+  // branch is the new branch's name; without one, the Node names it.
+  string branch = 2;
+  // from is the branch the new one starts at; empty is path's HEAD. It
+  // fails as "invalid" for no branch of the repository.
+  string from = 3;
+}
+
+message Worktrees {
+  // checkouts are at most 500.
+  repeated Checkout checkouts = 1;
+  // partial says a limit cut the listing short.
+  bool partial = 2;
+  // branches are the repository's branches no checkout holds, the latest
+  // committed to first; at most 500.
+  repeated string branches = 3;
+  // main is the branch new work starts at: the one origin's HEAD names, or
+  // else main or master, where the repository has it; empty for none.
+  string main = 4;
+}
+
+message Checkout {
+  // path is absolute and clean, on the Node's machine. The checkout the
+  // queried path is in keeps that path's spelling, even through a
+  // symbolic link.
+  string path = 1;
+  // branch is the branch checked out; empty for a detached HEAD.
+  string branch = 2;
+  // gone marks a worktree git lists whose directory is missing.
+  bool gone = 3;
+}
+
+// Query "changes" answers with what a session's directory changed in git:
+// uncommitted, against its HEAD, or on its branch, against where the
+// branch left its base, uncommitted changes included. New files count as
+// changes. It fails as "not_found" for a session the Node does not have.
+message ListChanges {
+  string session_id = 1;
+  ChangeScope scope = 2;
+  // path, when set, asks for that file's diff alone, relative to the
+  // repository's top.
+  string path = 3;
+}
+
+enum ChangeScope {
+  CHANGE_SCOPE_UNSPECIFIED = 0;
+  CHANGE_SCOPE_UNCOMMITTED = 1;
+  CHANGE_SCOPE_BRANCH = 2;
+}
+
+message Changes {
+  // repository says the directory is in a git repository; without one
+  // there is nothing else.
+  bool repository = 1;
+  // branch is the branch checked out; empty for a detached HEAD.
+  string branch = 2;
+  // base is what the branch is compared with, such as "origin/main";
+  // empty when there is none. ahead and behind count the commits each
+  // has that the other lacks.
+  string base = 3;
+  int32 ahead = 4;
+  int32 behind = 5;
+  // files are at most 1000, by path.
+  repeated ChangedFile files = 6;
+  // diff is the unified diff of the files, or of path alone, up to 1 MiB.
+  string diff = 7;
+  // partial says files or diff were cut short.
+  bool partial = 8;
+}
+
+message ChangedFile {
+  // path is relative to the repository's top; old_path is where a renamed
+  // file was.
+  string path = 1;
+  string old_path = 2;
+  int32 added = 3;
+  int32 removed = 4;
+  // binary marks a file whose lines are not counted.
+  bool binary = 5;
+}
+
+message DirectoryEntry {
+  string name = 1;
+  // repository says it holds a .git entry: likely a project.
+  bool repository = 2;
+}
+
+// Collection "prices" holds, as "prices", where the Node reads the prices
+// it estimates spending with, and how its last read went. Every 24 hours
+// it reads them again; a read that fails leaves those it had in use.
+message Prices {
+  // source is "catalog", the catalog of prices built into the Node, or
+  // "models.dev": the catalog, then for the models it does not price
+  // models.dev's, read from the web.
+  string source = 1;
+  // read_ms is when the prices in use were read; 0 for the catalog alone.
+  int64 read_ms = 2;
+  // models counts the models they price.
+  int64 models = 3;
+  // error says why the last read failed.
+  string error = 4;
+}
+
+// Command "prices.source" chooses where the Node reads its prices, and
+// reads them now. It is rejected as "invalid" for a source the Node does
+// not know.
+message SetPriceSource {
+  string source = 1;
+}
+
+// Collection "scratch" holds, as "scratch", where the Node makes the
+// directories of sessions in no project: path/<date>/<random name>. Until
+// a client chooses, path is the Node's own default, and follows it.
+message Scratch {
+  string path = 1;
+  // earlier are the paths used before, newest first, at most 16: the
+  // directories made under them are still the Node's own.
+  repeated string earlier = 2;
+  // chosen says a client chose path.
+  bool chosen = 3;
+}
+
+// Command "scratch.place" chooses where the Node makes the directories of
+// sessions in no project from now on; those made before stay where they
+// are. It is rejected as "invalid" for a path that is not absolute and
+// clean, or not an existing directory.
+message SetScratch {
+  string path = 1;
+}
+
+// Collection "messages" holds, by message id, what this Node's sessions
+// sent to other sessions, and where each stands.
+message Message {
+  string id = 1;
+  // session is the id of the session that sent it.
+  string session = 2;
+  // to is the URI of the session it is for.
+  string to = 3;
+  MessageKind kind = 4;
+  string text = 5;
+  // reply_to is the URI of the message this one answers.
+  string reply_to = 6;
+  int64 created_ms = 7;
+  MessageStatus status = 8;
+  // error says why it failed or was refused.
+  string error = 9;
+  // reply is what the session it asked answered, once it has.
+  string reply = 10;
+  int64 replied_ms = 11;
+  // taken marks a reply the asking agent was handed by a tool, so it is
+  // not sent to its session as a message too.
+  bool taken = 12;
+  // target is the session it is for, as known when it was sent.
+  MessageParty target = 13;
+  // hops counts the messages along the chain of asks it continues.
+  uint32 hops = 14;
+  // retry_ms is when a queued message is to be tried again, and
+  // expires_ms when it fails if still undelivered.
+  int64 retry_ms = 15;
+  int64 expires_ms = 16;
+  // reply_uri names the reply.
+  string reply_uri = 17;
+  // started marks an ask sent to a session its session started for it.
+  bool started = 18;
+  // call is the id of the tool call its session's agent sent it by, where
+  // the agent said.
+  string call = 19;
+}
+
+// MessageParty is a session as a message shows it.
+message MessageParty {
+  string uri = 1;
+  string title = 2;
+  // project is the base name of its directory.
+  string project = 3;
+  string agent = 4;
+  // node is the name of the Node it is on.
+  string node = 5;
+}
+
+enum MessageKind {
+  MESSAGE_KIND_UNSPECIFIED = 0;
+  MESSAGE_KIND_MESSAGE = 1;
+  MESSAGE_KIND_ASK = 2;
+  MESSAGE_KIND_REPLY = 3;
+  MESSAGE_KIND_NOTICE = 4;
+}
+
+enum MessageStatus {
+  MESSAGE_STATUS_UNSPECIFIED = 0;
+  // queued: its Node could not be reached yet; it is tried again.
+  MESSAGE_STATUS_QUEUED = 1;
+  MESSAGE_STATUS_DELIVERED = 2;
+  MESSAGE_STATUS_REPLIED = 3;
+  MESSAGE_STATUS_FAILED = 4;
+  MESSAGE_STATUS_REFUSED = 5;
+}
+
+// Collection "inbox" holds, by message id, the messages this Node's
+// sessions received.
+message Inbound {
+  // uri names the message, under the session that sent it.
+  string uri = 1;
+  MessageKind kind = 2;
+  string text = 3;
+  string reply_to = 4;
+  // session is the id of the session it is for.
+  string session = 5;
+  // from is the session that sent it.
+  MessageParty from = 6;
+  int64 received_ms = 7;
+  uint32 hops = 8;
+  // answered marks an ask its session has answered.
+  bool answered = 9;
+}
+
+// Command "messages.deliver" hands a message to a session on this Node.
+// Other Nodes send it; the Node a message comes from must be the one its
+// sender is on.
+message Deliver {
+  // uri names the message, under the session that sent it.
+  string uri = 1;
+  // to is the id of the session on this Node it is for.
+  string to = 2;
+  MessageKind kind = 3;
+  string text = 4;
+  string reply_to = 5;
+  MessageParty from = 6;
+  uint32 hops = 7;
+}
+
+// Query "sessions.act" has a session of the asking Node start, stop or
+// change a session on this one, as its session_start, session_stop and
+// session_update tools do here. Other Nodes of the Network ask it; the
+// Node asking must be the one its caller is on, and is trusted to say
+// how deep the caller was started and how risky its level is.
+message SessionAct {
+  // caller is the uri of the session asking.
+  string caller = 1;
+  uint32 depth = 2;
+  // limit is how risky a level the caller runs at: none it starts or
+  // changes may run at a riskier one.
+  PermissionRisk limit = 3;
+  // agent is the caller's own, the one it starts by default.
+  string agent = 4;
+  // tool is "session_start", "session_stop" or "session_update", and
+  // args its arguments, in JSON, as that tool takes them.
+  string tool = 5;
+  bytes args = 6;
+  // approved says the user let the caller stop or change a session it
+  // did not start.
+  bool approved = 7;
+}
+
+// SessionActed is the tool's result, in JSON, as the tool says it.
+message SessionActed {
+  string result = 1;
+}
+
+// Sharing. A Node shares a session with another Network: an invite, made
+// by one of this Network's devices, is redeemed once by a device of the
+// other Network (the guest's), which the Node then lets in by a share
+// token (transport guest.proto). Only the Node the session is on knows its
+// invites and shares; the Sharing page merges every Node's.
+//
+// What a guest may do, by level; each level includes the ones above it:
+//
+//   VIEW     follow what the scope covers.
+//   MESSAGE  send messages (held for the sharer's review when the grant
+//            says so), queue, edit and take back its own queued messages,
+//            stop the turns it started, answer the agent's questions in
+//            those turns. Whole scope only.
+//   APPROVE  also stop any turn and answer every request, permissions
+//            included.
+//   MANAGE   also what a device of the sharer's own Network may do to this
+//            session alone: change its permission level, model, effort and
+//            provider (among those configured; never their settings or
+//            secrets), rename, compact and close it, edit, reorder and take
+//            back anyone's queued messages, see its changes in git and find
+//            files under its directory.
+//
+// APPROVE and MANAGE expire within 7 days. No guest ever forks the
+// session, browses directories, or reaches any other session, project,
+// provider setting or Node setting. Below MANAGE, a turn a guest started
+// runs at the session's level only if that level asks before acting;
+// otherwise at the agent's level that asks. Its permission requests go to
+// the sharer's devices, and to APPROVE and MANAGE guests.
+
+enum ShareLevel {
+  SHARE_LEVEL_UNSPECIFIED = 0;
+  SHARE_LEVEL_VIEW = 1;
+  SHARE_LEVEL_MESSAGE = 2;
+  SHARE_LEVEL_APPROVE = 3;
+  SHARE_LEVEL_MANAGE = 4;
+}
+
+// ShareScope is what of the session a share covers. A scope never splits
+// a turn's items but where a pick says so.
+message ShareScope {
+  oneof kind {
+    // whole is the session as it goes on.
+    Whole whole = 1;
+    // from is the id of a user message item: the session from the turn it
+    // starts on, as it goes on.
+    string from = 2;
+    // snapshot is the blob, made by the Node when the invite was, holding
+    // as Items what the invite chose, with the blobs those items name
+    // copied beside it as "<snapshot>/<name>"; it never changes, and
+    // subagent blobs are left out.
+    string snapshot = 3;
+  }
+}
+
+message Whole {}
+
+// Grant is a token's grant (transport guest.proto): what it lets the
+// guest's Network do.
+message Grant {
+  // session is the id of the session on the token's Node.
+  string session = 1;
+  ShareLevel level = 2;
+  ShareScope scope = 3;
+  // expires_ms is when the share ends, in Unix milliseconds; 0 never,
+  // which APPROVE and MANAGE may not be.
+  int64 expires_ms = 4;
+  // title is what the guest sees the session called.
+  string title = 5;
+  // sharer is the sharing Network's name when the invite was made.
+  string sharer = 6;
+  // review holds a MESSAGE guest's messages until a device of the sharer
+  // lets each through.
+  bool review = 7;
+}
+
+// Query "share.invite" makes an invite to the session and answers with
+// its token (transport Token, encoded). It fails as "not_found" for a
+// session not on this Node and "invalid" for a bad scope, level or
+// expiry.
+message CreateInvite {
+  string session = 1;
+  ShareLevel level = 2;
+  // invite_key is the Ed25519 public key the device made for the link; the
+  // private half never leaves the device.
+  bytes invite_key = 3;
+  int64 expires_ms = 4;
+  oneof scope {
+    Whole whole = 5;
+    // from is a user message item id.
+    string from = 6;
+    // range is frozen: from the turn of its first item through the end of
+    // the turn of its last.
+    ItemRange range = 7;
+    // pick is frozen: 1 to 512 user or agent message items, alone, in
+    // transcript order.
+    ItemIds pick = 9;
+  }
+  // title defaults to the session's.
+  string title = 8;
+  bool review = 10;
+}
+
+message ItemRange {
+  string first = 1;
+  string last = 2;
+}
+
+message ItemIds {
+  repeated string ids = 1;
+}
+
+// ShareLink is what an invite link carries, encoded in its fragment as
+// base64url without padding: everything a device of another Network, or an
+// anonymous browser, needs to redeem it.
+message ShareLink {
+  // invite is the keywire token, encoded.
+  bytes invite = 1;
+  // invite_seed is the 32-byte seed of the invite key.
+  bytes invite_seed = 2;
+  Reach reach = 3;
+}
+
+// Reach is how to reach the Node that shares: its Network, its Noise key,
+// where it listens and the Relays it registers at. Whoever uses it checks
+// that node_key is the one the token's signer chain names for node_id.
+message Reach {
+  bytes network = 1;
+  bytes node_key = 2;
+  repeated string endpoints = 3;
+  repeated string relays = 4;
+}
+
+// Query "share.revoke" ends an invite or a share (the same id) at once:
+// every guest request through it fails as "forbidden" from then on, so a
+// guest following it learns, and its guest connections close a moment
+// later. It stays refused for as long as its tokens could be shown.
+message RevokeShare {
+  // id is the share's or the invite's, 16 bytes.
+  bytes id = 1;
+}
+
+enum ShareState {
+  SHARE_STATE_UNSPECIFIED = 0;
+  // PENDING is an invite not redeemed yet.
+  SHARE_STATE_PENDING = 1;
+  SHARE_STATE_ACTIVE = 2;
+  SHARE_STATE_REVOKED = 3;
+  SHARE_STATE_EXPIRED = 4;
+}
+
+// Collection "shares" holds, by id as 32 lowercase hex digits, the invites
+// and shares of this Node's sessions.
+message Share {
+  bytes id = 1;
+  string session = 2;
+  ShareLevel level = 3;
+  ShareScope scope = 4;
+  string title = 5;
+  ShareState state = 6;
+  int64 created_ms = 7;
+  // redeem_by_ms is when a pending invite lapses.
+  int64 redeem_by_ms = 8;
+  int64 expires_ms = 9;
+  // grantee and grantee_name are the Network that redeemed the invite and
+  // the name its owner-signed network record gave it, if it showed one;
+  // with anonymous, the anonymous guest's Noise key and the name it gave
+  // itself.
+  bytes grantee = 10;
+  string grantee_name = 11;
+  int64 accepted_ms = 12;
+  int64 ended_ms = 13;
+  // guests counts the guest connections open now; last_seen_ms is when one
+  // was last open.
+  uint32 guests = 14;
+  int64 last_seen_ms = 15;
+  bool review = 16;
+  bool anonymous = 17;
+}
+
+// Guest says who did something through a share. An anonymous guest has no
+// network; name is then the one it gave itself.
+message Guest {
+  bytes share = 1;
+  bytes network = 2;
+  string name = 3;
+  // device is the guest device's Noise key.
+  bytes device = 4;
+  bool anonymous = 5;
+}
+
+// Collection "reviews" holds, by id, guest messages waiting for a device
+// of this Network to let them through or turn them away.
+message Review {
+  string id = 1;
+  string session = 2;
+  Guest guest = 3;
+  string text = 4;
+  repeated Attachment attachments = 5;
+  int64 at_ms = 6;
+}
+
+// Command "review.answer" lets a reviewed message through, to be sent as
+// the guest sent it, or turns it away. Only this Network's devices may.
+message AnswerReview {
+  string id = 1;
+  bool allow = 2;
+}
+
+enum AuditKind {
+  AUDIT_KIND_UNSPECIFIED = 0;
+  AUDIT_KIND_INVITE_CREATED = 1;
+  AUDIT_KIND_INVITE_ACCEPTED = 2;
+  // INVITE_REFUSED is a redemption turned away: spent by another Network,
+  // expired, revoked or forged.
+  AUDIT_KIND_INVITE_REFUSED = 3;
+  AUDIT_KIND_SHARE_REVOKED = 4;
+  AUDIT_KIND_SHARE_EXPIRED = 5;
+  AUDIT_KIND_GUEST_CONNECTED = 6;
+  AUDIT_KIND_GUEST_DISCONNECTED = 7;
+  // GUEST_REFUSED is a guest connection or request turned away.
+  AUDIT_KIND_GUEST_REFUSED = 8;
+  // GUEST_VIEWED is a guest starting to follow the session.
+  AUDIT_KIND_GUEST_VIEWED = 9;
+  AUDIT_KIND_GUEST_SENT = 10;
+  AUDIT_KIND_REVIEW_ALLOWED = 11;
+  AUDIT_KIND_REVIEW_REFUSED = 12;
+  AUDIT_KIND_GUEST_ANSWERED = 13;
+  AUDIT_KIND_GUEST_STOPPED = 14;
+  // GUEST_CHANGED is a MANAGE guest changing the session: which command
+  // is in reason.
+  AUDIT_KIND_GUEST_CHANGED = 15;
+  // The Node itself started installing a required release; reason is its version.
+  AUDIT_KIND_REQUIRED_UPDATE = 16;
+}
+
+// Collection "audit" holds, by id, this Node's share and required-update events,
+// newest kept: at most 10000 events and 90 days.
+message AuditEvent {
+  string id = 1;
+  int64 at_ms = 2;
+  AuditKind kind = 3;
+  // share is the invite's or share's id, if one is known.
+  bytes share = 4;
+  string session = 5;
+  Guest guest = 6;
+  // path is how the guest came: "direct" or a Relay's URL.
+  string path = 7;
+  // reason is a short code for a refusal, or a required release's version.
+  string reason = 8;
+  // by is the key of this Network's device that answered a review or a
+  // request, or revoked.
+  bytes by = 9;
+}
+
+// Query "shared.add" keeps, on a Node of the guest's own Network, a share
+// one of its devices redeemed, so every device of that Network lists it.
+// Only this Network's devices may ask. The Node checks the token's
+// signature and chain against reach.network, that it is a share naming
+// this Network, and that reach.node_key is the Noise key the chain names
+// for its node_id; else it fails as "invalid".
+message AddShared {
+  // share is the keywire token, encoded.
+  bytes share = 1;
+  Reach reach = 2;
+}
+
+// Query "shared.remove" forgets a share kept with "shared.add".
+message RemoveShared {
+  bytes id = 1;
+}
+
+// Collection "shared" holds, by share id as 32 lowercase hex digits, the
+// shares from other Networks this Node keeps for its Network.
+message Shared {
+  bytes id = 1;
+  // share is the keywire token, encoded.
+  bytes share = 2;
+  Reach reach = 3;
+  // grant is the token's, decoded, for listing.
+  Grant grant = 4;
+  int64 added_ms = 5;
+}
+
+// A guest connection reaches only its share, under names with its id as 32
+// lowercase hex digits; anything else fails as "forbidden":
+//
+// Collection "share/<id>" holds one row, "session", a SharedSession.
+// Log "share/<id>/transcript" holds the Items scope covers, as
+// "transcript/<session id>" does.
+// Collection "share/<id>/live" holds, for a scope that goes on, the items
+// being written, as "live/<session id>" does.
+// Collection "share/<id>/requests" holds the requests the guest may
+// answer, as "requests" does.
+// Blob "share/<id>/<name>" is blob name, where an item scope covers names
+// it, or the snapshot's copy.
+// Blob "share/<id>/upload" takes a MESSAGE guest's attachments, as
+// WriteBlob does, at most 10 MiB each.
+//
+// Commands, for the levels above: "share.send" (SendMessage, its session
+// ignored), "share.unqueue" and "share.editQueued" (its own queued
+// messages only, below MANAGE), "share.cancel" and "request.answer" as
+// the level allows; for MANAGE also "share.model", "share.permission",
+// "share.rename", "share.compact", "share.archive" and
+// "share.reorderQueue". Each payload is a ShareCommand wrapping the named
+// command's, whose session is the share's whatever it says.
+// Queries for MANAGE: "share.changes" and "share.files", a ShareCommand
+// wrapping ListChanges or FindFiles, confined to the session's directory.
+message ShareCommand {
+  bytes share = 1;
+  // command is the named command's payload.
+  bytes command = 2;
+}
+
+message SharedSession {
+  string title = 1;
+  string sharer = 2;
+  ShareLevel level = 3;
+  int64 expires_ms = 4;
+  // running is set while a turn runs, for a scope that goes on.
+  bool running = 5;
+  // reach is where the sharing Node can be reached now.
+  Reach reach = 6;
+  // waiting are the guest's own messages held for review, by text.
+  repeated string waiting = 7;
+  // queued are the guest's own queued messages; for MANAGE, all of them.
+  repeated QueuedMessage queued = 8;
+  // For MANAGE: the session itself, its agent without account or resume
+  // command, and the providers it may choose, by id and name alone.
+  Session session = 9;
+  Agent agent = 10;
+  repeated Provider providers = 11;
+  // own_turn is set while the running turn is one the guest's Network
+  // started.
+  bool own_turn = 12;
+  // For MANAGE: the entry about to start, from "queue/<session id>".
+  QueuedMessage starting = 13;
+  // background_calls are the tool calls whose background tasks still run,
+  // as Session.background has them, for a scope that goes on.
+  repeated string background_calls = 14;
+}
+
+// ProviderLimits, in collection "limits", holds the latest observed plan
+// windows. The row id is a provider id, or "home:<agent>" for the agent's own
+// sign-in. API-key endpoints have no row. Runtime observations are rebuilt
+// after restart; missing windows and elapsed resets never imply recovery.
+message ProviderLimits {
+  // provider is the row id described above.
+  string provider = 1;
+  // windows contains at most eight windows, newest observations first.
+  repeated LimitWindow windows = 2;
+}
+
+// LimitKind describes the period a plan window meters.
+enum LimitKind {
+  LIMIT_KIND_UNSPECIFIED = 0;
+  LIMIT_KIND_FIVE_HOUR = 1;
+  LIMIT_KIND_WEEK = 2;
+  LIMIT_KIND_MODEL_WEEK = 3;
+  LIMIT_KIND_OTHER = 4;
+}
+
+// LimitStatus is the window's observed usage state, not turn admission.
+enum LimitStatus {
+  LIMIT_STATUS_UNSPECIFIED = 0;
+  LIMIT_STATUS_OK = 1;
+  LIMIT_STATUS_WARNING = 2;
+  LIMIT_STATUS_REACHED = 3;
+}
+
+// LimitWindow is one provider-reported plan allowance.
+message LimitWindow {
+  // id is the native window key, stable across observations, at most 128 bytes.
+  string id = 1;
+  // kind describes the period; label distinguishes model and other windows.
+  LimitKind kind = 2;
+  // label is a display name, at most 128 bytes.
+  string label = 3;
+  // used_fraction is the fraction consumed, possibly above one. Absent means
+  // the agent reported a status without a utilization; it is never inferred.
+  optional double used_fraction = 4;
+  // resets_at_ms is the reported Unix reset time in milliseconds, zero if unknown.
+  int64 resets_at_ms = 5;
+  // status is the agent's window status. Codex's rateLimitReachedType
+  // "rate_limit_reached" marks windows at or above 100% REACHED; if none
+  // reaches 100%, it marks the primary window REACHED. Other reported reasons
+  // leave window status UNSPECIFIED. Only an absent/null reason falls back to
+  // usage thresholds (warning at 90%, reached at 100%). Status does not
+  // predict request admission.
+  LimitStatus status = 6;
+  // observed_at_ms is when the Node received this window, in Unix milliseconds.
+  int64 observed_at_ms = 7;
+  // agent is the id of the agent that reported this observation.
+  string agent = 8;
+}
+
+// BrowserState is whether the Node has a browser to open pages in.
+enum BrowserState {
+  BROWSER_STATE_UNSPECIFIED = 0;
+  // A Chromium-based browser is on the machine, or was fetched for it.
+  BROWSER_STATE_FOUND = 1;
+  // None is, and one can be fetched with "browser.download".
+  BROWSER_STATE_MISSING = 2;
+  BROWSER_STATE_DOWNLOADING = 3;
+  // The Node cannot drive a browser on this system.
+  BROWSER_STATE_UNSUPPORTED = 4;
+}
+
+// Collection "browser" holds one row, "browser": the browser the Node opens
+// pages in, to show them beside conversations. It runs headless, with a
+// profile of its own, never the person's.
+message Browser {
+  BrowserState state = 1;
+  // name is the browser found, such as "Google Chrome".
+  string name = 2;
+  // error is why the last download or start failed, if it did.
+  string error = 3;
+}
+
+// Collection "browser-tabs" holds, by id, the pages open in the browser.
+// They last while it runs.
+message BrowserTab {
+  string id = 1;
+  string url = 2;
+  string title = 3;
+  bool loading = 4;
+  bool can_back = 5;
+  bool can_forward = 6;
+  // dark says the page is asked for its dark scheme.
+  bool dark = 7;
+  // error is why the page did not load, such as "net::ERR_CONNECTION_REFUSED".
+  string error = 8;
+  // opener is the page that opened this one, as a link to a new window does.
+  string opener = 9;
+  // session is the session whose agent opened the page, if one did.
+  string session = 10;
+}
+
+// Query "browser.open" opens url, http or https, in a new page, and answers
+// with its BrowserTab. It fails as "missing" with no browser yet, which
+// "browser.download" can fetch, and as "unavailable" where none can run.
+message BrowserOpen {
+  string url = 1;
+}
+
+// Query "browser.act" acts on the page tab, and answers with nothing. It
+// fails as "not_found" for a page no longer open.
+message BrowserAct {
+  string tab = 1;
+  oneof kind {
+    // navigate loads an http or https address.
+    string navigate = 2;
+    // go moves in the history: -1 back, 1 forward.
+    int32 go = 3;
+    bool reload = 4;
+    bool close = 5;
+    // dark asks the page for its dark scheme, or not.
+    bool dark = 6;
+  }
+}
+
+// Query "browser.selection" answers with the text selected in page tab.
+message BrowserSelection {
+  string tab = 1;
+}
+
+message BrowserSelected {
+  string text = 1;
+}
+
+// Query "browser.check" has the Node look for a browser now, as one
+// installed since, and answers with the Browser it found.
+message BrowserCheck {}
+
+// Query "browser.frameable" answers whether url lets itself be shown in a
+// frame of another site's page, as the Node's machine is told: false for
+// one whose headers say it may not.
+message BrowserFrameable {
+  string url = 1;
+}
+
+message BrowserFrameability {
+  bool frameable = 1;
+}
+
+// Query "browser.download" fetches a browser, for a Node with none, and
+// answers with the Browser as the download starts.
+message BrowserDownload {}
+
+// Channel "browser.view", opened with a BrowserView, shows a page: the Node
+// sends BrowserScreen messages as it changes, the client BrowserInput as a
+// person uses it. Frames go no faster than the client takes them.
+message BrowserView {
+  string tab = 1;
+  // codecs are the video codecs the client decodes, as WebCodecs names
+  // them: the page is streamed to it as video in one of them, if the Node
+  // can, else in frames.
+  repeated string codecs = 2;
+}
+
+// BrowserScreen is what a page looks like now.
+message BrowserScreen {
+  oneof kind {
+    BrowserFrame frame = 1;
+    // dialog is a page's alert, confirm, prompt or leaving question, open
+    // until answered; an empty one says none is open.
+    BrowserDialog dialog = 2;
+    // cursor is the CSS cursor over the point last pointed at.
+    string cursor = 3;
+    // caret is where text being typed goes, for an input method's window;
+    // an empty box says no text has the focus.
+    BrowserBox caret = 4;
+    // select is a select's list the page opened, until answered; one with
+    // no options says none is open.
+    BrowserSelect select = 5;
+    // agent is what an agent is doing in the page; an empty one, nothing.
+    BrowserAgentAct agent = 6;
+    // console is the page's latest console messages, oldest first.
+    BrowserConsole console = 7;
+    // media is what the page asks of this viewer's microphone and camera,
+    // and what it is to send of them.
+    BrowserMedia media = 8;
+    // video is a piece of the page's video, in order; a client decodes
+    // from a key piece on.
+    BrowserVideo video = 9;
+  }
+}
+
+message BrowserAgentAct {
+  // action is what it does, as "Clicking “Sign in”".
+  string action = 1;
+  // target is the element it acts on, if one.
+  BrowserBox target = 2;
+}
+
+message BrowserConsole {
+  repeated BrowserConsoleMessage messages = 1;
+}
+
+message BrowserConsoleMessage {
+  string id = 1;
+  // level is "error", "warning", "info" or "log".
+  string level = 2;
+  string text = 3;
+  // source is where it came from, as "app.js:41".
+  string source = 4;
+}
+
+// BrowserBox is a box of the viewport, in CSS pixels.
+message BrowserBox {
+  double x = 1;
+  double y = 2;
+  double width = 3;
+  double height = 4;
+}
+
+message BrowserSelect {
+  BrowserBox box = 1;
+  repeated BrowserOption options = 2;
+  bool multiple = 3;
+}
+
+message BrowserOption {
+  string label = 1;
+  string value = 2;
+  bool disabled = 3;
+  bool selected = 4;
+}
+
+// BrowserFrame is a picture of the page's viewport.
+message BrowserFrame {
+  bytes jpeg = 1;
+  // width and height are the viewport's, in CSS pixels.
+  double width = 2;
+  double height = 3;
+}
+
+message BrowserVideo {
+  // codec is the video's codec, as WebCodecs names it.
+  string codec = 1;
+  // key says a client can start decoding from it.
+  bool key = 2;
+  // timestamp is in microseconds.
+  int64 timestamp = 3;
+  // coded_width and coded_height are the picture's, in device pixels.
+  int32 coded_width = 4;
+  int32 coded_height = 5;
+  // width and height are the viewport's, in CSS pixels.
+  double width = 6;
+  double height = 7;
+  bytes data = 8;
+}
+
+message BrowserDialog {
+  // type is "alert", "confirm", "prompt" or "beforeunload"; empty for none.
+  string type = 1;
+  string message = 2;
+  string default_text = 3;
+}
+
+// BrowserInput is a person's use of the page, at points in its CSS pixels.
+message BrowserInput {
+  oneof kind {
+    BrowserPointer pointer = 1;
+    BrowserWheel wheel = 2;
+    BrowserKey key = 3;
+    BrowserComposition composition = 4;
+    // text is committed text that came from no key: an input method's, or
+    // pasted.
+    string text = 5;
+    BrowserResize resize = 6;
+    BrowserDialogAnswer dialog = 7;
+    BrowserSelectAnswer select = 8;
+    // console asks for the page's console messages, or no more. While a
+    // page's console is followed, its site can tell the page is driven.
+    bool console = 9;
+    // media_answer answers a page's asking for the viewer's microphone
+    // and camera; media_chunk and media_file are what it sends of them.
+    BrowserMediaAnswer media_answer = 10;
+    BrowserMediaChunk media_chunk = 11;
+    BrowserMediaFile media_file = 12;
+  }
+}
+
+// BrowserMedia is a page's microphone and camera as one viewer has them.
+// A page of this machine or its network may ask for them; others never
+// do, as their sites could tell how they were given.
+message BrowserMedia {
+  // ask names a page's asking, until answered; empty, none.
+  string ask = 1;
+  bool ask_audio = 2;
+  bool ask_video = 3;
+  // send_audio and send_video say this viewer is to send them now, as
+  // BrowserMediaChunk.
+  bool send_audio = 4;
+  bool send_video = 5;
+}
+
+// BrowserMediaSource is where what a page hears or sees comes from.
+enum BrowserMediaSource {
+  // None: an answer giving neither refuses.
+  BROWSER_MEDIA_SOURCE_UNSPECIFIED = 0;
+  // The viewer's device, sent as BrowserMediaChunk.
+  BROWSER_MEDIA_SOURCE_DEVICE = 1;
+  // A file the viewer sent first, as BrowserMediaFile, played over and
+  // over.
+  BROWSER_MEDIA_SOURCE_FILE = 2;
+}
+
+message BrowserMediaAnswer {
+  string ask = 1;
+  BrowserMediaSource audio = 2;
+  BrowserMediaSource video = 3;
+}
+
+// BrowserMediaChunk is audio, 16-bit little-endian mono PCM at
+// sample_rate, or with video, a JPEG of the camera.
+message BrowserMediaChunk {
+  bool video = 1;
+  bytes data = 2;
+  uint32 sample_rate = 3;
+}
+
+// BrowserMediaFile is a part of a file to play as the microphone, or with
+// video as the camera; last ends it.
+message BrowserMediaFile {
+  bool video = 1;
+  // type is its MIME type.
+  string type = 2;
+  bytes data = 3;
+  bool last = 4;
+}
+
+// BrowserSelectAnswer is the values chosen in a select's list, or none
+// with cancel.
+message BrowserSelectAnswer {
+  repeated string values = 1;
+  bool cancel = 2;
+}
+
+// Modifier bits: alt 1, ctrl 2, meta 4, shift 8.
+message BrowserPointer {
+  // type is "move", "down" or "up".
+  string type = 1;
+  double x = 2;
+  double y = 3;
+  // button is "left", "middle", "right" or empty.
+  string button = 4;
+  int32 buttons = 5;
+  int32 click_count = 6;
+  int32 modifiers = 7;
+}
+
+message BrowserWheel {
+  double x = 1;
+  double y = 2;
+  double delta_x = 3;
+  double delta_y = 4;
+  int32 modifiers = 5;
+}
+
+message BrowserKey {
+  // type is "down" or "up".
+  string type = 1;
+  string key = 2;
+  string code = 3;
+  int32 key_code = 4;
+  int32 modifiers = 5;
+  bool repeat = 6;
+  // text is what the key types, if anything.
+  string text = 7;
+}
+
+// BrowserComposition is text an input method is composing; empty when it
+// ends without committing.
+message BrowserComposition {
+  string text = 1;
+  int32 selection_start = 2;
+  int32 selection_end = 3;
+}
+
+// BrowserResize sets the size the page is laid out at, in CSS pixels.
+message BrowserResize {
+  int32 width = 1;
+  int32 height = 2;
+  double device_pixel_ratio = 3;
+}
+
+message BrowserDialogAnswer {
+  bool accept = 1;
+  string text = 2;
+}

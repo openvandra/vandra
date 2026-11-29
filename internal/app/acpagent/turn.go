@@ -1,0 +1,257 @@
+package acpagent
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
+)
+
+// maxImages bounds the bytes of pictures a prompt gives the agent as
+// such; past it, they are told by their paths.
+const maxImages = acp.MaxMessage / 2
+
+// Turn runs one turn of s: on a new session of the agent's, or on the one
+// s is bound to, opened again where the program restarted.
+func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output) error {
+	if s.Provider != nil {
+		return fmt.Errorf("%s runs only on its own configuration", a.cfg.Name)
+	}
+	if s.ForkFrom != "" {
+		return fmt.Errorf("%s cannot copy a session", a.cfg.Name)
+	}
+	p, err := a.process(ctx)
+	if err != nil {
+		return err
+	}
+	f := &lazyFile{}
+	defer f.Close()
+	rec := newRecorder(a, f, out)
+	rec.id = s.Native
+	// A session it goes on with is the turn's from before it is opened
+	// again, so that nothing it says meanwhile is taken for a turn of its
+	// own; a new session is the turn's once it has its id.
+	if s.Native != "" {
+		f.path = a.transcriptPath(s.Native)
+		if err := a.sinks.claim(s.Native, rec); err != nil {
+			return err
+		}
+		defer a.sinks.drop(s.Native, rec)
+	}
+	id, open, err := a.open(ctx, p, s, out, rec)
+	if err != nil {
+		return err
+	}
+	if s.Native == "" {
+		f.path = a.transcriptPath(id)
+		if err := a.sinks.claim(id, rec); err != nil {
+			return err
+		}
+		defer a.sinks.drop(id, rec)
+	}
+	if a.Started != nil {
+		if err := a.Started(ctx, out); err != nil {
+			return err
+		}
+	}
+	// Commands said before the turn claimed the session were kept.
+	if list, ok := a.commands.get(id); ok {
+		if err := out.Commands(list); err != nil {
+			return err
+		}
+	}
+	if err := a.apply(ctx, p, id, open, s, out); err != nil {
+		return err
+	}
+	blocks, user := a.blocks(p, prompt)
+	rec.write(user)
+	rec.prompt(id)
+	res, err := p.p.Prompt(ctx, acp.PromptRequest{SessionID: id, Prompt: blocks})
+	a.sinks.drop(id, rec)
+	ferr := rec.finish()
+	interrupted := ctx.Err() != nil || res.StopReason == acp.StopCancelled
+	serr := rec.stop(res, interrupted)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return a.failed(p, err)
+	}
+	if interrupted {
+		return context.Canceled
+	}
+	return errors.Join(ferr, serr)
+}
+
+// open is the agent's session for s: a new one, bound to s, or the one s
+// is bound to, resumed or loaded where this program has not opened it.
+func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Output, held sink) (string, *openSession, error) {
+	if s.Native == "" {
+		setup, err := p.p.NewSession(ctx, s.Cwd)
+		if err != nil {
+			return "", nil, err
+		}
+		if setup.SessionID == "" {
+			return "", nil, fmt.Errorf("%s: session/new gave no session", a.cfg.Name)
+		}
+		if err := out.Bind(setup.SessionID); err != nil {
+			return "", nil, err
+		}
+		return setup.SessionID, a.opened(p, setup.SessionID, setup), nil
+	}
+	if o := p.open.get(s.Native); o != nil {
+		return s.Native, o, nil
+	}
+	setup, err := a.reopen(ctx, p, s, held)
+	if err != nil {
+		return "", nil, err
+	}
+	return s.Native, a.opened(p, s.Native, setup), nil
+}
+
+// reopen opens a session this program has not: resumed where the agent
+// can, as resuming starts nothing by itself, or loaded with its replay
+// written to a transcript only where there is none yet.
+func (a *Agent) reopen(ctx context.Context, p *proc, s app.SessionRef, held sink) (acp.SessionSetup, error) {
+	caps := p.init.AgentCapabilities
+	switch {
+	case caps.CanResume():
+		return p.p.ResumeSession(ctx, s.Native, s.Cwd)
+	case caps.LoadSession:
+		return a.load(ctx, p, s.Native, s.Cwd, held)
+	}
+	return acp.SessionSetup{}, ErrCannotContinue
+}
+
+func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup) *openSession {
+	if a.Setup != nil {
+		a.Setup(setup)
+	}
+	o, pushed := p.open.add(id, setup)
+	p.closeLater(pushed)
+	return o
+}
+
+// apply puts the session's level, model and effort in force.
+func (a *Agent) apply(ctx context.Context, p *proc, id string, o *openSession, s app.SessionRef, out app.Output) error {
+	if len(a.Levels) > 0 {
+		level := s.Permission
+		if level == "" {
+			level = a.Levels[0].GetId()
+		}
+		mode, ok := a.Modes[level]
+		if !ok {
+			return fmt.Errorf("%s has no level %q", a.cfg.Name, level)
+		}
+		if p.open.mode(id) != mode {
+			if err := p.p.SetMode(ctx, id, mode); err != nil {
+				return err
+			}
+			p.open.setMode(id, mode)
+		}
+	} else if s.Permission != "" && s.Permission != defaultLevel {
+		return fmt.Errorf("%s has no level %q", a.cfg.Name, s.Permission)
+	}
+	if err := out.Applied(); err != nil {
+		return err
+	}
+	for _, set := range []struct{ option, value, what string }{
+		{a.ModelOption, s.Model, "model"},
+		{a.EffortOption, s.Effort, "effort"},
+	} {
+		if set.value == "" {
+			continue
+		}
+		if set.option == "" {
+			return fmt.Errorf("%s offers no choice of %s", a.cfg.Name, set.what)
+		}
+		if o.config[set.option] == set.value {
+			continue
+		}
+		opts, err := p.p.SetConfigOption(ctx, id, set.option, set.value)
+		if err != nil {
+			return err
+		}
+		p.open.setConfig(id, opts)
+	}
+	return nil
+}
+
+// blocks are the prompt as the agent takes it, and as its transcript
+// keeps it: pictures given as such where the agent takes them, within
+// maxImages, and other files told by their paths.
+func (a *Agent) blocks(p *proc, prompt app.Prompt) ([]acp.ContentBlock, line) {
+	user := line{ID: newID(), At: now(), Kind: lineUser}
+	var images []acp.ContentBlock
+	given := map[string]bool{}
+	if p.init.AgentCapabilities.PromptCapabilities.Image {
+		budget := maxImages
+		for _, f := range prompt.Files {
+			if !picture(f.MediaType) || f.Size > int64(budget) {
+				continue
+			}
+			b, err := os.ReadFile(f.Path)
+			if err != nil || len(b) > budget {
+				continue
+			}
+			budget -= len(b)
+			given[f.Path] = true
+			images = append(images, acp.ContentBlock{Type: "image", MimeType: f.MediaType, Data: base64.StdEncoding.EncodeToString(b)})
+			user.Images = append(user.Images, image{MimeType: f.MediaType, Data: b})
+		}
+	}
+	user.Text = prompt.Told(func(f app.File) bool { return given[f.Path] })
+	blocks := append([]acp.ContentBlock{{Type: "text", Text: user.Text}}, images...)
+	return blocks, user
+}
+
+func picture(mediaType string) bool {
+	switch mediaType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return true
+	}
+	return false
+}
+
+// failed is a call's error, or how the program ended where it did.
+func (a *Agent) failed(p *proc, err error) error {
+	select {
+	case <-p.p.Done():
+	default:
+		return err
+	}
+	select {
+	case <-p.p.Exited():
+	case <-time.After(time.Second):
+	}
+	return fmt.Errorf("%s: %w", a.cfg.Name, p.p.Err())
+}
+
+// lazyFile appends to the file at path, opened at its first write, so
+// that a transcript a load fills is not there before it.
+type lazyFile struct {
+	path string
+	f    *os.File
+}
+
+func (l *lazyFile) Write(b []byte) (int, error) {
+	if l.f == nil {
+		f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		if err != nil {
+			return 0, err
+		}
+		l.f = f
+	}
+	return l.f.Write(b)
+}
+
+func (l *lazyFile) Close() {
+	if l.f != nil {
+		_ = l.f.Close()
+	}
+}

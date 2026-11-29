@@ -1,0 +1,34 @@
+package app
+
+import (
+	"context"
+	"errors"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const lanQuery = "lan.set"
+
+// lanSetter answers the "lan.set" query.
+type lanSetter struct{ a *App }
+
+func (h lanSetter) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	var q apppb.SetLan
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed lan.set query")
+	}
+	if h.a.LAN == nil {
+		return nil, &state.Rejection{Code: "unavailable", Message: "this Node manages no LAN settings"}
+	}
+	info, err := h.a.LAN.SetLAN(q.GetEnabled())
+	if errors.Is(err, ErrLANFixed) {
+		return nil, &state.Rejection{Code: "unavailable", Message: err.Error()}
+	}
+	if err != nil {
+		return nil, invalid(truncate(err.Error(), maxLANText))
+	}
+	return proto.Marshal(lanRow(info))
+}

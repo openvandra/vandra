@@ -1,0 +1,132 @@
+package node
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+func TestAppNodes(t *testing.T) {
+	a, nodes := startNodes(t, shortDir(t))
+	joinedDir := shortDir(t)
+	out := &syncBuffer{}
+	result := make(chan error, 1)
+	link := strings.Fields(a.output)[len(strings.Fields(a.output))-1]
+	joinCtx := ctx(t)
+	go func() {
+		result <- Join(joinCtx, JoinConfig{Dir: joinedDir, Name: "Node B", Out: out}, link)
+	}()
+	var code string
+	eventually(t, func() bool {
+		for _, line := range strings.Split(out.String(), "\n") {
+			if strings.HasPrefix(line, "Code: ") {
+				code = strings.TrimSuffix(strings.Fields(line)[1], ".")
+				return true
+			}
+		}
+		select {
+		case err := <-result:
+			t.Fatalf("join before code: %v", err)
+		default:
+		}
+		return false
+	})
+	answerCode(t, a.dir, code, true)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx(t).Done():
+		t.Fatal("join did not finish")
+	}
+	b, other := startNodes(t, joinedDir)
+	joined, err := loadIdentity(joinedDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nodes do not advertise loopback listeners; publish this test's address.
+	if err := nodes.roster.Grant(joined.Signer, keywire.Grant{
+		Kind: keywire.GrantNode, Name: "Node B", Endpoints: []string{b.url},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range []struct {
+		run   *running
+		nodes *appNodes
+	}{{a, nodes}, {b, other}} {
+		want, ok := pair.nodes.roster.NodeOf(pair.run.key)
+		network, self := pair.nodes.Self()
+		if !ok || network != pair.run.network || self != want {
+			t.Fatalf("Self() = %s, %s; roster node %s, found %v", network, self, want, ok)
+		}
+	}
+	_, target := other.Self()
+	if got := nodes.Others(); len(got) != 1 || got[0] != (app.NodeInfo{ID: target, Name: "Node B"}) {
+		t.Fatalf("Others() = %+v", got)
+	}
+
+	cl, err := nodes.Client(ctx(t), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first request opens a connection to the other Node on demand.
+	if _, err := cl.Query(ctx(t), "sessions.list", nil); err != nil {
+		t.Fatal(err)
+	}
+	// Field 1 is RenameNetwork.name. Owner Nodes may submit this query too.
+	if _, err := cl.Query(ctx(t), "network.rename", []byte{0x0a, 6, 'T', 'a', 'y', 'l', 'o', 'r'}); err != nil {
+		t.Fatal(err)
+	}
+	if name, ok := other.roster.NetworkName(); !ok || name != "Taylor" {
+		t.Fatalf("rename answered before publication: %q, %v", name, ok)
+	}
+	var failure *state.Failure
+	if _, err := cl.Query(ctx(t), "invite", nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
+		t.Fatalf("private query: %v", err)
+	}
+	// One client serves every call to a Node, and outlives any one
+	// connection: it opens each request on the best connection of the moment.
+	if again, err := nodes.Client(ctx(t), target); err != nil || again != cl {
+		t.Fatalf("cached client = %p, %v; want %p", again, err, cl)
+	}
+	if _, err := nodes.Client(ctx(t), keywire.NodeID{}); err == nil {
+		t.Fatal("unknown node accepted")
+	}
+}
+
+func startNodes(t *testing.T, dir string) (*running, *appNodes) {
+	t.Helper()
+	ready := make(chan *appNodes, 1)
+	n := start(t, dir, func(cfg *Config) {
+		cfg.disablePeerDialer = true
+		cfg.hooks = &nodeHooks{nodesReady: func(nodes *appNodes) { ready <- nodes }}
+	})
+	return n, <-ready
+}
+
+func TestAppNodesOthersExcludesConflicts(t *testing.T) {
+	signer := keywire.NewSigner([32]byte{1})
+	id := keywire.GenesisNetwork(signer.Public(), app.Domain)
+	roster, err := keywire.OpenRoster(id, keywire.MemoryRosterStore(), time.Now, app.Domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := byte(1); i <= 4; i++ {
+		if err := roster.Grant(signer, keywire.Grant{
+			Kind: keywire.GrantOwnerAdd, Signing: keywire.NewSigner([32]byte{i}).Public(),
+			Noise: keywire.Key{i}, Node: keywire.NodeID{min(i, 3)}, Name: "Node",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nodes := &appNodes{id: id, roster: roster, key: keywire.Key{1}}
+	if got := nodes.Others(); len(got) != 1 || got[0] != (app.NodeInfo{ID: keywire.NodeID{2}, Name: "Node"}) {
+		t.Fatalf("Others() = %+v", got)
+	}
+}

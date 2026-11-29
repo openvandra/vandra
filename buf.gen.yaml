@@ -1,0 +1,8 @@
+version: v2
+inputs:
+  - directory: proto
+    paths: [proto/vandra/app]
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: .
+    opt: module=github.com/Bowl42/vandra

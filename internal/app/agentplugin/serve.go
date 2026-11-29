@@ -1,0 +1,490 @@
+package agentplugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// Protocol is the version of the agent plugin protocol spoken here.
+const Protocol = 3
+
+// pruneWait bounds the reverse call the plugin makes while pruning to ask
+// the Node which sessions have background tasks running.
+const pruneWait = 2 * time.Second
+
+// Open makes the agent a plugin serves once the Node has said how, in
+// init: an error says the agent cannot run here, as when it is not
+// installed.
+type Open func(ctx context.Context, init Init) (app.Agent, error)
+
+// The capabilities a plugin declares, by the optional interface its
+// agent has.
+const (
+	capModels   = "models"
+	capCommands = "commands"
+	capAccount  = "account"
+	capSteer    = "steer"
+	capCompact  = "compact"
+	capUsage    = "usage"
+	capLinewise = "usage-linewise"
+	capReattach = "reattach"
+	capSubagent = "subagent"
+	capEngine   = "engine"
+	capResolve  = "resolve"
+	capPermit   = "permission"
+	capInstall  = "installed"
+	capShared   = "shared"
+	capTasking  = "tasking"
+	capWaker    = "waker"
+	capPrune    = "prune"
+	capRecord   = "command-output"
+	capSignIn   = "sign_in"
+	capResting  = "resting"
+	capRestrict = "restricts"
+	capRunning  = "processes"
+)
+
+// Serve runs agent, made by open, as a plugin speaking on r and w, the
+// Node's end of its standard input and output, until the Node stops.
+func Serve(open Open, r io.Reader, w io.Writer) error {
+	s := &server{open: open}
+	s.c = newConn(r, w, s.handle)
+	err := s.c.run()
+	s.closeAgent()
+	if errors.Is(err, ErrStopped) {
+		return nil
+	}
+	return err
+}
+
+// closeAgent ends the served agent where it keeps one, as the Node told
+// it to by closing its input; where the Node asked it to detach first, it
+// lets go of its sessions for the next Node rather than end them.
+func (s *server) closeAgent() {
+	s.mu.Lock()
+	a, detach := s.agent, s.detach
+	s.mu.Unlock()
+	if d, ok := a.(interface{ Detach() }); ok && detach {
+		d.Detach()
+		return
+	}
+	if c, ok := a.(interface{ Close() }); ok {
+		c.Close()
+	}
+}
+
+type server struct {
+	open Open
+	c    *conn
+
+	mu     sync.Mutex
+	agent  app.Agent
+	detach bool
+}
+
+func (s *server) current() (app.Agent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.agent == nil {
+		return nil, errors.New("agentplugin: not initialized")
+	}
+	return s.agent, nil
+}
+
+func (s *server) handle(ctx context.Context, method string, params json.RawMessage) (proto.Message, error) {
+	if method == "initialize" {
+		return s.initialize(ctx, params)
+	}
+	a, err := s.current()
+	if err != nil {
+		return nil, err
+	}
+	switch method {
+	case "turn":
+		var in apppb.PluginTurn
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), &output{c: s.c, out: in.GetOut()})
+	case "transcript":
+		var in apppb.PluginSessionRef
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return transcriptOut(a.Transcript(sessionIn(&in))), nil
+	case "read":
+		var in apppb.PluginRead
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return read(a, &in)
+	case "stream":
+		var in apppb.PluginStream
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, stream(ctx, s.c, a, &in)
+	case "history":
+		var in apppb.PluginHistoryRequest
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		past, err := a.History(ctx, int(in.GetLimit()))
+		out := &apppb.PluginHistory{}
+		for _, p := range past {
+			out.Sessions = append(out.Sessions, pastOut(p))
+		}
+		return out, err
+	case "models":
+		if m, ok := a.(app.Modeled); ok {
+			models, err := m.Models(ctx)
+			return &apppb.PluginModels{Models: models}, err
+		}
+	case "commands":
+		if c, ok := a.(app.Commanded); ok {
+			list, err := c.Commands(ctx)
+			return &apppb.PluginCommands{Commands: list}, err
+		}
+	case "account":
+		if c, ok := a.(app.Accounted); ok {
+			account, restrictions, err := c.Account(ctx)
+			return &apppb.PluginAccount{Account: account, Restrictions: restrictions}, err
+		}
+	case "steer":
+		if st, ok := a.(app.Steerer); ok {
+			var in apppb.PluginSteer
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, st.Steer(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()))
+		}
+	case "compact":
+		if c, ok := a.(app.Compactor); ok {
+			var in apppb.PluginCompact
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, c.Compact(ctx, sessionIn(in.GetSession()), &output{c: s.c, out: in.GetOut()})
+		}
+	case "reattach":
+		if r, ok := a.(app.Reattacher); ok {
+			var in apppb.PluginReattach
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, r.Reattach(ctx, sessionIn(in.GetSession()), &output{c: s.c, out: in.GetOut()})
+		}
+	case "subagent":
+		if d, ok := a.(app.Delegating); ok {
+			var in apppb.PluginSubagentRequest
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			items, found, err := d.Subagent(ctx, sessionIn(in.GetSession()), in.GetCall())
+			return &apppb.PluginSubagentResult{Items: items, Ok: found}, err
+		}
+	case "stop-resting":
+		if r, ok := a.(app.Resting); ok {
+			return nil, r.StopResting(ctx)
+		}
+	case "sign-in":
+		if si, ok := a.(app.SignIner); ok {
+			var in apppb.PluginSignIn
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			signedIn, problem, err := si.SignIn(ctx, func(ch app.SignInChallenge) error {
+				out := &apppb.PluginSignInChallenge{Out: in.GetOut(), Url: ch.URL, Code: ch.Code}
+				if !ch.Expires.IsZero() {
+					out.ExpiresMs = ch.Expires.UnixMilli()
+				}
+				return s.c.call(ctx, "output/sign-in", out, nil)
+			})
+			return &apppb.PluginSignInResult{SignedIn: signedIn, Problem: problem}, err
+		}
+	case "command-output":
+		if r, ok := a.(app.Recording); ok {
+			var in apppb.PluginCommandOutputRequest
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			p, found, err := r.CommandOutput(ctx, sessionIn(in.GetSession()), in.GetTask(), in.GetAt(), int(in.GetMax()))
+			return &apppb.PluginCommandOutput{Data: p.Data, At: p.At, Size: p.Size, Ok: found}, err
+		}
+	case "serve":
+		if e, ok := a.(app.Engine); ok {
+			var in apppb.PluginServe
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			send := func(ev *apppb.BridgeEvent) error {
+				return s.c.call(ctx, "output/bridge", &apppb.PluginBridgeEvent{Out: in.GetOut(), Event: ev}, nil)
+			}
+			caller := app.BridgeCaller{Node: in.GetCaller(), Session: in.GetSession()}
+			if in.GetSeedable() {
+				caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) {
+					var seed apppb.BridgeSeed
+					return &seed, s.c.call(ctx, "output/bridge-seed", &apppb.PluginOut{Out: in.GetOut()}, &seed)
+				}
+			}
+			return nil, e.Serve(ctx, caller, providerIn(in.GetProvider()), in.GetTurn(), send)
+		}
+	case "release":
+		if e, ok := a.(app.Engine); ok {
+			var in apppb.PluginRelease
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, e.Release(ctx, in.GetSession())
+		}
+	case "resolve":
+		if r, ok := a.(app.Resolver); ok {
+			var in apppb.PluginResolve
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return &apppb.PluginResolved{Id: r.Resolve(in.GetId())}, nil
+		}
+	case "set-permission":
+		if pc, ok := a.(app.PermissionChanger); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, pc.SetPermission(ctx, sessionIn(&in))
+		}
+	case "installed":
+		if i, ok := a.(app.Installed); ok {
+			return &apppb.PluginInstalled{Installed: i.Installed()}, nil
+		}
+	case "elsewhere":
+		if sh, ok := a.(app.Shared); ok {
+			list, err := sh.Elsewhere(ctx)
+			return outsideOut(list), err
+		}
+	case "take-over":
+		if sh, ok := a.(app.Shared); ok {
+			var in apppb.PluginTakeOver
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, sh.TakeOver(ctx, in.GetNative())
+		}
+	case "live":
+		if tk, ok := a.(app.Tasking); ok {
+			live, err := tk.Live(ctx)
+			return liveOut(live), err
+		}
+	case "awake":
+		if w, ok := a.(app.Waker); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return &apppb.PluginAwake{Awake: w.Awake(sessionIn(&in))}, nil
+		}
+	case "follow-woken":
+		if w, ok := a.(app.Waker); ok {
+			var in apppb.PluginFollowWoken
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, w.FollowWoken(ctx, sessionIn(in.GetSession()), &output{c: s.c, out: in.GetOut()})
+		}
+	case "woken":
+		if w, ok := a.(app.Waker); ok {
+			w.Woken(func(id string) { s.c.notify("woke", &apppb.PluginWoke{Id: id}) })
+			return &apppb.PluginEmpty{}, nil
+		}
+	case "prune":
+		if pr, ok := a.(app.Pruner); ok {
+			pr.PruneAround(func(id string) (bool, bool) {
+				// Reads the Node's cached task state: a short, bounded
+				// round-trip the agent may make while pruning. Unanswered,
+				// it is not known.
+				tctx, cancel := context.WithTimeout(context.Background(), pruneWait)
+				defer cancel()
+				var got apppb.PluginTasked
+				if err := s.c.call(tctx, "prune/tasked", &apppb.PluginPruneQuery{Id: id}, &got); err != nil {
+					return false, false
+				}
+				return got.GetTasked(), got.GetKnown()
+			})
+			return &apppb.PluginEmpty{}, nil
+		}
+	case "processes":
+		if r, ok := a.(app.Running); ok {
+			got, err := r.Processes(ctx)
+			out := &apppb.PluginProcesses{}
+			for id, pid := range got {
+				out.Processes = append(out.Processes, &apppb.PluginProcess{Id: id, Pid: int64(pid)})
+			}
+			return out, err
+		}
+	case "detach":
+		// What to let go of may take asking the Node, which can answer
+		// only until it closes the plugin's input.
+		if d, ok := a.(interface{ PrepareDetach() }); ok {
+			d.PrepareDetach()
+		}
+		s.mu.Lock()
+		s.detach = true
+		s.mu.Unlock()
+		return &apppb.PluginEmpty{}, nil
+	case "ledger":
+		if m, ok := a.(app.Metered); ok {
+			files, err := m.Ledger(ctx)
+			out := &apppb.PluginLedger{}
+			for _, f := range files {
+				out.Files = append(out.Files, &apppb.PluginLedgerFile{Path: f.Path, Native: f.Native, Main: f.Main})
+			}
+			return out, err
+		}
+	}
+	return nil, fmt.Errorf("%w: %s", errNotFound, method)
+}
+
+func (s *server) initialize(ctx context.Context, params json.RawMessage) (proto.Message, error) {
+	var in apppb.PluginInitialize
+	if err := decode(params, &in); err != nil {
+		return nil, err
+	}
+	if in.GetProtocol() != Protocol {
+		return nil, fmt.Errorf("agentplugin: protocol %d, not %d", in.GetProtocol(), Protocol)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.agent != nil {
+		return nil, errors.New("agentplugin: already initialized")
+	}
+	searchPath(in.GetPath())
+	a, err := s.open(ctx, Init{Dir: in.GetDir(), Program: in.GetProgram(), Path: in.GetPath()})
+	if err != nil {
+		return nil, err
+	}
+	s.agent = a
+	return info(a), nil
+}
+
+// info is what a says of itself.
+func info(a app.Agent) *apppb.PluginInfo {
+	out := &apppb.PluginInfo{Protocol: Protocol, Permissions: a.Permissions()}
+	has := func(ok bool, name string) {
+		if ok {
+			out.Capabilities = append(out.Capabilities, name)
+		}
+	}
+	_, models := a.(app.Modeled)
+	has(models, capModels)
+	_, commands := a.(app.Commanded)
+	has(commands, capCommands)
+	_, account := a.(app.Accounted)
+	has(account, capAccount)
+	_, restricts := a.(app.Restricting)
+	has(restricts, capRestrict)
+	_, steer := a.(app.Steerer)
+	has(steer, capSteer)
+	_, compact := a.(app.Compactor)
+	has(compact, capCompact)
+	_, usage := a.(app.Metered)
+	has(usage, capUsage)
+	_, linewise := a.(app.Linewise)
+	has(linewise, capLinewise)
+	_, reattach := a.(app.Reattacher)
+	has(reattach, capReattach)
+	_, subagent := a.(app.Delegating)
+	has(subagent, capSubagent)
+	_, engine := a.(app.Engine)
+	has(engine, capEngine)
+	_, resolve := a.(app.Resolver)
+	has(resolve, capResolve)
+	_, permit := a.(app.PermissionChanger)
+	has(permit, capPermit)
+	_, install := a.(app.Installed)
+	has(install, capInstall)
+	_, shared := a.(app.Shared)
+	has(shared, capShared)
+	_, tasking := a.(app.Tasking)
+	has(tasking, capTasking)
+	_, waker := a.(app.Waker)
+	has(waker, capWaker)
+	_, prune := a.(app.Pruner)
+	has(prune, capPrune)
+	_, record := a.(app.Recording)
+	has(record, capRecord)
+	_, signIn := a.(app.SignIner)
+	has(signIn, capSignIn)
+	_, resting := a.(app.Resting)
+	has(resting, capResting)
+	_, running := a.(app.Running)
+	has(running, capRunning)
+	if r, ok := a.(app.Resumable); ok {
+		out.Resume = r.Resume()
+	}
+	if i, ok := a.(app.Interleaving); ok {
+		out.InlineFiles = i.Interleaves()
+	}
+	if p, ok := a.(app.Provided); ok {
+		out.ProviderDialects, out.ClaudeAccount = p.ProviderDialects(), p.ClaudeAccount()
+	}
+	return out
+}
+
+// output is a turn's app.Output, told to the Node.
+type output struct {
+	c   *conn
+	out string
+}
+
+func (o *output) Live(l app.Live) error {
+	return o.c.call(context.Background(), "output/live", &apppb.PluginLive{Out: o.out, Item: l.Item, Replaces: l.Replaces}, nil)
+}
+
+func (o *output) Ask(ctx context.Context, r *apppb.Request) (app.Answer, error) {
+	var got apppb.PluginAnswer
+	if err := o.c.call(ctx, "output/ask", &apppb.PluginAsk{Out: o.out, Request: r}, &got); err != nil {
+		return app.Answer{}, err
+	}
+	return app.Answer{Option: got.GetOption(), Message: got.GetMessage(), Answers: got.GetAnswers()}, nil
+}
+
+func (o *output) Bind(native string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
+}
+
+func (o *output) Applied() error {
+	return o.c.call(context.Background(), "output/applied", &apppb.PluginOut{Out: o.out}, nil)
+}
+
+func (o *output) Alive() { o.c.notify("output/alive", &apppb.PluginOut{Out: o.out}) }
+
+func (o *output) Moved(level string) error {
+	return o.c.call(context.Background(), "output/moved", &apppb.PluginMoved{Out: o.out, Level: level}, nil)
+}
+
+func (o *output) Commands(list []*apppb.Command) error {
+	return o.c.call(context.Background(), "output/commands", &apppb.PluginOutCommands{Out: o.out, Commands: list}, nil)
+}
+
+func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) error {
+	return o.c.call(context.Background(), "output/account", &apppb.PluginOutAccount{Out: o.out, Account: account, Restrictions: restrictions}, nil)
+}
+
+func (o *output) Limits(windows []*apppb.LimitWindow) error {
+	return o.c.call(context.Background(), "output/limits", &apppb.PluginLimits{Out: o.out, Windows: windows}, nil)
+}
+
+func (o *output) Call(ctx context.Context, tool string, args json.RawMessage) (string, error) {
+	var got apppb.PluginCallResult
+	err := o.c.call(ctx, "output/call", &apppb.PluginCall{Out: o.out, Call: app.CallOf(ctx), Tool: tool, Args: string(args)}, &got)
+	return got.GetText(), err
+}

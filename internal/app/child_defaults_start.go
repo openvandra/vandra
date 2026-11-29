@@ -1,0 +1,128 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// withDefaults fills in what in leaves out, for c, from the override of
+// the project the session starts in, then the Network's setting: its
+// agent, then that agent's model and effort. A default this Node cannot
+// run is passed over; what none sets is left for the session that starts
+// it, or the agent, to give. A copy keeps its original's.
+func (a *App) withDefaults(ctx context.Context, c starter, in *startArgs) error {
+	if in.From != "" {
+		return nil
+	}
+	project := ""
+	if cwd := cmp.Or(in.Cwd, c.cwd); cwd != "" {
+		project = realDir(a.projectOf(cwd))
+	}
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		network, err := loadChildDefaults(tx, childDefaults, childDefaultsID)
+		if err != nil {
+			return err
+		}
+		override := &apppb.ChildDefaults{}
+		if project != "" {
+			if override, err = loadChildDefaults(tx, projectDefaults, project); err != nil {
+				return err
+			}
+		}
+		layers := []*apppb.ChildDefaults{override, network}
+		if in.Agent == "" {
+			for _, l := range layers {
+				if id := l.GetAgent(); id != "" && a.agent(id) != nil {
+					in.Agent = id
+					break
+				}
+			}
+		}
+		agent := cmp.Or(in.Agent, c.agent)
+		if in.Provider == "" && in.Model == "" && in.Via == nil {
+			for _, l := range layers {
+				if m := agentDefault(l, agent).GetModel(); m != nil && a.canRun(tx, agent, m.GetProvider(), m.GetModel()) {
+					in.Provider, in.Model = cmp.Or(m.GetProvider(), ownProvider), m.GetModel()
+					break
+				}
+			}
+		}
+		if in.Effort == "" {
+			for _, l := range layers {
+				if e := agentDefault(l, agent).GetEffort(); e != "" {
+					in.Effort, in.fitEffort = e, true
+					break
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func agentDefault(d *apppb.ChildDefaults, agent string) *apppb.AgentDefault {
+	i := slices.IndexFunc(d.GetAgents(), func(r *apppb.AgentDefault) bool { return r.GetAgent() == agent })
+	if i < 0 {
+		return nil
+	}
+	return d.GetAgents()[i]
+}
+
+// canRun says whether agent runs model on this Node through provider, its
+// own sign-in if empty: a provider that lists its models must list model.
+// An agent's own may run a model it does not list, as the user names it,
+// if it offers a choice of model at all.
+func (a *App) canRun(tx state.Tx, agent, provider, model string) bool {
+	if a.agent(agent) == nil {
+		return false
+	}
+	if provider == "" {
+		// A model named for an agent that offers no choice of one would
+		// fail to start.
+		a.mu.Lock()
+		offers := len(a.models[agent]) > 0
+		a.mu.Unlock()
+		if model != "" && !offers {
+			return false
+		}
+		off, err := ownOff(tx, agent)
+		if err != nil || off {
+			return false
+		}
+		row, err := loadAgent(tx, agent)
+		return err == nil && row.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT
+	}
+	p, err := loadProvider(tx, provider)
+	if err != nil {
+		return false
+	}
+	d, ok := a.dialectFor(agent, p)
+	if !ok {
+		return false
+	}
+	listed := modelsFor(p, d)
+	return model == "" || len(listed) == 0 || slices.Contains(listed, model)
+}
+
+// hasEffort says whether agent's model, through provider, offers effort,
+// as chooseModel lists them: a provider's own models offer none.
+func (a *App) hasEffort(tx state.Tx, agent, provider, model, effort string) bool {
+	if provider != "" {
+		p, err := loadProvider(tx, provider)
+		if err != nil {
+			return false
+		}
+		d, ok := a.dialectFor(agent, p)
+		if !ok || len(modelsFor(p, d)) > 0 {
+			return false
+		}
+	}
+	a.mu.Lock()
+	list := a.models[agent]
+	a.mu.Unlock()
+	i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+	return i >= 0 && slices.ContainsFunc(list[i].GetEfforts(), func(e *apppb.Effort) bool { return e.GetId() == effort })
+}

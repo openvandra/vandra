@@ -1,0 +1,77 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// Waker is an Agent whose sessions may begin a turn on their own while the
+// Node runs none of theirs, as on news that a background task ended.
+type Waker interface {
+	// Woken has the agent call woke with a session's id as it begins such
+	// a turn; woke does not block.
+	Woken(woke func(id string))
+	// Awake says whether the agent runs a turn of s that it began on its
+	// own and that no one follows.
+	Awake(s SessionRef) bool
+	// FollowWoken follows that turn, as Turn would have, from where the
+	// agent began it, and returns when it ends; ErrNoTurn if there is none.
+	FollowWoken(ctx context.Context, s SessionRef, out Output) error
+}
+
+// listenWoken has a Waker agent touch the sessions that begin a turn on
+// their own, for step to follow, and a Pruner ask which have background
+// tasks running.
+func (a *App) listenWoken(agent Agent) {
+	if w, ok := as[Waker](agent); ok {
+		w.Woken(a.touch)
+	}
+	if p, ok := as[Pruner](agent); ok {
+		p.PruneAround(a.taskState)
+	}
+}
+
+// woken starts following the turn s's agent began on its own, if it did:
+// a turn with no prompt, recorded as any other.
+func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
+	w, ok := as[Waker](agent)
+	if !ok || !w.Awake(ref(s)) {
+		return nil, nil
+	}
+	if gen := a.gens.currentOf(s.GetAgent()); gen != nil && onOwnAccount(s) && a.gens.unreported(gen) {
+		// Followed once the account has said whether it allows it.
+		a.waitGate(s.GetAgent(), s.GetId())
+		return nil, nil
+	}
+	if err := mayRun(tx, s, apppb.AgentUse_AGENT_USE_SCHEDULED); err != nil {
+		var refused *state.Rejection
+		if errors.As(err, &refused) {
+			// Not followed: what it does is not recorded as a turn.
+			return nil, nil
+		}
+		return nil, err
+	}
+	provider, gone, err := a.provider(tx, s)
+	if err != nil || gone {
+		return nil, err
+	}
+	s.Turns++
+	s.State = apppb.SessionState_SESSION_STATE_RUNNING
+	s.ActiveMs = time.Now().UnixMilli()
+	r := ref(s)
+	r.Provider = provider
+	r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
+	r.Tools = a.offeredTools()
+	rev := s.GetPermissionRevision()
+	t := &turn{agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, live: map[string]struct{}{}, startRevision: rev, revision: rev,
+		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true}}
+	priceThrough(provider).record(t.record)
+	if err := saveTurn(tx, s.GetId(), t.record); err != nil {
+		return nil, err
+	}
+	return t, saveSession(tx, s)
+}

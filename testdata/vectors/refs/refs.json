@@ -1,0 +1,1197 @@
+{
+  "comment": "vandra-ref and vandra-start tags in text, read by Go and TS alike. parts: literal runs and tags (known attributes, decoded); format: canonical writing (\"\" when it cannot be written); projections: title and search text.",
+  "parse": [
+    {
+      "name": "plain",
+      "text": "no references here",
+      "parts": [
+        {
+          "literal": "no references here"
+        }
+      ]
+    },
+    {
+      "name": "inline",
+      "text": "See <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"Fix parser\" agent=\"claude\" project=\"vandra\" node=\"Studio\"/> now",
+      "parts": [
+        {
+          "literal": "See "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "Fix parser",
+            "agent": "claude",
+            "project": "vandra",
+            "node": "Studio"
+          }
+        },
+        {
+          "literal": " now"
+        }
+      ]
+    },
+    {
+      "name": "adjacent",
+      "text": "a<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"T\"/>b",
+      "parts": [
+        {
+          "literal": "a"
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "T"
+          }
+        },
+        {
+          "literal": "b"
+        }
+      ]
+    },
+    {
+      "name": "only-uri",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "any-order-and-space",
+      "text": "<vandra-ref  title=\"T\"\turi=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" />",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "T"
+          }
+        }
+      ]
+    },
+    {
+      "name": "escapes",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"A &amp; B &quot;q&quot; &lt;x&gt; &#124; y\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "A & B \"q\" <x> | y"
+          }
+        }
+      ]
+    },
+    {
+      "name": "decoded-once",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"&amp;quot;\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "&quot;"
+          }
+        }
+      ]
+    },
+    {
+      "name": "other-entity",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a &nbsp; b\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a &nbsp; b\"/>"
+        }
+      ]
+    },
+    {
+      "name": "bare-ampersand",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a & b\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a & b\"/>"
+        }
+      ]
+    },
+    {
+      "name": "raw-pipe",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a|b\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a|b\"/>"
+        }
+      ]
+    },
+    {
+      "name": "raw-gt",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a>b\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a>b\"/>"
+        }
+      ]
+    },
+    {
+      "name": "tab-in-value",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a\tb\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a\tb\"/>"
+        }
+      ]
+    },
+    {
+      "name": "c1-in-value",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"ab\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"ab\"/>"
+        }
+      ]
+    },
+    {
+      "name": "del-in-value",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"ab\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"ab\"/>"
+        }
+      ]
+    },
+    {
+      "name": "duplicate-key",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a\" title=\"b\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"a\" title=\"b\"/>"
+        }
+      ]
+    },
+    {
+      "name": "empty-value",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"\"/>"
+        }
+      ]
+    },
+    {
+      "name": "no-uri",
+      "text": "<vandra-ref title=\"T\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref title=\"T\"/>"
+        }
+      ]
+    },
+    {
+      "name": "malformed-uri",
+      "text": "<vandra-ref uri=\"vandra://networks/x/nodes/y\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/x/nodes/y\"/>"
+        }
+      ]
+    },
+    {
+      "name": "upper-case-key",
+      "text": "<vandra-ref URI=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref URI=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>"
+        }
+      ]
+    },
+    {
+      "name": "no-space-between",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"title=\"T\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"title=\"T\"/>"
+        }
+      ]
+    },
+    {
+      "name": "unquoted",
+      "text": "<vandra-ref uri=vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/>"
+        }
+      ]
+    },
+    {
+      "name": "single-quoted",
+      "text": "<vandra-ref uri='vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge'/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri='vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge'/>"
+        }
+      ]
+    },
+    {
+      "name": "long-key",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=\"x\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=\"x\"/>"
+        }
+      ]
+    },
+    {
+      "name": "no-attributes",
+      "text": "<vandra-ref/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref/>"
+        }
+      ]
+    },
+    {
+      "name": "not-self-closing",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\">",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\">"
+        }
+      ]
+    },
+    {
+      "name": "line-break",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"\n/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"\n/>"
+        }
+      ]
+    },
+    {
+      "name": "carriage-return",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"\r/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"\r/>"
+        }
+      ]
+    },
+    {
+      "name": "other-tag-name",
+      "text": "<vandra-refs uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-refs uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>"
+        }
+      ]
+    },
+    {
+      "name": "opener-at-end",
+      "text": "text <vandra-ref",
+      "parts": [
+        {
+          "literal": "text <vandra-ref"
+        }
+      ]
+    },
+    {
+      "name": "upper-case-name",
+      "text": "<Vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "literal": "<Vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>"
+        }
+      ]
+    },
+    {
+      "name": "unsupported-kind",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/files/eirsijjge4ucskrlfqws4lzqge\" title=\"F\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/files/eirsijjge4ucskrlfqws4lzqge",
+            "title": "F"
+          },
+          "unsupported": true
+        }
+      ]
+    },
+    {
+      "name": "unknown-root",
+      "text": "<vandra-ref uri=\"vandra://relays/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://relays/eirsijjge4ucskrlfqws4lzqge"
+          },
+          "unsupported": true
+        }
+      ]
+    },
+    {
+      "name": "unknown-key-ignored",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"T\" color=\"red\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "T"
+          }
+        }
+      ]
+    },
+    {
+      "name": "message-uri",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/messages/cejbgfavcylrqgi2dmob2hq7ea\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/messages/cejbgfavcylrqgi2dmob2hq7ea"
+          }
+        }
+      ]
+    },
+    {
+      "name": "start",
+      "text": "Ask <vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex\" provider=\"eirsijjge4ucskrlfqws4lzqge\" model=\"gpt-5\" effort=\"high\" cwd=\"/w/a b\" provider-name=\"Relay\" project=\"app\" node=\"Studio\"/>.",
+      "parts": [
+        {
+          "literal": "Ask "
+        },
+        {
+          "tag": "start",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex",
+            "provider": "eirsijjge4ucskrlfqws4lzqge",
+            "model": "gpt-5",
+            "effort": "high",
+            "cwd": "/w/a b",
+            "provider-name": "Relay",
+            "project": "app",
+            "node": "Studio"
+          }
+        },
+        {
+          "literal": "."
+        }
+      ]
+    },
+    {
+      "name": "start-unknown-key",
+      "text": "<vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex\" title=\"T\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex\" title=\"T\"/>"
+        }
+      ]
+    },
+    {
+      "name": "start-session-uri",
+      "text": "<vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>"
+        }
+      ]
+    },
+    {
+      "name": "start-unsupported-uri",
+      "text": "<vandra-start uri=\"vandra://relays/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-start uri=\"vandra://relays/eirsijjge4ucskrlfqws4lzqge\"/>"
+        }
+      ]
+    },
+    {
+      "name": "recovery-at-opener",
+      "text": "<vandra-ref uri=\"x <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"T\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"x "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "T"
+          }
+        }
+      ]
+    },
+    {
+      "name": "recovery-at-line",
+      "text": "<vandra-ref title=\"x\n<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref title=\"x\n"
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "backslash",
+      "text": "\\<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "literal": "\\"
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "sixty-fifth",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/> <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " "
+        },
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+          }
+        },
+        {
+          "literal": " <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>"
+        }
+      ]
+    },
+    {
+      "name": "value-at-limit",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长a\"/>",
+      "parts": [
+        {
+          "tag": "ref",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+            "title": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "value-over-limit",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长ab\"/>",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长ab\"/>"
+        }
+      ]
+    },
+    {
+      "name": "cwd-at-limit",
+      "text": "<vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex\" cwd=\"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"/>",
+      "parts": [
+        {
+          "tag": "start",
+          "attrs": {
+            "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex",
+            "cwd": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tag-over-limit",
+      "text": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" ka=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kb=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kc=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kd=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ke=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kf=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kg=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kh=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ki=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kj=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kk=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kl=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" km=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kn=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ko=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kp=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kq=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kr=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ks=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kt=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"/> tail",
+      "parts": [
+        {
+          "literal": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" ka=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kb=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kc=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kd=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ke=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kf=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kg=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kh=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ki=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kj=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kk=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kl=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" km=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kn=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ko=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kp=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kq=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kr=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" ks=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" kt=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"/> tail"
+        }
+      ]
+    }
+  ],
+  "format": [
+    {
+      "name": "ref-order-escape-drop",
+      "tag": "ref",
+      "attrs": {
+        "node": "Studio",
+        "title": "A & \"B\" <c> | d",
+        "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+        "color": "red",
+        "agent": ""
+      },
+      "out": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"A &amp; &quot;B&quot; &lt;c&gt; &#124; d\" node=\"Studio\"/>"
+    },
+    {
+      "name": "ref-one-line",
+      "tag": "ref",
+      "attrs": {
+        "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+        "title": "first\nsecond\t\tthird"
+      },
+      "out": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"first second third\"/>"
+    },
+    {
+      "name": "ref-shortened",
+      "tag": "ref",
+      "attrs": {
+        "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+        "title": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长"
+      },
+      "out": "<vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长…\"/>"
+    },
+    {
+      "name": "ref-no-uri",
+      "tag": "ref",
+      "attrs": {
+        "title": "T"
+      },
+      "out": ""
+    },
+    {
+      "name": "start-order",
+      "tag": "start",
+      "attrs": {
+        "node": "Studio",
+        "cwd": "/w",
+        "model": "m",
+        "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex",
+        "provider-name": "Relay"
+      },
+      "out": "<vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex\" model=\"m\" cwd=\"/w\" provider-name=\"Relay\" node=\"Studio\"/>"
+    },
+    {
+      "name": "start-cwd-too-long",
+      "tag": "start",
+      "attrs": {
+        "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex",
+        "cwd": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "out": ""
+    },
+    {
+      "name": "start-cwd-control",
+      "tag": "start",
+      "attrs": {
+        "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex",
+        "cwd": "/w\nx"
+      },
+      "out": ""
+    }
+  ],
+  "projections": [
+    {
+      "name": "ref",
+      "text": "Compare <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" title=\"Fix parser\" project=\"vandra\" node=\"Studio\"/> please",
+      "title": "Compare Fix parser please",
+      "search": "Compare Fix parser vandra Studio please"
+    },
+    {
+      "name": "ref-without-title",
+      "text": "See <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\" project=\"vandra\"/>",
+      "title": "See vandra",
+      "search": "See vandra"
+    },
+    {
+      "name": "ref-uri-only",
+      "text": "See <vandra-ref uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge\"/>",
+      "title": "See vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+      "search": "See vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+    },
+    {
+      "name": "start",
+      "text": "Ask <vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex\" provider=\"eirsijjge4ucskrlfqws4lzqge\" model=\"gpt-5\" effort=\"high\" cwd=\"/w/a b\" provider-name=\"Relay\" project=\"app\" node=\"Studio\"/>",
+      "title": "Ask gpt-5",
+      "search": "Ask gpt-5 app Studio"
+    },
+    {
+      "name": "start-without-model",
+      "text": "Ask <vandra-start uri=\"vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex\"/>",
+      "title": "Ask codex",
+      "search": "Ask codex"
+    },
+    {
+      "name": "invalid-stays",
+      "text": "<vandra-ref uri=\"x x",
+      "title": "<vandra-ref uri=\"x x",
+      "search": "<vandra-ref uri=\"x x"
+    }
+  ]
+}

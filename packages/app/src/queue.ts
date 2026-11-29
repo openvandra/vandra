@@ -1,0 +1,39 @@
+import type { Row } from "@bowl42/keywire/state";
+import { fromBinary } from "@bufbuild/protobuf";
+import {
+  type QueuedMessage,
+  QueuedMessageSchema,
+  QueueIndexSchema,
+} from "./gen/vandra/app/v1/app_pb.ts";
+
+// queueCollection holds a session's queue: its entries, by id, and their
+// order in the row "index".
+export const queueCollection = (session: string) => `queue/${session}`;
+
+// SessionQueue is what a session was sent and has not handed to its agent:
+// the queue in order, and the entry about to start.
+export interface SessionQueue {
+  entries: QueuedMessage[];
+  starting: QueuedMessage | undefined;
+}
+
+export const emptyQueue: SessionQueue = { entries: [], starting: undefined };
+
+// decodeQueue reads a session's queue from its collection's rows. An entry
+// the index names but the rows lack yet is left out.
+export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQueue {
+  const index = rows.find((r) => r.id === "index");
+  if (!index) return emptyQueue;
+  const order = fromBinary(QueueIndexSchema, index.data);
+  const byId = new Map<bigint, QueuedMessage>();
+  for (const r of rows) {
+    if (r.id !== "index") {
+      const m = fromBinary(QueuedMessageSchema, r.data);
+      byId.set(m.id, m);
+    }
+  }
+  return {
+    entries: order.order.flatMap((id) => byId.get(id) ?? []),
+    starting: order.starting,
+  };
+}

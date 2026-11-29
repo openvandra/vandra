@@ -1,0 +1,177 @@
+import { ArrowShrink02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  type AppCommands,
+  type QueuedMessage,
+  type SentFile,
+  type Session,
+  SessionState,
+} from "@vandra/app";
+import { useState } from "react";
+import { ComposerQueue, type ComposerQueueLabels } from "@/components/composer-queue";
+import { FieldError } from "@/components/ui/field";
+import { t } from "../shared/messages.ts";
+import { agentIcon } from "./agentIcon.tsx";
+import { compactText } from "./compact.ts";
+import { useImageSources } from "./images.tsx";
+import { MessagePartyTitle } from "./MessageParties.tsx";
+import { messageEnvelope } from "./messageEnvelope.ts";
+import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
+
+// QueuedMessages shows what was sent during a turn and waits for it to end,
+// to edit in place or back in the composer, reorder, drop, or send now:
+// into the running turn, with canSteer, or as the next turn once nothing
+// runs. A turn that did not complete leaves the queue waiting for the user.
+export function QueuedMessages({
+  session,
+  queue,
+  commands,
+  onLoad,
+  canReorder = true,
+  canSteer = true,
+}: {
+  canReorder?: boolean;
+  canSteer?: boolean;
+  session: Session;
+  queue: QueuedMessage[];
+  commands: AppCommands;
+  onLoad: (text: string, attachments: SentFile[]) => void;
+}) {
+  const [error, setError] = useState("");
+  const srcs = useImageSources(queuedImages(queue.flatMap((q) => q.attachments)));
+  if (queue.length === 0) return null;
+  const idle = session.state === SessionState.IDLE;
+  const act = async (id: string, run: boolean) => {
+    const out = await commands.unqueue(session.id, BigInt(id), run);
+    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  const save = async (id: string, text: string) => {
+    const out = await commands.editQueued(session.id, BigInt(id), text);
+    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  const edit = async (id: string) => {
+    const message = queue.find((q) => String(q.id) === id);
+    if (!message) return;
+    const out = await unqueueForEdit(commands, session.id, message, onLoad);
+    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  const reorder = async (ids: string[]) => {
+    const out = await commands.reorderQueue(session.id, ids.map(BigInt));
+    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  return (
+    <div className="grid grid-cols-1 gap-2">
+      {error && <FieldError>{error}</FieldError>}
+      <ComposerQueue
+        items={queue.map((q) => ({
+          id: String(q.id),
+          ...(q.command?.kind.case === "compact"
+            ? {
+                text: t("queue.compact"),
+                icon: <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />,
+                editable: false,
+              }
+            : queuedText(q.text)),
+          ...(q.guest
+            ? { time: `${q.guest.name}${q.guest.anonymous ? ` · ${t("guest.anonymous")}` : ""}` }
+            : {}),
+          attachments: queueThumbs(q.attachments, srcs),
+        }))}
+        paused={idle}
+        {...(idle ? { pausedReason: t("queue.waiting") } : {})}
+        {...(idle || canSteer ? { onSendNow: (id: string) => void act(id, true) } : {})}
+        onRemove={(ids) => {
+          for (const id of ids) void act(id, false);
+        }}
+        onEdit={(id) => void edit(id)}
+        onSaveEdit={(id, text) => void save(id, text)}
+        {...(canReorder ? { onReorder: (ids: string[]) => void reorder(ids) } : {})}
+        labels={queueLabels()}
+      />
+    </div>
+  );
+}
+
+// queuedText is a queued message as its row shows it: one another session
+// sent, by what it says after its sender, as a received message names it,
+// not its envelope, which is the Node's to write and is not edited. The
+// sender is cut short, so that what it says keeps the row.
+function queuedText(text: string) {
+  const envelope = messageEnvelope(text);
+  if (!envelope) return { text };
+  return {
+    text: envelope.body,
+    icon: agentIcon(envelope.from.agent ?? ""),
+    from: <MessagePartyTitle party={envelope.from} />,
+    editable: false,
+  };
+}
+
+// unqueueForEdit puts a queued message back in the composer, only once the
+// Node has taken it out of the queue.
+export async function unqueueForEdit(
+  commands: Pick<AppCommands, "unqueue">,
+  sessionId: string,
+  message: QueuedMessage,
+  load: (text: string, attachments: SentFile[]) => void,
+) {
+  const out = await commands.unqueue(sessionId, message.id, false);
+  if (out.accepted) {
+    load(
+      message.command?.kind.case === "compact" ? compactText : message.text,
+      message.attachments,
+    );
+  }
+  return out;
+}
+
+// queueLabels are a queue's words.
+export const queueLabels = (): ComposerQueueLabels => ({
+  queued: (n) => t("queue.queued", { n: String(n) }),
+  paused: t("queue.paused"),
+  more: (n) => t("queue.more", { n: String(n) }),
+  less: t("queue.less"),
+  cancel: t("dialog.cancel"),
+  save: t("dialog.save"),
+  manage: t("queue.manage"),
+  move: (position) => t("queue.move", { position: String(position) }),
+  edit: t("queue.edit"),
+  sendNow: t("queue.sendNow"),
+  sendNext: t("queue.sendNext"),
+  remove: t("queue.remove"),
+  moveToTop: t("queue.moveToTop"),
+  moveToBottom: t("queue.moveToBottom"),
+  justQueued: t("queue.justQueued"),
+  files: (n) => (n === 1 ? t("queue.file") : t("queue.files", { n: String(n) })),
+  images: (n) => (n === 1 ? t("queue.image") : t("queue.images", { n: String(n) })),
+  announceQueued: (text) => t("queue.announceQueued", { text }),
+  announceMoved: (position, n) =>
+    t("queue.announceMoved", { position: String(position), n: String(n) }),
+  announceRemoved: (n) =>
+    n === 1 ? t("queue.announceRemovedOne") : t("queue.announceRemoved", { n: String(n) }),
+  title: t("queue.title"),
+  messages: (n) => (n === 1 ? t("queue.message") : t("queue.messages", { n: String(n) })),
+  filter: t("queue.filter"),
+  selected: (n) => t("queue.selected", { n: String(n) }),
+  clearSelection: t("queue.clearSelection"),
+  select: (position) => t("queue.select", { position: String(position) }),
+  shown: (shown, n) => t("queue.shown", { shown: String(shown), n: String(n) }),
+  empty: t("queue.empty"),
+  close: t("queue.close"),
+  keys: {
+    move: t("queue.keys.move"),
+    reorder: t("queue.keys.reorder"),
+    select: t("queue.keys.select"),
+    edit: t("queue.keys.edit"),
+    remove: t("queue.keys.remove"),
+    sendNow: t("queue.keys.sendNow"),
+  },
+  queuedDetail: null,
+  editing: (position) => t("queue.editing", { position: String(position) }),
+  editingDetail: t("queue.editingDetail"),
+  clear: t("queue.clear"),
+  clearAll: t("queue.clearAll"),
+  pause: t("queue.pause"),
+  resume: t("queue.resume"),
+  sending: t("queue.sending"),
+});

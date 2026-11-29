@@ -1,0 +1,324 @@
+package claude
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// fakeEngineEnv makes the test binary a Claude Code serving bridged turns:
+// a prompt saying "use the tool" calls the requester's echo tool and then says what
+// it returned; any other says how many messages it was given, so that a
+// warm run is told apart from a new one.
+const fakeEngineEnv = "VANDRA_FAKE_ENGINE"
+
+func fakeEngine() {
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(nil, 16<<20)
+	out := bufio.NewWriter(os.Stdout)
+	emit := func(v any) {
+		b, _ := json.Marshal(v)
+		_, _ = out.Write(append(b, '\n'))
+		_ = out.Flush()
+	}
+	event := func(e map[string]any) { emit(map[string]any{"type": "stream_event", "event": e}) }
+	say := func(text, stop string, tool string) {
+		event(map[string]any{"type": "message_start", "message": map[string]any{"model": "claude-fake", "usage": map[string]any{"input_tokens": 3}}})
+		if text != "" {
+			event(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+			event(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": text}})
+			event(map[string]any{"type": "content_block_stop", "index": 0})
+		}
+		if tool != "" {
+			event(map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{"type": "tool_use", "id": tool, "name": "echo"}})
+			event(map[string]any{"type": "content_block_delta", "index": 1, "delta": map[string]any{"type": "input_json_delta", "partial_json": `{"say":`}})
+			event(map[string]any{"type": "content_block_delta", "index": 1, "delta": map[string]any{"type": "input_json_delta", "partial_json": `"hi"}`}})
+			event(map[string]any{"type": "content_block_stop", "index": 1})
+		}
+		event(map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop}, "usage": map[string]any{"output_tokens": 5}})
+		event(map[string]any{"type": "message_stop"})
+	}
+	// Like Claude Code, it keeps its session's transcript under projects,
+	// in the folder of its working directory, and resumes from it.
+	session, resume := "", false
+	for i, arg := range os.Args[:len(os.Args)-1] {
+		if arg == "--session-id" || arg == "--resume" {
+			session, resume = os.Args[i+1], arg == "--resume"
+		}
+	}
+	cwd, _ := os.Getwd()
+	transcript := filepath.Join(os.Getenv(fakeProjectsEnv), projectFolder(cwd), session+".jsonl")
+	messages, calls := 0, 0
+	if resume {
+		b, _ := os.ReadFile(transcript)
+		messages = strings.Count(string(b), "\n")
+	}
+	for in.Scan() {
+		var f struct {
+			Type      string `json:"type"`
+			RequestID string `json:"request_id"`
+			Response  struct {
+				Response struct {
+					MCP struct {
+						Result struct {
+							Content []struct {
+								Text string `json:"text"`
+							} `json:"content"`
+						} `json:"result"`
+					} `json:"mcp_response"`
+				} `json:"response"`
+			} `json:"response"`
+			Message struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(in.Bytes(), &f) != nil {
+			continue
+		}
+		switch f.Type {
+		case "control_request":
+			emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": f.RequestID, "response": map[string]any{}}})
+		case "control_response":
+			// The requester's result: say it and end the turn.
+			text := ""
+			if c := f.Response.Response.MCP.Result.Content; len(c) != 0 {
+				text = c[0].Text
+			}
+			say("got "+text, "end_turn", "")
+			emit(map[string]any{"type": "result", "subtype": "success", "modelUsage": map[string]any{"claude-fake": map[string]any{"contextWindow": fakeWindow}}})
+		case "user":
+			messages++
+			var text string
+			for _, c := range f.Message.Content {
+				text += c.Text
+			}
+			if t, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				b, _ := json.Marshal(text)
+				_, _ = t.Write(append(b, '\n'))
+				_ = t.Close()
+			}
+			if strings.Contains(text, "use the tool") {
+				calls++
+				id := fmt.Sprintf("toolu_%d", calls)
+				say("calling", "tool_use", id)
+				emit(map[string]any{"type": "control_request", "request_id": "mcp" + id, "request": map[string]any{
+					"subtype": "mcp_message", "server_name": "vandra", "message": map[string]any{
+						"jsonrpc": "2.0", "id": calls, "method": "tools/call",
+						"params": map[string]any{"name": "echo", "arguments": map[string]any{"say": "hi"}, "_meta": map[string]any{"claudecode/toolUseId": id}},
+					},
+				}})
+				continue
+			}
+			say(fmt.Sprintf("message %d", messages), "end_turn", "")
+			emit(map[string]any{"type": "result", "subtype": "success", "modelUsage": map[string]any{"claude-fake": map[string]any{"contextWindow": fakeWindow}}})
+		}
+	}
+}
+
+// fakeWindow is the context window the fake says its model has.
+const fakeWindow = 1000
+
+// fakeProjectsEnv tells the fake Claude Code where its projects are.
+const fakeProjectsEnv = "VANDRA_FAKE_PROJECTS"
+
+func newEngine(t *testing.T) *Agent {
+	t.Helper()
+	t.Setenv(fakeEngineEnv, "1")
+	projects := t.TempDir()
+	t.Setenv(fakeProjectsEnv, projects)
+	a := &Agent{Command: os.Args[0], Projects: projects, Engine: t.TempDir()}
+	t.Cleanup(a.Close)
+	return a
+}
+
+type answer struct {
+	window int64
+	text   string
+	calls  []*apppb.BridgeToolCall
+	stop   apppb.BridgeStopReason
+	err    *apppb.BridgeError
+}
+
+var callerA = app.BridgeCaller{Node: "node-a", Session: "session-a"}
+
+func serve(t *testing.T, a *Agent, turn *apppb.BridgeTurn) answer {
+	t.Helper()
+	return serveAs(t, a, callerA, turn)
+}
+
+func serveAs(t *testing.T, a *Agent, caller app.BridgeCaller, turn *apppb.BridgeTurn) answer {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var got answer
+	err := a.Serve(ctx, caller, nil, turn, func(e *apppb.BridgeEvent) error {
+		switch k := e.GetKind().(type) {
+		case *apppb.BridgeEvent_Text:
+			got.text += k.Text
+		case *apppb.BridgeEvent_Call:
+			got.calls = append(got.calls, k.Call)
+		case *apppb.BridgeEvent_Usage:
+			got.window = k.Usage.GetContextWindow()
+		case *apppb.BridgeEvent_Stop:
+			got.stop = k.Stop.GetReason()
+		case *apppb.BridgeEvent_Error:
+			got.err = k.Error
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func user(s string) *apppb.BridgeItem {
+	return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}}
+}
+func assistant(s string) *apppb.BridgeItem {
+	return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: s}}
+}
+func call(c *apppb.BridgeToolCall) *apppb.BridgeItem {
+	return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Call{Call: c}}
+}
+func result(id, text string) *apppb.BridgeItem {
+	return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: id, Text: text}}}
+}
+
+var echoTool = []*apppb.BridgeTool{{Name: "echo", Schema: `{"type":"object"}`}}
+
+func TestEngineParksToolCallsUntilTheNextRequest(t *testing.T) {
+	a := newEngine(t)
+	items := []*apppb.BridgeItem{user("use the tool")}
+	first := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items, Tools: echoTool})
+	if first.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL || len(first.calls) != 1 ||
+		first.calls[0].GetName() != "echo" || first.calls[0].GetArguments() != `{"say":"hi"}` {
+		t.Fatalf("first answer %+v", first)
+	}
+	c := first.calls[0]
+	items = append(items, assistant(first.text), call(c), result(c.GetId(), "echoed"))
+	second := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items, Tools: echoTool})
+	if second.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || second.text != "got echoed" {
+		t.Fatalf("second answer %+v", second)
+	}
+	// The same Claude Code goes on: it has had one message only.
+	items = append(items, assistant(second.text), user("and now"))
+	third := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items, Tools: echoTool})
+	if third.text != "message 2" {
+		t.Fatalf("third answer %+v", third)
+	}
+}
+
+func TestEngineStartsAnewWhenTheConversationChanged(t *testing.T) {
+	a := newEngine(t)
+	items := []*apppb.BridgeItem{user("hello")}
+	first := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items})
+	// The requester rewrote what it said first, as compacting does.
+	items = []*apppb.BridgeItem{user("summary of hello"), assistant(first.text), user("next")}
+	again := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items})
+	if again.text != "message 1" {
+		t.Fatalf("a changed conversation went on in the old run: %+v", again)
+	}
+	// Results for calls never made start anew rather than reaching a run.
+	items = []*apppb.BridgeItem{user("hello"), assistant("x"), call(&apppb.BridgeToolCall{Id: "toolu_x", Name: "echo", Arguments: "{}"}), result("toolu_x", "y")}
+	odd := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items})
+	if odd.text != "message 1" {
+		t.Fatalf("unknown results %+v", odd)
+	}
+}
+
+func TestEngineKeepsSessionsApart(t *testing.T) {
+	a := newEngine(t)
+	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("use the tool")}, Tools: echoTool}
+	first := serve(t, a, turn)
+	c := first.calls[0]
+	next := &apppb.BridgeTurn{Tools: echoTool,
+		Items: []*apppb.BridgeItem{user("use the tool"), assistant(first.text), call(c), result(c.GetId(), "secret")}}
+	// Another session opening the same way, on the same Node, cannot
+	// answer the first one's parked call: it gets a run of its own.
+	var seen atomic.Bool
+	err := a.Serve(context.Background(), app.BridgeCaller{Node: "node-a", Session: "session-b"}, nil, next, func(e *apppb.BridgeEvent) error {
+		seen.Store(seen.Load() || strings.Contains(e.GetText(), "got secret"))
+		return nil
+	})
+	if err != nil || seen.Load() {
+		t.Fatalf("another session reached the parked call (err %v)", err)
+	}
+}
+
+func TestEngineEndsAReleasedSessionsRuns(t *testing.T) {
+	a := newEngine(t)
+	callerB := app.BridgeCaller{Node: "node-a", Session: "session-b"}
+	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("use the tool")}, Tools: echoTool}
+	parked := serve(t, a, turn)
+	other := serveAs(t, a, callerB, turn)
+	if err := a.Release(context.Background(), callerA.Session); err != nil {
+		t.Fatal(err)
+	}
+	// The released session's Claude Code is gone with the call it waited
+	// on: its result is told to a new one.
+	c := parked.calls[0]
+	items := []*apppb.BridgeItem{user("use the tool"), assistant(parked.text), call(c), result(c.GetId(), "echoed")}
+	if again := serve(t, a, &apppb.BridgeTurn{Items: items, Tools: echoTool}); again.text == "got echoed" {
+		t.Fatalf("a released session's run went on: %+v", again)
+	}
+	// The other session's run is its own, and goes on.
+	c = other.calls[0]
+	items = []*apppb.BridgeItem{user("use the tool"), assistant(other.text), call(c), result(c.GetId(), "echoed")}
+	if again := serveAs(t, a, callerB, &apppb.BridgeTurn{Items: items, Tools: echoTool}); again.text != "got echoed" {
+		t.Fatalf("another session's run ended: %+v", again)
+	}
+}
+
+func TestEngineResumesAfterItsRunEnded(t *testing.T) {
+	a := newEngine(t)
+	items := []*apppb.BridgeItem{user("hello")}
+	first := serve(t, a, &apppb.BridgeTurn{Items: items})
+	// Its run ended, as when evicted or the Node restarted, and the
+	// requester goes on, with another model.
+	a.closeAllRuns()
+	items = append(items, assistant(first.text), user("next"))
+	if again := serve(t, a, &apppb.BridgeTurn{Items: items, Model: "claude-other"}); again.text != "message 2" {
+		t.Fatalf("the conversation did not go on: %+v", again)
+	}
+	transcripts, _ := filepath.Glob(filepath.Join(a.Projects, "*", "*.jsonl"))
+	if len(transcripts) != 1 {
+		t.Fatalf("transcripts %v", transcripts)
+	}
+	b, _ := os.ReadFile(transcripts[0])
+	if string(b) != "\"hello\"\n\"next\"\n" {
+		t.Fatalf("Claude Code was given %s", b)
+	}
+	// The engine's transcripts are not the user's sessions.
+	if past, err := a.History(context.Background(), 10); err != nil || len(past) != 0 {
+		t.Fatalf("history lists %v (%v)", past, err)
+	}
+}
+
+func TestEngineAsksToCompactWhatItsModelCannotHold(t *testing.T) {
+	a := newEngine(t)
+	first := serve(t, a, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("hello")}})
+	// Once the model has said its window, the requester hears it.
+	again := serve(t, a, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("hello"), assistant(first.text), user("next")}})
+	if again.window != fakeWindow {
+		t.Fatalf("window told %d", again.window)
+	}
+	// A conversation new to the engine, longer than that, is not told.
+	long := []*apppb.BridgeItem{user(strings.Repeat("word ", 4*fakeWindow)), assistant("ok"), user("next")}
+	got := serveAs(t, a, app.BridgeCaller{Node: "node-a", Session: "session-b"}, &apppb.BridgeTurn{Items: long})
+	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID || !strings.Contains(got.err.GetMessage(), "compact") {
+		t.Fatalf("a conversation over the window: %+v", got)
+	}
+}

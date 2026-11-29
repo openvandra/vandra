@@ -1,0 +1,61 @@
+package agentcatalog
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Vars are what an operation's argv names.
+type Vars struct {
+	// Package and Version are what it installs; Version is a release
+	// number or a channel such as "latest".
+	Package, Version string
+	// Prefix is where it installs: the installation's for an update, the
+	// user prefix for an install asked with one, else empty.
+	Prefix string
+	// Script is the path of the vendor's installer DownloadScript wrote.
+	Script string
+}
+
+// InstallArgv is the argv that installs m's agent: Install, followed by
+// PrefixArgs when v names a prefix.
+func (m Method) InstallArgv(v Vars) ([]string, error) {
+	argv := m.Install
+	if v.Prefix != "" {
+		if len(m.PrefixArgs) == 0 {
+			return nil, fmt.Errorf("agentcatalog: %v installs under no other prefix", m.Method)
+		}
+		argv = with(argv, m.PrefixArgs...)
+	}
+	return Expand(argv, v)
+}
+
+// UpdateArgv is the argv that updates an installation of m's agent in
+// place; nil when the program updates itself.
+func (m Method) UpdateArgv(v Vars) ([]string, error) {
+	if len(m.Update) == 0 {
+		return nil, nil
+	}
+	return Expand(m.Update, v)
+}
+
+// Expand fills argv's variables from v, in one pass, so a value is never
+// read for variables. Every variable argv names must be set.
+func Expand(argv []string, v Vars) ([]string, error) {
+	vals := [][2]string{{"{package}", v.Package}, {"{version}", v.Version}, {"{prefix}", v.Prefix}, {"{script}", v.Script}}
+	var pairs []string
+	for _, x := range vals {
+		pairs = append(pairs, x[0], x[1])
+	}
+	fill := strings.NewReplacer(pairs...)
+	out := make([]string, 0, len(argv))
+	for _, arg := range argv {
+		for _, x := range vals {
+			if x[1] == "" && strings.Contains(arg, x[0]) {
+				return nil, fmt.Errorf("agentcatalog: %s is not set", x[0])
+			}
+		}
+		out = append(out, fill.Replace(arg))
+	}
+	return out, nil
+}

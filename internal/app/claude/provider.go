@@ -1,0 +1,103 @@
+package claude
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// ProviderDialects says Claude Code can use Messages API endpoints.
+func (*Agent) ProviderDialects() []string { return []string{"anthropic.messages"} }
+
+// ClaudeAccount says it can use subscription accounts signed in with
+// `claude setup-token`.
+func (*Agent) ClaudeAccount() bool { return true }
+
+// authVars choose where Claude Code's requests go and how they sign in.
+// With a provider none comes from the Node's environment or the user's
+// settings: each would win over the provider's.
+var authVars = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN",
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+}
+
+// providerEnv is the environment for a process of s: env without what a
+// parent Claude Code set, and with s's provider, without the Node's way to
+// sign in. An account's token can only go in the environment.
+func providerEnv(env []string, p *app.Provider) ([]string, error) {
+	env = childEnv(env)
+	if p == nil {
+		return env, nil
+	}
+	env = slices.DeleteFunc(env, func(e string) bool {
+		k, _, _ := strings.Cut(e, "=")
+		return slices.Contains(authVars, k)
+	})
+	if p.ContextWindow > 0 {
+		// Compacting within the window of the model answering, where it is
+		// smaller than the one Claude Code believes.
+		env = append(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+strconv.FormatInt(p.ContextWindow, 10))
+	}
+	if p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		token, err := os.ReadFile(p.SecretFile)
+		if err != nil {
+			return nil, fmt.Errorf("claude: reading the provider's token: %w", err)
+		}
+		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+string(token))
+	}
+	return env, nil
+}
+
+// providerArgs are the settings that point a process at p, above the
+// user's own: an endpoint's URL, and its key read by a command on its file
+// so that the key is in neither arguments nor environment.
+func providerArgs(p *app.Provider) []string {
+	if p == nil {
+		return nil
+	}
+	b, _ := json.Marshal(providerSettings(p))
+	return []string{"--settings", string(b)}
+}
+
+// providerSettings are the settings providerArgs gives, none for nil.
+func providerSettings(p *app.Provider) map[string]any {
+	if p == nil {
+		return map[string]any{}
+	}
+	env := map[string]string{}
+	for _, k := range authVars {
+		env[k] = ""
+	}
+	settings := map[string]any{"env": env}
+	if p.Kind == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+		env["ANTHROPIC_BASE_URL"] = p.BaseURL
+		settings["apiKeyHelper"] = printFile(p.SecretFile)
+	} else {
+		delete(env, "CLAUDE_CODE_OAUTH_TOKEN")
+	}
+	return settings
+}
+
+// providerKey says which provider a process runs with, and the context
+// window it compacts within.
+func providerKey(p *app.Provider) string {
+	if p == nil {
+		return ""
+	}
+	if p.ContextWindow > 0 {
+		return p.ID + "/" + strconv.FormatInt(p.ContextWindow, 10)
+	}
+	return p.ID
+}
+
+// Resume goes on with a session in Claude Code's own interface.
+func (*Agent) Resume() string { return "claude --resume {id}" }
+
+// Interleaves: Claude Code takes a message's images among its text.
+func (*Agent) Interleaves() bool { return true }

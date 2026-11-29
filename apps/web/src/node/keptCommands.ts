@@ -1,0 +1,396 @@
+import {
+  type CommandOutcome,
+  newCommandId,
+  type PendingCommand,
+  type Remote,
+} from "@bowl42/keywire/state";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { SendMessageSchema, type SentFile } from "@vandra/app";
+import { OUTBOX, transaction } from "./storage.ts";
+
+// kept are the commands kept until the Node answers them, across restarts:
+// what the user wrote, which is not to be lost to a Node out of reach.
+const kept = new Set(["session.send"]);
+
+// staleAfterMs is how old a kept command may be and still go without
+// asking: one older waits for the user to send it or let it go.
+export const staleAfterMs = 24 * 60 * 60 * 1000;
+
+// maxKeptFileBytes bounds the files kept with messages yet to go, in all.
+export const maxKeptFileBytes = 64 << 20;
+
+// Upload waits, while it fails, from minUploadWaitMs doubling to
+// maxUploadWaitMs, or until the client links again.
+const minUploadWaitMs = 1000;
+const maxUploadWaitMs = 30_000;
+
+// MessageFile is a file of a message, where it sits in its text: uploaded
+// as blob, or its data, still being uploaded as upload if it is.
+export type MessageFile = { name: string; at: number } & (
+  | { blob: string }
+  | { data: Blob; upload?: Promise<string> }
+);
+
+// KeptFile is a file of a kept message: its blob once uploaded, its data
+// until then.
+interface KeptFile {
+  name: string;
+  at: number;
+  blob?: string;
+  data?: Blob;
+}
+
+// Stored is a kept command as IndexedDB holds it, by its id in hex.
+interface Stored extends PendingCommand {
+  node: string;
+  atMs: number;
+  // rejected is why the Node refused it, sent again on its own.
+  rejected?: string;
+  // files, while any is yet to be uploaded, are its message's files, all
+  // put in its payload once uploaded.
+  files?: KeptFile[];
+}
+
+// Unsent is a message the Node has yet to take.
+export interface Unsent {
+  id: string;
+  session: string;
+  text: string;
+  attachments: SentFile[];
+  // waiting are its files yet to be uploaded, by name with their data.
+  waiting: { name: string; data: Blob }[];
+  atMs: number;
+  // stale is kept too long to send without asking.
+  stale: boolean;
+  rejected?: string;
+}
+
+// withdrawn is the outcome of a message let go before the Node answered.
+const withdrawn: CommandOutcome = {
+  accepted: false,
+  code: "withdrawn",
+  message: "withdrawn",
+};
+
+// sendPayload is a session.send's payload.
+const sendPayload = (sessionId: string, text: string, attachments: SentFile[], steer: boolean) =>
+  toBinary(SendMessageSchema, create(SendMessageSchema, { sessionId, text, attachments, steer }));
+
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+
+// KeptCommands submits a Node's commands through client, keeping the ones
+// the user wrote in the browser until the Node answers them. Those kept
+// from before go again, under the same ids, when started.
+export class KeptCommands {
+  readonly #node: string;
+  readonly #client: Pick<Remote, "command" | "withdraw" | "resume" | "watchPending" | "watch">;
+  readonly #now: () => number;
+  readonly #upload: (data: Uint8Array) => Promise<string>;
+  // #uploading are the uploads of files already under way as they were
+  // sent, by the command's id and the file's place in it.
+  readonly #uploading = new Map<string, Map<number, Promise<string>>>();
+  #closed = false;
+  // #waking end the waits between uploads, as closing does.
+  readonly #waking = new Set<() => void>();
+  readonly #unwatch: () => void;
+  readonly #held = new Map<string, Stored>();
+  #onChange: () => void = () => {};
+  // #turn settles once the kept command sent last is answered: they go one
+  // at a time, so the Node takes them in the order written.
+  #turn: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    node: string,
+    client: Pick<Remote, "command" | "withdraw" | "resume" | "watchPending" | "watch">,
+    now: () => number = Date.now,
+    upload: (data: Uint8Array) => Promise<string> = () => Promise.reject(new Error("no uploads")),
+  ) {
+    this.#node = node;
+    this.#client = client;
+    this.#now = now;
+    this.#upload = upload;
+    // Returning the write keeps keywire from sending before the epoch is stored.
+    this.#unwatch = client.watchPending(async (pending) => {
+      for (const p of pending) {
+        const s = this.#held.get(hex(p.id));
+        if (!s) continue;
+        Object.assign(s, p);
+        await this.#put(s);
+      }
+    });
+  }
+
+  // start sends again what was kept for this Node, but the stale; onChange
+  // hears of every change to what is unsent from then on.
+  async start(onChange: () => void): Promise<void> {
+    this.#onChange = onChange;
+    let stored: Stored[] = [];
+    try {
+      stored = (await transaction([OUTBOX], "readonly", (tx) =>
+        tx.objectStore(OUTBOX).getAll(),
+      )) as Stored[];
+    } catch {
+      // Storage this browser will not open: nothing kept.
+    }
+    for (const s of stored) {
+      if (s.node !== this.#node || this.#held.has(hex(s.id))) continue;
+      this.#held.set(hex(s.id), s);
+      if (!s.rejected && this.#now() - s.atMs < staleAfterMs)
+        void this.#submit(s, false).catch(() => {});
+    }
+    this.#onChange();
+  }
+
+  // command submits a command, keeping it first if the user wrote it.
+  command(name: string, payload: Uint8Array = new Uint8Array(0)): Promise<CommandOutcome> {
+    if (!kept.has(name)) return this.#client.command(name, payload);
+    const atMs = this.#now();
+    const s: Stored = {
+      node: this.#node,
+      name,
+      payload: payload.slice(),
+      id: newCommandId(),
+      sinceMs: atMs,
+      atMs,
+    };
+    this.#held.set(hex(s.id), s);
+    void this.#put(s);
+    this.#onChange();
+    return this.#submit(s, true);
+  }
+
+  // sendMessage sends text to session with files, some perhaps yet to be
+  // uploaded: kept with it, they are uploaded first, in order, and it goes
+  // once they all are. What would keep more than maxKeptFileBytes of files
+  // is refused here.
+  sendMessage(
+    sessionId: string,
+    text: string,
+    files: MessageFile[],
+    steer = false,
+  ): Promise<CommandOutcome> {
+    const message = (attachments: SentFile[]) => sendPayload(sessionId, text, attachments, steer);
+    const uploaded = files.flatMap((f) =>
+      "blob" in f ? [{ blob: f.blob, name: f.name, at: f.at }] : [],
+    );
+    if (uploaded.length === files.length) return this.command("session.send", message(uploaded));
+    const bytes = (fs: KeptFile[] | MessageFile[]) =>
+      fs.reduce((n, f) => n + ("data" in f && f.data ? f.data.size : 0), 0);
+    let keeping = bytes(files);
+    for (const s of this.#held.values()) keeping += bytes(s.files ?? []);
+    if (keeping > maxKeptFileBytes)
+      return Promise.resolve({
+        accepted: false,
+        code: "too_large",
+        message: "too many files are waiting to be sent",
+      });
+    const atMs = this.#now();
+    const s: Stored = {
+      node: this.#node,
+      name: "session.send",
+      payload: message([]),
+      id: newCommandId(),
+      sinceMs: atMs,
+      atMs,
+      files: files.map((f) =>
+        "blob" in f
+          ? { name: f.name, at: f.at, blob: f.blob }
+          : { name: f.name, at: f.at, data: f.data },
+      ),
+    };
+    const uploading = new Map<number, Promise<string>>();
+    files.forEach((f, i) => {
+      if ("upload" in f && f.upload) uploading.set(i, f.upload);
+    });
+    this.#uploading.set(hex(s.id), uploading);
+    this.#held.set(hex(s.id), s);
+    void this.#put(s);
+    this.#onChange();
+    return this.#submit(s, true);
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#unwatch();
+    for (const wake of [...this.#waking]) wake();
+  }
+
+  // unsent are the messages the Node has yet to take, oldest first.
+  unsent(): Unsent[] {
+    return [...this.#held.values()]
+      .flatMap((s) => {
+        let m: ReturnType<typeof fromBinary<typeof SendMessageSchema>>;
+        try {
+          m = fromBinary(SendMessageSchema, s.payload);
+        } catch {
+          return [];
+        }
+        const files = s.files ?? [];
+        return [
+          {
+            id: hex(s.id),
+            session: m.sessionId,
+            text: m.text,
+            attachments: [
+              ...m.attachments.map(({ blob, name }) => ({ blob, name })),
+              ...files.flatMap(({ blob, name }) => (blob ? [{ blob, name }] : [])),
+            ],
+            waiting: files.flatMap(({ data, name }) => (data ? [{ name, data }] : [])),
+            atMs: s.atMs,
+            stale: this.#now() - s.atMs >= staleAfterMs,
+            ...(s.rejected ? { rejected: s.rejected } : {}),
+          },
+        ];
+      })
+      .sort((a, b) => a.atMs - b.atMs);
+  }
+
+  // remove stops sending a message and lets it go. One already on its way
+  // may still reach the Node.
+  remove(id: string): void {
+    const s = this.#held.get(id);
+    if (!s) return;
+    this.#held.delete(id);
+    this.#uploading.delete(id);
+    this.#client.withdraw(s.id);
+    void this.#delete(id);
+    this.#onChange();
+  }
+
+  // send sends a stale or refused message now: a refused one as a new
+  // command, as the Node keeps its answer to the old.
+  send(id: string): void {
+    const s = this.#held.get(id);
+    if (!s) return;
+    const { rejected, ...rest } = s;
+    const again: Stored = {
+      ...rest,
+      atMs: this.#now(),
+      ...(rejected ? { id: newCommandId(), sinceMs: this.#now() } : {}),
+    };
+    if (rejected) {
+      delete again.epoch;
+      this.#held.delete(id);
+      void this.#delete(id);
+    }
+    this.#held.set(hex(again.id), again);
+    void this.#put(again);
+    this.#onChange();
+    void this.#submit(again, false).catch(() => {});
+  }
+
+  // #submit sends s and settles it by the Node's answer: taken, it goes;
+  // refused, it goes too if one waits to hear so, or else stays to say
+  // why. Unanswered, as when the client closes, it stays for next time.
+  // One removed before the Node answers is told withdrawn.
+  async #submit(s: Stored, heard: boolean): Promise<CommandOutcome> {
+    const key = hex(s.id);
+    const before = this.#turn;
+    const { promise: answered, resolve: next } = Promise.withResolvers<void>();
+    this.#turn = answered;
+    let out: CommandOutcome;
+    try {
+      await before;
+      if (this.#held.get(key) !== s) return withdrawn;
+      await this.#put(s);
+      if (this.#held.get(key) !== s) return withdrawn;
+      const refused = s.files && (await this.#uploadFiles(s));
+      // Closed before its files are uploaded, it stays for next time.
+      if (this.#held.get(key) !== s || this.#closed) return withdrawn;
+      out = refused || (await this.#client.resume(s));
+    } catch (err) {
+      if (this.#held.get(key) !== s) return withdrawn;
+      throw err;
+    } finally {
+      next();
+    }
+    if (this.#held.get(key) !== s) return out;
+    if (out.accepted || heard) {
+      this.#held.delete(key);
+      void this.#delete(key);
+    } else {
+      s.rejected = out.message;
+      void this.#put(s);
+    }
+    this.#onChange();
+    return out;
+  }
+
+  // #uploadFiles uploads s's files yet to be, one at a time, and puts
+  // them all in its payload. A failed upload is tried again, unless the
+  // Node said the file is too large: that refuses the message. It gives up
+  // once s is let go or the commands close.
+  async #uploadFiles(s: Stored): Promise<CommandOutcome | undefined> {
+    const key = hex(s.id);
+    const files = s.files ?? [];
+    for (const [i, f] of files.entries()) {
+      if (f.blob !== undefined) continue;
+      let upload = this.#uploading.get(key)?.get(i);
+      let wait = minUploadWaitMs;
+      for (;;) {
+        if (this.#closed || this.#held.get(key) !== s) return undefined;
+        try {
+          const data = f.data!;
+          f.blob = await (upload ??
+            data.arrayBuffer().then((b) => this.#upload(new Uint8Array(b))));
+          delete f.data;
+          await this.#put(s);
+          this.#onChange();
+          break;
+        } catch (err) {
+          upload = undefined;
+          if ((err as { code?: string }).code === "too_large")
+            return { accepted: false, code: "too_large", message: (err as Error).message };
+          await this.#linkedOr(wait);
+          wait = Math.min(wait * 2, maxUploadWaitMs);
+        }
+      }
+    }
+    this.#uploading.delete(key);
+    const { sessionId, text, steer } = fromBinary(SendMessageSchema, s.payload);
+    const attachments = files.map((f) => ({ blob: f.blob!, name: f.name, at: f.at }));
+    s.payload = sendPayload(sessionId, text, attachments, steer);
+    delete s.files;
+    await this.#put(s);
+    return undefined;
+  }
+
+  // #linkedOr waits ms, or until the client is linked again after it was
+  // not.
+  #linkedOr(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      let unwatch = () => {};
+      let was: string | undefined;
+      const done = () => {
+        clearTimeout(timer);
+        unwatch();
+        this.#waking.delete(done);
+        resolve();
+      };
+      this.#waking.add(done);
+      const timer = setTimeout(done, ms);
+      // Told the state as it is at once, and of each change after.
+      unwatch = this.#client.watch((state) => {
+        if (was !== undefined && was !== "connected" && state === "connected") done();
+        was = state;
+      });
+    });
+  }
+
+  async #put(s: Stored) {
+    try {
+      if (this.#held.get(hex(s.id)) !== s) return;
+      await transaction([OUTBOX], "readwrite", (tx) => tx.objectStore(OUTBOX).put(s, hex(s.id)));
+    } catch {
+      // Held in memory still; kept again at its next change.
+    }
+  }
+
+  async #delete(key: string) {
+    try {
+      await transaction([OUTBOX], "readwrite", (tx) => tx.objectStore(OUTBOX).delete(key));
+    } catch {
+      // Sent again next time, and taken once.
+    }
+  }
+}

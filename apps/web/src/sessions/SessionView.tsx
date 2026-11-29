@@ -1,0 +1,925 @@
+import type { Remote } from "@bowl42/keywire/state";
+import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import type { NodeIdentity, SessionUsage as SessionUsageRow } from "@vandra/app";
+import {
+  type Agent,
+  type AppCommands,
+  COMMANDS,
+  decodeItem,
+  decodeSessionCommands,
+  decodeTurn,
+  earlierCount,
+  newId,
+  openingPlace,
+  type Provider,
+  type Reach,
+  type Request,
+  type Review,
+  type Session,
+  SessionState,
+  type Share,
+  transcriptLog,
+  turnsCollection,
+} from "@vandra/app";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AgentAppColumn,
+  AgentAppDock,
+  AgentAppHeader,
+  AgentAppPanelTrigger,
+} from "@/components/agent-app/agent-app";
+import type { AppProject } from "@/components/agent-app/project-picker";
+import { MessageDivider } from "@/components/message-divider";
+import { MessageError } from "@/components/message-error";
+import { MessageScrollerLoadEarlier } from "@/components/message-scroller-load-earlier";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Marker, MarkerContent } from "@/components/ui/marker";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  type MessageScrollerButtonLabels,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+  useMessageScroller,
+} from "@/components/ui/message-scroller";
+import { useSetFold } from "@/hooks/use-fold";
+import { noRows, useCollection, useLog } from "../node/hooks.ts";
+import type { KeptCommands, MessageFile, Unsent } from "../node/keptCommands.ts";
+import type { LinkLoss } from "../node/retries.ts";
+import { contentLang } from "../shared/contentLang.ts";
+import { t } from "../shared/messages.ts";
+import { describePage } from "../shared/pageState.ts";
+import { BackgroundWorkButton } from "./BackgroundWorkButton.tsx";
+import { TasksContext, useTasks } from "./backgroundTasks.ts";
+import { backgroundWork } from "./backgroundWork.ts";
+import { CatchingUp } from "./CatchingUp.tsx";
+import { CommandFollowers, commandPage } from "./CommandPages.tsx";
+import { CommandSuggestions } from "./CommandSuggestions.tsx";
+import { Compaction } from "./Compaction.tsx";
+import { usagePage } from "./ConversationUsage.tsx";
+import { commandsFor } from "./commands.ts";
+import { compactAction } from "./compact.ts";
+import { ElsewhereTakeOver } from "./ElsewhereTakeOver.tsx";
+import { SentFollow } from "./endOnSend.ts";
+import { HandoffDialog } from "./HandoffDialog.tsx";
+import { useHandoffWelcome } from "./handoffWelcome.ts";
+import { ImageOverlay } from "./ImageOverlay.tsx";
+import { MentionHere } from "./MentionLook.tsx";
+import { MentionSuggestions } from "./MentionSuggestions.tsx";
+import type { ModelChoice } from "./ModelPicker.tsx";
+import {
+  canCancel,
+  canSend,
+  compacting,
+  composerStatus,
+  conversation,
+  runningTurnStart,
+  turnNotice,
+  turnPrompts,
+} from "./model.ts";
+import { PendingMessage } from "./PendingMessage.tsx";
+import { PermissionRequest } from "./PermissionRequest.tsx";
+import { ProcessLabel } from "./ProcessLabel.tsx";
+import type { PlanLimits } from "./planLimits.ts";
+import { usePanelPlaces, useShow } from "./preview.tsx";
+import { sessionTitle } from "./projects.ts";
+import { QuestionsRequest } from "./QuestionsRequest.tsx";
+import { QueuedMessages } from "./QueuedMessages.tsx";
+import { RequestWaiting, requestsStatus, shownFirst, UnknownRequest } from "./Requests.tsx";
+import { ReviewRequest, ReviewWaiting } from "./ReviewRequest.tsx";
+import { callPlace } from "./revealCall.ts";
+import { navigate, routeHref } from "./route.ts";
+import { keepRows } from "./rowIdentity.ts";
+import { useChangesPage } from "./SessionChanges.tsx";
+import {
+  SessionComposer,
+  type SessionComposerHandle,
+  useComposerState,
+} from "./SessionComposer.tsx";
+import { type SessionAction, SessionMenuItems } from "./SessionMenuItems.tsx";
+import { SessionTools } from "./SessionTools.tsx";
+import { ShareDialog } from "./ShareDialog.tsx";
+import { ShareSelectionBar, ShareSelectionContext } from "./ShareSelection.tsx";
+import { StartRequests } from "./StartRequest.tsx";
+import { SubagentsContext } from "./Subagent.tsx";
+import { scrollerSummary } from "./scrollerSummary.ts";
+import { type SelectionScope, selectedIds, toggleShareSelection } from "./sharing.ts";
+import { HandoffWelcome } from "./TemporaryDevice.tsx";
+import { TranscriptLoading } from "./TranscriptLoading.tsx";
+import { TranscriptReading } from "./TranscriptReading.tsx";
+import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
+import { elsewhereSince, keptByFork, type Row, rows, runningSince, startsTurn } from "./turns.ts";
+import { UnsentMessages } from "./UnsentMessages.tsx";
+import { UserMessage } from "./UserMessage.tsx";
+import { pendingUnsent } from "./unsent.ts";
+import { useLiveItems } from "./useLiveItems.ts";
+import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
+import { useSessionQueue } from "./useSessionQueue.ts";
+
+interface Props {
+  node?: NodeIdentity;
+  routeNode?: string;
+  // nodeKey is the key of the Node the session is on.
+  nodeKey?: string;
+  client: Remote;
+  // link is how the link to the Node stands while it is lost.
+  link?: LinkLoss | undefined;
+  commands: AppCommands;
+  session: Session;
+  agent: Agent | undefined;
+  // providers are its agent's.
+  providers: Provider[];
+  limits: PlanLimits;
+  project: AppProject | undefined;
+  requests: Request[];
+  usage: SessionUsageRow | undefined;
+  // menu is the conversation's own menu items, as the sidebar has them.
+  menu?: ReactNode;
+  // open is an action the sidebar's menu asked of this conversation;
+  // onOpened says it was taken.
+  open?: SessionAction | undefined;
+  onOpened?: () => void;
+  reach: Reach;
+  shares: Share[];
+  reviews: Review[];
+  // machine is the Node the session is on.
+  machine?: NodeIdentity;
+  // ownKey is this device's key.
+  ownKey?: string;
+  // unsent are the messages written to the machine that it has yet to
+  // take, and kept those it keeps until it does.
+  unsent?: Unsent[];
+  kept?: Pick<KeptCommands, "send" | "remove" | "sendMessage">;
+  // machineName names the machine, for while it is out of reach.
+  machineName?: string;
+}
+
+export function SessionView({
+  node,
+  routeNode,
+  nodeKey,
+  unsent = [],
+  kept,
+  machineName = "",
+  client,
+  link,
+  commands,
+  session,
+  agent,
+  providers,
+  limits,
+  project,
+  requests: all,
+  usage,
+  menu,
+  open,
+  onOpened,
+  reach,
+  shares,
+  reviews,
+  machine,
+  ownKey = "",
+}: Props) {
+  const commandRows = useCollection(client, COMMANDS, nodeKey);
+  const now = useMinute();
+  const temporary = useOwnTemporary(client, ownKey, now);
+  const welcome = useHandoffWelcome();
+  const [handingOff, setHandingOff] = useState(false);
+  const commandRow = commandRows?.find((r) => r.id === session.id);
+  const sessionCommands = useMemo(
+    () => (commandRow ? decodeSessionCommands(commandRow.data) : undefined),
+    [commandRow],
+  );
+  const [sharing, setSharing] = useState(false);
+  const [scope, setScope] = useState<SelectionScope>({ kind: "whole" });
+  const [selecting, setSelecting] = useState(false);
+  const [fromOnly, setFromOnly] = useState(false);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [selectionMode, setSelectionMode] = useState<"range" | "pick">("pick");
+  const composer = useRef<SessionComposerHandle>(null);
+  // sends counts the messages this reader sent here.
+  const [sends, setSends] = useState(0);
+  const [permissionError, setPermissionError] = useState("");
+  const setPermission = async (level: string) => {
+    const out = await commands.setPermission(session.id, level, session.permissionRevision);
+    setPermissionError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  const [modelError, setModelError] = useState("");
+  const setModel = async (choice: ModelChoice) => {
+    const out = await commands.setModel(session.id, choice);
+    setModelError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  const [forkError, setForkError] = useState("");
+  // fork starts a copy of the conversation through the item at, with its
+  // settings, and opens it.
+  const forkNow = async (at: string) => {
+    const id = newId();
+    const out = await commands.forkSession(id, session.id, at, {
+      permission: session.permission,
+      provider: session.provider,
+      model: session.model,
+      effort: session.effort,
+    });
+    if (!out.accepted) {
+      setForkError(t("command.rejected", { message: out.message }));
+      return;
+    }
+    setForkError("");
+    navigate({ kind: "conversation", id, ...(routeNode ? { node: routeNode } : {}) });
+  };
+  // fork is forkNow as it stands, the same function across renders so
+  // rows need not render again for it.
+  const forkRef = useRef(forkNow);
+  forkRef.current = forkNow;
+  const fork = useCallback((at: string) => forkRef.current(at), []);
+  const [compactError, setCompactError] = useState("");
+  const compact = async () => {
+    const out = await commands.compact(session.id);
+    setCompactError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  const applyError =
+    session.applied?.error && session.applied.revision === session.permissionRevision
+      ? t("permission.failed", { error: session.applied.error })
+      : "";
+  const {
+    entries: logEntries,
+    base,
+    epoch,
+    loadEarlier,
+    loading,
+    arrived,
+    behind,
+  } = useLog(client, transcriptLog(session.id), {
+    starts: startsTurn,
+    ...(nodeKey && { keep: `${nodeKey}/${transcriptLog(session.id)}` }),
+    opening: () => openingPlace(client, session.id, openingBytes),
+    earlier: (epoch, before) => earlierCount(client, session.id, epoch, before, openingBytes),
+  });
+  const live = useLiveItems(client, session.id);
+  const queue = useSessionQueue(client, session.id, nodeKey);
+  const turnRows = useCollection(client, turnsCollection(session.id), nodeKey) ?? noRows;
+  // Decoded once per transcript change, not on every live update.
+  const items = useMemo(
+    () => keptByFork(logEntries.map(decodeItem), session),
+    [logEntries, session],
+  );
+  const shownBefore = useRef<Row[]>([]);
+  const shown = useMemo(() => {
+    const records = turnRows.map((r) => decodeTurn(r.data));
+    const transcript = items;
+    const streaming = live;
+    const entries = conversation(
+      transcript,
+      streaming,
+      queue.starting?.text ?? "",
+      runningTurnStart(session, records, base, epoch),
+      (queue.starting?.attachments ?? []).map((a) => a.name),
+      turnPrompts(session, records, streaming, base, epoch),
+    );
+    // Rows a live update left as they were keep their identity, so only
+    // the ones it changed render again.
+    const next = keepRows(shownBefore.current, rows(entries, session, records, base, epoch));
+    shownBefore.current = next;
+    return next;
+  }, [items, base, epoch, live, turnRows, session, queue.starting]);
+  // openCall takes the reader to a tool call, opened: e.g. a subagent's,
+  // whose details show what it did.
+  const setFold = useSetFold();
+  const scrollToRow = useRef<((row: string, part?: string) => void) | null>(null);
+  const openCall = useCallback(
+    (call: string) => {
+      const place = callPlace(shown, call);
+      if (!place) return;
+      for (const key of place.folds) setFold(key, true);
+      scrollToRow.current?.(place.row, place.part);
+    },
+    [shown, setFold],
+  );
+  const described = useRef({});
+  described.current = {
+    session: session.id,
+    state: session.state,
+    base,
+    entries: logEntries.length,
+    live: live.length,
+    loading,
+    rows: shown.length,
+  };
+  useEffect(() => describePage("conversation", () => described.current), []);
+  const selected = useMemo(
+    () => selectedIds(items, selection, selectionMode),
+    [items, selection, selectionMode],
+  );
+  const sessionReviews = reviews
+    .filter((r) => r.session === session.id)
+    .sort((a, b) => Number(a.atMs - b.atMs));
+  const review = sessionReviews[0];
+  const selectionContext = useMemo(
+    () => ({
+      active: selecting,
+      available: new Set(items.map((i) => i.id)),
+      fromOnly,
+      full: selectionMode === "pick" && selection.length >= 512,
+      selected,
+      ...(selectionMode === "range" && selected.length
+        ? { first: selected[0]!, last: selected.at(-1)! }
+        : {}),
+      toggle: (id: string) => {
+        if (fromOnly) {
+          setScope({ kind: "from", id });
+          setSelecting(false);
+          setSharing(true);
+        } else setSelection((ids) => toggleShareSelection(ids, id, selectionMode));
+      },
+      start: (id: string) => {
+        setSelecting(true);
+        setFromOnly(false);
+        setSelection([id]);
+      },
+      from: (id: string) => {
+        setScope({ kind: "from", id });
+        setSharing(true);
+        setSelecting(false);
+      },
+    }),
+    [selecting, items, fromOnly, selectionMode, selection.length, selected],
+  );
+  const since = useMemo(
+    () =>
+      runningSince(
+        session,
+        turnRows.map((r) => decodeTurn(r.data)),
+      ) ?? elsewhereSince(session),
+    [session, turnRows],
+  );
+  const requests = useMemo(
+    () => all.filter((r) => r.sessionId === session.id && !r.answer),
+    [all, session.id],
+  );
+  const current = shownFirst(requests);
+  const asking = useMemo(() => new Set(requests.map((r) => r.call).filter(Boolean)), [requests]);
+  // The questions set aside, by their request: new ones show.
+  const [aside, setAside] = useState("");
+  const notice = turnNotice(session);
+  const { page: changes, open: openChanges } = useChangesPage(client, session);
+  const usageView = useMemo(() => usagePage(client, session.id), [client, session.id]);
+  usePanelPlaces(useMemo(() => [changes, usageView], [changes, usageView]));
+  const show = useShow();
+  const actions: Partial<Record<SessionAction, () => void>> = {
+    ...(machine && !temporary && { handoff: () => setHandingOff(true) }),
+    ...(!selecting && {
+      share: () => {
+        setScope({ kind: "whole" });
+        setSharing(true);
+      },
+    }),
+    ...(openChanges && { changes: openChanges }),
+  };
+  // An action asked for from the sidebar's menu opens once the page is
+  // here to open it.
+  const asked = open && actions[open];
+  useEffect(() => {
+    if (!asked) return;
+    asked();
+    onOpened?.();
+  }, [asked, onOpened]);
+  const subagents = useMemo(() => ({ client, session: session.id }), [client, session.id]);
+  const runningCalls = useMemo(() => session.background.map((b) => b.call), [session.background]);
+  const taskIndex = useTasks(shown, runningCalls, session.asks);
+  const work = useMemo(() => backgroundWork(session), [session]);
+  const last = shown.at(-1);
+  const pending = useMemo(() => pendingUnsent(unsent, session.id), [unsent, session.id]);
+  // Until the agent shows something of its turn.
+  const working =
+    session.state === SessionState.RUNNING &&
+    requests.length === 0 &&
+    !(last?.kind === "turn" && last.state === "running") &&
+    !(last?.kind === "compaction" && last.entry.live);
+  // A compaction says so until the agent shows its own.
+  const summarizing = useMemo(
+    () =>
+      compacting(
+        session,
+        turnRows.map((r) => decodeTurn(r.data)),
+      ),
+    [session, turnRows],
+  );
+
+  const composerState = useComposerState((data) => commands.upload(data));
+  // composerBox is the session's message box: under the conversation
+  // (main), or under an image over it, the same draft in both.
+  const composerBox = (main: boolean) => (
+    <SessionComposer
+      {...(main ? { ref: composer } : {})}
+      state={composerState}
+      suggestions={
+        <>
+          <CommandSuggestions
+            commands={commandsFor(agent, sessionCommands, compactAction(session, agent).visible)}
+          />
+          <MentionSuggestions client={client} where={{ sessionId: session.id }} node={nodeKey} />
+        </>
+      }
+      status={composerStatus(session)}
+      canSend={(text, files) => canSend(session, queue.entries.length, text, files)}
+      onSend={(text, attachments, steer) => {
+        setSends((n) => n + 1);
+        return commands.send(session.id, text, attachments, steer);
+      }}
+      // Kept, a message goes at once with its files, uploaded after.
+      {...(kept && {
+        onSendFiles: (text: string, files: MessageFile[], steer: boolean) => {
+          setSends((n) => n + 1);
+          return kept.sendMessage(session.id, text, files, steer);
+        },
+      })}
+      upload={(data) => commands.upload(data)}
+      inlineFiles={agent?.inlineFiles ?? false}
+      voice={client}
+      {...(session.removed
+        ? {
+            above: <Badge variant="outline">{t("removed.title")}</Badge>,
+          }
+        : {})}
+      {...(session.elsewhere
+        ? {}
+        : {
+            onStop: () => {
+              if (canCancel(session)) void commands.cancel(session.id);
+            },
+          })}
+      tools={
+        <SessionTools
+          node={nodeKey}
+          agent={agent}
+          providers={providers}
+          limits={limits}
+          choice={{
+            provider: session.provider,
+            model: session.model,
+            effort: session.effort,
+          }}
+          onChoiceChange={(c) => void setModel(c)}
+          level={session.permission}
+          onLevelChange={(level) => void setPermission(level)}
+          context={{ usage, session, onCompact: () => void compact() }}
+        />
+      }
+      notice={forkError || compactError || modelError || permissionError || applyError}
+      {...(review
+        ? {
+            request: <ReviewRequest key={review.id} review={review} client={client} />,
+            requestStatus: t("sharing.reviewStatus"),
+          }
+        : session.elsewhere && !current
+          ? {
+              request: (
+                <ElsewhereTakeOver
+                  elsewhere={session.elsewhere}
+                  onTakeOver={() => commands.takeOver(session.id)}
+                />
+              ),
+            }
+          : current
+            ? {
+                request:
+                  current.kind.case === "questions" ? (
+                    <QuestionsRequest key={current.id} request={current} commands={commands} />
+                  ) : current.kind.case === "start" ? (
+                    <StartRequests
+                      key={current.id}
+                      requests={requests.filter((r) => r.kind.case === "start")}
+                      commands={commands}
+                    />
+                  ) : current.kind.case === "permission" ? (
+                    <PermissionRequest key={current.id} request={current} commands={commands} />
+                  ) : (
+                    <UnknownRequest />
+                  ),
+                requestStatus: requestsStatus(requests),
+              }
+            : {})}
+      {...(!review && current?.kind.case === "questions"
+        ? {
+            aside: aside === current.id,
+            onAsideChange: (next: boolean) => setAside(next ? current.id : ""),
+          }
+        : {})}
+    />
+  );
+  return (
+    <MentionHere value={nodeKey}>
+      <AgentAppHeader
+        title={sessionTitle(session)}
+        actions={
+          <>
+            {/* Out of reach, the sidebar says so; this says only a catch-up. */}
+            {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+            <BackgroundWorkButton
+              work={work}
+              onSubagent={openCall}
+              onCommand={
+                show &&
+                ((item) => item.task && show(commandPage(session.id, item.task, item.title)))
+              }
+            />
+            <AgentAppPanelTrigger />
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="relative touch-target"
+                    aria-label={t("session.menu")}
+                  />
+                }
+              >
+                <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sheetTitle={sessionTitle(session)}>
+                <SessionMenuItems
+                  session={session}
+                  agent={agent}
+                  node={node}
+                  process={
+                    agent?.processes ? (
+                      <ProcessLabel client={client} session={session.id} />
+                    ) : undefined
+                  }
+                  onAction={actions}
+                  more={menu}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+        {...(project
+          ? {
+              project,
+              projectHref: routeHref({
+                kind: "project",
+                path: project.path,
+                ...(routeNode ? { node: routeNode } : {}),
+              }),
+            }
+          : {})}
+      />
+      {machine && (
+        <HandoffDialog
+          open={handingOff}
+          onOpenChange={setHandingOff}
+          client={client}
+          session={session.id}
+          machine={machine}
+        />
+      )}
+      {welcome && temporary && <HandoffWelcome device={temporary} machine={machine} />}
+      <ShareDialog
+        open={sharing}
+        onOpenChange={setSharing}
+        client={client}
+        session={session.id}
+        title={sessionTitle(session)}
+        reach={reach}
+        shares={shares.filter((s) => s.session === session.id)}
+        items={items}
+        scope={scope}
+        onSelect={(kind) => {
+          setSelecting(true);
+          setFromOnly(kind === "from");
+          if (kind !== "from") setSelectionMode(kind);
+          setSelection([]);
+        }}
+      />
+      <ShareSelectionContext value={selectionContext}>
+        <ImageOverlay rows={shown} dock={composerBox(false)}>
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {epoch.length === 0 ? (
+              <TranscriptLoading
+                client={client}
+                session={session.id}
+                arrived={arrived}
+                // Out of reach, it waits for its machine rather than loads.
+                label={
+                  link === undefined
+                    ? t("session.loading")
+                    : t("session.waiting", { name: machineName })
+                }
+              />
+            ) : (
+              <TranscriptReading client={client} session={session.id} />
+            )}
+            <CommandFollowers client={client} session={session.id} />
+            <SubagentsContext value={subagents}>
+              <TasksContext value={taskIndex}>
+                <MessageScrollerProvider autoScroll>
+                  <EndOnSend last={lastUser(shown)} sends={sends} />
+                  <ScrollHandle into={scrollToRow} />
+                  <MessageScroller className="min-h-0 flex-1">
+                    <MessageScrollerViewport
+                      aria-label={t("session.conversation")}
+                      lang={contentLang}
+                    >
+                      <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
+                        {shown.map((row) => (
+                          <ConversationRow
+                            key={row.kind === "turn" ? row.id : row.entry.id}
+                            row={row}
+                            last={row === last}
+                            asking={row === last ? asking : noAsks}
+                            since={row === last ? since : undefined}
+                            connection={row === last ? link : undefined}
+                            // A conversation its agent has yet to write down
+                            // has nothing to copy.
+                            onFork={session.native ? fork : undefined}
+                          />
+                        ))}
+                        {pending.map((u) => (
+                          <MessageScrollerItem key={u.id} messageId={`unsent:${u.id}`}>
+                            <PendingMessage
+                              unsent={u}
+                              waiting={link !== undefined ? machineName : undefined}
+                              {...(kept && {
+                                onEdit: () => {
+                                  kept.remove(u.id);
+                                  composer.current?.load(u.text, u.attachments, u.waiting);
+                                },
+                              })}
+                            />
+                          </MessageScrollerItem>
+                        ))}
+                        {sessionReviews.map((review) => (
+                          <MessageScrollerItem
+                            key={`review:${review.id}`}
+                            messageId={`review:${review.id}`}
+                          >
+                            <ReviewWaiting review={review} />
+                          </MessageScrollerItem>
+                        ))}
+                        {current && (
+                          <MessageScrollerItem key={current.id} messageId={current.id}>
+                            <RequestWaiting request={current} />
+                          </MessageScrollerItem>
+                        )}
+                        {working && (
+                          <MessageScrollerItem>
+                            {summarizing ? (
+                              <MessageDivider running>{t("compaction.running")}</MessageDivider>
+                            ) : (
+                              <PendingTurn since={since} />
+                            )}
+                          </MessageScrollerItem>
+                        )}
+                        {session.quietSinceMs !== 0n && session.state !== SessionState.IDLE && (
+                          <MessageScrollerItem>
+                            <Marker role="status">
+                              <MarkerContent>
+                                {t("session.quiet", {
+                                  since: clock(Number(session.quietSinceMs)),
+                                  stop: clock(Number(session.stopAtMs)),
+                                })}
+                              </MarkerContent>
+                            </Marker>
+                          </MessageScrollerItem>
+                        )}
+                        {notice && (
+                          <MessageScrollerItem>
+                            {notice.failed ? (
+                              <MessageError
+                                title={t(notice.key)}
+                                {...(notice.error
+                                  ? {
+                                      description: (
+                                        <span className="whitespace-pre-wrap">{notice.error}</span>
+                                      ),
+                                    }
+                                  : {})}
+                                {...(session.retry
+                                  ? {
+                                      retry: {
+                                        at: Number(session.retry.atMs),
+                                        attempt: session.retry.attempt,
+                                        attempts: session.retry.of,
+                                      },
+                                      action: (
+                                        <ButtonGroup>
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => void commands.retry(session.id)}
+                                          >
+                                            {t("retry.now")}
+                                          </Button>
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => void commands.retry(session.id, true)}
+                                          >
+                                            {t("retry.drop")}
+                                          </Button>
+                                        </ButtonGroup>
+                                      ),
+                                      labels: {
+                                        retryNow: t("retry.now"),
+                                        retryingIn: (s: number) => t("retry.in", { s: String(s) }),
+                                        retrying: t("retry.retrying"),
+                                        attempt: (n: number, of: number | undefined) =>
+                                          t("retry.attempt", { n: String(n), of: String(of ?? n) }),
+                                      },
+                                    }
+                                  : {})}
+                              />
+                            ) : (
+                              <Marker role="status">
+                                <MarkerContent>{t(notice.key)}</MarkerContent>
+                              </Marker>
+                            )}
+                          </MessageScrollerItem>
+                        )}
+                      </AgentAppColumn>
+                    </MessageScrollerViewport>
+                    {base > 0n && (
+                      <MessageScrollerLoadEarlier
+                        loading={loading}
+                        loadingLabel={t("session.loadingEarlier")}
+                        onClick={loadEarlier}
+                      >
+                        {t("session.earlier")}
+                      </MessageScrollerLoadEarlier>
+                    )}
+                    <MessageScrollerButton
+                      direction="end"
+                      summary={scrollerSummary(
+                        queue.entries.length,
+                        requests.reduce(
+                          (n, r) =>
+                            n + (r.kind.case === "questions" ? r.kind.value.questions.length : 0),
+                          0,
+                        ),
+                        requests.filter((r) => r.kind.case === "permission").length,
+                      )}
+                      labels={
+                        {
+                          scrollToEnd: t("scroller.end"),
+                          scrollToStart: t("scroller.start"),
+                        } satisfies MessageScrollerButtonLabels
+                      }
+                    />
+                  </MessageScroller>
+                </MessageScrollerProvider>
+              </TasksContext>
+            </SubagentsContext>
+            {selecting && fromOnly && (
+              <AgentAppDock>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm">{t("guest.from")}</span>
+                  <Button variant="ghost" size="sm" onClick={() => setSelecting(false)}>
+                    {t("dialog.cancel")}
+                  </Button>
+                </div>
+              </AgentAppDock>
+            )}
+            {selecting && !fromOnly && (
+              <ShareSelectionBar
+                count={selected.length}
+                mode={selectionMode}
+                onMode={(mode) => {
+                  setSelection(
+                    mode === "pick"
+                      ? selected
+                      : selected.length > 1
+                        ? [selected[0]!, selected.at(-1)!]
+                        : selected,
+                  );
+                  setSelectionMode(mode);
+                }}
+                onCancel={() => setSelecting(false)}
+                onShare={() => {
+                  setScope({ kind: selectionMode, ids: selected });
+                  setSharing(true);
+                }}
+              />
+            )}
+            <AgentAppDock {...(selecting ? { className: "hidden" } : {})}>
+              {kept && (
+                <UnsentMessages
+                  session={session.id}
+                  unsent={unsent}
+                  onSend={(id) => kept.send(id)}
+                  onRemove={(id) => kept.remove(id)}
+                  onLoad={(text, attachments, waiting) =>
+                    composer.current?.load(text, attachments, waiting)
+                  }
+                />
+              )}
+              <QueuedMessages
+                session={session}
+                queue={queue.entries}
+                commands={commands}
+                onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+              />
+              {composerBox(true)}
+            </AgentAppDock>
+          </div>
+        </ImageOverlay>
+      </ShareSelectionContext>
+    </MentionHere>
+  );
+}
+
+// openingBytes is about how much of a conversation's latest items opens
+// it, and how much more each read back brings: a screen or so, however
+// many items that is.
+const openingBytes = 256 << 10;
+
+// clock words a time of day, as the reader's locale does.
+const clock = (ms: number) =>
+  new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(ms);
+
+// ConversationRow is one row of the conversation. It renders again only
+// when its own props change: a live update changes the live turn's row.
+const ConversationRow = memo(function ConversationRow({
+  row,
+  last,
+  asking,
+  since,
+  connection,
+  onFork,
+}: {
+  row: Row;
+  last: boolean;
+  asking: ReadonlySet<string>;
+  since: number | undefined;
+  connection: LinkLoss | undefined;
+  onFork: ((at: string) => void) | undefined;
+}) {
+  const id = row.kind === "turn" ? row.id : row.entry.id;
+  return (
+    <MessageScrollerItem messageId={id}>
+      {row.kind === "user" ? (
+        <UserMessage entry={row.entry} />
+      ) : row.kind === "compaction" ? (
+        <Compaction entry={row.entry} />
+      ) : (
+        <TurnView
+          row={row}
+          asking={asking}
+          last={last}
+          since={since}
+          connection={connection}
+          {...(onFork ? { onFork } : {})}
+        />
+      )}
+    </MessageScrollerItem>
+  );
+});
+
+const lastUser = (rows: Row[]) => rows.findLast((r) => r.kind === "user")?.entry.id;
+
+// ScrollHandle lets what is outside the conversation's scroller take the
+// reader to a row of it.
+function ScrollHandle({
+  into,
+}: {
+  into: { current: ((row: string, part?: string) => void) | null };
+}) {
+  const { scrollToMessage } = useMessageScroller();
+  useEffect(() => {
+    into.current = (row, part) =>
+      void scrollToMessage(
+        row,
+        part !== undefined ? { behavior: "smooth", part } : { behavior: "auto" },
+      );
+    return () => {
+      into.current = null;
+    };
+  }, [into, scrollToMessage]);
+  return null;
+}
+
+// EndOnSend goes to the end when the message this reader sent comes in,
+// from wherever they were, and follows the reply there; sends counts what
+// they sent. Messages that load or come from elsewhere leave them where
+// they are.
+function EndOnSend({ last, sends }: { last: string | undefined; sends: number }) {
+  const { scrollToEnd } = useMessageScroller();
+  const [follow] = useState(() => new SentFollow(last));
+  const counted = useRef(sends);
+  useEffect(() => {
+    if (sends !== counted.current) follow.sent();
+    counted.current = sends;
+    if (follow.arrived(last)) scrollToEnd({ behavior: "auto" });
+  }, [follow, last, sends, scrollToEnd]);
+  return null;
+}

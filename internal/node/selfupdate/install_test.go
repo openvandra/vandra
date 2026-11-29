@@ -1,0 +1,157 @@
+package selfupdate
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestInstallRejectsTamperedFile(t *testing.T) {
+	file := []byte("the release")
+	for _, tc := range []struct {
+		name string
+		body []byte
+		f    func(File) File
+	}{
+		{"sha256", []byte("THE RELEASE"), nil},
+		{"shorter", file[:5], nil},
+		{"longer", append(append([]byte(nil), file...), "and more"...), nil},
+		{"size in manifest", nil, func(f File) File { f.Size--; return f }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newReleaseServer(t, file)
+			s.body = tc.body
+			if tc.f != nil {
+				s.publishFile(100, s.key, tc.f(s.fileEntry()))
+			}
+			exe := writeFile(t, filepath.Join(t.TempDir(), "vandra"), "old")
+			u := s.updater("linux-amd64", exe)
+			r, ok, err := u.Check(t.Context())
+			if !ok || err != nil {
+				t.Fatalf("Check = %v, %v", ok, err)
+			}
+			if err := u.Install(t.Context(), r); err == nil {
+				t.Fatal("a tampered release installed")
+			}
+			assertFile(t, exe, "old")
+			assertOnly(t, filepath.Dir(exe), "vandra")
+		})
+	}
+}
+
+func TestInstallAbortsOversizedDownload(t *testing.T) {
+	s := newReleaseServer(t, bytes.Repeat([]byte("x"), 2048))
+	exe := writeFile(t, filepath.Join(t.TempDir(), "vandra"), "old")
+	u := s.updater("linux-amd64", exe)
+	u.MaxDownload = 1024
+	r, _, err := u.Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Install(t.Context(), r); err == nil {
+		t.Fatal("a release over the bound installed")
+	}
+	// A server sending more than the manifest says is cut off there.
+	s.body = bytes.Repeat([]byte("x"), 4096)
+	u.MaxDownload = 0
+	if err := u.Install(t.Context(), r); err == nil {
+		t.Fatal("a download beyond its size installed")
+	}
+	assertFile(t, exe, "old")
+}
+
+func TestInstallAppRequiresRunningAppsTeam(t *testing.T) {
+	for _, tc := range []struct {
+		name, team string
+		verify     error
+		installed  bool
+	}{
+		{"same team", "TEAM1", nil, true},
+		{"other team", "TEAM2", nil, false},
+		{"unsigned", "", nil, false},
+		{"invalid signature", "TEAM1", errors.New("invalid"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newReleaseServer(t, []byte("zip"))
+			parent := t.TempDir()
+			bundle := filepath.Join(parent, "Vandra.app")
+			exe := writeFile(t, filepath.Join(bundle, "Contents", "Helpers", "vandra"), "old")
+			u := s.updater("darwin-arm64", exe)
+			u.Unpack = func(_ context.Context, _, dir string) error {
+				writeFile(t, filepath.Join(dir, appName, "Contents", "Helpers", "vandra"), "new")
+				return nil
+			}
+			u.Codesign = fakeCodesign{bundle: bundle, team: tc.team, verify: tc.verify}
+			r, _, err := u.Check(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = u.Install(t.Context(), r)
+			if tc.installed != (err == nil) {
+				t.Fatalf("Install = %v", err)
+			}
+			want := "old"
+			if tc.installed {
+				want = "new"
+			}
+			assertFile(t, exe, want)
+			assertOnly(t, parent, "Vandra.app")
+		})
+	}
+}
+
+func TestInstallAppNeedsAppBundle(t *testing.T) {
+	s := newReleaseServer(t, []byte("zip"))
+	u := s.updater("darwin-arm64", writeFile(t, filepath.Join(t.TempDir(), "vandra"), "old"))
+	if u.Unsupported() == "" {
+		t.Fatal("a Node outside the app may install the app")
+	}
+}
+
+// fakeCodesign signs bundle with TEAM1 and anything else with team.
+type fakeCodesign struct {
+	bundle, team string
+	verify       error
+}
+
+func (c fakeCodesign) Verify(context.Context, string, string) error { return c.verify }
+
+func (c fakeCodesign) Team(_ context.Context, app string) (string, error) {
+	if app == c.bundle {
+		return "TEAM1", nil
+	}
+	return c.team, nil
+}
+
+func writeFile(t *testing.T, path, text string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func assertFile(t *testing.T, path, want string) {
+	t.Helper()
+	if b, err := os.ReadFile(path); err != nil || string(b) != want {
+		t.Fatalf("%s = %q, %v; want %q", path, b, err, want)
+	}
+}
+
+// assertOnly fails unless dir holds just name: nothing left of an update.
+func assertOnly(t *testing.T, dir, name string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != name {
+		t.Fatalf("%s holds %v, want only %s", dir, entries, name)
+	}
+}

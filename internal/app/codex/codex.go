@@ -1,0 +1,209 @@
+// Package codex drives Codex sessions through app-server, and
+// projects their transcripts from Codex's own rollout files.
+package codex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
+)
+
+// minVersion is the oldest Codex whose rollouts record items by the ids
+// app-server streams them under.
+var minVersion = [3]int{0, 163, 0}
+
+type Agent struct {
+	// Command is the codex executable.
+	Command string
+	// Home is Codex's home, where its settings and rollouts live.
+	Home string
+	// Private runs app-server as the Node's own process rather than the
+	// shared daemon, which Codex will not start with administrator rights.
+	Private bool
+
+	mu  sync.Mutex
+	rpc *rpc
+	// loaded holds the threads this connection has started or resumed,
+	// with the provider each runs with.
+	loaded map[string]string
+	// paths caches rollout files by thread id.
+	paths map[string]string
+	// children are the subagents' threads, by the call that spawned each.
+	children map[string]string
+	// models is what model/list last said.
+	models []nativeModel
+	// live are the turns running, by session id, to steer.
+	live map[string]*turn
+	// runs are the threads answering bridged conversations; closing is
+	// set while Close ends them.
+	runs     *bridgeconv.Runs[*run]
+	runsOnce sync.Once
+	// windows are the engine's models' context windows, as Codex said.
+	windows      bridgeconv.Windows
+	closing      bool
+	engineClosed chan struct{}
+	// engine is the app-server process the runs share, under engineMu.
+	engineMu sync.Mutex
+	engine   *engineProcess
+	// dial connects to app-server; nil selects the local server for Home.
+	dial func(ctx context.Context) (wire, error)
+}
+
+// New runs codex as command, or as found on PATH if command is empty, with
+// its home ($CODEX_HOME or ~/.codex).
+func New(command string) (*Agent, error) {
+	cmd, err := command, error(nil)
+	if cmd == "" {
+		if cmd, err = exec.LookPath("codex"); err != nil {
+			return nil, err
+		}
+	}
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		dir, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		home = filepath.Join(dir, ".codex")
+	}
+	return &Agent{Command: cmd, Home: home, Private: elevated()}, nil
+}
+
+func (a *Agent) env() []string {
+	return append(os.Environ(), "CODEX_HOME="+a.Home)
+}
+
+// Close ends bridged runs and drops the adapter's connection; its daemon
+// keeps running, but a private app-server ends.
+func (a *Agent) Close() {
+	a.closeAllRuns()
+	a.mu.Lock()
+	r := a.rpc
+	a.rpc = nil
+	a.mu.Unlock()
+	if r != nil {
+		r.close()
+	}
+}
+
+// connect returns a live connection to app-server, starting it and
+// connecting again as needed.
+func (a *Agent) connect(ctx context.Context) (*rpc, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.rpc != nil && a.rpc.alive() {
+		return a.rpc, nil
+	}
+	dial := a.dial
+	if dial == nil {
+		dial = a.dialLocal
+	}
+	w, err := dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r := newRPC(w)
+	if err := handshake(ctx, r); err != nil {
+		r.close()
+		return nil, err
+	}
+	a.rpc, a.loaded = r, map[string]string{}
+	return r, nil
+}
+
+func handshake(ctx context.Context, r *rpc) error {
+	var init struct {
+		UserAgent string `json:"userAgent"`
+	}
+	err := r.call(ctx, "initialize", map[string]any{
+		"capabilities": map[string]any{"experimentalApi": true},
+		"clientInfo":   map[string]any{"name": "vandra", "title": "Vandra", "version": "0"},
+	}, &init)
+	if err != nil {
+		return err
+	}
+	v, ok := version(init.UserAgent)
+	if !ok || less(v, minVersion) {
+		return fmt.Errorf("codex: need Codex %d.%d.%d or later, have %q", minVersion[0], minVersion[1], minVersion[2], init.UserAgent)
+	}
+	return r.notify(ctx, "initialized", map[string]any{})
+}
+
+// version reads x.y.z from a user agent such as "vandra/0.163.0 (...)".
+func version(ua string) ([3]int, bool) {
+	var v [3]int
+	_, rest, ok := strings.Cut(ua, "/")
+	if !ok {
+		return v, false
+	}
+	rest, _, _ = strings.Cut(rest, " ")
+	parts := strings.Split(rest, ".")
+	if len(parts) != 3 {
+		return v, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return v, false
+		}
+		v[i] = n
+	}
+	return v, true
+}
+
+func less(a, b [3]int) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return false
+}
+
+// TranscriptPath is the rollout file of s's thread. Before the thread
+// exists, or while its file cannot be found, it names no file.
+func (a *Agent) TranscriptPath(s app.SessionRef) string {
+	if !validThread(s.Native) {
+		return filepath.Join(a.Home, "sessions", "none")
+	}
+	a.mu.Lock()
+	p := a.paths[s.Native]
+	a.mu.Unlock()
+	if p != "" {
+		return p
+	}
+	matches, _ := filepath.Glob(filepath.Join(a.Home, "sessions", "*", "*", "*", "rollout-*-"+s.Native+".jsonl"))
+	if len(matches) != 1 {
+		return filepath.Join(a.Home, "sessions", "none")
+	}
+	a.remember(s.Native, matches[0])
+	return matches[0]
+}
+
+// validThread reports whether id can name a rollout file.
+func validThread(id string) bool {
+	return id != "" && !strings.ContainsAny(id, `/\*?[`)
+}
+
+// maxPaths bounds the rollout path cache.
+const maxPaths = 1024
+
+func (a *Agent) remember(thread, path string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.paths == nil || len(a.paths) >= maxPaths {
+		a.paths = map[string]string{}
+	}
+	a.paths[thread] = path
+}
+
+var errPolicy = errors.New("codex: thread does not have the policy Vandra asked for")

@@ -1,0 +1,386 @@
+/* The first launch and its scenes are a brand moment, drawn in the brand's ink
+   and paper; its colours are set on the scene, reversed in the dark. */
+.boil > g {
+  opacity: 0;
+}
+.boil > g:nth-child(1) {
+  animation: boil1 360ms steps(1) infinite;
+}
+.boil > g:nth-child(2) {
+  animation: boil2 360ms steps(1) infinite;
+}
+.boil > g:nth-child(3) {
+  animation: boil3 360ms steps(1) infinite;
+}
+@keyframes boil1 {
+  0% {
+    opacity: 1;
+  }
+  33.3% {
+    opacity: 0;
+  }
+}
+@keyframes boil2 {
+  0% {
+    opacity: 0;
+  }
+  33.3% {
+    opacity: 1;
+  }
+  66.6% {
+    opacity: 0;
+  }
+}
+@keyframes boil3 {
+  0% {
+    opacity: 0;
+  }
+  66.6% {
+    opacity: 1;
+  }
+}
+
+.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 700ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.fill {
+  animation: fade 260ms ease-out both;
+}
+
+.fade {
+  animation: fade 400ms ease-out both;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.tick {
+  display: inline-block;
+  animation: tick 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes tick {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+}
+
+.hop {
+  transform-origin: 50% 100%;
+  animation: hop 900ms cubic-bezier(0.3, 0, 0.3, 1) both;
+}
+@keyframes hop {
+  0% {
+    transform: translateY(-90px) scale(0.9, 1.1);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  55% {
+    transform: translateY(0) scale(0.9, 1.1);
+  }
+  70% {
+    transform: scale(1.18, 0.8);
+  }
+  85% {
+    transform: scale(0.95, 1.06);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.look {
+  animation: look 1400ms ease-in-out infinite;
+}
+@keyframes look {
+  0%,
+  20% {
+    transform: translateX(0);
+  }
+  35%,
+  55% {
+    transform: translateX(-3px);
+  }
+  70%,
+  90% {
+    transform: translateX(3px);
+  }
+}
+
+.dizzy {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin 700ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.joy {
+  transform-origin: 50% 100%;
+  animation: joy 700ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes joy {
+  40% {
+    transform: translateY(-12px) scale(0.95, 1.05);
+  }
+  75% {
+    transform: scale(1.08, 0.92);
+  }
+}
+
+.shiver {
+  animation: shiver 180ms linear infinite;
+}
+@keyframes shiver {
+  25% {
+    transform: translateX(-1px);
+  }
+  75% {
+    transform: translateX(1px);
+  }
+}
+
+.sweat {
+  animation: sweat 1200ms ease-in infinite;
+}
+@keyframes sweat {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+
+.opens {
+  transform-box: fill-box;
+  animation: opens 900ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes opens {
+  0% {
+    transform: scale(0.15, 0.6) translateY(14px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+.drop {
+  position: absolute;
+  top: 0;
+  width: 2.5px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--rain);
+  animation: fall var(--dur) linear infinite;
+}
+@keyframes fall {
+  from {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 0.85;
+  }
+  to {
+    transform: translateY(var(--h));
+    opacity: 0;
+  }
+}
+
+.cloud {
+  animation:
+    cloud 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    bob 2s ease-in-out 520ms infinite;
+}
+@keyframes cloud {
+  from {
+    transform: translateY(-16px) scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.soaked {
+  filter: grayscale(1);
+  transition: filter 900ms;
+}
+
+.march {
+  animation: march 600ms linear infinite;
+}
+@keyframes march {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+
+.turning {
+  animation: spin 4s linear infinite;
+}
+
+/* A step's scene settling in when it opens. */
+.enter {
+  animation: enter 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+.pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 150ms both;
+}
+@keyframes pop {
+  from {
+    transform: scale(0.2);
+  }
+}
+
+/* An awake critter breathing, and the umbrella it holds swaying. */
+.breathe {
+  transform-origin: 50% 100%;
+  animation: breathe 3.2s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    transform: scale(1.025, 0.975);
+  }
+}
+.sway {
+  transform-box: view-box;
+  animation: sway 3.6s ease-in-out 900ms infinite;
+}
+@keyframes sway {
+  25% {
+    transform: rotate(-3deg);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+
+.zz {
+  transform-box: fill-box;
+  animation: zz 2.4s ease-in-out infinite;
+}
+.zz + .zz {
+  animation-delay: 1.2s;
+}
+@keyframes zz {
+  0% {
+    opacity: 0;
+    transform: translate(-3px, 5px);
+  }
+  30%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(4px, -7px);
+  }
+}
+
+/* Ink dots bouncing in turn while something is on its way. */
+.dots > * {
+  animation: dot 900ms ease-in-out infinite;
+}
+.dots > :nth-child(2) {
+  animation-delay: 150ms;
+}
+.dots > :nth-child(3) {
+  animation-delay: 300ms;
+}
+@keyframes dot {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-6px);
+  }
+}
+
+.wiggles:hover .wiggle,
+.wiggles:focus-visible .wiggle {
+  animation: wiggle 520ms ease-in-out;
+}
+@keyframes wiggle {
+  25% {
+    transform: translateY(-3px) rotate(-2.5deg);
+  }
+  60% {
+    transform: translateY(-2px) rotate(2deg);
+  }
+}
+
+/* Something refused: a quick shake of the head. */
+.nudge {
+  animation: nudge 420ms ease-in-out both;
+}
+@keyframes nudge {
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+/* Last, so it wins over every animation above. */
+@media (prefers-reduced-motion: reduce) {
+  .scene,
+  .scene *,
+  .boil > g:nth-child(n) {
+    animation: none;
+    transition: none;
+  }
+  .draw {
+    stroke-dashoffset: 0;
+  }
+  .boil > g:nth-child(1) {
+    opacity: 1;
+  }
+  .drop {
+    display: none;
+  }
+}

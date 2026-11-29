@@ -1,0 +1,258 @@
+package node
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+func TestUpdateAutoCheckSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	var published []app.UpdateInfo
+	start := func() *updateManager {
+		return newUpdateManager(t.Context(), dir, 0, UpdateConfig{Version: "1.0.0"}, slog.New(slog.DiscardHandler), func(info app.UpdateInfo) {
+			published = append(published, info)
+		})
+	}
+	m := start()
+	if !m.info.AutoCheck {
+		t.Fatal("a new Node does not check for releases")
+	}
+	if _, err := m.SetUpdateAutoCheck(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(published) != 1 || published[0].AutoCheck {
+		t.Fatalf("published %+v", published)
+	}
+	if start().info.AutoCheck {
+		t.Fatal("turning checks off did not last")
+	}
+}
+
+// An install takes the release published when it starts: the one the last
+// check found may since have been replaced, or withdrawn.
+func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archives := map[string][]byte{"/a": tarred(t, "a"), "/b": tarred(t, "b"), "/c": tarred(t, "c")}
+	var envelope atomic.Pointer[[]byte]
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stable.json" {
+			_, _ = w.Write(*envelope.Load())
+			return
+		}
+		_, _ = w.Write(archives[r.URL.Path])
+	}))
+	t.Cleanup(srv.Close)
+	publish := func(built int64, version, path string, required ...bool) {
+		sum := sha256.Sum256(archives[path])
+		m, _ := json.Marshal(map[string]any{"version": version, "built": built, "required": len(required) > 0 && required[0], "files": map[string]any{
+			"linux-amd64": map[string]any{"url": srv.URL + path, "sha256": hex.EncodeToString(sum[:]), "size": len(archives[path])},
+		}})
+		b, _ := json.Marshal(map[string]string{
+			"manifest":  base64.StdEncoding.EncodeToString(m),
+			"signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, m)),
+		})
+		envelope.Store(&b)
+	}
+	start := func() (*updateManager, string) {
+		exe := filepath.Join(t.TempDir(), "vandra")
+		if err := os.WriteFile(exe, []byte("old"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m := newUpdateManager(t.Context(), t.TempDir(), 100, UpdateConfig{Version: "1.0.0", Manifest: srv.URL + "/stable.json"},
+			slog.New(slog.DiscardHandler), func(app.UpdateInfo) {})
+		m.updater.Key, m.updater.Client, m.updater.Exe, m.updater.Platform = pub, srv.Client(), exe, "linux-amd64"
+		m.info.Unsupported = ""
+		return m, exe
+	}
+	settled := func(m *updateManager) app.UpdateInfo {
+		m.wg.Wait()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.info
+	}
+	installed := func(exe string) string {
+		b, err := os.ReadFile(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	publish(200, "2.0.0", "/a")
+	m, exe := start()
+	m.CheckUpdate()
+	if info := settled(m); info.Available != "2.0.0" {
+		t.Fatalf("check found %q", info.Available)
+	}
+	publish(300, "3.0.0", "/b")
+	if _, err := m.InstallUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	if info := settled(m); info.State != app.UpdateReady || info.Available != "3.0.0" || installed(exe) != "b" {
+		t.Fatalf("installed %q as %+v", installed(exe), info)
+	}
+
+	m, exe = start()
+	m.CheckUpdate()
+	settled(m)
+	publish(50, "0.5.0", "/a")
+	if _, err := m.InstallUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	if info := settled(m); info.State != app.UpdateIdle || info.Error != "" || info.Available != "" || installed(exe) != "old" {
+		t.Fatalf("installed %q as %+v", installed(exe), info)
+	}
+
+	// One that never saw a release looks for it as it installs.
+	publish(400, "4.0.0", "/c")
+	m, exe = start()
+	if _, err := m.InstallUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	if info := settled(m); info.State != app.UpdateReady || info.Available != "4.0.0" || installed(exe) != "c" {
+		t.Fatalf("installed %q as %+v", installed(exe), info)
+	}
+
+	t.Run("required withdrawn before install", func(t *testing.T) {
+		publish(200, "2.0.0", "/a", true)
+		m, exe := start()
+		m.audit = func(string) error { publish(300, "3.0.0", "/b"); return nil }
+		m.CheckUpdate()
+		if info := settled(m); info.State != app.UpdateError || installed(exe) != "old" {
+			t.Fatalf("installed a release no longer required: file=%q, info=%+v", installed(exe), info)
+		}
+	})
+	t.Run("startup check installs and restarts", func(t *testing.T) {
+		publish(200, "2.0.0", "/a", true)
+		m, exe := start()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		m.ctx, m.first, m.every = ctx, time.Millisecond, time.Millisecond
+		m.restart = cancel
+		done := make(chan struct{})
+		go func() { m.run(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("required startup update never restarted")
+		}
+		if info := settled(m); info.State != app.UpdateReady || installed(exe) != "a" {
+			t.Fatalf("startup required update: file=%q, info=%+v", installed(exe), info)
+		}
+	})
+
+	t.Run("waits for agent installs", func(t *testing.T) {
+		publish(200, "2.0.0", "/a", true)
+		m, exe := start()
+		m.info.AutoCheck = true
+		var restarts int
+		m.restart = func() { restarts++ }
+		installing := true
+		m.reserve = func() (func(), error) {
+			if installing {
+				return nil, app.ErrAgentsInstalling
+			}
+			return func() {}, nil
+		}
+		// Asked for or required, the release takes the same reservation.
+		if _, err := m.InstallUpdate(); !errors.Is(err, app.ErrAgentsInstalling) {
+			t.Fatalf("an update asked while an agent installs: %v", err)
+		}
+		m.CheckUpdate()
+		if info := settled(m); installed(exe) != "old" || restarts != 0 || info.Available != "2.0.0" {
+			t.Fatalf("installed while an agent installs: file=%q, info=%+v, restarts=%d", installed(exe), info, restarts)
+		}
+		// The next check, with none under way, installs it.
+		installing = false
+		m.CheckUpdate()
+		if info := settled(m); installed(exe) != "a" || info.State != app.UpdateReady || restarts != 1 {
+			t.Fatalf("not installed once agents ended: file=%q, info=%+v, restarts=%d", installed(exe), info, restarts)
+		}
+	})
+
+	for _, test := range []struct {
+		name                                         string
+		built                                        int64
+		required, auto, tampered, unsigned, installs bool
+	}{
+		{name: "required", built: 200, required: true, auto: true, installs: true},
+		{name: "optional", built: 200, auto: true},
+		{name: "checks off", built: 200, required: true},
+		{name: "older required", built: 99, required: true, auto: true},
+		{name: "equal required", built: 100, required: true, auto: true},
+		{name: "tampered required", built: 200, auto: true, tampered: true},
+		{name: "unsigned required", built: 200, required: true, auto: true, unsigned: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			publish(test.built, "2.0.0", "/a", test.required)
+			if test.tampered || test.unsigned {
+				var env map[string]string
+				if err := json.Unmarshal(*envelope.Load(), &env); err != nil {
+					t.Fatal(err)
+				}
+				manifest, _ := base64.StdEncoding.DecodeString(env["manifest"])
+				manifest = bytes.Replace(manifest, []byte(`"required":false`), []byte(`"required":true`), 1)
+				env["manifest"] = base64.StdEncoding.EncodeToString(manifest)
+				if test.unsigned {
+					delete(env, "signature")
+				}
+				b, _ := json.Marshal(env)
+				envelope.Store(&b)
+			}
+			m, exe := start()
+			m.info.AutoCheck = test.auto
+			var audits, restarts int
+			m.audit = func(version string) error { audits++; return nil }
+			m.restart = func() { restarts++ }
+			m.CheckUpdate()
+			info := settled(m)
+			if test.installs {
+				if installed(exe) != "a" || info.State != app.UpdateReady || audits != 1 || restarts != 1 {
+					t.Fatalf("required install: file=%q, state=%+v, audits=%d, restarts=%d", installed(exe), info, audits, restarts)
+				}
+			} else if installed(exe) != "old" || audits != 0 || restarts != 0 {
+				t.Fatalf("unwanted install: file=%q, state=%+v, audits=%d, restarts=%d", installed(exe), info, audits, restarts)
+			}
+		})
+	}
+}
+
+func tarred(t *testing.T, content string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	w := tar.NewWriter(gz)
+	if err := w.WriteHeader(&tar.Header{Name: "vandra", Mode: 0o755, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write([]byte(content))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}

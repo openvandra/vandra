@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+// Collection "update" holds one row, "update": the build this Node runs
+// and the newest signed release for it. Required releases install when
+// automatic checks are on.
+message Update {
+  // version names the running build; built is when it was committed, in
+  // unix seconds, 0 for a development build, which is never offered one.
+  string version = 1;
+  int64 built = 2;
+  // available names a release newer than the running build, empty if
+  // none is known; notes is where it is described.
+  string available = 3;
+  string notes = 4;
+  UpdateState state = 5;
+  // error says why the last check or install failed.
+  string error = 6;
+  // auto_check has the Node look for releases on its own, on starting and
+  // once a day.
+  bool auto_check = 7;
+  // checked_ms is when the Node last heard from the release server, 0 if
+  // never.
+  int64 checked_ms = 8;
+  // unsupported says why this Node cannot install releases itself, empty
+  // when it can.
+  string unsupported = 9;
+  // restarts says the Node starts the new build itself once installed;
+  // otherwise it is ready once the Node is restarted.
+  bool restarts = 10;
+  // os_version is the release of the system the Node runs on: macOS's
+  // version such as "26.1", Windows' such as "11 (26100)", or a Linux
+  // distribution's name and version such as "Ubuntu 24.04.1 LTS"; empty
+  // if not known.
+  string os_version = 11;
+}
+
+enum UpdateState {
+  UPDATE_STATE_UNSPECIFIED = 0;
+  UPDATE_STATE_IDLE = 1;
+  UPDATE_STATE_CHECKING = 2;
+  UPDATE_STATE_DOWNLOADING = 3;
+  // The release is in place and runs once the Node restarts.
+  UPDATE_STATE_READY = 4;
+  UPDATE_STATE_ERROR = 5;
+}
+
+// Query "update.check" has the Node look for a release now and answers
+// with the Update as the check starts; the collection tells how it ends.
+message CheckUpdate {}
+
+// Query "update.install" has the Node download, check and install the
+// available release, answering with the Update as it starts. It fails as
+// "running" while agent turns run on the Node unless force is set, since
+// the Node restarts once the release is in place, and as "unavailable"
+// when there is nothing to install or the Node cannot install it. It
+// fails as "installing", forced or not, while an AgentOperation has not
+// ended, as the restart would cut its installer off.
+message InstallUpdate {
+  bool force = 1;
+}
+
+// Query "update.set" turns the Node's own checks on or off and answers
+// with the new Update.
+message SetUpdate {
+  bool auto_check = 1;
+}

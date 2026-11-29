@@ -1,0 +1,114 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	updateName    = "update"
+	maxUpdateText = 4 << 10
+)
+
+// ErrNoUpdate is returned by an Updates implementation, possibly wrapped,
+// when there is no release it can install.
+var ErrNoUpdate = errors.New("app: no release to install")
+
+// ErrAgentsInstalling is ReserveUpdate's while an agent is installed or
+// updated, which the Node's restart would cut off.
+var ErrAgentsInstalling = errors.New("agents are being installed or updated on this Node")
+
+// ErrUpdateReserved is ReserveUpdate's while another update holds it.
+var ErrUpdateReserved = errors.New("an update of this Node is under way")
+
+// Updates finds and installs releases of the Node, which clients see in
+// the "update" collection and drive with the "update.*" queries.
+type Updates interface {
+	// CheckUpdate starts looking for a release now.
+	CheckUpdate() UpdateInfo
+	// InstallUpdate starts installing the available release; ErrNoUpdate
+	// when there is none it can install.
+	InstallUpdate() (UpdateInfo, error)
+	// SetUpdateAutoCheck turns the Node's own checks on or off.
+	SetUpdateAutoCheck(on bool) (UpdateInfo, error)
+}
+
+// UpdateState is where the Node is in finding and installing a release.
+type UpdateState int
+
+const (
+	UpdateIdle UpdateState = iota
+	UpdateChecking
+	UpdateDownloading
+	UpdateReady
+	UpdateError
+)
+
+// UpdateInfo is the running build and the newest release, as SetUpdateInfo
+// publishes it.
+type UpdateInfo struct {
+	Version          string
+	Built            int64
+	Available, Notes string
+	State            UpdateState
+	Error            string
+	AutoCheck        bool
+	Checked          time.Time
+	Unsupported      string
+	Restarts         bool
+	OSVersion        string
+}
+
+// SetUpdateInfo replaces the "update" collection's row with info.
+func (a *App) SetUpdateInfo(ctx context.Context, info UpdateInfo) error {
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		b, err := proto.Marshal(updateRow(info))
+		if err != nil {
+			return err
+		}
+		return tx.Put(updateName, "update", b)
+	})
+}
+
+var updateStates = map[UpdateState]apppb.UpdateState{
+	UpdateIdle:        apppb.UpdateState_UPDATE_STATE_IDLE,
+	UpdateChecking:    apppb.UpdateState_UPDATE_STATE_CHECKING,
+	UpdateDownloading: apppb.UpdateState_UPDATE_STATE_DOWNLOADING,
+	UpdateReady:       apppb.UpdateState_UPDATE_STATE_READY,
+	UpdateError:       apppb.UpdateState_UPDATE_STATE_ERROR,
+}
+
+func updateRow(info UpdateInfo) *apppb.Update {
+	var checked int64
+	if !info.Checked.IsZero() {
+		checked = info.Checked.UnixMilli()
+	}
+	return &apppb.Update{
+		Version: truncate(info.Version, maxUpdateText), Built: info.Built,
+		Available: truncate(info.Available, maxUpdateText), Notes: truncate(info.Notes, maxUpdateText),
+		State: updateStates[info.State], Error: truncate(info.Error, maxUpdateText),
+		AutoCheck: info.AutoCheck, CheckedMs: checked,
+		Unsupported: truncate(info.Unsupported, maxUpdateText), Restarts: info.Restarts,
+		OsVersion: truncate(info.OSVersion, maxUpdateText),
+	}
+}
+
+// turnsRunning says whether any agent turn runs on this Node.
+func (a *App) turnsRunning() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.active) > 0
+}
+
+// AuditRequiredUpdate records an install initiated by this Node, without
+// attributing it to a client device.
+func (a *App) AuditRequiredUpdate(ctx context.Context, version string) error {
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		return a.auditEvent(tx, &apppb.AuditEvent{Kind: apppb.AuditKind_AUDIT_KIND_REQUIRED_UPDATE, Reason: truncate(version, maxUpdateText)})
+	})
+}

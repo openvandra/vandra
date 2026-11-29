@@ -1,0 +1,93 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+// Reattach follows the turn an earlier Node left app-server running for s.
+// Items finished meanwhile are in the thread's rollout; the requests still
+// waiting app-server sends again on resuming the thread.
+func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) error {
+	if s.Native == "" || s.Turn == "" {
+		return app.ErrNoTurn
+	}
+	r, err := a.connect(ctx)
+	if err != nil {
+		return err
+	}
+	// Before resuming, so that the requests sent again find a subscriber.
+	provider := ""
+	if s.Provider != nil {
+		provider = s.Provider.ID
+	}
+	msgs, stop := r.subscribe(s.Native, provider)
+	defer stop()
+	thread, err := a.thread(ctx, r, s, out)
+	if err != nil {
+		return err
+	}
+	last, err := lastTurn(ctx, r, thread)
+	if err != nil {
+		return err
+	}
+	// The thread's latest turn is another when the earlier Node stopped
+	// before starting this one.
+	if last == nil || !last.started(s.Turn) {
+		return app.ErrNoTurn
+	}
+	t := &turn{ctx: ctx, r: r, out: out, thread: thread, id: last.ID, cwd: s.Cwd, spawned: a.noteChild,
+		text: map[string]*partial{}, changes: map[string]json.RawMessage{}, asks: map[string]context.CancelFunc{}}
+	defer t.stopAsks()
+	if last.Status == "inProgress" {
+		return t.follow(msgs)
+	}
+	// It ended meanwhile, as its record says.
+	params, err := json.Marshal(map[string]json.RawMessage{"turn": last.raw})
+	if err != nil {
+		return err
+	}
+	_, err = t.completed(params)
+	return err
+}
+
+// listedTurn is a turn as thread/turns/list summarises it.
+type listedTurn struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Items  []struct {
+		Type     string `json:"type"`
+		ClientID string `json:"clientId"`
+	} `json:"items"`
+	raw json.RawMessage
+}
+
+// started says whether the turn took a prompt sent under clientID.
+func (t *listedTurn) started(clientID string) bool {
+	for _, it := range t.Items {
+		if it.Type == "userMessage" && it.ClientID == clientID {
+			return true
+		}
+	}
+	return false
+}
+
+// lastTurn is thread's latest turn as app-server records it, or nil.
+func lastTurn(ctx context.Context, r *rpc, thread string) (*listedTurn, error) {
+	var page struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	err := r.call(ctx, "thread/turns/list", map[string]any{
+		"threadId": thread, "limit": 1, "sortDirection": "desc", "itemsView": "summary",
+	}, &page)
+	if err != nil || len(page.Data) == 0 {
+		return nil, err
+	}
+	t := &listedTurn{raw: page.Data[0]}
+	if err := json.Unmarshal(t.raw, t); err != nil {
+		return nil, err
+	}
+	return t, nil
+}

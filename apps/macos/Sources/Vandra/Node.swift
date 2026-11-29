@@ -1,0 +1,182 @@
+import Foundation
+
+/// Node runs the bundled vandra Node, or uses one already running in the
+/// same directory, and starts it again when it fails.
+final class Node {
+    let binary: URL
+    let dir: URL
+    let logs: URL
+    let listen: String
+    let agents: String
+    /// Called on the main queue with the app identity and the Node's URL.
+    var onLink: (AppKey) -> Void = { _ in }
+    /// Called on the main queue when the Node keeps failing to start.
+    var onFailure: (String) -> Void = { _ in }
+
+    private var process: Process?
+    /// The write end of the Node's stdin: when this app ends, however it
+    /// ends, the pipe closes and the Node stops.
+    private var tether: Pipe?
+    private var stopping = false
+    private var linked = false
+    private var failures = 0
+    private var backoff: TimeInterval = 1
+    private var path: String?
+    private var networkName: String?
+
+    /// Where conversations in no project work; nil leaves it to the Node.
+    private let scratch: URL?
+
+    init(binary: URL, dir: URL, scratch: URL?, logs: URL, listen: String, agents: String) {
+        self.binary = binary
+        self.dir = dir
+        self.scratch = scratch
+        self.logs = logs
+        self.listen = listen
+        self.agents = agents
+    }
+
+    func start(networkName: String? = nil) {
+        if let networkName { self.networkName = networkName }
+        stopping = false
+        failures = 0
+        // Started again, as after joining another Network, it waits for
+        // the new Node's link.
+        linked = false
+        DispatchQueue.global().async {
+            // A Node already serving this directory, such as one run from a
+            // terminal, is used rather than replaced.
+            if let link = self.appKey() {
+                DispatchQueue.main.async { self.open(link) }
+                return
+            }
+            let path = loginPath()
+            DispatchQueue.main.async {
+                self.path = path
+                self.spawn()
+            }
+        }
+    }
+
+    /// detach ends the Node this app started, as for an update or a quit:
+    /// agents carry on with their turns, for the next Node to follow. It
+    /// calls done on the main queue, never before it returns.
+    func detach(then done: @escaping () -> Void) {
+        end(signal: SIGTERM, then: done)
+    }
+
+    private func end(signal: Int32, then done: @escaping () -> Void) {
+        stopping = true
+        guard let p = process, p.isRunning else { return DispatchQueue.main.async(execute: done) }
+        kill(p.processIdentifier, signal)
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(8)
+            while p.isRunning && Date() < deadline { usleep(50_000) }
+            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+            DispatchQueue.main.async(execute: done)
+        }
+    }
+
+    private func open(_ link: AppKey) {
+        networkName = nil
+        linked = true
+        onLink(link)
+    }
+
+    private func spawn() {
+        let p = Process()
+        p.executableURL = binary
+        p.arguments = [
+            "node", "--dir", dir.path, "--listen", listen, "--agents", agents,
+            "--invite=false", "--log", logs.appendingPathComponent("node.log").path, "--stdin-tether",
+        ]
+        if let networkName { p.arguments! += ["--network-name", networkName] }
+        if let scratch { p.arguments! += ["--scratch", scratch.path] }
+        var env = ProcessInfo.processInfo.environment
+        if let path { env["PATH"] = path }
+        p.environment = env
+        let tether = Pipe()
+        p.standardInput = tether
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = crashLog()
+        let started = Date()
+        p.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async { self?.ended(after: Date().timeIntervalSince(started)) }
+        }
+        do {
+            try p.run()
+        } catch {
+            onFailure(error.localizedDescription)
+            return
+        }
+        process = p
+        self.tether = tether
+        if !linked { waitForLink(p) }
+    }
+
+    private func ended(after ran: TimeInterval) {
+        process = nil
+        if stopping { return }
+        if ran > 60 {
+            backoff = 1
+            failures = 0
+        }
+        failures += 1
+        if !linked && failures >= 3 {
+            onFailure("The Node stopped right after starting.")
+            return
+        }
+        let delay = backoff
+        backoff = min(backoff * 2, 30)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, !self.stopping, self.process == nil else { return }
+            self.spawn()
+        }
+    }
+
+    private func waitForLink(_ p: Process) {
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(20)
+            while p.isRunning && Date() < deadline {
+                if let link = self.appKey() {
+                    DispatchQueue.main.async { self.open(link) }
+                    return
+                }
+                usleep(250_000)
+            }
+        }
+    }
+
+    /// appKey asks the Node for the identity this app uses only in memory.
+    private func appKey() -> AppKey? {
+        let p = Process()
+        p.executableURL = binary
+        p.arguments = ["app-key", "--dir", dir.path]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0,
+            let key = try? JSONDecoder().decode(AppKey.self, from: data),
+            key.url.scheme == "http", key.url.host != nil, key.url.fragment == nil
+        else { return nil }
+        return key
+    }
+
+    /// crashLog is where the Node's stderr goes: only what escapes its own
+    /// log, such as a crash, so it is cut back rather than rotated.
+    private func crashLog() -> FileHandle {
+        let url = logs.appendingPathComponent("node.err")
+        try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        if size > 1 << 20 { try? FileManager.default.removeItem(at: url) }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        guard let h = FileHandle(forWritingAtPath: url.path) else { return FileHandle.nullDevice }
+        h.seekToEndOfFile()
+        return h
+    }
+}

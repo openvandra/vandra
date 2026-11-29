@@ -1,0 +1,90 @@
+package agentcatalog
+
+import (
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Every argv the catalog runs is plain words for exec: nothing a shell
+// would read, nothing that elevates, and every variable known.
+func TestRecipesRunNothingThroughAShellOrElevated(t *testing.T) {
+	elevating := map[string]bool{"sudo": true, "doas": true, "su": true, "runas": true, "pkexec": true, "gsudo": true}
+	for _, goos := range []string{"darwin", "linux", "windows"} {
+		for _, r := range For(goos) {
+			if len(r.Methods) == 0 {
+				t.Errorf("%s has no method on %s", r.ID, goos)
+			}
+			if len(r.Names) == 0 || len(r.Version) == 0 || !strings.HasPrefix(r.Homepage, "https://") {
+				t.Errorf("%s is incomplete", r.ID)
+			}
+			for _, m := range r.Methods {
+				for _, src := range append([]Source{m.Latest}, slices.Collect(maps.Values(m.Channels))...) {
+					if !strings.HasPrefix(src.URL, "https://") {
+						t.Errorf("%s %v: latest source %q is not https", r.ID, m.Method, src.URL)
+					}
+				}
+				for _, q := range m.Requires {
+					if _, ok := ParseVersionString(q.Min); q.Min != "" && !ok {
+						t.Errorf("%s %v: minimum %q", r.ID, m.Method, q.Min)
+					}
+				}
+				if m.Script != "" {
+					u, err := url.Parse(m.Script)
+					if err != nil || u.Scheme != "https" || !slices.Contains(m.ScriptHosts, u.Hostname()) {
+						t.Errorf("%s %v: installer %q is not on its https hosts", r.ID, m.Method, m.Script)
+					}
+				}
+				if (m.UserPrefix == "") != (len(m.PrefixArgs) == 0) {
+					t.Errorf("%s %v: a user prefix needs its args, and only it", r.ID, m.Method)
+				}
+				for _, argv := range [][]string{m.Install, m.Update, m.PrefixArgs} {
+					for i, arg := range argv {
+						if strings.ContainsAny(arg, "|&;<>()$`\\\"'*?[]#~!\n") || (i == 0 && elevating[strings.ToLower(arg)]) {
+							t.Errorf("%s %v: argv %q", r.ID, m.Method, argv)
+						}
+					}
+					if len(argv) == 0 {
+						continue
+					}
+					v := Vars{Package: m.Package, Version: "1.2.3", Prefix: "/p", Script: "/tmp/x/install"}
+					if _, err := Expand(argv, v); err != nil {
+						t.Errorf("%s %v: %v", r.ID, m.Method, err)
+					}
+				}
+				if len(m.Install) == 0 {
+					t.Errorf("%s %v: no install argv", r.ID, m.Method)
+				}
+			}
+		}
+	}
+}
+
+func TestInstallArgvAddsPrefixArgsOnlyForAPrefix(t *testing.T) {
+	m := npmMethod("@scope/agent", unix, "~/.local", needNPM)
+	v := Vars{Package: m.Package, Version: "1.2.3"}
+	got, _ := m.InstallArgv(v)
+	if strings.Join(got, " ") != "npm install --global @scope/agent@1.2.3" {
+		t.Fatalf("got %q", got)
+	}
+	v.Prefix = "/home/u/.local"
+	got, _ = m.InstallArgv(v)
+	if strings.Join(got, " ") != "npm install --global @scope/agent@1.2.3 --prefix /home/u/.local" {
+		t.Fatalf("got %q", got)
+	}
+	// A value is never read for variables.
+	v.Package = "{version}"
+	if got, _ = m.InstallArgv(v); got[3] != "{version}@1.2.3" {
+		t.Fatalf("got %q", got)
+	}
+	// An update names its installation's prefix; without one it fails
+	// rather than updating whatever npm would choose.
+	if _, err := m.UpdateArgv(Vars{Package: "a", Version: "1"}); err == nil {
+		t.Fatal("updated without a prefix")
+	}
+	if _, err := brewMethod("agent").InstallArgv(Vars{Package: "agent", Prefix: "/p"}); err == nil {
+		t.Fatal("installed under a prefix the method has none for")
+	}
+}

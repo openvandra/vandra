@@ -1,0 +1,42 @@
+package acpagent
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+)
+
+// A mode the agent moves to by itself, between turns, is not taken for
+// the one last set: the next turn's level is put in force again.
+func TestALevelIsSetAgainAfterTheAgentMovesMode(t *testing.T) {
+	a := fake(t, fakeacp.Options{Modes: []string{"plan", "edit"}})
+	a.Levels = []*apppb.PermissionLevel{{Id: "plan"}, {Id: "edit"}}
+	a.Modes = map[string]string{"plan": "plan", "edit": "edit"}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Permission: "plan"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+		t.Fatal(err)
+	}
+	s.Native = out.bound
+
+	// The agent moves to edit and says so, outside any turn.
+	p, err := a.Process(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetMode(ctx(t), s.Native, "edit"); err != nil {
+		t.Fatal(err)
+	}
+	a.Update(acp.SessionNotification{SessionID: s.Native, Update: acp.SessionUpdate{SessionUpdate: acp.UpdateMode, CurrentModeID: "edit"}})
+
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := summary(items(t, a, s)); !strings.HasSuffix(got, "agent:Heard: two [plan ] | usage") {
+		t.Fatalf("transcript %s", got)
+	}
+}

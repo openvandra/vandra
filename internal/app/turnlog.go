@@ -1,0 +1,99 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const turnsPrefix = "turns/"
+
+func turnsOf(session string) string { return turnsPrefix + session }
+
+func turnID(n int64) string { return fmt.Sprintf("%016x", n) }
+
+func loadTurn(tx state.Tx, session, id string) (*apppb.Turn, bool, error) {
+	b, ok, err := tx.Get(turnsOf(session), id)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	r := &apppb.Turn{}
+	return r, true, proto.Unmarshal(b, r)
+}
+
+func saveTurn(tx state.Tx, session string, r *apppb.Turn) error {
+	b, err := proto.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return tx.Put(turnsOf(session), r.GetId(), b)
+}
+
+// begin stores t's record, marking where in the transcript it starts.
+func (a *App) begin(ctx context.Context, id string, t *turn) error {
+	if err := a.publish(ctx, id, t); err != nil {
+		return err
+	}
+	r := t.record
+	epoch, head := a.transcripts.head(id)
+	r.Epoch, r.Start = epoch, head
+	r.StartedMs, r.Unrecorded = time.Now().UnixMilli(), !t.woken
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		if t.woken {
+			start, err := wokenStart(tx, id, epoch, head)
+			if err != nil {
+				return err
+			}
+			r.Start = start
+		}
+		return saveTurn(tx, id, r)
+	})
+}
+
+// wokenStart is where a turn the agent began on its own starts: where the
+// turn before ended, as what the agent wrote since, such as the news that
+// woke it, is this turn's; head if that is not known, or if a process
+// outside the Node may have written since.
+func wokenStart(tx state.Tx, id string, epoch []byte, head uint64) (uint64, error) {
+	s, err := loadSession(tx, id)
+	if err != nil || s.GetTurns() < 2 || s.GetElsewhere() != nil {
+		return head, err
+	}
+	prev, ok, err := loadTurn(tx, id, turnID(s.GetTurns()-1))
+	if err != nil || !ok || prev.End == nil || !bytes.Equal(prev.GetEpoch(), epoch) || prev.GetEnd() > head {
+		return head, err
+	}
+	return prev.GetEnd(), nil
+}
+
+// ended completes t's record. The transcript then stands at head under
+// epoch; if the epoch changed since the turn started, start no longer
+// locates anything, unless the transcript was empty then.
+func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
+	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
+	if bytes.Equal(r.GetEpoch(), epoch) || r.GetStart() == 0 {
+		r.Epoch, r.End = epoch, &head
+	}
+}
+
+// abandon ends the latest turn of s, which no agent is running any more,
+// without knowing where it ended.
+func abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error {
+	if s.GetTurns() == 0 {
+		return nil
+	}
+	r, ok, err := loadTurn(tx, s.GetId(), turnID(s.GetTurns()))
+	if err != nil || !ok || r.GetOutcome() != nil {
+		return err
+	}
+	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
+	return saveTurn(tx, s.GetId(), r)
+}
+
+// turnName names a turn among all the Node's, as SessionRef.Turn.
+func turnName(session, turn string) string { return session + "/" + turn }

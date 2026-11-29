@@ -1,0 +1,125 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+func testWindow(id string) *apppb.LimitWindow {
+	return &apppb.LimitWindow{Id: id, Label: id, Kind: apppb.LimitKind_LIMIT_KIND_OTHER, UsedFraction: proto.Float64(.4), Status: apppb.LimitStatus_LIMIT_STATUS_OK}
+}
+
+func TestLimitsMergeBoundAndRejectMalformed(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	o := &output{a: f.app, id: sid, t: &turn{ctx: f.ctx}}
+	for i := 0; i < 12; i++ {
+		limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow(fmt.Sprint(i))}))
+	}
+	row := &apppb.ProviderLimits{}
+	limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], row))
+	if len(row.Windows) != MaxLimitWindows || row.Windows[0].GetId() != "11" || row.Windows[7].GetId() != "4" {
+		t.Fatalf("windows: %v", row)
+	}
+	if row.Windows[0].GetAgent() != "gate" || row.Windows[0].GetObservedAtMs() == 0 {
+		t.Fatalf("missing provenance: %v", row)
+	}
+	before := string(f.rows(limits)["home:gate"])
+	nan := testWindow("nan")
+	nan.UsedFraction = proto.Float64(math.NaN())
+	long := testWindow(strings.Repeat("x", 129))
+	for _, bad := range [][]*apppb.LimitWindow{{nil}, {nan}, {long}, {testWindow("duplicate"), testWindow("duplicate")}, make([]*apppb.LimitWindow, 9)} {
+		limitsMust(t, o.Limits(bad))
+		if string(f.rows(limits)["home:gate"]) != before {
+			t.Fatal("invalid observation changed the store")
+		}
+	}
+	sparse := testWindow("11")
+	sparse.UsedFraction = nil
+	sparse.Status = apppb.LimitStatus_LIMIT_STATUS_REACHED
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{sparse}))
+	limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], row))
+	if len(row.Windows) != 8 || row.Windows[0].UsedFraction != nil || row.Windows[0].GetStatus() != apppb.LimitStatus_LIMIT_STATUS_REACHED {
+		t.Fatalf("sparse update: %v", row)
+	}
+	cancelled, cancel := context.WithCancel(f.ctx)
+	cancel()
+	o.t.ctx = cancelled
+	if err := o.Limits([]*apppb.LimitWindow{testWindow("late")}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled update: %v", err)
+	}
+}
+
+func TestLimitsUseTurnProviderAndExcludeEndpoints(t *testing.T) {
+	f := newProvidedFixture(t)
+	create(f)
+	f.must("provider.save", endpoint())
+	o := &output{a: f.app, id: sid, t: &turn{ctx: f.ctx, ref: SessionRef{Provider: &Provider{ID: pid, Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT}}}}
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("five_hour")}))
+	if len(f.rows(limits)) != 0 {
+		t.Fatal("endpoint acquired plan limits")
+	}
+	// The selected provider in the session can change while the turn finishes.
+	p := endpoint()
+	p.Kind = apppb.ProviderKind_PROVIDER_KIND_ACCOUNT
+	p.Target, p.Dialects = nil, nil
+	f.must("provider.save", p)
+	o.t.ref.Provider.Kind = apppb.ProviderKind_PROVIDER_KIND_ACCOUNT
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("five_hour")}))
+	if len(f.rows(limits)) != 1 || f.rows(limits)[pid] == nil {
+		t.Fatal("observation was not attributed to the turn's provider")
+	}
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("late")}))
+	if len(f.rows(limits)) != 0 {
+		t.Fatal("deleted provider's row returned")
+	}
+}
+
+func limitsMust(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A plan's windows outlast a restart, but not their own reset: one that
+// reset while the Node was down no longer says what is used.
+func TestLimitsOutlastARestartButNotTheirReset(t *testing.T) {
+	for _, v := range Volatile {
+		if strings.HasPrefix(limits, v) {
+			t.Fatalf("limits are kept as volatile under %s", v)
+		}
+	}
+	f := newFixture(t)
+	now := time.Now().UnixMilli()
+	week, hours := testWindow("week"), testWindow("hours")
+	week.ResetsAtMs, hours.ResetsAtMs = now+86_400_000, now-1
+	reset := testWindow("reset")
+	reset.ResetsAtMs = now - 1
+	put := func(id string, windows ...*apppb.LimitWindow) {
+		b, _ := proto.Marshal(&apppb.ProviderLimits{Provider: id, Windows: windows})
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return tx.Put(limits, id, b) }))
+	}
+	put("plan", week, hours)
+	put("gone", reset)
+	limitsMust(t, f.app.pruneLimits(f.ctx))
+	rows := f.rows(limits)
+	row := &apppb.ProviderLimits{}
+	limitsMust(t, proto.Unmarshal(rows["plan"], row))
+	if len(row.GetWindows()) != 1 || row.GetWindows()[0].GetId() != "week" {
+		t.Fatalf("plan kept %v", row.GetWindows())
+	}
+	if _, ok := rows["gone"]; ok {
+		t.Fatal("a row of reset windows only was kept")
+	}
+}

@@ -1,0 +1,411 @@
+import type { LogHandler, Mirror, Remote, Row } from "@bowl42/keywire/state";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { heldLog, holdLog, type KeptLog, loadLog, saveLog } from "./logCache.ts";
+import { heldMirror, keepMirror, loadMirror } from "./mirrorCache.ts";
+
+// noRows stands for rows not yet told, where those count as none.
+export const noRows: readonly Row[] = [];
+
+// keepRowsAfterMs is how long a kept collection stays unchanged before it
+// is kept again.
+const keepRowsAfterMs = 2000;
+
+// useCollection mirrors a collection while the component is mounted; it is
+// undefined until the Node has told it once, so none is told from not yet.
+// With keep, the key of its Node, it is kept: shown next time at once as
+// it last was, from memory or storage, while the Node is asked again.
+export function useCollection(
+  client: Remote,
+  collection: string,
+  keep?: string,
+): Row[] | undefined {
+  const heldOf = () => {
+    const h = keep ? heldMirror(keep, collection) : undefined;
+    return h && sameBytes(h.node, client.key) ? h : undefined;
+  };
+  const [rows, setRows] = useState<Row[] | undefined>(() => heldOf()?.rows);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: heldOf reads only what the effect depends on.
+  useEffect(() => {
+    const held = heldOf();
+    setRows(held?.rows);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const save = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      const copy = mirror.copy();
+      if (keep && copy) void keepMirror(keep, collection, copy);
+    };
+    const onChange = () => {
+      if (!mirror.synced) return;
+      setRows([...mirror.rows()]);
+      if (keep && timer === undefined) timer = setTimeout(save, keepRowsAfterMs);
+    };
+    let mirror: Mirror;
+    try {
+      mirror = client.mirror(collection, onChange, held);
+    } catch (e) {
+      // A copy the mirror will not start from: it starts from nothing.
+      if (!held || !(e instanceof RangeError)) throw e;
+      mirror = client.mirror(collection, onChange);
+    }
+    let closed = false;
+    // What storage keeps shows until the Node is heard from.
+    if (keep && !held)
+      void loadMirror(keep, collection).then((copy) => {
+        if (!closed && copy && sameBytes(copy.node, client.key) && !mirror.synced)
+          setRows(copy.rows);
+      });
+    return () => {
+      closed = true;
+      if (timer !== undefined) save();
+      mirror.close();
+    };
+  }, [client, collection, keep]);
+  return rows;
+}
+
+// useCollections mirrors a collection on each of clients, in their order;
+// each is undefined until its Node has told it once.
+export function useCollections(clients: Remote[], collection: string): (Row[] | undefined)[] {
+  const [rows, setRows] = useState<(Row[] | undefined)[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The clients themselves, not the array holding them.
+  useEffect(() => {
+    setRows(clients.map(() => undefined));
+    const mirrors = clients.map((client, i) => {
+      const mirror = client.mirror(collection, () => {
+        if (!mirror.synced) return;
+        setRows((all) => all.map((r, j) => (j === i ? [...mirror.rows()] : r)));
+      });
+      return mirror;
+    });
+    return () => {
+      for (const mirror of mirrors) mirror.close();
+    };
+  }, [...clients, collection]);
+  return rows;
+}
+
+// LogView is what a client has of a log: its entries from offset base on,
+// under epoch.
+export interface LogView {
+  entries: Uint8Array[];
+  base: bigint;
+  epoch: Uint8Array;
+}
+
+// LogPages is a LogView that starts at the log's latest entries and can
+// load earlier ones.
+export interface LogPages extends LogView {
+  // loadEarlier fetches the entries before base; loading says it is.
+  loadEarlier: () => void;
+  loading: boolean;
+  // arrived is how much of the latest entries asked for has come, 0 to
+  // 1, while it is held and the log is known to hold them all.
+  arrived?: number;
+  // behind says what is shown is as it was kept, the Node yet to say it
+  // has sent what came since.
+  behind: boolean;
+}
+
+const emptyLog: LogView = { entries: [], base: 0n, epoch: new Uint8Array(0) };
+
+// maxBack bounds the entries read back past what was asked for, to reach
+// where a group starts; a longer group is shown from within.
+const maxBack = 2000;
+
+// maxAsk bounds the entries asked for at once, as the Node does.
+const maxAsk = 1024;
+
+// fillAsk is how many entries reading back to a group's start asks for
+// first.
+const fillAsk = 32;
+
+// needsFill says whether view, a log's latest entries, starts within a
+// group that has yet to be read back to its start. That is done once per
+// epoch: a group longer than maxBack is then shown from within, not read on
+// back maxBack entries at a time.
+export function needsFill(
+  view: LogView,
+  filled: Uint8Array | null,
+  starts: ((entry: Uint8Array) => boolean) | undefined,
+): boolean {
+  const first = view.entries[0];
+  return (
+    starts !== undefined &&
+    first !== undefined &&
+    view.base > 0n &&
+    filled !== view.epoch &&
+    !starts(first)
+  );
+}
+
+// groupCut is where, in entries whose first read were read back, a view
+// may start: at the latest group start that keeps at least want of them,
+// at their first without groups, or -1 if none of them starts one.
+export function groupCut(
+  entries: Uint8Array[],
+  read: number,
+  want: number,
+  starts: ((entry: Uint8Array) => boolean) | undefined,
+): number {
+  if (read < want) return -1;
+  if (!starts) return 0;
+  for (let i = read - want; i >= 0; i--) {
+    if (starts(entries[i] as Uint8Array)) return i;
+  }
+  return -1;
+}
+
+// arrivedOf is how much of a tail of tail entries held has, if the log
+// holds more than the tail, which a tail starting past the log's start
+// says; otherwise how many are coming is unknown.
+export function arrivedOf(held: LogView, tail: number): number | undefined {
+  if (held.base === 0n || tail === 0) return undefined;
+  return Math.min(1, held.entries.length / tail);
+}
+
+// holdMs bounds how long a catching-up log is held: a Node released
+// before batches said synced never says so, and a slow one is shown late.
+export const holdMs = 1000;
+
+// caughtUp follows a log for show, which is given each change to what is
+// shown. What comes while the subscription catches up (from from, the
+// entries already shown, or from a reset) is held and shown at once when
+// it reaches the log's end: a tail longer than a page comes in several
+// batches, and one cut through a turn shows a state it never had. Held
+// longer than holdMs, it shows as it is. Once caught up, each batch shows
+// as it comes. The Node sends no more while catching up than a tail, or
+// it starts over at one. close stops its timer. holding, if given, hears
+// what is held as it grows.
+export function caughtUp(
+  show: (next: (view: LogView) => LogView) => void,
+  from?: LogView,
+  holding?: (held: LogView) => void,
+): LogHandler & { close(): void } {
+  let held: LogView | undefined = from ?? emptyLog;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const release = () => {
+    stop();
+    const whole = held;
+    held = undefined;
+    if (whole) show(() => whole);
+  };
+  const wait = () => {
+    stop();
+    timer = setTimeout(release, holdMs);
+  };
+  // With nothing to show, the wait starts now.
+  if (!from) wait();
+  return {
+    reset: (base, epoch) => {
+      held = { entries: [], base, epoch };
+      holding?.(held);
+      wait();
+    },
+    entries: (_, batch, synced) => {
+      if (!held) {
+        show((v) => ({ ...v, entries: [...v.entries, ...batch] }));
+        return;
+      }
+      held = { ...held, entries: [...held.entries, ...batch] };
+      holding?.(held);
+      if (synced) release();
+      else if (timer === undefined) wait();
+    },
+    close: stop,
+  };
+}
+
+// keepAfterMs is how long a log's view stays unchanged before it is kept.
+const keepAfterMs = 2000;
+
+// useLog follows a log while the component is mounted, from its last tail
+// entries; loadEarlier pages back step entries at a time. With starts,
+// which says whether an entry begins a group (such as a turn), it reads
+// on back until the first entry it holds does, so no group is cut short.
+// With keep, its latest entries are kept under that name: shown from there
+// at once next time, and followed on from them. With opening, a log held
+// nowhere is followed from where it says, if it can: so many bytes of its
+// latest entries rather than tail of them, which can be megabytes; where
+// it says nothing, from the last tail entries. With earlier, loadEarlier
+// reads back as many entries as it says, step where it says nothing.
+export function useLog(
+  client: Remote,
+  log: string,
+  {
+    tail = 400,
+    step = 200,
+    starts,
+    keep,
+    opening,
+    earlier,
+  }: {
+    tail?: number;
+    step?: number;
+    starts?: (entry: Uint8Array) => boolean;
+    keep?: string;
+    opening?: () => Promise<{ epoch: Uint8Array; offset: bigint } | undefined>;
+    earlier?: (epoch: Uint8Array, before: bigint) => Promise<number | undefined>;
+  } = {},
+): LogPages {
+  // What this page last showed of the log shows at once, before storage
+  // or the Node is heard from.
+  const heldOf = () => {
+    const h = keep ? heldLog(keep) : undefined;
+    return h && keptFor(h, log, client.key) ? h : undefined;
+  };
+  const [view, setView] = useState<LogView>(() => heldOf() ?? emptyLog);
+  const [loading, setLoading] = useState(false);
+  const [arrived, setArrived] = useState<number>();
+  const [behind, setBehind] = useState(true);
+  const current = useRef(view);
+  current.current = view;
+  const filled = useRef<Uint8Array | null>(null);
+  const openingRef = useRef(opening);
+  openingRef.current = opening;
+  const earlierRef = useRef(earlier);
+  earlierRef.current = earlier;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: heldOf reads only what the effect depends on.
+  useEffect(() => {
+    let sub: { close(): void } | undefined;
+    let closed = false;
+    let stopHold = () => {};
+    const follow = (from?: LogView) => {
+      if (closed) return;
+      setView(from ?? emptyLog);
+      const handler = caughtUp(setView, from, (held) => setArrived(arrivedOf(held, tail)));
+      stopHold = handler.close;
+      const heard: LogHandler = {
+        reset: (offset, epoch) => handler.reset?.(offset, epoch),
+        entries: (offset, batch, synced) => {
+          handler.entries(offset, batch, synced);
+          if (synced) setBehind(false);
+        },
+      };
+      sub = client.log(log, heard, {
+        tail,
+        ...(from && {
+          from: { epoch: from.epoch, offset: from.base + BigInt(from.entries.length) },
+        }),
+      });
+    };
+    // fresh follows a log held nowhere, from where opening says.
+    const fresh = () => {
+      const open = openingRef.current;
+      if (!open) return follow();
+      open().then(
+        (at) => follow(at && { epoch: at.epoch, base: at.offset, entries: [] }),
+        () => follow(),
+      );
+    };
+    setArrived(undefined);
+    setBehind(true);
+    const held = heldOf();
+    if (held) follow(held);
+    else if (keep) {
+      setView(emptyLog);
+      void loadLog(keep).then((saved) =>
+        saved && keptFor(saved, log, client.key) ? follow(saved) : fresh(),
+      );
+    } else fresh();
+    return () => {
+      closed = true;
+      stopHold();
+      sub?.close();
+    };
+  }, [client, log, tail, keep]);
+
+  // What is shown is held at once and kept in storage once it settles, or
+  // as the log is left.
+  const unkept = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    if (!keep || view.epoch.length === 0) return;
+    const node = client.key;
+    if (!node) return;
+    const copy: KeptLog = { ...view, node, collection: log };
+    holdLog(keep, copy);
+    const save = () => {
+      unkept.current = undefined;
+      void saveLog(keep, copy);
+    };
+    unkept.current = save;
+    const timer = setTimeout(save, keepAfterMs);
+    return () => clearTimeout(timer);
+  }, [keep, view, client, log]);
+  useEffect(() => () => unkept.current?.(), []);
+
+  // readBack reads at least want entries before the view, then on to
+  // where a group starts, asking for more each time: a long group is
+  // read in a few asks, not one for each step.
+  const readBack = useCallback(
+    async (want: number) => {
+      const from = current.current;
+      let { base, entries } = from;
+      let read = 0;
+      // Reading back to where a group starts asks for few at first: the
+      // start is often near, and entries can be large.
+      let ask = want === 0 ? Math.min(step, fillAsk) : Math.min(want, maxAsk);
+      let cut = groupCut(entries, read, want, starts);
+      while (base > 0n && (read < want || (cut < 0 && read < want + maxBack))) {
+        const earlier = await client.readLog(log, from.epoch, base, ask);
+        ask = Math.min(ask * 2, maxAsk);
+        if (!sameBytes(earlier.epoch, from.epoch) || earlier.entries.length === 0) break;
+        base = earlier.offset;
+        entries = [...earlier.entries, ...entries];
+        read += earlier.entries.length;
+        cut = groupCut(entries, read, want, starts);
+      }
+      // What was read before the group start is left for a later read.
+      if (cut > 0) {
+        base += BigInt(cut);
+        entries = entries.slice(cut);
+      }
+      // Kept only if the view is still where it was read from: after a
+      // reset the subscription has started over.
+      setView((v) =>
+        v.epoch === from.epoch && v.base === from.base
+          ? {
+              ...v,
+              base,
+              entries: [...entries.slice(0, entries.length - from.entries.length), ...v.entries],
+            }
+          : v,
+      );
+    },
+    [client, log, step, starts],
+  );
+
+  const loadEarlier = useCallback(() => {
+    if (current.current.base === 0n || loading) return;
+    setLoading(true);
+    const { epoch, base } = current.current;
+    (earlierRef.current?.(epoch, base) ?? Promise.resolve(undefined))
+      .then((n) => readBack(n ?? step))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [readBack, step, loading]);
+
+  // The latest entries may start within a group: it is read whole, once.
+  useEffect(() => {
+    if (loading || !needsFill(view, filled.current, starts)) return;
+    filled.current = view.epoch;
+    setLoading(true);
+    readBack(0)
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [view, starts, loading, readBack]);
+
+  return { ...view, loadEarlier, loading, behind, ...(arrived !== undefined && { arrived }) };
+}
+
+// keptFor says kept is a copy of log on the Node whose key is node.
+const keptFor = (kept: KeptLog, log: string, node: Uint8Array | undefined) =>
+  kept.collection === log && sameBytes(kept.node, node);
+
+function sameBytes(a: Uint8Array, b: Uint8Array | undefined): boolean {
+  return b !== undefined && a.length === b.length && a.every((v, i) => v === b[i]);
+}

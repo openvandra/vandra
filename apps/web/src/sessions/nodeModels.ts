@@ -1,0 +1,261 @@
+import type { Mirror, Remote } from "@bowl42/keywire/state";
+import { fromBinary } from "@bufbuild/protobuf";
+import {
+  AGENTS,
+  AppCommands,
+  AUDIT,
+  CHILD_DEFAULTS,
+  type ChildDefaults,
+  decodeAgent,
+  decodeAuditEvent,
+  decodeChildDefaults,
+  decodeHourUsage,
+  decodeMissingAgent,
+  decodePairing,
+  decodePastSession,
+  decodeProvider,
+  decodeProviderLimits,
+  decodeRequest,
+  decodeReview,
+  decodeSession,
+  decodeSessionUsage,
+  decodeShare,
+  HISTORY,
+  type HourUsage,
+  LIMITS,
+  MISSING_AGENTS,
+  PAIRINGS,
+  PROJECT_CHILD_DEFAULTS,
+  PROJECTS,
+  PROVIDERS,
+  type Project,
+  ProjectSchema,
+  REQUESTS,
+  REVIEWS,
+  SESSIONS,
+  SHARES,
+  USAGE,
+  USAGE_HOURS,
+  usageId,
+} from "@vandra/app";
+import { useEffect, useRef, useState } from "react";
+import { wholeBlobs } from "../node/blobs.ts";
+import { KeptCommands, type Unsent } from "../node/keptCommands.ts";
+import { loadMirrors, saveMirror } from "../node/mirrorCache.ts";
+import type { NodeClient } from "../node/nodes.ts";
+import { FaviconCache } from "./faviconCache.ts";
+import { ImageCache } from "./imageCache.ts";
+import { nodeSync } from "./nodeSync.ts";
+
+// emptyNodeModel is a model of a Node yet to be mirrored. Given the Node's
+// key, the messages written to it are kept until it takes them.
+export function emptyNodeModel(client: Remote, node?: string) {
+  const direct = new AppCommands(client);
+  const kept =
+    node === undefined
+      ? undefined
+      : new KeptCommands(node, client, Date.now, (data) => direct.upload(data));
+  return {
+    client,
+    commands: new AppCommands(
+      kept
+        ? {
+            command: (name: string, payload?: Uint8Array) => kept.command(name, payload),
+            writeBlob: client.writeBlob.bind(client),
+          }
+        : client,
+    ),
+    kept,
+    // unsent are the messages written that the Node has yet to take.
+    unsent: [] as Unsent[],
+    images: new ImageCache(wholeBlobs(client)),
+    favicons: new FaviconCache(wholeBlobs(client)),
+    shares: [] as ReturnType<typeof decodeShare>[],
+    reviews: [] as ReturnType<typeof decodeReview>[],
+    audit: [] as ReturnType<typeof decodeAuditEvent>[],
+    projects: [] as Project[],
+    sessions: [] as ReturnType<typeof decodeSession>[],
+    // Absence is meaningful only after the view's mirrors have caught up.
+    synced: false,
+    composerSynced: false,
+    requests: [] as ReturnType<typeof decodeRequest>[],
+    history: [] as ReturnType<typeof decodePastSession>[],
+    agents: [] as ReturnType<typeof decodeAgent>[],
+    // missing are the agents the Node looked for and did not find.
+    missing: [] as ReturnType<typeof decodeMissingAgent>[],
+    providers: [] as ReturnType<typeof decodeProvider>[],
+    // childDefaults is what sessions agents start run, as the Node holds
+    // the Network's setting; projectDefaults, its projects' overrides.
+    childDefaults: undefined as ChildDefaults | undefined,
+    projectDefaults: new Map<string, ChildDefaults>(),
+    limits: new Map<string, ReturnType<typeof decodeProviderLimits>>(),
+    pairings: [] as ReturnType<typeof decodePairing>[],
+    usage: new Map<string, ReturnType<typeof decodeSessionUsage>>(),
+    // hours are what the Node's agents used, by hour, kept from the start so
+    // that a page shows its spend as soon as it opens.
+    hours: [] as HourUsage[],
+  };
+}
+export type NodeModel = ReturnType<typeof emptyNodeModel>;
+
+// collectionsOf are what a model mirrors of its Node, and how each sets
+// the model from its rows.
+function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: string[]) => void][] {
+  return [
+    [CHILD_DEFAULTS, (rows) => (model.childDefaults = rows[0] && decodeChildDefaults(rows[0]))],
+    [
+      PROJECT_CHILD_DEFAULTS,
+      (rows, ids) =>
+        (model.projectDefaults = new Map(
+          rows.map((data, i) => [ids[i]!, decodeChildDefaults(data)]),
+        )),
+    ],
+    [PROJECTS, (rows) => (model.projects = rows.map((data) => fromBinary(ProjectSchema, data)))],
+    [SESSIONS, (rows) => (model.sessions = rows.map(decodeSession))],
+    [SHARES, (rows) => (model.shares = rows.map(decodeShare))],
+    [REVIEWS, (rows) => (model.reviews = rows.map(decodeReview))],
+    [AUDIT, (rows) => (model.audit = rows.map(decodeAuditEvent))],
+    [REQUESTS, (rows) => (model.requests = rows.map(decodeRequest))],
+    [HISTORY, (rows) => (model.history = rows.map(decodePastSession))],
+    [AGENTS, (rows) => (model.agents = rows.map(decodeAgent))],
+    [MISSING_AGENTS, (rows) => (model.missing = rows.map(decodeMissingAgent))],
+    [PROVIDERS, (rows) => (model.providers = rows.map(decodeProvider))],
+    [
+      LIMITS,
+      (rows) =>
+        (model.limits = new Map(
+          rows.map((data) => {
+            const row = decodeProviderLimits(data);
+            return [row.provider, row];
+          }),
+        )),
+    ],
+    [PAIRINGS, (rows) => (model.pairings = rows.map(decodePairing))],
+    [USAGE_HOURS, (rows) => (model.hours = rows.map(decodeHourUsage))],
+    [
+      USAGE,
+      (rows) =>
+        (model.usage = new Map(
+          rows.map((data) => {
+            const row = decodeSessionUsage(data);
+            return [usageId(row.agent, row.native), row];
+          }),
+        )),
+    ],
+  ];
+}
+
+// keepAfterMs is how long a mirror stays unchanged before it is kept, so
+// that a burst of changes is kept once.
+const keepAfterMs = 3000;
+
+interface Held {
+  model: NodeModel;
+  mirrors: Mirror[];
+  // keeping are the mirrors changed since last kept, each with its timer.
+  keeping: Map<Mirror, ReturnType<typeof setTimeout>>;
+}
+
+// Reconcile by client so path and roster changes never reset live mirrors.
+// Each Node's mirrors start from what was kept of them, so a Node out of
+// reach still shows as it last was.
+export function useNodeModels(nodes: NodeClient[]): Map<string, NodeModel> {
+  const held = useRef(new Map<string, Held>());
+  const [models, setModels] = useState(new Map<string, NodeModel>());
+  useEffect(() => {
+    const publish = () =>
+      setModels(new Map([...held.current].map(([key, { model }]) => [key, { ...model }])));
+    const clients = new Map(nodes.map(({ entry, client }) => [entry.key, client]));
+    for (const [key, value] of held.current) {
+      if (clients.get(key) === value.model.client) continue;
+      release(key, value);
+      held.current.delete(key);
+    }
+    for (const { entry, client } of nodes) {
+      if (held.current.has(entry.key)) continue;
+      const model = emptyNodeModel(client, entry.key);
+      const h: Held = { model, mirrors: [], keeping: new Map() };
+      void model.kept?.start(() => {
+        model.unsent = model.kept?.unsent() ?? [];
+        publish();
+      });
+      held.current.set(entry.key, h);
+      const collections = collectionsOf(model);
+      void loadMirrors(
+        entry.key,
+        collections.map(([c]) => c),
+      ).then((copies) => {
+        if (held.current.get(entry.key) !== h) return;
+        for (const [collection, update] of collections) {
+          const mirror: Mirror = client.mirror(
+            collection,
+            () => {
+              const rows = [...mirror.rows()];
+              update(
+                rows.map((r) => r.data),
+                rows.map((r) => r.id),
+              );
+              Object.assign(model, nodeSync(h.mirrors));
+              keepSoon(entry.key, h, mirror);
+              publish();
+            },
+            copies.get(collection),
+          );
+          h.mirrors.push(mirror);
+          if (copies.has(collection)) {
+            const rows = [...mirror.rows()];
+            update(
+              rows.map((r) => r.data),
+              rows.map((r) => r.id),
+            );
+          }
+        }
+        Object.assign(model, nodeSync(h.mirrors));
+        publish();
+      });
+    }
+    publish();
+  }, [nodes]);
+  useEffect(() => {
+    const flush = () => {
+      for (const [key, h] of held.current) keepNow(key, h);
+    };
+    addEventListener("pagehide", flush);
+    return () => {
+      removeEventListener("pagehide", flush);
+      for (const [key, h] of held.current) release(key, h);
+      held.current.clear();
+    };
+  }, []);
+  return models;
+}
+
+function keepSoon(node: string, h: Held, mirror: Mirror) {
+  if (h.keeping.has(mirror)) return;
+  h.keeping.set(
+    mirror,
+    setTimeout(() => {
+      h.keeping.delete(mirror);
+      keep(node, mirror);
+    }, keepAfterMs),
+  );
+}
+
+function keepNow(node: string, h: Held) {
+  for (const [mirror, timer] of h.keeping) {
+    clearTimeout(timer);
+    keep(node, mirror);
+  }
+  h.keeping.clear();
+}
+
+function keep(node: string, mirror: Mirror) {
+  const copy = mirror.copy();
+  if (copy) void saveMirror(node, mirror.collection, copy);
+}
+
+function release(node: string, h: Held) {
+  keepNow(node, h);
+  h.model.kept?.close();
+  for (const mirror of h.mirrors) mirror.close();
+}

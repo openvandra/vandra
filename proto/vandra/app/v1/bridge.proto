@@ -1,0 +1,224 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+import "vandra/app/v1/app.proto";
+
+// A bridge serves an agent's model requests through another agent's own
+// sign-in: a front speaks the API the agent calls and turns each request
+// into a BridgeTurn; an engine answers it with BridgeEvents, on this Node or
+// another. Neither knows the other's API.
+
+// BridgeTurn is one model request: the whole conversation so far, the
+// tools the model may call and how to answer.
+message BridgeTurn {
+  // conversation names the conversation the request continues, as its
+  // client tells; requests of one conversation share it.
+  string conversation = 1;
+  string system = 2;
+  repeated BridgeItem items = 3;
+  repeated BridgeTool tools = 4;
+  // model is the model the client asked for, in its own terms.
+  string model = 5;
+  // effort is the reasoning effort asked: low, medium, high, xhigh or max;
+  // empty is the engine's own.
+  string effort = 6;
+  // max_tokens bounds the answer; zero is the engine's own.
+  int32 max_tokens = 7;
+}
+
+// BridgeItem is one part of a conversation, in order.
+message BridgeItem {
+  oneof kind {
+    // user and assistant are text said.
+    string user = 1;
+    string assistant = 2;
+    BridgeThinking thinking = 3;
+    BridgeToolCall call = 4;
+    BridgeToolResult result = 5;
+    // image is an image the user showed.
+    BridgeImage image = 6;
+  }
+}
+
+message BridgeThinking {
+  string text = 1;
+  // signature is the engine's own, kept with the text it signs.
+  string signature = 2;
+}
+
+message BridgeToolCall {
+  // id is unique in the conversation; its result names it.
+  string id = 1;
+  string name = 2;
+  // arguments is a JSON object.
+  string arguments = 3;
+}
+
+message BridgeToolResult {
+  string call_id = 1;
+  string text = 2;
+  repeated BridgeImage images = 3;
+  bool error = 4;
+}
+
+message BridgeImage {
+  // media_type is image/png, image/jpeg, image/gif or image/webp.
+  string media_type = 1;
+  bytes data = 2;
+}
+
+message BridgeTool {
+  string name = 1;
+  string description = 2;
+  // schema is the JSON Schema of its arguments, an object.
+  string schema = 3;
+}
+
+// BridgeEvent is a step of an answer. Text and thinking come in pieces; a
+// tool call comes whole; usage may come more than once, each replacing the
+// last; stop or error ends the answer.
+message BridgeEvent {
+  oneof kind {
+    string text = 1;
+    BridgeThinking thinking = 2;
+    BridgeToolCall call = 3;
+    BridgeUsage usage = 4;
+    BridgeStop stop = 5;
+    BridgeError error = 6;
+    // model is the model answering, in the engine's terms, before anything
+    // else.
+    string model = 7;
+    // seed, before anything else, asks the caller for its agent's own
+    // record of the conversation, which it answers with a BridgeSeed; it
+    // is never passed on to the agent asking.
+    bool seed = 8;
+  }
+}
+
+// BridgeSeed is the asking session's agent's own record of its
+// conversation, as the agent wrote it, for an engine of the same agent to
+// go on from: empty where there is none.
+message BridgeSeed {
+  // agent is the asking session's agent.
+  string agent = 1;
+  // record is the end of its transcript, from the start of a line.
+  bytes record = 2;
+  // whole is set when record is the whole transcript.
+  bool whole = 3;
+}
+
+message BridgeUsage {
+  int64 input = 1;
+  int64 output = 2;
+  int64 cache_read = 3;
+  int64 cache_write = 4;
+  // reasoning is how much of output was reasoning, where the engine says.
+  optional int64 reasoning = 5;
+  // context_window is the context window of the model answering, in
+  // tokens, where the engine knows it.
+  int64 context_window = 6;
+}
+
+enum BridgeStopReason {
+  BRIDGE_STOP_REASON_UNSPECIFIED = 0;
+  // END is a finished answer.
+  BRIDGE_STOP_REASON_END = 1;
+  // TOOL waits for the results of the calls made.
+  BRIDGE_STOP_REASON_TOOL = 2;
+  // LENGTH ran into max_tokens.
+  BRIDGE_STOP_REASON_LENGTH = 3;
+  // REFUSED was refused by the model.
+  BRIDGE_STOP_REASON_REFUSED = 4;
+}
+
+message BridgeStop {
+  BridgeStopReason reason = 1;
+}
+
+enum BridgeErrorKind {
+  BRIDGE_ERROR_KIND_UNSPECIFIED = 0;
+  // INVALID is a request the engine cannot serve as asked.
+  BRIDGE_ERROR_KIND_INVALID = 1;
+  // QUOTA is a sign-in out of its plan's limits until reset_ms.
+  BRIDGE_ERROR_KIND_QUOTA = 2;
+  // AUTH is a sign-in that no longer works.
+  BRIDGE_ERROR_KIND_AUTH = 3;
+  // BUSY is an engine or model too busy to answer now.
+  BRIDGE_ERROR_KIND_BUSY = 4;
+  // REFUSED is a caller the engine does not serve.
+  BRIDGE_ERROR_KIND_REFUSED = 5;
+  // FAILED is anything else.
+  BRIDGE_ERROR_KIND_FAILED = 6;
+}
+
+message BridgeError {
+  BridgeErrorKind kind = 1;
+  string message = 2;
+  int64 reset_ms = 3;
+}
+
+// EngineOpen opens a bridged turn on the Node whose agent answers it: the
+// agent, and the answering Node's provider it answers with, empty for its
+// own sign-in. Only the Nodes of the Network open one.
+message EngineOpen {
+  string agent = 1;
+  string provider = 2;
+  // session is the uri of the opening Node's session asking, empty for a
+  // caller outside a session.
+  string session = 3;
+}
+
+// Query "bridge.release" tells the Node whose agent answers bridges that
+// a session of the asking Node is done with them: its runs end.
+message ReleaseBridge {
+  string agent = 1;
+  // session is a uri of the asking Node's sessions.
+  string session = 2;
+}
+
+// Query "bridges.engines" lists the agents of a Node that answer bridges, for
+// the Network's devices to bridge to.
+message ListEngines {}
+
+message Engines {
+  repeated Engine engines = 1;
+}
+
+// Engine is an agent that answers bridges, with its own sign-in or with any
+// of the providers listed.
+message Engine {
+  string agent = 1;
+  string name = 2;
+  // models are the agent's own, as with its own sign-in.
+  repeated Model models = 3;
+  // providers are the Node's providers the agent can answer with; never a
+  // bridge.
+  repeated EngineProvider providers = 4;
+}
+
+message EngineProvider {
+  string id = 1;
+  string name = 2;
+  ProviderKind kind = 3;
+  // models are the ids it offers; none offers the agent's own.
+  repeated string models = 4;
+}
+
+// Query "bridge.open" gives a Node's agents a bridge to agent engine on
+// Node node, with that Node's provider engine_provider or the agent's own
+// sign-in: the bridge the Node already keeps for them, or a new one named
+// name.
+message OpenBridge {
+  string node = 1;
+  string engine = 2;
+  string engine_provider = 3;
+  string name = 4;
+}
+
+message BridgeOpened {
+  // provider is the bridge's id, as a session's provider.
+  string provider = 1;
+}

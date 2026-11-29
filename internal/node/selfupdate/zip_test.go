@@ -1,0 +1,128 @@
+package selfupdate
+
+import (
+	"archive/zip"
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func zipped(t *testing.T, files ...string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, name := range files {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte("new " + name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// A Windows release is a zip of vandra.exe, which takes the running one's
+// place. The one it replaced is moved aside, where it may run on, as the
+// service's supervisor does through every update; once it no longer runs,
+// Tidy removes it.
+func TestInstallWindowsRelease(t *testing.T) {
+	dir := t.TempDir()
+	exe := writeFile(t, filepath.Join(dir, "vandra.exe"), "old")
+	var held []*os.File
+	defer func() {
+		for _, f := range held {
+			_ = f.Close()
+		}
+	}()
+	for i := range 3 {
+		s := newReleaseServer(t, zipped(t, "vandra.exe"))
+		u := s.updater("windows-amd64", exe)
+		r, _, err := u.Check(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := u.Install(t.Context(), r); err != nil {
+			t.Fatalf("update %d: %v", i+1, err)
+		}
+		assertFile(t, exe, "new vandra.exe")
+		if i == 0 {
+			// Open, as when it runs, Windows neither removes nor replaces it.
+			entries, _ := os.ReadDir(dir)
+			for _, e := range entries {
+				if e.Name() != "vandra.exe" {
+					f, err := os.Open(filepath.Join(dir, e.Name()))
+					if err != nil {
+						t.Fatal(err)
+					}
+					held = append(held, f)
+				}
+			}
+		}
+	}
+	for _, f := range held {
+		_ = f.Close()
+	}
+	held = nil
+	Tidy(exe)
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("%d files beside the executable", len(entries))
+	}
+
+	for _, files := range [][]string{{"vandra.exe", "other.dll"}, {"bin/vandra.exe"}, {"vandra"}} {
+		s := newReleaseServer(t, zipped(t, files...))
+		u := s.updater("windows-amd64", exe)
+		r, _, err := u.Check(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := u.Install(t.Context(), r); err == nil {
+			t.Fatalf("installed a zip of %v", files)
+		}
+		assertFile(t, exe, "new vandra.exe")
+	}
+}
+
+// The Windows app's Node updates the app with it, from the app's release:
+// both files or neither.
+func TestInstallWindowsAppRelease(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe := writeFile(t, filepath.Join(dir, "bin", "vandra.exe"), "old")
+	app := writeFile(t, filepath.Join(dir, "Vandra.exe"), "old app")
+	for _, files := range [][]string{{"vandra.exe"}, {"bin/vandra.exe"}, {"Vandra.exe", "vandra.exe"}, {"Vandra.exe", "bin/vandra.exe", "other.dll"}} {
+		s := newReleaseServer(t, zipped(t, files...))
+		u := s.updater("windows-amd64", exe)
+		r, _, err := u.Check(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := u.Install(t.Context(), r); err == nil {
+			t.Fatalf("installed a zip of %v", files)
+		}
+		assertFile(t, exe, "old")
+		assertFile(t, app, "old app")
+	}
+
+	s := newReleaseServer(t, zipped(t, "Vandra.exe", "bin/vandra.exe"))
+	u := s.updater("windows-amd64", exe)
+	if u.platform() != "windows-amd64-app" {
+		t.Fatalf("the app's Node looks for %s", u.platform())
+	}
+	r, _, err := u.Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Install(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, exe, "new bin/vandra.exe")
+	assertFile(t, app, "new Vandra.exe")
+}

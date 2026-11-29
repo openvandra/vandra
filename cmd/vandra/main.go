@@ -1,0 +1,221 @@
+// Command vandra runs a Vandra Node.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"github.com/Bowl42/vandra/internal/node"
+	"github.com/Bowl42/vandra/internal/webui"
+)
+
+const usage = `usage:
+  vandra relay [--listen :8443] [--tls-cert FILE --tls-key FILE] [--network HEX] [--key-file FILE]
+               [--page URL] [--client-ip-header NAME]
+  vandra node [flags]                 run a Node; an interrupt stops it and its
+                                     turns, SIGTERM leaves the turns running
+                                     for the next start to follow
+  vandra join [--dir DIR] [--name NAME] [--force] [<invite link>]
+                                     join another Node, by default one found
+                                     on the local network
+  vandra discover [--json] [--wait DURATION]
+                                     list Nodes on the local network
+  vandra nodes [--dir DIR]            list owner Nodes
+  vandra nodes remove [--dir DIR] <key prefix>
+                                     remove an owner Node
+  vandra netcheck [--dir DIR] [--json]
+                                     show how peers beyond the running Node's NAT reach it
+  vandra pair [--dir DIR]             print a link that pairs a browser with the running Node
+  vandra pair allow|deny [--dir DIR] <code>
+                                     answer a waiting device
+  vandra app-key [--dir DIR]          print the device key used by the macOS app
+  vandra devices [--dir DIR]          list paired devices
+  vandra devices revoke [--dir DIR] <key prefix>
+                                     revoke a paired device and close its connections
+  vandra endpoint add|remove <url> | list [--dir DIR]
+                                     manage addresses other Nodes can reach
+  vandra bridges [--dir DIR]           list the bridges this Node's agents can use
+  vandra bridges add [--dir DIR] <node> <agent> [<provider id>]
+                                     let this Node's agents use <agent> on <node>, with its own
+                                     sign-in or that Node's provider
+  vandra providers [--dir DIR]        list this Node's providers
+  vandra providers add [--dir DIR] [--catalog ID [--site S] [--region R] |
+                     --url URL [--mode M] [--base D=URL ...]] --dialects D,...
+                     [--models M,...] [--account] <name>
+                                     add a catalogued provider, a relay, or a Claude
+                                     account; the key or token is read from standard input
+  vandra service install [flags]      run the Node at login, with the node flags
+  vandra service uninstall|status`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "relay":
+		err = runRelay(os.Args[2:])
+	case "node":
+		err = runNode(os.Args[2:])
+	case "join":
+		err = runJoin(os.Args[2:])
+	case "discover":
+		err = runDiscover(os.Args[2:])
+	case "nodes":
+		err = runNodes(os.Args[2:])
+	case "netcheck":
+		err = runNetcheck(os.Args[2:])
+	case "pair":
+		err = runPair(os.Args[2:])
+	case "app-key":
+		err = runAppKey(os.Args[2:])
+	case "devices":
+		err = runDevices(os.Args[2:])
+	case "endpoint":
+		err = runEndpoint(os.Args[2:])
+	case "bridges":
+		err = runBridges(os.Args[2:])
+	case "providers":
+		err = runProviders(os.Args[2:])
+	case "service":
+		err = runService(os.Args[2:])
+	case holdCommand:
+		err = runHold()
+	case browserPipeCommand:
+		err = runBrowserPipe(os.Args[2:])
+	case pluginCommand:
+		err = runAgentPlugin(os.Args[2:])
+	default:
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "vandra:", err)
+		if e, ok := errors.AsType[*exitError](err); ok {
+			os.Exit(e.status)
+		}
+		os.Exit(1)
+	}
+}
+
+// exitError is an error a command ends with a status of its own for.
+type exitError struct {
+	status int
+	err    error
+}
+
+func (e *exitError) Error() string { return e.err.Error() }
+func (e *exitError) Unwrap() error { return e.err }
+
+// maxLog bounds the Node's log file; one older file is kept beside it.
+const maxLog = 10 << 20
+
+type nodeOptions struct {
+	dir, scratch, listen, agents *string
+	networkName                  *string
+	httpsListen, tlsCert, tlsKey *string
+	lan                          *bool
+	relays                       *stringFlags
+}
+
+func defaultDir() string {
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return "vandra"
+	}
+	return filepath.Join(config, "vandra")
+}
+
+// defaultScratch is where conversations in no project work: in the home
+// folder, where their files are found.
+func defaultScratch() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "Vandra", "projects")
+}
+
+func nodeFlags(fl *flag.FlagSet) nodeOptions {
+	relays := new(stringFlags)
+	fl.Var(relays, "relay", "external relay URL to register at (repeatable, fixed when given)")
+	return nodeOptions{
+		networkName: fl.String("network-name", "", "name to seed an unnamed Network (defaults to the OS account name)"),
+		relays:      relays,
+		dir:         fl.String("dir", defaultDir(), "directory for the Node's identity and state"),
+		scratch:     fl.String("scratch", defaultScratch(), "directory for the conversations in no project, by day"),
+		listen:      fl.String("listen", "127.0.0.1:7878", "address to serve on"),
+		agents:      fl.String("agents", "claude", "comma-separated agents to offer: claude, codex, pi, agy, fake; or auto, those installed"),
+		httpsListen: fl.String("https-listen", "", "additional address to serve over HTTPS, such as :7443"),
+		tlsCert:     fl.String("tls-cert", "", "PEM certificate chain for HTTPS"),
+		tlsKey:      fl.String("tls-key", "", "PEM private key for HTTPS"),
+		lan:         fl.Bool("lan", false, "serve the local network over plain HTTP"),
+	}
+}
+
+func runNode(args []string) error {
+	fl := flag.NewFlagSet("node", flag.ExitOnError)
+	opts := nodeFlags(fl)
+	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
+	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
+	plugins := new(stringFlags)
+	fl.Var(plugins, "plugin", "an external agent plugin to offer, as id=command (repeatable)")
+	acps := new(stringFlags)
+	fl.Var(acps, "acp", "an agent speaking the Agent Client Protocol to offer, as id=command (repeatable)")
+	invite := fl.Bool("invite", true, "print a pairing link at startup")
+	logPath := fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
+	tethered := fl.Bool("stdin-tether", false, "stop when standard input closes, as when the app that started the Node exits, or says \"stop\"")
+	_ = fl.Parse(args)
+
+	https, err := opts.httpsConfig()
+	if err != nil {
+		return err
+	}
+	relays, err := opts.relayConfig()
+	if err != nil {
+		return err
+	}
+	var logOut io.Writer = os.Stderr
+	if *logPath != "" {
+		f, err := openLog(*logPath, maxLog)
+		if err != nil {
+			return err
+		}
+		logOut = f
+	}
+	log := slog.New(slog.NewTextHandler(logOut, nil))
+	// The layers log through the default logger: it goes to the same place.
+	slog.SetDefault(log)
+	ctx, stop := stopContext()
+	defer stop(nil)
+	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir)
+	if err != nil {
+		return err
+	}
+	webFS := webui.FS()
+	if *web != "" {
+		webFS = os.DirFS(*web)
+	}
+	writeStacksOnSignal(ctx)
+	if *tethered {
+		go func() { stop(tether(os.Stdin)) }()
+	}
+	updates := updateConfig(*tethered, stop)
+	cfg := node.Config{NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	if *invite {
+		cfg.Out = os.Stdout
+	}
+	if cfg.BrowserHolder, err = holder(); err != nil {
+		return err
+	}
+	if cfg.BrowserPipe, err = browserPipe(); err != nil {
+		return err
+	}
+	return updatedExit(ctx, node.Run(ctx, cfg))
+}

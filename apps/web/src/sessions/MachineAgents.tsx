@@ -1,0 +1,594 @@
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import {
+  ArrowDown01Icon,
+  CommandLineIcon,
+  Copy01Icon,
+  Folder01Icon,
+  LinkSquare02Icon,
+  Login03Icon,
+  MoreHorizontalIcon,
+  PlusSignIcon,
+  RefreshIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  addAgent,
+  cancelAgentOperation,
+  configureAgent,
+  installAgent,
+  newOperationId,
+  refreshAgents,
+  removeAgent,
+  updateAgent,
+} from "@vandra/app";
+import { useEffect, useState } from "react";
+import { CodeReadout } from "@/components/code-readout";
+import { CopyButton } from "@/components/copy-button";
+import { StatusMark } from "@/components/status-mark";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { FieldError } from "@/components/ui/field";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemGroupLabel,
+  ItemLink,
+  ItemMedia,
+  ItemMeta,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
+import { t } from "../shared/messages.ts";
+import { ItemsSkeleton } from "../shared/Skeletons.tsx";
+import { CustomAgentDialog, ProgramPathDialog } from "./AgentDialogs.tsx";
+import { agentIcon } from "./agentIcon.tsx";
+import { Facts } from "./Facts.tsx";
+import {
+  type AgentAction,
+  type AgentLine,
+  addable,
+  customAgentId,
+  foundName,
+  phaseProgress,
+} from "./machineAgents.ts";
+import { type SignInState, useAgentSignIn } from "./useAgentSignIn.ts";
+import { useMachineAgents } from "./useMachineAgents.ts";
+
+type Dialog = { kind: "path"; line: AgentLine } | { kind: "custom"; acp: boolean } | undefined;
+
+// MachineAgents are a Node's agents: each one's version, how it was
+// installed and its account, and the one thing to do next.
+export function MachineAgents({ client }: { client: Remote }) {
+  const managed = useMachineAgents(client);
+  const signIn = useAgentSignIn(client);
+  const [open, setOpen] = useState<string>();
+  const [dialog, setDialog] = useState<Dialog>();
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // run sends an intent; what comes of it shows in the Node's rows, and
+  // a refusal under the row it was for.
+  const run = async (id: string, intent: Promise<CommandOutcome>) => {
+    setErrors(({ [id]: _, ...rest }) => rest);
+    let message: string | undefined;
+    try {
+      const out = await intent;
+      if (!out.accepted) message = out.message || out.code;
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message) setErrors((all) => ({ ...all, [id]: message }));
+  };
+  if (!managed)
+    return (
+      <ItemGroup>
+        <ItemGroupLabel render={(props) => <h2 {...props} />}>{t("agents.title")}</ItemGroupLabel>
+        <ItemsSkeleton rows={3} />
+      </ItemGroup>
+    );
+  const act = (line: AgentLine, action: AgentAction) => {
+    const expectedRevision = line.revision;
+    switch (action.kind) {
+      case "cancel":
+        return void run(line.id, cancelAgentOperation(client, action.operation));
+      case "update":
+        return void run(
+          line.id,
+          updateAgent(client, {
+            operationId: newOperationId(),
+            agent: line.id,
+            expectedRevision,
+            installation: action.installation,
+          }),
+        );
+      case "install":
+        return void run(
+          line.id,
+          installAgent(client, {
+            operationId: newOperationId(),
+            agent: line.id,
+            expectedRevision,
+            method: action.method,
+            userPrefix: action.userPrefix,
+          }),
+        );
+      case "signIn":
+        return void signIn.start(line.id);
+      case "choosePath":
+        return setDialog({ kind: "path", line });
+    }
+  };
+  const configure = (line: AgentLine, change: Parameters<typeof configureAgent>[1]) =>
+    void run(
+      line.id,
+      configureAgent(client, { ...change, id: line.id, expectedRevision: line.revision }),
+    );
+  const taken = [...managed.configs.map((c) => c.id), ...managed.catalog.map((r) => r.id)];
+  return (
+    <>
+      <ItemGroup columns={4}>
+        <ItemGroupLabel render={(props) => <h2 {...props} />}>{t("agents.title")}</ItemGroupLabel>
+        {managed.lines.map((line) => (
+          <AgentRow
+            key={line.id}
+            line={line}
+            open={open === line.id}
+            onToggle={() => setOpen(open === line.id ? undefined : line.id)}
+            onAct={(action) => act(line, action)}
+            onConfigure={(change) => configure(line, change)}
+            onRefresh={() => void run(line.id, refreshAgents(client, line.id))}
+            onRemove={() =>
+              void run(
+                line.id,
+                removeAgent(client, { id: line.id, expectedRevision: line.revision }),
+              )
+            }
+            onAnotherPath={() => setDialog({ kind: "path", line })}
+            signIn={signIn.state?.agent === line.id ? signIn.state : undefined}
+            onSignInCancel={signIn.cancel}
+            error={errors[line.id]}
+          />
+        ))}
+        <AddAgentMenu
+          recipes={addable(managed.catalog, managed.configs)}
+          onRecipe={(r) =>
+            void run(
+              "+",
+              addAgent(client, {
+                id: r.id,
+                name: r.name,
+                source: { case: "recipe", value: r.id },
+                enabled: true,
+              }),
+            )
+          }
+          onCustom={(acp) => setDialog({ kind: "custom", acp })}
+        />
+        {errors["+"] && <FieldError className="col-span-full">{errors["+"]}</FieldError>}
+      </ItemGroup>
+      {dialog?.kind === "path" && (
+        <ProgramPathDialog
+          initial={dialog.line.current?.path ?? ""}
+          onClose={() => setDialog(undefined)}
+          onChoose={(path) => {
+            setDialog(undefined);
+            configure(dialog.line, { path });
+          }}
+        />
+      )}
+      {dialog?.kind === "custom" && (
+        <CustomAgentDialog
+          acp={dialog.acp}
+          onClose={() => setDialog(undefined)}
+          onAdd={({ name, executable, args }) => {
+            setDialog(undefined);
+            void run(
+              "+",
+              addAgent(client, {
+                id: customAgentId(name, taken),
+                name,
+                source: { case: "custom", value: { executable, args, acp: dialog.acp } },
+                enabled: true,
+              }),
+            );
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const actionLabel = (a: AgentAction) => {
+  switch (a.kind) {
+    case "cancel":
+      return t("dialog.cancel");
+    case "update":
+      return t("agents.update");
+    case "install":
+      return a.userPrefix ? t("agents.installUser") : t("agents.install");
+    case "signIn":
+      return t("agents.signIn");
+    case "choosePath":
+      return t("agents.choosePath");
+  }
+};
+
+function Version({ line }: { line: AgentLine }) {
+  if (!line.latest) return <>{line.version}</>;
+  return (
+    <span>
+      {line.version} <span aria-hidden>→</span>{" "}
+      <span className="text-foreground">{line.latest}</span>
+    </span>
+  );
+}
+
+function AgentRow({
+  line,
+  open,
+  onToggle,
+  onAct,
+  onConfigure,
+  onRefresh,
+  onRemove,
+  onAnotherPath,
+  signIn,
+  onSignInCancel,
+  error,
+}: {
+  line: AgentLine;
+  open: boolean;
+  onToggle: () => void;
+  onAct: (action: AgentAction) => void;
+  onConfigure: (change: { enabled?: boolean; installation?: string }) => void;
+  onRefresh: () => void;
+  onRemove: () => void;
+  onAnotherPath: () => void;
+  signIn: SignInState;
+  onSignInCancel: () => void;
+  error: string | undefined;
+}) {
+  const { action, operation } = line;
+  // The account, or else what stands in the agent's way.
+  const said =
+    line.account ||
+    (line.status.tone === "destructive" || line.status.tone === "neutral" ? line.status.label : "");
+  // A phone's second line: under a progress bar, the version alone.
+  const phoneSaid = operation ? "" : said;
+  const versioned = !!(line.version || line.latest);
+  return (
+    <>
+      <Item role="listitem" size="compact" data-slot="machine-agent" data-agent={line.id}>
+        <ItemMedia variant="icon" className="text-muted-foreground">
+          {agentIcon(line.recipe?.id ?? line.id)}
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle>
+            <ItemLink
+              render={<button type="button" aria-expanded={open} />}
+              className="truncate"
+              onClick={onToggle}
+            >
+              {line.name}
+            </ItemLink>
+          </ItemTitle>
+          {operation && (
+            <Progress
+              value={phaseProgress(operation.phase)}
+              aria-label={line.status.label}
+              className="w-full"
+            />
+          )}
+          {/* On a phone, the facts the columns hold elsewhere: beside the
+              name, a version took the room the name needed. */}
+          {(phoneSaid || versioned) && (
+            <ItemDescription phoneOnly className="tabular-nums">
+              <Version line={line} />
+              {phoneSaid && versioned && " · "}
+              {phoneSaid}
+            </ItemDescription>
+          )}
+        </ItemContent>
+        <ItemMeta
+          className="max-w-32 truncate tabular-nums max-sm:hidden"
+          title={[line.version, line.latest].filter(Boolean).join(" → ")}
+        >
+          <Version line={line} />
+        </ItemMeta>
+        <ItemMeta align="start" hideBelow="lg">
+          {line.method}
+        </ItemMeta>
+        <ItemMeta align="start" hideBelow="md" className="max-w-48 truncate" title={said}>
+          {said}
+        </ItemMeta>
+        <ItemActions>
+          {action && !(action.kind === "signIn" && signIn) && (
+            <Button
+              size="sm"
+              variant={action.kind === "cancel" ? "ghost" : "outline"}
+              onClick={() => onAct(action)}
+            >
+              {actionLabel(action)}
+            </Button>
+          )}
+          <StatusMark tone={line.status.tone} busy={line.status.busy} label={line.status.label} />
+          <AgentMenu
+            line={line}
+            onSignIn={
+              line.signIn && !signIn && action?.kind !== "signIn"
+                ? () => onAct({ kind: "signIn" })
+                : undefined
+            }
+            onRefresh={onRefresh}
+            onRemove={onRemove}
+          />
+        </ItemActions>
+      </Item>
+      {signIn && <SignInPanel state={signIn} onCancel={onSignInCancel} />}
+      {open && <AgentDetail line={line} onConfigure={onConfigure} onAnotherPath={onAnotherPath} />}
+      {error && <FieldError className="col-span-full ps-8">{error}</FieldError>}
+    </>
+  );
+}
+
+function AgentMenu({
+  line,
+  onSignIn,
+  onRefresh,
+  onRemove,
+}: {
+  line: AgentLine;
+  // onSignIn is there where signing in is not the row's own action.
+  onSignIn: (() => void) | undefined;
+  onRefresh: () => void;
+  onRemove: () => void;
+}) {
+  const path = line.current?.path;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="relative touch-target"
+            aria-label={t("agents.menu", { name: line.name })}
+          />
+        }
+      >
+        <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sheetTitle={line.name}>
+        {onSignIn && (
+          <DropdownMenuItem onClick={onSignIn}>
+            <HugeiconsIcon icon={Login03Icon} strokeWidth={2} />
+            {t("agents.signIn")}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={onRefresh}>
+          <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
+          {t("agents.check")}
+        </DropdownMenuItem>
+        {path && (
+          <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(path)}>
+            <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} />
+            {t("agents.copyPath")}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={onRemove}>
+          {t("agents.remove")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// useNow is the time, each second while shown.
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+const timeLeft = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+const shownUrl = (url: string) => {
+  try {
+    const u = new URL(url);
+    return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+  } catch {
+    return url;
+  }
+};
+
+// SignInPanel is the vendor's page and one-time code, on the device that
+// asked for them alone.
+function SignInPanel({
+  state,
+  onCancel,
+}: {
+  state: NonNullable<SignInState>;
+  onCancel: () => void;
+}) {
+  const now = useNow();
+  const c = state.challenge;
+  return (
+    <div className="col-span-full my-2 flex flex-wrap items-end gap-4 rounded-lg bg-muted p-4">
+      <div className="flex min-w-0 flex-col gap-2">
+        {state.problem !== undefined ? (
+          <FieldError>{t("agents.signInFailed", { problem: state.problem })}</FieldError>
+        ) : c ? (
+          <>
+            <span className="flex items-center gap-2 text-muted-foreground text-sm tabular-nums">
+              <a
+                href={c.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-w-0 items-center gap-1 text-foreground underline underline-offset-4"
+              >
+                <span className="truncate">{shownUrl(c.url)}</span>
+                <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} className="size-3" />
+              </a>
+              {c.expiresMs > 0n && (
+                <>
+                  <span aria-hidden>·</span>
+                  {timeLeft(Number(c.expiresMs) - now)}
+                </>
+              )}
+            </span>
+            {c.code && (
+              // A code with its own separators ("ABCD-1234") as it is.
+              <CodeReadout
+                value={c.code}
+                group={/[^0-9A-Za-z]/.test(c.code) ? 0 : 4}
+                label={t("agents.code")}
+              />
+            )}
+          </>
+        ) : (
+          <StatusMark tone="info" busy label={t("agents.signIn")} />
+        )}
+      </div>
+      <div className="ms-auto flex items-center gap-2">
+        {c?.code && state.problem === undefined && (
+          <CopyButton
+            value={c.code}
+            variant="outline"
+            showLabel
+            labels={{ copy: t("agents.copy") }}
+          />
+        )}
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          {t("dialog.cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// AgentDetail is what an agent's row opens to: the program it runs,
+// where that was found, and turning it off.
+function AgentDetail({
+  line,
+  onConfigure,
+  onAnotherPath,
+}: {
+  line: AgentLine;
+  onConfigure: (change: { enabled?: boolean; installation?: string }) => void;
+  onAnotherPath: () => void;
+}) {
+  const c = line.current;
+  const program = line.custom
+    ? [line.custom.executable, ...line.custom.args].join(" ")
+    : (c?.path ?? "");
+  return (
+    <div className="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 ps-8 pb-2 text-muted-foreground text-sm">
+      {line.custom ? (
+        <span className="min-w-0 truncate px-2 font-mono text-foreground">{program}</span>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="max-w-full font-mono text-foreground"
+                aria-label={t("agents.program")}
+              />
+            }
+          >
+            <span className="truncate">{program || t("agents.automatic")}</span>
+            <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" sheetTitle={t("agents.program")}>
+            <DropdownMenuRadioGroup
+              value={line.chosen}
+              onValueChange={(installation: string) => onConfigure({ installation })}
+            >
+              <DropdownMenuRadioItem value="">{t("agents.automatic")}</DropdownMenuRadioItem>
+              {line.candidates.map((p) => (
+                <DropdownMenuRadioItem key={p.id} value={p.id} className="font-mono">
+                  {p.path}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onAnotherPath}>{t("agents.anotherPath")}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <Facts
+        items={[...(c ? [foundName(c.found), c.runtime] : []), line.method, line.email].filter(
+          Boolean,
+        )}
+      />
+      <span className="ms-auto flex items-center gap-2">
+        <label htmlFor={`agent-on-${line.id}`}>{t("agents.on")}</label>
+        <Switch
+          id={`agent-on-${line.id}`}
+          checked={line.enabled}
+          onCheckedChange={(enabled) => onConfigure({ enabled })}
+        />
+      </span>
+    </div>
+  );
+}
+
+function AddAgentMenu({
+  recipes,
+  onRecipe,
+  onCustom,
+}: {
+  recipes: { id: string; name: string }[];
+  onRecipe: (r: { id: string; name: string }) => void;
+  onCustom: (acp: boolean) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Item size="compact" render={<button type="button" />} className="col-span-full" />}
+      >
+        <ItemMedia variant="icon" className="text-muted-foreground">
+          <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle className="font-normal text-muted-foreground">{t("agents.add")}</ItemTitle>
+        </ItemContent>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sheetTitle={t("agents.add")}>
+        {recipes.map((r) => (
+          <DropdownMenuItem key={r.id} onClick={() => onRecipe(r)}>
+            {agentIcon(r.id)}
+            {r.name}
+          </DropdownMenuItem>
+        ))}
+        {recipes.length > 0 && <DropdownMenuSeparator />}
+        <DropdownMenuItem onClick={() => onCustom(false)}>
+          <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
+          {t("agents.addProgram")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onCustom(true)}>
+          <HugeiconsIcon icon={CommandLineIcon} strokeWidth={2} />
+          {t("agents.addAcp")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

@@ -1,0 +1,245 @@
+# Releasing Vandra
+
+A release is built on a maintainer's Mac by `scripts/release.sh` and
+published as a GitHub release of the public repository
+[`Bowl42/vandra-releases`](https://github.com/Bowl42/vandra-releases), which
+holds releases only, no source. Nodes find new releases there and update
+themselves; vandra.live links to the same files. Nothing else hosts them.
+
+## What a release is
+
+| File                                                     | For                                                                          |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `Vandra.dmg`                                             | installing on a Mac (Apple silicon, macOS 14 or later), signed and notarized |
+| `Vandra.app.zip`                                         | Macs updating in place: the same app, signed, notarized and stapled          |
+| `vandra-linux-amd64.tar.gz`, `vandra-linux-arm64.tar.gz` | Linux, each holding the one file `vandra`                                    |
+| `Vandra-Setup-amd64.exe`, `Vandra-Setup-arm64.exe`       | installing the Windows app, for the person who runs it, unsigned             |
+| `vandra-app-windows-amd64.zip`, `…-arm64.zip`            | the Windows app updating in place: `Vandra.exe` and `bin/vandra.exe`         |
+| `vandra-windows-amd64.zip`, `vandra-windows-arm64.zip`   | Windows without the app, each holding the one file `vandra.exe`, unsigned    |
+| `Vandra.apk`                                             | the Android app (Android 11 or later), signed with the Android release key   |
+| `stable.json`                                            | the update manifest Nodes check                                              |
+| `SHA256SUMS`                                             | every file's digest                                                          |
+
+These names are fixed. Nodes fetch
+`https://github.com/Bowl42/vandra-releases/releases/latest/download/stable.json`,
+and vandra.live links to `…/releases/latest/download/<name>`; renaming a
+file breaks one or the other.
+
+`stable.json` is `{"manifest": base64, "signature": base64}`: the manifest
+lists the version, an optional `required` boolean, the build stamp (the commit's time in unix seconds) and,
+for each `GOOS-GOARCH` (and the Windows app's `windows-<arch>-app` and
+`android`), the file's URL, size and SHA-256; the signature is
+Ed25519 over the manifest's bytes with the release key, whose public half is
+`selfupdate.ReleaseKey` in `internal/node/selfupdate/release.go`.
+
+## Once per Mac
+
+1. **Signing identity.** A Developer ID Application certificate, put in a
+   keychain of its own with `scripts/setup-macos-signing.sh` (see its
+   header). Builds find it as `VANDRA_SIGN_KEYCHAIN=vandra-codesign`.
+2. **Notarization.** A notarytool keychain profile, from an App Store
+   Connect team key with the Developer role:
+
+   ```sh
+   xcrun notarytool store-credentials vandra-notary \
+     --key AuthKey_XXXX.p8 --key-id XXXX --issuer XXXX
+   ```
+
+3. **Release key.** The Ed25519 seed, base64, as the generic password
+   `vandra-release-key` in the login keychain. It never leaves the keychain:
+   `release.sh` pipes it to `scripts/releasesign` on stdin. Check it matches
+   the key the Nodes carry: `releasesign` prints the public key it signed
+   with, which must equal `selfupdate.ReleaseKey`.
+4. **GitHub.** `gh` signed in with permission to create releases in
+   `Bowl42/vandra-releases`.
+5. **Windows installer.** `makensis`, from `brew install makensis`.
+6. **Android release key.** A PKCS12 keystore at
+   `~/.config/vandra-signing/android-release.p12` (or
+   `VANDRA_ANDROID_KEYSTORE`), mode 600, with its password as the generic
+   password `vandra-android-key-password` in the login keychain. Android
+   updates an app only with one signed by the same key: lose it and every
+   installed app must be removed and installed again, so keep a copy of
+   both apart from the Mac. Without it, `make android` signs with the
+   machine's debug key, which cannot update a released app.
+
+## Each release
+
+1. Merge what ships into `main` and make sure `make check` passes.
+2. From a clean checkout of that commit:
+
+   ```sh
+   VANDRA_NOTARY_PROFILE=vandra-notary scripts/release.sh 0.2.0
+   ```
+
+   It builds the Mac app and disk image (signing, notarizing and stapling
+   both), builds the Linux packages, the Windows app and command and the
+   Android app, refuses to go on if any binary holds a
+   path of the build machine, and writes everything to
+   `bin/release/v0.2.0/` with `stable.json` and `NOTES.md`. Notarization
+   takes a few minutes.
+
+3. Check what was built before anyone can download it:
+
+   ```sh
+   cd bin/release/v0.2.0
+   spctl -a -t open --context context:primary-signature -v Vandra.dmg   # accepted, Notarized Developer ID
+   xcrun stapler validate Vandra.dmg
+   shasum -a 256 -c SHA256SUMS
+   ```
+
+   Edit `NOTES.md` to say what changed, following [Release notes](#release-notes);
+   it becomes the release's public text.
+
+4. Publish:
+
+   ```sh
+   scripts/release.sh 0.2.0 publish
+   ```
+
+   The release is public at once, and it becomes the latest release, so
+   every Node offers it within a day (or at once on "Check for updates").
+
+5. Tag the commit in this repository, `git tag v0.2.0 && git push origin v0.2.0`.
+
+Versions only go up. A Node offers a release whose build stamp is newer than
+its own, so release from a commit newer than the last release's.
+
+## Release notes
+
+`NOTES.md` is published as is, to anyone, in a public repository. It says
+what the release does for someone using Vandra, and nothing else:
+
+- **Only what changed, as a user sees it:** new features, changes in
+  behaviour, bug fixes, known problems, and steps a user must take (such as
+  reinstalling the Linux service). Plain and short, in English.
+- **Never where the work came from:** no person, customer, company or team
+  who asked for something or reported a bug; no names, handles, emails or
+  `@mentions`; no issue, ticket, chat or document links or numbers from
+  anywhere private; no internal plans, milestones or reasons.
+- **Never anything of a machine:** no paths, host or machine names, IP
+  addresses, network names, account or key IDs, logs or screenshots of a
+  real setup.
+- **Not copied from commits or notes:** write it fresh from what changed;
+  commit messages and notes may hold what must not ship.
+
+`release.sh publish` refuses notes holding a path of this machine, an
+email address, an `@mention`, an IP address or a `.local` host name, but
+reading the notes is still the release's last step.
+
+## How Nodes update
+
+- A Node checks `stable.json` a minute after it starts and then daily,
+  unless "Check automatically" is off in its settings. It sends nothing but
+  the request. A build without a stamp (a local `go build`) never offers
+  updates.
+- Ordinary releases install when someone asks, from any device of the
+  Network, and refuse while agent turns run unless asked again to go ahead.
+  "Update all" on a client asks each Node it reaches, one after another,
+  to install its available release, the Node it connects through last;
+  each Node fetches and verifies its own release. An offline Node is not
+  asked.
+- A signed manifest with `"required": true` installs without a client
+  request when a check finds a newer build and automatic checks are on
+  (the default). This also applies to the first check after startup, so an
+  offline Node catches up after returning. Required releases may interrupt
+  agent turns. The Node logs and audits the install as initiated by itself.
+  It verifies the manifest again before installing, including that it is
+  still required, then applies every normal download and platform check.
+  Development builds never install updates.
+- Before installing it checks the manifest's signature and the file's size
+  and SHA-256. On a Mac it also checks the new app is signed by a
+  certificate Apple issued to the running app's team, then swaps the bundle;
+  the app notices and relaunches. On Linux it replaces the executable and,
+  under the systemd service, exits for systemd to restart it; otherwise it
+  asks to be restarted. On Windows it moves the running `vandra.exe` aside,
+  which the next start removes, and puts the new one in its place; under
+  the logon task `vandra service install` makes, `vandra service run`
+  starts it again at once. The Windows app's Node (`bin\vandra.exe` beside
+  `Vandra.exe`) takes the manifest's `windows-<arch>-app` file instead and
+  replaces both; the app notices and relaunches.
+
+To build a required release, use:
+
+```sh
+VANDRA_NOTARY_PROFILE=vandra-notary scripts/release.sh 0.2.0 --required
+```
+
+The flag is passed to `releasesign -required` and covered by the manifest's
+Ed25519 signature. Publish the already built files with the usual
+`scripts/release.sh 0.2.0 publish`; publishing never changes the manifest.
+Nodes must already run a release supporting required updates for this flag
+to take effect. Ship that support before a release changing the wire protocol.
+
+Unattended installation and restart need a running macOS or Windows app,
+the marked systemd service, or the Windows scheduled-task supervisor.
+A standalone command still needs a manual restart; older unmarked systemd
+units need reinstallation as described below. The Android shell is a client,
+not a Node: it downloads an APK on request, checks its digest and matching
+APK signer, then opens Android's installer for user confirmation. It does
+not verify the manifest's Ed25519 signature or honor required updates.
+
+The web client is embedded in each Node and changes when that Node restarts
+on the new executable. A separately hosted page must be deployed separately;
+updating Nodes does not deploy it. Loaded HTTP(S) pages check their own
+origin's HTML every minute, on returning online and on visibility changes.
+They reload when the module entry changes and no typed input or open dialog
+would be lost. A page left with unsent input will wait. Android's bundled
+page changes with the APK.
+
+## If the release key is lost or leaks
+
+Nodes trust only the key built into them, so a new key needs a release
+signed with the old one that carries the new public key. If the old key is
+lost, installed Nodes can no longer update themselves; their users must
+download a new release by hand. If it leaks, publish such a release at once
+and keep the new seed apart from the old.
+
+## Testing an update before a release
+
+Automated install tests generate a throwaway Ed25519 key, serve the manifest
+and synthetic archive from a local TLS test server, and set the test Updater's
+key, HTTP client and executable path explicitly. They install only into a
+temporary directory. This needs neither the real release key nor publication;
+never read the maintainer's release key for automated tests.
+
+`VANDRA_UPDATE_MANIFEST` replaces the manifest URL. Signatures are still
+checked against the built-in key, so a test release must be signed with the
+release key. To try a real update without any Node seeing it:
+
+1. From a clean checkout newer than the last release, build a test version:
+   `VANDRA_NOTARY_PROFILE=vandra-notary scripts/release.sh 0.2.0-test`.
+2. Upload only what a Mac needs, as a prerelease, which never becomes the
+   latest release:
+
+   ```sh
+   cd bin/release/v0.2.0-test
+   gh release create v0.2.0-test --repo Bowl42/vandra-releases --prerelease \
+     --title "Test release (temporary)" --notes "Temporary." Vandra.app.zip stable.json
+   ```
+
+3. Unpack the last real release's `Vandra.app.zip` into a scratch folder and
+   run its Node there, on a state directory and port of its own, so it
+   touches nothing of the Vandra in use:
+
+   ```sh
+   VANDRA_UPDATE_MANIFEST=https://github.com/Bowl42/vandra-releases/releases/download/v0.2.0-test/stable.json \
+     /tmp/upd/Vandra.app/Contents/Helpers/vandra node --dir /tmp/upd/state --listen 127.0.0.1:7992
+   ```
+
+   Pair a browser with the link it prints (`vandra pair allow --dir
+/tmp/upd/state CODE`), open the machine's settings, check for updates and
+   update. Run this way, outside the app, the Node installs and then asks to
+   be restarted; inside the app, the app relaunches by itself. After a
+   restart it reports the test version and is up to date.
+
+4. Delete the test release and its tag:
+   `gh release delete v0.2.0-test --repo Bowl42/vandra-releases --yes --cleanup-tag`.
+
+Don't open a second Vandra app to test: apps share one state directory.
+
+## Linux service
+
+A Node exits for systemd to restart it only under a unit that marks it as
+the service (`VANDRA_SERVICE=systemd`). Units installed before 0.1.0 lack
+the mark; run `vandra service install` again on those machines, or the
+Node asks to be restarted by hand after each update.

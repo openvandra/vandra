@@ -1,0 +1,28 @@
+package app
+
+import (
+	"context"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+)
+
+// Nodes is how the app reaches the other Nodes of its Network.
+type Nodes interface {
+	// Self names this Node's Network and the Node itself.
+	Self() (keywire.NetworkID, keywire.NodeID)
+	// SelfName is this Node's name in the roster.
+	SelfName() string
+	// Others lists the other owner Nodes the roster admits.
+	Others() []NodeInfo
+	// Client gives the application protocol to node over a live connection,
+	// direct or through another Node, connecting if none is open; it fails
+	// if node cannot be reached now.
+	Client(ctx context.Context, node keywire.NodeID) (*state.Client, error)
+}
+
+// NodeInfo is another owner Node of the Network.
+type NodeInfo struct {
+	ID   keywire.NodeID
+	Name string
+}

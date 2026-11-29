@@ -1,0 +1,550 @@
+// Package node assembles a Node: its identity and paired devices, the
+// state store, the protocol server, the application and an agent, served
+// over HTTP and optionally HTTPS.
+package node
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/discovery"
+	"github.com/Bowl42/keywire/go/nodekit"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/keywire/go/state/sqlitestore"
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/node/transcriptcache"
+	_ "modernc.org/sqlite"
+)
+
+// inviteTTL bounds how long an invite stays usable.
+const inviteTTL = 10 * time.Minute
+
+// appName identifies Vandra to keywire: devices of different applications
+// never connect.
+const appName = "vandra"
+
+// presenceService is the extension service Vandra watches member
+// connections on, for the device list's presence; it carries no streams of
+// its own. The State runs on state.DefaultService (16).
+const presenceService = 17
+
+type Config struct {
+	// Dir holds the Node's identity, paired devices and state.
+	Dir string
+	// Scratch holds the directories of sessions in no project, by day;
+	// empty puts them in Dir.
+	Scratch string
+	// Listen is the TCP address to serve on, such as 127.0.0.1:7878.
+	Listen string
+	// NetworkName seeds the genesis owner's unnamed Network; empty uses the OS account.
+	NetworkName string
+	// HTTPS optionally serves the web client and transport over TLS as well.
+	HTTPS *HTTPSConfig
+	// Relays, when given, fixes the registration URLs for this run.
+	Relays *[]string
+	// LAN, when true, turns on serving the local network and cannot be
+	// changed while the Node runs.
+	LAN bool
+	// LANByDefault serves the local network until the owner turns it
+	// off: a phone on the same network is the device most pair first.
+	LANByDefault bool
+	// Agents are the agents sessions can run with.
+	Agents []app.Offered
+	// BrowserHolder and BrowserPipe hold the browser while the Node
+	// restarts; see app.App.
+	BrowserHolder, BrowserPipe []string
+	// Missing are the agents it looked for and did not find installed.
+	Missing []app.Missing
+	// ManageAgents, if set, has the Node manage the agents it runs, beside
+	// Agents.
+	ManageAgents *app.AgentManagement
+	// Prices, when true, has the Node read the models' prices from the
+	// source chosen on the web; otherwise it uses those built in.
+	Prices bool
+	// ListModels has the Node ask its endpoint providers for the models
+	// they list, every while.
+	ListModels bool
+	// Web is the web client, served at the root.
+	Web fs.FS
+	// Out receives the pairing link printed at startup; with none, there is
+	// no invite until one is requested.
+	Out io.Writer
+	Log *slog.Logger
+	// Built is when the build was committed, in unix seconds; 0 for a
+	// build that does not say. The newest build of the Network's Nodes
+	// does the Network's chores.
+	Built int64
+	// Updates, when set, has the Node look for signed releases of itself
+	// and install one when a client asks.
+	Updates *UpdateConfig
+
+	disablePeerDialer bool
+	pairTimeout       time.Duration
+	hooks             *nodeHooks
+}
+
+// Run serves the Node until ctx ends, then stops the application, which
+// interrupts running turns.
+func Run(ctx context.Context, cfg Config) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var outMu sync.Mutex
+	printOut := func(format string, args ...any) {
+		if cfg.Out != nil {
+			outMu.Lock()
+			defer outMu.Unlock()
+			_, _ = fmt.Fprintf(cfg.Out, format, args...)
+		}
+	}
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return err
+	}
+	// First, so that a second Node in the directory stops before it
+	// touches the first one's state.
+	control, err := listenControl(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = control.Close() }()
+	id, err := loadIdentity(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	if err := seedNetworkName(id, cfg.NetworkName, accountNetworkName); err != nil {
+		return err
+	}
+	endpoints := newEndpointPublisher(cfg.Dir, id, cfg.Log)
+	relays, err := newRelaysManager(cfg.Dir, cfg.Relays)
+	if err != nil {
+		return err
+	}
+	endpoints.setRelays(relays.URLs())
+	devs, err := loadDevices(cfg.Dir, id)
+	if err != nil {
+		return err
+	}
+	// sqlitestore needs WAL mode and synchronous=FULL on every connection.
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.Dir, "node.db")+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	if err := renumberStateSchema(ctx, db); err != nil {
+		return err
+	}
+	durable, err := sqlitestore.Open(ctx, db, sqlitestore.Options{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = durable.Close() }()
+	application := app.New(cfg.Agents...)
+	application.ManageAgents = cfg.ManageAgents
+	srv, err := state.Open(ctx, state.Options{
+		Store:        durable,
+		Collections:  application.Collections(),
+		OnRefused:    application.GuestRefused,
+		OnSubscribed: application.GuestSubscribed,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = srv.Close() }()
+	if err := migrateLegacyState(ctx, db, srv, application.Collections()); err != nil {
+		return err
+	}
+	if err := application.Register(srv); err != nil {
+		return err
+	}
+	application.Missing = cfg.Missing
+	application.Network = networkSettings{id}
+	application.Scratch = cfg.Scratch
+	if application.Scratch == "" {
+		application.Scratch = filepath.Join(cfg.Dir, "scratch")
+	}
+	// Directories under these are named as the machine resolves them, as
+	// sessions' directories are.
+	application.Scratch = resolved(application.Scratch)
+	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
+	application.Secrets = filepath.Join(cfg.Dir, "secrets")
+	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")
+	application.Cloudflare = cloudflareDeployer{}
+	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")
+	application.VoiceFile = filepath.Join(cfg.Dir, "voice.json")
+	application.Build = cfg.Built
+	application.Uploads = UploadsDir(cfg.Dir)
+	application.Favicons = filepath.Join(cfg.Dir, "favicons")
+	application.Browser = filepath.Join(cfg.Dir, "browser")
+	application.BrowserHolder, application.BrowserPipe = cfg.BrowserHolder, cfg.BrowserPipe
+	if cache, err := transcriptcache.Open(filepath.Join(cfg.Dir, "cache.db")); err != nil {
+		cfg.Log.Error("opening the transcript cache failed; search is off", "err", err)
+	} else {
+		defer func() { _ = cache.Close() }()
+		application.SearchIndex = cache
+		application.TranscriptIndex = cache
+	}
+	application.LedgerCache = filepath.Join(cfg.Dir, "ledger")
+	application.ListModels = cfg.ListModels
+	if cfg.Prices {
+		application.PriceCache = filepath.Join(cfg.Dir, "prices")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		application.Home = filepath.Clean(home)
+	}
+
+	waiting := &pairings{wait: pairingAppears}
+	waiting.init()
+	publishState(ctx, application, devs, waiting, cfg)
+	password, err := loadEntry(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	hub := newPairingHub(waiting, password, devs, cfg.Log, func() {
+		// A device just let in pulls a record it can dial: one paired
+		// through a relay has no other way back than the relays it names.
+		if err := endpoints.flush(); err != nil {
+			cfg.Log.Error("publishing endpoints failed", "err", err)
+		}
+	}, func(p keywire.Pairing) {
+		// A pairing waits for a person; show the code to compare and how
+		// to allow it, in Vandra or on the console.
+		who := "A device asks to pair"
+		if p.Request.Kind == keywire.PairNode {
+			who = fmt.Sprintf("Node %q asks to join as an owner", p.Request.Name)
+		}
+		printOut("%s. Code: %s. Allow it in Vandra or with `vandra pair allow %s`.\n", who, p.Code, p.Code)
+	})
+	// A fresh invite at startup, to print below, where there is somewhere
+	// to print it.
+	var startupInvite keywire.Invite
+	if cfg.Out != nil {
+		if startupInvite, _, err = hub.open(inviteTTL); err != nil {
+			return err
+		}
+	}
+	limits := keywire.DefaultLimits()
+	if cfg.pairTimeout != 0 {
+		limits.PairTimeout = cfg.pairTimeout
+		// PairIdle must stay shorter than PairTimeout; keep it below a
+		// timeout set small for a test.
+		limits.PairIdle = min(limits.PairIdle, limits.PairTimeout/3)
+	}
+	// presence watches member connections for the device list; it carries
+	// no streams, and leaves guests to the State's own extension.
+	presence := keywire.Extension{
+		Service: presenceService,
+		Serve:   func(_ *keywire.Conn, st *keywire.Stream) { st.Reset(1) },
+		Guests:  true,
+		Connected: func(c *keywire.Conn, _ bool) {
+			peer := c.Peer()
+			if peer.Role == keywire.RoleGuest {
+				// A guest of another Network is recorded while it is
+				// connected, so its access is audited and its session's
+				// guest count is current; off the connection goroutine,
+				// which Connected may not block.
+				path := "direct"
+				if peer.Relayed {
+					path = "relayed"
+				}
+				go func() {
+					if err := application.GuestConnected(ctx, peer, path); err != nil {
+						cfg.Log.Error("recording a guest failed", "err", err)
+						return
+					}
+					<-c.Done()
+					if err := application.GuestDisconnected(context.WithoutCancel(ctx), peer, path); err != nil {
+						cfg.Log.Error("recording a guest failed", "err", err)
+					}
+				}()
+				return
+			}
+			// Past the bound on live connections a device is let go, as
+			// one more would go unwatched.
+			if !devs.track(c) {
+				_ = c.Close()
+				return
+			}
+			// Seeing a device may renew it and write its last seen.
+			go func() {
+				if err := devs.seen(peer.Key); err != nil {
+					cfg.Log.Error("updating device failed", "err", err)
+				}
+			}()
+		},
+	}
+	// Each guest Network's revocations, which its devices push, are kept
+	// so that a device it revoked is refused here too.
+	guestRosters := filepath.Join(cfg.Dir, "guest-rosters")
+	if err := os.MkdirAll(guestRosters, 0o700); err != nil {
+		return err
+	}
+	network, err := keywire.New(keywire.Config{Domain: app.Domain,
+		App:      appName,
+		Passive:  cfg.disablePeerDialer,
+		MapPorts: true,
+		STUN:     publicSTUN,
+		Relays:   relays.URLs,
+		Network:  id.Network,
+		Keypair:  id.Keypair,
+		Roster:   id.Roster,
+		Signer:   id.Signer,
+		Invites:  hub.list,
+		Approve:  hub.approve,
+		// A knock through a relay waits for a person to compare its code, as
+		// one on the local network does; devices found nearby or by a reach
+		// code knock this way.
+		RelayPairing: keywire.RelayPairInvite | keywire.RelayPairKnock,
+		Limits:       limits,
+		Guests:       application,
+		GuestRosters: nodekit.GuestRosterDir(guestRosters),
+		OnGuestRosterError: func(_ keywire.NetworkID, code string, err error) {
+			cfg.Log.Error("a guest Network's revocations failed", "code", code, "err", err)
+		},
+		Extensions: []keywire.Extension{srv.Extension(), presence},
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = network.Close() }()
+	publisher, err := discovery.NewPublisher(network, discovery.PublisherOptions{
+		OnError: func(url string, err error) { cfg.Log.Error("publishing discovery failed", "relay", url, "err", err) },
+	})
+	if err != nil {
+		return err
+	}
+	defer publisher.Close()
+	if cfg.hooks != nil && cfg.hooks.publisher != nil {
+		cfg.hooks.publisher(publisher)
+	}
+	listing := newRelayListing(publisher, id, password)
+	if err := listing.publish(); err != nil {
+		return err
+	}
+	stopListing, err := id.Roster.Watch(listing.poke)
+	if err != nil {
+		return err
+	}
+	defer stopListing()
+	go listing.run(ctx, func(err error) { cfg.Log.Error("publishing discovery failed", "err", err) })
+	application.ShareTokens = network
+	application.Password = passwordControl{password, listing.poke}
+	if cfg.hooks != nil && cfg.hooks.password != nil {
+		cfg.hooks.password(application.Password, password)
+	}
+	if err := application.SetPasswordInfo(ctx, password.enabled()); err != nil {
+		return err
+	}
+	application.ShareNetwork = shareNetwork{id}
+	relays.states = network.RelayStatus
+	if err := watchConnections(ctx, network, func(list []app.ConnectionInfo) {
+		// A Node shutting down has no one left to tell.
+		if err := application.SetConnections(ctx, list); err != nil && ctx.Err() == nil {
+			cfg.Log.Error("publishing connections failed", "err", err)
+		}
+	}); err != nil {
+		return err
+	}
+	relays.changed = func(urls []string) { endpoints.setRelays(urls); network.NetworkChanged() }
+	application.Relays = relays
+	nodes := newAppNodes(id, network)
+	application.Nodes = nodes
+	if cfg.hooks != nil && cfg.hooks.nodesReady != nil {
+		cfg.hooks.nodesReady(nodes)
+	}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ln.Close() }()
+	mux := http.NewServeMux()
+	mux.Handle("/ws", localKnocks(network, publisher.Pages))
+	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
+	mux.Handle("/vandra", nodeProbe(id, password, nil))
+	mux.Handle("/", http.FileServerFS(cfg.Web))
+	// Waiting pairings end with the Node rather than with Shutdown's timeout.
+	base := func(net.Listener) context.Context { return ctx }
+	httpSrv := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: base}
+	https := newHTTPSManager(ctx, cfg.Dir, mux, cfg.Log, func(info app.HTTPSInfo) {
+		endpoints.setHTTPS(info)
+		if err := application.SetHTTPSInfo(ctx, info); err != nil && ctx.Err() == nil {
+			cfg.Log.Error("publishing HTTPS failed", "err", err)
+		}
+		if cfg.hooks != nil && cfg.hooks.https != nil {
+			cfg.hooks.https(info)
+		}
+	})
+	application.HTTPS = https
+	defer https.Close()
+	if err := https.start(cfg.HTTPS); err != nil {
+		return err
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	// Devices on the local network may knock to pair without an invite.
+	var lan *lanManager
+	names := func() []string { return lanNames(lan.Info().URLs) }
+	mayKnock := func(r *http.Request) bool { return lanMayKnock(r, publisher.Pages, names) }
+	lanMux := http.NewServeMux()
+	lanMux.Handle("/ws", lanKnocks(network, publisher.Pages, names))
+	lanMux.Handle("/vandra", nodeProbe(id, password, mayKnock))
+	lanMux.Handle("/", mux)
+	adv := &advertiser{
+		name: id.name(), network: id.Network, key: id.Keypair.Public, log: cfg.Log,
+		networkName: func() string { name, _ := id.Roster.NetworkName(); return name },
+	}
+	defer adv.close()
+	lan = newLANManager(ctx, cfg.Dir, port, lanMux, cfg.Log, func(info app.LANInfo) {
+		adv.update(info)
+		endpoints.setLAN(info)
+		if err := application.SetLANInfo(ctx, info); err != nil && ctx.Err() == nil {
+			cfg.Log.Error("publishing LAN failed", "err", err)
+		}
+		if cfg.hooks != nil && cfg.hooks.lan != nil {
+			cfg.hooks.lan(info)
+		}
+	})
+	lan.networkChanged = network.NetworkChanged
+	application.LAN = lan
+	defer lan.Close()
+	if cfg.hooks != nil && cfg.hooks.lanSetup != nil {
+		cfg.hooks.lanSetup(lan)
+	}
+	lan.byDefault = cfg.LANByDefault
+	if err := lan.start(cfg.LAN); err != nil {
+		return err
+	}
+	bases := func() []string {
+		// A broken endpoints file leaves them out; publishing reports it.
+		endpoints, _ := Endpoints(cfg.Dir)
+		return inviteBases(ln.Addr(), https.Info().URL, endpoints, lan.Info().URLs)
+	}
+
+	manager := &appDevices{devs: devs, pairings: waiting, invite: func() ([]string, string, time.Time, error) {
+		inv, expires, err := hub.open(inviteTTL)
+		if err != nil {
+			return nil, "", time.Time{}, err
+		}
+		reach := ""
+		if len(publisher.Pages()) > 0 {
+			if reach, err = listing.reach(inviteTTL); err != nil {
+				return nil, "", time.Time{}, err
+			}
+		}
+		return pairingLinks(bases(), id, inv, "", publisher.Pages()...), reach, expires, nil
+	}, handoff: func(session string) (string, []string, time.Time, error) {
+		inv, handoffID, expires, err := hub.openHandoff()
+		if err != nil {
+			return "", nil, time.Time{}, err
+		}
+		return handoffID, pairingLinks(bases(), id, inv, session, publisher.Pages()...), expires, nil
+	}}
+	application.Devices = manager
+	var updates *updateManager
+	if cfg.Updates != nil {
+		updates = newUpdateManager(ctx, cfg.Dir, cfg.Built, *cfg.Updates, cfg.Log, func(info app.UpdateInfo) {
+			if err := application.SetUpdateInfo(ctx, info); err != nil && ctx.Err() == nil {
+				cfg.Log.Error("publishing update failed", "err", err)
+			}
+		})
+		updates.audit = func(version string) error { return application.AuditRequiredUpdate(ctx, version) }
+		updates.reserve = func() (func(), error) { return application.ReserveUpdate(ctx) }
+		application.Updates = updates
+		defer updates.Close()
+	}
+	if cfg.hooks != nil && cfg.hooks.ready != nil {
+		cfg.hooks.ready(manager)
+	}
+	if cfg.hooks != nil && cfg.hooks.httpsReady != nil {
+		cfg.hooks.httpsReady(https)
+	}
+	if cfg.hooks != nil && cfg.hooks.lanReady != nil {
+		cfg.hooks.lanReady(lan)
+	}
+	printOut("Vandra is serving on %s\nPair a browser within %v by opening:\n  %s\n",
+		servingAddresses(bases()), inviteTTL, pairingLinks(bases(), id, startupInvite, "", publisher.Pages()...)[0])
+
+	var wg sync.WaitGroup
+	wg.Go(func() { endpoints.run(ctx) })
+	wg.Go(func() { devs.watchRoster(ctx, endpoints.notify) })
+	wg.Go(func() {
+		devs.renewal.Run(ctx, devs.memberConnected, func(err error) {
+			cfg.Log.Error("renewing connected members failed", "err", err)
+		})
+	})
+	if updates != nil {
+		wg.Go(updates.run)
+	}
+
+	errs := make(chan error, 4)
+	wg.Go(func() {
+		serveControl(ctx, control, func() string {
+			links, reach, _, _ := manager.Invite()
+			if reach != "" {
+				links = append(links, "code:"+reach)
+			}
+			return strings.Join(links, " ")
+		}, func() (string, error) {
+			return devs.appKey(id, bases()[0], cfg.Log)
+		}, devs, waiting, &nodeOwners{roster: id.Roster, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control)
+	})
+	wg.Go(func() {
+		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			errs <- err
+		}
+	})
+	// Connections are served by the Network's extensions: the State serves
+	// members, Nodes and guests, and presence watches member connections.
+	wg.Go(func() {
+		if err := application.Run(ctx); !errors.Is(err, context.Canceled) {
+			errs <- err
+		}
+	})
+	select {
+	case <-ctx.Done():
+	case err = <-errs:
+	}
+	cancel()
+	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	_ = httpSrv.Shutdown(shutdown)
+	https.Close()
+	lan.Close()
+	_ = network.Close()
+	_ = control.Close()
+	wg.Wait()
+	return err
+}
+
+// UploadsDir is where the Node in dir keeps the files sent with messages,
+// which agents read from there.
+func UploadsDir(dir string) string { return filepath.Join(dir, "uploads") }
+
+// HoldsDir is where the Node in dir finds the agents it left running,
+// held for it while it restarts.
+func HoldsDir(dir string) string { return filepath.Join(dir, "holds") }
+
+// resolved is path with the links in its longest existing part resolved,
+// the rest as it is; path if nothing of it resolves.
+func resolved(path string) string {
+	rest := ""
+	for dir := filepath.Clean(path); ; dir = filepath.Dir(dir) {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if filepath.Dir(dir) == dir {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+	}
+}

@@ -1,0 +1,157 @@
+import { BrainIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import type { Agent, Provider, Session, SessionUsage as Usage } from "@vandra/app";
+import { Fragment, useContext, useState } from "react";
+import {
+  ComposerOptions,
+  ComposerOptionsFold,
+  ComposerOptionsItem,
+  ComposerPinned,
+} from "@/components/composer";
+import { InputGroupSheetContext } from "@/components/ui/input-group";
+import { UsageMeterGraphic } from "@/components/usage-meter";
+import { t } from "../shared/messages.ts";
+import { effortName, type ModelChoice, ModelPicker } from "./ModelPicker.tsx";
+import { levelIcon, levelName, PermissionPicker } from "./Permissions.tsx";
+import { noPlanLimits, type PlanLimits } from "./planLimits.ts";
+import { contextText, SessionUsage, shown } from "./SessionUsage.tsx";
+import { share } from "./usage.ts";
+
+type Opened = "options" | "model" | "level" | "usage";
+
+// SessionTools are the composer's tools: the agent's model, its
+// permissions and, in a session, how full its context is. Where the
+// toolbar is narrow, the model keeps its place and the rest fold behind an
+// options button, whose rows open them. On one line, all are rows of the
+// add button's sheet; on two rows, the model and the context stay in
+// sight beside it.
+export function SessionTools({
+  node,
+  agent,
+  providers,
+  limits = noPlanLimits,
+  choice,
+  onChoiceChange,
+  level,
+  onLevelChange,
+  context,
+}: {
+  // node is the key of the Node the session is on, to bridge from.
+  node?: string | undefined;
+  agent: Agent | undefined;
+  providers: Provider[];
+  limits?: PlanLimits;
+  choice: ModelChoice;
+  onChoiceChange: (choice: ModelChoice) => void;
+  level: string;
+  onLevelChange: (level: string) => void;
+  // context is a session's usage, shown with a way to compact it.
+  context?: { usage: Usage | undefined; session: Session; onCompact: () => void };
+}) {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const opener = (name: Opened) => ({
+    open: opened === name,
+    onOpenChange: (next: boolean) => setOpened((now) => (next ? name : now === name ? null : now)),
+  });
+  const effort = agent ? effortName(agent, providers, choice) : "";
+  const levels = agent && agent.permissions.length > 0;
+  const usage = shown(context?.usage) ? context.usage : undefined;
+  const rows = [
+    levels && (
+      <ComposerOptionsItem
+        key="level"
+        icon={levelIcon}
+        value={levelName(agent, level)}
+        onClick={() => setOpened("level")}
+      >
+        {t("permission.label")}
+      </ComposerOptionsItem>
+    ),
+    effort && (
+      <ComposerOptionsItem
+        key="effort"
+        icon={<HugeiconsIcon icon={BrainIcon} strokeWidth={2} />}
+        value={effort}
+        onClick={() => setOpened("model")}
+      >
+        {t("model.effort")}
+      </ComposerOptionsItem>
+    ),
+  ].filter(Boolean);
+  // With nothing to fold, nothing is.
+  const Fold = rows.length > 0 ? ComposerOptionsFold : Fragment;
+  return (
+    <>
+      <ComposerPinned>
+        <ModelPicker
+          node={node}
+          agent={agent}
+          providers={providers}
+          limits={limits}
+          value={choice}
+          onValueChange={onChoiceChange}
+          {...opener("model")}
+        />
+      </ComposerPinned>
+      <Fold>
+        <PermissionPicker
+          agent={agent}
+          value={level}
+          onValueChange={onLevelChange}
+          {...opener("level")}
+        />
+      </Fold>
+      {/* Takes the toolbar's free space, so the context ends by the send
+          button; never narrower than it is, or its meter ran over the
+          model's name on a narrow phone, which shrinks instead. */}
+      <ComposerPinned>
+        <div className="flex flex-1 items-center justify-end gap-0.5 max-sm:gap-0">
+          {context && usage && (
+            <ContextMeter
+              usage={usage}
+              session={context.session}
+              agent={agent}
+              onCompact={context.onCompact}
+              onOpen={() => setOpened("usage")}
+              {...opener("usage")}
+            />
+          )}
+        </div>
+      </ComposerPinned>
+      {rows.length > 0 && (
+        <ComposerOptions label={t("composer.options")} {...opener("options")}>
+          {rows}
+        </ComposerOptions>
+      )}
+    </>
+  );
+}
+
+// ContextMeter says how full the context is, in sight wherever the toolbar
+// is: narrow, its meter and share, the words folded. On one line, out of
+// sight with the rest, a row of the add button's sheet opens it.
+function ContextMeter({
+  usage,
+  onOpen,
+  ...props
+}: Parameters<typeof SessionUsage>[0] & { onOpen: () => void }) {
+  const line = useContext(InputGroupSheetContext) !== null;
+  return (
+    <>
+      {line && (
+        <ComposerOptions>
+          <ComposerOptionsItem
+            icon={<UsageMeterGraphic value={(share(usage.context, usage.window) ?? 0) * 100} />}
+            value={contextText(usage)}
+            onClick={onOpen}
+          >
+            {t("usage.context")}
+          </ComposerOptionsItem>
+        </ComposerOptions>
+      )}
+      <ComposerOptionsFold keep>
+        <SessionUsage usage={usage} {...props} />
+      </ComposerOptionsFold>
+    </>
+  );
+}

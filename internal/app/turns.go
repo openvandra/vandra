@@ -1,0 +1,479 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync/atomic"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// endTimeout bounds recording a turn's end after the Node starts stopping.
+const endTimeout = 5 * time.Second
+
+type turn struct {
+	agent Agent
+	// lease holds the generation agent belongs to while the turn runs.
+	lease   *lease
+	ref     SessionRef
+	prompt  Prompt
+	compact bool
+	// removed says the session's directory must be rebuilt first.
+	removed bool
+	// reattach follows a turn the last Node started, and woken one the
+	// agent began on its own.
+	reattach, woken bool
+	managed         bool
+	ctx             context.Context
+	cancel          context.CancelCauseFunc
+	// alive is when the agent last showed a sign of life, in Unix
+	// nanoseconds.
+	alive atomic.Int64
+	stall time.Duration
+	// retry is the attempt of a turn the Node resumed, 0 for others.
+	retry uint32
+	// use is how the turn was asked for, to be allowed by what the
+	// agent's account permits; unspecified for one followed again.
+	use apppb.AgentUse
+	// record is the turn's entry in turns/<session>.
+	record *apppb.Turn
+	// live holds the ids of this turn's rows in live/<session>; only the
+	// agent's Live calls and run touch it.
+	live map[string]struct{}
+	// images holds the bytes of live items' images by blob name, imagesOf
+	// their names by item, and imageBytes their size; guarded by App.mu.
+	images     map[string][]byte
+	imagesOf   map[string][]string
+	imageBytes int
+	// asks counts pending requests and calls the tool calls under way;
+	// guarded by App.mu.
+	asks, calls int
+	// startRevision is the permission revision the turn started at;
+	// revision the latest one in force or tried, and changing whether a
+	// change is under way. The last two are guarded by App.mu.
+	startRevision int64
+	revision      int64
+	changing      bool
+}
+
+// step brings session id's agent in line with its state: it hands a pending
+// turn to the agent, cancels a turn being cancelled, and ends turns no
+// agent is running.
+func (a *App) step(ctx context.Context, id string) error {
+	var start, running *turn
+	var seen *apppb.Session
+	// held leases the generation of the session's agent a turn would
+	// start on, for the turn to keep.
+	var held *lease
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		start, running, seen = nil, nil, nil
+		if held != nil {
+			held.release()
+			held = nil
+		}
+		s, err := loadSession(tx, id)
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		a.mu.Lock()
+		t := a.active[id]
+		a.mu.Unlock()
+		running, seen = t, s
+		var agent Agent
+		if t == nil {
+			l, gated := a.gens.tryAcquire(s.GetAgent())
+			if gated {
+				// An operation holds the agent: the session is looked at
+				// again once it lets go.
+				a.waitGate(s.GetAgent(), id)
+				return nil
+			}
+			if held = l; l != nil {
+				agent = l.Agent
+			}
+		}
+		var queue *sessionQueue
+		var q *apppb.QueuedMessage
+		if t == nil && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+			if queue, err = loadQueue(tx, id); err != nil {
+				return err
+			}
+			q = queue.starting()
+		}
+		switch {
+		case t != nil:
+			if s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING {
+				t.cancel(nil)
+				return nil
+			}
+			return a.takeSteering(ctx, tx, id, t)
+		case q != nil && held != nil && useOf(q) != apppb.AgentUse_AGENT_USE_PERSON && onOwnAccount(s) && a.gens.unreported(held.generation):
+			// A person's own turn is allowed on every account; any other
+			// may not be, so it starts once the account has first said
+			// what it permits.
+			held.release()
+			held = nil
+			a.waitGate(s.GetAgent(), id)
+			return nil
+		case q != nil:
+			if err := queue.clearStarting(); err != nil {
+				return err
+			}
+			prompt := Prompt{Text: q.GetText()}
+			compact := q.GetCommand().GetCompact() != nil
+			sent := q.GetAttachments()
+			files, ferr := a.up().files(q.GetText(), sent)
+			messages := q.GetMessages()
+			guest := q.GetGuest()
+			if ferr != nil {
+				s.State = apppb.SessionState_SESSION_STATE_IDLE
+				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", ferr.Error()); err != nil {
+					return err
+				}
+				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, ferr.Error())
+				return saveSession(tx, s)
+			}
+			prompt.Files = placed(agent, files)
+			if agent == nil {
+				// Accepted while the agent was here; it has gone since.
+				s.State = apppb.SessionState_SESSION_STATE_IDLE
+				gone := "agent " + s.GetAgent() + " is not available on this Node"
+				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", gone); err != nil {
+					return err
+				}
+				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, gone)
+				return saveSession(tx, s)
+			}
+			// Allowed when it was queued, it may not be now: the account
+			// the agent is signed in with may have changed since.
+			if rej := mayRun(tx, s, useOf(q)); rej != nil {
+				var refusal *state.Rejection
+				if !errors.As(rej, &refusal) {
+					return rej
+				}
+				s.State = apppb.SessionState_SESSION_STATE_IDLE
+				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", refusal.Message); err != nil {
+					return err
+				}
+				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, refusal.Message)
+				return saveSession(tx, s)
+			}
+			provider, gone, err := a.provider(tx, s)
+			if err != nil {
+				return err
+			}
+			off, err := ownOff(tx, s.GetAgent())
+			if err != nil {
+				return err
+			}
+			refused := ""
+			if gone {
+				refused = "the provider this session uses was removed or no longer serves its agent: choose another"
+			} else if provider == nil && off {
+				// Its own configuration turned off: a provider stands in, as
+				// the session's choice from now on.
+				id, model, err := a.standInFor(tx, s.GetAgent())
+				if err != nil {
+					return err
+				}
+				if id == "" || a.chooseModel(tx, s, id, model, "") != nil {
+					refused = ownOffText(s.GetAgent())
+				} else if provider, _, err = a.provider(tx, s); err != nil {
+					return err
+				}
+			}
+			if refused != "" {
+				s.State = apppb.SessionState_SESSION_STATE_IDLE
+				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", refused); err != nil {
+					return err
+				}
+				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, refused)
+				return saveSession(tx, s)
+			}
+			rev := s.GetPermissionRevision()
+			s.Turns++
+			r := ref(s)
+			r.Provider = provider
+			r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
+			r.Tools = a.offeredTools()
+			managed, err := a.guestManaged(tx, guest)
+			if err != nil {
+				return err
+			}
+			if guest != nil {
+				if !managed {
+					r.Permission, err = guestPermission(agent, s.GetPermission())
+					if err != nil {
+						return err
+					}
+				}
+				r.Tools = nil
+			}
+			start = &turn{managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), live: map[string]struct{}{}, startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest}}
+			priceThrough(provider).record(start.record)
+			if err := saveTurn(tx, id, start.record); err != nil {
+				return err
+			}
+			return saveSession(tx, s)
+		case s.GetState() == apppb.SessionState_SESSION_STATE_IDLE:
+			start, err = a.woken(tx, s, agent)
+			return err
+		}
+		if t, ok, err := a.reattaching(tx, s, agent); err != nil || ok {
+			start = t
+			return err
+		}
+		// The agent that ran this turn is gone; its outcome is unknown.
+		s.State = apppb.SessionState_SESSION_STATE_IDLE
+		if err := unsteerAll(tx, id); err != nil {
+			return err
+		}
+		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_INTERRUPTED, "")
+		if err := abandon(tx, s, s.GetLastTurn()); err != nil {
+			return err
+		}
+		return saveSession(tx, s)
+	})
+	if err == nil && running != nil {
+		a.mu.Lock()
+		c := pendingChange(running, seen)
+		a.mu.Unlock()
+		if c != nil {
+			a.turns.Go(func() { a.applyChange(ctx, id, running, c) })
+		}
+	}
+	if err != nil || start == nil {
+		if held != nil {
+			held.release()
+		}
+		return err
+	}
+	start.lease = held
+	start.ctx, start.cancel = context.WithCancelCause(ctx)
+	start.alive.Store(time.Now().UnixNano())
+	a.mu.Lock()
+	a.active[id] = start
+	start.stall = a.stall
+	a.mu.Unlock()
+	a.turns.Add(2)
+	go a.run(ctx, id, start)
+	go func() {
+		defer a.turns.Done()
+		a.watch(start)
+	}()
+	if start.reattach && seen.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING {
+		start.cancel(nil)
+	}
+	return nil
+}
+
+func (a *App) run(ctx context.Context, id string, t *turn) {
+	defer a.turns.Done()
+	defer t.cancel(nil)
+	if t.lease != nil {
+		defer t.lease.release()
+	}
+	var err error
+	if !t.reattach {
+		err = a.begin(t.ctx, id, t)
+	}
+	if err == nil && t.removed {
+		// Outside the store's lock: git may take a while.
+		err = a.restore(t.ctx, id)
+	}
+	if err == nil && !t.reattach && !t.woken {
+		// A turn the agent began is already running there: failing it
+		// would leave the agent awake to begin it again, at once.
+		err = folder(t.ref.Cwd)
+	}
+	if err == nil {
+		out := &output{a: a, id: id, t: t}
+		if t.reattach {
+			a.liveLogs.adopt(id, t)
+			err = t.agent.(Reattacher).Reattach(t.ctx, t.ref, out)
+		} else if t.woken {
+			err = t.agent.(Waker).FollowWoken(t.ctx, t.ref, out)
+		} else if t.compact {
+			err = t.agent.(Compactor).Compact(t.ctx, t.ref, out)
+		} else {
+			err = t.agent.Turn(t.ctx, t.ref, t.prompt, out)
+		}
+	}
+	if detached(ctx, t, err) {
+		// The agent carries on; the next Node follows the turn.
+		a.mu.Lock()
+		delete(a.active, id)
+		a.mu.Unlock()
+		return
+	}
+	if _, ok := as[Reattacher](t.agent); ok && errors.Is(err, ErrLostTrack) && ctx.Err() == nil && t.ctx.Err() == nil && a.retrack(id) {
+		return
+	}
+	status, msg := apppb.TurnStatus_TURN_STATUS_COMPLETED, ""
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrNoTurn):
+		status = apppb.TurnStatus_TURN_STATUS_INTERRUPTED
+	case ctx.Err() != nil:
+		status = apppb.TurnStatus_TURN_STATUS_INTERRUPTED
+	case errors.Is(context.Cause(t.ctx), errStalled):
+		status, msg = apppb.TurnStatus_TURN_STATUS_FAILED, stalledMessage(t.stall)
+	case t.ctx.Err() != nil:
+		status = apppb.TurnStatus_TURN_STATUS_CANCELLED
+	default:
+		status, msg = apppb.TurnStatus_TURN_STATUS_FAILED, err.Error()
+	}
+	if status != apppb.TurnStatus_TURN_STATUS_COMPLETED && ctx.Err() == nil {
+		// Stopped or failed, its agent asks the engines no more of this
+		// turn: what they wait on will not come.
+		a.releaseBridges(id, false)
+	}
+	endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancel()
+	_ = a.publish(endCtx, id, t)
+	epoch, head := a.transcripts.head(id)
+	said := ""
+	if len(t.record.GetMessages()) > 0 {
+		said = a.lastSaid(endCtx, id, t.record, epoch, head)
+	}
+	used := a.turnUsage(endCtx, id, t.record, epoch, head)
+	recorded := a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
+	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
+	_ = a.srv.Update(endCtx, func(tx state.Tx) error {
+		// Under the store's write lock, so no step sees the session idle
+		// while this turn is still active.
+		a.mu.Lock()
+		delete(a.active, id)
+		delete(a.retracks, id)
+		a.mu.Unlock()
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		for item := range t.live {
+			if err := tx.Delete(live(id), item); err != nil {
+				return err
+			}
+		}
+		s.State = apppb.SessionState_SESSION_STATE_IDLE
+		s.LastTurn = outcome(status, msg)
+		s.QuietSinceMs, s.StopAtMs = 0, 0
+		ended(t.record, s.GetLastTurn(), epoch, head)
+		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
+		if err := saveTurn(tx, id, t.record); err != nil {
+			return err
+		}
+		// A turn failed for a passing reason resumes later, still carrying
+		// its asks; it is the user's to stop.
+		carried := t.record.GetMessages()
+		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && a.retryLater(s, t.retry, msg, carried) {
+			carried = nil
+		}
+		if err := a.settleCarried(tx, id, carried, status, said, msg); err != nil {
+			return err
+		}
+		// The agent's own configuration turned out not to sign in: what
+		// offers it no longer does.
+		if signedOut {
+			if err := saveState(tx, s.GetAgent(), apppb.AgentState_AGENT_STATE_SIGNED_OUT, ""); err != nil {
+				return err
+			}
+		}
+		// What the turn did not take yet waits first for the next.
+		if err := unsteerAll(tx, id); err != nil {
+			return err
+		}
+		// Only a turn that completed goes on with the queue: one cancelled
+		// or failed leaves the user to say what next. A Node shutting down
+		// starts nothing.
+		if status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
+			if err := a.next(tx, s); err != nil {
+				return err
+			}
+		}
+		return saveSession(tx, s)
+	})
+	if a.liveLogs.end(id, t) {
+		a.srv.LogChanged(liveLog(id))
+	}
+	// One the agent began that failed may have left it awake to begin it
+	// again: its next news, not this end, follows it.
+	if _, ok := as[Waker](t.agent); ok && (!t.woken || status != apppb.TurnStatus_TURN_STATUS_FAILED) {
+		// The agent may have begun a turn of its own as this one ended.
+		a.touch(id)
+	}
+}
+
+// publish tells transcript followers about items the agent has written
+// since the last call, and drops their live rows.
+func (a *App) publish(ctx context.Context, id string, t *turn) error {
+	landed, err := a.transcripts.refresh(ctx, id)
+	if err != nil || len(landed) == 0 {
+		return err
+	}
+	a.transcriptChanged(id)
+	a.pokeLedger()
+	a.pokeSearch()
+	a.pokeScan()
+	if err := a.markRecorded(ctx, id, t); err != nil {
+		return err
+	}
+	var drop []string
+	for _, item := range landed {
+		if _, ok := t.live[item]; ok {
+			drop = append(drop, item)
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	err = a.srv.Update(ctx, func(tx state.Tx) error {
+		for _, item := range drop {
+			if err := tx.Delete(live(id), item); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		for _, item := range drop {
+			delete(t.live, item)
+		}
+		if a.liveLogs.drop(id, t, drop...) {
+			a.srv.LogChanged(liveLog(id))
+		}
+	}
+	return err
+}
+
+func isNotFound(err error) bool {
+	var r *state.Rejection
+	return errors.As(err, &r) && r.Code == "not_found"
+}
+
+// folder checks that a session's directory is there to start its agent
+// in: one moved or renamed would otherwise fail as if the agent were
+// missing.
+func folder(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	info, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("this conversation's folder %s is gone: it was moved, renamed or deleted", dir)
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return fmt.Errorf("this conversation's folder %s is not a folder", dir)
+	}
+	return nil
+}

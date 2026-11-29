@@ -1,0 +1,1009 @@
+import { create } from "@bufbuild/protobuf";
+import { Archive02Icon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { type Agent, mergePairings, ReachSchema, scopedId, usageId } from "@vandra/app";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AgentApp,
+  AgentAppHeader,
+  type AgentAppLabels,
+  type AgentAppPanelTriggerState,
+  agentAppTitlebarControls,
+} from "@/components/agent-app/agent-app";
+import {
+  AgentAppSidebar,
+  type AgentAppSidebarLabels,
+  type AppTarget,
+} from "@/components/agent-app/agent-app-sidebar";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { Toaster } from "@/components/ui/toast";
+import { FoldProvider } from "@/hooks/use-fold";
+import { useIsMobile } from "@/hooks/use-mobile";
+import type { NodeClient } from "../node/nodes.ts";
+import { linkLoss } from "../node/retries.ts";
+import { ConnectionGate } from "../shared/BrandWait.tsx";
+import { useBackForward } from "../shared/backForward.ts";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { t } from "../shared/messages.ts";
+import { SidebarEdge } from "../shared/SidebarEdge.tsx";
+import { desktopWindow, firstLaunch, moveWindowByTitlebar } from "../shared/shell.ts";
+import { useBarEdge } from "../shared/shellBar.ts";
+import { AddMachinePage } from "./AddMachinePage.tsx";
+import { AllMachinesPage } from "./AllMachinesPage.tsx";
+import { AreaSidebar } from "./AreaSidebar.tsx";
+import { areaOf } from "./area.ts";
+import { projectPage } from "./barProjects.ts";
+import { NodeConnectionMark } from "./ConnectionMark.tsx";
+import { mentionConversations } from "./conversationSuggestions.ts";
+import { DevicesStep } from "./DevicesStep.tsx";
+import { FaviconsContext } from "./favicons.tsx";
+import { met, rememberMet } from "./firstLook.ts";
+import { GuestConversation } from "./GuestConversation.tsx";
+import type { GuestConnections } from "./guestConnection.ts";
+import { HttpsPage } from "./HttpsPage.tsx";
+import { ImagesContext } from "./images.tsx";
+import { LanPage } from "./LanPage.tsx";
+import { MachinePage, showNoProject } from "./MachinePage.tsx";
+import { MentionConversations } from "./MentionSuggestions.tsx";
+import { MessageParties } from "./MessageParties.tsx";
+import { NetworkName } from "./NetworkName.tsx";
+import { NetworkPage } from "./NetworkPage.tsx";
+import { NewConversation } from "./NewConversation.tsx";
+import { NodeNotices } from "./NodeNotices.tsx";
+import { NodesPage } from "./NodesPage.tsx";
+import { emptyNodeModel, type NodeModel, useNodeModels } from "./nodeModels.ts";
+import { preferredNode, rememberNode } from "./nodePreference.ts";
+import { nodeProjects } from "./nodeProjects.tsx";
+import { OpenLink } from "./OpenLink.tsx";
+import { OpenProjectItem } from "./OpenProjectItem.tsx";
+import { PairingApproval } from "./PairingApproval.tsx";
+import { PairPage } from "./PairPage.tsx";
+import { PasswordPage } from "./PasswordPage.tsx";
+import { ProjectDialog } from "./ProjectDialog.tsx";
+import { ProjectView } from "./ProjectView.tsx";
+import { ProvidersPage } from "./ProvidersPage.tsx";
+import { networkLimits } from "./planLimits.ts";
+import { PreviewPanels } from "./preview.tsx";
+import { machineHints } from "./projectHints.ts";
+import { rememberProject } from "./projectPreference.ts";
+import {
+  archivable,
+  fewerChildren,
+  pastAtHome,
+  projectDir,
+  projectsOf,
+  unlistedOf,
+  waitingSessions,
+  withArchived,
+} from "./projects.ts";
+import { projectsList } from "./projectsList.ts";
+import type { OwnNode } from "./providerPlaces.ts";
+import { everyAgent, providersFor } from "./providers.ts";
+import { RelayPage } from "./RelayPage.tsx";
+import { RenameDialog } from "./RenameDialog.tsx";
+import { navigate, type Route, resolveNode, routeHref, useRoute } from "./route.ts";
+import { SearchDialog } from "./SearchDialog.tsx";
+import { SearchPage } from "./SearchPage.tsx";
+import { type SessionAction, SessionMenuItems } from "./SessionMenuItems.tsx";
+import { SessionView } from "./SessionView.tsx";
+import { SettingsPage } from "./SettingsPage.tsx";
+import { SharingPage } from "./SharingPage.tsx";
+import { ShellBar } from "./ShellBar.tsx";
+import { SubagentView } from "./SubagentView.tsx";
+import { subagentOfRow, subagentRowId } from "./subagents.ts";
+import { AllUsagePage, UsagePage } from "./UsagePage.tsx";
+import { BridgeNodes } from "./useBridging.ts";
+import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
+import { useProjectActions } from "./useProjectActions.tsx";
+import { useSharedCatalog } from "./useSharedRows.ts";
+import { WorkspaceRail } from "./WorkspaceRail.tsx";
+
+// barSidebarWidth is the sidebar's width beside the iOS app's vertical bar
+// (the iPhone Duo open): the system's own sidebar column there, as its
+// apps (Settings, Files, Reminders) draw it, its end well short of the
+// hinge.
+const barSidebarWidth = 320;
+// barMainWidth is the main area's narrowest that width gives way to: a
+// touch screen's, as the system's own detail column there is narrower
+// than a desktop's. A panel and the sidebar's folding keep theirs.
+const barMainWidth = 432;
+
+export function Workspace({
+  nodes,
+  guests,
+  entryKey,
+  ownKey,
+  networkName,
+  network,
+}: {
+  nodes: NodeClient[];
+  guests: GuestConnections;
+  entryKey: string;
+  ownKey: string;
+  networkName: string | undefined;
+  network: Uint8Array;
+}) {
+  const route = useRoute();
+  const models = useNodeModels(nodes);
+  const bridgeNodes = useMemo(() => ({ nodes, models, network }), [nodes, models, network]);
+  const shared = useSharedCatalog(nodes, guests);
+  const entry = nodes.find((n) => n.entry.key === entryKey) ?? nodes[0]!;
+  const phone = useIsMobile();
+  // The iOS app's vertical bar, where the phone has one, has the rail's
+  // areas, back and forward and the side panel's button.
+  const shellBar = useBarEdge() !== null;
+  const [panelTrigger, setPanelTrigger] = useState<AgentAppPanelTriggerState | null>(null);
+  const backForward = useBackForward();
+  useEffect(() => moveWindowByTitlebar(agentAppTitlebarControls), []);
+  const key =
+    (route.kind === "home" || route.kind === "new") && !route.node
+      ? preferredNode(
+          nodes.map((n) => n.entry.key),
+          entryKey,
+        )
+      : resolveNode(
+          route.node,
+          nodes.map((n) => n.entry.key),
+          entryKey,
+        );
+  useEffect(() => {
+    if (key && ["conversation", "project", "new"].includes(route.kind)) rememberNode(key);
+  }, [key, route.kind]);
+  const selected = nodes.find((n) => n.entry.key === key) ?? entry;
+  const routeNode = selected.entry.key === entryKey ? {} : { node: selected.entry.key };
+  // searching is the search dialog open, from the sidebar or command-K.
+  const [searching, setSearching] = useState(false);
+  const empty = useMemo(() => emptyNodeModel(selected.client), [selected.client]);
+  const model = models.get(selected.entry.key) ?? empty;
+  const {
+    client,
+    commands,
+    images,
+    favicons,
+    sessions,
+    requests,
+    history,
+    usage,
+    agents,
+    providers,
+  } = model;
+  // An account's plan as every machine saw it, the latest of each window.
+  const limits = useMemo(
+    () =>
+      networkLimits(
+        model.limits,
+        [...models].flatMap(([key, m]) => (key === selected.entry.key ? [] : [m.limits])),
+      ),
+    [model.limits, models, selected.entry.key],
+  );
+  const connection = entry.entry.state;
+  const views = useMemo(
+    () => nodeProjects(nodes, models, { here: entryKey }),
+    [nodes, models, entryKey],
+  );
+  const mentionable = useMemo(
+    () =>
+      mentionConversations(
+        network,
+        nodes.map((n) => n.entry),
+        views.sessions,
+        views.projects,
+      ),
+    [network, nodes, views],
+  );
+  // The sidebar lists the conversations each started that want the reader,
+  // and the latest few others.
+  const shownId =
+    route.kind === "conversation"
+      ? route.subagent === undefined
+        ? scopedId(selected.entry.key, route.id)
+        : subagentRowId(scopedId(selected.entry.key, route.id), route.subagent)
+      : undefined;
+  const sidebarProjects = useMemo(() => {
+    // The sidebar lists every machine's projects together: one name on two
+    // machines is told apart by the machine.
+    const byKey = new Map(nodes.map(({ entry }) => [entry.key, entry]));
+    const hints = machineHints(
+      views.projects.flatMap((p) => {
+        const node = byKey.get(p.id.slice(0, 64));
+        return node ? [{ id: p.id, path: p.path, node }] : [];
+      }),
+    );
+    return views.projects.map((p) => {
+      const hint = hints.get(p.id);
+      return {
+        ...p,
+        ...(hint ? { hint } : {}),
+        conversations: fewerChildren(p.conversations, shownId),
+      };
+    });
+  }, [nodes, views.projects, shownId]);
+  const sidebarLoose = useMemo(() => fewerChildren(views.loose, shownId), [views.loose, shownId]);
+  // Usage is not shown on a new conversation, so no hours are needed.
+  const draftRows = useMemo(() => projectsList(nodes, models, new Map()), [nodes, models]);
+  const [draftKey, setDraftKey] = useState(0);
+  // Bumped when the devices step ends, to show the machine page.
+  const [, setMetCount] = useState(0);
+  // adding is the Node a project is being added on.
+  const [adding, setAdding] = useState<string | null>(null);
+  const { error, addAndOpen, add, projectMenu } = useProjectActions(
+    models,
+    selected.entry.key,
+    entryKey,
+  );
+  const sidebarRoute = (target: AppTarget): Route => {
+    if ("noProject" in target) return { kind: "new" };
+    const value = "conversation" in target ? target.conversation : target.project;
+    const node = value.slice(0, 64);
+    const id = value.slice(65);
+    const sub = "conversation" in target ? subagentOfRow(id) : undefined;
+    return {
+      ...(sub
+        ? { kind: "conversation" as const, id: sub.conversation, subagent: sub.call }
+        : "conversation" in target
+          ? { kind: "conversation" as const, id }
+          : { kind: "project" as const, path: id }),
+      ...(node === entryKey ? {} : { node }),
+    };
+  };
+  const sidebarHref = (target: AppTarget) => routeHref(sidebarRoute(target));
+  const pairings = mergePairings(
+    nodes.flatMap(({ entry }) => {
+      const model = models.get(entry.key);
+      return model ? [{ node: entry, rows: model.pairings }] : [];
+    }),
+    Date.now(),
+  );
+  const [renaming, setRenaming] = useState<string>();
+  // Archiving waits for the running turn and needs the agent's record, so
+  // the menu offers it only to an idle session that has one; one that
+  // started meanwhile is refused and stays listed.
+  const archive = async (id: string) => {
+    const source = views.sessions.find((s) => s.id === id)!;
+    const out = await models.get(source.node.key)!.commands.archive(source.row.id);
+    if (out.accepted && location.hash === sidebarHref({ conversation: id }))
+      navigate({ kind: "home" });
+  };
+  // renameArchive is the end of a conversation's menu, in the sidebar and
+  // its header alike.
+  const renameArchive = (id: string) => (
+    <>
+      <DropdownMenuItem onClick={() => setRenaming(id)}>
+        <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
+        {t("session.rename")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        disabled={!archivable(views.sessions.find((s) => s.id === id)?.row)}
+        onClick={() => void archive(id)}
+      >
+        <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
+        {t("session.archive")}
+      </DropdownMenuItem>
+    </>
+  );
+  // opening is an action the sidebar's menu asked of a conversation, taken
+  // once its page shows.
+  const [opening, setOpening] = useState<{ id: string; action: SessionAction }>();
+  const onOpened = useCallback(() => setOpening(undefined), []);
+  const conversationMenu = (c: { id: string }) => {
+    // A subagent is its conversation's: nothing to do with it on its own.
+    if (subagentOfRow(c.id)) return null;
+    const source = views.sessions.find((s) => s.id === c.id);
+    if (!source) return renameArchive(c.id);
+    const open = (action: SessionAction) => () => {
+      setOpening({ id: c.id, action });
+      navigate(sidebarRoute({ conversation: c.id }));
+    };
+    return (
+      <SessionMenuItems
+        session={source.row}
+        agent={models.get(source.node.key)?.agents.find((a) => a.id === source.row.agent)}
+        {...(nodes.length > 1 ? { node: source.node } : {})}
+        onAction={{
+          ...(!temporary && { handoff: open("handoff") }),
+          share: open("share"),
+          changes: open("changes"),
+        }}
+        more={renameArchive(c.id)}
+      />
+    );
+  };
+  // Adding a project starts from the list of known projects, with the
+  // Node's folders a step away.
+  const addingOn = adding ?? selected.entry.key;
+  const startAdding = (node?: string) =>
+    setAdding(node && models.has(node) ? node : selected.entry.key);
+  const waiting = useMemo(() => waitingSessions(requests), [requests]);
+  const projects = useMemo(
+    () => projectsOf(sessions, waiting, model.projects, history),
+    [sessions, waiting, model.projects, history],
+  );
+  const draftProject = route.kind === "new" ? (route.project ?? null) : null;
+  // What a new conversation needs but its project, here or on a project's page.
+  const draft = {
+    ...routeNode,
+    nodeKey: selected.entry.key,
+    nodes: nodes.map((n) => n.entry),
+    rows: draftRows,
+    onPlacePick: (key: string, path: string | null) => {
+      rememberNode(key);
+      // None is remembered only when chosen here, not by changing machine.
+      if (path || key === selected.entry.key) rememberProject(key, path ?? "");
+      const there = key === entryKey ? {} : { node: key };
+      // A project is started in from its page; none, from its machine's.
+      navigate(path ? { kind: "project", path, ...there } : { kind: "new", ...there });
+    },
+    onStarted: (path: string | null) => {
+      rememberNode(selected.entry.key);
+      if (!path) return;
+      rememberProject(selected.entry.key, path);
+      // A folder becomes a project once a conversation starts in it.
+      if (!model.projects.some((p) => p.path === path && !p.hidden))
+        void add(selected.entry.key, path);
+    },
+    onOpenPath: (path: string) => addAndOpen(path, selected.entry.key, "new"),
+    client,
+    commands,
+    agents,
+    providers,
+    limits,
+    synced: model.composerSynced,
+  };
+  // What the agents did in the home directory is with the conversations in
+  // no project, on their page.
+  const homePast = useMemo(
+    () => pastAtHome(withArchived(history, sessions), unlistedOf(sessions)),
+    [history, sessions],
+  );
+
+  const session =
+    route.kind === "conversation" ? sessions.find((s) => s.id === route.id) : undefined;
+  // A device let in for a while does not hand a conversation on.
+  const temporary = useOwnTemporary(client, ownKey, useMinute());
+  const project =
+    route.kind === "project"
+      ? projects.find((p) => p.id === route.path)
+      : session?.home
+        ? undefined
+        : session && projects.find((p) => p.id === projectDir(session));
+
+  const viewedProject = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = route.kind === "project" ? scopedId(selected.entry.key, route.path) : undefined;
+    if (id && viewedProject.current === id && !project) navigate({ kind: "home" });
+    viewedProject.current = id && project ? id : undefined;
+  }, [route, selected.entry.key, project]);
+
+  const mentions = useMemo(
+    () => ({
+      conversations: mentionable,
+      current: session ? scopedId(selected.entry.key, session.id) : undefined,
+    }),
+    [mentionable, session, selected.entry.key],
+  );
+
+  const area = areaOf(route);
+  // unreachable is the Node tried and not reached, rather than still being
+  // reached for the first time.
+  const unreachable = selected.entry.state !== "connected" && selected.entry.retries > 0;
+  const machinePage = (route.kind === "new" || route.kind === "home") && draftProject === null;
+  // open is what is shown whatever the Node's connection: also all the
+  // Node's own pages once its mirrors hold something, as kept from before.
+  const open = route.kind === "shared" || (unreachable && machinePage) || model.synced;
+  const sidebarHeader = (
+    <span className="flex min-w-0 items-center gap-2">
+      <NetworkName name={networkName} client={entry.client} />
+      <NodeConnectionMark node={entry} state={connection} />
+    </span>
+  );
+  const newConversation = () => {
+    setDraftKey((key) => key + 1);
+    const key = preferredNode(
+      nodes.map((n) => n.entry.key),
+      entryKey,
+    );
+    navigate({ kind: "new", ...(key === entryKey ? {} : { node: key }) });
+  };
+
+  let main: React.ReactNode;
+  // The app opens on a new conversation, ready for a message.
+  if (!key) {
+    main = (
+      <>
+        <AgentAppHeader />
+        <Empty>
+          <EmptyHeader>
+            <EmptyDescription>{t("sessions.missing")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </>
+    );
+  } else if (route.kind === "open") {
+    main = (
+      <>
+        <AgentAppHeader />
+        <OpenLink
+          link={route.link}
+          network={network}
+          nodes={nodes.map((n) => ({ node: n.entry.node, key: n.entry.key }))}
+        />
+      </>
+    );
+  } else if (route.kind === "shared") {
+    main = <SharedConversation id={route.id} nodes={nodes} guests={guests} catalog={shared} />;
+  } else if (route.kind === "nodes" && route.add) {
+    main = <AddMachinePage key={selected.entry.key} client={selected.client} />;
+  } else if (route.kind === "nodes" && route.all) {
+    main = <AllMachinesPage nodes={nodes} entryKey={entryKey} />;
+  } else if (route.kind === "nodes") {
+    main = (
+      <NodesPage
+        key={selected.entry.key}
+        node={selected}
+        entry={entry.client}
+        entryKey={entryKey}
+        ownKey={ownKey}
+      />
+    );
+  } else if (route.kind === "settings") {
+    main = <SettingsPage nodes={nodes} models={models} entryKey={entryKey} />;
+  } else if (route.kind === "new" || route.kind === "home") {
+    main =
+      draftProject === null ? (
+        <NewConversation
+          key={draftKey}
+          {...draft}
+          project={null}
+          chosen="machine"
+          // The machine's page names the machine itself.
+          header={<AgentAppHeader />}
+        >
+          <MachinePage
+            {...routeNode}
+            nodes={nodes}
+            models={models}
+            nodeKey={selected.entry.key}
+            href={sidebarHref}
+            projectMenu={projectMenu}
+            onPick={(key) => {
+              rememberNode(key);
+              navigate(key === entryKey ? { kind: "new" } : { kind: "new", node: key });
+            }}
+            onAddProject={() => startAdding(selected.entry.key)}
+          />
+        </NewConversation>
+      ) : (
+        <NewConversation key={draftKey} {...draft} project={draftProject} />
+      );
+  } else if (session && route.kind === "conversation" && route.subagent !== undefined) {
+    main = (
+      <SubagentView
+        key={shownId}
+        client={client}
+        session={session}
+        call={route.subagent}
+        parentHref={routeHref({ kind: "conversation", id: session.id, ...routeNode })}
+        {...(project
+          ? {
+              project,
+              projectHref: routeHref({ kind: "project", path: project.path, ...routeNode }),
+            }
+          : {})}
+      />
+    );
+  } else if (session) {
+    main = (
+      <SessionView
+        key={scopedId(selected.entry.key, session.id)}
+        {...(nodes.length > 1 ? { node: selected.entry } : {})}
+        {...(routeNode.node ? { routeNode: routeNode.node } : {})}
+        nodeKey={selected.entry.key}
+        client={client}
+        link={linkLoss(selected.entry.state, selected.entry.retries)}
+        unsent={model.unsent}
+        {...(model.kept ? { kept: model.kept } : {})}
+        machineName={selected.entry.name}
+        commands={commands}
+        reach={create(ReachSchema, {
+          network,
+          nodeKey: Uint8Array.from(selected.entry.key.match(/../g)!, (b) => Number.parseInt(b, 16)),
+          endpoints: selected.entry.endpoints,
+        })}
+        shares={model.shares}
+        reviews={model.reviews}
+        session={session}
+        limits={limits}
+        agent={agents.find((a) => a.id === session.agent)}
+        providers={providersFor(
+          providers,
+          agents.find((a) => a.id === session.agent),
+        )}
+        project={project}
+        requests={requests}
+        usage={session.native ? usage.get(usageId(session.agent, session.native)) : undefined}
+        menu={renameArchive(scopedId(selected.entry.key, session.id))}
+        {...(opening?.id === scopedId(selected.entry.key, session.id) && {
+          open: opening.action,
+        })}
+        onOpened={onOpened}
+        machine={selected.entry}
+        ownKey={ownKey}
+      />
+    );
+  } else if (route.kind === "project" && project) {
+    main = (
+      <ProjectView
+        key={`${draftKey}:${selected.entry.key}:${project.path}`}
+        project={project}
+        node={selected}
+        model={model}
+        models={models}
+        machine={nodes.length > 1 ? selected.entry : undefined}
+        href={(id) => sidebarHref({ conversation: scopedId(selected.entry.key, id) })}
+        draft={draft}
+      />
+    );
+  } else if (route.kind === "sharing") {
+    main = (
+      <SharingPage
+        models={models}
+        incoming={shared.rows}
+        person={route.person}
+        {...(route.view ? { view: route.view } : {})}
+      />
+    );
+  } else if (route.kind === "usage" && route.all) {
+    main = (
+      <AllUsagePage
+        nodes={nodes.map((n) => ({ key: n.entry.key, name: n.entry.name, client: n.client }))}
+        loose={(key) => looseDirs(models.get(key))}
+      />
+    );
+  } else if (route.kind === "usage") {
+    main = <UsagePage client={client} commands={commands} loose={looseDirs(model)} />;
+  } else if (route.kind === "search") {
+    main = (
+      <SearchPage
+        machines={[selected, ...nodes.filter((n) => n !== selected)].flatMap((n) => {
+          const m = models.get(n.entry.key);
+          return m && n.entry.state === "connected"
+            ? [{ key: n.entry.key, name: n.entry.name, model: m }]
+            : [];
+        })}
+        here={entryKey}
+        text={route.text}
+      />
+    );
+  } else if (route.kind === "devices") {
+    // How a machine is reached is set on its page.
+    const machine: Route = { kind: "nodes", ...routeNode };
+    const backLabel = selected.entry.name;
+    main =
+      route.page === "pair" ? (
+        <PairPage key={selected.entry.key} client={selected.client} />
+      ) : route.page === "https" ? (
+        <HttpsPage
+          key={selected.entry.key}
+          client={selected.client}
+          back={machine}
+          backLabel={backLabel}
+        />
+      ) : route.page === "lan" ? (
+        <LanPage
+          key={selected.entry.key}
+          client={selected.client}
+          back={machine}
+          backLabel={backLabel}
+        />
+      ) : route.page === "password" ? (
+        <PasswordPage
+          key={selected.entry.key}
+          client={selected.client}
+          back={machine}
+          backLabel={backLabel}
+        />
+      ) : (
+        <NetworkPage
+          key={entryKey}
+          nodes={nodes}
+          client={entry.client}
+          entryKey={entryKey}
+          commands={(models.get(entryKey) ?? model).commands}
+          ownKey={ownKey}
+          section={route.page}
+        />
+      );
+  } else if (route.kind === "relays") {
+    // The Network's, as its entry Node is connected to them.
+    main = <RelayPage client={entry.client} />;
+  } else if (route.kind === "providers") {
+    main = (
+      <ProvidersPage
+        client={client}
+        agents={everyAgent([...models.values()].map((m) => m.agents))}
+        node={ownNodeOf(selected.entry, agents, entryKey)}
+        ownNodes={nodes.map((n) =>
+          ownNodeOf(n.entry, models.get(n.entry.key)?.agents ?? [], entryKey),
+        )}
+        providers={providers}
+        commands={commands}
+        route={route}
+        limits={limits}
+      />
+    );
+  } else if (!model.synced) {
+    // Not known yet, rather than missing.
+    main = <AgentAppHeader />;
+  } else {
+    main = (
+      <>
+        <AgentAppHeader />
+        <Empty className="min-h-0">
+          <EmptyHeader>
+            <EmptyDescription>{t("sessions.missing")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </>
+    );
+  }
+
+  const machines = useMemo(
+    () =>
+      nodes
+        .filter((n) => n.entry.key !== selected.entry.key)
+        .map((n) => ({ key: n.entry.key, name: n.entry.name })),
+    [nodes, selected.entry.key],
+  );
+  // Devices asking to join are answered here, during the devices step too,
+  // which invites them.
+  const approval = (
+    <PairingApproval
+      entryKey={entryKey}
+      pairings={pairings}
+      commandsFor={(key) => models.get(key)!.commands}
+      multi={nodes.length > 1}
+    />
+  );
+
+  // The macOS app's first launch ends on its own machine with the devices
+  // that can reach it; a device paired later goes straight to the workspace.
+  if (
+    firstLaunch.available() &&
+    selected.entry.key === entryKey &&
+    (route.kind === "new" || route.kind === "home") &&
+    draftProject === null &&
+    !met(selected.entry.key) &&
+    // A Node that cannot be reached shows why, in the workspace.
+    selected.entry.state !== "closed"
+  )
+    return (
+      <>
+        <DevicesStep
+          client={selected.client}
+          machines={machines}
+          step={2}
+          onDone={() => {
+            rememberMet(selected.entry.key);
+            setMetCount((n) => n + 1);
+          }}
+        />
+        {approval}
+      </>
+    );
+
+  return (
+    <FoldProvider>
+      <Toaster />
+      <SidebarEdge />
+      <AgentApp
+        // A foldable's inner screen (~700px CSS) keeps the sidebar docked
+        // beside the main area rather than folding it to a sheet.
+        minTouchMainWidth={368}
+        sidebar={
+          area === "projects" ? (
+            <AgentAppSidebar
+              onSearch={() => setSearching(true)}
+              header={sidebarHeader}
+              projects={sidebarProjects}
+              // Each project opens to its conversations; those in no project
+              // follow.
+              layout="tree"
+              newConversationProject="none"
+              conversations={sidebarLoose}
+              // Past ones alone are left to the machine page: a group of
+              // only "Show all" would go to the page the reader is on.
+              {...(views.loose.length > 0 && homePast.length > 0
+                ? { conversationCount: views.loose.length + homePast.length }
+                : {})}
+              onSelect={(target) => {
+                if ("noProject" in target) showNoProject();
+              }}
+              current={
+                route.kind === "conversation" && shownId
+                  ? { conversation: shownId }
+                  : route.kind === "project"
+                    ? { project: scopedId(selected.entry.key, route.path) }
+                    : (route.kind === "new" || route.kind === "home") && draftProject === null
+                      ? { noProject: true }
+                      : {}
+              }
+              href={sidebarHref}
+              onNewConversation={(p) => {
+                if (!p) return newConversation();
+                setDraftKey((key) => key + 1);
+                const target = sidebarRoute({ project: p });
+                if (target.kind === "project") navigate(target);
+              }}
+              onAddProject={startAdding}
+              conversationMenu={conversationMenu}
+              // A project's row folds it; its page opens from here.
+              projectMenu={(project) => (
+                <>
+                  <OpenProjectItem href={sidebarHref({ project: project.id })} />
+                  {projectMenu(project)}
+                </>
+              )}
+              labels={
+                {
+                  newConversation: t("sessions.new"),
+                  addProject: t("project.add"),
+                  navigation: t("app.navigation"),
+                  status: {
+                    running: t("projects.running"),
+                    waiting: t("projects.waiting"),
+                    error: t("projects.error"),
+                    unread: t("chats.unread"),
+                  },
+                  search: t("search.title"),
+                  projects: t("projects.title"),
+                  groupBy: t("app.groupBy"),
+                  groupByProject: t("projects.title"),
+                  groupByGroup: t("app.groupByNode"),
+                  groupEmpty: t("app.groupEmpty"),
+                  addProjectIn: (group) => t("project.addIn", { group }),
+                  conversations: t("chats.title"),
+                  noConversations: t("chats.noConversations"),
+                  conversationMenu: (conversation) => t("chats.menu", { conversation }),
+                  projectMenu: (project) => t("projects.menu", { name: project }),
+                  newConversationIn: (project) => t("chats.newIn", { project }),
+                  showAll: (n) => t("chats.showAll", { n: String(n) }),
+                  childCount: (n) => t("chats.children", { n: String(n) }),
+                  hideChildren: (conversation, n) =>
+                    t("chats.hideChildren", { conversation, n: String(n) }),
+                  showChildren: (conversation, n) =>
+                    t("chats.showChildren", { conversation, n: String(n) }),
+                  unavailable: (reason) => t("chats.unavailableReason", { reason }),
+                  resize: t("app.resizeSidebar"),
+                } satisfies AgentAppSidebarLabels
+              }
+            />
+          ) : (
+            <AreaSidebar
+              area={area}
+              route={route}
+              nodes={nodes}
+              models={models}
+              selected={selected.entry.key}
+              entryKey={entryKey}
+              header={sidebarHeader}
+              onSearch={() => setSearching(true)}
+              onNewConversation={newConversation}
+              labels={{
+                newConversation: t("sessions.new"),
+                navigation: t("app.navigation"),
+                search: t("search.title"),
+                resize: t("app.resizeSidebar"),
+              }}
+            />
+          )
+        }
+        shellBar={shellBar}
+        {...(shellBar
+          ? {
+              onPanelTrigger: setPanelTrigger,
+              defaultSidebarWidth: barSidebarWidth,
+              minMainWidthBesideSidebar: barMainWidth,
+            }
+          : {})}
+        rail={
+          shellBar ? undefined : (
+            <WorkspaceRail
+              area={area}
+              nodes={nodes}
+              entryKey={entryKey}
+              // Not on the phone itself.
+              {...(phone ? {} : { invite: entry.client })}
+              handoff={
+                session && !temporary
+                  ? { client, session: session.id, machine: selected.entry }
+                  : undefined
+              }
+            />
+          )
+        }
+        // The app's back and forward go through its own pages, in a window
+        // or a browser's tab; a phone has the browser's; the iOS app's bar
+        // has its own.
+        {...(desktopWindow() || !phone
+          ? {
+              titlebar: shellBar || {
+                back: { onClick: () => window.history.back(), disabled: !backForward.back },
+                forward: {
+                  onClick: () => window.history.forward(),
+                  disabled: !backForward.forward,
+                },
+              },
+            }
+          : {})}
+        labels={
+          {
+            skip: t("app.skip"),
+            toggleSidebar: t("app.toggleSidebar"),
+            back: t("app.back"),
+            forward: t("app.forward"),
+          } satisfies AgentAppLabels
+        }
+      >
+        {shellBar && (
+          <ShellBar
+            area={area}
+            projectPage={projectPage(route, routeNode)}
+            panel={panelTrigger}
+            nodes={nodes}
+            entryKey={entryKey}
+          />
+        )}
+        <MessageParties nodes={nodes} models={models} entry={entryKey}>
+          <ImagesContext value={images}>
+            <FaviconsContext value={favicons}>
+              <PreviewPanels client={client} session={session?.id}>
+                {error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+                <ConnectionGate
+                  key={selected.entry.key}
+                  // A machine's page says itself that it is offline, and
+                  // leads to the others.
+                  synced={open || model.synced}
+                  state={open ? "connected" : selected.entry.state}
+                  offline={
+                    unreachable && (
+                      <EmptyNote label={t("machine.offlineNamed", { name: selected.entry.name })} />
+                    )
+                  }
+                >
+                  <MentionConversations value={mentions}>
+                    <BridgeNodes value={bridgeNodes}>{main}</BridgeNodes>
+                  </MentionConversations>
+                </ConnectionGate>
+              </PreviewPanels>
+            </FaviconsContext>
+          </ImagesContext>
+        </MessageParties>
+      </AgentApp>
+      {approval}
+      {nodes.map(({ entry }) => {
+        const model = models.get(entry.key);
+        return (
+          model && (
+            <NodeNotices
+              key={entry.key}
+              model={model}
+              node={entry.key === entryKey ? undefined : entry.key}
+              viewing={
+                selected.entry.key === entry.key && route.kind === "conversation"
+                  ? route.id
+                  : undefined
+              }
+            />
+          )
+        );
+      })}
+      <SearchDialog
+        open={searching}
+        onOpenChange={setSearching}
+        rows={draftRows}
+        sessions={views.sessions}
+        machines={nodes.map((n) => ({ key: n.entry.key, name: n.entry.name, os: n.entry.os }))}
+        nodeKey={selected.entry.key}
+        onProject={(row) => {
+          if (row.listed)
+            navigate({
+              kind: "project",
+              path: row.path,
+              ...(row.node.key === entryKey ? {} : { node: row.node.key }),
+            });
+          else void addAndOpen(row.path, row.node.key);
+        }}
+        onConversation={(id) => navigate(sidebarRoute({ conversation: id }))}
+        onAddPath={(path) => void addAndOpen(path, selected.entry.key)}
+        onMessages={(text) => navigate({ kind: "search", text })}
+      />
+      <ProjectDialog
+        key={addingOn}
+        client={nodes.find((n) => n.entry.key === addingOn)?.client ?? client}
+        rows={draftRows}
+        nodeKey={addingOn}
+        project={addingOn === selected.entry.key ? draftProject : null}
+        open={adding !== null}
+        onOpenChange={(open) => {
+          if (!open) setAdding(null);
+        }}
+        onPick={(path) => {
+          rememberProject(addingOn, path);
+          navigate({ kind: "project", path, ...(addingOn === entryKey ? {} : { node: addingOn }) });
+        }}
+        onOpenPath={(path) => addAndOpen(path, addingOn)}
+      />
+      <RenameDialog
+        session={views.sessions.find((s) => s.id === renaming)?.row}
+        commands={
+          models.get(views.sessions.find((s) => s.id === renaming)?.node.key ?? "")?.commands ??
+          commands
+        }
+        onClose={() => setRenaming(undefined)}
+      />
+    </FoldProvider>
+  );
+}
+
+// ownNodeOf is a Node as its agents' own configurations are listed.
+const ownNodeOf = (
+  entry: { key: string; name: string; os?: string | undefined },
+  agents: Agent[],
+  entryKey: string,
+): OwnNode => ({
+  key: entry.key,
+  ...(entry.key === entryKey ? {} : { route: entry.key }),
+  name: entry.name,
+  ...(entry.os ? { os: entry.os } : {}),
+  agents,
+});
+
+function SharedConversation({
+  id,
+  nodes,
+  guests,
+  catalog,
+}: {
+  id: string;
+  nodes: NodeClient[];
+  guests: GuestConnections;
+  catalog: ReturnType<typeof useSharedCatalog>;
+}) {
+  const { rows, synced } = catalog;
+  const row = rows.find((row) => row.id === id);
+  if (!row && !synced) return <AgentAppHeader />;
+  return row ? (
+    <GuestConversation shared={row.shared} guests={guests} />
+  ) : (
+    <>
+      <AgentAppHeader />
+      <Empty>
+        <EmptyHeader>
+          <EmptyDescription>
+            {t(
+              nodes.some((n) => n.entry.state === "connected")
+                ? "sessions.missing"
+                : "guest.offline",
+            )}
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </>
+  );
+}
+
+// looseDirs are a Node's directories of conversations in no project: its
+// own for one, and the home directory.
+function looseDirs(model: NodeModel | undefined): Set<string> {
+  return new Set(
+    [...(model?.sessions ?? []), ...(model?.history ?? [])]
+      .filter((s) => s.home || ("scratch" in s && s.scratch))
+      .map((s) => s.cwd),
+  );
+}

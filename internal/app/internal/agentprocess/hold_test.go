@@ -1,0 +1,392 @@
+package agentprocess
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// echo is an agent that says back each line it is given, and says why it
+// stops when its input ends.
+func echo() {
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		if in.Text() == "hang" {
+			time.Sleep(time.Hour)
+		}
+		_, _ = os.Stdout.WriteString("echo " + in.Text() + "\n")
+	}
+	_, _ = os.Stderr.WriteString("input ended\n")
+	os.Exit(3)
+}
+
+// echoSpec runs echo, held on a socket in a directory short enough for
+// one on every platform.
+func echoSpec(t *testing.T) Spec {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Spec{
+		Socket: filepath.Join(dir, "s"),
+		Name:   exe,
+		Args:   []string{"-test.run=^$"},
+		Env:    append(os.Environ(), "VANDRA_HOLD_HELPER=echo"),
+		Tag:    []byte(`{"model":"m"}`),
+	}
+}
+
+func holdEcho(t *testing.T, command []string, change ...func(*Spec)) (*Held, Spec) {
+	t.Helper()
+	spec := echoSpec(t)
+	for _, c := range change {
+		c(&spec)
+	}
+	h, err := Hold(context.Background(), command, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		h.Kill()
+		h.Forget()
+	})
+	return h, spec
+}
+
+func readLine(t *testing.T, r *bufio.Reader) string {
+	t.Helper()
+	got := make(chan string, 1)
+	go func() {
+		line, _ := r.ReadString('\n')
+		got <- line
+	}()
+	select {
+	case line := <-got:
+		return line
+	case <-time.After(10 * time.Second):
+		t.Fatal("no output")
+		return ""
+	}
+}
+
+func TestHeldAgentCarriesOnForTheNextNode(t *testing.T) {
+	h, spec := holdEcho(t, nil)
+	if string(h.Tag) != `{"model":"m"}` || h.Pid == 0 {
+		t.Fatalf("tag %s, pid %d", h.Tag, h.Pid)
+	}
+	out := bufio.NewReader(h.Output())
+	if err := h.Write([]byte("before\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLine(t, out); got != "echo before\n" {
+		t.Fatalf("got %q", got)
+	}
+	// A turn starts: what the next Node catches up on starts here.
+	if err := h.Mark(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetTag([]byte(`{"model":"n"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Write([]byte("one\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLine(t, out); got != "echo one\n" {
+		t.Fatalf("got %q", got)
+	}
+	h.Release()
+	// While no Node is there, the agent goes on.
+	pid := h.Pid
+
+	again, err := Attach(context.Background(), spec.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Pid != pid || string(again.Tag) != `{"model":"n"}` || string(again.Input) != "one\n" || again.Lost {
+		t.Fatalf("pid %d, tag %s, input %q, lost %v", again.Pid, again.Tag, again.Input, again.Lost)
+	}
+	out = bufio.NewReader(again.Output())
+	if got := readLine(t, out); got != "echo one\n" {
+		t.Fatalf("caught up on %q", got)
+	}
+	if err := again.Write([]byte("two\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLine(t, out); got != "echo two\n" {
+		t.Fatalf("got %q", got)
+	}
+	again.CloseInput()
+	if rest, _ := io.ReadAll(out); len(rest) != 0 {
+		t.Fatalf("more output: %q", rest)
+	}
+	<-again.Done()
+	exit, err := again.Exit()
+	if err != nil || !strings.Contains(exit.Status, "3") || !strings.Contains(exit.Stderr, "input ended") {
+		t.Fatalf("exit %+v, %v", exit, err)
+	}
+	again.Forget()
+	waitGone(t, spec.Socket)
+}
+
+func waitGone(t *testing.T, socket string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	// Not by attaching, which would count as a Node coming.
+	for {
+		_, err := os.Stat(socket)
+		if errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still held: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestANewNodeTakesTheHolderFromTheOld(t *testing.T) {
+	old, spec := holdEcho(t, nil)
+	h, err := Attach(context.Background(), spec.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-old.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the old Node kept the holder")
+	}
+	if _, err := old.Exit(); err == nil {
+		t.Fatal("the old Node was not told it lost the holder")
+	}
+	out := bufio.NewReader(h.Output())
+	if err := h.Write([]byte("x\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLine(t, out); got != "echo x\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAHeldSocketIsNotHeldTwice(t *testing.T) {
+	_, spec := holdEcho(t, nil)
+	if _, err := Hold(context.Background(), nil, spec); err == nil || !strings.Contains(err.Error(), "already held") {
+		t.Fatalf("held twice: %v", err)
+	}
+}
+
+func TestAnOrphanedHolderEndsItsAgent(t *testing.T) {
+	defer func(d time.Duration) { orphanAfter = d }(orphanAfter)
+	orphanAfter = 200 * time.Millisecond
+	spec := echoSpec(t)
+	h, err := Hold(context.Background(), nil, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = h.Write([]byte("hang\n"))
+	h.Release()
+	waitGone(t, spec.Socket)
+}
+
+func TestTheLogsAreBounded(t *testing.T) {
+	h, spec := holdEcho(t, nil, func(s *Spec) { s.MaxOutput = 64 })
+	out := bufio.NewReader(h.Output())
+	_ = h.Mark()
+	line := strings.Repeat("a", 100) + "\n"
+	_ = h.Write([]byte(line))
+	readLine(t, out)
+	h.Release()
+	again, err := Attach(context.Background(), spec.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Release()
+	if !again.Lost {
+		t.Fatal("an overgrown log was not said lost")
+	}
+	// What comes after still comes.
+	_ = again.Write([]byte("b\n"))
+	if got := readLine(t, bufio.NewReader(again.Output())); got != "echo b\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// A log outgrowing its bound starts again from the pinned output, such as
+// a request still waiting, and goes on with what follows.
+func TestAnOvergrownLogKeepsWhatIsPinned(t *testing.T) {
+	h, spec := holdEcho(t, nil, func(s *Spec) { s.MaxOutput = 64 })
+	out := bufio.NewReader(h.Output())
+	_ = h.Mark()
+	_ = h.Pin("r1", []byte("waiting\n"))
+	_ = h.Pin("r2", []byte("answered\n"))
+	_ = h.Unpin("r2")
+	_ = h.Write([]byte(strings.Repeat("a", 100) + "\n"))
+	readLine(t, out)
+	_ = h.Write([]byte("b\n"))
+	readLine(t, out)
+	h.Release()
+	again, err := Attach(context.Background(), spec.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Release()
+	// The input, within its own bound, is all kept.
+	if !again.Lost || string(again.Input) != strings.Repeat("a", 100)+"\nb\n" {
+		t.Fatalf("lost %v, input %q", again.Lost, again.Input)
+	}
+	r := bufio.NewReader(again.Output())
+	for _, want := range []string{"waiting\n", "echo b\n"} {
+		if got := readLine(t, r); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestAHolderOfItsOwnOutlivesItsNode(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := []string{exe, "-test.run=^$"}
+	t.Setenv("VANDRA_HOLD_HELPER", "holder")
+	h, spec := holdEcho(t, cmd)
+	_ = h.Mark()
+	_ = h.Write([]byte("kept\n"))
+	readLine(t, bufio.NewReader(h.Output()))
+	h.Release()
+	again, err := Attach(context.Background(), spec.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		again.Kill()
+		again.Forget()
+	})
+	if !bytes.Equal(again.Input, []byte("kept\n")) {
+		t.Fatalf("input %q", again.Input)
+	}
+	if got := readLine(t, bufio.NewReader(again.Output())); got != "echo kept\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAWedgedAgentIsKilled(t *testing.T) {
+	spec := echoSpec(t)
+	spec.WriteTimeout = 100 * time.Millisecond
+	h, err := Hold(context.Background(), nil, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Forget()
+	go func() { _, _ = io.Copy(io.Discard, h.Output()) }()
+	_ = h.Write([]byte("hang\n"))
+	// More than a pipe holds, which the agent never takes.
+	for range 4 {
+		_ = h.Write(bytes.Repeat([]byte("x"), maxChunk))
+	}
+	select {
+	case <-h.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the wedged agent was left")
+	}
+	if exit, _ := h.Exit(); !strings.Contains(exit.Status, "writing its input") {
+		t.Fatalf("exit %+v", exit)
+	}
+}
+
+func TestTheNextNodeSeesTheTagSetJustBeforeLettingGo(t *testing.T) {
+	for range 20 {
+		h, spec := holdEcho(t, nil)
+		want := `{"model":"next"}`
+		if err := h.SetTag([]byte(want)); err != nil {
+			t.Fatal(err)
+		}
+		h.Release()
+		next, err := Attach(context.Background(), spec.Socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(next.Tag) != want {
+			t.Fatalf("tag %s, want %s", next.Tag, want)
+		}
+		next.Kill()
+		next.Forget()
+	}
+}
+
+// A Node that lets go while the holder still sends it what it missed
+// leaves its tag all the same.
+func TestATagOutlivesItsNodeHangingUpOnTheOutput(t *testing.T) {
+	h, spec := holdEcho(t, nil)
+	// More output kept than the holder sends a Node at once.
+	line := strings.Repeat("a", 1000) + "\n"
+	for range 8 {
+		_ = h.Write([]byte(strings.Repeat(line, 1000)))
+	}
+	_ = h.Write([]byte("end\n"))
+	out := bufio.NewReader(h.Output())
+	for {
+		l, err := out.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l == "echo end\n" {
+			break
+		}
+	}
+	h.Release()
+	for i := range 5 {
+		brief, err := Attach(context.Background(), spec.Socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf(`{"model":"%d"}`, i)
+		if err := brief.SetTag([]byte(want)); err != nil {
+			t.Fatal(err)
+		}
+		brief.Release()
+		next, err := Attach(context.Background(), spec.Socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next.Release()
+		if string(next.Tag) != want {
+			t.Fatalf("tag %s, want %s", next.Tag, want)
+		}
+	}
+}
+
+// A Node busy for a while, taking none of the output, still hears the
+// agent out: its holder, which lets go of a Node that stops reading, is
+// never kept waiting.
+func TestANodeBusyForAWhileKeepsItsHolder(t *testing.T) {
+	h, _ := holdEcho(t, nil)
+	line := strings.Repeat("a", 200) + "\n"
+	_ = h.Write([]byte(strings.Repeat(line, 10000)))
+	h.CloseInput()
+	select {
+	case <-h.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the agent's exit did not come through")
+	}
+	if _, err := h.Exit(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(h.Output())
+	if n := bytes.Count(b, []byte("echo a")); n != 10000 {
+		t.Fatalf("%d lines came through", n)
+	}
+}

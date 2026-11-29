@@ -1,0 +1,9 @@
+packages:
+  - packages/*
+  - apps/*
+allowBuilds:
+  esbuild: false
+  workerd: false
+minimumReleaseAgeExclude:
+  - "@bowl42/keywire-relay-cloudflare@0.3.1"
+  - "@bowl42/keywire@0.3.1"

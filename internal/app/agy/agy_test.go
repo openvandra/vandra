@@ -1,0 +1,258 @@
+package agy
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+)
+
+// These tests run agy as a fake ACP agent: the test binary, with fakeEnv
+// set. With pluginEnv set the test binary is the plugin a Node runs.
+const (
+	fakeEnv   = "VANDRA_FAKE_AGY"
+	pluginEnv = "VANDRA_AGY_PLUGIN"
+)
+
+func TestMain(m *testing.M) {
+	if o := os.Getenv(fakeEnv); o != "" && os.Getenv(pluginEnv) == "" {
+		var opts fakeacp.Options
+		_ = json.Unmarshal([]byte(o), &opts)
+		if fakeacp.Serve(os.Stdin, os.Stdout, opts) != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	if home := os.Getenv(pluginEnv); home != "" {
+		env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return len(kv) > len(pluginEnv) && kv[:len(pluginEnv)+1] == pluginEnv+"=" })
+		err := agentplugin.Serve(func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
+			return New(ctx, Config{Path: os.Args[0], Dir: init.Dir, Version: "1.2.3", Home: home, Env: env})
+		}, os.Stdin, os.Stdout)
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+var googleTier = json.RawMessage(`{"name":"Google AI Pro","id":"g1-pro-tier","upgradeUri":"https://example.invalid/upgrade"}`)
+
+func fakeOptions(t *testing.T, tier json.RawMessage) fakeacp.Options {
+	return fakeacp.Options{
+		Dir: t.TempDir(), Tier: tier,
+		Modes:  []string{"default", "accept-edits", "auto", "plan"},
+		Models: []string{"gemini-a", "gemini-b"},
+		Meta:   json.RawMessage(`{"antigravity":{"tier":true}}`),
+	}
+}
+
+func start(t *testing.T, o fakeacp.Options, settings string, env ...string) *Agent {
+	t.Helper()
+	return startIn(t, t.TempDir(), o, settings, env...)
+}
+
+// startIn is start with the plugin's directory dir.
+func startIn(t *testing.T, dir string, o fakeacp.Options, settings string, env ...string) *Agent {
+	t.Helper()
+	home := t.TempDir()
+	if settings != "" {
+		if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, _ := json.Marshal(o)
+	a, err := New(ctx(t), Config{Path: os.Args[0], Dir: dir, Version: "1.2.3", Home: home,
+		Env: append(append(os.Environ(), fakeEnv+"="+string(b)), env...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	return a
+}
+
+func ctx(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func TestRestrictionsFollowHowAgySignsIn(t *testing.T) {
+	person := []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}
+	for _, tc := range []struct {
+		name     string
+		settings string
+		env      []string
+		tier     json.RawMessage
+		label    string
+		allowed  []apppb.AgentUse // nil with restricted false is every use
+		restrict bool
+	}{
+		{"google account", "", nil, googleTier, "Google AI Pro", person, true},
+		{"google before any session", `{}`, nil, nil, "Google account", person, true},
+		{"enterprise", "", nil, json.RawMessage(`{"name":"Gemini Enterprise","id":"enterprise-tier"}`), "Gemini Enterprise", nil, false},
+		{"api key", `{"modelProvider":"gemini"}`, []string{"GEMINI_API_KEY=k"}, googleTier, "Gemini API key", nil, false},
+		{"agent platform", `{"gcp":{"project":"p"}}`, nil, nil, "Gemini Enterprise Agent Platform", nil, false},
+		{"api key provider without a key", `{"modelProvider":"gemini"}`, nil, nil, "Unknown sign-in", nil, true},
+		{"unknown provider", `{"modelProvider":"other"}`, nil, nil, "Unknown sign-in", nil, true},
+		{"unreadable settings", `{not json`, nil, nil, "Unknown sign-in", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := tc.env
+			if !slices.ContainsFunc(env, func(kv string) bool { return kv == "GEMINI_API_KEY=k" }) {
+				// The environment the tests run in may set one.
+				env = append(env, "GEMINI_API_KEY=")
+			}
+			a := start(t, fakeOptions(t, tc.tier), tc.settings, env...)
+			a.keySet = slices.Contains(tc.env, "GEMINI_API_KEY=k")
+			// The tier is known once a session has said it.
+			if err := a.Turn(ctx(t), app.SessionRef{ID: "v1", Cwd: t.TempDir()}, app.Prompt{Text: "hi"}, &output{}); err != nil {
+				t.Fatal(err)
+			}
+			account, r, _ := a.Account(ctx(t))
+			if account.GetLabel() != tc.label || r.GetRestricted() != tc.restrict || !slices.Equal(r.GetAllowed(), tc.allowed) {
+				t.Fatalf("account %q, restrictions %v", account.GetLabel(), r)
+			}
+		})
+	}
+}
+
+func TestATierKeptFromBeforeNeverLiftsRestrictions(t *testing.T) {
+	// agy said Enterprise once; it has since been signed in with a
+	// personal Google account, and its sessions say no tier.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, keptFile), []byte(`{"tier":{"id":"enterprise-tier","name":"Gemini Enterprise"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := startIn(t, dir, fakeOptions(t, nil), "", "GEMINI_API_KEY=")
+	person := []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}
+	if _, r, _ := a.Account(ctx(t)); !r.GetRestricted() || !slices.Equal(r.GetAllowed(), person) {
+		t.Fatalf("before any session: restrictions %v", r)
+	}
+	out := &output{}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "v1", Cwd: t.TempDir()}, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if r := out.restrictions; !r.GetRestricted() || !slices.Equal(r.GetAllowed(), person) {
+		t.Fatalf("reported as the turn started: restrictions %v", r)
+	}
+}
+
+func TestATurnRunsAtItsLevelModelAndEffort(t *testing.T) {
+	a := start(t, fakeOptions(t, googleTier), "")
+	out := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Permission: "plan", Model: "gemini-b", Effort: "low"}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.applied || out.account.GetLabel() != "Google AI Pro" || !slices.Equal(out.restrictions.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}) {
+		t.Fatalf("applied %v, account %v, restrictions %v", out.applied, out.account, out.restrictions)
+	}
+	s.Native = out.bound
+	if got := lastReply(t, a, s); got != "Heard: hi [plan gemini-b]" {
+		t.Fatalf("replied %q", got)
+	}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "v1", Native: out.bound, Permission: "nope"}, app.Prompt{Text: "hi"}, &output{}); err == nil {
+		t.Fatal("ran at a level agy has not")
+	}
+	models, _ := a.Models(ctx(t))
+	if len(models) != 3 || models[0].Id != "" || models[2].Id != "gemini-b" || len(models[2].Efforts) != 2 {
+		t.Fatalf("models %v", models)
+	}
+}
+
+// A Node runs agy as a plugin that declares only what agy has.
+func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
+	b, _ := json.Marshal(fakeOptions(t, googleTier))
+	t.Setenv(fakeEnv, string(b))
+	t.Setenv(pluginEnv, t.TempDir())
+	p, err := agentplugin.Start(ctx(t), "agy", []string{os.Args[0]}, agentplugin.Init{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	for _, c := range []struct {
+		typ  reflect.Type
+		want bool
+	}{
+		{reflect.TypeFor[app.Accounted](), true},
+		{reflect.TypeFor[app.Modeled](), true},
+		{reflect.TypeFor[app.Reattacher](), false},
+		{reflect.TypeFor[app.Engine](), false},
+		{reflect.TypeFor[app.Steerer](), false},
+		{reflect.TypeFor[app.Tasking](), false},
+	} {
+		if p.Declares(c.typ) != c.want {
+			t.Errorf("declares %v: %v", c.typ, !c.want)
+		}
+	}
+	// What its account permits reaches the Node with it.
+	if account, r, err := p.Account(ctx(t)); err != nil || account.GetLabel() == "" || !r.GetRestricted() || !slices.Equal(r.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}) {
+		t.Fatalf("account %v, restrictions %v, %v", account, r, err)
+	}
+	if levels := p.Permissions(); len(levels) != 4 || levels[0].GetId() != "default" {
+		t.Fatalf("levels %v", levels)
+	}
+	out := &output{}
+	if err := p.Turn(ctx(t), app.SessionRef{ID: "v1", Cwd: t.TempDir()}, app.Prompt{Text: "hello"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if out.bound == "" {
+		t.Fatal("not bound")
+	}
+}
+
+type output struct {
+	bound        string
+	applied      bool
+	account      *apppb.AgentAccount
+	restrictions *apppb.AgentRestrictions
+}
+
+func (o *output) Live(app.Live) error { return nil }
+func (o *output) Ask(ctx context.Context, _ *apppb.Request) (app.Answer, error) {
+	return app.Answer{}, nil
+}
+func (o *output) Bind(native string) error        { o.bound = native; return nil }
+func (o *output) Applied() error                  { o.applied = true; return nil }
+func (o *output) Alive()                          {}
+func (o *output) Moved(string) error              { return nil }
+func (o *output) Commands([]*apppb.Command) error { return nil }
+func (o *output) Account(a *apppb.AgentAccount, r *apppb.AgentRestrictions) error {
+	o.account, o.restrictions = a, r
+	return nil
+}
+func (o *output) Limits([]*apppb.LimitWindow) error                             { return nil }
+func (o *output) Call(context.Context, string, json.RawMessage) (string, error) { return "", nil }
+
+func lastReply(t *testing.T, a *Agent, s app.SessionRef) string {
+	t.Helper()
+	b, err := os.ReadFile(a.Transcript(s).Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := ""
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		items, err := a.Project([]byte(l))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if m := it.GetAgent(); m != nil {
+				reply = m.GetText()
+			}
+		}
+	}
+	return reply
+}

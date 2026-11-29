@@ -1,0 +1,154 @@
+package node
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+func TestDevicesComeFromRoster(t *testing.T) {
+	d, err := loadTestDevices(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := keywire.Key{5}
+	expires := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: key, Name: "Phone", Expires: expires}); err != nil {
+		t.Fatal(err)
+	}
+	other := keywire.NewSigner([32]byte{8})
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantOwnerAdd, Signing: other.Public(), Noise: keywire.Key{8}, Name: "Other node"}); err != nil {
+		t.Fatal(err)
+	}
+	list := d.list()
+	member := d.roster.Members()[0]
+	if len(list) != 1 || list[0].Key != key.String() || list[0].Name != "Phone" || list[0].PairedMs != int64(member.Seq) || list[0].ExpiresMs != expires.UnixMilli() {
+		t.Fatalf("roster devices: %+v", list)
+	}
+	info := d.info()
+	if len(info) != 1 || info[0].Name != "Phone" || info[0].ExpiresMs != expires.UnixMilli() {
+		t.Fatalf("app devices: %+v", info)
+	}
+}
+
+func TestSeenRoundTripAndPruning(t *testing.T) {
+	dir := t.TempDir()
+	d, err := loadTestDevices(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []keywire.Key{{1}, {2}} {
+		if err := grantDevice(d, key); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.seen(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored, err := loadTestDevices(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deviceByKey(stored, keywire.Key{1}).LastSeenMs != deviceByKey(d, keywire.Key{1}).LastSeenMs {
+		t.Fatal("seen did not round trip")
+	}
+	if _, err := d.revoke(keywire.Key{1}.String()); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	err = d.save()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err = loadTestDevices(t, dir)
+	if err != nil || len(stored.seenKeys) != 1 {
+		t.Fatalf("seen not pruned: %v", err)
+	}
+	// An obsolete admission file has no effect on the roster.
+	if err := os.WriteFile(filepath.Join(dir, "devices.json"), []byte("malformed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadTestDevices(t, dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAppKeyRenewsWithoutChangingFile(t *testing.T) {
+	d, err := loadTestDevices(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Millisecond)
+	d.now = func() time.Time { return now }
+	kp := appKeyForTest(t, d)
+	before, _ := os.ReadFile(d.appPath)
+	first := deviceByKey(d, kp.Public)
+	now = now.Add(16 * 24 * time.Hour)
+	if got := appKeyForTest(t, d); got != kp {
+		t.Fatal("renewal changed key")
+	}
+	after, _ := os.ReadFile(d.appPath)
+	renewed := deviceByKey(d, kp.Public)
+	if string(before) != string(after) || renewed.ExpiresMs <= first.ExpiresMs || renewed.PairedMs <= first.PairedMs || renewed.Name != "Vandra app" {
+		t.Fatal("app renewal did not extend grant while preserving key")
+	}
+}
+
+func TestAppRevokeClosesLiveDevice(t *testing.T) {
+	d, id, err := loadTestDevicesID(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, dial := deviceDialer(t, d, id)
+	local, remote := dial()
+	if !d.track(local) {
+		t.Fatal("tracking failed")
+	}
+	manager := &appDevices{devs: d}
+	if ok, err := manager.Revoke(key.String()); !ok || err != nil {
+		t.Fatalf("app revoke: %v", err)
+	}
+	select {
+	case <-remote.Done():
+	case <-ctx(t).Done():
+		t.Fatal("app revoke left connection live")
+	}
+}
+
+func TestNodePublishesDirectRosterGrant(t *testing.T) {
+	published := &publications{}
+	hooks := published.hooks()
+	ready := make(chan *appDevices, 1)
+	hooks.ready = func(d app.Devices) { ready <- d.(*appDevices) }
+	startWith(t, shortDir(t), Config{hooks: hooks})
+	d := (<-ready).devs
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: keywire.Key{5}, Name: "Direct grant", Expires: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { list := published.paired(); return len(list) == 1 && list[0].Name == "Direct grant" })
+}
+
+// The desktop app of another Node shows under that Node, the one whose
+// record let it in.
+func TestAppDevicesShowTheirNode(t *testing.T) {
+	d, err := loadTestDevices(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := keywire.NewSigner([32]byte{8})
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantOwnerAdd, Signing: other.Public(), Noise: keywire.Key{8}, Name: "Other node"}); err != nil {
+		t.Fatal(err)
+	}
+	app := keywire.Key{9}
+	if err := d.roster.Grant(other, keywire.Grant{Kind: keywire.GrantMember, Noise: app, Name: appDeviceName, Expires: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if dev := deviceByKey(d, app); !dev.App || dev.Node != "Other node" {
+		t.Fatalf("app device %+v", dev)
+	}
+}

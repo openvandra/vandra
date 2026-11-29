@@ -1,0 +1,246 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strconv"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// ShareTest provides transaction entry points without opening transport sockets.
+type ShareTest struct {
+	App    *App
+	Server *state.State
+	Store  state.Store
+}
+
+func NewShareTest(agent Agent) ShareTest {
+	store := memStore()
+	a := New(Offered{ID: "fake", Agent: agent})
+	srv := openState(a, store)
+	reported(a)
+	return ShareTest{App: a, Server: srv, Store: store}
+}
+
+// reported has a's agents say how they sign in, as a Node running asks
+// them before their turns start.
+func reported(a *App) {
+	a.probeAccounts(context.Background())
+	a.turns.Wait()
+}
+
+// Reopen opens another App over the same store, as a Node starting again.
+func (h ShareTest) Reopen(agent Agent) *App {
+	a := New(Offered{ID: "fake", Agent: agent})
+	openState(a, h.Store)
+	reported(a)
+	return a
+}
+func (h ShareTest) Query(ctx context.Context, peer keywire.Peer, name string, m proto.Message) ([]byte, error) {
+	b, err := proto.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	if name == "share.files" || name == "share.changes" {
+		return (manageQuery{h.App, name}).Query(ctx, peer, b)
+	}
+	return (shareQuery{h.App, name}).Query(ctx, peer, b)
+}
+func (h ShareTest) Command(ctx context.Context, peer keywire.Peer, name string, m proto.Message) error {
+	b, err := proto.Marshal(m)
+	if err != nil {
+		return err
+	}
+	err = h.Server.Update(ctx, func(tx state.Tx) error {
+		c := state.Call{Tx: tx, Peer: peer, Payload: b}
+		if peer.Role == keywire.RoleGuest {
+			return h.App.guestCommand(name)(ctx, c)
+		}
+		if name == "review.answer" {
+			return h.App.answerReview(ctx, c)
+		}
+		return h.App.commands()[name](ctx, c)
+	})
+	var rejection *state.Rejection
+	if errors.As(err, &rejection) && peer.Role == keywire.RoleGuest {
+		_ = h.App.RefuseGuest(ctx, peer, name, rejection.Code)
+	}
+	return err
+}
+func (h ShareTest) Put(ctx context.Context, collection, id string, m proto.Message) error {
+	return h.Server.Update(ctx, func(tx state.Tx) error { return putMessage(tx, collection, id, m) })
+}
+func (h ShareTest) Get(ctx context.Context, collection, id string, m proto.Message) error {
+	return h.Server.Update(ctx, func(tx state.Tx) error {
+		b, _, err := tx.Get(collection, id)
+		if err != nil {
+			return err
+		}
+		return proto.Unmarshal(b, m)
+	})
+}
+func (h ShareTest) Step(ctx context.Context, id string) error { return h.App.step(ctx, id) }
+func (h ShareTest) Wait()                                     { h.App.turns.Wait() }
+func (h ShareTest) Expire(ctx context.Context, at int64) error {
+	return h.App.expireShares(ctx, millisTime(at))
+}
+func (h ShareTest) Audit(ctx context.Context, e *apppb.AuditEvent) error {
+	return h.Server.Update(ctx, func(tx state.Tx) error { return h.App.auditEvent(tx, e) })
+}
+
+func (h ShareTest) SeedAudit(ctx context.Context, events []*apppb.AuditEvent) error {
+	// A transaction writes at most a few thousand rows, so seed the events
+	// in batches, then save their ids once they are all in.
+	const batch = 2000
+	var list []string
+	for start := 0; start < len(events); start += batch {
+		end := min(start+batch, len(events))
+		if err := h.Server.Update(ctx, func(tx state.Tx) error {
+			for _, e := range events[start:end] {
+				if err := putMessage(tx, audit, e.GetId(), e); err != nil {
+					return err
+				}
+				list = append(list, e.GetId())
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return h.Server.Update(ctx, func(tx state.Tx) error {
+		return saveIDs(tx, audit, list)
+	})
+}
+func (h ShareTest) PutIndexed(ctx context.Context, collection, id string, m proto.Message) error {
+	return h.Server.Update(ctx, func(tx state.Tx) error {
+		list, err := ids(tx, collection)
+		if err != nil {
+			return err
+		}
+		if err := putMessage(tx, collection, id, m); err != nil {
+			return err
+		}
+		return saveIDs(tx, collection, append(list, id))
+	})
+}
+func (h ShareTest) DeviceAnswer(ctx context.Context, peer keywire.Peer, m *apppb.AnswerRequest) error {
+	b, _ := proto.Marshal(m)
+	return h.Server.Update(ctx, func(tx state.Tx) error {
+		return h.App.answerDeviceRequest(ctx, state.Call{Peer: peer, Tx: tx, Payload: b})
+	})
+}
+
+func (h ShareTest) NoAskingPermission() {
+	h.replaceAgent(noAsking{h.App.agent("fake")})
+}
+
+// replaceAgent registers agent as fake's generation, its loops left out.
+func (h ShareTest) replaceAgent(agent Agent) {
+	o := h.App.gens.currentOf("fake").Offered
+	o.Agent = agent
+	h.App.gens.register(o, "")
+	reported(h.App)
+}
+
+type noAsking struct{ Agent }
+
+func (noAsking) Permissions() []*apppb.PermissionLevel {
+	return []*apppb.PermissionLevel{{Id: "full", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL}}
+}
+
+func (h ShareTest) Viewed(ctx context.Context, peer keywire.Peer, name string) {
+	h.App.guestSubscribed(ctx, peer, name)
+}
+
+func (h ShareTest) ConfigureAgent(agent Agent, models []*apppb.Model) {
+	h.replaceAgent(agent)
+	h.App.models["fake"] = models
+}
+func (h ShareTest) HoldAccepts() func() {
+	for range cap(h.App.shareAccept) {
+		h.App.shareAccept <- struct{}{}
+	}
+	return func() {
+		for range cap(h.App.shareAccept) {
+			<-h.App.shareAccept
+		}
+	}
+}
+
+// CloseGuestsAtOnce drops the notice guests get before their connections
+// close on revocation or expiry, so tests see the close at once.
+func (a *App) CloseGuestsAtOnce() { a.guestNotice = 0 }
+
+// Queue reads a session's queue, in order, and its entry about to start.
+func (h ShareTest) Queue(ctx context.Context, session string) (queued []*apppb.QueuedMessage, starting *apppb.QueuedMessage, err error) {
+	err = h.Server.Update(ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, session)
+		if err != nil {
+			return err
+		}
+		if queued, err = q.entries(); err != nil {
+			return err
+		}
+		starting = q.starting()
+		return nil
+	})
+	return queued, starting, err
+}
+
+// Enqueue adds entries to a session's queue, naming each.
+func (h ShareTest) Enqueue(ctx context.Context, session string, entries ...*apppb.QueuedMessage) error {
+	return h.Server.Update(ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, session)
+		for _, m := range entries {
+			if err == nil {
+				err = q.add(m, false, false)
+			}
+		}
+		return err
+	})
+}
+
+// ReadGuestEntities reads a guest's rows under name, as the state layer
+// does for a subscribing guest.
+func (h ShareTest) ReadGuestEntities(ctx context.Context, peer keywire.Peer, name string, after uint64, limit, maxBytes int) (state.Page, error) {
+	return h.App.ViewRows(ctx, peer, name, after, limit, maxBytes)
+}
+
+// ReadGuestLog reads a guest's log under name.
+func (h ShareTest) ReadGuestLog(ctx context.Context, peer keywire.Peer, name string, from uint64, limit, maxBytes int) (state.LogPage, error) {
+	return h.App.ReadLog(ctx, peer, name, from, limit, maxBytes)
+}
+
+// ReadGuestBlob reads a guest's blob by name.
+func (h ShareTest) ReadGuestBlob(ctx context.Context, peer keywire.Peer, name string) ([]byte, bool, error) {
+	return guestBlobs{h.App}.ReadBlob(ctx, peer, name, nil)
+}
+
+// ReadGuestBlobFit reads a guest's blob by name, as a copy within side
+// pixels.
+func (h ShareTest) ReadGuestBlobFit(ctx context.Context, peer keywire.Peer, name string, side int) ([]byte, bool, error) {
+	return guestBlobs{h.App}.ReadBlob(ctx, peer, name, []byte(strconv.Itoa(side)))
+}
+
+// GuestBlobSink authorizes a guest's write at name and returns the sink it
+// may write through, as the state layer admits an upload.
+func (h ShareTest) GuestBlobSink(ctx context.Context, peer keywire.Peer, name string) (wholeSink, error) {
+	w := shareWrites{h.App}
+	if _, err := w.MaxBlob(ctx, peer, name); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// FollowCommand serves channel "command.output" on ch, of task of session.
+func (h ShareTest) FollowCommand(ctx context.Context, session, task string, ch state.Channel) error {
+	b, err := proto.Marshal(&apppb.CommandOutputOpen{Session: session, Task: task})
+	if err != nil {
+		return err
+	}
+	return h.App.followCommand(ctx, keywire.Peer{}, b, ch)
+}

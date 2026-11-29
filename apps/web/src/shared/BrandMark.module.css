@@ -1,0 +1,74 @@
+.mark {
+  transform-origin: center;
+}
+.mark[data-state="wait"] {
+  animation: turn var(--motion-mark) infinite;
+}
+.mark[data-paused="true"] {
+  animation-play-state: paused;
+}
+.mark[data-state="open"] {
+  animation: open var(--motion-slide) var(--ease-enter) both;
+}
+.exit {
+  animation: fade-out var(--motion-fade) var(--ease-exit) both;
+}
+.reveal {
+  animation: fade-in var(--motion-fade) var(--ease-enter) both;
+}
+.arrival {
+  animation: arrival 850ms linear both;
+}
+@keyframes turn {
+  0% {
+    transform: rotate(0deg);
+    animation-timing-function: ease-in-out;
+  }
+  58.333333%,
+  100% {
+    transform: rotate(90deg);
+  }
+}
+@keyframes open {
+  0% {
+    transform: scale(0.72) rotate(-22.5deg);
+    opacity: 0;
+  }
+  28.571429% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes arrival {
+  0%,
+  78.823529% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark[data-state],
+  .exit,
+  .reveal,
+  .arrival {
+    animation: none;
+  }
+}

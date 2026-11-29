@@ -1,0 +1,423 @@
+// Package agentplugin runs an agent as a plugin, a process of its own
+// speaking the agent plugin protocol (see agent_plugin.proto): Plugin is
+// the Node's side, an app.Agent; Serve is the plugin's.
+package agentplugin
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"sync"
+	"sync/atomic"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// maxLine bounds a message, a line of JSON.
+	maxLine = 32 << 20
+	// maxServing bounds the calls a side answers at once.
+	maxServing = 256
+
+	codeMethodNotFound = -32601
+	codeInvalidParams  = -32602
+	codeFailed         = -32000
+
+	cancelMethod = "$/cancel"
+)
+
+// The kinds an error's data names, for the errors the Node acts on.
+var kinds = []struct {
+	kind string
+	err  error
+}{
+	{"signed_out", app.ErrSignedOut},
+	{"no_turn", app.ErrNoTurn},
+	{"lost_track", app.ErrLostTrack},
+	{"canceled", context.Canceled},
+}
+
+type message struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      *int64          `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *wireError      `json:"error,omitempty"`
+}
+
+type wireError struct {
+	Code    int       `json:"code"`
+	Message string    `json:"message"`
+	Data    *errorTag `json:"data,omitempty"`
+}
+
+type errorTag struct {
+	Kind string `json:"kind"`
+}
+
+// remoteError is an error the other side answered with: its message, and
+// the error it stands for where its kind names one.
+type remoteError struct {
+	code int
+	msg  string
+	is   error
+}
+
+func (e *remoteError) Error() string { return e.msg }
+func (e *remoteError) Unwrap() error { return e.is }
+
+// errNotFound says the other side has no such method.
+var errNotFound = errors.New("agentplugin: no such method")
+
+// errTooLong says a message would run over maxLine.
+var errTooLong = fmt.Errorf("agentplugin: a message over %d bytes", maxLine)
+
+// ErrStopped says the plugin's process ended while a call was open.
+var ErrStopped = errors.New("agentplugin: the agent's plugin stopped")
+
+// handler answers a call, or a notification whose answer is dropped.
+type handler func(ctx context.Context, method string, params json.RawMessage) (proto.Message, error)
+
+// conn is one side of the conversation; either side calls the other.
+type conn struct {
+	r      *bufio.Reader
+	handle handler
+
+	wmu sync.Mutex
+	w   io.Writer
+
+	next atomic.Int64
+
+	mu       sync.Mutex
+	pending  map[int64]chan *message
+	serving  map[int64]context.CancelCauseFunc
+	inbound  map[int64]*inbound
+	outbound map[int64]*outbound
+	err      error
+	done     chan struct{}
+	finished sync.WaitGroup
+}
+
+func newConn(r io.Reader, w io.Writer, handle handler) *conn {
+	return &conn{
+		r:        bufio.NewReaderSize(r, 64<<10),
+		w:        w,
+		handle:   handle,
+		pending:  map[int64]chan *message{},
+		serving:  map[int64]context.CancelCauseFunc{},
+		inbound:  map[int64]*inbound{},
+		outbound: map[int64]*outbound{},
+		done:     make(chan struct{}),
+	}
+}
+
+// stopped says the other side has stopped: calls now fail.
+func (c *conn) stopped() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err != nil
+}
+
+// run reads until the other side stops, then fails what is open and
+// returns why it stopped.
+func (c *conn) run() error {
+	var err error
+	for {
+		var line []byte
+		if line, err = c.readLine(); err != nil {
+			break
+		}
+		var m message
+		if json.Unmarshal(line, &m) != nil || m.JSONRPC != "2.0" {
+			err = fmt.Errorf("agentplugin: not a JSON-RPC message: %.80q", line)
+			break
+		}
+		c.dispatch(&m)
+	}
+	if errors.Is(err, io.EOF) {
+		err = ErrStopped
+	}
+	c.mu.Lock()
+	c.err = err
+	for _, cancel := range c.serving {
+		cancel(err)
+	}
+	pending := c.pending
+	c.pending = map[int64]chan *message{}
+	c.mu.Unlock()
+	for _, ch := range pending {
+		close(ch)
+	}
+	close(c.done)
+	c.finished.Wait()
+	return err
+}
+
+func (c *conn) readLine() ([]byte, error) {
+	var buf []byte
+	for {
+		part, err := c.r.ReadSlice('\n')
+		if len(buf)+len(part) > maxLine {
+			return nil, fmt.Errorf("agentplugin: a message over %d bytes", maxLine)
+		}
+		buf = append(buf, part...)
+		if err == nil {
+			return bytes.TrimSpace(buf), nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return nil, err
+		}
+	}
+}
+
+func (c *conn) dispatch(m *message) {
+	switch {
+	case m.Method == cancelMethod:
+		var in apppb.PluginCancel
+		if protojson.Unmarshal(m.Params, &in) != nil {
+			return
+		}
+		c.mu.Lock()
+		cancel := c.serving[in.GetId()]
+		c.mu.Unlock()
+		if cancel != nil {
+			cause := context.Canceled
+			if in.GetDetached() {
+				cause = app.ErrDetached
+			}
+			cancel(cause)
+		}
+	case m.Method == chunkMethod:
+		c.chunk(m.Params)
+	case m.Method == creditMethod:
+		c.credit(m.Params)
+	case m.Method != "":
+		c.serve(m)
+	case m.ID != nil:
+		c.mu.Lock()
+		ch := c.pending[*m.ID]
+		delete(c.pending, *m.ID)
+		c.mu.Unlock()
+		if ch != nil {
+			ch <- m
+		}
+	}
+}
+
+func (c *conn) serve(m *message) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	c.mu.Lock()
+	if m.ID != nil {
+		if len(c.serving) >= maxServing {
+			c.mu.Unlock()
+			cancel(nil)
+			c.reply(*m.ID, nil, errors.New("agentplugin: too many calls at once"))
+			return
+		}
+		c.serving[*m.ID] = cancel
+		ctx = context.WithValue(ctx, callKey{}, *m.ID)
+	}
+	c.finished.Add(1)
+	c.mu.Unlock()
+	go func() {
+		defer c.finished.Done()
+		res, err := c.handle(ctx, m.Method, m.Params)
+		if m.ID == nil {
+			cancel(nil)
+			return
+		}
+		c.mu.Lock()
+		delete(c.serving, *m.ID)
+		c.mu.Unlock()
+		cancel(nil)
+		c.reply(*m.ID, res, err)
+	}()
+}
+
+func (c *conn) reply(id int64, res proto.Message, err error) {
+	out := message{JSONRPC: "2.0", ID: &id}
+	if err != nil {
+		out.Error = toWire(err)
+	} else {
+		if res == nil {
+			res = &apppb.PluginEmpty{}
+		}
+		b, merr := protojson.Marshal(res)
+		if merr != nil {
+			out.Error = toWire(merr)
+		} else {
+			out.Result = b
+		}
+	}
+	// An answer too long to send is answered with why, not dropped: the
+	// call waits for its answer.
+	if err := c.write(&out); errors.Is(err, errTooLong) {
+		_ = c.write(&message{JSONRPC: "2.0", ID: &id, Error: toWire(err)})
+	}
+}
+
+func (c *conn) write(m *message) error {
+	b, err := m.encode()
+	if err != nil {
+		return err
+	}
+	if len(b) > maxLine {
+		return errTooLong
+	}
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	_, err = c.w.Write(b)
+	return err
+}
+
+// encode is m as a line of JSON. Its params and result go in as they are:
+// protojson made them, compact, and encoding/json would read through
+// them, megabytes for a read, only to check them again.
+func (m *message) encode() ([]byte, error) {
+	b := make([]byte, 0, len(m.Params)+len(m.Result)+128)
+	b = append(b, `{"jsonrpc":"2.0"`...)
+	if m.ID != nil {
+		b = strconv.AppendInt(append(b, `,"id":`...), *m.ID, 10)
+	}
+	if m.Method != "" {
+		name, err := json.Marshal(m.Method)
+		if err != nil {
+			return nil, err
+		}
+		b = append(append(b, `,"method":`...), name...)
+	}
+	if len(m.Params) > 0 {
+		b = append(append(b, `,"params":`...), m.Params...)
+	}
+	if len(m.Result) > 0 {
+		b = append(append(b, `,"result":`...), m.Result...)
+	}
+	if m.Error != nil {
+		e, err := json.Marshal(m.Error)
+		if err != nil {
+			return nil, err
+		}
+		b = append(append(b, `,"error":`...), e...)
+	}
+	return append(b, "}\n"...), nil
+}
+
+// call calls method with in, filling out with its result. Cancelling ctx
+// tells the other side to give the call up; the call still waits for its
+// answer, unless ctx ended as the Node detaches.
+func (c *conn) call(ctx context.Context, method string, in, out proto.Message) error {
+	params, err := protojson.Marshal(in)
+	if err != nil {
+		return err
+	}
+	id := c.next.Add(1)
+	ch := make(chan *message, 1)
+	c.mu.Lock()
+	if c.err != nil {
+		err := c.err
+		c.mu.Unlock()
+		return err
+	}
+	c.pending[id] = ch
+	c.mu.Unlock()
+	if err := c.write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
+		c.forget(id)
+		return err
+	}
+	var m *message
+	select {
+	case m = <-ch:
+	case <-ctx.Done():
+		detached := errors.Is(context.Cause(ctx), app.ErrDetached)
+		c.notify(cancelMethod, &apppb.PluginCancel{Id: id, Detached: detached})
+		if detached {
+			c.forget(id)
+			return context.Cause(ctx)
+		}
+		m = <-ch
+	}
+	if m == nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.err
+	}
+	if m.Error != nil {
+		return fromWire(m.Error)
+	}
+	if out == nil {
+		return nil
+	}
+	return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(m.Result, out)
+}
+
+func (c *conn) forget(id int64) {
+	c.mu.Lock()
+	delete(c.pending, id)
+	c.mu.Unlock()
+}
+
+func (c *conn) notify(method string, in proto.Message) {
+	params, err := protojson.Marshal(in)
+	if err != nil {
+		return
+	}
+	_ = c.write(&message{JSONRPC: "2.0", Method: method, Params: params})
+}
+
+func toWire(err error) *wireError {
+	out := &wireError{Code: codeFailed, Message: err.Error()}
+	var r *remoteError
+	switch {
+	case errors.Is(err, errNotFound):
+		out.Code = codeMethodNotFound
+	case errors.As(err, &r) && r.code == codeInvalidParams:
+		out.Code = codeInvalidParams
+	}
+	for _, k := range kinds {
+		if errors.Is(err, k.err) {
+			out.Data = &errorTag{Kind: k.kind}
+			break
+		}
+	}
+	return out
+}
+
+func fromWire(e *wireError) error {
+	out := &remoteError{code: e.Code, msg: e.Message}
+	if e.Code == codeMethodNotFound {
+		out.is = errNotFound
+	}
+	if e.Data != nil {
+		for _, k := range kinds {
+			if k.kind == e.Data.Kind {
+				out.is = k.err
+			}
+		}
+	}
+	return out
+}
+
+// invalid is an error for params that do not parse.
+func invalid(err error) error {
+	return &remoteError{code: codeInvalidParams, msg: "invalid params: " + err.Error()}
+}
+
+// decode reads params into in.
+func decode(params json.RawMessage, in proto.Message) error {
+	if len(params) == 0 {
+		return nil
+	}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(params, in); err != nil {
+		return invalid(err)
+	}
+	return nil
+}

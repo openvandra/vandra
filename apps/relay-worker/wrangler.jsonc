@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "vandra-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "vars": {
+    "DOMAIN": "vandra",
+    // Discovery allows these page origins to read nearby and reach lookups.
+    "DISCOVERY": "on",
+    "DISCOVERY_PAGE": "",
+    "DISCOVERY_ORIGINS": "https://app.vandra.live",
+    "DISCOVERY_SAME_NETWORK": "address",
+    // NETWORKS, if set, are the only Networks served: hex ids, comma separated.
+    "NETWORKS": ""
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "RELAY_NETWORK", "class_name": "RelayNetwork" },
+      { "name": "DISCOVERY_DIRECTORY", "class_name": "DiscoveryDirectoryObject" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v3", "new_sqlite_classes": ["RelayNetwork", "DiscoveryDirectoryObject"] }
+  ]
+}

@@ -1,0 +1,324 @@
+// Package bridgeconv keeps an engine's run in step with the bridged
+// conversation it answers: whether a request goes on from where the run
+// is, what to give the run, and the tool calls it waits on.
+package bridgeconv
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+func hash(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// Settings digests how turn asks to be answered: a run started otherwise
+// is restarted, to go on as asked.
+func Settings(turn *apppb.BridgeTurn) string {
+	h := sha256.New()
+	h.Write([]byte(turn.GetModel() + "\x00" + turn.GetEffort() + "\x00" + strconv.Itoa(int(turn.GetMaxTokens())) + "\x00" + turn.GetSystem() + "\x00"))
+	for _, t := range turn.GetTools() {
+		b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(t)
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Part is a piece of a message from the user: text or an image.
+type Part struct {
+	Text  string
+	Image *apppb.BridgeImage
+}
+
+// Answer is a tool call's result as the run's model reads it.
+type Answer struct {
+	Text   string
+	Images []*apppb.BridgeImage
+	Failed bool
+}
+
+// Input is what a request gives a run: a message from the user, or answers
+// to the calls it waits on.
+type Input struct {
+	Message []Part
+	Answers map[string]Answer
+}
+
+// Conversation is what a run has been given and said, as far as the
+// requester sees it.
+type Conversation struct {
+	// digest is of the requester's own items served so far, calls the ids
+	// of the calls in the conversation, pending those of the last answer
+	// still to be answered.
+	digest  string
+	calls   []string
+	pending []string
+}
+
+func said(it *apppb.BridgeItem) bool {
+	switch it.GetKind().(type) {
+	case *apppb.BridgeItem_Assistant, *apppb.BridgeItem_Thinking, *apppb.BridgeItem_Call:
+		return true
+	}
+	return false
+}
+
+// split cuts items after what the model said last: the conversation so far
+// and what the requester added since.
+func split(items []*apppb.BridgeItem) (history, tail []*apppb.BridgeItem) {
+	last := -1
+	for i, it := range items {
+		if said(it) {
+			last = i
+		}
+	}
+	return items[:last+1], items[last+1:]
+}
+
+// ownDigest is of the items the requester wrote: what the model said is
+// the engine's, and the requester may keep it otherwise than it was said.
+func ownDigest(items []*apppb.BridgeItem) string {
+	h := sha256.New()
+	for _, it := range items {
+		if !said(it) {
+			b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(it)
+			h.Write(b)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func callIDs(items []*apppb.BridgeItem) []string {
+	var ids []string
+	for _, it := range items {
+		if c := it.GetCall(); c != nil {
+			ids = append(ids, c.GetId())
+		}
+	}
+	return ids
+}
+
+// Follows tells whether turn goes on from where c is, and with what.
+// Anything else (an edited or compacted conversation, results of calls
+// not waited on) is for a new run.
+func (c *Conversation) Follows(turn *apppb.BridgeTurn) (Input, bool) {
+	history, tail := split(turn.GetItems())
+	if ownDigest(history) != c.digest || !slices.Equal(callIDs(history), c.calls) || len(tail) == 0 {
+		return Input{}, false
+	}
+	var in Input
+	var extra []string
+	var images []*apppb.BridgeImage
+	for _, it := range tail {
+		switch k := it.GetKind().(type) {
+		case *apppb.BridgeItem_Result:
+			if in.Answers == nil {
+				in.Answers = map[string]Answer{}
+			}
+			in.Answers[k.Result.GetCallId()] = answer(k.Result)
+		case *apppb.BridgeItem_User:
+			extra = append(extra, k.User)
+			in.Message = append(in.Message, Part{Text: k.User})
+		case *apppb.BridgeItem_Image:
+			images = append(images, k.Image)
+			in.Message = append(in.Message, Part{Image: k.Image})
+		}
+	}
+	if len(c.pending) == 0 {
+		if in.Answers != nil || in.Message == nil {
+			return Input{}, false
+		}
+		return in, true
+	}
+	if len(in.Answers) != len(c.pending) {
+		return Input{}, false
+	}
+	for _, id := range c.pending {
+		if _, ok := in.Answers[id]; !ok {
+			return Input{}, false
+		}
+	}
+	if len(extra) != 0 || len(images) != 0 {
+		// Said beside the results, as Claude Code adds reminders: read with
+		// the last of them.
+		last := c.pending[len(c.pending)-1]
+		a := in.Answers[last]
+		if len(extra) != 0 {
+			a.Text += "\n\n" + strings.Join(extra, "\n\n")
+		}
+		a.Images = append(a.Images, images...)
+		in.Answers[last] = a
+	}
+	in.Message = nil
+	return in, true
+}
+
+func answer(res *apppb.BridgeToolResult) Answer {
+	return Answer{Text: res.GetText(), Images: res.GetImages(), Failed: res.GetError()}
+}
+
+// Seed is what a new run for turn is given where the engine takes the
+// conversation so far as its own history: that history, then what the
+// requester added since. ok is false for a turn with no history, or one
+// whose results would follow it, which Start tells instead.
+func (c *Conversation) Seed(turn *apppb.BridgeTurn) (history []*apppb.BridgeItem, in Input, ok bool) {
+	history, tail := split(turn.GetItems())
+	if len(history) == 0 || slices.ContainsFunc(tail, func(it *apppb.BridgeItem) bool { return it.GetResult() != nil }) {
+		return nil, Input{}, false
+	}
+	*c = Conversation{calls: callIDs(turn.GetItems())}
+	for _, it := range tail {
+		switch k := it.GetKind().(type) {
+		case *apppb.BridgeItem_User:
+			in.Message = append(in.Message, Part{Text: k.User})
+		case *apppb.BridgeItem_Image:
+			in.Message = append(in.Message, Part{Image: k.Image})
+		}
+	}
+	return history, in, true
+}
+
+// Start is what a new run for turn is given: the conversation so far told
+// in one message, then what the requester added, as the user's own.
+func (c *Conversation) Start(turn *apppb.BridgeTurn) Input {
+	*c = Conversation{calls: callIDs(turn.GetItems())}
+	history, tail := split(turn.GetItems())
+	hasResults := slices.ContainsFunc(tail, func(it *apppb.BridgeItem) bool { return it.GetResult() != nil })
+	var in Input
+	own := func(items []*apppb.BridgeItem) {
+		for _, it := range items {
+			switch k := it.GetKind().(type) {
+			case *apppb.BridgeItem_User:
+				in.Message = append(in.Message, Part{Text: k.User})
+			case *apppb.BridgeItem_Image:
+				in.Message = append(in.Message, Part{Image: k.Image})
+			}
+		}
+	}
+	if len(history) == 0 && !hasResults {
+		own(tail)
+		return in
+	}
+	var told strings.Builder
+	var images []Part
+	tell := func(items []*apppb.BridgeItem) {
+		for _, it := range items {
+			switch k := it.GetKind().(type) {
+			case *apppb.BridgeItem_User:
+				told.WriteString("User: " + k.User + "\n\n")
+			case *apppb.BridgeItem_Image:
+				images = append(images, Part{Image: k.Image})
+				told.WriteString("User: [image " + strconv.Itoa(len(images)) + "]\n\n")
+			case *apppb.BridgeItem_Assistant:
+				told.WriteString("Assistant: " + k.Assistant + "\n\n")
+			case *apppb.BridgeItem_Call:
+				told.WriteString("Assistant called " + k.Call.GetName() + " (" + k.Call.GetId() + ") with " + k.Call.GetArguments() + "\n\n")
+			case *apppb.BridgeItem_Result:
+				status := "result"
+				if k.Result.GetError() {
+					status = "error"
+				}
+				text := k.Result.GetText()
+				for _, img := range k.Result.GetImages() {
+					images = append(images, Part{Image: img})
+					text += " [image " + strconv.Itoa(len(images)) + "]"
+				}
+				told.WriteString("Tool " + status + " (" + k.Result.GetCallId() + "): " + strings.TrimSpace(text) + "\n\n")
+			}
+		}
+	}
+	tell(history)
+	if hasResults {
+		tell(tail)
+		told.WriteString("Continue from there.")
+	}
+	in.Message = append(images, Part{Text: "<conversation_so_far>\n" + told.String() + "</conversation_so_far>"})
+	if !hasResults {
+		own(tail)
+	}
+	return in
+}
+
+// State is a Conversation as kept across restarts.
+type State struct {
+	Digest  string   `json:"digest"`
+	Calls   []string `json:"calls,omitempty"`
+	Pending []string `json:"pending,omitempty"`
+}
+
+// State is c as kept.
+func (c *Conversation) State() State {
+	return State{Digest: c.digest, Calls: slices.Clone(c.calls), Pending: slices.Clone(c.pending)}
+}
+
+// Restored is the Conversation s keeps.
+func Restored(s State) Conversation {
+	return Conversation{digest: s.Digest, calls: s.Calls, pending: s.Pending}
+}
+
+// Served records turn as answered, with the calls emitted, up to stop.
+func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop apppb.BridgeStopReason) {
+	c.digest = ownDigest(turn.GetItems())
+	c.calls = append(c.calls, emitted...)
+	c.pending = nil
+	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
+		c.pending = emitted
+	}
+}
+
+// Parking pairs the calls a run waits on with their results, which may
+// come first.
+type Parking struct {
+	mu     sync.Mutex
+	parked map[string]chan Answer
+	early  map[string]Answer
+}
+
+// Deliver hands call id its result.
+func (p *Parking) Deliver(id string, a Answer) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if ch := p.parked[id]; ch != nil {
+		delete(p.parked, id)
+		ch <- a
+		return
+	}
+	if p.early == nil {
+		p.early = map[string]Answer{}
+	}
+	p.early[id] = a
+}
+
+// Wait waits for call id's result, until ctx ends.
+func (p *Parking) Wait(ctx context.Context, id string) (Answer, error) {
+	p.mu.Lock()
+	if a, ok := p.early[id]; ok {
+		delete(p.early, id)
+		p.mu.Unlock()
+		return a, nil
+	}
+	if p.parked == nil {
+		p.parked = map[string]chan Answer{}
+	}
+	ch := make(chan Answer, 1)
+	p.parked[id] = ch
+	p.mu.Unlock()
+	select {
+	case a := <-ch:
+		return a, nil
+	case <-ctx.Done():
+		p.mu.Lock()
+		delete(p.parked, id)
+		p.mu.Unlock()
+		return Answer{}, ctx.Err()
+	}
+}

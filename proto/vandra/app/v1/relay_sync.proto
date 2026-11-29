@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+// The Nodes of a Network register at the same relays: each asks the others
+// for the list they hold and takes it if newer. A Node whose relays were
+// given when it started keeps them and neither shares nor follows the list.
+// Only the Network's other Nodes may ask.
+
+// Query "relays.shared" answers SharedRelays, the list as this Node holds
+// it; a Node with relays of its own refuses it as unavailable.
+message GetSharedRelays {}
+
+// SharedRelays is the Network's relay list, in dialing order, at most three.
+// changed_ms is when a device last changed it, 0 if none did yet; the later
+// list wins, and at a tie the larger sum of its relays, an empty list
+// losing to any.
+message SharedRelays {
+  repeated SharedRelay relays = 1;
+  int64 changed_ms = 2;
+}
+
+message SharedRelay {
+  string url = 1;
+  RelaySource source = 2;
+}
+
+// RelaySource tells how a relay came to the list.
+message RelaySource {
+  RelaySourceKind kind = 1;
+  // cloudflare is set for RELAY_SOURCE_KIND_CLOUDFLARE alone.
+  CloudflareSource cloudflare = 2;
+}
+
+enum RelaySourceKind {
+  RELAY_SOURCE_KIND_UNSPECIFIED = 0;
+  // Added by hand on a device.
+  RELAY_SOURCE_KIND_MANUAL = 1;
+  // A relay Worker a Node deployed into a Cloudflare account.
+  RELAY_SOURCE_KIND_CLOUDFLARE = 2;
+}
+
+// CloudflareSource names the Worker behind a relay. Every Node holding the
+// Network's Cloudflare token may update or delete it.
+message CloudflareSource {
+  // account is the account id, 32 lowercase hex digits.
+  string account = 1;
+  // script is the Worker's name, a lowercase host label.
+  string script = 2;
+  reserved 3;
+}
+
+// Query "relays.changed" tells a Node that the asking one's list changed,
+// so that it asks for it.
+message RelaysChanged {}
+
+// The Nodes of a Network share the Cloudflare token the relay Worker is
+// deployed with, as they share the relay list: each asks the others and
+// takes what is newer. Only the Network's other Nodes may ask; the token
+// never reaches a device.
+
+// Query "relays.cloudflare.shared" answers SharedCloudflare, the token as
+// this Node holds it: all empty if it never held one.
+message GetSharedCloudflare {}
+
+// SharedCloudflare is the Network's Cloudflare token and the Worker it
+// deploys, or, if removed, that a device disconnected it at changed_ms.
+// The later change wins; at a tie, a removal, then the larger of token,
+// account and script.
+message SharedCloudflare {
+  string token = 1;
+  string account = 2;
+  string script = 3;
+  int64 changed_ms = 4;
+  bool removed = 5;
+  // zone and host are where the Worker answers besides workers.dev: a
+  // host in the account's zone of that id; empty for workers.dev alone.
+  string zone = 6;
+  string host = 7;
+}
+
+// Query "relays.cloudflare.changed" tells a Node that the asking one's
+// token changed, so that it asks for it.
+message CloudflareChanged {}

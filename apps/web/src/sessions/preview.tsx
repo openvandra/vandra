@@ -1,0 +1,380 @@
+import type { Remote } from "@bowl42/keywire/state";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  AgentAppPanelClose,
+  AgentAppPanelExpand,
+  AgentAppPanels,
+  type AgentAppPanelsLabels,
+  useAgentAppPanelBar,
+} from "@/components/agent-app/agent-app";
+import {
+  Browser,
+  type BrowserLabels,
+  type BrowserPage,
+  type BrowserState,
+  resolveWebAddress,
+  useBrowser,
+} from "@/components/browser";
+import { PictureInPicture } from "@/components/picture-in-picture";
+import { useTouchFirst } from "@/hooks/use-touch-first";
+import { t } from "../shared/messages.ts";
+import { relative } from "./PastSessions.tsx";
+import { pagesCallout } from "./pagesCallout.ts";
+import { kept, type Visit, visited } from "./panels.ts";
+import { type SmallWindow, useRemotePages } from "./useRemotePages.tsx";
+
+// show opens a page in the panel beside the conversation, and the panel.
+type Show = (page: BrowserPage) => void;
+
+const ShowContext = createContext<Show | undefined>(undefined);
+
+// useShow is how a part of the conversation opens something beside it;
+// undefined where there is no panel.
+export const useShow = () => useContext(ShowContext);
+
+// Update changes a page wherever it is open, as what it shows changes.
+type Update = (page: BrowserPage) => void;
+
+const UpdateContext = createContext<Update | undefined>(undefined);
+
+export const useUpdatePage = () => useContext(UpdateContext);
+
+// webPage is a web address as a page, if it is one the panel may show.
+export function webPage(href: string, base = location.href): BrowserPage | undefined {
+  let url: URL;
+  try {
+    url = new URL(href, base);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  // A page of Vandra's own origin could reach the app from the frame.
+  if (url.origin === new URL(base).origin) return undefined;
+  return {
+    id: url.href,
+    title: url.host,
+    location: url.href,
+    content: { type: "web", url: url.href },
+  };
+}
+
+// Places sets the places a conversation has to open in its panel, from
+// its start page; undefined while it has none.
+type Places = (places: BrowserPage[] | undefined) => void;
+
+const PlacesContext = createContext<Places | undefined>(undefined);
+
+// usePanelPlaces offers places, kept the same while they are, on the
+// panel's start page while the conversation shows.
+export function usePanelPlaces(places: BrowserPage[]) {
+  const set = useContext(PlacesContext);
+  useEffect(() => {
+    set?.(places);
+    return () => set?.(undefined);
+  }, [set, places]);
+}
+
+const OpenContext = createContext<ReadonlySet<string>>(new Set());
+
+// useOpenPages are the ids of the pages the conversation's panel shows in
+// its tabs, for a page to follow what it shows only while it shows.
+export const useOpenPages = () => useContext(OpenContext);
+
+type Start = NonNullable<ComponentProps<typeof Browser>["start"]>;
+
+// Panel is a conversation's pages, whether its panel shows, and the pages
+// it showed last.
+type Panel = { state: BrowserState; open: boolean; visits: Visit<BrowserPage>[] };
+type Panels = Map<string, Panel>;
+
+const noPanel: Panel = { state: { tabs: [], active: null }, open: false, visits: [] };
+
+// maxVisits bounds the recent pages of a conversation's start page.
+const maxVisits = 8;
+
+// shownPages are the pages its tabs show, but a new tab's.
+const shownPages = (state: BrowserState) =>
+  state.tabs.flatMap((tab) => {
+    const page = tab.pages[tab.index];
+    return page && page.content.type !== "start" ? [page] : [];
+  });
+
+// maxKept bounds the conversations whose pages are kept: those of one
+// shown before them close.
+const maxKept = 16;
+
+// PreviewPanels is the main area with a browser beside it, for what the
+// agent links to, its output and its changes; web pages through client's
+// browser where its Node has one.
+export function PreviewPanels({
+  client,
+  session,
+  children,
+}: {
+  client: Remote;
+  // session is the conversation shown, whose agent's pages open here.
+  session?: string | undefined;
+  children: ReactNode;
+}) {
+  // Each conversation has its own pages, as it left them: kept for those
+  // shown last, so their Node's pages stay open meanwhile.
+  const [panels, setKept] = useState<Panels>(() => new Map());
+  const key = session ?? "";
+  const here = panels.get(key) ?? noPanel;
+  const keep = useCallback(
+    (change: (p: Panel) => Panel) => setKept((all) => kept(all, key, noPanel, change, maxKept)),
+    [key],
+  );
+  const browser = useBrowser({
+    value: here.state,
+    onValueChange: (state) =>
+      keep((p) => ({
+        ...p,
+        state,
+        visits: visited(p.visits, shownPages(p.state), shownPages(state), Date.now(), maxVisits),
+      })),
+  });
+  const [places, setPlaces] = useState<BrowserPage[]>();
+  // While the panel is closed, no page shows.
+  const openIds = useMemo(
+    () => new Set(here.open ? here.state.tabs.map((tab) => tab.pages[tab.index]?.id ?? "") : []),
+    [here.state, here.open],
+  );
+  const start = useMemo<Start>(() => {
+    const placed = new Set(places?.map((p) => p.id));
+    return {
+      suggested: (places ?? []).map((page) => ({ page })),
+      recent: here.visits
+        .filter((v) => !openIds.has(v.page.id) && !placed.has(v.page.id))
+        .map((v) => ({
+          page: v.page,
+          ...(v.page.location ? { description: v.page.location } : {}),
+          time: relative(v.at),
+        })),
+    };
+  }, [places, here.visits, openIds]);
+  const open = here.open;
+  const setOpen = useCallback((open: boolean) => keep((p) => ({ ...p, open })), [keep]);
+  const everywhere = useMemo(
+    () =>
+      new Set(
+        [...panels.values()].flatMap((p) =>
+          p.state.tabs.flatMap((t) => t.pages.map((pg) => pg.id)),
+        ),
+      ),
+    [panels],
+  );
+  const remote = useRemotePages(client, browser, session, () => setOpen(true), open, everywhere);
+  // On a touch-first screen, the agent's pages are a count on the panel's
+  // button, and it opens at the one the agent acted in last, as the small
+  // window's expand does.
+  const touchFirst = useTouchFirst();
+  const pip = remote.pip;
+  const callout = pagesCallout(
+    touchFirst,
+    pip?.pages.map(({ page }) => asks(page)),
+  );
+  const counted = callout?.kind === "count" ? callout.count : 0;
+  const attention = callout?.kind === "count" && callout.attention;
+  const count = useMemo(
+    () => (counted > 0 ? { count: counted, attention } : undefined),
+    [counted, attention],
+  );
+  // Only the page shown streams, and only it is heard asking: with no
+  // window to choose one in, it is the one the agent acted in last.
+  const follow = pip?.onShownChange;
+  const active = count ? pip?.active : undefined;
+  useEffect(() => {
+    if (active) follow?.(active);
+  }, [active, follow]);
+  const openPanel = useCallback(
+    (open: boolean) => (open && count && pip ? pip.onExpand(pip.active) : setOpen(open)),
+    [count, pip, setOpen],
+  );
+  // Stable, for effects that update a page to depend on.
+  const latest = useRef(browser.update);
+  latest.current = browser.update;
+  const update = useCallback<Update>((page) => latest.current(page), []);
+  const toRemote = useRef(remote.toRemote);
+  toRemote.current = remote.toRemote;
+  const show = useMemo<Show>(
+    () => (page) => {
+      browser.open(toRemote.current(page));
+      setOpen(true);
+    },
+    [browser.open, setOpen],
+  );
+  return (
+    <ShowContext value={show}>
+      <UpdateContext value={update}>
+        <PlacesContext value={setPlaces}>
+          <OpenContext value={openIds}>
+            {remote.feeds}
+            <AgentAppPanels
+              title={t("preview.title")}
+              bar={false}
+              open={open}
+              onOpenChange={openPanel}
+              {...(count ? { count } : {})}
+              labels={
+                {
+                  close: t("preview.close"),
+                  resize: t("preview.title"),
+                  expand: t("preview.expand"),
+                  collapse: t("preview.collapse"),
+                } satisfies AgentAppPanelsLabels
+              }
+              panel={
+                <PreviewBrowser
+                  browser={browser}
+                  start={start}
+                  resolveAddress={(address) => {
+                    const page = resolveWebAddress(address);
+                    return page && remote.toRemote(page);
+                  }}
+                  onRemoteInput={remote.onRemoteInput}
+                  onReload={remote.onReload}
+                  onWebViewChange={remote.onWebViewChange}
+                  copyRemoteSelection={remote.copyRemoteSelection}
+                />
+              }
+            >
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                {children}
+                <AgentPages pip={callout?.kind === "window" ? pip : undefined} />
+              </div>
+            </AgentAppPanels>
+          </OpenContext>
+        </PlacesContext>
+      </UpdateContext>
+    </ShowContext>
+  );
+}
+
+// PreviewBrowser puts its bar in the titlebar's row, where there is one.
+function PreviewBrowser({
+  browser,
+  ...props
+}: { browser: ReturnType<typeof useBrowser> } & Pick<
+  ComponentProps<typeof Browser>,
+  | "resolveAddress"
+  | "onRemoteInput"
+  | "onReload"
+  | "onWebViewChange"
+  | "copyRemoteSelection"
+  | "start"
+>) {
+  return (
+    <Browser
+      browser={browser}
+      barContainer={useAgentAppPanelBar()}
+      actions={
+        <>
+          <AgentAppPanelExpand />
+          <AgentAppPanelClose />
+        </>
+      }
+      labels={
+        {
+          newTab: t("preview.newTab"),
+          suggested: t("preview.places"),
+          recentPages: t("preview.recent"),
+          addressPlaceholder: t("preview.address"),
+        } satisfies Partial<BrowserLabels>
+      }
+      {...props}
+    />
+  );
+}
+
+// AgentPages shows the agent's pages in a small window in a corner, while
+// the panel is closed: the one it acts in, a page's own question called out.
+// Once shown, it stays rendered with what it last showed, to go out as it
+// came.
+function AgentPages({ pip: now }: { pip: SmallWindow | undefined }) {
+  const last = useRef(now);
+  if (now) last.current = now;
+  const pip = last.current;
+  if (!pip) return null;
+  return (
+    <PictureInPicture
+      open={now !== undefined}
+      items={pip.pages.map(({ id, page }) => {
+        const remote = page.content.type === "web" ? page.content.remote : undefined;
+        const frame = remote?.frame;
+        const preview = frame?.canvas ? (
+          <CanvasCopy key={id} source={frame.canvas} />
+        ) : frame?.src ? (
+          <img
+            key={id}
+            src={frame.src}
+            alt=""
+            draggable={false}
+            className="size-full object-cover object-top"
+          />
+        ) : undefined;
+        return {
+          id,
+          title: page.title,
+          // It opens as a pill, a card only once the reader asks.
+          form: "pill" as const,
+          ...(preview ? { preview } : {}),
+          ...(asks(page) ? { attention: t("pip.asks") } : {}),
+        };
+      })}
+      active={pip.active}
+      onShownChange={pip.onShownChange}
+      onExpand={pip.onExpand}
+      onClose={pip.onClose}
+      labels={{
+        expand: t("pip.expand"),
+        close: t("pip.close"),
+        minimize: t("pip.minimize"),
+        restore: t("pip.restore"),
+        follow: t("pip.follow"),
+        untuck: t("pip.untuck"),
+        item: (n, count, title) => t("pip.item", { n: String(n), count: String(count), title }),
+        keys: (many) => t(many ? "pip.keysMany" : "pip.keys"),
+      }}
+    />
+  );
+}
+
+// asks is whether a page asks the reader: a dialog, or a select open.
+function asks(page: BrowserPage): boolean {
+  const remote = page.content.type === "web" ? page.content.remote : undefined;
+  return Boolean(remote?.dialog || remote?.select);
+}
+
+// CanvasCopy draws a page's video, which shows on its own canvas in the
+// panel, in a canvas of its own, a frame at a time.
+function CanvasCopy({ source }: { source: HTMLCanvasElement }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let frame = requestAnimationFrame(function draw() {
+      const c = ref.current;
+      if (c && source.width && source.height) {
+        const w = Math.max(1, Math.round(c.clientWidth * devicePixelRatio));
+        const h = Math.round((w * source.height) / source.width);
+        if (c.width !== w || c.height !== h) {
+          c.width = w;
+          c.height = h;
+        }
+        c.getContext("2d")?.drawImage(source, 0, 0, w, h);
+      }
+      frame = requestAnimationFrame(draw);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [source]);
+  return <canvas ref={ref} className="size-full object-cover object-top" />;
+}

@@ -1,0 +1,317 @@
+// Package acpagent runs an agent that speaks the Agent Client Protocol as
+// a Vandra agent: one program per agent, its sessions multiplexed on it,
+// what each turn shows kept in a transcript of the plugin's own. It does
+// only what the agent's initialize says it can: no history without
+// session/list, no going on with a session after a restart without
+// session/resume or session/load.
+package acpagent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+const (
+	// startTimeout bounds starting the program and its initialize.
+	startTimeout = 30 * time.Second
+	// callTimeout bounds a call made outside a turn.
+	callTimeout = 30 * time.Second
+	// maxOpen bounds the sessions kept open on the program; the least
+	// recently used is closed past it.
+	maxOpen = 32
+	// maxHistory bounds the pages of session/list read for history.
+	maxHistory = 20
+)
+
+// ErrCannotContinue is a session the agent cannot go on with, since its
+// program restarted and it offers neither resuming nor loading.
+var ErrCannotContinue = errors.New("acpagent: the agent cannot go on with this session after a restart")
+
+// Config says how to run an agent.
+type Config struct {
+	// Name is the agent's, for people.
+	Name    string
+	Command acp.Command
+	// Dir is the plugin's own directory: transcripts are kept in it.
+	Dir string
+	// Version is Vandra's, said to the agent with its name.
+	Version string
+}
+
+// Agent is an ACP agent as an app.Agent.
+type Agent struct {
+	cfg Config
+
+	// Levels, if set before use, are the session levels, each run in the
+	// mode Modes names for it; the agent's current_mode_update moves a
+	// session to the level of the mode. Unset, sessions run at one level,
+	// asking as the agent decides.
+	Levels []*apppb.PermissionLevel
+	Modes  map[string]string
+	// ModelOption and EffortOption name the select config options a
+	// session's model and effort set; empty, they cannot be chosen.
+	ModelOption, EffortOption string
+	// Setup, if set, is told what each session the agent opens says of
+	// itself.
+	Setup func(acp.SessionSetup)
+	// Started, if set, is called as each turn starts, its session open,
+	// to report to out.
+	Started func(ctx context.Context, out app.Output) error
+
+	mu   sync.Mutex
+	proc *proc
+	// cur is proc, read without waiting for a program starting.
+	cur atomic.Pointer[proc]
+
+	sinks    sinks
+	loading  loads
+	commands commandCache
+}
+
+// proc is the agent's program running and what it opened.
+type proc struct {
+	p    *acp.Process
+	init acp.InitializeResponse
+	open *openSessions
+}
+
+// New starts the agent's program, so that one that cannot run fails here,
+// and learns what it can do.
+func New(ctx context.Context, cfg Config) (*Agent, error) {
+	if err := os.MkdirAll(filepath.Join(cfg.Dir, transcriptsDir), 0o700); err != nil {
+		return nil, err
+	}
+	a := &Agent{cfg: cfg}
+	a.sinks.m = map[string]sink{}
+	a.loading.m = map[string]bool{}
+	a.commands.m = map[string][]*apppb.Command{}
+	if _, err := a.process(ctx); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// Initialized is what the agent's initialize said.
+func (a *Agent) Initialized() acp.InitializeResponse {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.proc == nil {
+		return acp.InitializeResponse{}
+	}
+	return a.proc.init
+}
+
+// Process is the agent's program, started again if it ended.
+func (a *Agent) Process(ctx context.Context) (*acp.Process, error) {
+	p, err := a.process(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.p, nil
+}
+
+func (a *Agent) process(ctx context.Context) (*proc, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.proc != nil {
+		select {
+		case <-a.proc.p.Done():
+			a.proc.p.Close()
+			a.proc = nil
+		default:
+			return a.proc, nil
+		}
+	}
+	p, err := acp.Start(a.cfg.Command, a)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", a.cfg.Name, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	init, err := p.Initialize(ctx, acp.Implementation{Name: "vandra", Title: "Vandra", Version: a.cfg.Version})
+	if err != nil {
+		p.Close()
+		if perr := p.Err(); perr != nil && !errors.Is(err, context.DeadlineExceeded) {
+			err = perr
+		}
+		return nil, fmt.Errorf("%s: initialize: %w", a.cfg.Name, err)
+	}
+	if init.ProtocolVersion != acp.ProtocolVersion {
+		p.Close()
+		return nil, fmt.Errorf("%s: protocol version %d, not %d", a.cfg.Name, init.ProtocolVersion, acp.ProtocolVersion)
+	}
+	a.proc = &proc{p: p, init: init, open: newOpenSessions()}
+	a.cur.Store(a.proc)
+	return a.proc, nil
+}
+
+// Close ends the agent's program.
+func (a *Agent) Close() {
+	a.mu.Lock()
+	p := a.proc
+	a.proc = nil
+	a.cur.Store(nil)
+	a.mu.Unlock()
+	if p != nil {
+		p.p.Close()
+	}
+}
+
+// Permissions are the Levels, or the one level of asking as the agent
+// decides.
+func (a *Agent) Permissions() []*apppb.PermissionLevel {
+	if len(a.Levels) > 0 {
+		return a.Levels
+	}
+	return []*apppb.PermissionLevel{{
+		Id: defaultLevel, Label: "Agent decides", Description: "Asks before what the agent asks about",
+		Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK,
+	}}
+}
+
+const defaultLevel = "agent"
+
+// History lists the agent's sessions, where it lists them.
+func (a *Agent) History(ctx context.Context, limit int) ([]app.Past, error) {
+	p, err := a.process(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !p.init.AgentCapabilities.CanList() {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	var out []app.Past
+	cursor := ""
+	for range maxHistory {
+		page, err := p.p.ListSessions(ctx, acp.ListSessionsRequest{Cursor: cursor})
+		if err != nil {
+			return out, err
+		}
+		for _, s := range page.Sessions {
+			updated, _ := time.Parse(time.RFC3339, s.UpdatedAt)
+			out = append(out, app.Past{Native: s.SessionID, Cwd: s.Cwd, Title: s.Title, Updated: updated})
+			if len(out) >= limit {
+				return out, nil
+			}
+		}
+		if page.NextCursor == "" || page.NextCursor == cursor {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	return out, nil
+}
+
+// Update routes a session's update to its turn or load, if one runs.
+func (a *Agent) Update(n acp.SessionNotification) {
+	switch n.Update.SessionUpdate {
+	case acp.UpdateCommands:
+		a.commands.set(n.SessionID, commandsOf(n.Update.AvailableCommands))
+	case acp.UpdateMode:
+		// The mode a level is put in force by is compared with this, so it
+		// follows every move the agent makes, in a turn or not.
+		if p := a.cur.Load(); p != nil {
+			p.open.setMode(n.SessionID, n.Update.CurrentModeID)
+		}
+	}
+	if s := a.sinks.get(n.SessionID); s != nil {
+		s.update(n.Update)
+		return
+	}
+	if unasked(n.Update.SessionUpdate) {
+		a.stopUnasked(n.SessionID, n.Update.SessionUpdate)
+	}
+}
+
+// unasked says an update, coming for a session no turn follows, is of a
+// turn the agent began by itself, as one may on loading a session it
+// last stopped in the middle of.
+func unasked(kind string) bool {
+	switch kind {
+	case acp.UpdateAgentChunk, acp.UpdateThoughtChunk, acp.UpdateToolCall, acp.UpdateToolCallDelta, acp.UpdatePlan, acp.UpdateUsage:
+		return true
+	}
+	return false
+}
+
+// stopUnasked cancels a turn the agent began by itself in a session this
+// program opened: no one asked for it, and it may run tools. A cancel
+// may come before the agent's turn has begun and do nothing, so each
+// tool call is cancelled again; other updates, at most once a second.
+func (a *Agent) stopUnasked(id, kind string) {
+	p := a.cur.Load()
+	if p == nil {
+		return
+	}
+	tool := kind == acp.UpdateToolCall || kind == acp.UpdateToolCallDelta
+	if !p.open.stopping(id, time.Now(), tool) {
+		return
+	}
+	_ = p.p.Cancel(id)
+}
+
+// RequestPermission asks the person following the session's turn; with
+// none, it is cancelled.
+func (a *Agent) RequestPermission(ctx context.Context, r acp.RequestPermissionRequest) (acp.Outcome, error) {
+	if s := a.sinks.get(r.SessionID); s != nil {
+		return s.permit(ctx, r)
+	}
+	return acp.Outcome{}, nil
+}
+
+// sink is what a session's updates go to while a turn or load runs.
+type sink interface {
+	update(acp.SessionUpdate)
+	permit(ctx context.Context, r acp.RequestPermissionRequest) (acp.Outcome, error)
+}
+
+type sinks struct {
+	mu sync.Mutex
+	m  map[string]sink
+}
+
+func (s *sinks) get(id string) sink {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m[id]
+}
+
+// claim makes k the session's sink, failing while another holds it.
+func (s *sinks) claim(id string, k sink) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m[id] != nil {
+		return errors.New("acpagent: the session is busy")
+	}
+	s.m[id] = k
+	return nil
+}
+
+// swap gives the session held by from to to.
+func (s *sinks) swap(id string, from, to sink) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m[id] == from {
+		s.m[id] = to
+	}
+}
+
+func (s *sinks) drop(id string, k sink) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m[id] == k {
+		delete(s.m, id)
+	}
+}

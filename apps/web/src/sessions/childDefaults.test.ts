@@ -1,0 +1,68 @@
+import { create } from "@bufbuild/protobuf";
+import { AgentSchema, ChildDefaultsSchema } from "@vandra/app";
+import { describe, expect, it } from "vitest";
+import { factOf, formOf, initOf, levelsOf, withRow } from "./childDefaults.ts";
+
+const codex = create(AgentSchema, {
+  id: "codex",
+  name: "codex",
+  models: [
+    { id: "", name: "Default" },
+    {
+      id: "astra",
+      name: "gpt-6-astra",
+      efforts: [
+        { id: "low", name: "Low" },
+        { id: "high", name: "High" },
+      ],
+    },
+    { id: "mini", name: "mini", efforts: [{ id: "minimal", name: "Minimal" }] },
+  ],
+});
+const agy = create(AgentSchema, { id: "agy", name: "agy", models: [{ id: "", name: "Default" }] });
+
+const network = formOf(
+  create(ChildDefaultsSchema, {
+    agent: "codex",
+    agents: [{ agent: "codex", model: { provider: "", model: "astra" }, effort: "high" }],
+  }),
+);
+
+describe("child defaults", () => {
+  it("sends only the rows that set something", () => {
+    const form = withRow(withRow(network, "agy", { effort: "" }), "codex", { effort: "" });
+    expect(initOf(form)).toEqual({ agent: "codex", agents: [] });
+  });
+
+  it("says what a project's started sessions run on, and how much it sets", () => {
+    const none = formOf(undefined);
+    expect(factOf(none, network, [codex, agy], [])).toMatchObject({
+      agent: "codex",
+      model: "gpt-6-astra",
+      effort: "High",
+      network: true,
+      custom: 0,
+    });
+    // The project's effort over the Network's model; another agent's row
+    // counts as custom.
+    const project = withRow(withRow(none, "codex", { effort: "low" }), "agy", {
+      model: { provider: "", model: "" },
+      effort: "",
+    });
+    expect(factOf(project, network, [codex, agy], [])).toMatchObject({
+      model: "gpt-6-astra",
+      effort: "Low",
+      network: false,
+      custom: 1,
+    });
+  });
+
+  it("offers a model's efforts, else every one its agent has, else none", () => {
+    expect(levelsOf(codex, [], { provider: "", model: "astra" }).map((l) => l.value)).toEqual([
+      "low",
+      "high",
+    ]);
+    expect(levelsOf(codex, []).map((l) => l.value)).toEqual(["low", "high", "minimal"]);
+    expect(levelsOf(agy, [])).toEqual([]);
+  });
+});

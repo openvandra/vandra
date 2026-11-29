@@ -1,0 +1,389 @@
+package app
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	providers         = "providers"
+	maxProviders      = 32
+	maxProviderName   = 64
+	maxBaseURL        = 512
+	maxSecret         = 8 << 10
+	maxProviderModels = 32
+	maxProviderModel  = 128
+	// hintFrom is the shortest secret whose end is shown: four of at least
+	// sixteen characters say which key it is and little of it.
+	hintFrom = 16
+)
+
+// Provided is an Agent whose sessions can have their models run by a
+// provider the user gave Vandra, instead of where its configuration says.
+type Provided interface {
+	// ProviderDialects lists the model API dialects, by the catalog's
+	// names, it can reach an endpoint through, the one it prefers first.
+	ProviderDialects() []string
+	// ClaudeAccount says it can run on a Claude subscription account.
+	ClaudeAccount() bool
+}
+
+// Provider is the provider a turn is to use.
+type Provider struct {
+	// ID is Vandra's, stable while the provider exists.
+	ID   string
+	Name string
+	Kind apppb.ProviderKind
+	// Dialect is the one the agent reaches an endpoint through, of those
+	// it lists in ProviderDialects.
+	Dialect string
+	// BaseURL is an endpoint's, for Dialect, as its target resolves.
+	BaseURL string
+	// CatalogProvider is the model catalog's id of the provider an
+	// endpoint's target names; empty for a relay, an account or a bridge.
+	CatalogProvider string
+	// SecretFile holds the key or token alone, readable only by the user.
+	// Agents hand its path on rather than its content where they can.
+	SecretFile string
+	// Models are the models it offers; none is the agent's own choice.
+	Models []string
+	// ContextWindow is the window, in tokens, of the model answering,
+	// where known, as a bridge's engine tells it: the agent is to compact
+	// within it.
+	ContextWindow int64
+}
+
+// secretFile is where provider id's secret is kept, outside the entity
+// store, which every paired device can read.
+func (a *App) secretFile(id string) string { return filepath.Join(a.Secrets, id) }
+
+func loadProvider(tx state.Tx, id string) (*apppb.Provider, error) {
+	b, ok, err := tx.Get(providers, id)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, &state.Rejection{Code: "not_found", Message: "no provider " + id}
+	}
+	p := &apppb.Provider{}
+	return p, proto.Unmarshal(b, p)
+}
+
+// provider resolves session s's provider, nil for the agent's own, or
+// says it is gone.
+func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _ error) {
+	id := s.GetProvider()
+	if id == "" {
+		return nil, false, nil
+	}
+	p, err := loadProvider(tx, id)
+	if isNotFound(err) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	d, ok := a.dialectFor(s.GetAgent(), p)
+	if !ok {
+		return nil, true, nil
+	}
+	if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		base, err := a.bridgeBase(p.GetId(), d)
+		if err != nil {
+			return nil, false, err
+		}
+		// The session's own key, which tells the engine whom it answers.
+		key, err := a.sessionBridgeKey(p.GetId(), s.GetId())
+		if err != nil {
+			return nil, false, err
+		}
+		// To the agent, a bridge is an endpoint on this Node.
+		return &Provider{ID: p.GetId(), Name: p.GetName(), Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Dialect: d, BaseURL: base, SecretFile: key,
+			ContextWindow: a.bridgeWindow(p.GetId())}, false, nil
+	}
+	out, err := a.reached(p, d)
+	return out, false, err
+}
+
+// reached is p as an agent reaching it through dialect d uses it.
+func (a *App) reached(p *apppb.Provider, d string) (*Provider, error) {
+	out := &Provider{ID: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Dialect: d, SecretFile: a.secretFile(p.GetId()), Models: modelsFor(p, d)}
+	if p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+		return out, nil
+	}
+	u, err := resolveTarget(p.GetTarget(), []string{d})
+	if err != nil {
+		return nil, targetRejection(err)
+	}
+	r, err := u.Dialect(d)
+	if err != nil {
+		return nil, targetRejection(err)
+	}
+	out.BaseURL, out.CatalogProvider = r.BaseURL, p.GetTarget().GetCatalog().GetProvider()
+	return out, nil
+}
+
+// modelsFor are the models p offers through dialect d: those chosen, else
+// those listed for it.
+func modelsFor(p *apppb.Provider, d string) []string {
+	if chosen := p.GetModels()[d].GetIds(); len(chosen) > 0 {
+		return chosen
+	}
+	return p.GetListed()[d].GetIds()
+}
+
+// dialects lists the provider dialects agent id can use, of those this
+// Node can resolve.
+func (a *App) dialects(id string) []string {
+	p, ok := as[Provided](a.agent(id))
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, d := range p.ProviderDialects() {
+		if knownDialect(d) && !slices.Contains(out, d) && len(out) < maxDialects {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// claudeAccount says whether agent id can use a Claude account.
+func (a *App) claudeAccount(id string) bool {
+	p, ok := as[Provided](a.agent(id))
+	return ok && p.ClaudeAccount()
+}
+
+// bridgeDialects are those a bridge's fronts speak.
+var bridgeDialects = []string{"anthropic.messages", "openai.responses"}
+
+// dialectFor is the dialect agent reaches p through, the one it prefers
+// of those p serves; empty for an account.
+func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
+	served := p.GetDialects()
+	switch p.GetKind() {
+	case apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
+		return "", a.claudeAccount(agent)
+	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
+		served = bridgeDialects
+	}
+	for _, d := range a.dialects(agent) {
+		if slices.Contains(served, d) {
+			return d, true
+		}
+	}
+	return "", false
+}
+
+func (a *App) saveProvider(tx state.Tx, m *apppb.SaveProvider) error {
+	return a.saveProviderAt(tx, m, time.Now().UnixMilli())
+}
+
+// saveProviderAt saves m as changed at at: now for a device's change, the
+// time it changed on its Node for a shared provider taken from another.
+func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error {
+	if a.Secrets == "" {
+		return invalid("this Node keeps no providers")
+	}
+	if !validID(m.GetId()) {
+		return invalid("provider id must be 26 lowercase base32 characters")
+	}
+	name := strings.TrimSpace(m.GetName())
+	if name == "" || len(name) > maxProviderName || !printable(name) {
+		return invalid("a provider needs a name of at most 64 bytes")
+	}
+	var target *apppb.ProviderTarget
+	var dialects []string
+	switch m.GetKind() {
+	case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
+		var err error
+		if target, err = checkTarget(m.GetTarget()); err != nil {
+			return err
+		}
+		if dialects, err = providerDialects(m.GetDialects()); err != nil {
+			return err
+		}
+		if _, err := resolveTarget(target, dialects); err != nil {
+			return targetRejection(err)
+		}
+	case apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
+		if m.GetTarget() != nil || len(m.GetDialects()) > 0 {
+			return invalid("an account has no target")
+		}
+	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
+		if m.GetTarget() != nil || len(m.GetDialects()) > 0 || m.GetSecret() != "" {
+			return invalid("a bridge has no target and no key")
+		}
+		if !validNodeID(m.GetNode()) || !validAgentID(m.GetEngine()) {
+			return invalid("a bridge needs a Node and an agent")
+		}
+		if m.GetEngineProvider() != "" && !validID(m.GetEngineProvider()) {
+			return invalid("provider id must be 26 lowercase base32 characters")
+		}
+	default:
+		return invalid("unknown kind of provider")
+	}
+	models := map[string]*apppb.ModelIds{}
+	for d, ids := range m.GetModels() {
+		if !slices.Contains(dialects, d) {
+			return invalid("models are offered through a dialect the provider is used through")
+		}
+		list, err := providerModels(ids.GetIds())
+		if err != nil {
+			return err
+		}
+		if len(list) > 0 {
+			models[d] = &apppb.ModelIds{Ids: list}
+		}
+	}
+	if len(models) == 0 {
+		models = nil
+	}
+	old, err := loadProvider(tx, m.GetId())
+	switch {
+	case isNotFound(err):
+		old = nil
+	case err != nil:
+		return err
+	case old.GetKind() != m.GetKind() && m.GetSecret() == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
+		return invalid("a provider changing kind needs its new secret")
+	}
+	secret := m.GetSecret()
+	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && (old == nil || old.GetKind() != m.GetKind()) {
+		// What the agents using it show this Node, which makes it up.
+		secret = newBridgeKey()
+	}
+	if len(secret) > maxSecret || strings.ContainsFunc(secret, unicode.IsControl) || strings.TrimSpace(secret) != secret {
+		return invalid("the key must be one line of at most 8 KiB")
+	}
+	hint := old.GetKeyHint()
+	keyChanged := false
+	switch {
+	case secret != "":
+		was, _ := os.ReadFile(a.secretFile(m.GetId()))
+		keyChanged = !bytes.Equal(was, []byte(secret))
+		if old == nil && a.providerCount() >= maxProviders {
+			return invalid("a Node keeps at most 32 providers")
+		}
+		if err := a.writeSecret(m.GetId(), secret); err != nil {
+			return err
+		}
+		hint = ""
+		if len(secret) >= hintFrom && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+			hint = "…" + secret[len(secret)-4:]
+		}
+	case old == nil:
+		return invalid("a new provider needs its key")
+	}
+	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
+		KeyHint: hint, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider()}
+	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+		a.keepListed(row, old, keyChanged)
+		a.setFamilies(row)
+	}
+	b, err := proto.Marshal(row)
+	if err != nil {
+		return err
+	}
+	if m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		if err := tx.Delete(limits, m.GetId()); err != nil {
+			return err
+		}
+	}
+	switch {
+	case sharedKind(m.GetKind()):
+		if err := tx.Delete(providerRemoved, m.GetId()); err != nil {
+			return err
+		}
+		signal(a.providersChanged)
+	case old != nil && sharedKind(old.GetKind()):
+		// No longer shared: the other Nodes remove their copies.
+		if err := putRemoved(tx, m.GetId(), at); err != nil {
+			return err
+		}
+		signal(a.providersChanged)
+	}
+	return tx.Put(providers, m.GetId(), b)
+}
+
+func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
+	p, err := loadProvider(tx, m.GetId())
+	if err != nil {
+		return err
+	}
+	if sharedKind(p.GetKind()) {
+		if err := putRemoved(tx, m.GetId(), time.Now().UnixMilli()); err != nil {
+			return err
+		}
+		signal(a.providersChanged)
+	}
+	return a.removeProvider(tx, m.GetId())
+}
+
+// removeProvider removes provider id, its secret and its limit.
+func (a *App) removeProvider(tx state.Tx, id string) error {
+	if err := os.Remove(a.secretFile(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := tx.Delete(limits, id); err != nil {
+		return err
+	}
+	return tx.Delete(providers, id)
+}
+
+// writeSecret replaces provider id's secret whole.
+func (a *App) writeSecret(id, secret string) error {
+	if err := os.MkdirAll(a.Secrets, 0o700); err != nil {
+		return err
+	}
+	return writeFile(a.Secrets, a.secretFile(id), []byte(secret))
+}
+
+// providerCount counts the secrets kept, one per provider, each under its
+// provider's id.
+func (a *App) providerCount() int {
+	entries, _ := os.ReadDir(a.Secrets)
+	n := 0
+	for _, e := range entries {
+		if validID(e.Name()) {
+			n++
+		}
+	}
+	return n
+}
+
+func providerModels(in []string) ([]string, error) {
+	if len(in) > maxProviderModels {
+		return nil, invalid("a provider offers at most 32 models")
+	}
+	var out []string
+	for _, m := range in {
+		if !validModel(m) {
+			return nil, invalid("a model id is up to 128 letters, digits and . _ - : / @ [ ]")
+		}
+		if !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func validModel(m string) bool {
+	return m != "" && len(m) <= maxProviderModel && !strings.ContainsFunc(m, func(r rune) bool { return !modelRune(r) })
+}
+
+func modelRune(r rune) bool {
+	return r < 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-:/@[]", r))
+}
+
+func printable(s string) bool { return !strings.ContainsFunc(s, unicode.IsControl) }

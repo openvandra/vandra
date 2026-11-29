@@ -1,0 +1,160 @@
+import { CommandLineIcon, Robot01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { type ReactNode, useEffect, useState } from "react";
+import { StatusMark } from "@/components/status-mark";
+import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemContent,
+  ItemGroup,
+  ItemGroupLabel,
+  ItemMedia,
+  ItemMeta,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { t } from "../shared/messages.ts";
+import type { BackgroundWork as Work, WorkItem } from "./backgroundWork.ts";
+import { workCount } from "./backgroundWork.ts";
+import { SentMention } from "./SentMention.tsx";
+import { duration } from "./turns.ts";
+
+// BackgroundWork is the header's count of what the conversation has going
+// besides its turn, opening to the list of it. A subagent of the agent's
+// own opens, with onSubagent, where its call shows what it did; a command,
+// with onCommand, to what it prints.
+export function BackgroundWorkButton({
+  work,
+  onSubagent,
+  onCommand,
+}: {
+  work: Work;
+  onSubagent?: (call: string) => void;
+  onCommand?: ((item: WorkItem) => void) | undefined;
+}) {
+  const n = workCount(work);
+  const now = useNow(n > 0);
+  const [open, setOpen] = useState(false);
+  if (n === 0) return null;
+  const busy = t("work.busy");
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="relative touch-target"
+            aria-label={t("work.label", { n: String(n) })}
+          />
+        }
+      >
+        <StatusMark tone="info" busy label={busy} />
+        {n}
+      </PopoverTrigger>
+      <PopoverContent align="end" sheetTitle={t("work.title")} className="w-96">
+        <ItemGroup columns={1}>
+          <Section
+            label={t("work.subagents")}
+            items={work.subagents}
+            icon={Robot01Icon}
+            now={now}
+            {...(onSubagent
+              ? {
+                  onOpen: (id: string) => {
+                    setOpen(false);
+                    onSubagent(id);
+                  },
+                }
+              : {})}
+          />
+          <Section label={t("work.waiting")} items={work.waiting} now={now} />
+          <Section
+            label={t("work.commands")}
+            items={work.commands}
+            icon={CommandLineIcon}
+            now={now}
+            mono
+            {...(onCommand
+              ? {
+                  onOpen: (id: string) => {
+                    const item = work.commands.find((c) => c.id === id);
+                    if (!item) return;
+                    setOpen(false);
+                    onCommand(item);
+                  },
+                }
+              : {})}
+          />
+        </ItemGroup>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Section({
+  label,
+  items,
+  icon,
+  now,
+  mono = false,
+  onOpen,
+}: {
+  label: string;
+  items: WorkItem[];
+  icon?: typeof Robot01Icon;
+  now: number;
+  mono?: boolean;
+  // onOpen opens an item that is no session, by its id.
+  onOpen?: (id: string) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <>
+      <ItemGroupLabel>{label}</ItemGroupLabel>
+      {items.map((item) => (
+        <Item
+          key={item.id}
+          size="compact"
+          {...(onOpen && !item.uri
+            ? {
+                render: <button type="button" onClick={() => onOpen(item.id)} />,
+                className: "w-full text-start hover:bg-muted",
+              }
+            : {})}
+        >
+          {!item.uri && icon && (
+            <ItemMedia variant="icon" className="text-muted-foreground">
+              <HugeiconsIcon icon={icon} strokeWidth={2} />
+            </ItemMedia>
+          )}
+          <ItemContent>
+            <ItemTitle className={mono ? "font-mono" : undefined}>{title(item)}</ItemTitle>
+          </ItemContent>
+          <ItemMeta>
+            {item.since !== undefined ? duration(Math.max(0, now - item.since)) : ""}
+          </ItemMeta>
+        </Item>
+      ))}
+    </>
+  );
+}
+
+// title is a session's chip, which opens it, or the item's own words.
+const title = (item: WorkItem): ReactNode =>
+  item.uri ? (
+    <SentMention id={item.uri} label={item.title} />
+  ) : (
+    <span className="truncate">{item.title}</span>
+  );
+
+// useNow is the time, a second on each second while on.
+export function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
+}

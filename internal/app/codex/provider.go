@@ -1,0 +1,61 @@
+package codex
+
+import (
+	"strings"
+
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+// providerPrefix marks the providers Vandra defines for a thread, which
+// Codex's own settings do not have.
+const providerPrefix = "vandra-"
+
+// ProviderDialects says Codex can use endpoints of the Responses API, the
+// only wire API it has.
+func (*Agent) ProviderDialects() []string { return []string{"openai.responses"} }
+
+// ClaudeAccount: Codex cannot run on one.
+func (*Agent) ClaudeAccount() bool { return false }
+
+// providerID is the id Codex knows p by; empty for its own.
+func providerID(p *app.Provider) string {
+	if p == nil {
+		return ""
+	}
+	return providerPrefix + p.ID
+}
+
+// fits says whether a thread running with provider got runs with want: a
+// thread for Codex's own may run with any of its settings', not Vandra's.
+func fits(got, want string) bool {
+	if want == "" {
+		return !strings.HasPrefix(got, providerPrefix)
+	}
+	return got == want
+}
+
+// withProvider has a thread started or resumed with params run with p,
+// defined for that thread alone. Codex reads the key by running a command
+// on its file, so that it is in neither arguments nor environment.
+func withProvider(params map[string]any, p *app.Provider) {
+	if p == nil {
+		return
+	}
+	id := providerID(p)
+	params["modelProvider"] = id
+	if p.ContextWindow > 0 {
+		params["config"].(map[string]any)["model_context_window"] = p.ContextWindow
+	}
+	params["config"].(map[string]any)["model_providers"] = map[string]any{id: map[string]any{
+		"name":     p.Name,
+		"base_url": p.BaseURL,
+		"wire_api": "responses",
+		"auth":     map[string]any{"command": "/bin/cat", "args": []string{p.SecretFile}},
+	}}
+}
+
+// Resume goes on with a thread in Codex's own interface.
+func (*Agent) Resume() string { return "codex resume {id}" }
+
+// Interleaves: Codex takes a message's images among its text.
+func (*Agent) Interleaves() bool { return true }

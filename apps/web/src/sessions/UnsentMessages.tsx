@@ -1,0 +1,54 @@
+import type { SentFile } from "@vandra/app";
+import { ComposerQueue } from "@/components/composer-queue";
+import type { Unsent } from "../node/keptCommands.ts";
+import { t } from "../shared/messages.ts";
+import { useImageSources } from "./images.tsx";
+import { queueLabels } from "./QueuedMessages.tsx";
+import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
+import { shownUnsent } from "./unsent.ts";
+
+// UnsentMessages shows the messages written to a conversation that wait
+// on the reader: kept too long to go without asking, or refused. Each can
+// be taken back to edit, sent now or let go.
+export function UnsentMessages({
+  session,
+  unsent,
+  onSend,
+  onRemove,
+  onLoad,
+}: {
+  session: string;
+  unsent: Unsent[];
+  onSend: (id: string) => void;
+  onRemove: (id: string) => void;
+  onLoad: (text: string, attachments: SentFile[], waiting: Unsent["waiting"]) => void;
+}) {
+  const shown = shownUnsent(unsent, session);
+  const srcs = useImageSources(queuedImages(shown.flatMap((u) => u.attachments)));
+  if (shown.length === 0) return null;
+  return (
+    <ComposerQueue
+      items={shown.map((u) => ({
+        id: u.id,
+        text: u.text,
+        ...(u.rejected ? { time: u.rejected } : {}),
+        attachments: queueThumbs(u.attachments, srcs),
+      }))}
+      paused
+      onSendNow={onSend}
+      onRemove={(ids) => {
+        for (const id of ids) onRemove(id);
+      }}
+      onEdit={(id) => {
+        const u = shown.find((x) => x.id === id);
+        if (!u) return;
+        onRemove(id);
+        onLoad(u.text, u.attachments, u.waiting);
+      }}
+      labels={{
+        ...queueLabels(),
+        paused: t("unsent.title"),
+      }}
+    />
+  );
+}

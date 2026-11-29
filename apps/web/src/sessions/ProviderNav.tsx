@@ -1,0 +1,125 @@
+import { HugeiconsIcon } from "@hugeicons/react";
+import type { Agent, Provider } from "@vandra/app";
+import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
+import {
+  Item,
+  ItemContent,
+  ItemGroup,
+  ItemLink,
+  ItemMedia,
+  ItemMeta,
+  ItemTitle,
+} from "@/components/ui/item";
+import { t } from "../shared/messages.ts";
+import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { agentIcon } from "./agentIcon.tsx";
+import { LimitPercentage } from "./PlanLimits.tsx";
+import { accountLimits, type PlanLimits, tightestWindow } from "./planLimits.ts";
+import { presetAccess } from "./providerCatalog.ts";
+import {
+  ownOffCount,
+  ownOffLabel,
+  type ProviderPlace,
+  type ProviderPlaces,
+  placeKey,
+  placeRoute,
+  placeSections,
+} from "./providerPlaces.ts";
+import { agentNames, providerAddress, usersOf } from "./providers.ts";
+import { type Route, routeHref } from "./route.ts";
+
+type Props = {
+  agents: Agent[];
+  limits: PlanLimits;
+  places: ProviderPlaces;
+  route: Extract<Route, { kind: "providers" }>;
+};
+
+// phoneColumns are a row's on a page of its own, after its name: the
+// agents that use it, its key, and its models.
+const phoneColumns = 4;
+
+export function ProviderNav({ agents, limits, places, route }: Props) {
+  return (
+    <nav aria-label={t("providers.title")} className="flex flex-1 shrink-0 flex-col gap-8">
+      {placeSections(places).map((section) => (
+        <AgentAppProjectSection key={section.id} title={section.title}>
+          <ItemGroup columns={phoneColumns}>
+            {section.places.map((place) => (
+              <ProviderLink key={placeKey(place)} {...{ agents, limits, route, place }} />
+            ))}
+          </ItemGroup>
+        </AgentAppProjectSection>
+      ))}
+    </nav>
+  );
+}
+
+const modelCount = (p: Provider) => new Set(Object.values(p.models).flatMap((m) => m.ids)).size;
+
+function ProviderLink({
+  agents,
+  limits,
+  route,
+  place,
+}: Pick<Props, "agents" | "limits" | "route"> & { place: ProviderPlace }) {
+  const href = routeHref(placeRoute(place, route.node));
+  const selected = href === routeHref(route);
+  const { provider, preset } = place;
+  const about = provider ?? (preset && presetAccess(preset));
+  const users = about ? usersOf(about, agents) : [];
+  const strong = provider || place.node || selected;
+  const window = provider && tightestWindow(accountLimits(limits, provider));
+  return (
+    <Item
+      role="listitem"
+      size="compact"
+      data-active={selected || undefined}
+      className={strong ? undefined : "text-muted-foreground"}
+    >
+      <ItemMedia variant="icon">
+        {place.node ? (
+          <NodeIcon os={place.node.os} />
+        ) : (
+          <HugeiconsIcon icon={place.icon} strokeWidth={2} />
+        )}
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className={strong ? undefined : "font-normal"}>
+          <ItemLink
+            href={href}
+            aria-label={place.name}
+            aria-current={selected ? "page" : undefined}
+          >
+            {place.name}
+          </ItemLink>
+          {about && (
+            <span className="truncate font-normal text-muted-foreground text-xs max-sm:hidden">
+              {providerAddress(about)}
+            </span>
+          )}
+        </ItemTitle>
+      </ItemContent>
+      <ItemMeta
+        align="start"
+        className="flex items-center gap-1 max-sm:hidden"
+        title={agentNames(users)}
+      >
+        {users.map((agent) => (
+          <span key={agent.id}>{agentIcon(agent.id)}</span>
+        ))}
+      </ItemMeta>
+      <ItemMeta align="start" className="font-mono">
+        {provider?.keyHint}
+      </ItemMeta>
+      <ItemMeta align="start">{window && <LimitPercentage window={window} />}</ItemMeta>
+      <ItemMeta className="max-sm:hidden">
+        {place.node
+          ? ownOffCount(place.node) > 0 && ownOffLabel(place.node)
+          : provider && modelCount(provider) > 0
+            ? t("providers.models.count", { n: String(modelCount(provider)) })
+            : ""}
+      </ItemMeta>
+    </Item>
+  );
+}

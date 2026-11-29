@@ -1,0 +1,62 @@
+package main
+
+import "testing"
+
+func TestGoImportAllowed(t *testing.T) {
+	const m = module + "/"
+	tests := []struct {
+		from, to string
+		want     bool
+	}{
+		{m + "internal/app/claude", m + "internal/app", true},
+		{m + "internal/app", "github.com/Bowl42/keywire/go/state", true},
+		{m + "internal/app", m + "internal/app/internal/apppb", true},
+
+		{m + "internal/app", m + "internal/node", false},
+		{m + "internal/app", m + "internal/webui", false},
+		{m + "internal/webui", m + "internal/app/internal/apppb", false},
+
+		{m + "internal/node", m + "internal/app", true},
+		{m + "internal/node", m + "internal/webui", true},
+		{m + "internal/node", m + "cmd/vandra", false},
+		{m + "cmd/vandra", m + "internal/node", true},
+	}
+	for _, tt := range tests {
+		if got := goImportAllowed(tt.from, tt.to); got != tt.want {
+			t.Errorf("goImportAllowed(%s, %s) = %v, want %v", tt.from, tt.to, got, tt.want)
+		}
+	}
+}
+
+func TestProtoImportAllowed(t *testing.T) {
+	tests := []struct {
+		from, to string
+		want     bool
+	}{
+		{"app", "app", true},
+		{"node", "app", false},
+		{"app", "node", false},
+	}
+	for _, tt := range tests {
+		if got := protoImportAllowed(tt.from, tt.to); got != tt.want {
+			t.Errorf("protoImportAllowed(%s, %s) = %v, want %v", tt.from, tt.to, got, tt.want)
+		}
+	}
+}
+
+func TestTSDepAllowed(t *testing.T) {
+	tests := []struct {
+		from, to string
+		want     bool
+	}{
+		{"apps/web", "packages/app", true},
+		{"packages/app", "apps/web", false},
+		{"apps/web", "apps/macos", false},
+		{"packages/app", "packages/app", false},
+	}
+	for _, tt := range tests {
+		if got := tsDepAllowed(tt.from, tt.to); got != tt.want {
+			t.Errorf("tsDepAllowed(%s, %s) = %v, want %v", tt.from, tt.to, got, tt.want)
+		}
+	}
+}

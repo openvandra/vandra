@@ -1,0 +1,49 @@
+package codex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+// Words given to a running turn go to Codex as a steer of that turn, and
+// none are taken once it has ended.
+func TestSteeringGivesTheRunningTurnMoreWords(t *testing.T) {
+	a, s := newServer(t)
+	if err := a.Steer(ctx(t), session, app.Prompt{Text: "early"}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("steering no turn: %v", err)
+	}
+	c, cancel := context.WithCancel(ctx(t))
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.Turn(c, session, app.Prompt{Text: "hang"}, &recorder{}) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := a.Steer(ctx(t), session, app.Prompt{Text: "and more"})
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, app.ErrNoTurn) || time.Now().After(deadline) {
+			t.Fatalf("steering: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.mu.Lock()
+	steers := s.steers
+	s.mu.Unlock()
+	if len(steers) != 1 || steers[0]["expectedTurnId"] != "turn-1" || !strings.Contains(fmt.Sprint(steers[0]["input"]), "and more") {
+		t.Fatalf("steered %v", steers)
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("the stopped turn ended as if it completed")
+	}
+	if err := a.Steer(ctx(t), session, app.Prompt{Text: "late"}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("steering an ended turn: %v", err)
+	}
+}

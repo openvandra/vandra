@@ -1,0 +1,139 @@
+import type { Remote } from "@bowl42/keywire/state";
+import { CommandLineIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { followCommand } from "@vandra/app";
+import { useContext, useEffect, useState } from "react";
+import type { BrowserPage } from "@/components/browser";
+import { t } from "../shared/messages.ts";
+import { useNow } from "./BackgroundWorkButton.tsx";
+import {
+  commandPageId,
+  commandTaskOf,
+  elapsed,
+  type Followed,
+  followed,
+  outcome,
+} from "./commandOutput.ts";
+import { useOpenPages, useShow, useUpdatePage } from "./preview.tsx";
+import { SubagentsContext } from "./Subagent.tsx";
+import { duration } from "./turns.ts";
+
+// retryAfter is how long a follow that failed waits to start again.
+const retryAfter = 3000;
+
+// useOpenCommand opens the page of a background command of the
+// conversation, by its task, with title until the Node says what it is;
+// undefined where its output can not be followed, as for a guest, who
+// reads no subagents either.
+export function useOpenCommand(): ((task: string, title: string) => void) | undefined {
+  const show = useShow();
+  const reads = useContext(SubagentsContext);
+  if (!show || !reads) return undefined;
+  return (task, title) => show(commandPage(reads.session, task, title));
+}
+
+// commandPage is the panel's page of a background command: what it
+// printed, in a terminal, following its end while it runs.
+export function commandPage(
+  session: string,
+  task: string,
+  title: string,
+  f?: Followed,
+  status?: string,
+): BrowserPage {
+  return {
+    id: commandPageId(session, task),
+    title: f?.command || title,
+    icon: <HugeiconsIcon icon={CommandLineIcon} strokeWidth={2} />,
+    content: {
+      type: "terminal",
+      output: f ? terminalText(f) : "",
+      live: !f?.ended,
+      ...(status ? { status } : {}),
+    },
+  };
+}
+
+const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
+
+// terminalText is what a terminal shows of it: where and what it ran,
+// then what it printed.
+function terminalText(f: Followed): string {
+  const head = `${f.cwd ? `${dim(f.cwd)}\n` : ""}$ ${f.command}\n`;
+  const cut = f.truncated ? `${dim("…")}\n` : "";
+  const none = f.recorded ? "" : `${dim(t("command.unrecorded"))}\n`;
+  return head + cut + none + f.text;
+}
+
+// statusOf says how it stands, and how long it ran: "Running · 1m 4s".
+function statusOf(f: Followed, now: number): string {
+  const ms = elapsed(f, now);
+  const code = f.exitCode !== undefined ? String(f.exitCode) : "";
+  const word = {
+    running: t("command.running"),
+    exited: code ? t("command.exitedWith", { code }) : t("command.exited"),
+    failed: code ? t("command.failedWith", { code }) : t("command.failed"),
+    stopped: t("command.stopped"),
+    ended: t("command.ended"),
+  }[outcome(f)];
+  return ms === undefined ? word : `${word} · ${duration(ms)}`;
+}
+
+// CommandFollowers follows the background commands of session whose
+// pages the panel shows, and only those, keeping their pages up to date.
+export function CommandFollowers({ client, session }: { client: Remote; session: string }) {
+  const open = useOpenPages();
+  return [...open].flatMap((id) => {
+    const task = commandTaskOf(id, session);
+    return task ? [<CommandFollower key={id} client={client} session={session} task={task} />] : [];
+  });
+}
+
+function CommandFollower({
+  client,
+  session,
+  task,
+}: {
+  client: Remote;
+  session: string;
+  task: string;
+}) {
+  const update = useUpdatePage();
+  const [f, setFollowed] = useState<Followed>();
+  const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt follows again
+  useEffect(() => {
+    let live = true;
+    let end: (() => void) | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    void (async () => {
+      try {
+        const follow = await followCommand(client, session, task);
+        end = follow.end;
+        if (!live) return follow.end();
+        setError(undefined);
+        for (let m = await follow.next(); m && live; m = await follow.next()) {
+          const next = m;
+          setFollowed((prev) => followed(prev, next));
+        }
+      } catch (e) {
+        if (!live) return;
+        setError(e instanceof Error ? e.message : String(e));
+        retry = setTimeout(() => setAttempt((n) => n + 1), retryAfter);
+      }
+    })();
+    return () => {
+      live = false;
+      end?.();
+      clearTimeout(retry);
+    };
+  }, [client, session, task, attempt]);
+  const now = useNow(f !== undefined && !f.ended);
+  useEffect(() => {
+    if (!update || (!f && !error)) return;
+    const status = error ? t("command.lost", { error }) : f && statusOf(f, now);
+    update(commandPage(session, task, task, f, status));
+  }, [update, session, task, f, error, now]);
+  return null;
+}

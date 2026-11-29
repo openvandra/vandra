@@ -1,0 +1,130 @@
+import { create } from "@bufbuild/protobuf";
+import { LimitStatus, ProviderKind, ProviderLimitsSchema, ProviderSchema } from "@vandra/app";
+import { expect, it, vi } from "vitest";
+import {
+  accountLimits,
+  limitFreshness,
+  limitPercent,
+  limitReset,
+  limitResetIn,
+  limitsFor,
+  networkLimits,
+  planLimitsKey,
+  tightestWindow,
+} from "./planLimits.ts";
+
+it("chooses observed exhaustion before higher usage, ignoring unknown utilization", () => {
+  const row = create(ProviderLimitsSchema, {
+    windows: [
+      { id: "unknown", status: LimitStatus.REACHED },
+      { id: "five-hour", usedFraction: 0.82, status: LimitStatus.WARNING },
+      { id: "weekly", usedFraction: 0.95, status: LimitStatus.OK },
+    ],
+  });
+  expect(tightestWindow(row)?.id).toBe("weekly");
+  expect(tightestWindow(row)?.status).toBe(LimitStatus.OK);
+  row.windows[1]!.status = LimitStatus.REACHED;
+  expect(tightestWindow(row)?.id).toBe("five-hour");
+  row.windows[2]!.status = LimitStatus.REACHED;
+  expect(tightestWindow(row)?.id).toBe("weekly");
+  expect(
+    tightestWindow(create(ProviderLimitsSchema, { windows: [{ status: LimitStatus.REACHED }] })),
+  ).toBeUndefined();
+  expect(tightestWindow(undefined)).toBeUndefined();
+});
+
+it("resolves session and draft provider keys without exposing endpoint limits", () => {
+  const providers = [
+    create(ProviderSchema, { id: "team", kind: ProviderKind.ACCOUNT }),
+    create(ProviderSchema, { id: "api", kind: ProviderKind.ENDPOINT }),
+  ];
+  const home = { provider: "", agent: "claude" };
+  const team = { provider: "team", agent: "claude" };
+  expect(planLimitsKey(home, providers)).toBe("home:claude");
+  expect(planLimitsKey({ provider: "", agent: "codex" }, providers)).toBe("home:codex");
+  expect(planLimitsKey(team, providers)).toBe("team");
+  const rows = new Map(
+    ["home:claude", "team", "api"].map((provider) => [
+      provider,
+      create(ProviderLimitsSchema, { provider }),
+    ]),
+  );
+  expect(limitsFor(rows, home, providers)?.provider).toBe("home:claude");
+  expect(limitsFor(rows, team, providers)?.provider).toBe("team");
+  expect(limitsFor(rows, { ...home, provider: "api" }, providers)).toBeUndefined();
+  expect(limitsFor(rows, { ...home, provider: "gone" }, providers)).toBeUndefined();
+  expect(limitsFor(new Map(), home, providers)).toBeUndefined();
+  // A provider's own page shows an account's plan, never an endpoint's.
+  expect(accountLimits(rows, providers[0]!)?.provider).toBe("team");
+  expect(accountLimits(rows, providers[1]!)).toBeUndefined();
+});
+
+it("formats freshness without implying that an observation recovered", () => {
+  const now = 1_800_000_000_000;
+  expect(limitFreshness(BigInt(now - 120_000), now)).toBe("2m ago");
+  expect(limitFreshness(BigInt(now - 7_200_000), now)).toBe("2h ago");
+  expect(limitFreshness(BigInt(now - 172_800_000), now)).toBe("2d ago");
+  expect(limitFreshness(BigInt(now + 60_000), now)).toBe("now");
+  expect(limitFreshness(0n, now)).toBe("—");
+  expect(limitPercent(1.2)).toBe("120%");
+});
+
+it("formats resets in the browser's local zone, leaving unknown times unknown", () => {
+  vi.stubEnv("TZ", "America/Los_Angeles");
+  try {
+    expect(limitReset(BigInt(Date.parse("2026-11-19T16:00:00Z")), "en-GB")).toBe(
+      "Thu 19/11, 08:00",
+    );
+    expect(limitReset(0n, "en-GB")).toBe("—");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("counts down to a reset and stops claiming one once it is due", () => {
+  const now = 1_800_000_000_000;
+  const at = (minutes: number) => BigInt(now + minutes * 60_000);
+  expect(limitResetIn(at(45), now)).toBe("45m");
+  expect(limitResetIn(at(150), now)).toBe("2h");
+  expect(limitResetIn(at(47 * 60), now)).toBe("47h");
+  expect(limitResetIn(at(5 * 24 * 60), now)).toBe("5d");
+  expect(limitResetIn(at(-1), now)).toBe("—");
+  expect(limitResetIn(0n, now)).toBe("—");
+});
+
+it("shows an account's windows as the latest machine saw them, a sign-in as its own machine's", () => {
+  const row = (provider: string, windows: [string, number, bigint][]) =>
+    create(ProviderLimitsSchema, {
+      provider,
+      windows: windows.map(([id, usedFraction, observedAtMs]) => ({
+        id,
+        usedFraction,
+        observedAtMs,
+      })),
+    });
+  const here = new Map([
+    ["acct", row("acct", [["week", 0.35, 300n]])],
+    ["home:claude", row("home:claude", [["week", 0.1, 100n]])],
+  ]);
+  const there = new Map([
+    [
+      "acct",
+      row("acct", [
+        ["week", 0.02, 100n],
+        ["five", 0.5, 200n],
+      ]),
+    ],
+    ["other", row("other", [["week", 0.3, 50n]])],
+    ["home:claude", row("home:claude", [["week", 0.9, 400n]])],
+  ]);
+  const merged = networkLimits(here, [there]);
+  const used = (id: string) => merged.get(id)?.windows.map((w) => [w.id, w.usedFraction]);
+  // The latest of each window, wherever seen; another machine's alone too.
+  expect(used("acct")).toEqual([
+    ["week", 0.35],
+    ["five", 0.5],
+  ]);
+  expect(used("other")).toEqual([["week", 0.3]]);
+  // Another machine's own sign-in is not this one's.
+  expect(used("home:claude")).toEqual([["week", 0.1]]);
+});

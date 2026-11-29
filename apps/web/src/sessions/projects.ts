@@ -1,0 +1,287 @@
+import { create } from "@bufbuild/protobuf";
+import {
+  type Project as NodeProject,
+  type PastSession,
+  PastSessionSchema,
+  type Request,
+  type Session,
+  SessionState,
+  TurnStatus,
+} from "@vandra/app";
+import type { AppConversation, AppSidebarProject } from "@/components/agent-app/agent-app-sidebar";
+import type { ConversationStatus } from "@/components/agent-app/conversation-status";
+import { t } from "../shared/messages.ts";
+import { agentIcon } from "./agentIcon.tsx";
+import { subagentOfRow } from "./subagents.ts";
+
+// A project is the directory sessions run in: Vandra's own notion, so
+// removing one never touches the directory. It always has its
+// conversations, if none.
+export type Project = AppSidebarProject & { conversations: AppConversation[] };
+
+export function sessionStatus(s: Session, waiting: Set<string>): ConversationStatus | undefined {
+  if (waiting.has(s.id)) return "waiting";
+  if (s.state === SessionState.RUNNING || s.state === SessionState.CANCELLING) return "running";
+  if (s.elsewhere?.busy) return "running";
+  if (s.lastTurn?.status === TurnStatus.FAILED) return "error";
+  return undefined;
+}
+
+export const sessionTitle = (s: Session) => s.title || t("session.untitled");
+
+// waitingSessions is the sessions with a request no one has answered.
+export const waitingSessions = (requests: Request[]) =>
+  new Set(requests.filter((r) => !r.answer).map((r) => r.sessionId));
+
+type Placed = { cwd: string; checkout: string };
+
+// projectDir is the project a session, or a past one, belongs to: a git
+// worktree's main checkout, so a repository's worktrees share it, or else
+// its own directory.
+export const projectDir = (x: Placed) => x.checkout || x.cwd;
+
+// worktreeLabel names the worktree a session ran in, if it ran in one: by
+// its branch, or else its directory.
+export const worktreeLabel = (x: Placed & { branch: string }) =>
+  !x.checkout
+    ? ""
+    : x.branch || t("worktree.label", { name: x.cwd.split(/[/\\]/).at(-1) ?? x.cwd });
+
+export function conversationOf(s: Session, waiting: Set<string>): AppConversation {
+  const status = sessionStatus(s, waiting);
+  const where = worktreeLabel(s);
+  return {
+    id: s.id,
+    title: sessionTitle(s),
+    // Its agent's mark, in the column of the projects' folders.
+    icon: agentIcon(s.agent),
+    ...(status ? { status } : {}),
+    ...(where ? { description: where } : {}),
+  };
+}
+
+// nestUnder puts each row under the row of the session it was started
+// from, where that is among rows too, as deep as they were started, in
+// whichever of the lists it is: a session started in another project
+// still sits under its starter. parentOf names that row's id; rows keep
+// their lists' order, children in rank's, else as they come in the lists.
+export function nestUnder(
+  lists: AppConversation[][],
+  parentOf: (id: string) => string | undefined,
+  rank?: (id: string) => number,
+): AppConversation[][] {
+  const byId = new Map(
+    lists.flat().map((r) => [r.id, { ...r, children: [] as AppConversation[] }]),
+  );
+  const tops = lists.map((rows) =>
+    rows.flatMap((r) => {
+      const row = byId.get(r.id)!;
+      const id = parentOf(r.id);
+      const parent = id === undefined || id === r.id ? undefined : byId.get(id);
+      if (!parent) return [row];
+      parent.children.push(row);
+      return [];
+    }),
+  );
+  for (const row of byId.values())
+    if (!row.children.length) delete (row as AppConversation).children;
+    else if (rank) row.children.sort((a, b) => rank(a.id) - rank(b.id));
+  return tops;
+}
+
+// emptiedByNesting says whether a project not added is left with none of
+// the conversations it was listed for, each now under the one it was
+// started from: it stands for nothing of its own.
+export const emptiedByNesting = (
+  before: AppConversation[],
+  after: AppConversation[],
+  added: boolean,
+) => !added && before.length > 0 && after.length === 0;
+
+// childrenShown is how many finished conversations a conversation started
+// the sidebar lists under it, the latest; the rest are on the project's page.
+const childrenShown = 3;
+
+// fewerChildren keeps under each row its children that want the reader:
+// running, waiting, failed or unread, or holding current, and the first
+// childrenShown of the other conversations, in their order. A subagent
+// that ended goes, but the one open.
+export function fewerChildren(rows: AppConversation[], current?: string): AppConversation[] {
+  const holds = (r: AppConversation): boolean => r.id === current || (r.children ?? []).some(holds);
+  return rows.map((r) => {
+    if (!r.children) return r;
+    let others = 0;
+    const kept = fewerChildren(r.children, current).filter(
+      (c) =>
+        c.status !== undefined ||
+        holds(c) ||
+        (subagentOfRow(c.id) === undefined && others++ < childrenShown),
+    );
+    return { ...r, children: kept };
+  });
+}
+
+const newestFirst = (sessions: Session[]) =>
+  [...sessions].sort((a, b) => Number(b.createdMs - a.createdMs));
+
+// inNoProject says whether a session is in no project: in a directory the
+// Node made for it, or in the user's home directory, where one goes for
+// work that is in none.
+const inNoProject = (s: Session) => s.scratch || s.home;
+
+// inLists says whether session s is among the conversations: neither
+// opened only to read nor closed.
+export const inLists = (s: Session) => !s.unlisted;
+
+// unlistedOf are the ids of the sessions out of the lists, which their past
+// entries stand for.
+export const unlistedOf = (sessions: Session[]) =>
+  new Set(sessions.filter((s) => s.unlisted).map((s) => s.id));
+
+// archivable says whether session s can be archived: idle.
+export const archivable = (s?: Session) => s?.state === SessionState.IDLE;
+
+// withArchived is past with the sessions archived that no past entry
+// stands for, the agent having no record of them, each as one: they are
+// found there as the others are. One in no project is at home.
+export const withArchived = (past: PastSession[], sessions: Session[]) => [
+  ...past,
+  ...sessions
+    .filter((s) => s.unlisted && !s.native)
+    .map((s) =>
+      create(PastSessionSchema, {
+        id: `session:${s.id}`,
+        agent: s.agent,
+        cwd: s.cwd,
+        title: s.title,
+        updatedMs: s.createdMs,
+        session: s.id,
+        checkout: s.checkout,
+        home: s.home || s.scratch,
+      }),
+    ),
+];
+
+// looseOf lists the listed sessions in no project, newest first.
+export const looseOf = (sessions: Session[], waiting: Set<string>): AppConversation[] =>
+  newestFirst(sessions.filter((s) => inNoProject(s) && inLists(s))).map((s) =>
+    conversationOf(s, waiting),
+  );
+
+// projectsOf groups sessions, added directories and, with past, agent
+// history by project, with listed sessions newest first. A directory
+// removed from the sidebar stays out of it, its conversations with it,
+// until one is started there or runs again, and then stays; with past,
+// every project known, it is in. The latest activity comes first.
+export function projectsOf(
+  sessions: Session[],
+  waiting: Set<string>,
+  added: NodeProject[] = [],
+  past?: PastSession[],
+): Project[] {
+  const byDir = new Map<string, { active: bigint; sessions: Session[] }>();
+  const at = (dir: string) => {
+    const p = byDir.get(dir) ?? { active: 0n, sessions: [] };
+    byDir.set(dir, p);
+    return p;
+  };
+  const removedAt = new Map(added.filter((p) => p.hidden).map((p) => [p.path, p.addedMs]));
+  const offSidebar = (s: Session) => {
+    const at = past ? undefined : removedAt.get(projectDir(s));
+    const busy = sessionStatus(s, waiting);
+    const active = s.activeMs > s.createdMs ? s.activeMs : s.createdMs;
+    return at !== undefined && active <= at && busy !== "running" && busy !== "waiting";
+  };
+  for (const s of newestFirst(
+    sessions.filter((s) => !inNoProject(s) && inLists(s) && !offSidebar(s)),
+  )) {
+    const p = at(projectDir(s));
+    p.sessions.push(s);
+    if (s.createdMs > p.active) p.active = s.createdMs;
+  }
+  for (const { path, addedMs, hidden } of added) {
+    if (hidden && !past) continue;
+    const p = at(path);
+    if (addedMs > p.active) p.active = addedMs;
+  }
+  // Native history also contains the Node's no-project sessions, even
+  // unlisted ones; neither their directories nor their bindings are projects.
+  const scratch = sessions.filter((s) => s.scratch);
+  const scratchDirs = new Set(scratch.map((s) => s.cwd));
+  const scratchIds = new Set(scratch.map((s) => s.id));
+  for (const h of past ?? []) {
+    const dir = projectDir(h);
+    if (
+      !h.cwd ||
+      h.gone ||
+      h.home ||
+      scratchDirs.has(h.cwd) ||
+      scratchDirs.has(dir) ||
+      scratchIds.has(h.session)
+    )
+      continue;
+    const p = at(dir);
+    if (h.updatedMs > p.active) p.active = h.updatedMs;
+  }
+  return [...byDir]
+    .sort(([, a], [, b]) => (b.active > a.active ? 1 : b.active < a.active ? -1 : 0))
+    .map(([path, p]) => ({
+      id: path,
+      path,
+      conversations: p.sessions.map((s) => conversationOf(s, waiting)),
+    }));
+}
+
+const latestFirst = (past: PastSession[], unlisted: Set<string>) =>
+  past
+    .filter((h) => !h.session || unlisted.has(h.session))
+    .sort((a, b) => Number(b.updatedMs - a.updatedMs));
+
+// pastIn lists what the agents did in project dir, its worktrees too, that
+// no listed session goes on with, the latest first.
+export const pastIn = (past: PastSession[], dir: string, unlisted = new Set<string>()) =>
+  latestFirst(
+    past.filter((h) => !h.home && projectDir(h) === dir),
+    unlisted,
+  );
+
+// pastAtHome lists the same of what the agents did in the home directory.
+export const pastAtHome = (past: PastSession[], unlisted = new Set<string>()) =>
+  latestFirst(
+    past.filter((h) => h.home),
+    unlisted,
+  );
+
+// maxTitleBytes is how long, in UTF-8, the Node takes a session's title.
+const maxTitleBytes = 200;
+const utf8 = new TextEncoder();
+
+// resumeCommand is what goes on with session s in its agent's own
+// terminal interface, from its directory, if the agent has one.
+export function resumeCommand(s: Session, resume: string | undefined): string {
+  if (!resume || !s.native) return "";
+  return `cd ${shellQuote(s.cwd)} && ${resume.replaceAll("{id}", shellQuote(s.native))}`;
+}
+
+const shellQuote = (s: string) =>
+  /^[\w./@:=+-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
+
+// fitsTitle says whether the Node takes title, already trimmed.
+export const fitsTitle = (title: string) =>
+  title !== "" && utf8.encode(title).length <= maxTitleBytes;
+
+// draftTitle names a session after the first line of its first message,
+// cut to 80 characters and to what the Node takes.
+export function draftTitle(text: string): string {
+  const line = text.trim().split("\n", 1)[0] ?? "";
+  const chars = [...line];
+  if (chars.length <= 80 && utf8.encode(line).length <= maxTitleBytes) return line;
+  let out = "";
+  let bytes = utf8.encode("…").length;
+  for (const c of chars.slice(0, 79)) {
+    bytes += utf8.encode(c).length;
+    if (bytes > maxTitleBytes) break;
+    out += c;
+  }
+  return `${out}…`;
+}

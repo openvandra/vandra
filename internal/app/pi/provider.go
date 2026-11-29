@@ -1,0 +1,74 @@
+package pi
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/Bowl42/vandra/internal/app"
+)
+
+// providerPrefix starts the ids of the providers Vandra gives a turn,
+// which pi's own configuration does not have.
+const providerPrefix = "vandra-"
+
+// piAPIs are pi's names of the dialects it can reach an endpoint through,
+// the one it prefers first: the Responses API where an endpoint serves
+// several, Chat Completions only where it serves no other.
+var piAPIs = []struct{ dialect, api string }{
+	{"openai.responses", "openai-responses"},
+	{"anthropic.messages", "anthropic-messages"},
+	{"openai.chat_completions", "openai-completions"},
+}
+
+// ProviderDialects lists the dialects of piAPIs.
+func (*Agent) ProviderDialects() []string {
+	out := make([]string, len(piAPIs))
+	for i, a := range piAPIs {
+		out[i] = a.dialect
+	}
+	return out
+}
+
+// ClaudeAccount: pi does not run on one.
+func (*Agent) ClaudeAccount() bool { return false }
+
+// turnProvider is the provider the extension registers for a turn. pi
+// reads the key from its file, so that it is in neither arguments nor
+// environment.
+type turnProvider struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	API     string   `json:"api"`
+	BaseURL string   `json:"baseUrl"`
+	KeyFile string   `json:"keyFile"`
+	Models  []string `json:"models"`
+	// ContextWindow is the models' window where the Node knows it.
+	ContextWindow int64 `json:"contextWindow,omitempty"`
+}
+
+// providerFor is p as the extension registers it, and the model for pi
+// to run: model, which may be one of pi's own picked for p, as p's.
+// Without a model the extension has pi run p's first, listed or, where
+// none is, offered by the endpoint.
+func providerFor(p *app.Provider, model string) (*turnProvider, string) {
+	if p == nil {
+		return nil, model
+	}
+	api := ""
+	for _, a := range piAPIs {
+		if a.dialect == p.Dialect {
+			api = a.api
+		}
+	}
+	t := &turnProvider{ID: providerPrefix + p.ID, Name: p.Name, API: api, BaseURL: p.BaseURL, KeyFile: p.SecretFile, Models: slices.Clone(p.Models), ContextWindow: p.ContextWindow}
+	if model == "" {
+		return t, ""
+	}
+	if _, own, ok := strings.Cut(model, "/"); ok && !slices.Contains(t.Models, model) {
+		model = own
+	}
+	if !slices.Contains(t.Models, model) {
+		t.Models = append(t.Models, model)
+	}
+	return t, t.ID + "/" + model
+}

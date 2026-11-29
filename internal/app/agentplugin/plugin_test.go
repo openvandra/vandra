@@ -1,0 +1,538 @@
+package agentplugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// The test binary, run with this set, is the plugin.
+const asPlugin = "AGENTPLUGIN_TEST_PLUGIN"
+
+func TestMain(m *testing.M) {
+	switch os.Getenv(asPlugin) {
+	case "":
+	case "lying":
+		os.Exit(serveLying())
+	default:
+		err := Serve(func(_ context.Context, init Init) (app.Agent, error) {
+			dir := init.Dir
+			if dir == "" {
+				return nil, errors.New("no directory")
+			}
+			switch os.Getenv(asPlugin) {
+			case "reading":
+				return readingAgent{testAgent{dir: dir}}, nil
+			case "linewise":
+				return linewiseAgent{readingAgent{testAgent{dir: dir}}}, nil
+			case "restricted":
+				return restrictedAgent{testAgent{dir: dir}}, nil
+			case "signing":
+				return signingAgent{testAgent{dir: dir}}, nil
+			case "program":
+				cmd, err := init.Command("agent")
+				if err != nil {
+					return nil, err
+				}
+				return programAgent{testAgent{dir: dir}, cmd}, nil
+			}
+			return &testAgent{dir: dir, tasked: new(atomic.Pointer[func(string) (bool, bool)])}, nil
+		}, os.Stdin, os.Stdout)
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// testAgent does in a turn what its prompt says. It keeps a dir, where it
+// records across the process boundary what the Node cannot see directly:
+// that it detached rather than closed, and what it was told of a session's
+// background tasks while pruning.
+type testAgent struct {
+	dir    string
+	tasked *atomic.Pointer[func(id string) (bool, bool)]
+}
+
+func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out app.Output) error {
+	switch p.Text {
+	case "work":
+		if err := out.Bind("native-" + s.ID); err != nil {
+			return err
+		}
+		if err := out.Live(app.Live{Item: &apppb.Item{Id: "i1"}}); err != nil {
+			return err
+		}
+		got, err := out.Ask(ctx, &apppb.Request{Id: "r1"})
+		if err != nil {
+			return err
+		}
+		said, err := out.Call(app.WithCall(ctx, "call-1"), s.Tools[0].Name, json.RawMessage(`{"q":"`+got.Option+`"}`))
+		if err != nil {
+			return err
+		}
+		return out.Live(app.Live{Item: &apppb.Item{Id: said}})
+	case "hang":
+		<-ctx.Done()
+		return context.Cause(ctx)
+	case "die":
+		os.Exit(3)
+	}
+	return nil
+}
+
+func (testAgent) Transcript(s app.SessionRef) app.Transcript {
+	return app.Transcript{Path: "/t/" + s.Native}
+}
+
+func (testAgent) Project(line []byte) ([]*apppb.Item, error) {
+	return []*apppb.Item{{Id: string(line)}}, nil
+}
+
+func (testAgent) History(context.Context, int) ([]app.Past, error) { return nil, nil }
+
+func (testAgent) Permissions() []*apppb.PermissionLevel {
+	return []*apppb.PermissionLevel{{Id: "default"}}
+}
+
+func (testAgent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
+	return nil, nil, app.ErrSignedOut
+}
+
+func (testAgent) Reattach(_ context.Context, s app.SessionRef, out app.Output) error {
+	if s.Native == "gone" {
+		return app.ErrNoTurn
+	}
+	return out.Live(app.Live{Item: &apppb.Item{Id: "again-" + s.Native}})
+}
+
+func (testAgent) Subagent(_ context.Context, _ app.SessionRef, call string) ([]*apppb.Item, bool, error) {
+	switch call {
+	case "none":
+		return nil, false, nil
+	case "huge":
+		return []*apppb.Item{{Id: strings.Repeat("x", maxLine)}}, true, nil
+	}
+	return []*apppb.Item{{Id: "sub-" + call}}, true, nil
+}
+
+func (testAgent) Serve(_ context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	who := caller.Node + ":" + caller.Session
+	if p != nil {
+		who += "/" + p.ID
+	}
+	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Model{Model: turn.GetModel()}}); err != nil {
+		return err
+	}
+	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Text{Text: "served " + who}})
+}
+
+func (testAgent) Release(context.Context, string) error { return nil }
+
+func (testAgent) Resolve(id string) string { return "real-" + id }
+
+func (testAgent) SetPermission(_ context.Context, s app.SessionRef) error {
+	if s.Permission == "bad" {
+		return errors.New("no such level")
+	}
+	return nil
+}
+
+func (testAgent) Installed() string { return "claude-1.2.3" }
+
+func (testAgent) Elsewhere(context.Context) ([]app.Outside, error) {
+	return []app.Outside{{Native: "n1", Busy: true, Terminal: true}}, nil
+}
+
+func (testAgent) TakeOver(_ context.Context, native string) error {
+	if native == "none" {
+		return app.ErrNoTurn
+	}
+	return nil
+}
+
+func (testAgent) Live(context.Context) (map[string]time.Time, error) {
+	return map[string]time.Time{"n1": time.UnixMilli(1000)}, nil
+}
+
+func (testAgent) Processes(context.Context) (map[string]int, error) {
+	return map[string]int{"s1": 4242}, nil
+}
+
+func (testAgent) Awake(s app.SessionRef) bool { return s.Native == "yes" }
+
+func (testAgent) FollowWoken(_ context.Context, s app.SessionRef, out app.Output) error {
+	if s.Native == "none" {
+		return app.ErrNoTurn
+	}
+	return out.Live(app.Live{Item: &apppb.Item{Id: "followed-" + s.Native}})
+}
+
+func (testAgent) Woken(woke func(id string)) {
+	if woke != nil {
+		woke("woken-1")
+	}
+}
+
+// nodeTasks is a Node's answer of which sessions have background tasks:
+// "busy" has, "unread" is not known yet.
+func nodeTasks(id string) (bool, bool) { return id == "busy", id != "unread" }
+
+// PruneAround asks the Node about two sessions and records what it was
+// told, since the Node cannot see the reverse call return.
+func (t testAgent) PruneAround(tasked func(id string) (bool, bool)) {
+	if t.tasked != nil {
+		t.tasked.Store(&tasked)
+	}
+	answer := func(id string) string {
+		yes, known := tasked(id)
+		return fmt.Sprintf("%s=%t/%t", id, yes, known)
+	}
+	line := answer("busy") + " " + answer("idle") + " " + answer("unread")
+	_ = os.WriteFile(filepath.Join(t.dir, "tasked"), []byte(line), 0o600)
+}
+
+// PrepareDetach records what it was told of a session's background tasks
+// as the Node detaches.
+func (t testAgent) PrepareDetach() {
+	if t.tasked == nil {
+		return
+	}
+	if tasked := t.tasked.Load(); tasked != nil {
+		yes, known := (*tasked)("busy")
+		_ = os.WriteFile(filepath.Join(t.dir, "handover"), []byte(fmt.Sprintf("busy=%t/%t", yes, known)), 0o600)
+	}
+}
+
+func (t testAgent) Detach() {
+	_ = os.WriteFile(filepath.Join(t.dir, "stopped"), []byte("detach"), 0o600)
+}
+
+func (t testAgent) Close() { _ = os.WriteFile(filepath.Join(t.dir, "stopped"), []byte("close"), 0o600) }
+
+// output is what the Node's side records of a turn.
+type recorded struct {
+	app.Output
+	mu     sync.Mutex
+	native string
+	live   []string
+	call   string
+}
+
+func (o *recorded) Bind(native string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.native = native
+	return nil
+}
+
+func (o *recorded) Live(l app.Live) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.live = append(o.live, l.Item.GetId())
+	return nil
+}
+
+func (o *recorded) Ask(context.Context, *apppb.Request) (app.Answer, error) {
+	return app.Answer{Option: "yes"}, nil
+}
+
+func (o *recorded) Call(ctx context.Context, tool string, args json.RawMessage) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.call = app.CallOf(ctx) + " " + tool + " " + string(args)
+	return "done", nil
+}
+
+func (o *recorded) Alive() {}
+
+func start(t *testing.T) *Plugin {
+	t.Helper()
+	return startAs(t, "1")
+}
+
+// startAs starts the test binary as the plugin kind names.
+func startAs(t *testing.T, kind string) *Plugin {
+	t.Helper()
+	t.Setenv(asPlugin, kind)
+	p, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
+func TestATurnRunsThroughThePlugin(t *testing.T) {
+	p := start(t)
+	out := &recorded{}
+	s := app.SessionRef{ID: "s1", Tools: []app.Tool{{Name: "look", Schema: json.RawMessage(`{"type":"object"}`)}}}
+	if err := p.Turn(t.Context(), s, app.Prompt{Text: "work"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if out.native != "native-s1" || strings.Join(out.live, ",") != "i1,done" || out.call != `call-1 look {"q":"yes"}` {
+		t.Fatalf("the Node saw %q %v %q", out.native, out.live, out.call)
+	}
+	if got := p.Transcript(app.SessionRef{Native: "n"}); got.Path != "/t/n" {
+		t.Fatalf("transcript %v", got)
+	}
+	if items, err := p.Project([]byte("line")); err != nil || items[0].GetId() != "line" {
+		t.Fatalf("project %v %v", items, err)
+	}
+}
+
+func TestAPluginHasOnlyWhatItDeclares(t *testing.T) {
+	p := start(t)
+	if !p.Declares(reflect.TypeFor[app.Accounted]()) {
+		t.Fatal("its account not declared")
+	}
+	for _, c := range []reflect.Type{reflect.TypeFor[app.Steerer](), reflect.TypeFor[app.Compactor](), reflect.TypeFor[app.Metered](), reflect.TypeFor[app.Resumable]()} {
+		if p.Declares(c) {
+			t.Fatalf("%v declared", c)
+		}
+	}
+	if _, _, err := p.Account(t.Context()); !errors.Is(err, app.ErrSignedOut) {
+		t.Fatalf("account: %v", err)
+	}
+}
+
+func TestReattachSubagentAndServeRunThroughThePlugin(t *testing.T) {
+	p := start(t)
+	for _, c := range []reflect.Type{
+		reflect.TypeFor[app.Reattacher](), reflect.TypeFor[app.Delegating](), reflect.TypeFor[app.Engine](),
+	} {
+		if !p.Declares(c) {
+			t.Fatalf("%v not declared", c)
+		}
+	}
+
+	items, ok, err := p.Subagent(t.Context(), app.SessionRef{ID: "s"}, "c1")
+	if err != nil || !ok || len(items) != 1 || items[0].GetId() != "sub-c1" {
+		t.Fatalf("subagent: %v %v %v", items, ok, err)
+	}
+	if _, ok, err := p.Subagent(t.Context(), app.SessionRef{ID: "s"}, "none"); ok || err != nil {
+		t.Fatalf("subagent none: %v %v", ok, err)
+	}
+
+	out := &recorded{}
+	if err := p.Reattach(t.Context(), app.SessionRef{Native: "n"}, out); err != nil {
+		t.Fatalf("reattach: %v", err)
+	}
+	if strings.Join(out.live, ",") != "again-n" {
+		t.Fatalf("reattach reported %v", out.live)
+	}
+	if err := p.Reattach(t.Context(), app.SessionRef{Native: "gone"}, &recorded{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("reattach gone: %v", err)
+	}
+
+	var got []string
+	err = p.Serve(t.Context(), app.BridgeCaller{Node: "nodeX", Session: "sY"}, &app.Provider{ID: "pv"}, &apppb.BridgeTurn{Model: "m1"},
+		func(e *apppb.BridgeEvent) error { got = append(got, e.GetModel()+e.GetText()); return nil })
+	if err != nil || strings.Join(got, "|") != "m1|served nodeX:sY/pv" {
+		t.Fatalf("serve: %v %v", got, err)
+	}
+}
+
+func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
+	t.Setenv(asPlugin, "1")
+	dir := t.TempDir()
+	p, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+
+	for _, c := range []reflect.Type{
+		reflect.TypeFor[app.Resolver](), reflect.TypeFor[app.PermissionChanger](),
+		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
+		reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
+	} {
+		if !p.Declares(c) {
+			t.Fatalf("%v not declared", c)
+		}
+	}
+
+	if got := p.Resolve("opus"); got != "real-opus" {
+		t.Fatalf("resolve %q", got)
+	}
+	if got := p.Installed(); got != "claude-1.2.3" {
+		t.Fatalf("installed %q", got)
+	}
+	if err := p.SetPermission(t.Context(), app.SessionRef{Permission: "ok"}); err != nil {
+		t.Fatalf("set-permission: %v", err)
+	}
+	if err := p.SetPermission(t.Context(), app.SessionRef{Permission: "bad"}); err == nil {
+		t.Fatal("set-permission took a level the agent refused")
+	}
+
+	elsewhere, err := p.Elsewhere(t.Context())
+	if err != nil || len(elsewhere) != 1 || elsewhere[0].Native != "n1" || !elsewhere[0].Busy || !elsewhere[0].Terminal {
+		t.Fatalf("elsewhere: %v %v", elsewhere, err)
+	}
+	if err := p.TakeOver(t.Context(), "n1"); err != nil {
+		t.Fatalf("take-over: %v", err)
+	}
+	if err := p.TakeOver(t.Context(), "none"); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("take-over none: %v", err)
+	}
+	if live, err := p.Live(t.Context()); err != nil || !live["n1"].Equal(time.UnixMilli(1000)) {
+		t.Fatalf("live: %v %v", live, err)
+	}
+	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != 4242 || len(got) != 1 {
+		t.Fatalf("processes: %v %v", got, err)
+	}
+
+	if !p.Awake(app.SessionRef{Native: "yes"}) || p.Awake(app.SessionRef{Native: "no"}) {
+		t.Fatal("awake did not tell a woken session from a resting one")
+	}
+	followed := &recorded{}
+	if err := p.FollowWoken(t.Context(), app.SessionRef{Native: "s"}, followed); err != nil {
+		t.Fatalf("follow-woken: %v", err)
+	}
+	if strings.Join(followed.live, ",") != "followed-s" {
+		t.Fatalf("follow-woken reported %v", followed.live)
+	}
+	if err := p.FollowWoken(t.Context(), app.SessionRef{Native: "none"}, &recorded{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("follow-woken none: %v", err)
+	}
+
+	// Woken: the plugin reports a session that begins a turn on its own.
+	woke := make(chan string, 1)
+	p.Woken(func(id string) { woke <- id })
+	select {
+	case id := <-woke:
+		if id != "woken-1" {
+			t.Fatalf("woke %q", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the plugin reported no woken session")
+	}
+
+	// Pruner: the plugin asks the Node which sessions have tasks running,
+	// a reverse call it makes while the Node waits for "prune".
+	p.PruneAround(nodeTasks)
+	if b, err := os.ReadFile(filepath.Join(dir, "tasked")); err != nil || string(b) != "busy=true/true idle=false/true unread=false/false" {
+		t.Fatalf("the plugin was told %q %v", b, err)
+	}
+}
+
+func TestDetachHasThePluginLetGoOfItsSessions(t *testing.T) {
+	t.Setenv(asPlugin, "1")
+	for _, tc := range []struct {
+		name string
+		stop func(*Plugin)
+		want string
+	}{
+		{"detach", (*Plugin).Detach, "detach"},
+		{"close", (*Plugin).Close, "close"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{Dir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.PruneAround(nodeTasks)
+			tc.stop(p)
+			b, err := os.ReadFile(filepath.Join(dir, "stopped"))
+			if err != nil || string(b) != tc.want {
+				t.Fatalf("the plugin stopped as %q %v, not %q", b, err, tc.want)
+			}
+			// Which sessions to let go of is asked while the Node answers.
+			if b, _ := os.ReadFile(filepath.Join(dir, "handover")); tc.want == "detach" && string(b) != "busy=true/true" {
+				t.Fatalf("the plugin was told %q as it detached", b)
+			}
+		})
+	}
+}
+
+func TestAnExternalPluginRunsAThirdPartyAgent(t *testing.T) {
+	// A binary that is not this test's and imports nothing of Vandra's,
+	// speaking the protocol by hand, as a third-party agent would.
+	bin := filepath.Join(t.TempDir(), "extagent")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../../test/extagent").CombinedOutput(); err != nil {
+		t.Fatalf("building extagent: %v\n%s", err, out)
+	}
+	p, err := Start(t.Context(), "ext", []string{bin}, Init{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	if ls := p.Permissions(); len(ls) != 1 || ls[0].GetId() != "default" {
+		t.Fatalf("permissions %v", ls)
+	}
+	out := &recorded{}
+	if err := p.Turn(t.Context(), app.SessionRef{ID: "s"}, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatalf("turn: %v", err)
+	}
+	if out.native != "ext-hi" {
+		t.Fatalf("the external agent bound %q", out.native)
+	}
+}
+
+// An answer too long to send is answered as an error, where it was
+// dropped and left its call waiting.
+func TestAnAnswerTooLongToSendIsAnError(t *testing.T) {
+	p := start(t)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := p.Subagent(t.Context(), app.SessionRef{ID: "s"}, "huge")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("an answer too long to send was taken")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the call is still waiting for its answer")
+	}
+}
+
+func TestStoppingATurnReachesThePlugin(t *testing.T) {
+	p := start(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- p.Turn(ctx, app.SessionRef{ID: "s"}, app.Prompt{Text: "hang"}, &recorded{}) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("turn ended with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the turn did not stop")
+	}
+}
+
+func TestAPluginThatStopsIsStartedAgain(t *testing.T) {
+	p := start(t)
+	if err := p.Turn(t.Context(), app.SessionRef{ID: "s"}, app.Prompt{Text: "die"}, &recorded{}); !errors.Is(err, ErrStopped) {
+		t.Fatalf("turn ended with %v", err)
+	}
+	if items, err := p.Project([]byte("again")); err != nil || items[0].GetId() != "again" {
+		t.Fatalf("after it stopped: %v %v", items, err)
+	}
+}
+
+func TestAPluginThatCannotRunIsNotStarted(t *testing.T) {
+	t.Setenv(asPlugin, "1")
+	if _, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{}); err == nil || !strings.Contains(err.Error(), "no directory") {
+		t.Fatalf("started: %v", err)
+	}
+}

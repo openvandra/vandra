@@ -1,0 +1,223 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+type compactGate struct {
+	*gate
+	calls atomic.Int64
+}
+
+func (g *compactGate) Compact(ctx context.Context, s SessionRef, out Output) error {
+	g.calls.Add(1)
+	if err := out.Applied(); err != nil {
+		return err
+	}
+	it := &apppb.Item{Id: "c", Kind: &apppb.Item_Compaction{Compaction: &apppb.Compaction{Summary: "summary"}}}
+	if err := out.Live(Live{Item: it}); err != nil {
+		return err
+	}
+	g.started <- "compact"
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-g.release:
+		if err != nil {
+			return err
+		}
+		return g.write(s, "compaction", "c", "summary")
+	}
+}
+
+func (g *compactGate) Project(line []byte) ([]*apppb.Item, error) {
+	if f := strings.SplitN(string(line), "\t", 3); len(f) == 3 && f[0] == "compaction" {
+		return []*apppb.Item{{Id: f[1], Kind: &apppb.Item_Compaction{Compaction: &apppb.Compaction{Summary: f[2]}}}}, nil
+	}
+	return g.gate.Project(line)
+}
+
+func newCompactFixture(t *testing.T) (*fixture, *compactGate) {
+	t.Helper()
+	var g *compactGate
+	f := newFixtureWith(t, func(base *gate) Agent {
+		g = &compactGate{gate: base}
+		return g
+	})
+	create(f)
+	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+	return f, g
+}
+
+func setCompactSession(f *fixture, change func(*apppb.Session)) {
+	f.t.Helper()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sid)
+		if err != nil {
+			return err
+		}
+		change(s)
+		return saveSession(tx, s)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestCompactionRunsAsATurn(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
+	f.started("compact")
+	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING || f.starting(sid) != nil {
+		t.Fatalf("running session %v", s)
+	}
+	if len(f.rows(live(sid))) != 1 || f.turn(1).GetStartedMs() == 0 || !f.turn(1).GetCompaction() {
+		t.Fatal("compaction has no live item or turn record marked as one")
+	}
+	g.release <- nil
+	f.waitIdle(sid)
+	if s := f.session(sid); f.starting(sid).GetCommand().GetCompact() != nil || s.GetTurns() != 1 || f.lastTurn(sid) != "TURN_STATUS_COMPLETED" {
+		t.Fatalf("session %v", s)
+	}
+	if r := f.turn(1); span(r) != "0-1:TURN_STATUS_COMPLETED" || r.GetEndedMs() == 0 {
+		t.Fatalf("turn %v", r)
+	}
+	page, err := f.app.transcripts.ReadLog(f.ctx, keywire.Peer{}, transcript(sid), 0, 100, 1<<20)
+	if err != nil || len(page.Entries) != 1 {
+		t.Fatalf("history %v, %v", page, err)
+	}
+	it := &apppb.Item{}
+	if err := proto.Unmarshal(page.Entries[0], it); err != nil || it.GetCompaction().GetSummary() != "summary" {
+		t.Fatalf("compaction item %v, %v", it, err)
+	}
+	equal(t, f.live(sid))
+}
+
+func TestCompactionRejections(t *testing.T) {
+	for _, tc := range []struct {
+		name, code, message string
+		change              func(*apppb.Session)
+	}{
+		{"empty", "invalid", "nothing to compact", func(s *apppb.Session) { s.Native = "" }},
+		{"empty while running", "invalid", "nothing to compact", func(s *apppb.Session) {
+			s.Native, s.State = "", apppb.SessionState_SESSION_STATE_RUNNING
+		}},
+		{"missing agent", "unavailable", "", func(s *apppb.Session) { s.Agent = "gone" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := newCompactFixture(t)
+			f.stop()
+			setCompactSession(f, tc.change)
+			before := f.session(sid)
+			var r *state.Rejection
+			if err := f.do("session.compact", &apppb.CompactSession{SessionId: sid}); !errors.As(err, &r) || r.Code != tc.code || tc.message != "" && r.Message != tc.message {
+				t.Fatalf("rejection %v", err)
+			}
+			if !proto.Equal(before, f.session(sid)) {
+				t.Fatal("rejected compaction changed session")
+			}
+		})
+	}
+	full, _ := newCompactFixture(t)
+	full.stop()
+	setCompactSession(full, func(s *apppb.Session) { s.State = apppb.SessionState_SESSION_STATE_RUNNING })
+	if err := full.srv.Update(full.ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, sid)
+		for range maxQueued {
+			if err == nil {
+				err = q.add(&apppb.QueuedMessage{Text: "queued"}, false, false)
+			}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	full.reject("busy", "session.compact", &apppb.CompactSession{SessionId: sid})
+	if len(full.queue(sid)) != maxQueued {
+		t.Fatal("rejected compaction changed the queue")
+	}
+	f := newFixture(t)
+	f.reject("not_found", "session.compact", &apppb.CompactSession{SessionId: sid})
+	create(f)
+	f.reject("unavailable", "session.compact", &apppb.CompactSession{SessionId: sid})
+}
+
+func TestCompactionAcceptsAFork(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	f.stop()
+	setCompactSession(f, func(s *apppb.Session) { s.Native, s.ForkFrom = "", "original" })
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
+	if s := f.session(sid); f.starting(sid).GetCommand().GetCompact() == nil || s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING {
+		t.Fatalf("pending compaction %v", s)
+	}
+}
+
+func TestCancelRunningCompaction(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
+	f.started("compact")
+	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.waitIdle(sid)
+	if s := f.session(sid); f.starting(sid) != nil || f.lastTurn(sid) != "TURN_STATUS_CANCELLED" || f.turn(1).GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_CANCELLED {
+		t.Fatalf("cancelled session %v", s)
+	}
+	equal(t, f.live(sid))
+	equal(t, f.items(sid))
+}
+
+func TestCancelCompactionBeforeHandover(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.stop()
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
+	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || f.starting(sid) != nil || f.lastTurn(sid) != "TURN_STATUS_CANCELLED" {
+		t.Fatalf("cancelled session %v", s)
+	}
+	f.start()
+	f.must("session.send", send("next"))
+	f.started("next")
+	if g.calls.Load() != 0 || f.session(sid).GetTurns() != 1 {
+		t.Fatal("cancelled compaction reached agent")
+	}
+}
+
+func TestMessageQueuedDuringCompactionRunsAfterIt(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
+	f.started("compact")
+	f.must("session.send", send("next"))
+	if q := queueOf(f.queue(sid)); q != "next" {
+		t.Fatalf("queue %q", q)
+	}
+	g.release <- nil
+	f.started("next")
+	if s := f.session(sid); len(f.queue(sid)) != 0 || f.starting(sid).GetCommand().GetCompact() != nil || s.GetTurns() != 2 {
+		t.Fatalf("next turn %v", s)
+	}
+	g.release <- nil
+	f.waitIdle(sid)
+	if f.lastTurn(sid) != "TURN_STATUS_COMPLETED" || g.calls.Load() != 1 {
+		t.Fatalf("session %v, compactions %d", f.session(sid), g.calls.Load())
+	}
+}
+
+func TestSilentCompactionIsStopped(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	f.app.stall = 30 * time.Millisecond
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
+	f.started("compact")
+	f.waitIdle(sid)
+	if got := f.lastTurn(sid); got != "TURN_STATUS_FAILED"+stalledMessage(30*time.Millisecond) {
+		t.Fatalf("last turn %s", got)
+	}
+	equal(t, f.live(sid))
+}

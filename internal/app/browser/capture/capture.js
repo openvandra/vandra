@@ -1,0 +1,163 @@
+// Encodes the pages the Node streams, and passes each piece to it by the
+// binding it adds, "vandraCapture", as JSON:
+// {tab, stream, codec, key, timestamp, width, height, data} for a piece,
+// data in base64; {tab, stream, ended: true, error} once a stream ends.
+// stream is the id the Node started it with.
+// A page is encoded while it changes, as the Node tells, for live
+// milliseconds after; while it does not, once every idle.
+const live = 300;
+const idle = 1000;
+const captures = new Map();
+
+const tell = (m) => globalThis.vandraCapture?.(JSON.stringify(m));
+
+const base64 = (bytes) => {
+  if (bytes.toBase64) return bytes.toBase64();
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+};
+
+// encoding is how a codec encodes a page: H.264 by the machine's
+// encoder, which spares its processor; tuned for a page's text and edges.
+const encoding = (codec, width, height, bitrate, fps) => ({
+  codec,
+  width,
+  height,
+  bitrate,
+  framerate: fps,
+  latencyMode: "realtime",
+  contentHint: "detail",
+  ...(codec.startsWith("avc1.")
+    ? { hardwareAcceleration: "prefer-hardware", avc: { format: "annexb" } }
+    : {}),
+});
+
+// start streams a tab by a stream the worker gave for it, at width by
+// height device pixels, in the first of codecs this browser encodes so:
+// a tab's stream is that size, whatever its page's.
+globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs }) => {
+  let codec;
+  for (const c of codecs) {
+    try {
+      const { supported } = await VideoEncoder.isConfigSupported(
+        encoding(c, width, height, bitrate, fps),
+      );
+      if (supported) {
+        codec = c;
+        break;
+      }
+    } catch {}
+  }
+  if (!codec) throw new Error(`encodes none of ${codecs.join(", ")}`);
+  const media = await navigator.mediaDevices.getUserMedia({
+    video: {
+      mandatory: {
+        chromeMediaSource: "tab",
+        chromeMediaSourceId: stream,
+        maxWidth: width,
+        maxHeight: height,
+        maxFrameRate: fps,
+        // Without it a tab the browser shows on no screen is captured
+        // only every half second or so, however it moves.
+        minFrameRate: fps,
+      },
+    },
+  });
+  const track = media.getVideoTracks()[0];
+  const c = {
+    track,
+    bitrate,
+    fps,
+    key: true,
+    width: 0,
+    height: 0,
+    ended: false,
+    until: performance.now() + live,
+    sent: 0,
+  };
+  const end = (error) => {
+    if (c.ended) return;
+    c.ended = true;
+    if (captures.get(tab) === c) captures.delete(tab);
+    track.stop();
+    if (c.encoder.state !== "closed") c.encoder.close();
+    tell({ tab, stream: id, ended: true, error: error ? String(error) : "" });
+  };
+  c.end = end;
+  c.encoder = new VideoEncoder({
+    output: (chunk) => {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      tell({
+        tab,
+        stream: id,
+        codec,
+        key: chunk.type === "key",
+        timestamp: chunk.timestamp,
+        width: c.width,
+        height: c.height,
+        data: base64(data),
+      });
+    },
+    error: (e) => end(e),
+  });
+  c.configure = () => {
+    if (!c.width) return;
+    c.encoder.configure(encoding(codec, c.width, c.height, c.bitrate, c.fps));
+    c.key = true;
+  };
+  captures.get(tab)?.end();
+  captures.set(tab, c);
+  track.addEventListener("ended", () => end());
+  const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+  (async () => {
+    for (;;) {
+      const { value: frame, done } = await reader.read();
+      if (done || c.ended) {
+        frame?.close();
+        break;
+      }
+      // Encoded only while the encoder keeps up: the latest goes next.
+      const now = performance.now();
+      const due = c.key || now < c.until || now - c.sent >= idle;
+      if (due && c.encoder.encodeQueueSize < 2) {
+        c.sent = now;
+        if (frame.codedWidth !== c.width || frame.codedHeight !== c.height) {
+          c.width = frame.codedWidth;
+          c.height = frame.codedHeight;
+          c.configure();
+        }
+        c.encoder.encode(frame, { keyFrame: c.key });
+        c.key = false;
+      }
+      frame.close();
+    }
+    end();
+  })().catch(end);
+};
+
+// changed says the tab's page changed: it is encoded for a while.
+globalThis.changed = (tab) => {
+  const c = captures.get(tab);
+  if (c) c.until = performance.now() + live;
+};
+
+// key has the next piece be one a viewer can start from.
+globalThis.key = (tab) => {
+  const c = captures.get(tab);
+  if (c) c.key = true;
+};
+
+// rate sets the bits a second a stream aims at.
+globalThis.rate = (tab, bitrate) => {
+  const c = captures.get(tab);
+  if (!c || c.bitrate === bitrate) return;
+  c.bitrate = bitrate;
+  c.configure();
+};
+
+// stop ends a stream: a tab's is stopped before the worker gives another.
+globalThis.stop = (tab) => captures.get(tab)?.end();

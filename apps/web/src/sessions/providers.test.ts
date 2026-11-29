@@ -1,0 +1,112 @@
+import { create } from "@bufbuild/protobuf";
+import { AgentSchema, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
+import { describe, expect, it } from "vitest";
+import { choiceLabel } from "./ModelPicker.tsx";
+import { agentNames, modelsWith, providersFor, usersOf } from "./providers.ts";
+
+const agent = create(AgentSchema, {
+  id: "claude",
+  name: "Claude Code",
+  providerDialects: ["anthropic.messages"],
+  claudeAccount: true,
+  models: [
+    { id: "", name: "Default" },
+    { id: "opus", name: "Opus", efforts: [{ id: "high", name: "High" }] },
+  ],
+});
+const codex = create(AgentSchema, {
+  id: "codex",
+  name: "Codex",
+  providerDialects: ["openai.responses"],
+});
+const ids = (...ids: string[]) => create(ModelIdsSchema, { ids });
+const relay = create(ProviderSchema, {
+  id: "r",
+  name: "Relay",
+  kind: ProviderKind.ENDPOINT,
+  dialects: ["anthropic.messages", "openai.responses"],
+  models: { "anthropic.messages": ids("kimi-k2", "glm"), "openai.responses": ids("gpt-x") },
+});
+const own = create(ProviderSchema, {
+  id: "o",
+  name: "Own key",
+  kind: ProviderKind.ENDPOINT,
+  dialects: ["anthropic.messages"],
+});
+const other = create(ProviderSchema, {
+  id: "x",
+  name: "A Responses one",
+  kind: ProviderKind.ENDPOINT,
+  dialects: ["openai.responses"],
+});
+const account = create(ProviderSchema, { id: "a", name: "Max", kind: ProviderKind.ACCOUNT });
+
+describe("providers", () => {
+  it("serve every agent that speaks one of their dialects, by name", () => {
+    const all = [relay, other, own, account];
+    expect(providersFor(all, agent).map((p) => p.id)).toEqual(["a", "o", "r"]);
+    expect(providersFor(all, codex).map((p) => p.id)).toEqual(["x", "r"]);
+    expect(providersFor(all, undefined)).toEqual([]);
+  });
+
+  it("offer their models, or else the agent's", () => {
+    // Never the agent's default: through a provider a model is named.
+    expect(modelsWith(agent, relay).map((m) => m.id)).toEqual(["kimi-k2", "glm"]);
+    // Each agent those offered through the dialect it speaks.
+    expect(modelsWith(codex, relay).map((m) => m.id)).toEqual(["gpt-x"]);
+    expect(modelsWith(agent, account).some((m) => m.id === "")).toBe(false);
+    expect(modelsWith(agent, own)).toEqual(agent.models.filter((m) => m.id !== ""));
+    expect(modelsWith(agent, undefined)).toBe(agent.models);
+  });
+
+  it("offer the models listed while none are chosen", () => {
+    const listing = create(ProviderSchema, {
+      ...other,
+      listed: { "openai.responses": ids("gpt-a", "gpt-b") },
+    });
+    expect(modelsWith(codex, listing).map((m) => m.id)).toEqual(["gpt-a", "gpt-b"]);
+    const chosen = create(ProviderSchema, {
+      ...listing,
+      models: { "openai.responses": ids("gpt-b") },
+    });
+    expect(modelsWith(codex, chosen).map((m) => m.id)).toEqual(["gpt-b"]);
+  });
+
+  it("name the provider with the model", () => {
+    const providers = [relay, own];
+    expect(choiceLabel(agent, providers, { provider: "r", model: "kimi-k2", effort: "" })).toBe(
+      "Relay · kimi-k2",
+    );
+    expect(choiceLabel(agent, providers, { provider: "o", model: "opus", effort: "high" })).toBe(
+      "Own key · Opus · High",
+    );
+    expect(choiceLabel(agent, providers, { provider: "", model: "", effort: "" })).toBe("Default");
+    const standing = { ...agent, models: [{ ...agent.models[0]!, standsFor: "Opus 4.6" }] };
+    expect(choiceLabel(standing, [], { provider: "", model: "", effort: "" })).toBe(
+      "Default · Opus 4.6",
+    );
+  });
+
+  it("list only the agents that can use each endpoint or account", () => {
+    const agents = [agent, codex];
+    expect(agentNames(usersOf(relay, agents))).toBe("Claude Code, Codex");
+    expect(usersOf(account, agents)).toEqual([agent]);
+    expect(usersOf(other, [agent])).toEqual([]);
+    expect(agentNames([{ ...agent, name: "" }])).toBe("claude");
+  });
+});
+
+describe("other models", () => {
+  it("take ids as the Node does", async () => {
+    const { modelId } = await import("./OtherModelDialog.tsx");
+    for (const id of ["claude-next", "opus[1m]", "qwen/coder:free", "a@b"])
+      expect(modelId.test(id)).toBe(true);
+    for (const id of ["", "has space", "x".repeat(129), "é"]) expect(modelId.test(id)).toBe(false);
+  });
+
+  it("show by their id", () => {
+    expect(choiceLabel(agent, [], { provider: "", model: "claude-next", effort: "" })).toBe(
+      "claude-next",
+    );
+  });
+});

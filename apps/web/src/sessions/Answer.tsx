@@ -1,0 +1,51 @@
+import { memo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
+import { MessageOutline, type MessageOutlineLabels } from "@/components/message-outline";
+import { MessageReader, type MessageReaderLabels } from "@/components/message-reader";
+import { t } from "../shared/messages.ts";
+import { Markdown } from "./Markdown.tsx";
+
+// Answer is what the agent said: a long answer with its outline, to read
+// on its own too.
+export const Answer = memo(function Answer({ text, live }: { text: string; live: boolean }) {
+  const [reading, setReading] = useState(false);
+  const labels = {
+    title: t("answer.outline"),
+    previous: t("answer.previous"),
+    next: t("answer.next"),
+    open: t("answer.open"),
+    end: (screens: number) =>
+      screens === 1 ? t("answer.endOne") : t("answer.end", { n: String(screens) }),
+    position: (section: number, sections: number) =>
+      t("answer.position", { section: String(section), sections: String(sections) }),
+  } satisfies MessageOutlineLabels;
+  return (
+    <>
+      <MessageOutline onOpen={() => setReading(true)} labels={labels}>
+        <Markdown text={text} streaming={live} />
+      </MessageOutline>
+      <MessageReader
+        open={reading}
+        onOpenChange={setReading}
+        title={t("answer.title")}
+        actions={<CopyButton value={text} />}
+        labels={
+          {
+            ...labels,
+            search: t("answer.search"),
+            matches: (match, matches) =>
+              t("answer.matches", { match: String(match), matches: String(matches) }),
+            noMatches: t("answer.noMatches"),
+            close: t("answer.close"),
+            back: t("answer.back"),
+            outline: t("answer.outlineButton"),
+            previousMatch: t("answer.previousMatch"),
+            nextMatch: t("answer.nextMatch"),
+          } satisfies MessageReaderLabels
+        }
+      >
+        <Markdown text={text} streaming={false} />
+      </MessageReader>
+    </>
+  );
+});

@@ -1,0 +1,129 @@
+import { create } from "@bufbuild/protobuf";
+import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
+import { expect, it } from "vitest";
+import { changeDraftChoice, draftChoices, draftReason } from "./draftChoices.ts";
+
+const agents = ["claude", "codex"].map((id) =>
+  create(AgentSchema, {
+    id,
+    providerDialects: ["openai.responses"],
+    permissions: [{ id: "ask" }, { id: "full" }],
+    models: [
+      { id: "", efforts: [{ id: "low" }, { id: "high" }], defaultEffort: "high" },
+      { id: "fast" },
+    ],
+  }),
+);
+const providers = [
+  create(ProviderSchema, {
+    id: "relay",
+    dialects: ["openai.responses"],
+    models: { "openai.responses": { ids: ["relay-model"] } },
+  }),
+];
+const used = (
+  agent: string,
+  provider: string,
+  model: string,
+  effort: string,
+  permission: string,
+) => ({
+  agent,
+  provider,
+  model,
+  effort,
+  permission,
+});
+
+it("starts as the latest conversation did, and each choice as the latest that matches those before it", () => {
+  const recent = [
+    used("codex", "", "fast", "", "ask"),
+    used("claude", "relay", "custom-relay-model", "", "full"),
+    used("claude", "", "", "low", "ask"),
+  ];
+  let choice = draftChoices(agents, providers, recent);
+  const choose = (field: Parameters<typeof changeDraftChoice>[4], value: string) => {
+    choice = changeDraftChoice(agents, providers, recent, choice, field, value);
+  };
+  expect(choice).toMatchObject({ agent: "codex", model: "fast", permission: "ask" });
+  choose("agent", "claude");
+  expect(choice).toMatchObject({
+    provider: "relay",
+    model: "custom-relay-model",
+    permission: "full",
+  });
+  // Its own configuration's latest model, and that model's effort.
+  choose("provider", "");
+  expect(choice).toMatchObject({ model: "", effort: "low", permission: "full" });
+  choose("model", "fast");
+  expect(choice.effort).toBe("");
+  // With nothing started, an agent's first permission and default model.
+  expect(draftChoices(agents, providers, [])).toMatchObject({
+    agent: "claude",
+    provider: "",
+    model: "",
+    permission: "ask",
+  });
+});
+it("rejects unavailable agent/provider/permission/effort choices while allowing free model ids", () => {
+  expect(
+    draftChoices(agents, [], [], {
+      agent: "gone",
+      provider: "gone",
+      model: "free",
+      effort: "high",
+      permission: "gone",
+    }),
+  ).toMatchObject({ agent: "claude", provider: "", model: "free", effort: "", permission: "ask" });
+  expect(draftChoices([], [], [])).toMatchObject({ agent: "", permission: "" });
+});
+
+it("starts a signed-out agent on its first provider, not its own configuration", () => {
+  const out = [create(AgentSchema, { ...agents[0]!, state: AgentState.SIGNED_OUT })];
+  // Its first model named: through a provider, never the agent's default.
+  expect(draftChoices(out, providers, [])).toMatchObject({
+    provider: "relay",
+    model: "relay-model",
+  });
+  // A choice made before it was known to be signed out moves too.
+  expect(draftChoices(out, providers, [], { provider: "", model: "fast" })).toMatchObject({
+    provider: "relay",
+    model: "relay-model",
+  });
+  expect(draftChoices(out, [], [])).toMatchObject({ provider: "", model: "" });
+});
+
+it("starts an agent whose own configuration is off on its first provider", () => {
+  const off = [create(AgentSchema, { ...agents[0]!, ownOff: true })];
+  expect(draftChoices(off, providers, [], { provider: "", model: "fast" })).toMatchObject({
+    provider: "relay",
+    model: "relay-model",
+  });
+});
+
+it("does not claim that an unknown agent catalog is empty or offline", () => {
+  const pending = { synced: false, offline: false, hasAgent: false, creating: false, branch: "" };
+  expect(draftReason(pending)).toBeUndefined();
+  expect(draftReason({ ...pending, offline: true })).toBeUndefined();
+  expect(draftReason({ ...pending, synced: true })).toBe("draft.noAgent");
+  expect(draftReason({ ...pending, synced: true, hasAgent: true })).toBeUndefined();
+  expect(draftReason({ ...pending, synced: true, offline: true })).toBe("draft.machineOffline");
+});
+
+it("lets a new worktree go unnamed, but not be named with spaces", () => {
+  const draft = { synced: true, offline: false, hasAgent: true, creating: true, branch: "" };
+  expect(draftReason(draft)).toBeUndefined();
+  expect(draftReason({ ...draft, branch: "fix login" })).toBe("draft.branchSpaces");
+});
+
+it("keeps a bridge's engine default rather than naming one of the agent's", () => {
+  const bridge = create(ProviderSchema, { id: "there", kind: ProviderKind.BRIDGE });
+  const choices = draftChoices(agents, [bridge], []);
+  expect(changeDraftChoice(agents, [bridge], [], choices, "provider", "there")).toMatchObject({
+    provider: "there",
+    model: "",
+  });
+  expect(
+    draftChoices(agents, [bridge], [], { agent: "codex", provider: "there", model: "" }),
+  ).toMatchObject({ provider: "there", model: "" });
+});

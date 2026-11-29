@@ -1,0 +1,70 @@
+import type { Remote } from "@bowl42/keywire/state";
+import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import {
+  AddSharedSchema,
+  AnswerReviewSchema,
+  AuditEventSchema,
+  CreateInviteSchema,
+  type Reach,
+  RemoveSharedSchema,
+  ReviewSchema,
+  RevokeShareSchema,
+  type Shared,
+  SharedSchema,
+  ShareSchema,
+} from "./gen/vandra/app/v1/app_pb.ts";
+
+export const SHARED = "shared";
+export const decodeShared = (data: Uint8Array): Shared => fromBinary(SharedSchema, data);
+export async function addShared(
+  client: Pick<Remote, "query">,
+  share: Uint8Array,
+  reach: Reach,
+): Promise<void> {
+  await client.query(
+    "shared.add",
+    toBinary(AddSharedSchema, create(AddSharedSchema, { share, reach })),
+  );
+}
+export async function removeShared(client: Pick<Remote, "query">, id: Uint8Array): Promise<void> {
+  await client.query(
+    "shared.remove",
+    toBinary(RemoveSharedSchema, create(RemoveSharedSchema, { id })),
+  );
+}
+
+export const SHARES = "shares";
+export const REVIEWS = "reviews";
+export const AUDIT = "audit";
+export const decodeShare = (data: Uint8Array) => fromBinary(ShareSchema, data);
+export const decodeReview = (data: Uint8Array) => fromBinary(ReviewSchema, data);
+export const decodeAuditEvent = (data: Uint8Array) => fromBinary(AuditEventSchema, data);
+
+export function shareInvite(
+  client: Pick<Remote, "query">,
+  invite: MessageInitShape<typeof CreateInviteSchema>,
+) {
+  return client.query(
+    "share.invite",
+    toBinary(CreateInviteSchema, create(CreateInviteSchema, invite)),
+  );
+}
+export async function revokeShare(client: Pick<Remote, "query">, id: Uint8Array): Promise<void> {
+  await client.query(
+    "share.revoke",
+    toBinary(RevokeShareSchema, create(RevokeShareSchema, { id })),
+  );
+}
+
+export function answerReview(client: Pick<Remote, "command">, id: string, allow: boolean) {
+  return client.command(
+    "review.answer",
+    toBinary(AnswerReviewSchema, create(AnswerReviewSchema, { id, allow })),
+  );
+}
+
+export function generateInviteKey(): { seed: Uint8Array; publicKey: Uint8Array } {
+  const seed = crypto.getRandomValues(new Uint8Array(32));
+  return { seed, publicKey: ed25519.getPublicKey(seed) };
+}

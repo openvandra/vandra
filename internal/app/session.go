@@ -1,0 +1,69 @@
+package app
+
+import (
+	"context"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+func loadSession(tx state.Tx, id string) (*apppb.Session, error) {
+	b, ok, err := tx.Get(sessions, id)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, &state.Rejection{Code: "not_found", Message: "no session " + id}
+	}
+	s := &apppb.Session{}
+	return s, proto.Unmarshal(b, s)
+}
+
+func saveSession(tx state.Tx, s *apppb.Session) error {
+	b, err := proto.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return tx.Put(sessions, s.GetId(), b)
+}
+
+// saveIf saves s if it changed.
+func saveIf(tx state.Tx, s *apppb.Session, changed bool) error {
+	if !changed {
+		return nil
+	}
+	return saveSession(tx, s)
+}
+
+func outcome(status apppb.TurnStatus, msg string) *apppb.TurnOutcome {
+	return &apppb.TurnOutcome{Status: status, Error: msg}
+}
+
+func ref(s *apppb.Session) SessionRef {
+	return SessionRef{ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Permission: s.GetPermission(),
+		Model: s.GetModel(), Effort: s.GetEffort()}
+}
+
+// lookup reads session id outside any command, for readers without a Tx,
+// and finds its agent. A session whose agent the Node lacks is not found.
+// A fork yet to be made reads as its original, whose transcript it shows.
+func (a *App) lookup(ctx context.Context, id string) (SessionRef, Agent, bool, error) {
+	var r SessionRef
+	var agent Agent
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		r, agent = ref(s), a.agent(s.GetAgent())
+		if r.Native == "" && r.ForkFrom != "" {
+			r.Native, r.ForkFrom, r.ForkAt = r.ForkFrom, "", ""
+		}
+		return nil
+	})
+	return r, agent, agent != nil, err
+}

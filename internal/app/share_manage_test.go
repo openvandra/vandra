@@ -1,0 +1,201 @@
+package app_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/app/fakeagent"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const otherSessionID = "sessionbbbbbbbbbbbbbbbbbbb"
+const providerID = "provideraaaaaaaaaaaaaaaaaa"
+
+type providedFake struct{ fakeagent.Agent }
+
+func (providedFake) ProviderDialects() []string { return []string{"openai.responses"} }
+func (providedFake) ClaudeAccount() bool        { return false }
+
+func managed(t *testing.T) (shareFixture, keywire.Peer) {
+	t.Helper()
+	f := sharing(t)
+	models, err := f.agent.Models(f.ctx)
+	must(t, err)
+	f.ConfigureAgent(providedFake{f.agent}, models)
+	f.App.Secrets = t.TempDir()
+	must(t, os.WriteFile(filepath.Join(f.App.Secrets, providerID), []byte("synthetic-secret"), 0o600))
+	must(t, f.Put(f.ctx, "providers", providerID, &apppb.Provider{Id: providerID, Name: "Synthetic provider", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Target:   &apppb.ProviderTarget{Target: &apppb.ProviderTarget_Manual{Manual: &apppb.ManualTarget{BaseUrl: "https://model.example.test/v1", Mode: apppb.BaseMode_BASE_MODE_CHECKED}}},
+		Dialects: []string{"openai.responses"}, KeyHint: "synthetic", Models: map[string]*apppb.ModelIds{"openai.responses": {Ids: []string{"configured-model"}}}}))
+	must(t, f.Put(f.ctx, "agents", "fake", &apppb.Agent{Id: "fake", Name: "Fake", Permissions: f.agent.Permissions(), Models: models, ProviderDialects: []string{"openai.responses"}, Resume: "fake --resume {id}", Account: &apppb.AgentAccount{Label: "Synthetic account", Email: "gardener@example.invalid"}, Compact: true}))
+	s := &apppb.Session{}
+	must(t, f.Get(f.ctx, "sessions", sessionID, s))
+	s.Native = sessionID
+	must(t, f.Put(f.ctx, "sessions", sessionID, s))
+	must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Text: "owner queued"}, &apppb.QueuedMessage{Text: "another guest", Guest: &apppb.Guest{Share: bytes.Repeat([]byte{4}, 16), Device: bytes.Repeat([]byte{8}, 32)}}))
+	other := proto.CloneOf(s)
+	other.Id = otherSessionID
+	other.Title = "Private session"
+	other.Cwd = t.TempDir()
+	must(t, f.Put(f.ctx, "sessions", otherSessionID, other))
+	writeTranscript(t, f, "{\"id\":\"u1\",\"role\":\"user\",\"text\":\"synthetic\"}\n")
+	q := whole(apppb.ShareLevel_SHARE_LEVEL_MANAGE)
+	q.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
+	_, p := f.invite(t, q)
+	return f, p
+}
+
+func manageCommands() []struct {
+	name    string
+	payload proto.Message
+} {
+	return []struct {
+		name    string
+		payload proto.Message
+	}{
+		{"share.model", &apppb.SetModel{SessionId: otherSessionID, Model: "claude-opus-5-5", Effort: "high"}},
+		{"share.model", &apppb.SetModel{SessionId: otherSessionID, Provider: providerID, Model: "configured-model"}},
+		{"share.permission", &apppb.SetPermission{SessionId: otherSessionID, Level: "ask"}},
+		{"share.rename", &apppb.RenameSession{SessionId: otherSessionID, Title: "Managed title"}},
+		{"share.reorderQueue", &apppb.ReorderQueue{SessionId: otherSessionID, Ids: []int64{2, 1}}},
+		{"share.editQueued", &apppb.EditQueued{SessionId: otherSessionID, Id: 1, Text: "edited by manager"}},
+		{"share.unqueue", &apppb.Unqueue{SessionId: otherSessionID, Id: 2}},
+		{"share.compact", &apppb.CompactSession{SessionId: otherSessionID}},
+		{"share.archive", &apppb.ArchiveSession{SessionId: otherSessionID}},
+	}
+}
+
+func (f shareFixture) query(peer keywire.Peer, name string, m proto.Message) ([]byte, error) {
+	payload, _ := proto.Marshal(m)
+	return f.Query(f.ctx, peer, name, &apppb.ShareCommand{Share: peer.Guest.Share[:], Command: payload})
+}
+
+func TestManageCommandsAffectOnlyTheirShareSession(t *testing.T) {
+	f, p := managed(t)
+	before := &apppb.Session{}
+	must(t, f.Get(f.ctx, "sessions", otherSessionID, before))
+	reasons := map[string]bool{}
+	for _, command := range manageCommands() {
+		if command.name == "share.compact" {
+			// Leave no queued work for the completed compaction to start.
+			must(t, f.command(p, "share.unqueue", &apppb.Unqueue{Id: 1}))
+		}
+		must(t, f.command(p, command.name, command.payload))
+		s := &apppb.Session{}
+		must(t, f.Get(f.ctx, "sessions", sessionID, s))
+		switch command.name {
+		case "share.model":
+			q := command.payload.(*apppb.SetModel)
+			if s.GetProvider() != q.GetProvider() || s.GetModel() != q.GetModel() || s.GetEffort() != q.GetEffort() {
+				t.Fatal("model did not change")
+			}
+		case "share.permission":
+			if s.GetPermission() != "ask" || s.GetPermissionRevision() != 1 {
+				t.Fatal("permission did not change")
+			}
+		case "share.rename":
+			if s.GetTitle() != "Managed title" {
+				t.Fatal("title did not change")
+			}
+		case "share.reorderQueue":
+			if f.queue(t)[0].GetId() != 2 {
+				t.Fatal("queue not reordered")
+			}
+		case "share.editQueued":
+			if f.queue(t)[1].GetText() != "edited by manager" {
+				t.Fatal("owner queue not editable")
+			}
+		case "share.unqueue":
+			if len(f.queue(t)) != 1 || f.queue(t)[0].GetId() != 1 {
+				t.Fatal("foreign queue not removed")
+			}
+		case "share.compact":
+			if f.starting(t).GetCommand().GetCompact() == nil {
+				t.Fatal("compaction not scheduled")
+			}
+			must(t, f.Step(f.ctx, sessionID))
+			f.Wait()
+		case "share.archive":
+			if !s.GetUnlisted() {
+				t.Fatal("session not closed")
+			}
+		}
+		after := &apppb.Session{}
+		must(t, f.Get(f.ctx, "sessions", otherSessionID, after))
+		if !proto.Equal(before, after) {
+			t.Fatalf("%s changed another session", command.name)
+		}
+	}
+	for _, row := range liveRows(f.rows(t, "audit")) {
+		e := &apppb.AuditEvent{}
+		must(t, proto.Unmarshal(row.Data, e))
+		if e.GetKind() == apppb.AuditKind_AUDIT_KIND_GUEST_CHANGED {
+			reasons[e.GetReason()] = true
+			if !bytes.Equal(e.GetGuest().GetShare(), p.Guest.Share[:]) {
+				t.Fatal("changed audit lacks guest")
+			}
+		}
+	}
+	for _, command := range manageCommands() {
+		if !reasons[command.name] {
+			t.Fatalf("missing audit for %s", command.name)
+		}
+	}
+}
+
+func TestManageOperationsAreForbiddenBelowManage(t *testing.T) {
+	f, _ := managed(t)
+	for _, level := range []apppb.ShareLevel{apppb.ShareLevel_SHARE_LEVEL_VIEW, apppb.ShareLevel_SHARE_LEVEL_MESSAGE, apppb.ShareLevel_SHARE_LEVEL_APPROVE} {
+		q := whole(level)
+		if level == apppb.ShareLevel_SHARE_LEVEL_APPROVE {
+			q.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
+		}
+		_, p := f.invite(t, q)
+		for _, command := range manageCommands() {
+			refused(t, "forbidden", f.command(p, command.name, command.payload))
+		}
+		for _, query := range []struct {
+			name    string
+			payload proto.Message
+		}{{"share.files", &apppb.FindFiles{}}, {"share.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED}}} {
+			_, err := f.query(p, query.name, query.payload)
+			refused(t, "forbidden", err)
+		}
+	}
+}
+
+func TestManageViewHasOnlyPublicAgentAndProviderFields(t *testing.T) {
+	f, p := managed(t)
+	page, err := f.ReadGuestEntities(f.ctx, p, prefix(p), 0, 10, 1<<20)
+	must(t, err)
+	view := &apppb.SharedSession{}
+	must(t, proto.Unmarshal(page.Rows[0].Data, view))
+	if view.GetSession().GetId() != sessionID || len(view.GetQueued()) != 2 {
+		t.Fatal("MANAGE session or all queued messages missing")
+	}
+	if view.GetAgent().GetId() != "fake" || len(view.GetAgent().GetModels()) == 0 || view.GetAgent().GetAccount() != nil || view.GetAgent().GetResume() != "" {
+		t.Fatal("agent metadata missing or private fields exposed")
+	}
+	if len(view.GetProviders()) != 1 || !proto.Equal(view.GetProviders()[0], &apppb.Provider{Id: providerID, Name: "Synthetic provider"}) {
+		t.Fatalf("provider fields exposed: %v", view.GetProviders())
+	}
+	for _, level := range []apppb.ShareLevel{apppb.ShareLevel_SHARE_LEVEL_VIEW, apppb.ShareLevel_SHARE_LEVEL_MESSAGE, apppb.ShareLevel_SHARE_LEVEL_APPROVE} {
+		q := whole(level)
+		if level == apppb.ShareLevel_SHARE_LEVEL_APPROVE {
+			q.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
+		}
+		_, guest := f.invite(t, q)
+		page, err := f.ReadGuestEntities(f.ctx, guest, prefix(guest), 0, 10, 1<<20)
+		must(t, err)
+		v := &apppb.SharedSession{}
+		must(t, proto.Unmarshal(page.Rows[0].Data, v))
+		if v.GetSession() != nil || v.GetAgent() != nil || len(v.GetProviders()) != 0 || len(v.GetQueued()) != 0 {
+			t.Fatal("lower level saw management fields")
+		}
+	}
+}

@@ -1,0 +1,157 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+)
+
+// serviceBackend is the service manager that runs the Node: launchd or systemd.
+type serviceBackend interface {
+	install() error
+	uninstall() error
+	status() (string, error)
+	installHint() string
+}
+
+// service is how the Node runs at login, as the user.
+type service struct {
+	exe     string   // the vandra binary
+	args    []string // its arguments
+	env     [][2]string
+	logs    string // directory for the Node's logs
+	command func(name string, args ...string) ([]byte, error)
+	backend serviceBackend
+}
+
+func newService() (*service, error) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		return nil, errors.New("vandra service is unsupported on this platform; supported on macOS (launchd), Linux (systemd) and Windows (Task Scheduler)")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return nil, err
+	}
+	s := &service{
+		exe: exe,
+		command: func(name string, args ...string) ([]byte, error) {
+			return exec.Command(name, args...).CombinedOutput()
+		},
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		s.backend = newLaunchdService(s, home)
+	case "linux":
+		s.backend = newSystemdService(s, home, os.Getenv)
+	case "windows":
+		s.backend = newSchtasksService(s, home, os.Getenv)
+	}
+	return s, nil
+}
+
+// serviceEnv is what the job's environment keeps from the one installing
+// it: launchd and systemd's user manager give a bare PATH, which finds
+// neither claude nor codex.
+func serviceEnv(getenv func(string) string) [][2]string {
+	var env [][2]string
+	for _, k := range []string{"PATH", "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+		if v := getenv(k); v != "" {
+			env = append(env, [2]string{k, v})
+		}
+	}
+	return env
+}
+
+func runService(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: vandra service install|uninstall|status [flags]")
+	}
+	// What the scheduled task runs: the Node, kept running.
+	if args[0] == "run" {
+		return runSupervised(args[1:])
+	}
+	s, err := newService()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "install":
+		fl := flag.NewFlagSet("service install", flag.ExitOnError)
+		node := nodeFlags(fl)
+		_ = fl.Parse(args[1:])
+		if err := s.configureNode(node); err != nil {
+			return err
+		}
+		s.env = serviceEnv(os.Getenv)
+		if err := s.backend.install(); err != nil {
+			return err
+		}
+		fmt.Print(s.installMessage(node))
+		return nil
+	case "uninstall":
+		return s.backend.uninstall()
+	case "status":
+		out, err := s.backend.status()
+		fmt.Println(out)
+		return err
+	}
+	return fmt.Errorf("unknown service command %q", args[0])
+}
+
+func (s *service) installMessage(opts nodeOptions) string {
+	addresses := "http://" + *opts.listen
+	if *opts.httpsListen != "" {
+		addresses += " and https://" + *opts.httpsListen
+	}
+	return fmt.Sprintf("The Node runs at login, serving on %s.\nPair a browser with: vandra pair\n", addresses) + s.backend.installHint()
+}
+
+func (s *service) configureNode(opts nodeOptions) error {
+	https, err := opts.httpsConfig()
+	if err != nil {
+		return err
+	}
+	dir, err := filepath.Abs(*opts.dir)
+	if err != nil {
+		return err
+	}
+	s.args = []string{"node", "--dir", dir, "--listen", *opts.listen, "--agents", *opts.agents,
+		"--invite=false", "--log", filepath.Join(s.logs, "node.log")}
+	if *opts.scratch != "" {
+		scratch, err := filepath.Abs(*opts.scratch)
+		if err != nil {
+			return err
+		}
+		s.args = append(s.args, "--scratch", scratch)
+	}
+	if *opts.networkName != "" {
+		s.args = append(s.args, "--network-name", *opts.networkName)
+	}
+	if https != nil {
+		s.args = append(s.args, "--https-listen", https.Listen, "--tls-cert", https.CertFile, "--tls-key", https.KeyFile)
+	}
+	relays, err := opts.relayConfig()
+	if err != nil {
+		return err
+	}
+	if relays != nil {
+		for _, url := range *relays {
+			s.args = append(s.args, "--relay", url)
+		}
+	}
+	if *opts.lan {
+		s.args = append(s.args, "--lan")
+	}
+	return nil
+}

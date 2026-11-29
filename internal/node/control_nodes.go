@@ -1,0 +1,91 @@
+package node
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+)
+
+// NodeOwner is an owner and its current connection status.
+type NodeOwner struct {
+	Name       string   `json:"name"`
+	SigningKey string   `json:"signing_key"`
+	Endpoints  []string `json:"endpoints"`
+	// Path is how this Node reaches it: "direct", "forwarded" or "relayed";
+	// empty when not connected.
+	Path  string `json:"path"`
+	Via   string `json:"via"`
+	RTTMs int64  `json:"rtt_ms"`
+}
+
+type nodeOwners struct {
+	roster  *keywire.Roster
+	signer  keywire.Signer
+	network *keywire.Network
+}
+
+func (n *nodeOwners) list() []NodeOwner {
+	owners := n.roster.Owners()
+	list := make([]NodeOwner, 0, len(owners))
+	for _, o := range owners {
+		list = append(list, nodeOwner(o, n.path(o.NoiseKey)))
+	}
+	return list
+}
+
+func nodeOwner(owner keywire.Owner, path keywire.Path) NodeOwner {
+	return NodeOwner{
+		Name: owner.Name, SigningKey: hex.EncodeToString(owner.SigningKey[:]), Endpoints: owner.Endpoints,
+		Path: path.Kind, Via: path.Via, RTTMs: (path.RTT + time.Millisecond - 1).Milliseconds(),
+	}
+}
+
+func (n *nodeOwners) path(key keywire.Key) keywire.Path {
+	if n.network == nil {
+		return keywire.Path{}
+	}
+	return n.network.Path(key)
+}
+
+func (n *nodeOwners) remove(prefix string) (string, error) {
+	if len(prefix) < 4 || len(prefix) > 64 {
+		return "", errors.New("key prefix must be 4 to 64 hex characters")
+	}
+	prefix = strings.ToLower(prefix)
+	for _, c := range prefix {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return "", errors.New("key prefix must contain only hex characters")
+		}
+	}
+	var key [32]byte
+	matches := 0
+	for _, owner := range n.roster.Owners() {
+		if strings.HasPrefix(hex.EncodeToString(owner.SigningKey[:]), prefix) {
+			key = owner.SigningKey
+			matches++
+		}
+	}
+	if matches == 0 {
+		return "", fmt.Errorf("no owner matches %s", prefix)
+	}
+	if matches > 1 {
+		return "", fmt.Errorf("prefix %s matches %d owners", prefix, matches)
+	}
+	if err := n.roster.RemoveOwner(n.signer, key); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("removed %.12s", hex.EncodeToString(key[:])), nil
+}
+
+func answerNodes(owners *nodeOwners, request string) (string, error) {
+	if request == "nodes" {
+		b, err := json.Marshal(owners.list())
+		return string(b), err
+	}
+	return owners.remove(strings.TrimPrefix(request, "nodes remove "))
+}

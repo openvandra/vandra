@@ -1,0 +1,72 @@
+package agentcatalog
+
+import (
+	"path/filepath"
+	"strings"
+)
+
+// The directories each method puts programs in, beyond the search paths.
+// "~" is the home directory and "$NAME" an environment variable; one
+// naming a variable that is not set is left out.
+var (
+	nativeDirs = map[string]map[string][]string{
+		"claude": {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"~/.local/bin"}},
+		"agy":    {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/agy/bin"}},
+	}
+	npmDirs = map[string][]string{
+		"darwin":  {"/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.npm-global/bin"},
+		"linux":   {"/usr/local/bin", "/usr/bin", "~/.local/bin", "~/.npm-global/bin"},
+		"windows": {"$APPDATA/npm"},
+	}
+	brewDirs = map[string][]string{
+		"darwin": {"/opt/homebrew/bin", "/usr/local/bin"},
+		"linux":  {"/home/linuxbrew/.linuxbrew/bin", "~/.linuxbrew/bin"},
+	}
+)
+
+// Dirs are the directories r's methods on goos put its programs in, for
+// finding them beyond the search paths, each once and in the order of
+// its methods.
+func (r Recipe) Dirs(goos, home string, getenv func(string) string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range r.Methods {
+		if !m.On(goos) {
+			continue
+		}
+		var dirs []string
+		switch m.Method {
+		case native:
+			dirs = nativeDirs[r.ID][goos]
+		case npm:
+			dirs = npmDirs[goos]
+		case homebrew:
+			dirs = brewDirs[goos]
+		}
+		for _, d := range dirs {
+			if d = expandDir(d, home, getenv); d != "" && !seen[d] {
+				seen[d] = true
+				out = append(out, d)
+			}
+		}
+	}
+	return out
+}
+
+func expandDir(d, home string, getenv func(string) string) string {
+	switch {
+	case strings.HasPrefix(d, "~/"):
+		if home == "" {
+			return ""
+		}
+		d = filepath.Join(home, d[2:])
+	case strings.HasPrefix(d, "$"):
+		name, rest, _ := strings.Cut(d[1:], "/")
+		base := getenv(name)
+		if base == "" {
+			return ""
+		}
+		d = filepath.Join(base, rest)
+	}
+	return filepath.FromSlash(d)
+}

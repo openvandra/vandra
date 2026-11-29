@@ -1,0 +1,461 @@
+package app
+
+import (
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	maxTitle   = 200
+	maxPrompt  = 64 << 10
+	maxMessage = 4 << 10
+	// maxItemID bounds an item id a command names.
+	maxItemID = 256
+)
+
+func (a *App) commands() map[string]state.CommandHandler {
+	all := map[string]state.CommandHandler{
+		"session.create":         handler(a.create),
+		"session.send":           handler(a.sendOwn),
+		"session.compact":        handler(a.compact),
+		"session.cancel":         handler(a.cancel),
+		"session.retry":          handler(a.retrySession),
+		"request.answer":         a.answerRequest,
+		"session.takeOver":       handler(a.takeOver),
+		"history.refresh":        handler(a.refreshHistory),
+		"session.permission":     handler(a.setPermission),
+		"session.model":          handler(a.setModel),
+		"session.unqueue":        handler(a.unqueue),
+		"session.editQueued":     handler(a.editQueued),
+		"session.reorderQueue":   handler(a.reorderQueue),
+		"session.rename":         handler(a.rename),
+		"session.archive":        handler(a.archive),
+		"voice.save":             peerHandler(a.saveVoice),
+		"voice.remove":           peerHandler(a.removeVoice),
+		"provider.save":          handler(a.saveProvider),
+		"provider.delete":        handler(a.deleteProvider),
+		"device.revoke":          peerHandler(a.revokeDevice),
+		"device.keep":            peerHandler(a.keepDevice),
+		"device.rename":          peerHandler(a.renameDevice),
+		"pairing.answer":         peerHandler(a.answerPairing),
+		"project.add":            handler(a.addProject),
+		"project.remove":         handler(a.removeProject),
+		"prices.source":          handler(a.setPriceSource),
+		"scratch.place":          handler(a.setScratch),
+		"agent.own":              handler(a.setOwnConfiguration),
+		"start.settings":         handler(a.setStartSettings),
+		"child_defaults.save":    peerHandler(a.saveChildDefaults),
+		"project.child_defaults": peerHandler(a.setProjectDefaults),
+	}
+	maps.Copy(all, a.manageCommands())
+	return all
+}
+
+// handler decodes a command's payload as M.
+func handler[M any, PM interface {
+	*M
+	proto.Message
+}](fn func(tx state.Tx, m PM) error) state.CommandHandler {
+	return func(_ context.Context, c state.Call) error {
+		m := PM(new(M))
+		if err := proto.Unmarshal(c.Payload, m); err != nil {
+			return invalid("malformed payload")
+		}
+		return fn(c.Tx, m)
+	}
+}
+
+// peerHandler is handler for commands that depend on who submits them.
+func peerHandler[M any, PM interface {
+	*M
+	proto.Message
+}](fn func(tx state.Tx, peer keywire.Peer, m PM) error) state.CommandHandler {
+	return func(_ context.Context, c state.Call) error {
+		m := PM(new(M))
+		if err := proto.Unmarshal(c.Payload, m); err != nil {
+			return invalid("malformed payload")
+		}
+		return fn(c.Tx, c.Peer, m)
+	}
+}
+
+func invalid(msg string) error { return &state.Rejection{Code: "invalid", Message: msg} }
+
+func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
+	if !validID(m.GetId()) {
+		return invalid("session id must be 26 lowercase base32 characters")
+	}
+	if len(m.GetTitle()) > maxTitle {
+		return invalid("title must be at most 200 bytes")
+	}
+	s := &apppb.Session{
+		Id:        m.GetId(),
+		Title:     m.GetTitle(),
+		State:     apppb.SessionState_SESSION_STATE_IDLE,
+		CreatedMs: time.Now().UnixMilli(),
+		Cwd:       m.GetCwd(),
+		Agent:     m.GetAgent(),
+	}
+	switch {
+	case m.GetCopy() != "":
+		if err := copySession(tx, s, m); err != nil {
+			return err
+		}
+	case m.GetFrom() != "":
+		if err := continuePast(tx, s, m); err != nil {
+			return err
+		}
+		// It may be running elsewhere now.
+		a.pokeElsewhere()
+	case m.GetFork():
+		return invalid("fork needs from")
+	}
+	if m.GetView() {
+		if m.GetFrom() == "" || m.GetFork() {
+			return invalid("view needs from, in place")
+		}
+		s.Unlisted = true
+	}
+	if m.GetForkAt() != "" {
+		if s.GetForkFrom() == "" {
+			return invalid("fork_at needs a copy")
+		}
+		if len(m.GetForkAt()) > maxItemID {
+			return invalid("fork_at is too long")
+		}
+		s.ForkAt = m.GetForkAt()
+	}
+	scratch := s.GetCwd() == ""
+	if scratch && a.Scratch == "" {
+		return invalid("this Node keeps no sessions outside projects: give a cwd")
+	}
+	if !scratch {
+		// Reading needs only the transcript, so a past session opened to
+		// read may have lost its directory, as a removed worktree.
+		if err := validDir(s.GetCwd()); err != nil && (!m.GetView() || !cleanAbs(s.GetCwd())) {
+			return err
+		} else if err != nil {
+			s.Removed = true
+		} else {
+			s.Cwd = realDir(s.GetCwd())
+		}
+	}
+	agent := a.agent(s.GetAgent())
+	if agent == nil {
+		return &state.Rejection{Code: "unavailable", Message: "no agent " + s.GetAgent() + " on this Node"}
+	}
+	if err := choosePermission(s, agent, m.GetPermission()); err != nil {
+		return err
+	}
+	// One opened to read runs no turn yet: it is refused one then.
+	if !m.GetView() {
+		if err := mayRunOwn(tx, s.GetAgent(), m.GetProvider()); err != nil {
+			return err
+		}
+	}
+	if err := a.chooseModel(tx, s, m.GetProvider(), m.GetModel(), m.GetEffort()); err != nil {
+		return err
+	}
+	if _, ok, err := tx.Get(sessions, s.GetId()); err != nil || ok {
+		if ok {
+			return &state.Rejection{Code: "exists", Message: "session already exists"}
+		}
+		return err
+	}
+	if s.GetNative() != "" {
+		if err := bindNative(tx, s); err != nil {
+			return err
+		}
+	}
+	if scratch {
+		if err := a.scratchDir(tx, s); err != nil {
+			return err
+		}
+	}
+	inScratch, err := a.isScratch(tx, s.GetCwd())
+	if err != nil {
+		return err
+	}
+	s.Scratch = inScratch
+	s.Checkout, s.Home = a.place(s.GetCwd())
+	if s.Checkout != "" {
+		s.Branch = branchOf(s.GetCwd())
+	}
+	return saveSession(tx, s)
+}
+
+// continuePast points s at the history entry m names, in place or as a
+// fork.
+func continuePast(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
+	b, ok, err := tx.Get(history, m.GetFrom())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &state.Rejection{Code: "not_found", Message: "no past session " + m.GetFrom()}
+	}
+	p := &apppb.PastSession{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		return err
+	}
+	if s.GetAgent() != "" && s.GetAgent() != p.GetAgent() || s.GetCwd() != "" && s.GetCwd() != p.GetCwd() {
+		return invalid("agent and cwd must match the past session")
+	}
+	s.Agent, s.Cwd = p.GetAgent(), p.GetCwd()
+	if s.GetTitle() == "" {
+		s.Title = p.GetTitle()
+	}
+	if m.GetFork() {
+		s.ForkFrom = p.GetNative()
+		return nil
+	}
+	s.Native = p.GetNative()
+	return nil
+}
+
+// copySession points s at a copy of the session m names, on this Node,
+// made by its first turn.
+func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
+	if m.GetFrom() != "" || m.GetAgent() != "" || m.GetCwd() != "" {
+		return invalid("copy takes its agent and cwd from the session")
+	}
+	o, err := loadSession(tx, m.GetCopy())
+	if err != nil {
+		return err
+	}
+	if o.GetNative() == "" {
+		return &state.Rejection{Code: "invalid", Message: "the session has no transcript to copy yet"}
+	}
+	s.Agent, s.Cwd, s.ForkFrom = o.GetAgent(), o.GetCwd(), o.GetNative()
+	if s.GetTitle() == "" {
+		s.Title = o.GetTitle()
+	}
+	return nil
+}
+
+// bindNative records that s continues its agent's session s.Native, which
+// no other session may continue.
+func bindNative(tx state.Tx, s *apppb.Session) error {
+	id := pastID(s.GetAgent(), s.GetNative())
+	cur, ok, err := tx.Get(natives, id)
+	if err != nil {
+		return err
+	}
+	if ok && string(cur) != s.GetId() {
+		return &state.Rejection{Code: "bound", Message: "session " + string(cur) + " already continues it"}
+	}
+	if err := tx.Put(natives, id, []byte(s.GetId())); err != nil {
+		return err
+	}
+	b, ok, err := tx.Get(history, id)
+	if err != nil || !ok {
+		return err
+	}
+	p := &apppb.PastSession{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		return err
+	}
+	p.Session = s.GetId()
+	if b, err = proto.Marshal(p); err != nil {
+		return err
+	}
+	return tx.Put(history, id, b)
+}
+
+// unbindNative releases the agent's session that s continues.
+func unbindNative(tx state.Tx, s *apppb.Session) error {
+	id := pastID(s.GetAgent(), s.GetNative())
+	cur, ok, err := tx.Get(natives, id)
+	if err != nil || !ok || string(cur) != s.GetId() {
+		return err
+	}
+	if err := tx.Delete(natives, id); err != nil {
+		return err
+	}
+	b, ok, err := tx.Get(history, id)
+	if err != nil || !ok {
+		return err
+	}
+	p := &apppb.PastSession{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		return err
+	}
+	p.Session = ""
+	if b, err = proto.Marshal(p); err != nil {
+		return err
+	}
+	return tx.Put(history, id, b)
+}
+
+// sendOwn sends for this Network's own devices, taking "/compact" alone
+// as "session.compact" for an agent that compacts through the Node, so it
+// queues as one. A guest's text stays a message: compacting is theirs only
+// with "share.compact".
+func (a *App) sendOwn(tx state.Tx, m *apppb.SendMessage) error {
+	if isCompact(m.GetText()) && len(m.GetAttachments()) == 0 && !m.GetSteer() {
+		s, err := loadSession(tx, m.GetSessionId())
+		if err != nil {
+			return err
+		}
+		if _, ok := as[Compactor](a.agent(s.GetAgent())); ok && s.GetElsewhere() == nil {
+			return a.compact(tx, &apppb.CompactSession{SessionId: m.GetSessionId()})
+		}
+	}
+	return a.sendAs(tx, m, nil)
+}
+
+// sendAs sends for guest, nil for this Network's own.
+func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) error {
+	if len(m.GetText()) > maxPrompt {
+		return invalid("text must be at most 65536 bytes")
+	}
+	s, err := loadSession(tx, m.GetSessionId())
+	if err != nil {
+		return err
+	}
+	if len(m.GetAttachments()) > 0 && a.Uploads == "" {
+		return invalid("this Node takes no files")
+	}
+	attachments, err := a.up().attach(m.GetText(), m.GetAttachments())
+	if err != nil {
+		return err
+	}
+	if m.GetText() == "" && len(attachments) == 0 {
+		return invalid("a message needs text or files")
+	}
+	dirty := s.GetUnlisted()
+	s.Unlisted = false
+	if a.agent(s.GetAgent()) == nil {
+		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
+	}
+	// Two processes running one session would write over each other.
+	if s.GetElsewhere() != nil {
+		return &state.Rejection{Code: "elsewhere", Message: "the session runs outside this Node; take it over first"}
+	}
+	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest}
+	if m.GetSteer() && a.steerable(s, queued) {
+		q, err := loadQueue(tx, s.GetId())
+		if err != nil {
+			return err
+		}
+		if err := a.steer(q, s, queued); err != nil {
+			return err
+		}
+		return saveIf(tx, s, dirty)
+	}
+	changed, err := a.submit(tx, s, queued, m.GetSteer())
+	if err != nil {
+		return err
+	}
+	if !changed {
+		// An agent waiting for other sessions hears its user at once.
+		a.interrupted(s.GetId())
+	}
+	return saveIf(tx, s, dirty || changed)
+}
+
+func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
+	s, err := loadSession(tx, m.GetSessionId())
+	if err != nil {
+		return err
+	}
+	if s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING {
+		return &state.Rejection{Code: "not_running", Message: "no turn to cancel"}
+	}
+	q, err := loadQueue(tx, s.GetId())
+	if err != nil {
+		return err
+	}
+	starting := q.starting()
+	switch {
+	case starting != nil:
+		// Not yet handed to the agent, so it ends here.
+		s.State = apppb.SessionState_SESSION_STATE_IDLE
+		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
+			return err
+		}
+		if err := q.clearStarting(); err != nil {
+			return err
+		}
+		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
+	default:
+		s.State = apppb.SessionState_SESSION_STATE_CANCELLING
+		a.touch(s.GetId())
+	}
+	return saveSession(tx, s)
+}
+
+func (a *App) answer(tx state.Tx, m *apppb.AnswerRequest) error {
+	if len(m.GetMessage()) > maxMessage {
+		return invalid("message must be at most 4096 bytes")
+	}
+	r, ok, err := loadRequest(tx, m.GetRequestId())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &state.Rejection{Code: "not_found", Message: "no pending request " + m.GetRequestId()}
+	}
+	if r.GetAnswer() != nil {
+		return &state.Rejection{Code: "answered", Message: "the request was already answered"}
+	}
+	if err := validAnswer(r, m); err != nil {
+		return err
+	}
+	r.Answer = &apppb.Answer{OptionId: m.GetOptionId(), Message: m.GetMessage(), Answers: m.GetAnswers(), Start: m.GetStart(), Remember: m.GetRemember()}
+	b, err := proto.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if err := tx.Put(requests, r.GetId(), b); err != nil {
+		return err
+	}
+	// The waiter reads the answer in a later transaction, so waking it
+	// before this one commits is harmless.
+	a.mu.Lock()
+	wake := a.asks[r.GetId()]
+	a.mu.Unlock()
+	if wake != nil {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+	return nil
+}
+
+func validDir(dir string) error {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return invalid("cwd must be an absolute, clean path")
+	}
+	if !dirExists(dir) {
+		return invalid("cwd must be an existing directory")
+	}
+	return nil
+}
+
+// realDir is dir with its links resolved, as agents record where they ran
+// (/private/tmp for /tmp on macOS), so a directory has one name; dir if it
+// cannot be resolved.
+func realDir(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
+func dirExists(dir string) bool {
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir()
+}
+
+func validID(id string) bool { return uri.ValidID(id) }

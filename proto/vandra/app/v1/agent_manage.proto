@@ -1,0 +1,449 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+// Managing agents: what a person added to a Node, what the Node finds
+// installed, and the installs and updates it runs on request. Everything
+// here is per Node: no path, command, enablement or account is shared
+// across the Network, and each client combines the Nodes' rows.
+//
+// Every command and channel here is for the Network's member devices
+// alone, checked on the Node that runs it: never for a share's guests,
+// another Node (as for a request one forwards for its sessions), or an
+// agent's tool. A refused one fails as "forbidden". Commands use the
+// usual command deduplication; their outcomes show in the collections.
+//
+// Nothing is installed or updated but on request. An agent of the
+// catalog whose recipe is automatic is added and enabled by the Node once
+// it finds the agent installed, unless the person removed it on this Node:
+// that is remembered, and only "agent.add" brings it back. An agent the
+// Node is told to run when it starts, by its --agents or --plugin flags,
+// is added the same way, and its removal remembered the same way. Any
+// other agent, a custom program or another ACP agent, is added only by
+// "agent.add". A Node upgraded from one that offered agents without these
+// collections goes on offering those it finds, with no step of the
+// person's.
+
+// Collection "agent-catalog" holds, by recipe id, the agents Vandra knows
+// how to find, install and update, from a catalog shipped with it and
+// reviewed. Only an automatic recipe has the Node add an agent by itself.
+message AgentRecipe {
+  // id is the recipe's, such as "claude"; it is also the id an agent
+  // added from it gets unless the person chooses another.
+  string id = 1;
+  string name = 2;
+  // methods are the ways the recipe installs it on this Node's platform,
+  // preferred first; none means it can be found but not installed here.
+  repeated AgentMethod methods = 3;
+  // homepage is the vendor's official page for it.
+  string homepage = 4;
+  // automatic says the Node adds and enables the agent once it finds it
+  // installed, as the agents Vandra ships plugins for, unless an
+  // AgentConfig with its id says otherwise.
+  bool automatic = 5;
+}
+
+// AgentMethod is one way a recipe installs and updates an agent.
+message AgentMethod {
+  InstallMethod method = 1;
+  // package is what the method installs, such as "@openai/codex" for npm
+  // or a formula's name for Homebrew; empty for a vendor's own installer.
+  string package = 2;
+  // user_prefix says it may install under a prefix the Node's user owns,
+  // as with "agent.install" user_prefix, where its usual place is not
+  // writable.
+  bool user_prefix = 3;
+  // requires names programs it needs that the Node does not install,
+  // such as "node"; missing ones fail an install as "prerequisite".
+  repeated string requires = 4;
+}
+
+// InstallMethod is how an agent's program was put where it is.
+enum InstallMethod {
+  // Not known: it can be run, not updated.
+  INSTALL_METHOD_UNSPECIFIED = 0;
+  // The vendor's own installer, which may update the program itself.
+  INSTALL_METHOD_NATIVE = 1;
+  INSTALL_METHOD_NPM = 2;
+  INSTALL_METHOD_HOMEBREW = 3;
+  INSTALL_METHOD_BUN = 4;
+  INSTALL_METHOD_VOLTA = 5;
+}
+
+// Collection "agent-configs" holds, by agent id, the agents added to this
+// Node, by "agent.add" or by the Node for an automatic recipe, and those
+// removed since: a removed one keeps its row, so that the Node never adds
+// it again by itself. It is durable and this Node's alone.
+message AgentConfig {
+  // id is 1 to 32 characters of a-z, 0-9 and "-", starting with a letter;
+  // sessions name their agent by it. An id once used for one agent is
+  // never given to another, even after "agent.remove", while a session
+  // names it.
+  string id = 1;
+  string name = 2;
+  oneof source {
+    // recipe is the id of the AgentRecipe it was added from.
+    string recipe = 3;
+    // custom runs a program the person gave, as an agent plugin.
+    CustomAgent custom = 4;
+  }
+  // enabled says the Node runs sessions with it. A disabled agent keeps
+  // its sessions and transcripts; turns of them fail until it is enabled.
+  // The Node enables an agent only when it adds it from an automatic
+  // recipe; one the person turned off stays off.
+  bool enabled = 5;
+  // installation is the id, among its AgentInstallation candidates, the
+  // person chose to run; empty lets the Node choose. A chosen one that
+  // goes missing is not replaced by another: the agent cannot run until
+  // it is back or the person chooses again.
+  string installation = 6;
+  // revision counts changes, starting at 1; commands that change the row
+  // name the revision they expect and fail as "conflict" on another.
+  int64 revision = 7;
+  int64 added_ms = 8;
+  // removed says the person removed it with "agent.remove": the Node runs
+  // nothing of it and does not add it again; "agent.add" clears it. A
+  // removed row counts as no agent everywhere else.
+  bool removed = 9;
+  // path is a program the person gave for a recipe's agent, as one
+  // discovery may not find: an absolute path. The Node looks at that
+  // path alone and shows it as a candidate found AGENT_FOUND_CHOSEN,
+  // whose id installation then holds; it never replaces it by itself,
+  // and while it is missing or cannot run, neither can the agent. Empty
+  // when the person gave none.
+  string path = 10;
+}
+
+// CustomAgent is a program the person gave to run as an agent: one
+// speaking the agent plugin protocol, or with acp the Agent Client
+// Protocol. Running it is running local code as the Node's user. It is
+// run directly, never through a shell, and has no installer or updates.
+message CustomAgent {
+  // executable is an absolute path, or a name looked up on the Node's
+  // search path; at most 1024 bytes.
+  string executable = 1;
+  // args follow it, at most 32 of at most 1024 bytes each, each passed
+  // as it is.
+  repeated string args = 2;
+  // acp says it speaks the Agent Client Protocol: the Node runs it
+  // through Vandra's ACP plugin, which starts it in the plugin's
+  // directory and has each session work in the session's directory, as
+  // ACP's session/new gives it. Nothing restricts its uses.
+  bool acp = 3;
+}
+
+// Collection "agent-installations" holds, by agent id, the programs the
+// Node found for an added agent or a catalog recipe: refreshed when the
+// Node starts, every minute, after an operation, when a program fails to
+// start, when watched directories change and on "agent.refresh".
+message AgentInstallations {
+  // candidates are those found, the one the Node would choose first; at
+  // most 32.
+  repeated AgentInstallation candidates = 1;
+  int64 checked_ms = 2;
+  // problem says why looking failed, if it did.
+  string problem = 3;
+}
+
+// AgentInstallation is one program found for an agent.
+message AgentInstallation {
+  // id is stable while path is: 16 lowercase hex digits.
+  string id = 1;
+  // path is where it was found, which is what is run.
+  string path = 2;
+  // target is the file path resolves to, past links and shims.
+  string target = 3;
+  // runtime is the program it needs to run, such as the node an npm
+  // script runs with; empty if none.
+  string runtime = 4;
+  InstallMethod method = 5;
+  // prefix is where the method keeps it, such as npm's global prefix.
+  string prefix = 6;
+  // writable says the Node's user can update it in place, without
+  // elevation. One that is not can be updated only by another means.
+  bool writable = 7;
+  AgentFound found = 8;
+  AgentAvailability availability = 9;
+  // problem says why it is not available.
+  string problem = 10;
+  // version is what the program says it is, asked again only when the
+  // program changes; empty if it would not say.
+  string version = 11;
+  // latest is the newest release its method offers.
+  AgentLatest latest = 12;
+  // updatable says "agent.update" can update it in place: its method is
+  // known and updates it, which a program that updates itself does not,
+  // and the Node's user can write where it is.
+  bool updatable = 13;
+}
+
+// AgentFound is where the Node found a program.
+enum AgentFound {
+  AGENT_FOUND_UNSPECIFIED = 0;
+  // The path the person chose.
+  AGENT_FOUND_CHOSEN = 1;
+  // Where the agent last ran from.
+  AGENT_FOUND_PREVIOUS = 2;
+  // The search path the Node runs with.
+  AGENT_FOUND_SERVICE_PATH = 3;
+  // The search path a login shell of the Node's user has.
+  AGENT_FOUND_LOGIN_PATH = 4;
+  // A directory a known installer uses, such as Homebrew's or npm's.
+  AGENT_FOUND_KNOWN_DIRECTORY = 5;
+}
+
+enum AgentAvailability {
+  AGENT_AVAILABILITY_UNSPECIFIED = 0;
+  AGENT_AVAILABILITY_AVAILABLE = 1;
+  // It is gone from where it was found.
+  AGENT_AVAILABILITY_MISSING = 2;
+  // It is there, but the Node's user cannot run it.
+  AGENT_AVAILABILITY_INACCESSIBLE = 3;
+  // It is there, but what it needs to run, its runtime, is not.
+  AGENT_AVAILABILITY_INCOMPLETE = 4;
+}
+
+// AgentLatest is the newest release of an agent, as its method's official
+// public source says: the npm registry's dist-tags, Homebrew's metadata or
+// the vendor's release manifest. The Node asks about every 6 hours, at a
+// random offset, and on "agent.refresh" at most once a minute, sending no
+// account, path or installed version.
+message AgentLatest {
+  string version = 1;
+  // newer says version is newer than the installation's; unset when the
+  // two cannot be compared.
+  optional bool newer = 2;
+  int64 checked_ms = 3;
+  // problem says why the last check failed, if it did.
+  string problem = 4;
+}
+
+// AgentUse is a way a session is run.
+enum AgentUse {
+  AGENT_USE_UNSPECIFIED = 0;
+  // A turn a person sent from one of the Network's devices.
+  AGENT_USE_PERSON = 1;
+  // A turn another session's agent started, sent or forwarded.
+  AGENT_USE_AGENT = 2;
+  // A turn the Node starts by itself, such as a retry or a queued
+  // message, or on a schedule.
+  AGENT_USE_SCHEDULED = 3;
+  // A turn a share's guest sent.
+  AGENT_USE_GUEST = 4;
+  // A turn through a model bridge to another Node's account.
+  AGENT_USE_BRIDGE = 5;
+}
+
+// AgentRestrictions are the uses an agent permits, as its plugin says for
+// the account it is signed in with.
+message AgentRestrictions {
+  // restricted says only allowed are permitted; otherwise all are. The
+  // Node checks them where each use starts, and again before queued work
+  // runs; while the account is unknown, a restricted agent permits none.
+  bool restricted = 1;
+  repeated AgentUse allowed = 2;
+  // reason says why, for a person.
+  string reason = 3;
+}
+
+// Collection "agent-operations" holds, by operation id, the installs and
+// updates asked of this Node: those not ended and the 32 that ended last,
+// for 24 hours. The Node runs one at a time, and holds at most 8 not
+// ended; more fail as "busy". None is added while the Node updates
+// itself, from when it takes up a release, asked for or required, until
+// that fails or it restarts into it: "agent.install" and "agent.update"
+// fail as "updating" then. The Node takes up a release only with none not
+// ended, deciding both at once. Its output goes to the log
+// "agent-operations/<id>", at most 1 MiB, without terminal controls or
+// anything an installer says while signing in.
+message AgentOperation {
+  // id is 26 lowercase base32 characters chosen by the client.
+  string id = 1;
+  string agent = 2;
+  AgentAction action = 3;
+  InstallMethod method = 4;
+  // installation is the id of the AgentInstallation an update replaces.
+  string installation = 5;
+  // version is the release it installs, as resolved when it started.
+  string version = 6;
+  // prefix is the user-owned prefix it installs under, for one asked with
+  // user_prefix; npm's global configuration is never changed for it.
+  string prefix = 7;
+  // requester is the key of the device that asked, which must still be
+  // one of the Network's members when it starts.
+  bytes requester = 8;
+  // revision is the AgentConfig revision it was asked against.
+  int64 revision = 9;
+  AgentPhase phase = 10;
+  // waiting_for counts the turns, background tasks and processes of the
+  // agent it waits on to end, in AGENT_PHASE_WAITING. Waiting interrupts
+  // none of them; turns asked meanwhile wait too, and then run with the
+  // new program.
+  uint32 waiting_for = 11;
+  int64 created_ms = 12;
+  int64 started_ms = 13;
+  int64 ended_ms = 14;
+  // error says why it failed, was canceled or interrupted.
+  AgentOperationError error = 15;
+}
+
+enum AgentAction {
+  AGENT_ACTION_UNSPECIFIED = 0;
+  AGENT_ACTION_INSTALL = 1;
+  AGENT_ACTION_UPDATE = 2;
+}
+
+// AgentPhase is where an operation is. It goes from WAITING to RUNNING to
+// VERIFYING to SUCCEEDED, or to FAILED from any of those three, to
+// CANCELED from WAITING or RUNNING, and to INTERRUPTED from RUNNING or
+// VERIFYING when the Node stopped meanwhile; an interrupted one is never
+// run again by itself. The last four are final.
+enum AgentPhase {
+  AGENT_PHASE_UNSPECIFIED = 0;
+  // Queued behind another operation, or waiting for the agent's work to
+  // end.
+  AGENT_PHASE_WAITING = 1;
+  // Its installer runs, for at most 15 minutes.
+  AGENT_PHASE_RUNNING = 2;
+  // The Node looks for the program it installed and asks its version.
+  AGENT_PHASE_VERIFYING = 3;
+  AGENT_PHASE_SUCCEEDED = 4;
+  AGENT_PHASE_FAILED = 5;
+  // Canceling stops the installer; it undoes nothing, and the Node looks
+  // for the agent's programs again afterwards.
+  AGENT_PHASE_CANCELED = 6;
+  AGENT_PHASE_INTERRUPTED = 7;
+}
+
+message AgentOperationError {
+  // code is one of "prefix_not_writable" (offer user_prefix where the
+  // method has one), "prerequisite", "timeout", "exited", "not_found"
+  // (verifying found no program), "canceled", "interrupted", "forbidden"
+  // (the requester is no longer a member), "conflict" (the agent changed
+  // since it was asked), "unsupported".
+  string code = 1;
+  string message = 2;
+}
+
+// Command "agent.add" adds an agent to this Node, from a recipe or a
+// custom program, or adds a removed one back, clearing removed. It fails
+// as "exists" for an id in use by an agent not removed, and as "conflict"
+// for one a session names with another source.
+message AddAgent {
+  string id = 1;
+  string name = 2;
+  oneof source {
+    string recipe = 3;
+    CustomAgent custom = 4;
+  }
+  bool enabled = 5;
+  // path, for a recipe's agent, is the program to run, as
+  // ConfigureAgent.path sets it; it fails as "invalid" for a custom one,
+  // whose executable says it.
+  optional string path = 6;
+}
+
+// Command "agent.configure" changes an added agent; only fields set change.
+message ConfigureAgent {
+  string id = 1;
+  int64 expected_revision = 2;
+  optional string name = 3;
+  optional bool enabled = 4;
+  // installation chooses a candidate by id, clearing path; "" lets the
+  // Node choose.
+  optional string installation = 5;
+  // path chooses the program at an absolute path of at most 1024 bytes,
+  // for a recipe's agent, as one discovery may not find: the Node checks
+  // it is a program it can run, failing as "invalid" if it is not, and
+  // keeps it as AgentConfig.path. "" clears it and lets the Node choose.
+  // Setting both path and installation fails as "invalid".
+  optional string path = 6;
+}
+
+// Command "agent.remove" takes an agent off this Node, marking its row
+// removed rather than deleting it, so that the Node does not add it again
+// by itself. It uninstalls nothing and keeps its sessions and transcripts;
+// their turns fail until "agent.add" brings it back. A running turn of it
+// goes on to its end.
+message RemoveAgent {
+  string id = 1;
+  int64 expected_revision = 2;
+}
+
+// Command "agent.refresh" has the Node look again at once for an agent's
+// programs, its account and its latest release, or every agent's for an
+// empty agent. Asked again within a minute, it does nothing.
+message RefreshAgents {
+  string agent = 1;
+}
+
+// Command "agent.install" installs an added agent with one of its recipe's
+// methods, adding an AgentOperation with operation_id.
+message InstallAgent {
+  string operation_id = 1;
+  string agent = 2;
+  int64 expected_revision = 3;
+  InstallMethod method = 4;
+  // user_prefix installs under the method's prefix the Node's user owns,
+  // such as one in ~/.local, rather than its usual place, for this
+  // operation alone. Without it, a usual place that is not writable fails
+  // the operation as "prefix_not_writable". Nothing is ever run with
+  // sudo or elevated.
+  bool user_prefix = 5;
+}
+
+// Command "agent.update" updates one of an added agent's installations to
+// its latest release, in place, by the method it was installed with,
+// adding an AgentOperation with operation_id. It fails as "unsupported"
+// for an installation whose method is not known or that is not writable.
+message UpdateAgent {
+  string operation_id = 1;
+  string agent = 2;
+  int64 expected_revision = 3;
+  string installation = 4;
+}
+
+// Command "agent.operation.cancel" cancels an operation not ended.
+message CancelAgentOperation {
+  string id = 1;
+}
+
+// Channel "agent.signIn", opened with an AgentSignIn, runs an agent's own
+// sign-in on this Node, for the device that opened it alone: the Node
+// sends AgentSignInEvents. What it relays, a sign-in page and one-time
+// code, lives in the Node's memory only, while the channel is open, and
+// never goes into a collection, log or transcript; tokens are never
+// relayed, and the agent keeps its credentials where it always does.
+// Closing the channel stops the sign-in.
+message AgentSignIn {
+  string agent = 1;
+}
+
+message AgentSignInEvent {
+  oneof event {
+    // challenge is what the person opens and enters to sign in.
+    AgentSignInChallenge challenge = 1;
+    // done says the agent's sign-in ended; the agent's row shows its new
+    // state.
+    AgentSignInDone done = 2;
+  }
+}
+
+message AgentSignInChallenge {
+  // url is the vendor's page, https only.
+  string url = 1;
+  // code is the one-time code to enter there; empty if the page needs
+  // none.
+  string code = 2;
+  // expires_ms is when the code stops working.
+  int64 expires_ms = 3;
+}
+
+message AgentSignInDone {
+  // signed_in says the agent now reports an account; otherwise problem
+  // says why not.
+  bool signed_in = 1;
+  string problem = 2;
+}

@@ -1,0 +1,527 @@
+import { create } from "@bufbuild/protobuf";
+import {
+  Archive02Icon,
+  ArrowShrink02Icon,
+  Delete02Icon,
+  GitCompareIcon,
+  MoreHorizontalIcon,
+  PencilEdit02Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  decodeItem,
+  decodeRequest,
+  decodeTurn,
+  type Shared,
+  SharedSessionSchema,
+} from "@vandra/app";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  AgentAppColumn,
+  AgentAppDock,
+  AgentAppHeader,
+  AgentAppPanelTrigger,
+} from "@/components/agent-app/agent-app";
+import { ConversationSkeleton } from "@/components/conversation-skeleton";
+import { MessageScrollerLoadEarlier } from "@/components/message-scroller-load-earlier";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { FieldError } from "@/components/ui/field";
+import { Marker, MarkerContent } from "@/components/ui/marker";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
+import { wholeBlobs } from "../node/blobs.ts";
+import { noRows, useCollection } from "../node/hooks.ts";
+import { linkLoss } from "../node/retries.ts";
+import { ConnectionGate } from "../shared/BrandWait.tsx";
+import { contentLang } from "../shared/contentLang.ts";
+import { t } from "../shared/messages.ts";
+import { noAsksSent, TasksContext, useTasks } from "./backgroundTasks.ts";
+import { Compaction } from "./Compaction.tsx";
+import { GuestLabels } from "./GuestLabels.tsx";
+import type { GuestConnection, GuestConnections } from "./guestConnection.ts";
+import {
+  canAnswerGuest,
+  canStopGuest,
+  guestActions,
+  guestCommands,
+  guestQueries,
+  guestSession,
+  ownsGuest,
+  shareId,
+} from "./guestModel.ts";
+import { guestConversationRows, guestTranscriptLimit } from "./guestTranscript.ts";
+import { ImageOverlay } from "./ImageOverlay.tsx";
+import { ImageCache } from "./imageCache.ts";
+import { ImagesContext } from "./images.tsx";
+import { MentionSuggestions } from "./MentionSuggestions.tsx";
+import { canSend } from "./model.ts";
+import { PermissionRequest } from "./PermissionRequest.tsx";
+import { usePanelPlaces } from "./preview.tsx";
+import { QuestionsRequest } from "./QuestionsRequest.tsx";
+import { QueuedMessages } from "./QueuedMessages.tsx";
+import { RenameDialog } from "./RenameDialog.tsx";
+import { RequestWaiting, requestsStatus, shownFirst, UnknownRequest } from "./Requests.tsx";
+import { useChangesPage } from "./SessionChanges.tsx";
+import {
+  SessionComposer,
+  type SessionComposerHandle,
+  useComposerState,
+} from "./SessionComposer.tsx";
+import { SessionTools } from "./SessionTools.tsx";
+import { ShareEnded } from "./ShareEnded.tsx";
+import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
+import { keyedFiles, UserMessage } from "./UserMessage.tsx";
+import { useGuestTranscript } from "./useGuestTranscript.ts";
+
+export function GuestConversation({
+  shared,
+  guests,
+  onRemove,
+}: {
+  shared: Shared;
+  guests: GuestConnections;
+  onRemove?: (() => Promise<void>) | undefined;
+}) {
+  const [connection, setConnection] = useState<GuestConnection>();
+  const id = shareId(shared.id);
+  const current = useRef(shared);
+  current.current = shared;
+  useEffect(() => {
+    const connection = guests.acquire(current.current);
+    setConnection(connection);
+    return () => guests.release(id);
+  }, [guests, id]);
+  return (
+    connection && (
+      <ConnectedGuest
+        key={shareId(shared.id)}
+        shared={shared}
+        connection={connection}
+        guests={guests}
+        onRemove={onRemove}
+      />
+    )
+  );
+}
+
+function ConnectedGuest({
+  shared,
+  connection,
+  guests,
+  onRemove,
+}: {
+  shared: Shared;
+  connection: GuestConnection;
+  guests: GuestConnections;
+  onRemove?: (() => Promise<void>) | undefined;
+}) {
+  const snapshot = useSyncExternalStore(connection.subscribe, connection.snapshot);
+  const [notice, setNotice] = useState("");
+  return (
+    <ConnectionGate
+      synced={!!snapshot.view}
+      state={
+        snapshot.state === "ended"
+          ? "closed"
+          : snapshot.state === "waiting"
+            ? "connecting"
+            : snapshot.state
+      }
+      failure={
+        <>
+          <AgentAppHeader
+            title={shared.grant!.title}
+            actions={<GuestMenu onRemove={onRemove} onError={setNotice} />}
+          />
+          {notice && <FieldError role="alert">{notice}</FieldError>}
+          <ShareEnded />
+        </>
+      }
+    >
+      {snapshot.state !== "ended" && connection.client && (
+        <GuestContent shared={shared} connection={connection} guests={guests} onRemove={onRemove} />
+      )}
+    </ConnectionGate>
+  );
+}
+
+function GuestContent({
+  shared,
+  connection,
+  guests,
+  onRemove,
+}: {
+  shared: Shared;
+  connection: GuestConnection;
+  guests: GuestConnections;
+  onRemove?: (() => Promise<void>) | undefined;
+}) {
+  const snapshot = useSyncExternalStore(connection.subscribe, connection.snapshot);
+  const view =
+    snapshot.view ??
+    create(SharedSessionSchema, {
+      title: shared.grant!.title,
+      sharer: shared.grant!.sharer,
+      level: shared.grant!.level,
+      expiresMs: shared.grant!.expiresMs,
+    });
+  const client = connection.client!;
+  const namespace = `share/${shareId(shared.id)}`;
+  const requestsRows = useCollection(client, `${namespace}/requests`) ?? noRows;
+  const turnRows = useCollection(client, `${namespace}/turns`) ?? noRows;
+  const records = useMemo(() => turnRows.map((r) => decodeTurn(r.data)), [turnRows]);
+  const frozen = shared.grant!.scope?.kind.case === "snapshot";
+  const { entries, base, epoch, loading, loadEarlier } = useGuestTranscript(
+    client,
+    `${namespace}/transcript`,
+  );
+  const live = useGuestLive(connection, frozen ? undefined : `${namespace}/live`);
+  const actions = guestActions(view.level);
+  const session = useMemo(() => guestSession(view, shared.grant!), [view, shared.grant]);
+  const commands = useMemo(
+    () => guestCommands(client, shared.id, view.level),
+    [client, shared.id, view.level],
+  );
+  const queries = useMemo(
+    () => guestQueries(client, shared.id, view.level),
+    [client, shared.id, view.level],
+  );
+  const cache = useMemo(() => new ImageCache(wholeBlobs(client)), [client]);
+  useEffect(() => () => cache.close(), [cache]);
+  const own = (guest: Parameters<typeof ownsGuest>[0]) =>
+    ownsGuest(guest, shared.id, guests.identity.network, guests.identity.keypair.publicKey);
+  const requests = requestsRows
+    .map((r) => decodeRequest(r.data))
+    .filter((r) => canAnswerGuest(view.level, r, own(r.guest)));
+  const current = shownFirst(requests);
+  const asking = useMemo(() => new Set(requests.map((r) => r.call).filter(Boolean)), [requests]);
+  const stoppable = view.running && canStopGuest(view.level, view.ownTurn);
+  const shown = useMemo(
+    () =>
+      guestConversationRows(
+        entries.map(decodeItem),
+        live,
+        session,
+        view.starting,
+        base,
+        epoch,
+        records,
+      ),
+    [entries, live, session, view.starting, base, epoch, records],
+  );
+  const taskIndex = useTasks(shown, view.backgroundCalls, view.session?.asks ?? noAsksSent);
+  const [notice, setNotice] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [aside, setAside] = useState("");
+  const composer = useRef<SessionComposerHandle>(null);
+  const { page: changes, open: openChanges } = useChangesPage(queries, session);
+  usePanelPlaces(useMemo(() => [changes], [changes]));
+  const act = async (result: ReturnType<typeof commands.cancel>) => {
+    try {
+      const out = await result;
+      setNotice(out.accepted ? "" : t("command.rejected", { message: out.message }));
+    } catch {
+      setNotice(t("guest.unreachable"));
+    }
+  };
+  const last = shown.at(-1);
+  const ready = snapshot.state === "connected" && !!snapshot.view;
+  const composerState = useComposerState((data) => commands.upload(data));
+  // composerBox is the message box: under the conversation (main), or
+  // under an image over it, the same draft in both.
+  const composerBox = (main: boolean) => (
+    <SessionComposer
+      {...(main ? { ref: composer } : {})}
+      state={composerState}
+      status={view.running && stoppable ? "running" : "ready"}
+      canSend={(text, files) => ready && canSend(session, view.queued.length, text, files)}
+      onSend={(text, attachments, steer) =>
+        commands.send(session.id, text, attachments, steer && stoppable)
+      }
+      upload={(data) => commands.upload(data)}
+      inlineFiles={view.agent?.inlineFiles ?? false}
+      {...(stoppable ? { onStop: () => void act(commands.cancel(session.id)) } : {})}
+      notice={notice}
+      {...(actions.manage
+        ? {
+            suggestions: (
+              <MentionSuggestions
+                client={queries}
+                where={{ sessionId: session.id }}
+                conversations={false}
+              />
+            ),
+            tools: (
+              <SessionTools
+                agent={view.agent}
+                providers={view.providers}
+                choice={{
+                  provider: session.provider,
+                  model: session.model,
+                  effort: session.effort,
+                }}
+                onChoiceChange={(choice) => void act(commands.setModel(session.id, choice))}
+                level={session.permission}
+                onLevelChange={(level) =>
+                  void act(commands.setPermission(session.id, level, session.permissionRevision))
+                }
+              />
+            ),
+          }
+        : {})}
+      {...(current
+        ? {
+            request:
+              current.kind.case === "questions" ? (
+                <QuestionsRequest key={current.id} request={current} commands={commands} />
+              ) : current.kind.case === "permission" ? (
+                <PermissionRequest key={current.id} request={current} commands={commands} />
+              ) : (
+                <UnknownRequest />
+              ),
+            requestStatus: requestsStatus(requests),
+          }
+        : {})}
+      {...(current?.kind.case === "questions"
+        ? {
+            aside: aside === current.id,
+            onAsideChange: (value: boolean) => setAside(value ? current.id : ""),
+          }
+        : {})}
+    />
+  );
+  return (
+    <ImagesContext value={cache}>
+      <TasksContext value={taskIndex}>
+        <AgentAppHeader
+          title={view.title}
+          actions={
+            <>
+              <GuestLabels sharer={view.sharer} level={view.level} expiresMs={view.expiresMs} />
+              {snapshot.state !== "connected" && (
+                <Badge variant="outline" role="status">
+                  {t("connection.disconnected")}
+                </Badge>
+              )}
+              {actions.manage && view.session && <AgentAppPanelTrigger />}
+              <GuestMenu onRemove={onRemove} onError={setNotice}>
+                {actions.manage && view.session && (
+                  <>
+                    {openChanges && (
+                      <DropdownMenuItem onClick={openChanges}>
+                        <HugeiconsIcon icon={GitCompareIcon} strokeWidth={2} />
+                        {t("changes.title")}
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onClick={() => setRenaming(true)}>
+                      <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
+                      {t("session.rename")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={!view.agent?.compact}
+                      onClick={() => void act(commands.compact(session.id))}
+                    >
+                      <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />
+                      {t("usage.compact")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={view.running}
+                      onClick={() => void act(commands.archive(session.id))}
+                    >
+                      <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
+                      {t("session.archive")}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </GuestMenu>
+            </>
+          }
+        />
+        <ImageOverlay rows={shown} {...(actions.send ? { dock: composerBox(false) } : {})}>
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <MessageScrollerProvider autoScroll>
+              <MessageScroller className="min-h-0 flex-1">
+                <MessageScrollerViewport aria-label={t("session.conversation")} lang={contentLang}>
+                  <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
+                    {epoch.length === 0 && (
+                      <MessageScrollerItem>
+                        <ConversationSkeleton label={t("session.loading")} />
+                      </MessageScrollerItem>
+                    )}
+                    {shared.grant!.scope?.kind.case !== "whole" && (
+                      <MessageScrollerItem>
+                        <Marker variant="separator">
+                          <MarkerContent>{t("guest.start")}</MarkerContent>
+                        </Marker>
+                      </MessageScrollerItem>
+                    )}
+                    {shown.map((row) => {
+                      const id = row.kind === "turn" ? row.id : row.entry.id;
+                      return (
+                        <MessageScrollerItem key={id} messageId={id}>
+                          {row.kind === "user" ? (
+                            <UserMessage entry={row.entry} />
+                          ) : row.kind === "compaction" ? (
+                            <Compaction entry={row.entry} />
+                          ) : (
+                            <TurnView
+                              row={row}
+                              asking={row === last ? asking : noAsks}
+                              last={row === last}
+                              connection={
+                                row === last
+                                  ? linkLoss(snapshot.state, snapshot.retries)
+                                  : undefined
+                              }
+                            />
+                          )}
+                        </MessageScrollerItem>
+                      );
+                    })}
+                    {current && (
+                      <MessageScrollerItem messageId={current.id}>
+                        <RequestWaiting request={current} />
+                      </MessageScrollerItem>
+                    )}
+                    {view.running &&
+                      !current &&
+                      !(last?.kind === "turn" && last.state === "running") && (
+                        <MessageScrollerItem>
+                          <PendingTurn since={undefined} />
+                        </MessageScrollerItem>
+                      )}
+                    {keyedFiles(view.waiting).map(({ name: text, key }) => (
+                      <MessageScrollerItem key={key}>
+                        <UserMessage
+                          entry={{
+                            kind: "message",
+                            id: `waiting:${key}`,
+                            role: "user",
+                            text,
+                            live: false,
+                          }}
+                          footer={
+                            <span role="status">{t("guest.waiting", { name: view.sharer })}</span>
+                          }
+                        />
+                      </MessageScrollerItem>
+                    ))}
+                    {frozen && (
+                      <MessageScrollerItem>
+                        <Marker variant="separator">
+                          <MarkerContent>{t("guest.end", { name: view.sharer })}</MarkerContent>
+                        </Marker>
+                      </MessageScrollerItem>
+                    )}
+                  </AgentAppColumn>
+                </MessageScrollerViewport>
+                {base > 0n && entries.length < guestTranscriptLimit && (
+                  <MessageScrollerLoadEarlier
+                    loading={loading}
+                    loadingLabel={t("session.loadingEarlier")}
+                    onClick={loadEarlier}
+                  >
+                    {t("session.earlier")}
+                  </MessageScrollerLoadEarlier>
+                )}
+                <MessageScrollerButton
+                  direction="end"
+                  labels={{ scrollToEnd: t("scroller.end"), scrollToStart: t("scroller.start") }}
+                />
+              </MessageScroller>
+            </MessageScrollerProvider>
+            {actions.send && (
+              <AgentAppDock>
+                <QueuedMessages
+                  session={session}
+                  queue={view.queued}
+                  commands={commands}
+                  canReorder={actions.manage}
+                  canSteer={stoppable}
+                  onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                />
+                {composerBox(true)}
+              </AgentAppDock>
+            )}
+            {!actions.send && notice && <FieldError>{notice}</FieldError>}
+          </div>
+        </ImageOverlay>
+        <RenameDialog
+          session={renaming ? session : undefined}
+          commands={commands}
+          onClose={() => setRenaming(false)}
+        />
+      </TasksContext>
+    </ImagesContext>
+  );
+}
+
+function GuestMenu({
+  onRemove,
+  onError,
+  children,
+}: {
+  onRemove?: (() => Promise<void>) | undefined;
+  onError: (notice: string) => void;
+  children?: ReactNode;
+}) {
+  const [removing, setRemoving] = useState(false);
+  const remove = async () => {
+    if (!onRemove || removing) return;
+    setRemoving(true);
+    onError("");
+    try {
+      await onRemove();
+    } catch {
+      onError(t("guest.removeFailed"));
+    } finally {
+      setRemoving(false);
+    }
+  };
+  if (!children && !onRemove) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={removing}
+        render={<Button variant="ghost" size="icon-sm" aria-label={t("session.menu")} />}
+      >
+        <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {children}
+        {onRemove && (
+          <DropdownMenuItem variant="destructive" disabled={removing} onClick={() => void remove()}>
+            <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
+            {t("queue.remove")}
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function useGuestLive(connection: GuestConnection, name?: string) {
+  const [items, setItems] = useState<ReturnType<typeof decodeItem>[]>([]);
+  useEffect(() => {
+    setItems([]);
+    if (!name) return;
+    const mirror = connection.client!.mirror(name, () =>
+      setItems([...mirror.rows()].map((r) => decodeItem(r.data))),
+    );
+    return () => mirror.close();
+  }, [connection, name]);
+  return items;
+}

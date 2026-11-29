@@ -1,0 +1,743 @@
+{
+  "comment": "vandra:// links, read by Go and TS alike: the grammar is internal/app/internal/uri/LINKS.md. error is \"\", \"invalid\" or \"unsupported\". fields are an invite's or relay's values as read. twins are https twins on a page.",
+  "cases": [
+    {
+      "name": "node",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "",
+      "kind": "node",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea"
+    },
+    {
+      "name": "session",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+      "error": "",
+      "kind": "session",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+    },
+    {
+      "name": "thread",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/threads/gm2dknrxha4tuoz4hu7d6qcbii",
+      "error": "",
+      "kind": "thread",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/threads/gm2dknrxha4tuoz4hu7d6qcbii"
+    },
+    {
+      "name": "message",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/messages/ircumr2ijffewtcnjzhvaukskm",
+      "error": "",
+      "kind": "message",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/messages/ircumr2ijffewtcnjzhvaukskm"
+    },
+    {
+      "name": "agent",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex",
+      "error": "",
+      "kind": "agent",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex"
+    },
+    {
+      "name": "agent-with-digits-and-dash",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/acp-2",
+      "error": "",
+      "kind": "agent",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/acp-2"
+    },
+    {
+      "name": "project",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/projects/gm2dknrxha4tuoz4hu7d6qcbii",
+      "error": "",
+      "kind": "project",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/projects/gm2dknrxha4tuoz4hu7d6qcbii"
+    },
+    {
+      "name": "upper-case-scheme-and-host",
+      "uri": "VANDRA://NETWORKS/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
+      "error": "",
+      "kind": "session",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+    },
+    {
+      "name": "zero-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/aaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "",
+      "kind": "node",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/aaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "all-ones-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/77777777777777777777777774",
+      "error": "",
+      "kind": "node",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/77777777777777777777777774"
+    },
+    {
+      "name": "empty",
+      "uri": "",
+      "error": "invalid"
+    },
+    {
+      "name": "other-scheme",
+      "uri": "https://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "no-authority",
+      "uri": "vandra:networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "network-only",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa",
+      "error": "invalid"
+    },
+    {
+      "name": "network-slash",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/",
+      "error": "invalid"
+    },
+    {
+      "name": "upper-case-network",
+      "uri": "vandra://networks/AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGAZDINRYHI6D4QA/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "network-at-host",
+      "uri": "vandra://aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "networks-only",
+      "uri": "vandra://networks",
+      "error": "invalid"
+    },
+    {
+      "name": "short-network",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4q/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "hex-network",
+      "uri": "vandra://networks/0101010101010101010101010101010101010101010101010101010101010101/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "port",
+      "uri": "vandra://networks:443/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "userinfo",
+      "uri": "vandra://me@networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "trailing-slash",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/",
+      "error": "invalid"
+    },
+    {
+      "name": "node-trailing-slash",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/",
+      "error": "invalid"
+    },
+    {
+      "name": "type-without-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions",
+      "error": "invalid"
+    },
+    {
+      "name": "empty-segment",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes//sessions/eirsijjge4ucskrlfqws4lzqge",
+      "error": "invalid"
+    },
+    {
+      "name": "dot-segment",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/./sessions/eirsijjge4ucskrlfqws4lzqge",
+      "error": "invalid"
+    },
+    {
+      "name": "query",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge?x=1",
+      "error": "invalid"
+    },
+    {
+      "name": "fragment",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge#top",
+      "error": "invalid"
+    },
+    {
+      "name": "agent-query",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/codex?model=m",
+      "error": "invalid"
+    },
+    {
+      "name": "upper-case-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/CEJBGFAVCYLRQGI2DMOB2HQ7EA",
+      "error": "invalid"
+    },
+    {
+      "name": "upper-case-type",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/Nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "short-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylr",
+      "error": "invalid"
+    },
+    {
+      "name": "hex-session-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/0123456789abcdef0123456789abcdef",
+      "error": "invalid"
+    },
+    {
+      "name": "padding",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea======",
+      "error": "invalid"
+    },
+    {
+      "name": "nonzero-trailing-bits",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/77777777777777777777777777",
+      "error": "invalid"
+    },
+    {
+      "name": "bad-alphabet",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7e1",
+      "error": "invalid"
+    },
+    {
+      "name": "percent-encoded",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/%61ejbgfavcylrqgi2dmob2hq7ea",
+      "error": "invalid"
+    },
+    {
+      "name": "message-under-thread",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/threads/gm2dknrxha4tuoz4hu7d6qcbii/messages/ircumr2ijffewtcnjzhvaukskm",
+      "error": "invalid"
+    },
+    {
+      "name": "thread-under-thread",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/threads/gm2dknrxha4tuoz4hu7d6qcbii/threads/ircumr2ijffewtcnjzhvaukskm",
+      "error": "invalid"
+    },
+    {
+      "name": "agent-upper",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/Codex",
+      "error": "invalid"
+    },
+    {
+      "name": "agent-leading-digit",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/2x",
+      "error": "invalid"
+    },
+    {
+      "name": "agent-too-long",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "invalid"
+    },
+    {
+      "name": "project-extra",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/projects/gm2dknrxha4tuoz4hu7d6qcbii/x/ircumr2ijffewtcnjzhvaukskm",
+      "error": "invalid"
+    },
+    {
+      "name": "too-long",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/agents/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "invalid"
+    },
+    {
+      "name": "unknown-type-at-network",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/files/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "unsupported"
+    },
+    {
+      "name": "unknown-type-at-root",
+      "uri": "vandra://planets/gm2dknrxha4tuoz4hu7d6qcbii",
+      "error": "unsupported"
+    },
+    {
+      "name": "unknown-type-at-node",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/files/gm2dknrxha4tuoz4hu7d6qcbii",
+      "error": "unsupported"
+    },
+    {
+      "name": "unknown-type-at-session",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge/turns/gm2dknrxha4tuoz4hu7d6qcbii",
+      "error": "unsupported"
+    },
+    {
+      "name": "session-ignores-unknown-fragment-key",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge#later=1",
+      "error": "",
+      "kind": "session",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge"
+    },
+    {
+      "name": "invite",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=http%3A%2F%2F192.168.1.2%3A7878",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=http%3A%2F%2F192.168.1.2%3A7878",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+        "at": "http://192.168.1.2:7878"
+      }
+    },
+    {
+      "name": "invite-https-at",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=https%3A%2F%2Fnode.example.test",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=https%3A%2F%2Fnode.example.test",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+        "at": "https://node.example.test"
+      }
+    },
+    {
+      "name": "invite-ipv6-at",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=http%3A%2F%2F%5Bfe80%3A%3A1%5D%3A7878",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=http%3A%2F%2F%5Bfe80%3A%3A1%5D%3A7878",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+        "at": "http://[fe80::1]:7878"
+      }
+    },
+    {
+      "name": "invite-by-relay",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&via=wss%3A%2F%2Frelay.example.test%2Fn&relay=hq6t4p2aifbegrcfizduqskkjm",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&via=wss%3A%2F%2Frelay.example.test%2Fn&relay=hq6t4p2aifbegrcfizduqskkjm",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+        "via": "wss://relay.example.test/n",
+        "relay": "hq6t4p2aifbegrcfizduqskkjm"
+      }
+    },
+    {
+      "name": "invite-by-relay-with-a-last-slash",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&via=wss%3A%2F%2Frelay.example.test%2F&relay=hq6t4p2aifbegrcfizduqskkjm",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&via=wss%3A%2F%2Frelay.example.test%2F&relay=hq6t4p2aifbegrcfizduqskkjm",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+        "via": "wss://relay.example.test/",
+        "relay": "hq6t4p2aifbegrcfizduqskkjm"
+      }
+    },
+    {
+      "name": "invite-opens-a-session",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=http%3A%2F%2F192.168.1.2%3A7878&open=kbiveu2ukvlfowczljnvyxk6l4",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=http%3A%2F%2F192.168.1.2%3A7878&open=kbiveu2ukvlfowczljnvyxk6l4",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+        "at": "http://192.168.1.2:7878",
+        "open": "kbiveu2ukvlfowczljnvyxk6l4"
+      }
+    },
+    {
+      "name": "knock",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=http%3A%2F%2F192.168.1.2%3A7878",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=http%3A%2F%2F192.168.1.2%3A7878",
+      "fields": {
+        "at": "http://192.168.1.2:7878"
+      }
+    },
+    {
+      "name": "knock-key-only",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq"
+    },
+    {
+      "name": "invite-upper-case-scheme-and-root",
+      "uri": "VANDRA://NETWORKS/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq"
+    },
+    {
+      "name": "invite-keys-in-any-order",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#open=kbiveu2ukvlfowczljnvyxk6l4&at=http%3A%2F%2F192.168.1.2%3A7878&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq&at=http%3A%2F%2F192.168.1.2%3A7878&open=kbiveu2ukvlfowczljnvyxk6l4",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+        "at": "http://192.168.1.2:7878",
+        "open": "kbiveu2ukvlfowczljnvyxk6l4"
+      }
+    },
+    {
+      "name": "invite-ignores-unknown-key",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&later=x%26y&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+      "fields": {
+        "secret": "zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq"
+      }
+    },
+    {
+      "name": "invite-lower-case-escapes",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=http%3a%2f%2fnode.example.test",
+      "error": "",
+      "kind": "invite",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=http%3A%2F%2Fnode.example.test",
+      "fields": {
+        "at": "http://node.example.test"
+      }
+    },
+    {
+      "name": "invite-no-key",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-no-fragment",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-zero-key",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-key-twice",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-short-secret",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43t",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-upper-case-key-value",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=MRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AEBQKBQ",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-hex-key",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=0101010101010101010101010101010101010101010101010101010101010101",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-via-without-relay",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&via=wss%3A%2F%2Frelay.example.test%2Fn",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-relay-without-via",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&relay=hq6t4p2aifbegrcfizduqskkjm",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-via-not-ws",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&via=https%3A%2F%2Frelay.example.test&relay=hq6t4p2aifbegrcfizduqskkjm",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-at-with-path",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=http%3A%2F%2Fnode.example.test%2F",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-at-with-user",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=http%3A%2F%2Fme%40node.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-at-upper-case-host",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=http%3A%2F%2FNode.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-at-file",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=file%3A%2F%2F%2Fetc",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-at-javascript",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=javascript%3Aalert(1)",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-short-open",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&open=kbiveu2ukvlfowczljnvyxk6l",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-under-node",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "unsupported"
+    },
+    {
+      "name": "invite-extra-segment",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4/x#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-without-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-short-id",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "invalid"
+    },
+    {
+      "name": "invite-query",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4?key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "invalid"
+    },
+    {
+      "name": "empty-fragment",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#",
+      "error": "invalid"
+    },
+    {
+      "name": "fragment-pair-without-value",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=",
+      "error": "invalid"
+    },
+    {
+      "name": "fragment-empty-pair",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+      "error": "invalid"
+    },
+    {
+      "name": "fragment-upper-case-key",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#KEY=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "invalid"
+    },
+    {
+      "name": "fragment-bad-escape",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=%zz",
+      "error": "invalid"
+    },
+    {
+      "name": "fragment-not-utf8",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&at=%ff",
+      "error": "invalid"
+    },
+    {
+      "name": "relay",
+      "uri": "vandra://relays/relay.example.test",
+      "error": "",
+      "kind": "relay",
+      "canonical": "vandra://relays/relay.example.test",
+      "fields": {
+        "relay": "wss://relay.example.test"
+      }
+    },
+    {
+      "name": "relay-port-and-path",
+      "uri": "vandra://relays/relay.example.test:8443/n/ws",
+      "error": "",
+      "kind": "relay",
+      "canonical": "vandra://relays/relay.example.test:8443/n/ws",
+      "fields": {
+        "relay": "wss://relay.example.test:8443/n/ws"
+      }
+    },
+    {
+      "name": "relay-ipv4",
+      "uri": "vandra://relays/192.0.2.7",
+      "error": "",
+      "kind": "relay",
+      "canonical": "vandra://relays/192.0.2.7",
+      "fields": {
+        "relay": "wss://192.0.2.7"
+      }
+    },
+    {
+      "name": "relay-upper-case-root",
+      "uri": "vandra://RELAYS/relay.example.test",
+      "error": "",
+      "kind": "relay",
+      "canonical": "vandra://relays/relay.example.test",
+      "fields": {
+        "relay": "wss://relay.example.test"
+      }
+    },
+    {
+      "name": "relay-ignores-unknown-fragment-key",
+      "uri": "vandra://relays/relay.example.test#name=Home",
+      "error": "",
+      "kind": "relay",
+      "canonical": "vandra://relays/relay.example.test",
+      "fields": {
+        "relay": "wss://relay.example.test"
+      }
+    },
+    {
+      "name": "relays-only",
+      "uri": "vandra://relays",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-empty",
+      "uri": "vandra://relays/",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-trailing-slash",
+      "uri": "vandra://relays/relay.example.test/",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-upper-case-host",
+      "uri": "vandra://relays/Relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-dot-segment",
+      "uri": "vandra://relays/relay.example.test/../x",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-user",
+      "uri": "vandra://relays/me@relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-query",
+      "uri": "vandra://relays/relay.example.test?x=1",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-zero-port",
+      "uri": "vandra://relays/relay.example.test:0",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-escaped",
+      "uri": "vandra://relays/relay.example.test/%2e%2e",
+      "error": "invalid"
+    },
+    {
+      "name": "relay-scheme-inside",
+      "uri": "vandra://relays/wss://relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "unknown-root-with-fragment",
+      "uri": "vandra://bridges/x#key=1",
+      "error": "unsupported"
+    },
+    {
+      "name": "unknown-root-bad-fragment",
+      "uri": "vandra://bridges/x#key",
+      "error": "invalid"
+    },
+    {
+      "name": "app",
+      "uri": "vandra://app",
+      "error": "",
+      "kind": "app",
+      "canonical": "vandra://app"
+    },
+    {
+      "name": "app-upper-case",
+      "uri": "VANDRA://APP",
+      "error": "",
+      "kind": "app",
+      "canonical": "vandra://app"
+    },
+    {
+      "name": "app-ignores-unknown-fragment-key",
+      "uri": "vandra://app#later=1",
+      "error": "",
+      "kind": "app",
+      "canonical": "vandra://app"
+    },
+    {
+      "name": "app-trailing-slash",
+      "uri": "vandra://app/",
+      "error": "invalid"
+    },
+    {
+      "name": "app-with-path",
+      "uri": "vandra://app/settings",
+      "error": "invalid"
+    }
+  ],
+  "twins": [
+    {
+      "name": "invite-twin",
+      "twin": "https://vandra.example/#/networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4?key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq",
+      "error": "",
+      "page": "https://vandra.example",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq&secret=zde4vs6mzxhm7ugr2lj5jvow27mntww33to55x7a4hrohzhf43tq"
+    },
+    {
+      "name": "twin-with-slash-less-page",
+      "twin": "https://vandra.example#/relays/relay.example.test",
+      "error": "",
+      "page": "https://vandra.example",
+      "canonical": "vandra://relays/relay.example.test"
+    },
+    {
+      "name": "node-page-twin",
+      "twin": "http://192.168.1.2:7878/#/networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4?key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq",
+      "error": "",
+      "page": "http://192.168.1.2:7878",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/invites/fausukzmfuxc6mbrgiztinjwg4#key=mrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h7aebqkbq"
+    },
+    {
+      "name": "resource-twin",
+      "twin": "https://vandra.example/#/networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea",
+      "error": "",
+      "page": "https://vandra.example",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea"
+    },
+    {
+      "name": "twin-unknown-kind",
+      "twin": "https://vandra.example/#/planets/x",
+      "error": "unsupported"
+    },
+    {
+      "name": "twin-with-query",
+      "twin": "https://vandra.example/?x=1#/relays/relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "twin-with-path",
+      "twin": "https://vandra.example/app/#/relays/relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "twin-without-slash",
+      "twin": "https://vandra.example/#relays/relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "twin-of-other-scheme",
+      "twin": "ftp://vandra.example/#/relays/relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "twin-with-user",
+      "twin": "https://me@vandra.example/#/relays/relay.example.test",
+      "error": "invalid"
+    },
+    {
+      "name": "twin-of-a-route",
+      "twin": "https://vandra.example/#/settings",
+      "error": "unsupported"
+    }
+  ]
+}

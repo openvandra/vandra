@@ -1,0 +1,522 @@
+import {
+  type Agent,
+  type FileChange,
+  type Guest,
+  type Image,
+  type Item,
+  type Plan,
+  PlanStatus,
+  type Session,
+  SessionState,
+  TaskStatus,
+  type ToolKind,
+  type Turn,
+  TurnStatus,
+  turnId,
+} from "@vandra/app";
+import type { MessageKey } from "../shared/messages.ts";
+import type { ComposerStatus } from "./SessionComposer.tsx";
+
+// Entry is one item of the conversation. live entries are still being
+// written or not yet handed to the agent; the others are at index at in
+// the transcript view. timeMs is when the agent recorded it, if known; a
+// tool's is its result's once there is one. A tool without a result has
+// not finished, and never will if ended, its turn being over.
+export type Entry = { guest?: Guest; id: string; live: boolean; at?: number; timeMs?: number } & (
+  | {
+      kind: "message";
+      role: "user" | "agent";
+      steer?: true;
+      text: string;
+      // images and files are those the user sent with it: files by name.
+      images?: ToolImage[];
+      files?: string[];
+    }
+  | { kind: "reasoning"; text: string }
+  // usage is what a request to the model used, counted by its turn: the
+  // prompt read uncached, read from the cache and written to it, the
+  // model it asked if the agent says, and its cost in dollars if priced.
+  | {
+      kind: "usage";
+      input: number;
+      cacheRead: number;
+      cacheWrite: number;
+      output: number;
+      model: string;
+      cost?: number;
+    }
+  | {
+      kind: "tool";
+      callId: string;
+      tool: string;
+      title: string;
+      toolKind: ToolKind;
+      nodeTool?: string;
+      durationMs?: number;
+      input: string;
+      inputTruncated: boolean;
+      changes: FileChange[];
+      result: ToolOutcome | undefined;
+      ended: boolean;
+    }
+  | { kind: "compaction"; summary: string }
+  // plan is the agent's plan as it stands after this item.
+  | { kind: "plan"; steps: PlanStepNow[] }
+  | { kind: "interruption" }
+  | { kind: "notice"; text: string; error: boolean }
+  // task is news of a task the agent left running in the background.
+  | ({ kind: "task" } & TaskNews)
+);
+
+// TaskNews is what the agent was told of a background task: call is the
+// id of the tool call that started it.
+export interface TaskNews {
+  task: string;
+  call: string;
+  status: "running" | "done" | "failed" | "stopped";
+  summary: string;
+  result: string;
+  event: string;
+  tokens: number;
+  toolUses: number;
+  durationMs: number;
+}
+
+export interface PlanStepNow {
+  key: string;
+  text: string;
+  status: "pending" | "running" | "done";
+}
+
+interface ToolOutcome {
+  error: boolean;
+  output: string;
+  truncated: boolean;
+  images: ToolImage[];
+  // task names the background task the call started, if any.
+  task?: string;
+}
+
+// ToolImage is a picture a tool gave back, read by blob name; blob is
+// empty while the Node does not hold it, until the turn ends.
+export interface ToolImage {
+  blob: string;
+  mediaType: string;
+  size: number;
+  width: number;
+  height: number;
+  // name is the file's, for one an agent showed.
+  name?: string;
+  // at is, in a user's message, where it sits in the text, as a byte
+  // offset into its UTF-8; unset before it.
+  at?: number;
+}
+
+const toolImage = (im: Image): ToolImage => ({
+  blob: im.blob,
+  mediaType: im.mediaType,
+  size: Number(im.size),
+  width: im.width,
+  height: im.height,
+});
+
+// attachedLine is how the Node names a file sent with a message, after its
+// text, for the agent to read.
+const attachedLine = /^\[Attached: (.+)\]$/;
+
+// attached splits the names of the files the Node told the agent of off
+// the end of a user's text.
+export function attached(text: string): { text: string; files: string[] } {
+  const lines = text.split("\n");
+  let i = lines.length;
+  while (i > 0 && attachedLine.test(lines[i - 1] ?? "")) i--;
+  if (i === lines.length) return { text, files: [] };
+  const files = lines.slice(i).map((l) => {
+    const path = attachedLine.exec(l)?.[1] ?? "";
+    return path.slice(path.lastIndexOf("/") + 1);
+  });
+  return { text: lines.slice(0, i).join("\n").replace(/\n+$/, ""), files };
+}
+
+type Projected =
+  | Entry
+  | { kind: "planChange"; id: string; at?: number; timeMs?: number; live: boolean; change: Plan }
+  | {
+      kind: "result";
+      id: string;
+      at?: number;
+      timeMs?: number;
+      callId: string;
+      outcome: ToolOutcome;
+    };
+
+function entry(item: Item, live: boolean): Projected | undefined {
+  const e = kind(item, live);
+  if (e && item.atMs > 0n) e.timeMs = Number(item.atMs);
+  return e;
+}
+
+function kind(item: Item, live: boolean): Projected | undefined {
+  const { id } = item;
+  switch (item.kind.case) {
+    case "user": {
+      const { text, files } = attached(item.kind.value.text);
+      const images = item.kind.value.images.map((im) => ({
+        ...toolImage(im),
+        ...(im.at > 0 ? { at: im.at } : {}),
+      }));
+      return {
+        kind: "message",
+        id,
+        role: "user",
+        text,
+        live,
+        ...(item.kind.value.steer ? { steer: true as const } : {}),
+        ...(images.length > 0 ? { images } : {}),
+        ...(files.length > 0 ? { files } : {}),
+      };
+    }
+    case "agent":
+      return { kind: "message", id, role: "agent", text: item.kind.value.text, live };
+    case "reasoning":
+      return { kind: "reasoning", id, text: item.kind.value.text, live };
+    case "usage": {
+      const u = item.kind.value;
+      return {
+        kind: "usage",
+        id,
+        live,
+        input: Number(u.input),
+        cacheRead: Number(u.cacheRead),
+        cacheWrite: Number(u.cacheWrite),
+        output: Number(u.output),
+        model: u.model,
+        ...(u.priced ? { cost: u.cost } : {}),
+      };
+    }
+    case "toolCall": {
+      const c = item.kind.value;
+      return {
+        kind: "tool",
+        id,
+        callId: c.callId,
+        tool: c.tool,
+        title: c.title,
+        toolKind: c.kind,
+        nodeTool: c.nodeTool,
+        input: c.input,
+        inputTruncated: c.inputTruncated,
+        changes: c.changes,
+        result: undefined,
+        ended: false,
+        live,
+      };
+    }
+    case "toolResult": {
+      const r = item.kind.value;
+      return {
+        kind: "result",
+        id,
+        callId: r.callId,
+        outcome: {
+          error: r.error,
+          output: r.output,
+          truncated: r.outputTruncated,
+          images: r.images.map(toolImage),
+          ...(r.task ? { task: r.task } : {}),
+        },
+      };
+    }
+    case "compaction":
+      return { kind: "compaction", id, summary: item.kind.value.summary, live };
+    case "plan":
+      return { kind: "planChange", id, change: item.kind.value, live };
+    case "interruption":
+      return { kind: "interruption", id, live };
+    case "notice":
+      return { kind: "notice", id, text: item.kind.value.text, error: item.kind.value.error, live };
+    case "task": {
+      const u = item.kind.value;
+      return {
+        kind: "task",
+        id,
+        live,
+        task: u.task,
+        call: u.call,
+        status: taskStatus[u.status] ?? "running",
+        summary: u.summary,
+        result: u.result,
+        event: u.event,
+        tokens: Number(u.tokens),
+        toolUses: Number(u.toolUses),
+        durationMs: Number(u.durationMs),
+      };
+    }
+  }
+  return undefined;
+}
+
+const taskStatus: Record<TaskStatus, TaskNews["status"]> = {
+  [TaskStatus.UNSPECIFIED]: "running",
+  [TaskStatus.COMPLETED]: "done",
+  [TaskStatus.FAILED]: "failed",
+  [TaskStatus.STOPPED]: "stopped",
+};
+
+type TurnPrompt = Entry & { kind: "message"; role: "user"; at: number };
+
+// turnPrompts fills in the messages the Node says the agent has not
+// recorded in their turns, unless one streams in.
+export function turnPrompts(
+  s: Session,
+  records: Turn[],
+  live: Item[],
+  base: bigint,
+  epoch: Uint8Array,
+): TurnPrompt[] {
+  const prompts: TurnPrompt[] = [];
+  for (const t of records) {
+    if (!sameBytes(t.epoch, epoch) || t.start < base || !t.unrecorded) continue;
+    if (!t.prompt && t.attachments.length === 0) continue;
+    const running =
+      !t.outcome && s.state !== SessionState.IDLE && s.turns !== 0n && t.id === turnId(s.turns);
+    if (!t.outcome && !running) continue;
+    const at = Number(t.start - base);
+    if (running && live.some((it) => it.kind.case === "user")) continue;
+    const images = t.attachments.flatMap((a) => (a.image ? [toolImage(a.image)] : []));
+    const files = t.attachments.filter((a) => !a.image).map((a) => a.name);
+    prompts.push({
+      kind: "message",
+      id: `prompt:${t.id}`,
+      role: "user",
+      ...(t.guest ? { guest: t.guest } : {}),
+      text: t.prompt,
+      live: running,
+      at,
+      ...(images.length > 0 ? { images } : {}),
+      ...(files.length > 0 ? { files } : {}),
+    });
+  }
+  return prompts;
+}
+
+// withoutMention is text without the mention ("@path") of a file shown
+// with it instead.
+export function withoutMention(text: string, mention: string): string {
+  const at = text.indexOf(mention);
+  if (at < 0 || /\S/.test(text[at + mention.length] ?? " ")) return text;
+  return `${text.slice(0, at).trimEnd()} ${text.slice(at + mention.length).trimStart()}`.trim();
+}
+
+// conversation merges the transcript, items still streaming and a prompt
+// not yet delivered. A transcript item replaces an earlier one with its id,
+// and wins over a live item with its id. Images the agent read for a
+// message that mentioned them join it, in place of the mention. A tool's result joins its call by
+// call id, so a call or result seen both live and in the transcript shows
+// once, the transcript's first. turnStart is the index in transcript where
+// the running turn began, if known: calls before it belong to ended turns.
+export function conversation(
+  transcript: Item[],
+  live: Item[],
+  pending: string,
+  turnStart?: number,
+  pendingFiles: string[] = [],
+  prompts: TurnPrompt[] = [],
+): Entry[] {
+  const byId = new Map<string, Projected>();
+  // joined maps the parts of a message the agent read afterwards to it.
+  const joined = new Map<string, string>();
+  for (const [i, it] of transcript.entries()) {
+    if (it.kind.case === "user" && it.kind.value.attachedTo) {
+      const to = joined.get(it.kind.value.attachedTo) ?? it.kind.value.attachedTo;
+      const target = byId.get(to);
+      if (target?.kind === "message" && target.role === "user") {
+        joined.set(it.id, to);
+        target.text = withoutMention(target.text, it.kind.value.text);
+        target.images = [...(target.images ?? []), ...it.kind.value.images.map(toolImage)];
+        continue;
+      }
+    }
+    const e = entry(it, false);
+    if (!e) continue;
+    e.at = i;
+    if (e.kind === "tool") e.ended = turnStart !== undefined && i < turnStart;
+    byId.set(e.id, e);
+  }
+  const all: Projected[] = [];
+  const waiting = prompts.values();
+  let prompt = waiting.next().value;
+  for (const e of byId.values()) {
+    while (prompt && e.at !== undefined && prompt.at <= e.at) {
+      all.push(prompt);
+      prompt = waiting.next().value;
+    }
+    all.push(e);
+  }
+  if (prompt) all.push(prompt, ...waiting);
+  for (const it of live) {
+    const e = byId.has(it.id) ? undefined : entry(it, true);
+    if (e) all.push(e);
+  }
+  const results = new Map<string, Projected & { kind: "result" }>();
+  for (const e of all) {
+    if (e.kind === "result" && !results.has(e.callId)) results.set(e.callId, e);
+  }
+  const calls = new Set<string>();
+  const out: Entry[] = [];
+  let plan: PlanNow = [];
+  for (const e of all) {
+    if (e.kind === "result") continue;
+    if (e.kind === "planChange") {
+      const { change, ...rest } = e;
+      plan = applyPlan(plan, change, e.id);
+      out.push({
+        ...rest,
+        kind: "plan",
+        steps: plan.map(({ key, text, status }) => ({ key, text, status })),
+      });
+      continue;
+    }
+    if (e.kind === "tool") {
+      if (calls.has(e.callId)) continue;
+      calls.add(e.callId);
+      const r = results.get(e.callId);
+      const timeMs = r?.timeMs ?? e.timeMs;
+      out.push({
+        ...e,
+        result: r?.outcome,
+        ...(timeMs === undefined ? {} : { timeMs }),
+        ...(r?.timeMs !== undefined && e.timeMs !== undefined && r.timeMs >= e.timeMs
+          ? { durationMs: r.timeMs - e.timeMs }
+          : {}),
+      });
+      continue;
+    }
+    out.push(e);
+  }
+  if (pending || pendingFiles.length > 0)
+    out.push({
+      kind: "message",
+      id: "pending",
+      role: "user",
+      text: pending,
+      live: true,
+      ...(pendingFiles.length > 0 ? { files: pendingFiles } : {}),
+    });
+  return out;
+}
+
+type PlanNow = (PlanStepNow & { id: string })[];
+
+// applyPlan is the plan after a change: a whole plan replaces the one
+// before; otherwise each step edits the step with its id, or adds it.
+function applyPlan(now: PlanNow, change: Plan, itemId: string): PlanNow {
+  if (change.whole)
+    return change.steps.map((s, i) => ({
+      key: s.id || `${itemId}:${i}`,
+      id: s.id,
+      text: s.text,
+      status: stepStatus(s.status) ?? "pending",
+    }));
+  let next = now;
+  for (const s of change.steps) {
+    const i = s.id ? next.findIndex((n) => n.id === s.id) : -1;
+    if (s.status === PlanStatus.DELETED) {
+      if (i >= 0) next = next.toSpliced(i, 1);
+      continue;
+    }
+    const status = stepStatus(s.status);
+    const old = next[i];
+    if (old)
+      next = next.with(i, { ...old, text: s.text || old.text, status: status ?? old.status });
+    else if (s.id && s.text)
+      next = [...next, { key: s.id, id: s.id, text: s.text, status: status ?? "pending" }];
+  }
+  return next;
+}
+
+const stepStatus = (s: PlanStatus): PlanStepNow["status"] | undefined =>
+  s === PlanStatus.PENDING
+    ? "pending"
+    : s === PlanStatus.IN_PROGRESS
+      ? "running"
+      : s === PlanStatus.COMPLETED
+        ? "done"
+        : undefined;
+
+export function composerStatus(s: Session): ComposerStatus {
+  switch (s.state) {
+    case SessionState.RUNNING:
+      return "running";
+    case SessionState.CANCELLING:
+      return "stopping";
+    default:
+      return "ready";
+  }
+}
+
+// maxQueued is how many messages the Node keeps for after a turn.
+export const maxQueued = 16;
+
+// A message sent while a turn runs waits in the Node's queue, while it has
+// room. None goes while a process outside the Node runs the session.
+export const canSend = (s: Session, queued: number, text: string, files = 0) =>
+  (text.trim() !== "" || files > 0) &&
+  !s.elsewhere &&
+  (s.state === SessionState.IDLE || queued < maxQueued);
+export const canCancel = (s: Session) => s.state === SessionState.RUNNING;
+
+// runningTurnStart finds where in a log view starting at base, under epoch,
+// session s's running turn began, as the Node says: from the session's
+// turn records, or for one a process outside the Node runs, from when the
+// Node saw it busy.
+export function runningTurnStart(
+  s: Session,
+  turns: Turn[],
+  base: bigint,
+  epoch: Uint8Array,
+): number | undefined {
+  const away = s.elsewhere;
+  if (away?.busy) {
+    if (away.start === undefined || !sameBytes(away.epoch, epoch) || away.start < base)
+      return undefined;
+    return Number(away.start - base);
+  }
+  if (s.state === SessionState.IDLE || s.turns === 0n) return undefined;
+  const t = turns.find((t) => t.id === turnId(s.turns));
+  if (!t || t.outcome || !sameBytes(t.epoch, epoch) || t.start < base) return undefined;
+  return Number(t.start - base);
+}
+
+// compacting says whether s's running turn compacts its context, asked
+// for as a command, rather than answers a prompt.
+export function compacting(s: Session, turns: Turn[]): boolean {
+  if (s.state !== SessionState.RUNNING || s.turns === 0n) return false;
+  const t = turns.find((t) => t.id === turnId(s.turns));
+  return !!t && !t.outcome && t.compaction;
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
+// turnNotice explains how the last turn ended, unless it simply completed:
+// failed says it went wrong rather than was stopped.
+export function turnNotice(
+  s: Session,
+): { key: MessageKey; error: string; failed: boolean } | undefined {
+  if (s.state !== SessionState.IDLE || !s.lastTurn) return undefined;
+  const error = s.lastTurn.error;
+  switch (s.lastTurn.status) {
+    case TurnStatus.CANCELLED:
+      return { key: "turn.cancelled", error, failed: false };
+    case TurnStatus.FAILED:
+      return { key: "turn.failed", error, failed: true };
+    case TurnStatus.INTERRUPTED:
+      return { key: "turn.interrupted", error, failed: true };
+  }
+  return undefined;
+}
+
+// defaultAgent picks the agent new sessions run with until the user can
+// choose one: the first by id, so every client picks the same.
+export const defaultAgent = (agents: Agent[]) => agents.map((a) => a.id).sort()[0];
