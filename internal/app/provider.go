@@ -224,6 +224,9 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		if m.GetTarget() != nil || len(m.GetDialects()) > 0 || m.GetSecret() != "" {
 			return invalid("a bridge has no target and no key")
 		}
+		if m.GetLocal() {
+			return invalid("a bridge is always this Node's alone")
+		}
 		if !validNodeID(m.GetNode()) || !validAgentID(m.GetEngine()) {
 			return invalid("a bridge needs a Node and an agent")
 		}
@@ -286,7 +289,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return invalid("a new provider needs its key")
 	}
 	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
-		KeyHint: hint, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider()}
+		KeyHint: hint, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal()}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		a.keepListed(row, old, keyChanged)
 		a.setFamilies(row)
@@ -301,13 +304,14 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		}
 	}
 	switch {
-	case sharedKind(m.GetKind()):
+	case networkShared(row):
 		if err := tx.Delete(providerRemoved, m.GetId()); err != nil {
 			return err
 		}
 		signal(a.providersChanged)
-	case old != nil && sharedKind(old.GetKind()):
-		// No longer shared: the other Nodes remove their copies.
+	case old != nil && networkShared(old):
+		// No longer shared: to the other Nodes it is as if removed, and
+		// they drop their copies; this Node keeps its own.
 		if err := putRemoved(tx, m.GetId(), at); err != nil {
 			return err
 		}
@@ -321,7 +325,7 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 	if err != nil {
 		return err
 	}
-	if sharedKind(p.GetKind()) {
+	if networkShared(p) {
 		if err := putRemoved(tx, m.GetId(), time.Now().UnixMilli()); err != nil {
 			return err
 		}

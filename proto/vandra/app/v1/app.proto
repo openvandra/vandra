@@ -562,6 +562,10 @@ message Provider {
   // engine_provider is a bridge's provider on the answering Node, which
   // that agent answers with; empty is the agent's own sign-in.
   string engine_provider = 11;
+  // local keeps an endpoint or an account on this Node: it, and its key,
+  // are not shared with the Network's other Nodes, which can use it
+  // through a bridge to this one. A bridge is always this Node's alone.
+  bool local = 22;
 }
 
 // Model is a model an agent can run turns with.
@@ -1339,6 +1343,9 @@ message SaveProvider {
   string node = 8;
   string engine = 9;
   string engine_provider = 10;
+  // local keeps an endpoint or an account on this Node alone, as
+  // Provider's. A shared one turned local leaves the other Nodes.
+  bool local = 16;
 }
 
 // Command "provider.delete" removes a provider and its secret. Sessions

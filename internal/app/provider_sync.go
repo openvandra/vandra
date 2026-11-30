@@ -20,6 +20,16 @@ import (
 // Each asks the others what they hold, at start, every few minutes and
 // when told of a change, and takes whatever is newer; the last change
 // wins. A removal is kept for a while so that it wins over older copies.
+//
+// A local provider is its Node's alone and is never offered. Turning a
+// shared one local is, to the other Nodes, its removal; the owning Node
+// keeps the removal but not for itself, and takes no other Node's copy
+// in place of its own. Keeping a key on one Node is a choice of where it
+// may be used, so it wins over an edit made elsewhere before that Node
+// heard of it, and over a copy a Node out of reach for longer than a
+// removal is kept brings back: seeing a copy newer than its removal, the
+// owning Node removes it again at that copy's time. Turned shared again,
+// it is a change like any other, newer than the removal, and spreads.
 const (
 	providerRemoved = "provider_removed"
 	stampsQuery     = "providers.stamps"
@@ -38,6 +48,9 @@ const (
 func sharedKind(k apppb.ProviderKind) bool {
 	return k == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || k == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT
 }
+
+// networkShared tells whether p is shared with the Network's other Nodes.
+func networkShared(p *apppb.Provider) bool { return sharedKind(p.GetKind()) && !p.GetLocal() }
 
 func putRemoved(tx state.Tx, id string, at int64) error {
 	b, err := proto.Marshal(&apppb.ProviderRemoved{Id: id, AtMs: at})
@@ -81,7 +94,7 @@ func (a *App) sharedProviders(ctx context.Context) (map[string]*apppb.SharedProv
 	held := map[string]*apppb.SharedProvider{}
 	err := a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
-		if proto.Unmarshal(b, p) != nil || !sharedKind(p.GetKind()) {
+		if proto.Unmarshal(b, p) != nil || !networkShared(p) {
 			return
 		}
 		if secret, err := os.ReadFile(a.secretFile(p.GetId())); err == nil {
@@ -244,6 +257,10 @@ func (a *App) pullProviders(ctx context.Context, cl *state.Client) error {
 	if err != nil {
 		return err
 	}
+	local, err := a.localProviders(ctx)
+	if err != nil {
+		return err
+	}
 	var want []string
 	wanted := map[string]*apppb.ProviderStamp{}
 	for _, t := range theirs.GetStamps() {
@@ -252,6 +269,10 @@ func (a *App) pullProviders(ctx context.Context, cl *state.Client) error {
 		}
 		o := ours[t.GetId()]
 		switch {
+		case local[t.GetId()]:
+			if !t.GetRemoved() && (o == nil || t.GetAtMs() > o.GetAtMs()) {
+				_ = a.srv.Update(ctx, func(tx state.Tx) error { return a.keepLocal(tx, t.GetId(), t.GetAtMs()) })
+			}
 		case t.GetRemoved():
 			if o == nil || !o.GetRemoved() && t.GetAtMs() >= o.GetAtMs() || o.GetRemoved() && t.GetAtMs() > o.GetAtMs() {
 				_ = a.srv.Update(ctx, func(tx state.Tx) error { return a.takeRemoved(tx, t.GetId(), t.GetAtMs()) })
@@ -286,8 +307,8 @@ func (a *App) pullProviders(ctx context.Context, cl *state.Client) error {
 // Node's, if it is newer.
 func (a *App) takeProvider(tx state.Tx, sp *apppb.SharedProvider) error {
 	p := sp.GetProvider()
-	if !sharedKind(p.GetKind()) {
-		return invalid("only endpoints are shared")
+	if !networkShared(p) {
+		return invalid("only endpoints and accounts are shared")
 	}
 	theirs := &apppb.ProviderStamp{AtMs: p.GetUpdatedMs(), Sum: providerSum(p, []byte(sp.GetSecret()))}
 	if r, err := loadRemoved(tx, p.GetId()); err != nil || r != nil && r.GetAtMs() >= theirs.GetAtMs() {
@@ -298,7 +319,7 @@ func (a *App) takeProvider(tx state.Tx, sp *apppb.SharedProvider) error {
 	case isNotFound(err):
 	case err != nil:
 		return err
-	case !sharedKind(old.GetKind()):
+	case !networkShared(old):
 		return nil
 	default:
 		secret, err := os.ReadFile(a.secretFile(old.GetId()))
@@ -318,12 +339,44 @@ func (a *App) takeRemoved(tx state.Tx, id string, at int64) error {
 	case isNotFound(err):
 	case err != nil:
 		return err
-	case !sharedKind(old.GetKind()) || old.GetUpdatedMs() > at:
+	case !networkShared(old) || old.GetUpdatedMs() > at:
 		return nil
 	default:
 		if err := a.removeProvider(tx, id); err != nil {
 			return err
 		}
+	}
+	if r, err := loadRemoved(tx, id); err != nil || r != nil && r.GetAtMs() >= at {
+		return err
+	}
+	if err := putRemoved(tx, id, at); err != nil {
+		return err
+	}
+	signal(a.providersChanged)
+	return nil
+}
+
+// localProviders are the ids of this Node's local providers.
+func (a *App) localProviders(ctx context.Context) (map[string]bool, error) {
+	local := map[string]bool{}
+	err := a.eachEntity(ctx, providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) == nil && sharedKind(p.GetKind()) && p.GetLocal() {
+			local[p.GetId()] = true
+		}
+	})
+	return local, err
+}
+
+// keepLocal removes, at at, the copies other Nodes hold of provider id,
+// which this Node keeps local, if it still does.
+func (a *App) keepLocal(tx state.Tx, id string, at int64) error {
+	p, err := loadProvider(tx, id)
+	if isNotFound(err) || err == nil && !p.GetLocal() {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if r, err := loadRemoved(tx, id); err != nil || r != nil && r.GetAtMs() >= at {
 		return err

@@ -3905,8 +3905,12 @@ type Provider struct {
 	// engine_provider is a bridge's provider on the answering Node, which
 	// that agent answers with; empty is the agent's own sign-in.
 	EngineProvider string `protobuf:"bytes,11,opt,name=engine_provider,json=engineProvider,proto3" json:"engine_provider,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// local keeps an endpoint or an account on this Node: it, and its key,
+	// are not shared with the Network's other Nodes, which can use it
+	// through a bridge to this one. A bridge is always this Node's alone.
+	Local         bool `protobuf:"varint,22,opt,name=local,proto3" json:"local,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Provider) Reset() {
@@ -4035,6 +4039,13 @@ func (x *Provider) GetEngineProvider() string {
 		return x.EngineProvider
 	}
 	return ""
+}
+
+func (x *Provider) GetLocal() bool {
+	if x != nil {
+		return x.Local
+	}
+	return false
 }
 
 // Model is a model an agent can run turns with.
@@ -8168,8 +8179,11 @@ type SaveProvider struct {
 	Node           string `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`
 	Engine         string `protobuf:"bytes,9,opt,name=engine,proto3" json:"engine,omitempty"`
 	EngineProvider string `protobuf:"bytes,10,opt,name=engine_provider,json=engineProvider,proto3" json:"engine_provider,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// local keeps an endpoint or an account on this Node alone, as
+	// Provider's. A shared one turned local leaves the other Nodes.
+	Local         bool `protobuf:"varint,16,opt,name=local,proto3" json:"local,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SaveProvider) Reset() {
@@ -8270,6 +8284,13 @@ func (x *SaveProvider) GetEngineProvider() string {
 		return x.EngineProvider
 	}
 	return ""
+}
+
+func (x *SaveProvider) GetLocal() bool {
+	if x != nil {
+		return x.Local
+	}
+	return false
 }
 
 // Command "provider.delete" removes a provider and its secret. Sessions
@@ -18958,7 +18979,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12+\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x17.vandra.app.v1.BaseModeR\x04mode\"\x1c\n" +
 	"\bModelIds\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xaa\x06\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xc0\x06\n" +
 	"\bProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -18975,7 +18996,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04node\x18\t \x01(\tR\x04node\x12\x16\n" +
 	"\x06engine\x18\n" +
 	" \x01(\tR\x06engine\x12'\n" +
-	"\x0fengine_provider\x18\v \x01(\tR\x0eengineProvider\x1aR\n" +
+	"\x0fengine_provider\x18\v \x01(\tR\x0eengineProvider\x12\x14\n" +
+	"\x05local\x18\x16 \x01(\bR\x05local\x1aR\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01\x1aR\n" +
@@ -19324,7 +19346,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"/\n" +
 	"\x0eArchiveSession\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\xd6\x03\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\xec\x03\n" +
 	"\fSaveProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -19336,7 +19358,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04node\x18\b \x01(\tR\x04node\x12\x16\n" +
 	"\x06engine\x18\t \x01(\tR\x06engine\x12'\n" +
 	"\x0fengine_provider\x18\n" +
-	" \x01(\tR\x0eengineProvider\x1aR\n" +
+	" \x01(\tR\x0eengineProvider\x12\x14\n" +
+	"\x05local\x18\x10 \x01(\bR\x05local\x1aR\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\a\x10\b\" \n" +
