@@ -243,3 +243,54 @@ func hashesFiles(t *testing.T) {
 	fixtureLife = 30 * time.Second
 	t.Cleanup(func() { fixtureLife = was })
 }
+
+// The queue holds maxPrepareWaiting rows however commands and the
+// scheduler's passes fall: each command counts the rows queued as
+// committed, in its own transaction.
+func TestThePrepareQueueHoldsItsBoundAsCommandsInterleave(t *testing.T) {
+	hashesFiles(t)
+	t.Cleanup(func(n int) func() { return func() { maxPrepareWaiting = n } }(maxPrepareWaiting))
+	maxPrepareWaiting = 2
+	f, _ := newMessagingFixture(t, func(a *App) {
+		a.Uploads = t.TempDir()
+		a.prep.hold = func(ctx context.Context) { <-ctx.Done() }
+	})
+	blob := f.showSparse("a.bin", "b.bin", "c.bin", "d.bin", "e.bin", "f.bin", "g.bin", "h.bin")
+	hashing, queued := apppb.PreparePhase_PREPARE_PHASE_HASHING, apppb.PreparePhase_PREPARE_PHASE_QUEUED
+	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(0)})
+	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(1)})
+	f.waitPrepares(map[int]apppb.PreparePhase{0: hashing, 1: hashing}, blob)
+
+	// A scheduler's pass between each command, then one more than the
+	// queue holds.
+	for i := 2; i < 4; i++ {
+		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		if err := f.app.schedulePrepares(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.reject("busy", "shown.prepare", &apppb.PrepareShown{Blob: blob(4)})
+
+	// Commands at once with passes alongside: none more is queued.
+	errs := make(chan error, 3)
+	for i := 5; i < 8; i++ {
+		go func() { errs <- f.do("shown.prepare", &apppb.PrepareShown{Blob: blob(i)}) }()
+		go func() { _ = f.app.schedulePrepares(f.ctx) }()
+	}
+	for range 3 {
+		if err := <-errs; rejected(err) != "busy" {
+			t.Fatalf("queued past the bound: %v", err)
+		}
+	}
+	f.waitPrepares(map[int]apppb.PreparePhase{2: queued, 3: queued}, blob)
+	n := 0
+	for _, data := range f.rows(prepares) {
+		m := &apppb.ShownPrepare{}
+		if proto.Unmarshal(data, m) == nil && m.GetPhase() == queued {
+			n++
+		}
+	}
+	if n != maxPrepareWaiting {
+		t.Fatalf("%d queued", n)
+	}
+}

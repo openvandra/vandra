@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -16,13 +15,14 @@ const (
 	// prepares holds where the preparing of each file shown stands, by
 	// its blob name.
 	prepares = "prepares"
-	// maxPreparing bounds the files hashed at once; maxPrepareWaiting
-	// those queued behind them, past which a prepare is refused as busy.
-	maxPreparing      = 2
-	maxPrepareWaiting = 16
+	// maxPreparing bounds the files hashed at once.
+	maxPreparing = 2
 )
 
 var (
+	// maxPrepareWaiting bounds the rows queued behind those hashed, past
+	// which a prepare is refused as busy.
+	maxPrepareWaiting = 16
 	// maxPrepareRows bounds the rows of prepares, the oldest ended let go
 	// of first.
 	maxPrepareRows = 256
@@ -40,11 +40,8 @@ type preparer struct {
 	mu sync.Mutex
 	// running are the files being hashed, by reference id.
 	running map[string]*prepareJob
-	// waiting counts the rows queued, as last read, and those queued
-	// since. Commands, run in a transaction, read it without mu, which is
-	// held across transactions.
-	waiting atomic.Int32
-	poke    chan struct{}
+	// poke wakes the loop: as the index commits, and as a hashing ends.
+	poke chan struct{}
 	// hold, set by tests, is called as each file starts to be hashed.
 	hold func(ctx context.Context)
 }
@@ -105,12 +102,11 @@ func (a *App) prepareShown(tx state.Tx, m *apppb.PrepareShown) error {
 		next.Phase, next.Hashed = apppb.PreparePhase_PREPARE_PHASE_READY, f.GetSize()
 	} else {
 		joined := b.count(func(e *apppb.PrepareEntry) bool { return e.GetRef() == id && activePhase(e.GetPhase()) })
-		if joined >= maxPrepareJoined || a.prep.waiting.Load() >= maxPrepareWaiting {
+		waiting := b.count(func(e *apppb.PrepareEntry) bool { return e.GetPhase() == apppb.PreparePhase_PREPARE_PHASE_QUEUED })
+		if joined >= maxPrepareJoined || waiting >= maxPrepareWaiting {
 			return busyPreparing()
 		}
-		a.prep.waiting.Add(1)
 		next.Phase = apppb.PreparePhase_PREPARE_PHASE_QUEUED
-		a.prep.wake()
 	}
 	if ok, err := b.put(m.GetBlob(), id, next); err != nil || !ok {
 		if err != nil {
@@ -151,8 +147,23 @@ func (b *prepareBook) end(e *apppb.PrepareEntry, phase apppb.PreparePhase) error
 }
 
 // prepareLoop starts the prepares queued as hashing ends, joining those
-// of a file being hashed already, until ctx ends.
+// of a file being hashed already, until ctx ends. It looks again each
+// time the index commits, so at what commands queued.
 func (a *App) prepareLoop(ctx context.Context) {
+	sub, err := a.srv.Watch(ctx, prepareIndex, nil)
+	if err != nil {
+		slog.Warn("prepares not followed", "error", err)
+		return
+	}
+	defer func() { _ = sub.Close() }()
+	a.turns.Go(func() {
+		for {
+			if _, err := sub.Next(ctx); err != nil {
+				return
+			}
+			a.prep.wake()
+		}
+	})
 	for {
 		if err := a.schedulePrepares(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("prepares not scheduled", "error", err)
@@ -166,12 +177,6 @@ func (a *App) prepareLoop(ctx context.Context) {
 }
 
 func (a *App) schedulePrepares(ctx context.Context) error {
-	// A command pokes from inside its transaction; transactions run one at
-	// a time, so an empty one waits for it to commit, and what it queued
-	// to be read below.
-	if err := a.srv.Update(ctx, func(state.Tx) error { return nil }); err != nil {
-		return err
-	}
 	p := &a.prep
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -181,9 +186,8 @@ func (a *App) schedulePrepares(ctx context.Context) error {
 	}
 	var started map[string]*prepareJob
 	var joins []join
-	waiting := int32(0)
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
-		started, joins, waiting = map[string]*prepareJob{}, nil, 0
+		started, joins = map[string]*prepareJob{}, nil
 		b, err := openPrepares(tx)
 		if err != nil {
 			return err
@@ -201,7 +205,6 @@ func (a *App) schedulePrepares(ctx context.Context) error {
 				job = started[e.GetRef()]
 			}
 			if job == nil && len(p.running)+len(started) >= maxPreparing {
-				waiting++
 				continue
 			}
 			if job == nil {
@@ -215,7 +218,6 @@ func (a *App) schedulePrepares(ctx context.Context) error {
 		}
 		return b.save()
 	})
-	p.waiting.Store(waiting)
 	if err != nil {
 		return err
 	}
