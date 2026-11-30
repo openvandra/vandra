@@ -26,7 +26,7 @@ export async function prepare(
     // Only what the Node writes after this command tells how it ends: a
     // row left from before tells of an earlier one.
     const before = mirror.get(blob)?.version ?? 0n;
-    const outcome = await prepareShown(client, blob);
+    const outcome = await abortable(prepareShown(client, blob), signal);
     if (!outcome.accepted) throw new Failure(outcome.code, outcome.message);
     await until(
       watch,
@@ -63,6 +63,7 @@ function until(
   signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
     const end = (f: () => void) => {
       signal?.removeEventListener("abort", abort);
       watch(() => {});
@@ -79,5 +80,17 @@ function until(
     signal?.addEventListener("abort", abort, { once: true });
     watch(look);
     look();
+  });
+}
+
+// abortable is p, or its failure as signal aborts, whichever comes first;
+// p goes on unheeded.
+function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
   });
 }

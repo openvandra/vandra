@@ -1,6 +1,7 @@
 import { Failure } from "@bowl42/keywire/state";
 import { expect, it } from "vitest";
 import { FileDownloads } from "./fileDownloads.ts";
+import type { PrepareClient } from "./filePrepare.ts";
 
 const file = { blob: "image/s/shown/t/0", name: "a.bin", mediaType: "", size: 4 };
 const sink = { write: async () => {}, close: async () => {}, abort: async () => {} };
@@ -22,4 +23,37 @@ it("tells a failed download as the same state each time it is asked", async () =
     expect(state).toEqual({ state: "failed", gone });
     expect(downloads.state(file.blob)).toBe(state);
   }
+});
+
+it("lets go of a download stopped while the Node is yet to take its prepare", async () => {
+  let asked!: () => void;
+  const commanded = new Promise<void>((r) => {
+    asked = r;
+  });
+  const downloads = new FileDownloads({
+    readBlob: () => Promise.reject(new Failure("unprepared", "not yet")),
+    mirror: () =>
+      ({ synced: true, get: () => undefined, close: async () => {} }) as unknown as ReturnType<
+        PrepareClient["mirror"]
+      >,
+    // The Node never answers.
+    command: () => {
+      asked();
+      return new Promise(() => {});
+    },
+  });
+  const held = { aborted: false };
+  const started = downloads.start(file, {
+    ...sink,
+    abort: async () => {
+      held.aborted = true;
+    },
+  });
+  await commanded;
+  expect(downloads.state(file.blob)).toMatchObject({ state: "preparing" });
+  downloads.cancel(file.blob);
+  await started;
+  expect(held.aborted).toBe(true);
+  expect(downloads.state(file.blob)).toEqual({ state: "idle" });
+  expect(downloads.full()).toBe(false);
 });
