@@ -122,6 +122,10 @@ func (u uploads) begin(size uint64, digest [32]byte) (*upload, error) {
 // full rejection if it is not. It runs under storeUse's lock.
 func (u uploads) admit(n uint64) error {
 	c := u.use
+	// The disk is measured where the store is, made first on a new Node.
+	if err := os.MkdirAll(u.dir, 0o700); err != nil {
+		return err
+	}
 	free := diskFree
 	if c.free != nil {
 		free = c.free

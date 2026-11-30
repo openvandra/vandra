@@ -372,3 +372,23 @@ func TestChunksKeptThatAreNotTheBlobsAreLetGoOf(t *testing.T) {
 	}
 	up.Abort(context.Background())
 }
+
+// A Node that has kept no file yet measures its disk once the store is
+// made: a copy shown and an upload sent both find room.
+func TestANewStoreTakesFiles(t *testing.T) {
+	for name, keep := range map[string]func(u uploads) error{
+		"copy": func(u uploads) error {
+			_, err := u.keep(context.Background(), strings.NewReader("shown"), 5)
+			return err
+		},
+		"upload": func(u uploads) error {
+			_, err := u.write(context.Background(), []byte("sent"))
+			return err
+		},
+	} {
+		u := uploads{dir: filepath.Join(t.TempDir(), "uploads"), limit: maxUploads, use: &storeUse{}}
+		if err := keep(u); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
