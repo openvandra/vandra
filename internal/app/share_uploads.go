@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"strings"
 
@@ -38,6 +39,7 @@ func (s shareWrites) WriteBlob(ctx context.Context, peer keywire.Peer, _ string,
 	}
 	sum := sha256.Sum256(data)
 	raw := uploadPrefix + hex.EncodeToString(sum[:])
+	kept := ""
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, g, err := a.guestGrant(tx, peer, peer.Guest.Share[:])
 		if err != nil {
@@ -58,8 +60,13 @@ func (s shareWrites) WriteBlob(ctx context.Context, peer keywire.Peer, _ string,
 			}
 			list = append(list, key)
 		}
-		if _, err := a.keepUpload(ctx, data); err != nil {
+		if kept, err = a.keepUpload(ctx, data); err != nil {
 			return err
+		}
+		// The guest's claim is to the file kept, which must be the one
+		// counted and named.
+		if kept != raw {
+			return errors.New("the file kept is not the one sent")
 		}
 		if err := putMessage(tx, sharePrivate, collection+"/"+blobKey(key), guestIdentity(s, peer)); err != nil {
 			return err
@@ -69,7 +76,7 @@ func (s shareWrites) WriteBlob(ctx context.Context, peer keywire.Peer, _ string,
 	if err != nil {
 		return "", err
 	}
-	return sharePrefix(peer) + raw, nil
+	return sharePrefix(peer) + kept, nil
 }
 
 func (a *App) guestAttachments(tx state.Tx, peer keywire.Peer, text string, attachments []*apppb.Attachment) ([]*apppb.Attachment, error) {

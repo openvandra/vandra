@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strconv"
@@ -244,3 +245,34 @@ func (h ShareTest) FollowCommand(ctx context.Context, session, task string, ch s
 	}
 	return h.App.followCommand(ctx, keywire.Peer{}, b, ch)
 }
+
+// AbortWholeUpload writes data as an upload and aborts it once whole, as a
+// client cut off before the Node answered leaves it.
+func AbortWholeUpload(a *App, data []byte) error {
+	digest, _, err := state.HashBlob(context.Background(), bytes.NewReader(data), uint64(len(data)), blobChunk)
+	if err != nil {
+		return err
+	}
+	up, err := a.up().begin(uint64(len(data)), digest)
+	if err != nil {
+		return err
+	}
+	for i := uint64(0); i*uint64(blobChunk) < uint64(len(data)); i++ {
+		start := i * uint64(blobChunk)
+		if err := up.WriteChunk(context.Background(), i, data[start:min(start+uint64(blobChunk), uint64(len(data)))]); err != nil {
+			return err
+		}
+	}
+	up.Abort(context.Background())
+	return nil
+}
+
+// UploadsHeld is the disk room uploads under way hold, and how many.
+func UploadsHeld(a *App) (uint64, int) {
+	a.uploadUse.mu.Lock()
+	defer a.uploadUse.mu.Unlock()
+	return a.uploadUse.room, len(a.uploadUse.writing)
+}
+
+// UploadChunk is the chunk size uploads are hashed in.
+var UploadChunk = blobChunk

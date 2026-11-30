@@ -175,7 +175,8 @@ func (u uploads) write(ctx context.Context, data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for i := up.Held() / uint64(blobChunk); i*uint64(blobChunk) < uint64(len(data)); i++ {
+	// From the first chunk not held: when the whole is, none.
+	for i := blobChunks(up.Held()); i*uint64(blobChunk) < uint64(len(data)); i++ {
 		start := i * uint64(blobChunk)
 		if err := up.WriteChunk(ctx, i, data[start:min(start+uint64(blobChunk), uint64(len(data)))]); err != nil {
 			up.Abort(ctx)

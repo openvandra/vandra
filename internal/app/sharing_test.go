@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/fakeagent"
@@ -152,4 +153,38 @@ func liveRows(rows []state.Row) []state.Row {
 func writeTranscript(t *testing.T, f shareFixture, text string) {
 	t.Helper()
 	must(t, os.WriteFile(filepath.Join(f.agent.Dir, sessionID+".jsonl"), []byte(text), 0o600))
+}
+
+// A guest's file whose upload was cut off once whole, its size not a
+// whole number of chunks, is kept as sent when written again: its last
+// chunk once, named and hashed as its bytes, and no room left held.
+func TestAGuestFileResumedWholeIsKeptAsSent(t *testing.T) {
+	f := sharing(t)
+	_, p := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
+	sink, err := f.GuestBlobSink(f.ctx, p, prefix(p)+"/upload")
+	must(t, err)
+	data := make([]byte, app.UploadChunk+77)
+	for i := range data {
+		data[i] = byte(i * 31)
+	}
+	must(t, app.AbortWholeUpload(f.App, data))
+	name, err := sink.WriteBlob(f.ctx, p, "", data)
+	must(t, err)
+	sum := sha256.Sum256(data)
+	id := hex.EncodeToString(sum[:])
+	if name != prefix(p)+"/upload/"+id {
+		t.Fatalf("named %s, want the file kept, %s", name, id)
+	}
+	if kept, err := os.ReadFile(filepath.Join(f.App.Uploads, id)); err != nil || !bytes.Equal(kept, data) {
+		t.Fatalf("kept %d bytes, want %d: %v", len(kept), len(data), err)
+	}
+	want := sha256.Sum256(data[:app.UploadChunk])
+	last := sha256.Sum256(data[app.UploadChunk:])
+	if h, err := os.ReadFile(filepath.Join(f.App.Uploads, "hashes", id)); err != nil || !bytes.Equal(h, append(want[:], last[:]...)) {
+		t.Fatalf("hash list %x: %v", h, err)
+	}
+	if room, writing := app.UploadsHeld(f.App); room != 0 || writing != 0 {
+		t.Fatalf("still held: %d bytes by %d uploads", room, writing)
+	}
+	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "attached", Attachments: []*apppb.Attachment{{Blob: name, Name: "f.bin"}}}))
 }
