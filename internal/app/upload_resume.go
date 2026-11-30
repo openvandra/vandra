@@ -62,6 +62,7 @@ func stateSum(at, rest []byte) [32]byte {
 // unchanged says the partial file has the last chunks the state names,
 // those written since the checkpoint before it, as they were: what came
 // before was synced before that checkpoint was kept.
+// Bytes synced before then and spoiled since on disk are not caught.
 func (up *upload) unchanged(at uint64, hashes [][32]byte) bool {
 	info, err := up.f.Stat()
 	if err != nil || uint64(info.Size()) < at {
