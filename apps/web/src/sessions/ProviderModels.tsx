@@ -38,7 +38,8 @@ type Ask = { id: string; target: ProviderTarget; dialects: string[]; secret: str
 
 // ProviderModels chooses the models a provider offers through each of its
 // dialects, from those listed for it or typed in; with none chosen, it
-// offers all listed. ready says the target resolves, saved that the Node
+// offers all listed. client is the Node that lists them, none while it
+// cannot be asked; ready says the target resolves, saved that the Node
 // can ask with the key it keeps, and listed is what it last found.
 export function ProviderModels({
   client,
@@ -50,7 +51,7 @@ export function ProviderModels({
   chosen,
   onChange,
 }: {
-  client: Remote;
+  client: Remote | undefined;
   agents: Agent[];
   ask: Ask;
   ready: boolean;
@@ -64,9 +65,11 @@ export function ProviderModels({
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
   const [typed, setTyped] = useState("");
-  const able = ready && ask.dialects.length > 0 && (saved || ask.secret !== "");
+  const able =
+    client !== undefined && ready && ask.dialects.length > 0 && (saved || ask.secret !== "");
   // Asked for only when wanted: a long list is slow to come.
   const fetchModels = async () => {
+    if (!client) return;
     setBusy(true);
     setError("");
     try {

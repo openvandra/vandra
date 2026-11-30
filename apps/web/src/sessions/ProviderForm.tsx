@@ -1,4 +1,4 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@bowl42/keywire/state";
 import { equals } from "@bufbuild/protobuf";
 import { ApiIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -42,7 +42,15 @@ import { PlanLimitsList } from "./PlanLimits.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
 import type { ProviderPreset } from "./providerCatalog.ts";
-import { everywhere, type Home, type HomeNode, type SavePlan, savePlan } from "./providerHome.ts";
+import {
+  everywhere,
+  fetchVia,
+  type Home,
+  type HomeNode,
+  type Moved,
+  saveAs,
+  savePlan,
+} from "./providerHome.ts";
 import { type Chosen, chosenFor } from "./providerModels.ts";
 import {
   agentNames,
@@ -121,55 +129,60 @@ export function ProviderForm({
   const resolves = resolution !== undefined && resolution.problems.length === 0;
   const machine = (key: string) => machines.find((m) => m.key === key);
   const plan = savePlan(provider?.id, home, keep, selected, machines);
-  const via = plan.kind === "save" ? plan.via : plan.kind === "move" ? plan.to : undefined;
   const needsKey = plan.kind !== "unreachable" && plan.needsKey;
+  // fetcher lists the models: the Node that saves, never another.
+  const fetcher = fetchVia(plan, id, machines);
+  // moved is a move to another machine left half done, to finish on retry.
+  const [moved, setMoved] = useState<Moved>();
   const ready =
     name.trim() !== "" &&
     (!endpoint || (asked && resolves)) &&
-    via !== undefined &&
+    plan.kind !== "unreachable" &&
     (!needsKey || secret.trim() !== "");
   const keptOn = "node" in keep ? machine(keep.node) : undefined;
   const users = usersOf({ kind, dialects }, agents);
   const address = providerAddress({ kind, target });
   const catalogName = (id: string) => catalogs.find((c) => c.id === id)?.name || id;
+  // A live machine's reach, when a command is about to be sent.
+  const reachable = (key: string) => machine(key)?.client.state === "connected";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!ready || busy) return;
     setBusy(true);
     setError("");
-    const out = await save(plan, (to, saved) =>
-      machine(to)!.commands.saveProvider({
-        ...saved,
-        name: name.trim(),
-        kind,
-        ...(endpoint ? { target } : {}),
-        dialects: endpoint ? dialects : [],
-        secret: secret.trim(),
-        // Models of a dialect no longer used go with it.
-        models: endpoint ? chosenFor(models, dialects) : {},
-      }),
-    );
+    const out = await saveAs(plan, id, moved, {
+      reachable,
+      save: (to, saved) =>
+        machine(to)!.commands.saveProvider({
+          ...saved,
+          name: name.trim(),
+          kind,
+          ...(endpoint ? { target } : {}),
+          dialects: endpoint ? dialects : [],
+          secret: secret.trim(),
+          // Models of a dialect no longer used go with it.
+          models: endpoint ? chosenFor(models, dialects) : {},
+        }),
+      remove: (on, id) => machine(on)!.commands.deleteProvider(id),
+      newId,
+    });
     setBusy(false);
-    if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
+    if (!out.ok) {
+      setMoved(out.moved);
+      return setError(failureText(out.failure));
+    }
+    setMoved(undefined);
     if (out.id !== provider?.id) navigate({ ...route, selection: { id: out.id } });
     setSecret("");
   };
-  // save saves the provider as plan says, through saveOn: a move saves it
-  // anew on the machine it goes to, then deletes it where it was.
-  const save = async (
-    plan: SavePlan,
-    saveOn: (to: string, p: { id: string; local: boolean }) => Promise<CommandOutcome>,
-  ): Promise<CommandOutcome & { id: string }> => {
-    if (plan.kind === "save") return { ...(await saveOn(plan.via, { id, local: plan.local })), id };
-    if (plan.kind !== "move") return { accepted: false, code: "unreachable", message: "", id };
-    const moved = newId();
-    const out = await saveOn(plan.to, { id: moved, local: true });
-    if (!out.accepted) return { ...out, id };
-    return { ...(await machine(plan.from)!.commands.deleteProvider(id)), id: moved };
-  };
+  const failureText = (f: { rejected: string } | { unreachable: string }) =>
+    "rejected" in f
+      ? t("command.rejected", { message: f.rejected })
+      : t("providers.unreachable", { node: machine(f.unreachable)?.name ?? f.unreachable });
   const removeVia = provider && savePlan(provider.id, home, home, selected, machines);
   const remove = async () => {
     if (!provider || busy || removeVia?.kind !== "save") return;
+    if (!reachable(removeVia.via)) return setError(failureText({ unreachable: removeVia.via }));
     setBusy(true);
     setError("");
     const out = await machine(removeVia.via)!.commands.deleteProvider(provider.id);
@@ -289,12 +302,14 @@ export function ProviderForm({
       </FieldGroup>
       {endpoint && (
         <ProviderModels
-          client={(via === undefined ? undefined : machine(via)?.client) ?? client}
+          client={fetcher && machine(fetcher.node)?.client}
           agents={agents}
           ask={{ id, target, dialects, secret: secret.trim() }}
           ready={resolves}
           saved={
-            provider?.target !== undefined && equals(ProviderTargetSchema, provider.target, target)
+            fetcher?.holds === true &&
+            provider?.target !== undefined &&
+            equals(ProviderTargetSchema, provider.target, target)
           }
           {...(provider
             ? {

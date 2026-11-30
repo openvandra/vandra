@@ -106,3 +106,79 @@ export function ownerName(
   const key = owners.get(id);
   return key === undefined ? undefined : (machines.find((m) => m.key === key)?.name ?? key);
 }
+
+// fetchVia is the machine whose Node lists the models of a provider saved
+// as plan says, the one that saves it, and whether that Node holds the
+// provider, to ask with the key it keeps; none while that machine cannot
+// be reached.
+export function fetchVia(
+  plan: SavePlan,
+  id: string,
+  nodes: HomeNode[],
+): { node: string; holds: boolean } | undefined {
+  if (plan.kind === "unreachable") return undefined;
+  // A move asks with the key entered: what its destination may hold under
+  // the old id is not the key moved.
+  if (plan.kind === "move") return { node: plan.to, holds: false };
+  return { node: plan.via, holds: nodes.find((n) => n.key === plan.via)?.holds.has(id) === true };
+}
+
+// Moved is a move whose destination saved the provider under moved, its
+// source not yet having deleted it: a retry saves under moved again.
+export type Moved = { from: string; to: string; id: string; moved: string };
+
+export type Outcome = { accepted: true } | { accepted: false; message: string };
+
+// SaveIO is how a save reaches the Nodes; reachable is asked when a
+// command is about to be sent, not when the save began.
+export type SaveIO = {
+  reachable: (node: string) => boolean;
+  save: (node: string, p: { id: string; local: boolean }) => Promise<Outcome>;
+  remove: (node: string, id: string) => Promise<Outcome>;
+  newId: () => string;
+};
+
+export type SaveResult =
+  | { ok: true; id: string }
+  | {
+      ok: false;
+      failure: { rejected: string } | { unreachable: string };
+      // moved is set while a move is half done.
+      moved?: Moved;
+    };
+
+// saveAs saves provider id as plan says. A move saves it on its new
+// machine, under the id of a move left half done if it goes to the same
+// one, then deletes it on its old machine if that can still be reached;
+// a command to a Node out of reach would wait to be sent, maybe long after.
+export async function saveAs(
+  plan: SavePlan,
+  id: string,
+  pending: Moved | undefined,
+  io: SaveIO,
+): Promise<SaveResult> {
+  if (plan.kind === "unreachable") return { ok: false, failure: { unreachable: plan.node } };
+  const send = async (node: string, run: () => Promise<Outcome>) =>
+    io.reachable(node) ? await run() : { accepted: false as const, unreachable: node };
+  if (plan.kind === "save") {
+    const out = await send(plan.via, () => io.save(plan.via, { id, local: plan.local }));
+    return out.accepted ? { ok: true, id } : { ok: false, failure: failureOf(out) };
+  }
+  const again = pending?.id === id && pending.from === plan.from && pending.to === plan.to;
+  const moved: Moved = {
+    from: plan.from,
+    to: plan.to,
+    id,
+    moved: again ? pending.moved : io.newId(),
+  };
+  const saved = await send(plan.to, () => io.save(plan.to, { id: moved.moved, local: true }));
+  if (!saved.accepted) return { ok: false, failure: failureOf(saved), ...(again ? { moved } : {}) };
+  const out = await send(plan.from, () => io.remove(plan.from, id));
+  return out.accepted
+    ? { ok: true, id: moved.moved }
+    : { ok: false, failure: failureOf(out), moved };
+}
+
+const failureOf = (
+  out: { accepted: false; message: string } | { accepted: false; unreachable: string },
+) => ("unreachable" in out ? { unreachable: out.unreachable } : { rejected: out.message });
