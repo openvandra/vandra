@@ -16,6 +16,7 @@ import {
   type ModelPickerLabels,
   ModelPicker as Picker,
 } from "@/components/model-picker";
+import { toast } from "@/components/ui/toast";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
@@ -372,7 +373,6 @@ export function ModelPicker({
   );
   const row = limitsFor(limits, { provider: value.provider, agent: agent.id }, providers);
   const window = current ? undefined : tightestWindow(row);
-  const elsewhere = machine && machine !== bridging?.machines[0] ? machine : undefined;
 
   const bridgeLabel = (bridge: Bridge) => {
     const m = bridging?.machines.find((m) => m.node === bridge.node);
@@ -385,8 +385,12 @@ export function ModelPicker({
     try {
       const id = await openBridge(bridging.client, { ...bridge, name: bridgeLabel(bridge) });
       setPending({ choice: { provider: id, model, effort: "" }, agent: agent.id });
-    } catch {
-      // The Node keeps the session's choice as it was.
+    } catch (error) {
+      // The Node keeps the session's choice as it was: say so.
+      toast.add({
+        title: t("model.bridgeFailed"),
+        description: error instanceof Error ? error.message : String(error),
+      });
     }
   };
   const chooseModel = (target: CustomTarget, id: string) => {
@@ -434,8 +438,10 @@ export function ModelPicker({
             }
           : {})}
         triggerEnd={
-          elsewhere ? (
-            <NodeName node={{ key: elsewhere.node, name: elsewhere.name, os: elsewhere.os }} />
+          // A bridge says the machine that answers, this one too: its
+          // choices are named as this machine's are.
+          machine ? (
+            <NodeName node={{ key: machine.node, name: machine.name, os: machine.os }} />
           ) : (
             window && <LimitBar window={window} />
           )
@@ -445,7 +451,7 @@ export function ModelPicker({
         // A field takes its row. Otherwise the first to give way on a
         // narrow toolbar, its name before its plan's bar: the send
         // button's group gave way with it, and ran past the composer.
-        className={field ? "min-w-0 flex-1" : elsewhere ? "shrink-0" : "shrink-999"}
+        className={field ? "min-w-0 flex-1" : machine ? "shrink-0" : "shrink-999"}
         showGroupIcon={marked || !!current}
         // Among several providers, which one the model is from.
         showGroup={local.length > 1}

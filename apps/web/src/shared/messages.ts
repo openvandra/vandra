@@ -728,6 +728,7 @@ const en = {
   "model.otherLabel": "Model id",
   "model.otherUse": "Use",
   "model.bridge": "Bridge to another agent",
+  "model.bridgeFailed": "Could not bridge to that agent",
   "network.title": "Network",
   "network.summary": "{machines} machines, {devices} devices · {relays} relays",
   "network.map": "How the Network is connected",

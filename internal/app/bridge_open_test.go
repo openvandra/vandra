@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -192,4 +193,24 @@ func TestBridgeKeepsOneBridgePerEngine(t *testing.T) {
 			t.Errorf("bridge %v: %v", m, err)
 		}
 	}
+}
+
+func TestBridgeOpensWhateverTheLengthOfItsName(t *testing.T) {
+	one, _, _, twoNodes := bridgeNodes(t)
+	// 71 bytes, the 64th inside the second "·".
+	long := "lab-machine · Claude Code · Claude (Ultra, long account name · work)"
+	id, err := one.app.openBridge(one.ctx, &apppb.OpenBridge{Node: twoNodes.self.String(), Engine: "gate", EngineProvider: relay, Name: long})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range one.rows(providers) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) == nil && p.GetId() == id {
+			if name := p.GetName(); len(name) > maxProviderName || !utf8.ValidString(name) || !strings.HasPrefix(long, name) {
+				t.Fatalf("named %q", name)
+			}
+			return
+		}
+	}
+	t.Fatal("no bridge kept")
 }

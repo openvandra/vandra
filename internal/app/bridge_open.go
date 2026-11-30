@@ -105,6 +105,8 @@ func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, erro
 	} else {
 		name += " · " + m.GetEngine()
 	}
+	// Only a label, of names that may each be long: cut, not refused.
+	name = truncate(name, maxProviderName)
 	id = uri.NewID().String()
 	save := &apppb.SaveProvider{Id: id, Name: name, Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE,
 		Node: node.String(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider()}
