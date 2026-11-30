@@ -17,6 +17,7 @@ import type { NodeModel } from "./nodeModels.ts";
 import { LimitPercentage } from "./PlanLimits.tsx";
 import { accountLimits, networkLimits, noPlanLimits, tightestWindow } from "./planLimits.ts";
 import { catalogPresets } from "./providerCatalog.ts";
+import { networkProviders, ownerName } from "./providerHome.ts";
 import {
   ownOffCount,
   ownOffLabel,
@@ -197,7 +198,10 @@ export function AreaSidebar({
     ];
   } else {
     const model = models.get(selected);
-    const providers = model?.providers ?? [];
+    const { providers, owners } = networkProviders(
+      [...models].map(([key, m]) => [key, m.providers]),
+      selected,
+    );
     const limits = networkLimits(
       model?.limits ?? noPlanLimits,
       [...models].flatMap(([key, m]) => (key === selected ? [] : [m.limits])),
@@ -214,7 +218,7 @@ export function AreaSidebar({
       })),
     );
     const shown = route.kind === "providers" ? route.selection : undefined;
-    const here = nodes.find((n) => n.entry.key === selected)?.entry.name ?? "";
+    const machines = nodes.map((n) => n.entry);
     const row = (p: ProviderPlace) => {
       const to = placeRoute(p, selected === entryKey ? undefined : selected);
       const off = p.node && ownOffCount(p.node);
@@ -234,8 +238,8 @@ export function AreaSidebar({
                   <LimitPercentage window={tightestWindow(accountLimits(limits, p.provider))!} />
                 ),
               }
-            : p.provider?.local
-              ? { count: providerReach(p.provider, here) }
+            : p.provider && owners.has(p.provider.id)
+              ? { count: providerReach(ownerName(machines, owners, p.provider.id)) }
               : p.provider?.keyHint
                 ? { count: <span className="font-mono">{p.provider.keyHint}</span> }
                 : {}),

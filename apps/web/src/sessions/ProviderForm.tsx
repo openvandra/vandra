@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { equals } from "@bufbuild/protobuf";
 import { ApiIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -29,12 +29,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { t } from "../shared/messages.ts";
+import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PlanLimitsList } from "./PlanLimits.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
 import type { ProviderPreset } from "./providerCatalog.ts";
+import { everywhere, type Home, type HomeNode, type SavePlan, savePlan } from "./providerHome.ts";
 import { type Chosen, chosenFor } from "./providerModels.ts";
 import {
   agentNames,
@@ -46,6 +54,14 @@ import {
 import { dialectsOf, draftOf, type TargetDraft, targetOf } from "./providerTarget.ts";
 import { navigate, type Route, routeHref } from "./route.ts";
 
+// ProviderMachine is a machine of the Network a provider can be kept on,
+// with its Node's client and commands, which save it there.
+export type ProviderMachine = HomeNode & { os?: string; client: Remote; commands: AppCommands };
+
+// allMachines is the choice of keeping a provider on every machine.
+// Node keys are hex, never this.
+const allMachines = "all";
+
 // resolveAfter is how long a target rests before the Node resolves it.
 const resolveAfter = 300;
 
@@ -55,9 +71,10 @@ export function ProviderForm({
   provider,
   preset,
   catalogs,
-  commands,
+  machines,
+  selected,
+  home,
   route,
-  node,
   usage,
   page = false,
 }: {
@@ -68,10 +85,12 @@ export function ProviderForm({
   // catalogs are the catalogued providers offered, to set one up from a
   // URL typed as a relay's.
   catalogs: CatalogProvider[];
-  commands: AppCommands;
+  // machines are the Network's; selected is the one the page is viewed on,
+  // and home where the provider is kept now.
+  machines: ProviderMachine[];
+  selected: string;
+  home: Home;
   route: Extract<Route, { kind: "providers" }>;
-  // node names the Node the provider is saved on.
-  node: string;
   // usage is what was seen of an account's plan.
   usage?: ProviderLimits | undefined;
   // page is set where the form is the whole page, its name the page's heading.
@@ -84,7 +103,7 @@ export function ProviderForm({
   const [name, setName] = useState(provider?.name ?? preset?.name ?? "");
   const [draft, setDraft] = useState<TargetDraft>(() => draftOf(provider, preset?.catalog?.id));
   const [secret, setSecret] = useState("");
-  const [local, setLocal] = useState(provider?.local ?? false);
+  const [keep, setKeep] = useState<Home>(home);
   const [models, setModels] = useState<Chosen>(() =>
     Object.fromEntries(Object.entries(provider?.models ?? {}).map(([d, m]) => [d, m.ids])),
   );
@@ -100,10 +119,16 @@ export function ProviderForm({
     endpoint && dialects.length > 0 && (draft.kind === "catalog" || draft.baseUrl.trim() !== "");
   const resolution = useResolution(client, asked ? target : undefined, dialects);
   const resolves = resolution !== undefined && resolution.problems.length === 0;
+  const machine = (key: string) => machines.find((m) => m.key === key);
+  const plan = savePlan(provider?.id, home, keep, selected, machines);
+  const via = plan.kind === "save" ? plan.via : plan.kind === "move" ? plan.to : undefined;
+  const needsKey = plan.kind !== "unreachable" && plan.needsKey;
   const ready =
     name.trim() !== "" &&
     (!endpoint || (asked && resolves)) &&
-    (provider !== undefined || secret.trim() !== "");
+    via !== undefined &&
+    (!needsKey || secret.trim() !== "");
+  const keptOn = "node" in keep ? machine(keep.node) : undefined;
   const users = usersOf({ kind, dialects }, agents);
   const address = providerAddress({ kind, target });
   const catalogName = (id: string) => catalogs.find((c) => c.id === id)?.name || id;
@@ -112,27 +137,42 @@ export function ProviderForm({
     if (!ready || busy) return;
     setBusy(true);
     setError("");
-    const out = await commands.saveProvider({
-      id,
-      name: name.trim(),
-      kind,
-      ...(endpoint ? { target } : {}),
-      dialects: endpoint ? dialects : [],
-      secret: secret.trim(),
-      // Models of a dialect no longer used go with it.
-      models: endpoint ? chosenFor(models, dialects) : {},
-      local,
-    });
+    const out = await save(plan, (to, saved) =>
+      machine(to)!.commands.saveProvider({
+        ...saved,
+        name: name.trim(),
+        kind,
+        ...(endpoint ? { target } : {}),
+        dialects: endpoint ? dialects : [],
+        secret: secret.trim(),
+        // Models of a dialect no longer used go with it.
+        models: endpoint ? chosenFor(models, dialects) : {},
+      }),
+    );
     setBusy(false);
     if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
-    if (!provider) navigate({ ...route, selection: { id } });
+    if (out.id !== provider?.id) navigate({ ...route, selection: { id: out.id } });
     setSecret("");
   };
+  // save saves the provider as plan says, through saveOn: a move saves it
+  // anew on the machine it goes to, then deletes it where it was.
+  const save = async (
+    plan: SavePlan,
+    saveOn: (to: string, p: { id: string; local: boolean }) => Promise<CommandOutcome>,
+  ): Promise<CommandOutcome & { id: string }> => {
+    if (plan.kind === "save") return { ...(await saveOn(plan.via, { id, local: plan.local })), id };
+    if (plan.kind !== "move") return { accepted: false, code: "unreachable", message: "", id };
+    const moved = newId();
+    const out = await saveOn(plan.to, { id: moved, local: true });
+    if (!out.accepted) return { ...out, id };
+    return { ...(await machine(plan.from)!.commands.deleteProvider(id)), id: moved };
+  };
+  const removeVia = provider && savePlan(provider.id, home, home, selected, machines);
   const remove = async () => {
-    if (!provider || busy) return;
+    if (!provider || busy || removeVia?.kind !== "save") return;
     setBusy(true);
     setError("");
-    const out = await commands.deleteProvider(provider.id);
+    const out = await machine(removeVia.via)!.commands.deleteProvider(provider.id);
     setBusy(false);
     if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
     navigate({ kind: "providers", ...(route.node ? { node: route.node } : {}) });
@@ -147,7 +187,7 @@ export function ProviderForm({
           </Heading>
           <p className="break-words text-muted-foreground text-xs">
             {[
-              providerReach({ local }, node),
+              providerReach(keptOn?.name),
               users.length > 0 ? agentNames(users) : t("providers.unused"),
               address,
             ]
@@ -197,7 +237,7 @@ export function ProviderForm({
             spellCheck={false}
             onChange={(e) => setSecret(e.target.value)}
           />
-          {provider && (
+          {provider && !needsKey && (
             <FieldDescription>
               {provider.keyHint
                 ? t("providers.keepSecret", { hint: provider.keyHint })
@@ -206,16 +246,50 @@ export function ProviderForm({
           )}
         </Field>
         <Field orientation="responsive">
-          <FieldLabel htmlFor="provider-local">{t("providers.keepOn", { node })}</FieldLabel>
-          <div className="flex">
-            <Switch id="provider-local" checked={local} onCheckedChange={setLocal} />
-          </div>
+          <FieldLabel>{t("providers.keptOn")}</FieldLabel>
+          <Select
+            items={[
+              { value: allMachines, label: t("providers.everywhere") },
+              ...machines.map((m) => ({ value: m.key, label: m.name })),
+            ]}
+            value={"node" in keep ? keep.node : allMachines}
+            onValueChange={(v) => {
+              if (typeof v === "string") setKeep(v === allMachines ? everywhere : { node: v });
+            }}
+          >
+            <SelectTrigger className="w-full min-w-0" aria-label={t("providers.keptOn")}>
+              <SelectValue>
+                {keptOn ? (
+                  <span className="flex items-center gap-2">
+                    <NodeIcon os={keptOn.os} />
+                    {keptOn.name}
+                  </span>
+                ) : (
+                  t("providers.everywhere")
+                )}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={allMachines}>{t("providers.everywhere")}</SelectItem>
+              {machines.map((m) => (
+                <SelectItem key={m.key} value={m.key}>
+                  <NodeIcon os={m.os} />
+                  {m.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {plan.kind === "unreachable" && (
+            <FieldError>
+              {t("providers.unreachable", { node: machine(plan.node)?.name ?? plan.node })}
+            </FieldError>
+          )}
         </Field>
         {error && <FieldError>{error}</FieldError>}
       </FieldGroup>
       {endpoint && (
         <ProviderModels
-          client={client}
+          client={(via === undefined ? undefined : machine(via)?.client) ?? client}
           agents={agents}
           ask={{ id, target, dialects, secret: secret.trim() }}
           ready={resolves}
@@ -249,7 +323,7 @@ export function ProviderForm({
           <Button
             type="button"
             variant="destructive"
-            disabled={busy}
+            disabled={busy || removeVia?.kind !== "save"}
             onClick={() => setDeleting(true)}
           >
             {t("providers.delete")}

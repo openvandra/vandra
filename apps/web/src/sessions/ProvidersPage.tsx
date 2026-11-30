@@ -1,14 +1,15 @@
 import type { Remote } from "@bowl42/keywire/state";
-import type { Agent, AppCommands, Provider } from "@vandra/app";
+import type { Agent, AppCommands } from "@vandra/app";
 import { useEffect } from "react";
 import { AgentAppHeader, useAgentAppLayout } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { t } from "../shared/messages.ts";
 import { OwnConfigurations } from "./OwnConfiguration.tsx";
-import { ProviderForm } from "./ProviderForm.tsx";
+import { ProviderForm, type ProviderMachine } from "./ProviderForm.tsx";
 import { ProviderNav } from "./ProviderNav.tsx";
 import { accountLimits, type PlanLimits } from "./planLimits.ts";
 import { catalogPresets, presetOf } from "./providerCatalog.ts";
+import { homeOf, type NetworkProviders, ownerName } from "./providerHome.ts";
 import { type OwnNode, ownAgents, providerPlaces } from "./providerPlaces.ts";
 import { agentNames, spokenDialects, usesProviders } from "./providers.ts";
 import { navigate, type Route, routeHref } from "./route.ts";
@@ -19,7 +20,8 @@ export function ProvidersPage({
   agents,
   node,
   ownNodes,
-  providers,
+  machines,
+  network,
   commands,
   route,
   limits,
@@ -30,7 +32,10 @@ export function ProvidersPage({
   // configurations are listed.
   node: OwnNode;
   ownNodes: OwnNode[];
-  providers: Provider[];
+  // machines are those a provider can be kept on, and network the
+  // providers of all of them.
+  machines: ProviderMachine[];
+  network: NetworkProviders;
   commands: AppCommands;
   route: Extract<Route, { kind: "providers" }>;
   limits: PlanLimits;
@@ -39,6 +44,7 @@ export function ProvidersPage({
   // they are a page too, before a provider's.
   const phone = useAgentAppLayout().phone;
   const catalog = useProviderCatalog(client, spokenDialects(agents));
+  const { providers, owners } = network;
   const presets = catalogPresets(catalog, agents, providers);
   const places = providerPlaces(providers, presets, ownNodes);
   const listed = [...places.services, ...places.compatible, ...places.accounts];
@@ -85,9 +91,10 @@ export function ProvidersPage({
               provider={provider}
               preset={preset}
               catalogs={catalog?.providers ?? []}
-              commands={commands}
+              machines={machines}
+              selected={node.key}
+              home={homeOf(owners, provider?.id)}
               route={route}
-              node={node.name}
               usage={provider && accountLimits(limits, provider)}
               page
             />
@@ -114,7 +121,7 @@ export function ProvidersPage({
             places={places}
             route={route}
             limits={limits}
-            node={node.name}
+            ownerName={(id) => ownerName(machines, owners, id)}
           />
         )}
       </AgentAppPage>

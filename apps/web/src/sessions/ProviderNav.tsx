@@ -33,22 +33,25 @@ type Props = {
   limits: PlanLimits;
   places: ProviderPlaces;
   route: Extract<Route, { kind: "providers" }>;
-  // node names the Node whose providers are listed.
-  node: string;
+  // ownerName names the machine a provider is kept on alone.
+  ownerName: (id: string) => string | undefined;
 };
 
 // phoneColumns are a row's on a page of its own, after its name: the
 // agents that use it, its key, and its models.
 const phoneColumns = 4;
 
-export function ProviderNav({ agents, limits, places, route, node }: Props) {
+export function ProviderNav({ agents, limits, places, route, ownerName }: Props) {
   return (
     <nav aria-label={t("providers.title")} className="flex flex-1 shrink-0 flex-col gap-8">
       {placeSections(places).map((section) => (
         <AgentAppProjectSection key={section.id} title={section.title}>
           <ItemGroup columns={phoneColumns}>
             {section.places.map((place) => (
-              <ProviderLink key={placeKey(place)} {...{ agents, limits, route, place, node }} />
+              <ProviderLink
+                key={placeKey(place)}
+                {...{ agents, limits, route, place, ownerName }}
+              />
             ))}
           </ItemGroup>
         </AgentAppProjectSection>
@@ -64,8 +67,8 @@ function ProviderLink({
   limits,
   route,
   place,
-  node,
-}: Pick<Props, "agents" | "limits" | "route" | "node"> & { place: ProviderPlace }) {
+  ownerName,
+}: Pick<Props, "agents" | "limits" | "route" | "ownerName"> & { place: ProviderPlace }) {
   const href = routeHref(placeRoute(place, route.node));
   const selected = href === routeHref(route);
   const { provider, preset } = place;
@@ -73,6 +76,7 @@ function ProviderLink({
   const users = about ? usersOf(about, agents) : [];
   const strong = provider || place.node || selected;
   const window = provider && tightestWindow(accountLimits(limits, provider));
+  const owner = provider && ownerName(provider.id);
   return (
     <Item
       role="listitem"
@@ -96,9 +100,9 @@ function ProviderLink({
           >
             {place.name}
           </ItemLink>
-          {provider?.local && (
+          {owner !== undefined && (
             <span className="shrink-0 font-normal text-muted-foreground text-xs">
-              {providerReach(provider, node)}
+              {providerReach(owner)}
             </span>
           )}
           {about && (

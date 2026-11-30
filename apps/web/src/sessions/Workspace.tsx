@@ -79,6 +79,7 @@ import {
   withArchived,
 } from "./projects.ts";
 import { projectsList } from "./projectsList.ts";
+import { networkProviders } from "./providerHome.ts";
 import type { OwnNode } from "./providerPlaces.ts";
 import { everyAgent, providersFor } from "./providers.ts";
 import { RelayPage } from "./RelayPage.tsx";
@@ -629,7 +630,25 @@ export function Workspace({
         ownNodes={nodes.map((n) =>
           ownNodeOf(n.entry, models.get(n.entry.key)?.agents ?? [], entryKey),
         )}
-        providers={providers}
+        machines={nodes.flatMap((n) => {
+          const m = models.get(n.entry.key);
+          if (!m) return [];
+          return [
+            {
+              key: n.entry.key,
+              name: n.entry.name,
+              ...(n.entry.os ? { os: n.entry.os } : {}),
+              reachable: n.entry.state === "connected",
+              holds: new Set(m.providers.map((p) => p.id)),
+              client: n.client,
+              commands: m.commands,
+            },
+          ];
+        })}
+        network={networkProviders(
+          [...models].map(([key, m]) => [key, m.providers]),
+          selected.entry.key,
+        )}
         commands={commands}
         route={route}
         limits={limits}
