@@ -16,7 +16,10 @@ const kept = new Set(["session.send"]);
 // asking: one older waits for the user to send it or let it go.
 export const staleAfterMs = 24 * 60 * 60 * 1000;
 
-// maxKeptFileBytes bounds the files kept with messages yet to go, in all.
+// maxKeptFileBytes bounds the files kept in the browser's storage with
+// messages yet to go, in all: a copy each, so that they outlast a reload.
+// Files past it are held only by reference, never copied, and lost to a
+// reload: their message then waits for the user to attach them again.
 export const maxKeptFileBytes = 64 << 20;
 
 // Upload waits, while it fails, from minUploadWaitMs doubling to
@@ -32,13 +35,17 @@ export type MessageFile = { name: string; at: number } & (
 );
 
 // KeptFile is a file of a kept message: its blob once uploaded, its data
-// until then.
+// until then if it is kept in storage, neither if it is held in memory.
 interface KeptFile {
   name: string;
   at: number;
   blob?: string;
   data?: Blob;
 }
+
+// lostCode refuses a message whose file was held only in memory, before
+// the page was loaded again.
+const lostCode = "lost";
 
 // Stored is a kept command as IndexedDB holds it, by its id in hex.
 interface Stored extends PendingCommand {
@@ -86,6 +93,9 @@ export class KeptCommands {
   readonly #client: Pick<Remote, "command" | "withdraw" | "resume" | "watchPending" | "watch">;
   readonly #now: () => number;
   readonly #upload: (data: Blob) => Promise<string>;
+  // #memory are the files of kept messages held only here, by the
+  // command's id and the file's place in it.
+  readonly #memory = new Map<string, Map<number, Blob>>();
   // #uploading are the uploads of files already under way as they were
   // sent, by the command's id and the file's place in it.
   readonly #uploading = new Map<string, Map<number, Promise<string>>>();
@@ -161,8 +171,7 @@ export class KeptCommands {
 
   // sendMessage sends text to session with files, some perhaps yet to be
   // uploaded: kept with it, they are uploaded first, in order, and it goes
-  // once they all are. What would keep more than maxKeptFileBytes of files
-  // is refused here.
+  // once they all are. Those past maxKeptFileBytes are held only in memory.
   sendMessage(
     sessionId: string,
     text: string,
@@ -174,16 +183,10 @@ export class KeptCommands {
       "blob" in f ? [{ blob: f.blob, name: f.name, at: f.at }] : [],
     );
     if (uploaded.length === files.length) return this.command("session.send", message(uploaded));
-    const bytes = (fs: KeptFile[] | MessageFile[]) =>
-      fs.reduce((n, f) => n + ("data" in f && f.data ? f.data.size : 0), 0);
-    let keeping = bytes(files);
-    for (const s of this.#held.values()) keeping += bytes(s.files ?? []);
-    if (keeping > maxKeptFileBytes)
-      return Promise.resolve({
-        accepted: false,
-        code: "too_large",
-        message: "too many files are waiting to be sent",
-      });
+    let keeping = 0;
+    for (const s of this.#held.values())
+      for (const f of s.files ?? []) keeping += f.data?.size ?? 0;
+    const memory = new Map<number, Blob>();
     const atMs = this.#now();
     const s: Stored = {
       node: this.#node,
@@ -192,12 +195,17 @@ export class KeptCommands {
       id: newCommandId(),
       sinceMs: atMs,
       atMs,
-      files: files.map((f) =>
-        "blob" in f
-          ? { name: f.name, at: f.at, blob: f.blob }
-          : { name: f.name, at: f.at, data: f.data },
-      ),
+      files: files.map((f, i) => {
+        if ("blob" in f) return { name: f.name, at: f.at, blob: f.blob };
+        if (keeping + f.data.size > maxKeptFileBytes) {
+          memory.set(i, f.data);
+          return { name: f.name, at: f.at };
+        }
+        keeping += f.data.size;
+        return { name: f.name, at: f.at, data: f.data };
+      }),
     };
+    if (memory.size) this.#memory.set(hex(s.id), memory);
     const uploading = new Map<number, Promise<string>>();
     files.forEach((f, i) => {
       if ("upload" in f && f.upload) uploading.set(i, f.upload);
@@ -226,6 +234,7 @@ export class KeptCommands {
           return [];
         }
         const files = s.files ?? [];
+        const memory = this.#memory.get(hex(s.id));
         return [
           {
             id: hex(s.id),
@@ -235,7 +244,10 @@ export class KeptCommands {
               ...m.attachments.map(({ blob, name }) => ({ blob, name })),
               ...files.flatMap(({ blob, name }) => (blob ? [{ blob, name }] : [])),
             ],
-            waiting: files.flatMap(({ data, name }) => (data ? [{ name, data }] : [])),
+            waiting: files.flatMap(({ data, name }, i) => {
+              const held = data ?? memory?.get(i);
+              return held ? [{ name, data: held }] : [];
+            }),
             atMs: s.atMs,
             stale: this.#now() - s.atMs >= staleAfterMs,
             ...(s.rejected ? { rejected: s.rejected } : {}),
@@ -252,6 +264,7 @@ export class KeptCommands {
     if (!s) return;
     this.#held.delete(id);
     this.#uploading.delete(id);
+    this.#memory.delete(id);
     this.#client.withdraw(s.id);
     void this.#delete(id);
     this.#onChange();
@@ -272,6 +285,9 @@ export class KeptCommands {
       delete again.epoch;
       this.#held.delete(id);
       void this.#delete(id);
+      const memory = this.#memory.get(id);
+      this.#memory.delete(id);
+      if (memory) this.#memory.set(hex(again.id), memory);
     }
     this.#held.set(hex(again.id), again);
     void this.#put(again);
@@ -307,6 +323,7 @@ export class KeptCommands {
     if (this.#held.get(key) !== s) return out;
     if (out.accepted || heard) {
       this.#held.delete(key);
+      this.#memory.delete(key);
       void this.#delete(key);
     } else {
       s.rejected = out.message;
@@ -318,7 +335,8 @@ export class KeptCommands {
 
   // #uploadFiles uploads s's files yet to be, one at a time, and puts
   // them all in its payload. A failed upload is tried again, unless the
-  // Node said the file is too large: that refuses the message. It gives up
+  // Node said the file is too large or its disk full, or the file was
+  // held in memory before a reload: that refuses the message. It gives up
   // once s is let go or the commands close.
   async #uploadFiles(s: Stored): Promise<CommandOutcome | undefined> {
     const key = hex(s.id);
@@ -326,19 +344,23 @@ export class KeptCommands {
     for (const [i, f] of files.entries()) {
       if (f.blob !== undefined) continue;
       let upload = this.#uploading.get(key)?.get(i);
+      const data = f.data ?? this.#memory.get(key)?.get(i);
+      if (!data) return { accepted: false, code: lostCode, message: `attach ${f.name} again` };
       let wait = minUploadWaitMs;
       for (;;) {
         if (this.#closed || this.#held.get(key) !== s) return undefined;
         try {
-          f.blob = await (upload ?? this.#upload(f.data!));
+          f.blob = await (upload ?? this.#upload(data));
           delete f.data;
+          this.#memory.get(key)?.delete(i);
           await this.#put(s);
           this.#onChange();
           break;
         } catch (err) {
           upload = undefined;
-          if ((err as { code?: string }).code === "too_large")
-            return { accepted: false, code: "too_large", message: (err as Error).message };
+          const code = (err as { code?: string }).code;
+          if (code === "too_large" || code === "full")
+            return { accepted: false, code, message: (err as Error).message };
           await this.#linkedOr(wait);
           wait = Math.min(wait * 2, maxUploadWaitMs);
         }

@@ -248,18 +248,40 @@ it("takes a message with files at once, uploading them after, across a restart",
   ]);
 });
 
-it("refuses files past what it keeps, and stops uploading a message let go", async () => {
+it("holds a file past what it keeps in memory only, asking for it again after a restart", async () => {
+  storage();
+  const before = client();
+  const one = new KeptCommands("n", before, Date.now, uploads().upload);
+  await one.start(() => {});
+  const big = {
+    size: maxKeptFileBytes + 1,
+    arrayBuffer: () => Promise.reject(new Error("read whole")),
+  } as Blob;
+  void one.sendMessage("s1", "x", [{ name: "big.iso", at: 0, data: big }]);
+  await settle();
+  expect(one.unsent()).toMatchObject([{ text: "x", waiting: [{ name: "big.iso", data: big }] }]);
+  const stored = (await transaction([OUTBOX], "readonly", (tx) =>
+    tx.objectStore(OUTBOX).getAll(),
+  )) as { files: { data?: Blob }[] }[];
+  expect(stored[0]?.files[0]?.data).toBeUndefined();
+  one.close();
+  const after = client();
+  const online = uploads();
+  online.letThrough();
+  const two = new KeptCommands("n", after, Date.now, online.upload);
+  await two.start(() => {});
+  await vi.waitFor(() =>
+    expect(two.unsent()).toMatchObject([{ text: "x", rejected: "attach big.iso again" }]),
+  );
+  expect(after.sent).toHaveLength(0);
+});
+
+it("stops uploading a message let go", async () => {
   storage();
   const c = client();
   const offline = uploads();
   const kept = new KeptCommands("n", c, Date.now, offline.upload);
   await kept.start(() => {});
-  const big = { size: maxKeptFileBytes + 1, arrayBuffer: async () => new ArrayBuffer(0) } as Blob;
-  expect(await kept.sendMessage("s1", "x", [{ name: "big", at: 0, data: big }])).toMatchObject({
-    accepted: false,
-    code: "too_large",
-  });
-  expect(kept.unsent()).toEqual([]);
   const out = kept.sendMessage("s1", "y", [{ name: "f", at: 0, data: new Blob(["f"]) }]);
   await settle();
   kept.remove(kept.unsent()[0]!.id);
