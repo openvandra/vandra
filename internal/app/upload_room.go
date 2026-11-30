@@ -73,6 +73,32 @@ func (u uploads) openReading(id string) (*os.File, func(), error) {
 	}, nil
 }
 
+// publish names the copy at tmp, with its hash list, as the file id,
+// under the lock eviction takes. If the store has the file already, a
+// reader may hold it: it is kept, as used now, and the copy is left to
+// be removed, rather than one put in its place that the store would no
+// longer see.
+func (u uploads) publish(tmp, id string, hashes [][32]byte) error {
+	u.use.mu.Lock()
+	defer u.use.mu.Unlock()
+	path := filepath.Join(u.dir, id)
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+		u.touch(id)
+		if u.readHashes(id, uint64(len(hashes))) != nil {
+			return nil
+		}
+		return u.keepHashes(id, hashes)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if err := u.keepHashes(id, hashes); err != nil {
+		return err
+	}
+	u.touch(id)
+	return nil
+}
+
 // evict lets go of the files least recently used, but never keep nor
 // those being read, until those left and room fit the budget, and says
 // whether they do. It runs under u.use.mu.

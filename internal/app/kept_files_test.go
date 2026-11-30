@@ -344,3 +344,37 @@ func TestAFileOpenedToBeReadIsNotLetGoOf(t *testing.T) {
 		t.Fatalf("let go of while being read: %v", err)
 	}
 }
+
+// The same bytes kept again while a read holds them are the file read,
+// not another put in its place, which the store would no longer count.
+func TestTheSameBytesKeptAgainAreTheFileRead(t *testing.T) {
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 4 << 20, use: &storeUse{}}
+	data := bytes.Repeat([]byte{'s'}, 1<<20)
+	id, err := u.keep(ctx, bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok, err := u.open(ctx, id)
+	if err != nil || !ok {
+		t.Fatalf("open: %v, %v", ok, err)
+	}
+	defer func() { _ = r.Close() }()
+	held, err := r.(*verifiedBlob).f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		again, err := u.keep(ctx, bytes.NewReader(data), int64(len(data)))
+		if err != nil || again != id {
+			t.Fatalf("kept again as %s: %v", again, err)
+		}
+	}
+	named, err := os.Stat(filepath.Join(u.dir, id))
+	if err != nil || !os.SameFile(held, named) {
+		t.Fatalf("the file read was replaced: %v", err)
+	}
+	if on := onDisk(t, u.dir); on != int64(len(data)) {
+		t.Fatalf("%d bytes on disk", on)
+	}
+}

@@ -82,14 +82,10 @@ func (u uploads) keep(ctx context.Context, in io.Reader, size int64) (string, er
 		return "", err
 	}
 	id, hashes := h.finish()
-	if err := os.Rename(out.Name(), filepath.Join(u.dir, id)); err != nil {
-		return "", err
-	}
-	if err := u.keepHashes(id, hashes); err != nil {
+	if err := u.publish(out.Name(), id, hashes); err != nil {
 		return "", err
 	}
 	release()
-	u.touch(id)
 	u.trim(id)
 	return id, nil
 }
