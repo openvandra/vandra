@@ -7,6 +7,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"google.golang.org/protobuf/proto"
 )
 
 func localEndpoint() *apppb.SaveProvider {
@@ -84,4 +85,23 @@ func TestABridgeCannotBeMarkedLocal(t *testing.T) {
 	two.reject("invalid", "provider.save", bridge)
 	bridge.Local = false
 	two.must("provider.save", bridge)
+}
+
+func TestAKeyMadeLocalDuringAPullIsNotGiven(t *testing.T) {
+	_, two, oneNodes := newSharingNodes(t)
+	two.must("provider.save", endpoint())
+	turned := localEndpoint()
+	turned.Secret = "sk-test-3333333333333333ijkl"
+	// The save lands after the pull listed the provider as shared.
+	providersListed = func() {
+		providersListed = func() {}
+		two.must("provider.save", turned)
+	}
+	t.Cleanup(func() { providersListed = func() {} })
+	b, err := providerPuller{two.app}.Query(two.ctx, keywire.Peer{Role: keywire.RoleOwner, Node: oneNodes.self},
+		mustMarshal(&apppb.PullProviders{Ids: []string{pid}}))
+	got := &apppb.SharedProviders{}
+	if err != nil || proto.Unmarshal(b, got) != nil || len(got.GetProviders()) != 0 {
+		t.Fatalf("pulled %v, %v", got.GetProviders(), err)
+	}
 }
