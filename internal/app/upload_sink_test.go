@@ -313,3 +313,62 @@ func TestAnUploadMakesRoomOfFilesNoMessageNames(t *testing.T) {
 		t.Fatalf("the old file is kept: %v", err)
 	}
 }
+
+// A partial file whose saved state, or whose last chunks, are not as they
+// were kept starts again from nothing, and is kept as the bytes sent.
+func TestAPartialFileNotAsKeptStartsAgain(t *testing.T) {
+	s := newSynthetic(3<<20 + 5)
+	for name, spoil := range map[string]func(u uploads, path string){
+		"state": func(_ uploads, path string) {
+			b, _ := os.ReadFile(path + ".state")
+			b[50] ^= 1
+			_ = os.WriteFile(path+".state", b, 0o600)
+		},
+		"chunk": func(_ uploads, path string) {
+			f, _ := os.OpenFile(path, os.O_WRONLY, 0)
+			_, _ = f.WriteAt([]byte{'!'}, 2<<20-1)
+			_ = f.Close()
+		},
+	} {
+		u := newUploads(t, maxUploads)
+		up, err := u.begin(s.size, s.digest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.send(t, up, 2<<20)
+		up.Abort(context.Background())
+		spoil(u, up.path)
+		if up, err = u.begin(s.size, s.digest()); err != nil || up.Held() != 0 {
+			t.Fatalf("%s: resumed from %d: %v", name, up.Held(), err)
+		}
+		s.send(t, up, s.size)
+		if got, err := up.Commit(context.Background(), s.hashes); err != nil || got != uploadPrefix+s.id {
+			t.Fatalf("%s: named %s: %v", name, got, err)
+		}
+	}
+}
+
+// Chunks kept before those a resume reads again, that are not the blob's
+// though their state is whole, are refused as the upload commits, and the
+// next attempt starts again.
+func TestChunksKeptThatAreNotTheBlobsAreLetGoOf(t *testing.T) {
+	s := newSynthetic(checkpointEvery + 1<<20 + 5)
+	u := newUploads(t, maxUploads)
+	up, err := u.begin(s.size, s.digest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.send(t, up, s.size)
+	up.hashes[0][0] ^= 1
+	up.Abort(context.Background())
+	if up, err = u.begin(s.size, s.digest()); err != nil || up.Held() != s.size {
+		t.Fatalf("resumed from %d: %v", up.Held(), err)
+	}
+	if _, err := up.Commit(context.Background(), s.hashes); err == nil {
+		t.Fatal("chunks not the blob's were kept")
+	}
+	if up, err = u.begin(s.size, s.digest()); err != nil || up.Held() != 0 {
+		t.Fatalf("then resumed from %d: %v", up.Held(), err)
+	}
+	up.Abort(context.Background())
+}

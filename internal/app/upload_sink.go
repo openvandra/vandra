@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -255,28 +253,11 @@ type upload struct {
 	at, saved uint64
 	room      uint64
 	held      uint64
+	// hashes are those of the chunks written, kept with the hash's state.
+	hashes [][32]byte
 }
 
 func (up *upload) statePath() string { return up.path + ".state" }
-
-// resume takes up the partial file from its last checkpoint, or from the
-// start if it has none that fits.
-func (up *upload) resume() error {
-	up.h = sha256.New()
-	data, err := os.ReadFile(up.statePath())
-	if err == nil && len(data) > 8 {
-		at := binary.BigEndian.Uint64(data)
-		info, serr := up.f.Stat()
-		chunk := uint64(blobChunk)
-		if serr == nil && at <= up.size && (at%chunk == 0 || at == up.size) && uint64(info.Size()) >= at &&
-			up.h.(encoding.BinaryUnmarshaler).UnmarshalBinary(data[8:]) == nil {
-			up.at, up.saved, up.held = at, at, at
-			return up.f.Truncate(int64(at))
-		}
-		up.h = sha256.New()
-	}
-	return up.f.Truncate(0)
-}
 
 func (up *upload) Held() uint64 { return up.held }
 
@@ -285,6 +266,7 @@ func (up *upload) WriteChunk(_ context.Context, _ uint64, data []byte) error {
 		return err
 	}
 	up.h.Write(data)
+	up.hashes = append(up.hashes, sha256.Sum256(data))
 	up.at += uint64(len(data))
 	n := uint64(len(data))
 	c := up.u.use
@@ -298,24 +280,6 @@ func (up *upload) WriteChunk(_ context.Context, _ uint64, data []byte) error {
 	return nil
 }
 
-// checkpoint makes what is written so far what a later attempt resumes
-// from: its bytes synced first, then the hash's state.
-func (up *upload) checkpoint() error {
-	if err := up.f.Sync(); err != nil {
-		return err
-	}
-	st, err := up.h.(encoding.BinaryMarshaler).MarshalBinary()
-	if err != nil {
-		return err
-	}
-	data := binary.BigEndian.AppendUint64(nil, up.at)
-	if err := writeFile(up.u.partialDir(), up.statePath(), append(data, st...)); err != nil {
-		return err
-	}
-	up.saved = up.at
-	return nil
-}
-
 // Commit names the file by the SHA-256 of its bytes. It is pinned before
 // it is named, so it is not let go of before a message can name it.
 func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
@@ -326,6 +290,13 @@ func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
 	}
 	if err != nil {
 		return "", err
+	}
+	// Chunks resumed were hashed by an earlier attempt: should what was
+	// kept of them not be the blob's, it is let go of, to start again.
+	if !slices.Equal(up.hashes, hashes) {
+		_ = os.Remove(up.path)
+		_ = os.Remove(up.statePath())
+		return "", errors.New("the partial file kept is not the blob's: it starts again")
 	}
 	id := hex.EncodeToString(up.h.Sum(nil))
 	if err := up.u.pin(id); err != nil {
