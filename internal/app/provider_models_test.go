@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -213,4 +214,20 @@ func TestAKeyASaveDidNotCommitIsNeitherUsedNorKept(t *testing.T) {
 		k := f.keysKept()
 		return len(k) == 1 && k[0] != kept[0] && k[0] == filepath.Base(f.keyPath(pid))
 	})
+}
+
+// A key whose writing a Node did not live to finish is removed as the Node
+// starts again.
+func TestAKeyLeftHalfWrittenIsRemovedAtStart(t *testing.T) {
+	secrets := filepath.Join(t.TempDir(), "secrets")
+	f := waitModels(t, newFixtureWith(t, func(g *gate) Agent { return providedGate{modeledGate{g}} }, func(a *App) {
+		a.Secrets = secrets
+		if err := os.MkdirAll(secrets, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(secrets, pid+"."+newKeyVersion()), []byte("sk-test-88"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}))
+	f.eventually("the half-written key removed", func() bool { return len(f.keysKept()) == 0 })
 }

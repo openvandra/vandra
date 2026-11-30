@@ -23,12 +23,29 @@ func newKeyVersion() string {
 	return hex.EncodeToString(b)
 }
 
-// writeKey writes provider id's key, as version, in a file of its own.
+// writeKey writes provider id's key, as version, in a file of its own,
+// made for it alone: until a row names it, it is swept like any other
+// file none names, written in part or whole.
 func (a *App) writeKey(id, version, secret string) error {
 	if err := os.MkdirAll(a.Secrets, 0o700); err != nil {
 		return err
 	}
-	return writeFile(a.Secrets, filepath.Join(a.Secrets, id+"."+version), []byte(secret))
+	path := filepath.Join(a.Secrets, id+"."+version)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(secret)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
 }
 
 // keyFiles lists the key files kept, each with the provider it is of.
