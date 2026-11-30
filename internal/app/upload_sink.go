@@ -139,7 +139,7 @@ func (u uploads) sweep(now time.Time) {
 		}
 	}
 	old(u.partialDir(), func(name string) bool { return !u.use.writing[strings.TrimSuffix(name, ".state")] })
-	old(filepath.Dir(u.pinPath("")), func(id string) bool {
+	old(filepath.Join(u.dir, "pins"), func(id string) bool {
 		_, err := os.Lstat(filepath.Join(u.dir, id))
 		return errors.Is(err, os.ErrNotExist)
 	})

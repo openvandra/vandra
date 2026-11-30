@@ -220,3 +220,31 @@ func TestAFileAttachedIsNotLetGoOfAsItIsFound(t *testing.T) {
 		t.Fatalf("a file attached was let go of: %v", err)
 	}
 }
+
+// A pin long past whose file is gone is swept as an upload begins; the pin
+// of a file kept stays.
+func TestPinsOfFilesGoneAreSwept(t *testing.T) {
+	u := newUploads(t, maxUploads)
+	name, err := u.write(context.Background(), []byte("a file kept"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := strings.TrimPrefix(name, uploadPrefix)
+	gone := strings.Repeat("ab", 32)
+	if err := u.pin(gone); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-uploadHold - time.Minute)
+	for _, id := range []string{kept, gone} {
+		_ = os.Chtimes(u.pinPath(id), past, past)
+	}
+	if _, err := u.write(context.Background(), []byte("another")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(u.pinPath(gone)); !os.IsNotExist(err) {
+		t.Fatalf("the pin of a file gone is left: %v", err)
+	}
+	if _, err := os.Stat(u.pinPath(kept)); err != nil {
+		t.Fatalf("the pin of a file kept is gone: %v", err)
+	}
+}
