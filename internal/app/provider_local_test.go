@@ -125,6 +125,34 @@ func TestAKeyMadeLocalDuringAPullIsNotGiven(t *testing.T) {
 	}
 }
 
+func TestARenameAfterSharingAgainStaysNewerThanTheRemoval(t *testing.T) {
+	one, two, oneNodes, twoNodes := newNodeFixtures(t, func(a *App) { a.Secrets = t.TempDir() })
+	two.must("provider.save", endpoint())
+	one.eventually("one takes it", func() bool { return one.heldKey(pid) == secret })
+	oneNodes.setDown(true)
+	twoNodes.setDown(true)
+	two.must("provider.save", localEndpoint())
+	one.saveAt(endpoint("m1"), time.Now().Add(time.Hour))
+	oneNodes.setDown(false)
+	twoNodes.setDown(false)
+	two.app.pullAllProviders(two.ctx)
+	one.eventually("one drops its edit", func() bool { return !one.holds(pid) })
+	// Shared again, then renamed before two's clock reaches the removal.
+	two.must("provider.save", endpoint())
+	renamed := endpoint()
+	renamed.Name = "Renamed"
+	two.must("provider.save", renamed)
+	two.app.pullAllProviders(two.ctx)
+	one.app.pullAllProviders(one.ctx)
+	if two.heldKey(pid) != secret || two.providerRow().GetName() != "Renamed" {
+		t.Fatalf("two lost its provider: key %q", two.heldKey(pid))
+	}
+	one.eventually("one takes the renamed one", func() bool {
+		_, ok := one.rows(providers)[pid]
+		return ok && one.providerRow().GetName() == "Renamed" && one.heldKey(pid) == secret
+	})
+}
+
 // saveAt saves m on f as changed at, as a Node whose clock is elsewhere.
 func (f *fixture) saveAt(m *apppb.SaveProvider, at time.Time) {
 	f.t.Helper()

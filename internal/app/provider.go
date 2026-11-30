@@ -185,8 +185,27 @@ func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
 	return "", false
 }
 
+// saveProvider saves a device's change, stamped after the row it changes
+// and any removal it clears, whatever this Node's clock says: another
+// Node whose clock is ahead may have stamped them, and the Network's
+// Nodes keep the newest.
 func (a *App) saveProvider(tx state.Tx, m *apppb.SaveProvider) error {
-	return a.saveProviderAt(tx, m, time.Now().UnixMilli())
+	at := time.Now().UnixMilli()
+	old, err := loadProvider(tx, m.GetId())
+	switch {
+	case err == nil:
+		at = max(at, old.GetUpdatedMs()+1)
+	case !isNotFound(err):
+		return err
+	}
+	r, err := loadRemoved(tx, m.GetId())
+	if err != nil {
+		return err
+	}
+	if r != nil {
+		at = max(at, r.GetAtMs()+1)
+	}
+	return a.saveProviderAt(tx, m, at)
 }
 
 // saveProviderAt saves m as changed at at: now for a device's change, the
@@ -260,17 +279,6 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return err
 	case old.GetKind() != m.GetKind() && m.GetSecret() == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider changing kind needs its new secret")
-	}
-	if sharedKind(m.GetKind()) && !m.GetLocal() {
-		// Shared again after a removal, it must be newer than the removal,
-		// which other Nodes keep, whatever this Node's clock says.
-		r, err := loadRemoved(tx, m.GetId())
-		if err != nil {
-			return err
-		}
-		if r != nil && r.GetAtMs() >= at {
-			at = r.GetAtMs() + 1
-		}
 	}
 	secret := m.GetSecret()
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && (old == nil || old.GetKind() != m.GetKind()) {
