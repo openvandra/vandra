@@ -37,6 +37,7 @@ import {
   placeFiles,
   queueable,
   ready,
+  type Uploader,
   useUploads,
 } from "./attachments.ts";
 import { ComposerDictation, useVoice } from "./ComposerDictation.tsx";
@@ -59,15 +60,12 @@ export type SessionComposerHandle = {
 export type ComposerState = ReturnType<typeof useComposerState>;
 
 // useComposerState holds a session's draft for the boxes that show it.
-export function useComposerState(
-  upload?: (data: Uint8Array) => Promise<string>,
-  uploadScope?: string,
-) {
+export function useComposerState(upload?: Uploader, uploadScope?: string) {
   // The draft lives outside React state, so a keystroke renders only the
   // boxes that show it, not the conversation that holds them.
   const [draft] = useState(newDraft);
   const [error, setError] = useState("");
-  const files = useUploads(upload ?? noUpload, t("files.tooLarge"), failed, uploadScope);
+  const files = useUploads(upload ?? noUpload, failed, uploadScope);
   // Each message waits for the one before to be accepted, so that the
   // Node queues them in the order they were sent.
   const sending = useRef<Promise<unknown>>(Promise.resolve());
@@ -152,7 +150,7 @@ function SessionComposerBox({
   // to be uploaded with the message rather than waiting for them.
   onSendFiles?: (text: string, files: MessageFile[], steer: boolean) => Promise<CommandOutcome>;
   // upload gives the Node a file to send; without it no files are taken.
-  upload?: (data: Uint8Array) => Promise<string>;
+  upload?: Uploader;
   // Uploaded blobs belong to one Node; local files transfer when it changes.
   uploadScope?: string;
   onStop?: () => void;
@@ -281,8 +279,7 @@ function SessionComposerBox({
           attachmentState={(a) => {
             const u = files.uploads.get(a.id);
             return u?.state === "uploading"
-              ? // A blob is written whole: how far along is not known.
-                { progress: null }
+              ? { progress: u.progress ?? null }
               : u?.error
                 ? { error: u.error }
                 : undefined;

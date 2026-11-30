@@ -1,21 +1,23 @@
-import type { SentFile } from "@vandra/app";
+import type { AppCommands, SentFile } from "@vandra/app";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComposerAttachment, ComposerValue } from "@/components/composer";
 import type { MessageFile } from "../node/keptCommands.ts";
+import { withProgress } from "../node/uploadProgress.ts";
 import { t } from "../shared/messages.ts";
 import { filesAt, textIndex } from "./said.ts";
 
-// MAX_FILE is the largest file the Node takes to send.
-const MAX_FILE = 32 << 20;
-
 // Upload is a file added to a message being written, by its chip's id:
-// uploading, uploaded as blob, or failed.
+// uploading, uploaded as blob, or failed. A file of any size is taken: it
+// is streamed to the Node, which refuses one only if its disk is full.
 export type Upload = {
   // Restored blobs need no local File.
   file?: File;
   // preview is an object URL of an image, while the chip may show it.
   preview?: string;
   state: "uploading" | "done" | "error";
+  // progress is the share of it sent while it uploads; null while that is
+  // not known yet.
+  progress?: number | null;
   // pending is its upload while under way.
   pending?: Promise<string>;
   blob?: string;
@@ -38,6 +40,16 @@ export function uploadedAttachments(attachments: SentFile[]) {
   return { value, uploads };
 }
 
+// Uploader gives the Node a file to send, telling progress how far it is,
+// and resolves with the blob that names it.
+export type Uploader = (file: File, progress: (share: number | null) => void) => Promise<string>;
+
+// uploader uploads through commands.
+export const uploader =
+  (commands: Pick<AppCommands, "upload">): Uploader =>
+  (file, progress) =>
+    commands.upload(withProgress(file, progress));
+
 // chips are the files in a message: its attachment chips, in order.
 export const chips = (value: ComposerValue): ComposerAttachment[] =>
   value.filter((p): p is ComposerAttachment => typeof p !== "string" && p.type === "attachment");
@@ -45,12 +57,7 @@ export const chips = (value: ComposerValue): ComposerAttachment[] =>
 // useUploads uploads each file added to a message as it is added. The
 // message's chips say which go with it: one removed from the message is
 // let go once the message changes.
-export function useUploads(
-  upload: (data: Uint8Array) => Promise<string>,
-  tooLarge: string,
-  failed: (message: string) => string,
-  scope = "",
-) {
+export function useUploads(upload: Uploader, failed: (message: string) => string, scope = "") {
   const [uploads, setUploads] = useState<Map<string, Upload>>(new Map());
   const live = useRef(uploads);
   live.current = uploads;
@@ -63,6 +70,29 @@ export function useUploads(
       return u ? new Map(us).set(id, { ...u, ...change }) : us;
     });
   }, []);
+  // start uploads u's file, telling its chip how far it is in whole
+  // percent, and how it ends, while the message is for scope still.
+  const start = useCallback(
+    (id: string, u: Upload, file: File) => {
+      let shown: number | null = null;
+      u.progress = null;
+      u.pending = upload(file, (share) => {
+        const p = share === null ? null : Math.floor(share * 100) / 100;
+        if (p === shown || target.current !== scope) return;
+        shown = p;
+        update(id, { progress: p });
+      });
+      void u.pending.then(
+        (blob) => {
+          if (target.current === scope) update(id, { state: "done", blob });
+        },
+        (err: Error) => {
+          if (target.current === scope) update(id, { state: "error", error: failed(err.message) });
+        },
+      );
+    },
+    [upload, failed, update, scope],
+  );
   useEffect(() => {
     if (previous.current === scope) return;
     previous.current = scope;
@@ -71,32 +101,21 @@ export function useUploads(
       const next: Upload = { ...u, state: "error", error: t("files.changedMachine") };
       delete next.blob;
       moved.set(id, next);
-      if (!u.file || u.file.size > MAX_FILE) continue;
+      if (!u.file) continue;
       next.state = "uploading";
       delete next.error;
-      next.pending = u.file.arrayBuffer().then((data) => upload(new Uint8Array(data)));
-      void next.pending.then(
-        (blob) => {
-          if (target.current === scope) update(id, { state: "done", blob });
-        },
-        (error: Error) => {
-          if (target.current === scope)
-            update(id, { state: "error", error: failed(error.message) });
-        },
-      );
+      start(id, next, u.file);
     }
     setUploads(moved);
-  }, [scope, upload, failed, update]);
+  }, [scope, start]);
   // add starts uploading files and returns their chips.
   const add = useCallback(
     (files: File[]): ComposerAttachment[] => {
       const added = files.map((file) => {
         const id = `upload-${++ids}`;
-        const big = file.size > MAX_FILE;
         const u: Upload = {
           file,
-          state: big ? "error" : "uploading",
-          ...(big ? { error: tooLarge } : {}),
+          state: "uploading",
           ...(pictures.has(file.type) ? { preview: URL.createObjectURL(file) } : {}),
         };
         return { id, u, file };
@@ -106,29 +125,17 @@ export function useUploads(
         for (const { id, u } of added) next.set(id, u);
         return next;
       });
-      for (const { id, u, file } of added) {
-        if (u.state !== "uploading") continue;
-        u.pending = file.arrayBuffer().then((b) => upload(new Uint8Array(b)));
-        void u.pending.then(
-          (blob) => {
-            if (target.current === scope) update(id, { state: "done", blob });
-          },
-          (err: Error) => {
-            if (target.current === scope)
-              update(id, { state: "error", error: failed(err.message) });
-          },
-        );
-      }
+      for (const { id, u, file } of added) start(id, u, file);
       return added.map(({ id, u, file }) => ({
         type: "attachment",
         id,
         name: file.name,
         ...(file.type ? { mediaType: file.type } : {}),
         ...(u.preview ? { preview: u.preview } : {}),
-        detail: u.error ?? fileSize(file.size),
+        detail: fileSize(file.size),
       }));
     },
-    [upload, tooLarge, failed, update, scope],
+    [start],
   );
   // keep lets go of the uploads value no longer has.
   const keep = useCallback((value: ComposerValue) => {
@@ -187,7 +194,7 @@ export const ready = (value: ComposerValue, uploads: Map<string, Upload>) =>
 export const queueable = (value: ComposerValue, uploads: Map<string, Upload>) =>
   chips(value).every((c) => {
     const u = uploads.get(c.id);
-    return u?.state === "done" || (u?.file !== undefined && u.file.size <= MAX_FILE);
+    return u?.state === "done" || u?.file !== undefined;
   });
 
 // messageFiles are the files of a message to send, each where it sits:

@@ -139,11 +139,11 @@ test("guest commands preserve the inner payload, constrain names, and use the sh
   expect(fromBinary(SendMessageSchema, wrapped.command).text).toBe("Hello");
   expect(await commands.rename("ignored", "Denied")).toMatchObject({ accepted: false });
   expect(await commands.forkSession("new", "old", "at")).toMatchObject({ accepted: false });
-  await commands.upload(bytes(1));
+  await commands.upload(new Blob([bytes(1)]));
   expect(writeBlob.mock.calls[0]![0]).toBe(`share/${"09".repeat(16)}/upload`);
   const view = guestCommands(client, id, ShareLevel.VIEW);
   expect(await view.send("ignored", "Denied")).toMatchObject({ accepted: false });
-  await expect(view.upload(bytes(1))).rejects.toThrow();
+  await expect(view.upload(new Blob([bytes(1)]))).rejects.toThrow();
   await expect(
     guestQueries(client, id, ShareLevel.APPROVE).query("files", bytes(2)),
   ).rejects.toThrow();

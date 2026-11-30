@@ -1,4 +1,4 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import type { BlobStreamSource, CommandOutcome, Remote } from "@bowl42/keywire/state";
 import {
   create,
   type DescMessage,
@@ -646,9 +646,9 @@ export class AppCommands {
   }
 
   // upload gives the Node a file to send, and resolves with the blob that
-  // names it.
-  upload(data: Uint8Array): Promise<string> {
-    return this.#client.writeBlob("upload/", new Blob([data as Uint8Array<ArrayBuffer>]));
+  // names it. The file is streamed, a chunk at a time, never read whole.
+  upload(file: Blob | BlobStreamSource): Promise<string> {
+    return this.#client.writeBlob("upload/", file);
   }
 
   // compact has the agent replace an idle session's context with a

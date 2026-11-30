@@ -85,7 +85,7 @@ export class KeptCommands {
   readonly #node: string;
   readonly #client: Pick<Remote, "command" | "withdraw" | "resume" | "watchPending" | "watch">;
   readonly #now: () => number;
-  readonly #upload: (data: Uint8Array) => Promise<string>;
+  readonly #upload: (data: Blob) => Promise<string>;
   // #uploading are the uploads of files already under way as they were
   // sent, by the command's id and the file's place in it.
   readonly #uploading = new Map<string, Map<number, Promise<string>>>();
@@ -103,7 +103,7 @@ export class KeptCommands {
     node: string,
     client: Pick<Remote, "command" | "withdraw" | "resume" | "watchPending" | "watch">,
     now: () => number = Date.now,
-    upload: (data: Uint8Array) => Promise<string> = () => Promise.reject(new Error("no uploads")),
+    upload: (data: Blob) => Promise<string> = () => Promise.reject(new Error("no uploads")),
   ) {
     this.#node = node;
     this.#client = client;
@@ -330,9 +330,7 @@ export class KeptCommands {
       for (;;) {
         if (this.#closed || this.#held.get(key) !== s) return undefined;
         try {
-          const data = f.data!;
-          f.blob = await (upload ??
-            data.arrayBuffer().then((b) => this.#upload(new Uint8Array(b))));
+          f.blob = await (upload ?? this.#upload(f.data!));
           delete f.data;
           await this.#put(s);
           this.#onChange();

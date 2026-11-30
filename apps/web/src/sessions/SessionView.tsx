@@ -59,6 +59,7 @@ import type { LinkLoss } from "../node/retries.ts";
 import { contentLang } from "../shared/contentLang.ts";
 import { t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
+import { uploader } from "./attachments.ts";
 import { BackgroundWorkButton } from "./BackgroundWorkButton.tsx";
 import { TasksContext, useTasks } from "./backgroundTasks.ts";
 import { backgroundWork } from "./backgroundWork.ts";
@@ -415,7 +416,7 @@ export function SessionView({
     [session, turnRows],
   );
 
-  const composerState = useComposerState((data) => commands.upload(data));
+  const composerState = useComposerState(uploader(commands));
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
@@ -443,7 +444,7 @@ export function SessionView({
           return kept.sendMessage(session.id, text, files, steer);
         },
       })}
-      upload={(data) => commands.upload(data)}
+      upload={uploader(commands)}
       inlineFiles={agent?.inlineFiles ?? false}
       voice={client}
       {...(session.removed

@@ -1,6 +1,7 @@
 import { type CommandOutcome, Failure, type Remote } from "@bowl42/keywire/state";
 import { type Agent, type AppCommands, addWorktree, newId, type SentFile } from "@vandra/app";
 import type { ReactNode } from "react";
+import { uploader } from "./attachments.ts";
 import { CommandSuggestions } from "./CommandSuggestions.tsx";
 import type { DraftChoices } from "./draftChoices.ts";
 import { MentionHere } from "./MentionLook.tsx";
@@ -90,7 +91,7 @@ export function NewConversationComposer({
         notice={reason}
         canSend={(text, files) => synced && !reason && (text.trim() !== "" || files > 0)}
         onSend={start}
-        upload={(data) => commands.upload(data)}
+        upload={uploader(commands)}
         uploadScope={nodeKey}
         inlineFiles={agent?.inlineFiles ?? false}
         voice={client}

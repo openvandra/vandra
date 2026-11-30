@@ -48,6 +48,7 @@ import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { contentLang } from "../shared/contentLang.ts";
 import { t } from "../shared/messages.ts";
+import { uploader } from "./attachments.ts";
 import { noAsksSent, TasksContext, useTasks } from "./backgroundTasks.ts";
 import { Compaction } from "./Compaction.tsx";
 import { GuestLabels } from "./GuestLabels.tsx";
@@ -239,7 +240,7 @@ function GuestContent({
   };
   const last = shown.at(-1);
   const ready = snapshot.state === "connected" && !!snapshot.view;
-  const composerState = useComposerState((data) => commands.upload(data));
+  const composerState = useComposerState(uploader(commands));
   // composerBox is the message box: under the conversation (main), or
   // under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
@@ -251,7 +252,7 @@ function GuestContent({
       onSend={(text, attachments, steer) =>
         commands.send(session.id, text, attachments, steer && stoppable)
       }
-      upload={(data) => commands.upload(data)}
+      upload={uploader(commands)}
       inlineFiles={view.agent?.inlineFiles ?? false}
       {...(stoppable ? { onStop: () => void act(commands.cancel(session.id)) } : {})}
       notice={notice}

@@ -203,9 +203,9 @@ function uploads() {
     letThrough: () => {
       through = true;
     },
-    upload: async (data: Uint8Array) => {
+    upload: async (data: Blob) => {
       if (!through) throw Object.assign(new Error("not connected"), { code: "unreachable" });
-      done.push(data);
+      done.push(new Uint8Array(await data.arrayBuffer()));
       return `upload/${done.length}`;
     },
   };
@@ -239,7 +239,6 @@ it("takes a message with files at once, uploading them after, across a restart",
   const two = new KeptCommands("n", after, Date.now, online.upload);
   await two.start(() => {});
   await settle();
-  console.log("DBG", two.unsent(), online.done);
   await vi.waitFor(() => expect(after.sent).toHaveLength(1));
   expect(online.done).toEqual([Uint8Array.of(9)]);
   const sent = fromBinary(SendMessageSchema, (await storedPayload())!);

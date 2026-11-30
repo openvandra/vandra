@@ -1051,7 +1051,6 @@ const en = {
   "files.moreOne": "1 more file",
   "files.more": "{n} more files",
   "files.attach": "Attach files",
-  "files.tooLarge": "Larger than 32 MB",
   "files.changedMachine": "Attach this file again to send it on this machine.",
   "files.failed": "Not uploaded: {message}",
   "session.stop": "Stop",
