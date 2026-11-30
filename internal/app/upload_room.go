@@ -46,23 +46,31 @@ func (u uploads) trim(keep string) {
 	u.evict(u.use.reserved, keep)
 }
 
-// reading marks the file id read till the function it returns is called:
-// it is not let go of meanwhile.
-func (u uploads) reading(id string) func() {
+// openReading opens the file id and marks it read, under the lock
+// eviction takes, so it is not let go of from its open till the
+// function returned is called.
+func (u uploads) openReading(id string) (*os.File, func(), error) {
 	c := u.use
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	f, err := os.Open(filepath.Join(u.dir, id))
+	if err != nil {
+		return nil, nil, err
+	}
 	if c.reading == nil {
 		c.reading = map[string]int{}
 	}
 	c.reading[id]++
-	return func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.reading[id]--; c.reading[id] == 0 {
-			delete(c.reading, id)
-		}
-	}
+	var once sync.Once
+	return f, func() {
+		once.Do(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.reading[id]--; c.reading[id] == 0 {
+				delete(c.reading, id)
+			}
+		})
+	}, nil
 }
 
 // evict lets go of the files least recently used, but never keep nor

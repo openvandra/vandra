@@ -173,32 +173,40 @@ func (u uploads) keepHashes(id string, hashes [][32]byte) error {
 // without its hash list, as one a client wrote, is hashed once and its
 // list kept.
 func (u uploads) open(ctx context.Context, id string) (state.BlobReader, bool, error) {
-	f, err := os.Open(filepath.Join(u.dir, id))
+	f, done, err := u.openReading(id)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
+	keptOpened()
+	fail := func(err error) (state.BlobReader, bool, error) {
+		_ = f.Close()
+		done()
+		return nil, false, err
+	}
 	info, err := f.Stat()
 	if err != nil {
-		_ = f.Close()
-		return nil, false, err
+		return fail(err)
 	}
 	size := uint64(info.Size())
 	hashes := u.readHashes(id, blobChunks(size))
 	if hashes == nil {
 		if _, hashes, err = state.HashBlob(ctx, f, size, blobChunk); err != nil {
-			_ = f.Close()
-			return nil, false, err
+			return fail(err)
 		}
 		_ = u.keepHashes(id, hashes)
 	}
 	u.touch(id)
 	b := newVerifiedBlob(f, size, state.BlobDigest(hashes), hashes)
-	b.done = u.reading(id)
+	b.done = done
 	return b, true, nil
 }
+
+// keptOpened is called once open has the file; tests let other work run
+// there.
+var keptOpened = func() {}
 
 // readHashes reads the kept hash list of id, nil unless it has n hashes.
 func (u uploads) readHashes(id string, n uint64) [][32]byte {

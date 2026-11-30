@@ -315,3 +315,32 @@ func TestNoByteOfAFileChangedWhileReadIsGivenOut(t *testing.T) {
 		t.Fatalf("the changed chunk gave out %d bytes: %v", n, err)
 	}
 }
+
+// A file is not let go of once it is opened to be read, not even while
+// its hash list is still being made: its space and its name stay
+// counted, for the read to be taken up again.
+func TestAFileOpenedToBeReadIsNotLetGoOf(t *testing.T) {
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 4 << 20, use: &storeUse{}}
+	id, err := u.keep(ctx, bytes.NewReader(bytes.Repeat([]byte{'k'}, 2<<20)), 2<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As a file a client wrote, it has no hash list yet.
+	_ = os.Remove(u.hashesPath(id))
+	t.Cleanup(func() { keptOpened = func() {} })
+	keptOpened = func() {
+		// Another copy wants all the room meanwhile.
+		if u.reserve(4 << 20) {
+			u.release(4 << 20)
+		}
+	}
+	r, ok, err := u.open(ctx, id)
+	if err != nil || !ok {
+		t.Fatalf("open: %v, %v", ok, err)
+	}
+	defer func() { _ = r.Close() }()
+	if _, err := os.Stat(filepath.Join(u.dir, id)); err != nil {
+		t.Fatalf("let go of while being read: %v", err)
+	}
+}
