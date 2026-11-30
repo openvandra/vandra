@@ -148,7 +148,7 @@ export function ProviderForm({
     if (!ready || busy) return;
     setBusy(true);
     setError("");
-    const out = await saveAs(plan, id, {
+    const out = await saveAs(plan, id, machines, {
       reachable,
       save: (to, saved) =>
         machine(to)!.commands.saveProvider({

@@ -149,19 +149,35 @@ export type SaveResult = { ok: true; id: string } | { ok: false; failure: Failur
 // saveAs saves provider id as plan says. A move saves it on its new
 // machine under movedId, then deletes it on its old machine if that can
 // still be reached: a command to a Node out of reach would wait to be
-// sent, maybe long after. Half done, it is finished by moving again.
-export async function saveAs(plan: SavePlan, id: string, io: SaveIO): Promise<SaveResult> {
+// sent, maybe long after. Half done, it is finished by moving again. Any
+// save also deletes, before the old copy, what moves half done left on
+// other machines than the one it is saved on, which nodes say they hold.
+export async function saveAs(
+  plan: SavePlan,
+  id: string,
+  nodes: HomeNode[],
+  io: SaveIO,
+): Promise<SaveResult> {
   if (plan.kind === "unreachable") return { ok: false, failure: { unreachable: plan.node } };
   const send = async (node: string, run: () => Promise<Outcome>): Promise<SaveResult> => {
     if (!io.reachable(node)) return { ok: false, failure: { unreachable: node } };
     const out = await run();
     return out.accepted ? { ok: true, id } : { ok: false, failure: { rejected: out.message } };
   };
-  if (plan.kind === "save")
-    return send(plan.via, () => io.save(plan.via, { id, local: plan.local }));
-  const moved = movedId(id, plan.to);
-  const saved = await send(plan.to, () => io.save(plan.to, { id: moved, local: true }));
+  const to = plan.kind === "save" ? plan.via : plan.to;
+  const saved =
+    plan.kind === "save"
+      ? await send(to, () => io.save(to, { id, local: plan.local }))
+      : await send(to, () => io.save(to, { id: movedId(id, to), local: true }));
   if (!saved.ok) return saved;
+  for (const n of nodes) {
+    const left = movedId(id, n.key);
+    if (plan.kind === "move" && n.key === to) continue;
+    if (!n.holds.has(left)) continue;
+    const out = await send(n.key, () => io.remove(n.key, left));
+    if (!out.ok) return out;
+  }
+  if (plan.kind === "save") return saved;
   const out = await send(plan.from, () => io.remove(plan.from, id));
-  return out.ok ? { ok: true, id: moved } : out;
+  return out.ok ? { ok: true, id: movedId(id, to) } : out;
 }

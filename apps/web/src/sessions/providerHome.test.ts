@@ -122,10 +122,13 @@ describe("saveAs", () => {
 
   it("finishes a move left half done over the same copy, from nothing kept", async () => {
     const f = fakeNodes({ accepted: false, message: "busy" });
-    expect(await saveAs(move, p, f.io)).toEqual({ ok: false, failure: { rejected: "busy" } });
+    expect(await saveAs(move, p, nodes, f.io)).toEqual({
+      ok: false,
+      failure: { rejected: "busy" },
+    });
     // The form is gone; a new one moves it again.
     const g = fakeNodes();
-    expect(await saveAs(move, p, g.io)).toEqual({ ok: true, id: onY });
+    expect(await saveAs(move, p, nodes, g.io)).toEqual({ ok: true, id: onY });
     expect([...f.sent, ...g.sent]).toEqual([
       `save ${onY} on y`,
       `delete ${p} on x`,
@@ -136,6 +139,29 @@ describe("saveAs", () => {
     expect(movedId(p, "z")).not.toBe(onY);
   });
 
+  it("deletes what a move half done left, moving elsewhere or saving back", async () => {
+    const f = fakeNodes({ accepted: false, message: "busy" });
+    await saveAs(move, p, nodes, f.io);
+    // As mirrored after: the copy on y, the provider still on x.
+    const after = [node("x", [p]), node("y", [onY]), node("z")];
+    const onZ = movedId(p, "z");
+    const g = fakeNodes();
+    const toZ = savePlan(p, { node: "x" }, { node: "z" }, "x", after);
+    expect(await saveAs(toZ, p, after, g.io)).toEqual({ ok: true, id: onZ });
+    expect(g.sent).toEqual([`save ${onZ} on z`, `delete ${onY} on y`, `delete ${p} on x`]);
+    // Saved back where it was instead; y out of reach leaves it to a retry.
+    const h = fakeNodes();
+    h.down.add("y");
+    const back = savePlan(p, { node: "x" }, { node: "x" }, "x", after);
+    expect(await saveAs(back, p, after, h.io)).toEqual({
+      ok: false,
+      failure: { unreachable: "y" },
+    });
+    h.down.delete("y");
+    expect(await saveAs(back, p, after, h.io)).toEqual({ ok: true, id: p });
+    expect(h.sent).toEqual([`save ${p} on x`, `save ${p} on x`, `delete ${onY} on y`]);
+  });
+
   it("sends no delete to a source lost while the destination saves", async () => {
     const f = fakeNodes();
     const save = f.io.save;
@@ -143,7 +169,10 @@ describe("saveAs", () => {
       f.down.add("x");
       return save(n, q);
     };
-    expect(await saveAs(move, p, f.io)).toEqual({ ok: false, failure: { unreachable: "x" } });
+    expect(await saveAs(move, p, nodes, f.io)).toEqual({
+      ok: false,
+      failure: { unreachable: "x" },
+    });
     expect(f.sent).toEqual([`save ${onY} on y`]);
   });
 });
