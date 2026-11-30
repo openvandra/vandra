@@ -221,3 +221,16 @@ func TestSilentCompactionIsStopped(t *testing.T) {
 	}
 	equal(t, f.live(sid))
 }
+
+func TestASentCompactionIsNotSilentlyCoalesced(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	f.stop()
+	setCompactSession(f, func(s *apppb.Session) { s.State = apppb.SessionState_SESSION_STATE_RUNNING })
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentFirst})
+	f.reject("busy", "session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentNext})
+	// Commands without a device's message keep their existing coalescing behavior.
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
+	if q := f.queue(sid); len(q) != 1 || q[0].GetSentId() != sentFirst {
+		t.Fatalf("compaction queue %v", q)
+	}
+}

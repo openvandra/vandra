@@ -43,6 +43,9 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, guest *apppb.Guest
 				return err
 			}
 			if last.GetCommand().GetCompact() != nil {
+				if sent != "" {
+					return &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
+				}
 				return saveIf(tx, s, dirty)
 			}
 		}

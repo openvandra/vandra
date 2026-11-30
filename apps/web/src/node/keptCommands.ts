@@ -127,6 +127,7 @@ export class KeptCommands {
   // sent, by the command's id and the file's place in it.
   readonly #uploading = new Map<string, Map<number, Promise<string>>>();
   #closed = false;
+  #expiry: ReturnType<typeof setTimeout> | undefined;
   // #waking end the waits between uploads, as closing does.
   readonly #waking = new Set<() => void>();
   readonly #unwatch: () => void;
@@ -255,6 +256,7 @@ export class KeptCommands {
 
   close(): void {
     this.#closed = true;
+    clearTimeout(this.#expiry);
     this.#unwatch();
     for (const wake of [...this.#waking]) wake();
   }
@@ -262,9 +264,7 @@ export class KeptCommands {
   // unsent are the messages the Node has yet to take, oldest first.
   unsent(): Unsent[] {
     const now = this.#now();
-    for (const [key, s] of this.#held) {
-      if (s.takenAtMs !== undefined && now - s.takenAtMs >= takenForMs) this.#held.delete(key);
-    }
+    this.#expire();
     return [...this.#held.values()]
       .flatMap((s) => {
         let m: ReturnType<typeof fromBinary<typeof SendMessageSchema>>;
@@ -312,7 +312,10 @@ export class KeptCommands {
         changed = true;
       }
     }
-    if (changed) this.#onChange();
+    if (changed) {
+      this.#expire();
+      this.#onChange();
+    }
   }
 
   // remove stops sending a message and lets it go. One already on its way
@@ -322,6 +325,7 @@ export class KeptCommands {
     if (!s) return;
     this.#held.delete(id);
     if (s.takenAtMs !== undefined) {
+      this.#expire();
       this.#onChange();
       return;
     }
@@ -383,6 +387,7 @@ export class KeptCommands {
       next();
     }
     if (this.#held.get(key) !== s) return out;
+    if (out.accepted) this.#memory.delete(key);
     if (out.accepted && this.#showsUntilSeen(s)) {
       void this.#delete(key);
       this.#take(key, s);
@@ -419,11 +424,32 @@ export class KeptCommands {
     this.#held.delete(key);
     this.#held.set(key, s);
     const taken = [...this.#held].filter(([, t]) => t.takenAtMs !== undefined);
-    for (const [old] of taken.slice(0, taken.length - maxTaken)) this.#held.delete(old);
-    // Unseen by then, it goes: told, so what shows it is read again.
-    setTimeout(() => {
-      if (this.#held.get(key) === s && !this.#closed) this.#onChange();
-    }, takenForMs);
+    for (const [old] of taken.slice(0, Math.max(0, taken.length - maxTaken)))
+      this.#held.delete(old);
+    this.#expire();
+  }
+
+  // One timer expires the bounded set, without holding copies already settled.
+  #expire(): void {
+    clearTimeout(this.#expiry);
+    this.#expiry = undefined;
+    if (this.#closed) return;
+    const now = this.#now();
+    let next = Infinity;
+    for (const [key, s] of this.#held) {
+      if (s.takenAtMs === undefined) continue;
+      const until = s.takenAtMs + takenForMs;
+      if (until <= now) this.#held.delete(key);
+      else next = Math.min(next, until);
+    }
+    if (next !== Infinity)
+      this.#expiry = setTimeout(
+        () => {
+          this.#expire();
+          this.#onChange();
+        },
+        Math.max(0, next - now),
+      );
   }
 
   // #uploadFiles uploads s's files yet to be, one at a time, and puts

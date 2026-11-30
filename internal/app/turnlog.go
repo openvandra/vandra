@@ -97,3 +97,23 @@ func abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error {
 
 // turnName names a turn among all the Node's, as SessionRef.Turn.
 func turnName(session, turn string) string { return session + "/" + turn }
+
+// failStarting keeps a message whose queue entry was taken but could not run.
+func (a *App) failStarting(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage, msg string) error {
+	s.State = apppb.SessionState_SESSION_STATE_IDLE
+	s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, msg)
+	if err := a.settleCarried(tx, s.GetId(), q.GetMessages(), apppb.TurnStatus_TURN_STATUS_FAILED, "", msg); err != nil {
+		return err
+	}
+	s.Turns++
+	epoch, head := a.transcripts.head(s.GetId())
+	r := &apppb.Turn{Id: turnID(s.GetTurns()), Epoch: epoch, Start: head,
+		Prompt: q.GetText(), Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), q.GetAttachments()),
+		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(),
+		Compaction: q.GetCommand().GetCompact() != nil, Unrecorded: true}
+	ended(r, s.GetLastTurn(), epoch, head)
+	if err := saveTurn(tx, s.GetId(), r); err != nil {
+		return err
+	}
+	return saveSession(tx, s)
+}

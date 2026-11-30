@@ -62,13 +62,16 @@ func TestASteerTheTurnRefusesWaitsFirst(t *testing.T) {
 	f.must("session.send", send("a"))
 	f.started("a")
 	f.must("session.send", send("b"))
-	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "now", Steer: true})
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "now", Steer: true, SentId: sentNext})
 	deadline := time.Now().Add(5 * time.Second)
 	for queueOf(f.queue(sid)) != "now,b" {
 		if time.Now().After(deadline) {
 			t.Fatalf("queue %q", queueOf(f.queue(sid)))
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if q := f.queue(sid); q[0].GetSentId() != sentNext {
+		t.Fatalf("steering lost its sent id: %v", q)
 	}
 	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)

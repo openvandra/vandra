@@ -265,22 +265,24 @@ const taskStatus: Record<TaskStatus, TaskNews["status"]> = {
 
 type TurnPrompt = Entry & { kind: "message"; role: "user"; at: number };
 
-// turnPrompts fills in the messages the Node says the agent has not
-// recorded in their turns, unless one streams in.
+// turnPrompts fills in each Node turn's prompt until its user item is
+// present in the mirrored transcript or live items.
 export function turnPrompts(
   s: Session,
   records: Turn[],
   live: Item[],
   base: bigint,
   epoch: Uint8Array,
+  transcript: Item[] = [],
 ): TurnPrompt[] {
   const prompts: TurnPrompt[] = [];
   const latest = records
+    .filter((t) => !t.external)
     .map((t) => t.id)
     .sort()
     .at(-1);
   for (const t of records) {
-    if (!t.unrecorded || (!t.prompt && t.attachments.length === 0)) continue;
+    if (t.external || (!t.prompt && t.attachments.length === 0)) continue;
     const n = BigInt(`0x${t.id}`);
     // A turn the session's row has yet to count runs, the last one, until
     // its record says how it ended: the two rows come apart.
@@ -291,8 +293,26 @@ export function turnPrompts(
     // Not begun, it has no place in the transcript yet: after all of it.
     const begun = t.startedMs !== 0n;
     if (begun && (!sameBytes(t.epoch, epoch) || t.start < base)) continue;
-    if (!begun && !running) continue;
-    const at = begun ? Number(t.start - base) : Number.MAX_SAFE_INTEGER;
+    if (!begun && !running && (!sameBytes(t.epoch, epoch) || t.end === undefined || t.end < base))
+      continue;
+    const at = begun
+      ? Number(t.start - base)
+      : t.outcome
+        ? Number(t.end! - base)
+        : Number.MAX_SAFE_INTEGER;
+    // A turn row can arrive before the transcript it says was recorded.
+    // Use its prompt until the corresponding user item is here, then show it once.
+    if (
+      begun &&
+      transcript.some(
+        (it, i) =>
+          it.kind.case === "user" &&
+          !it.kind.value.attachedTo &&
+          base + BigInt(i) >= t.start &&
+          (t.end === undefined || base + BigInt(i) < t.end),
+      )
+    )
+      continue;
     if (running && live.some((it) => it.kind.case === "user")) continue;
     const images = t.attachments.flatMap((a) => (a.image ? [toolImage(a.image)] : []));
     const files = t.attachments.filter((a) => !a.image).map((a) => a.name);
@@ -455,11 +475,7 @@ const stepStatus = (s: PlanStatus): PlanStepNow["status"] | undefined =>
         ? "done"
         : undefined;
 
-// composerStatus is how the composer stands by s: running too while taken,
-// when the Node took a message the session's row has yet to show it busy
-// with, as the Node marks it busy as it takes one.
-export function composerStatus(s: Session, taken = false): ComposerStatus {
-  if (taken && s.state === SessionState.IDLE) return "running";
+export function composerStatus(s: Session): ComposerStatus {
   switch (s.state) {
     case SessionState.RUNNING:
       return "running";
@@ -479,8 +495,7 @@ export const canSend = (s: Session, queued: number, text: string, files = 0) =>
   (text.trim() !== "" || files > 0) &&
   !s.elsewhere &&
   (s.state === SessionState.IDLE || queued < maxQueued);
-export const canCancel = (s: Session, taken = false) =>
-  s.state === SessionState.RUNNING || (taken && s.state === SessionState.IDLE);
+export const canCancel = (s: Session) => s.state === SessionState.RUNNING;
 
 // runningTurnStart finds where in a log view starting at base, under epoch,
 // session s's running turn began, as the Node says: from the session's

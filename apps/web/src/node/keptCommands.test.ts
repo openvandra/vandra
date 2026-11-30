@@ -304,7 +304,7 @@ async function storedPayload() {
 
 it("shows a message the Node took until the conversation shows it, and no longer", async () => {
   storage();
-  let now = 1000;
+  const now = 1000;
   const c = client();
   const kept = new KeptCommands("n", c, () => now);
   await kept.start(() => {});
@@ -326,7 +326,7 @@ it("shows a message the Node took until the conversation shows it, and no longer
 
 it("lets a taken message the conversation never shows go after a while, and says so", async () => {
   storage();
-  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     let now = 1000;
     const c = client();
@@ -358,4 +358,36 @@ it("lets a steer go as the Node takes it", async () => {
   c.sent[0]!.answer({ accepted: true });
   await settle();
   expect(kept.unsent()).toEqual([]);
+});
+
+it("bounds retained copies and their expiry timer, and cancels it when settled or closed", async () => {
+  storage();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    let now = 1000;
+    const c = client();
+    const kept = new KeptCommands("n", c, () => now);
+    await kept.start(() => {});
+    for (let i = 0; i < 70; i++) {
+      now++;
+      const sent = kept.command("session.send", message(String(i), { sentId: String(i) }));
+      await vi.advanceTimersByTimeAsync(0);
+      c.sent[i]!.answer({ accepted: true });
+      await sent;
+    }
+    expect(kept.unsent()).toHaveLength(64);
+    expect(kept.unsent()[0]!.text).toBe("6");
+    expect(vi.getTimerCount()).toBe(1);
+    kept.settle(new Set(kept.unsent().map((u) => u.sentId)));
+    expect(vi.getTimerCount()).toBe(0);
+    const sent = kept.command("session.send", message("last", { sentId: "last" }));
+    await vi.advanceTimersByTimeAsync(0);
+    c.sent[70]!.answer({ accepted: true });
+    await sent;
+    expect(vi.getTimerCount()).toBe(1);
+    kept.close();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

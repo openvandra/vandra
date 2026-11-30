@@ -130,7 +130,7 @@ import {
 } from "./turns.ts";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
-import { pendingUnsent, shownSentIds } from "./unsent.ts";
+import { pendingUnsent, shownSentIds, shownStarting } from "./unsent.ts";
 import { useLiveItems } from "./useLiveItems.ts";
 import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useSessionQueue } from "./useSessionQueue.ts";
@@ -289,14 +289,15 @@ export function SessionView({
   const shownBefore = useRef<Row[]>([]);
   const shown = useMemo(() => {
     const transcript = items;
+    const starting = shownStarting(queue.starting, records);
     const streaming = live;
     const entries = conversation(
       transcript,
       streaming,
-      queue.starting?.text ?? "",
+      starting?.text ?? "",
       runningTurnStart(session, records, base, epoch),
-      (queue.starting?.attachments ?? []).map((a) => a.name),
-      turnPrompts(session, records, streaming, base, epoch),
+      (starting?.attachments ?? []).map((a) => a.name),
+      turnPrompts(session, records, streaming, base, epoch, transcript),
     );
     // Rows a live update left as they were keep their identity, so only
     // the ones it changed render again.
@@ -461,9 +462,10 @@ export function SessionView({
     () => pendingUnsent(unsent, session.id, seen),
     [unsent, session.id, seen],
   );
-  useEffect(() => kept?.settle(seen), [kept, seen]);
-  // A message the Node took has made the session busy, before its row says.
-  const taken = pending.some((u) => u.taken);
+  // Keep the copy through the handoff between queue and turn collections.
+  useEffect(() => {
+    kept?.settle(new Set(turnRows.map((r) => decodeTurn(r.data).sentId).filter(Boolean)));
+  }, [kept, turnRows]);
   // Until the agent shows something of its turn.
   const working =
     session.state === SessionState.RUNNING &&
@@ -488,7 +490,7 @@ export function SessionView({
           <MentionSuggestions client={client} where={{ sessionId: session.id }} node={nodeKey} />
         </>
       }
-      status={composerStatus(session, taken)}
+      status={composerStatus(session)}
       canSend={(text, files) => canSend(session, queue.entries.length, text, files)}
       onSend={async (text, attachments, steer) => {
         const refused = await rewound();
@@ -518,7 +520,7 @@ export function SessionView({
         ? {}
         : {
             onStop: () => {
-              if (canCancel(session, taken)) void commands.cancel(session.id);
+              if (canCancel(session)) void commands.cancel(session.id);
             },
           })}
       tools={

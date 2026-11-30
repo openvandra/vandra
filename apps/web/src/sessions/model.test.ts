@@ -144,9 +144,14 @@ test("a running prompt appears before live items when the transcript ends at its
   expect(rows(got, running, records, 10n, epoch).at(-1)).toMatchObject({ state: "running" });
 });
 
-test("a prompt the Node says was recorded, or one streaming in, replaces its prompt", () => {
+test("a recorded or streaming user item replaces the turn prompt", () => {
   const records = [promptTurn()];
-  expect(turnPrompts(running, [promptTurn({ unrecorded: false })], [], 10n, epoch)).toEqual([]);
+  expect(
+    turnPrompts(running, [promptTurn({ unrecorded: false })], [], 10n, epoch, [
+      agent("a1", "earlier"),
+      user("u2", "look"),
+    ]),
+  ).toEqual([]);
   expect(turnPrompts(running, records, [user("u2", "look")], 10n, epoch)).toEqual([]);
 });
 
@@ -170,7 +175,12 @@ test("a failed turn's prompt appears at its start and gives its row the recorded
     state: "error",
     durationMs: 2000,
   });
-  expect(turnPrompts(idle, [{ ...records[0]!, unrecorded: false }], [], 10n, epoch)).toEqual([]);
+  expect(
+    turnPrompts(idle, [{ ...records[0]!, unrecorded: false }], [], 10n, epoch, [
+      agent("a1", "earlier"),
+      user("u2", "look"),
+    ]),
+  ).toEqual([]);
 });
 
 test("only turns of the same epoch that ran or run show their prompts", () => {
@@ -270,15 +280,13 @@ test("send and stop follow the session state", () => {
   expect(canCancel(idle)).toBe(false);
 });
 
-test("a message the Node took makes the session stoppable before its row says it is busy", () => {
-  const idle = create(SessionSchema, { state: SessionState.IDLE });
-  const cancelling = create(SessionSchema, { state: SessionState.CANCELLING });
+test("an idle session stays ready after a failed process start", () => {
+  const idle = create(SessionSchema, {
+    state: SessionState.IDLE,
+    lastTurn: { status: TurnStatus.FAILED, error: "process could not start" },
+  });
   expect(composerStatus(idle)).toBe("ready");
-  expect(composerStatus(idle, true)).toBe("running");
-  expect(canCancel(idle, true)).toBe(true);
-  // Once its row says more, the row is followed.
-  expect(composerStatus(cancelling, true)).toBe("stopping");
-  expect(canCancel(cancelling, true)).toBe(false);
+  expect(canCancel(idle)).toBe(false);
 });
 
 test("only turns that did not complete leave a notice", () => {
@@ -472,4 +480,40 @@ test("images the agent read for a message join it in place of their mentions", (
     ["a3", "@/a/three.png", 1],
   ]);
   expect(withoutMention("see @/a/b.pngx", "@/a/b.png")).toBe("see @/a/b.pngx");
+});
+
+test("turn prompts survive transcript lag and ignore external turns when the session row lags", () => {
+  const behind = create(SessionSchema, { state: SessionState.IDLE, turns: 1n });
+  const turn = promptTurn({ unrecorded: false });
+  const external = create(TurnSchema, { id: "x0000000000000001", external: true });
+  const before = [agent("a1", "earlier")];
+  const prompts = turnPrompts(behind, [turn, external], [], 10n, epoch, before);
+  expect(conversation(before, [], "", undefined, [], prompts).map((e) => e.id)).toEqual([
+    "a1",
+    `prompt:${turnId(2n)}`,
+  ]);
+  const after = [...before, user("u2", "look")];
+  const replaced = turnPrompts(behind, [turn, external], [], 10n, epoch, after);
+  expect(replaced).toEqual([]);
+  expect(conversation(after, [], "", undefined, [], replaced).map((e) => e.id)).toEqual([
+    "a1",
+    "u2",
+  ]);
+});
+
+test("a message that failed before its turn began remains after the earlier transcript", () => {
+  const idle = create(SessionSchema, { state: SessionState.IDLE, turns: 2n });
+  const failed = promptTurn({
+    start: 11n,
+    end: 11n,
+    startedMs: 0n,
+    outcome: { status: TurnStatus.FAILED, error: "provider removed" },
+  });
+  const before = [agent("a1", "earlier")];
+  const prompts = turnPrompts(idle, [failed], [], 10n, epoch, before);
+  expect(prompts).toMatchObject([{ text: "look", at: 1, live: false }]);
+  expect(conversation(before, [], "", undefined, [], prompts).map((e) => e.id)).toEqual([
+    "a1",
+    `prompt:${turnId(2n)}`,
+  ]);
 });

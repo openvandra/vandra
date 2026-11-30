@@ -1,4 +1,4 @@
-import type { SessionQueue, Turn } from "@vandra/app";
+import type { QueuedMessage, SessionQueue, Turn } from "@vandra/app";
 import type { Unsent } from "../node/keptCommands.ts";
 import type { Entry } from "./model.ts";
 
@@ -46,3 +46,8 @@ export const unsentEntry = (u: Unsent): Entry & { kind: "message" } => ({
     ? { files: [...u.attachments, ...u.waiting].map((a) => a.name) }
     : {}),
 });
+
+// A turn and the queue entry it took can arrive in either order.
+export function shownStarting(starting: QueuedMessage | undefined, turns: Pick<Turn, "sentId">[]) {
+  return starting?.sentId && turns.some((t) => t.sentId === starting.sentId) ? undefined : starting;
+}

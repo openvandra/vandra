@@ -19,10 +19,25 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 	f.reject("unavailable", "agent.own", &apppb.SetOwnConfiguration{Agent: "elsewhere", Off: true})
 
 	// With no provider chosen yet, nothing stands in: the turn is refused.
-	f.send(sidA, "hello")
+	f.must("session.send", &apppb.SendMessage{SessionId: sidA, Text: "hello", SentId: sentFirst})
 	f.waitIdle(sidA)
 	if s := f.session(sidA); s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED || !strings.Contains(s.GetLastTurn().GetError(), "is off") {
 		t.Fatalf("ran on its own configuration: %v", s.GetLastTurn())
+	}
+
+	// Refused after acceptance, its prompt and device id still have a record.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		r, ok, err := loadTurn(tx, sidA, turnID(1))
+		if err != nil {
+			return err
+		}
+		if !ok || r.GetPrompt() != "hello" || r.GetSentId() != sentFirst ||
+			!r.GetUnrecorded() || r.GetStartedMs() != 0 || r.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED {
+			t.Fatalf("lost refused message: %v", r)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Not chosen anew; once a provider was, it stands in where the own

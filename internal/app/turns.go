@@ -137,23 +137,13 @@ func (a *App) step(ctx context.Context, id string) error {
 			messages := q.GetMessages()
 			guest := q.GetGuest()
 			if ferr != nil {
-				s.State = apppb.SessionState_SESSION_STATE_IDLE
-				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", ferr.Error()); err != nil {
-					return err
-				}
-				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, ferr.Error())
-				return saveSession(tx, s)
+				return a.failStarting(tx, s, q, ferr.Error())
 			}
 			prompt.Files = placed(agent, files)
 			if agent == nil {
 				// Accepted while the agent was here; it has gone since.
-				s.State = apppb.SessionState_SESSION_STATE_IDLE
 				gone := "agent " + s.GetAgent() + " is not available on this Node"
-				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", gone); err != nil {
-					return err
-				}
-				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, gone)
-				return saveSession(tx, s)
+				return a.failStarting(tx, s, q, gone)
 			}
 			// Allowed when it was queued, it may not be now: the account
 			// the agent is signed in with may have changed since.
@@ -162,24 +152,14 @@ func (a *App) step(ctx context.Context, id string) error {
 				if !errors.As(rej, &refusal) {
 					return rej
 				}
-				s.State = apppb.SessionState_SESSION_STATE_IDLE
-				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", refusal.Message); err != nil {
-					return err
-				}
-				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, refusal.Message)
-				return saveSession(tx, s)
+				return a.failStarting(tx, s, q, refusal.Message)
 			}
 			provider, refused, err := a.turnProvider(tx, s)
 			if err != nil {
 				return err
 			}
 			if refused != "" {
-				s.State = apppb.SessionState_SESSION_STATE_IDLE
-				if err := a.settleCarried(tx, s.GetId(), messages, apppb.TurnStatus_TURN_STATUS_FAILED, "", refused); err != nil {
-					return err
-				}
-				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, refused)
-				return saveSession(tx, s)
+				return a.failStarting(tx, s, q, refused)
 			}
 			rev := s.GetPermissionRevision()
 			s.Turns++
@@ -372,7 +352,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		said = a.lastSaid(endCtx, id, t.record, epoch, head)
 	}
 	used := a.turnUsage(endCtx, id, t.record, epoch, head)
-	recorded := a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
+	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	_ = a.srv.Update(endCtx, func(tx state.Tx) error {
 		// Under the store's write lock, so no step sees the session idle
