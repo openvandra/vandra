@@ -1,0 +1,73 @@
+import { type BlobRead, Failure, type ReadBlobOptions } from "@bowl42/keywire/state";
+
+// BlobReads reads blobs as streams, as a Remote does.
+export interface BlobReads {
+  readBlob(name: string, opts?: ReadBlobOptions): Promise<BlobRead>;
+}
+
+// FileSink takes a file's bytes in order, then closes, or is aborted.
+export interface FileSink {
+  write(chunk: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+}
+
+// tries bounds the reads in a row that fail before any chunk comes.
+const tries = 3;
+
+// final are the failures another read would meet again.
+const final = new Set(["not_found", "forbidden", "too_large", "changed", "digest", "corrupt"]);
+
+// download reads the blob name, of size bytes, into sink chunk by chunk,
+// each verified, holding no more of it than the chunk in hand. A read cut
+// off is taken up again where its last chunk ended; progress is told the
+// bytes written.
+export async function download(
+  client: BlobReads,
+  name: string,
+  size: number,
+  sink: FileSink,
+  progress: (written: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  let written = 0;
+  let digest: Uint8Array | undefined;
+  let failed = 0;
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      try {
+        const read = await client.readBlob(name, {
+          maxSize: Math.max(size, 1),
+          ...(digest ? { from: { offset: written, digest } } : {}),
+        });
+        digest = read.digest;
+        const reader = read.stream.getReader();
+        const stop = () => void reader.cancel().catch(() => {});
+        signal?.addEventListener("abort", stop, { once: true });
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            signal?.throwIfAborted();
+            await sink.write(value);
+            written += value.length;
+            failed = 0;
+            progress(written);
+          }
+        } finally {
+          signal?.removeEventListener("abort", stop);
+        }
+        signal?.throwIfAborted();
+        await sink.close();
+        return;
+      } catch (e) {
+        if (signal?.aborted || (e instanceof Failure && final.has(e.code)) || ++failed >= tries)
+          throw e;
+      }
+    }
+  } catch (e) {
+    await sink.abort().catch(() => {});
+    throw e;
+  }
+}

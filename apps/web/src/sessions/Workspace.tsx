@@ -91,6 +91,7 @@ import { SessionView } from "./SessionView.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { SharingPage } from "./SharingPage.tsx";
 import { ShellBar } from "./ShellBar.tsx";
+import { FilesContext } from "./ShownFiles.tsx";
 import { SubagentView } from "./SubagentView.tsx";
 import { subagentOfRow, subagentRowId } from "./subagents.ts";
 import { AllUsagePage, UsagePage } from "./UsagePage.tsx";
@@ -161,6 +162,7 @@ export function Workspace({
     client,
     commands,
     images,
+    files,
     favicons,
     sessions,
     requests,
@@ -857,31 +859,35 @@ export function Workspace({
         )}
         <MessageParties nodes={nodes} models={models} entry={entryKey}>
           <ImagesContext value={images}>
-            <FaviconsContext value={favicons}>
-              <PreviewPanels client={client} session={session?.id}>
-                {error && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                )}
-                <ConnectionGate
-                  key={selected.entry.key}
-                  // A machine's page says itself that it is offline, and
-                  // leads to the others.
-                  synced={open || model.synced}
-                  state={open ? "connected" : selected.entry.state}
-                  offline={
-                    unreachable && (
-                      <EmptyNote label={t("machine.offlineNamed", { name: selected.entry.name })} />
-                    )
-                  }
-                >
-                  <MentionConversations value={mentions}>
-                    <BridgeNodes value={bridgeNodes}>{main}</BridgeNodes>
-                  </MentionConversations>
-                </ConnectionGate>
-              </PreviewPanels>
-            </FaviconsContext>
+            <FilesContext value={files}>
+              <FaviconsContext value={favicons}>
+                <PreviewPanels client={client} session={session?.id}>
+                  {error && (
+                    <Alert variant="destructive">
+                      <AlertDescription>{error}</AlertDescription>
+                    </Alert>
+                  )}
+                  <ConnectionGate
+                    key={selected.entry.key}
+                    // A machine's page says itself that it is offline, and
+                    // leads to the others.
+                    synced={open || model.synced}
+                    state={open ? "connected" : selected.entry.state}
+                    offline={
+                      unreachable && (
+                        <EmptyNote
+                          label={t("machine.offlineNamed", { name: selected.entry.name })}
+                        />
+                      )
+                    }
+                  >
+                    <MentionConversations value={mentions}>
+                      <BridgeNodes value={bridgeNodes}>{main}</BridgeNodes>
+                    </MentionConversations>
+                  </ConnectionGate>
+                </PreviewPanels>
+              </FaviconsContext>
+            </FilesContext>
           </ImagesContext>
         </MessageParties>
       </AgentApp>

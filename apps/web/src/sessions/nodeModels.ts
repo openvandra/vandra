@@ -44,6 +44,7 @@ import { KeptCommands, type Unsent } from "../node/keptCommands.ts";
 import { loadMirrors, saveMirror } from "../node/mirrorCache.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import { FaviconCache } from "./faviconCache.ts";
+import { FileDownloads } from "./fileDownloads.ts";
 import { ImageCache } from "./imageCache.ts";
 import { nodeSync } from "./nodeSync.ts";
 
@@ -69,6 +70,7 @@ export function emptyNodeModel(client: Remote, node?: string) {
     // unsent are the messages written that the Node has yet to take.
     unsent: [] as Unsent[],
     images: new ImageCache(wholeBlobs(client)),
+    files: new FileDownloads(client),
     favicons: new FaviconCache(wholeBlobs(client)),
     shares: [] as ReturnType<typeof decodeShare>[],
     reviews: [] as ReturnType<typeof decodeReview>[],

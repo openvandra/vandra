@@ -1,4 +1,13 @@
-import type { ReadBlobOptions, Remote } from "@bowl42/keywire/state";
+import {
+  defaultStateLimits,
+  MAX_BLOB_CHUNKS,
+  type ReadBlobOptions,
+  type Remote,
+} from "@bowl42/keywire/state";
+
+// blobLimits let a read take a blob as large as the protocol carries, as
+// the Node does: a file an agent shows has no bound of its own.
+export const blobLimits = { maxBlob: MAX_BLOB_CHUNKS * defaultStateLimits.chunkSize };
 
 // WholeBlobs reads a blob whole: Vandra's are small enough to hold.
 export interface WholeBlobs {

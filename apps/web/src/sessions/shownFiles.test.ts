@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shownFiles } from "./shownFiles.ts";
+import { maxInline, shownFiles } from "./shownFiles.ts";
 
 const output = JSON.stringify({
   shown: [
@@ -12,42 +12,58 @@ const output = JSON.stringify({
       width: 3,
       height: 2,
     },
+    { name: "sheet.xlsx", type: "application/zip", size: 9, blob: "image/s/shown/t/2" },
+    { name: "long.mp4", type: "video/mp4", size: maxInline + 1, blob: "image/s/shown/t/3" },
   ],
 });
 
 describe("shownFiles", () => {
-  it("reads the files the Node's tool showed, under any agent's name for it", () => {
+  it("shows pictures and videos, and gives any other file, or one too large to hold, to download", () => {
     for (const tool of ["mcp__vandra__show_files", "show_files", "vandra.show_files"]) {
-      expect(shownFiles(tool, output)).toEqual([
-        {
-          blob: "image/s/shown/t/0",
-          mediaType: "video/mp4",
-          size: 120,
-          width: 0,
-          height: 0,
-          name: "rec.mp4",
-        },
-        {
-          blob: "image/s/shown/t/1",
-          mediaType: "image/png",
-          size: 30,
-          width: 3,
-          height: 2,
-          name: "shot.png",
-        },
-      ]);
+      expect(shownFiles(tool, output)).toEqual({
+        media: [
+          {
+            blob: "image/s/shown/t/0",
+            mediaType: "video/mp4",
+            size: 120,
+            width: 0,
+            height: 0,
+            name: "rec.mp4",
+          },
+          {
+            blob: "image/s/shown/t/1",
+            mediaType: "image/png",
+            size: 30,
+            width: 3,
+            height: 2,
+            name: "shot.png",
+          },
+        ],
+        files: [
+          { blob: "image/s/shown/t/2", name: "sheet.xlsx", mediaType: "application/zip", size: 9 },
+          {
+            blob: "image/s/shown/t/3",
+            name: "long.mp4",
+            mediaType: "video/mp4",
+            size: maxInline + 1,
+          },
+        ],
+      });
     }
   });
 
   it("reads nothing of another tool, an error, or a blob not the Node's", () => {
-    expect(shownFiles("mcp__other__show_files_now", output)).toEqual([]);
-    expect(shownFiles("show_files", "error: notes.txt is not a picture")).toEqual([]);
+    const none = { media: [], files: [] };
+    expect(shownFiles("mcp__other__show_files_now", output)).toEqual(none);
+    expect(shownFiles("show_files", "error: notes.txt: no such file")).toEqual(none);
     const elsewhere = JSON.stringify({
-      shown: [
-        { name: "a", type: "video/mp4", size: 1, blob: "upload/abc" },
-        { name: "b", type: "text/html", size: 1, blob: "image/s/shown/t/0" },
-      ],
+      shown: [{ name: "a", type: "video/mp4", size: 1, blob: "upload/abc" }],
     });
-    expect(shownFiles("show_files", elsewhere)).toEqual([]);
+    expect(shownFiles("show_files", elsewhere)).toEqual(none);
+    // A type the Node never shows, such as a page, is only downloaded.
+    const page = JSON.stringify({
+      shown: [{ name: "b.svg", type: "image/svg+xml", size: 1, blob: "image/s/shown/t/0" }],
+    });
+    expect(shownFiles("show_files", page).media).toEqual([]);
   });
 });

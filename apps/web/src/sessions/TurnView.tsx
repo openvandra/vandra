@@ -43,6 +43,7 @@ import { Plan } from "./Plan.tsx";
 import { useShow } from "./preview.tsx";
 import { ReceivedMessage } from "./ReceivedMessage.tsx";
 import { SelectionMessage } from "./ShareSelection.tsx";
+import { ShownFiles } from "./ShownFiles.tsx";
 import { SubagentSteps } from "./Subagent.tsx";
 import { shownFiles } from "./shownFiles.ts";
 import { type Source, sources } from "./sources.ts";
@@ -356,11 +357,18 @@ export function parts(
       case "tool": {
         const status = callStatus(e, running, ended, asking.has(e.callId));
         const steps = calls(e, status, running, tasks);
-        const media = e.result ? [...e.result.images, ...shownFiles(e.tool, e.result.output)] : [];
-        if (media.length) {
+        const shown = e.result ? shownFiles(e.tool, e.result.output) : undefined;
+        const media = e.result ? [...e.result.images, ...(shown?.media ?? [])] : [];
+        const files = shown?.files ?? [];
+        if (media.length || files.length) {
           steps[0] = {
             ...steps[0]!,
-            media: <ToolImages images={media} tool={e.title || e.tool} />,
+            media: (
+              <>
+                {media.length > 0 && <ToolImages images={media} tool={e.title || e.tool} />}
+                {files.length > 0 && <ShownFiles files={files} />}
+              </>
+            ),
           };
         }
         out.push(...steps);
