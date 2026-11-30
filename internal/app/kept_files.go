@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"github.com/Bowl42/keywire/go/state"
 )
@@ -43,48 +42,20 @@ func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
 	return uploadPrefix + id, info.Size(), err
 }
 
-// copying counts the bytes of the copies being made, which the store's
-// budget holds room for till they are done.
-type copying struct {
-	mu    sync.Mutex
-	bytes int64
-}
-
-func (c *copying) reserve(n, limit int64) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.bytes+n > limit {
-		return false
-	}
-	c.bytes += n
-	return true
-}
-
-func (c *copying) release(n int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.bytes -= n
-}
-
-func (c *copying) held() int64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.bytes
-}
-
 // keep copies in, of size bytes, into the store, a page at a time, under
 // the SHA-256 of its bytes, and keeps its blob hash list beside it so a
 // read streams it without hashing it again. The copy holds its size of
-// the budget while it is made. It returns the file's id.
+// the budget while it is made, room made for it first. It returns the
+// file's id.
 func (u uploads) keep(ctx context.Context, in io.Reader, size int64) (string, error) {
-	if !u.copying.reserve(size, u.limit) {
+	if !u.reserve(size) {
 		return "", &state.Rejection{Code: "busy", Message: "the Node is keeping other files; try again"}
 	}
 	reserved := true
 	release := func() {
 		if reserved {
 			reserved = false
-			u.copying.release(size)
+			u.release(size)
 		}
 	}
 	defer release()
@@ -224,7 +195,9 @@ func (u uploads) open(ctx context.Context, id string) (state.BlobReader, bool, e
 		_ = u.keepHashes(id, hashes)
 	}
 	u.touch(id)
-	return newVerifiedBlob(f, size, state.BlobDigest(hashes), hashes), true, nil
+	b := newVerifiedBlob(f, size, state.BlobDigest(hashes), hashes)
+	b.done = u.reading(id)
+	return b, true, nil
 }
 
 // readHashes reads the kept hash list of id, nil unless it has n hashes.

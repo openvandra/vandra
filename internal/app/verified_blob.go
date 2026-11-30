@@ -19,6 +19,8 @@ type verifiedBlob struct {
 	// buf holds chunk at, verified; at is -1 while it holds none.
 	buf []byte
 	at  int64
+	// done, if set, is called once it is closed.
+	done func()
 }
 
 func newVerifiedBlob(f *os.File, size uint64, digest [32]byte, hashes [][32]byte) *verifiedBlob {
@@ -28,7 +30,12 @@ func newVerifiedBlob(f *os.File, size uint64, digest [32]byte, hashes [][32]byte
 func (b *verifiedBlob) Size() uint64       { return b.size }
 func (b *verifiedBlob) Digest() [32]byte   { return b.digest }
 func (b *verifiedBlob) Hashes() [][32]byte { return b.hashes }
-func (b *verifiedBlob) Close() error       { return b.f.Close() }
+func (b *verifiedBlob) Close() error {
+	if b.done != nil {
+		b.done()
+	}
+	return b.f.Close()
+}
 
 func (b *verifiedBlob) ReadAt(p []byte, off int64) (int, error) {
 	n := 0

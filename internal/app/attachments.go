@@ -51,7 +51,7 @@ type Prompt struct {
 	Files []File
 }
 
-func (a *App) up() uploads { return uploads{a.Uploads, maxUploads, &a.copying} }
+func (a *App) up() uploads { return uploads{a.Uploads, maxUploads, &a.uploadUse} }
 
 // MaxBlob and WriteBlob keep the files clients write to send.
 func (a *App) MaxBlob(ctx context.Context, peer keywire.Peer, prefix string) (int64, error) {
@@ -67,8 +67,8 @@ func (a *App) WriteBlob(ctx context.Context, peer keywire.Peer, prefix string, d
 type uploads struct {
 	dir   string
 	limit int64
-	// copying are the copies being made, shared by all of the store's.
-	copying *copying
+	// use is what of the store is in use.
+	use *storeUse
 }
 
 func (u uploads) MaxBlob(context.Context, keywire.Peer, string) (int64, error) {
@@ -101,47 +101,6 @@ func (u uploads) WriteBlob(_ context.Context, _ keywire.Peer, _ string, data []b
 func (u uploads) touch(id string) {
 	now := time.Now()
 	_ = os.Chtimes(filepath.Join(u.dir, id), now, now)
-}
-
-// trim lets go of the least recently used files past u.limit, but never
-// keep.
-func (u uploads) trim(keep string) {
-	entries, err := os.ReadDir(u.dir)
-	if err != nil {
-		return
-	}
-	type kept struct {
-		id   string
-		size int64
-		used time.Time
-	}
-	var files []kept
-	var total int64
-	for _, e := range entries {
-		if !validUpload(e.Name()) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		files = append(files, kept{e.Name(), info.Size(), info.ModTime()})
-		total += info.Size()
-	}
-	slices.SortFunc(files, func(a, b kept) int { return a.used.Compare(b.used) })
-	for _, f := range files {
-		if total <= u.limit-u.copying.held() {
-			break
-		}
-		if f.id == keep {
-			continue
-		}
-		_ = os.RemoveAll(filepath.Join(u.dir, "named", f.id))
-		_ = os.Remove(u.hashesPath(f.id))
-		if os.Remove(filepath.Join(u.dir, f.id)) == nil {
-			total -= f.size
-		}
-	}
 }
 
 // attach checks the files sent with text and describes each as the Node

@@ -61,7 +61,7 @@ func TestALargeFileStreamsWithoutBeingHeldWhole(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	u := uploads{dir: t.TempDir(), limit: maxUploads, copying: &copying{}}
+	u := uploads{dir: t.TempDir(), limit: maxUploads, use: &storeUse{}}
 	ctx := context.Background()
 
 	allocated := allocatedBy(t, func() {
@@ -100,7 +100,7 @@ func allocatedBy(t *testing.T, f func()) uint64 {
 // read from where it is, and only while it is as it was shown.
 func TestALargeFileIsReadFromWhereItIsTillItChanges(t *testing.T) {
 	ctx := context.Background()
-	u := uploads{dir: t.TempDir(), limit: 8 << 20, copying: &copying{}}
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
 	dir := t.TempDir()
 	data := bytes.Repeat([]byte("shown "), 3<<20/6)
 	path := filepath.Join(dir, "big.bin")
@@ -156,26 +156,106 @@ func TestALargeFileIsReadFromWhereItIsTillItChanges(t *testing.T) {
 	}
 }
 
-// Copies being made hold their room in the budget: another that would
-// pass it waits for them.
-func TestCopiesBeingMadeCountAgainstTheBudget(t *testing.T) {
+// Copies being made hold their room in the budget, made for them first
+// out of the files kept, least recently used first but never one being
+// read: what is kept and what is being written never pass the budget.
+func TestCopiesMakeRoomWithinTheBudget(t *testing.T) {
 	ctx := context.Background()
-	c := &copying{}
-	u := uploads{dir: t.TempDir(), limit: 8 << 20, copying: c}
-	path := filepath.Join(t.TempDir(), "file.bin")
-	if err := os.WriteFile(path, make([]byte, 2<<20), 0o600); err != nil {
-		t.Fatal(err)
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
+	var ids []string
+	for i := range 7 {
+		id, err := u.keep(ctx, bytes.NewReader(bytes.Repeat([]byte{byte('a' + i)}, 1<<20)), 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(time.Duration(i-10) * time.Minute)
+		_ = os.Chtimes(filepath.Join(u.dir, id), at, at)
+		ids = append(ids, id)
 	}
-	if !c.reserve(7<<20, u.limit) {
-		t.Fatal("could not hold room")
+	read, ok, err := u.open(ctx, ids[0])
+	if err != nil || !ok {
+		t.Fatalf("open: %v, %v", ok, err)
 	}
-	if _, _, err := u.show(ctx, path); rejected(err) != "busy" {
+
+	// Three copies of 2 MiB each, stopped halfway.
+	gate := make(chan struct{})
+	results := make(chan error, 3)
+	for i := range 3 {
+		r, w := io.Pipe()
+		go func() {
+			_, _ = w.Write(bytes.Repeat([]byte{byte('p' + i)}, 1<<20))
+			<-gate
+			_, _ = w.Write(bytes.Repeat([]byte{byte('p' + i)}, 1<<20))
+			_ = w.Close()
+		}()
+		go func() {
+			_, err := u.keep(ctx, r, 2<<20)
+			results <- err
+		}()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		u.use.mu.Lock()
+		reserved := u.use.reserved
+		u.use.mu.Unlock()
+		if reserved == 6<<20 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("held %d bytes", reserved)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if on := onDisk(t, u.dir); on > u.limit {
+		t.Fatalf("%d bytes on disk, past the budget", on)
+	}
+	if kept := keptBytes(t, u.dir); kept+6<<20 > u.limit {
+		t.Fatalf("%d bytes kept besides the room held", kept)
+	}
+	if _, err := os.Stat(filepath.Join(u.dir, ids[0])); err != nil {
+		t.Fatal("a file being read was let go of")
+	}
+	// No room is left but the one read's: another copy waits for it.
+	extra := bytes.Repeat([]byte{'z'}, 2<<20)
+	if _, err := u.keep(ctx, bytes.NewReader(extra), 2<<20); rejected(err) != "busy" {
 		t.Fatalf("kept past the budget: %v", err)
 	}
-	c.release(7 << 20)
-	if _, _, err := u.show(ctx, path); err != nil {
+	_ = read.Close()
+	if _, err := u.keep(ctx, bytes.NewReader(extra), 2<<20); err != nil {
 		t.Fatal(err)
 	}
+	close(gate)
+	for range 3 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kept := keptBytes(t, u.dir); kept > u.limit {
+		t.Fatalf("%d bytes kept", kept)
+	}
+}
+
+// keptBytes are the bytes of the files kept in dir; onDisk, those and
+// the copies being written.
+func keptBytes(t *testing.T, dir string) int64 { return dirBytes(t, dir, validUpload) }
+
+func onDisk(t *testing.T, dir string) int64 {
+	return dirBytes(t, dir, func(name string) bool { return validUpload(name) || strings.HasPrefix(name, ".new-") })
+}
+
+func dirBytes(t *testing.T, dir string, counted func(string) bool) int64 {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && counted(e.Name()) {
+			n += info.Size()
+		}
+	}
+	return n
 }
 
 func readRef(t *testing.T, u uploads, id string) []byte {
@@ -197,7 +277,7 @@ func readRef(t *testing.T, u uploads, id string) []byte {
 // reads from checks each whole chunk before any of it is read.
 func TestNoByteOfAFileChangedWhileReadIsGivenOut(t *testing.T) {
 	ctx := context.Background()
-	u := uploads{dir: t.TempDir(), limit: 8 << 20, copying: &copying{}}
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
 	path := filepath.Join(t.TempDir(), "big.bin")
 	shown := bytes.Repeat([]byte{'a'}, 3<<20)
 	if err := os.WriteFile(path, shown, 0o600); err != nil {

@@ -135,7 +135,7 @@ func TestFileGoneBeforeItsTurnFailsTheTurn(t *testing.T) {
 }
 
 func TestUploadsKeepTheLatestWithinTheirBound(t *testing.T) {
-	u := uploads{dir: t.TempDir(), limit: 25, copying: &copying{}}
+	u := uploads{dir: t.TempDir(), limit: 25, use: &storeUse{}}
 	write := func(s string) string {
 		name, err := u.WriteBlob(context.Background(), keywire.Peer{}, uploadPrefix, []byte(s))
 		if err != nil {

@@ -16,7 +16,7 @@ import (
 // once, where opening it would wait forever.
 func TestAPipeInAFilesPlaceIsRefusedWithoutWaiting(t *testing.T) {
 	ctx := context.Background()
-	u := uploads{dir: t.TempDir(), limit: 8 << 20, copying: &copying{}}
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "big.bin")
 	if err := os.WriteFile(path, make([]byte, 3<<20), 0o600); err != nil {
