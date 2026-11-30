@@ -22,7 +22,6 @@ var (
 	_ state.LogSource = (*transcripts)(nil)
 	_ wholeSource     = (*App)(nil)
 	_ wholeSource     = guestBlobs{}
-	_ wholeSink       = (*App)(nil)
 	_ wholeSink       = shareWrites{}
 	_ ShareTokens     = (*keywire.Network)(nil)
 )

@@ -13,9 +13,8 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 )
 
-// maxKept is the largest file the store keeps: as many chunks as a blob
-// may have, the protocol's bound.
-var maxKept = int64(state.MaxBlobChunks) * int64(blobChunk)
+// maxKept is the largest file the store keeps: the protocol's bound.
+var maxKept = int64(protocolMaxBlob)
 
 // Limits are the State's bounds the App needs past their defaults: blobs
 // as large as the protocol carries, for the files agents show.

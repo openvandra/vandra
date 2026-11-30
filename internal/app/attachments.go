@@ -1,8 +1,6 @@
 package app
 
 import (
-	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
@@ -22,8 +19,6 @@ import (
 const (
 	// uploadPrefix starts the names of blobs clients write to send.
 	uploadPrefix = "upload/"
-	// maxUpload bounds one file sent with a message.
-	maxUpload = 32 << 20
 	// maxUploads bounds what the Node keeps of them; past it, the files
 	// least recently written or sent go first.
 	maxUploads = 1 << 30
@@ -53,15 +48,6 @@ type Prompt struct {
 
 func (a *App) up() uploads { return uploads{a.Uploads, maxUploads, &a.uploadUse} }
 
-// MaxBlob and WriteBlob keep the files clients write to send.
-func (a *App) MaxBlob(ctx context.Context, peer keywire.Peer, prefix string) (int64, error) {
-	return a.up().MaxBlob(ctx, peer, prefix)
-}
-
-func (a *App) WriteBlob(ctx context.Context, peer keywire.Peer, prefix string, data []byte) (string, error) {
-	return a.up().WriteBlob(ctx, peer, prefix, data)
-}
-
 // uploads keeps the files clients write: their bytes in <dir>/<sha256>,
 // and each name they are sent under linked to them in <dir>/named/<sha256>/.
 type uploads struct {
@@ -69,32 +55,6 @@ type uploads struct {
 	limit int64
 	// use is what of the store is in use.
 	use *storeUse
-}
-
-func (u uploads) MaxBlob(context.Context, keywire.Peer, string) (int64, error) {
-	return int64(maxUpload), nil
-}
-
-func (u uploads) WriteBlob(_ context.Context, _ keywire.Peer, _ string, data []byte) (string, error) {
-	if u.dir == "" {
-		return "", &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
-	}
-	sum := sha256.Sum256(data)
-	id := hex.EncodeToString(sum[:])
-	path := filepath.Join(u.dir, id)
-	if err := os.MkdirAll(u.dir, 0o700); err != nil {
-		return "", err
-	}
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := writeFile(u.dir, path, data); err != nil {
-			return "", err
-		}
-	} else if err != nil {
-		return "", err
-	}
-	u.touch(id)
-	u.trim(id)
-	return uploadPrefix + id, nil
 }
 
 // touch marks the file id as used now, so that it is the last to go.

@@ -58,7 +58,7 @@ func (s shareWrites) WriteBlob(ctx context.Context, peer keywire.Peer, _ string,
 			}
 			list = append(list, key)
 		}
-		if _, err := a.WriteBlob(ctx, peer, uploadPrefix, data); err != nil {
+		if _, err := a.keepUpload(ctx, data); err != nil {
 			return err
 		}
 		if err := putMessage(tx, sharePrivate, collection+"/"+blobKey(key), guestIdentity(s, peer)); err != nil {

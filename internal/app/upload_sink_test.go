@@ -1,0 +1,158 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Bowl42/keywire/go/state"
+)
+
+// synthetic is a file of size bytes, made a chunk at a time: its chunk
+// i, its hash list and the hex SHA-256 of all of it.
+type synthetic struct {
+	size   uint64
+	hashes [][32]byte
+	id     string
+}
+
+func (s synthetic) chunk(i uint64, buf []byte) []byte {
+	start := i * uint64(blobChunk)
+	p := buf[:min(uint64(blobChunk), s.size-start)]
+	for j := range p {
+		p[j] = byte(start+uint64(j)) ^ byte(i*7)
+	}
+	return p
+}
+
+func newSynthetic(size uint64) synthetic {
+	s := synthetic{size: size}
+	buf := make([]byte, blobChunk)
+	whole := sha256.New()
+	for i := uint64(0); i*uint64(blobChunk) < size; i++ {
+		p := s.chunk(i, buf)
+		whole.Write(p)
+		s.hashes = append(s.hashes, sha256.Sum256(p))
+	}
+	s.id = hex.EncodeToString(whole.Sum(nil))
+	return s
+}
+
+// send writes s's chunks from the upload's Held up to before, as the
+// State does, into a buffer reused for each.
+func (s synthetic) send(t *testing.T, up *upload, before uint64) {
+	t.Helper()
+	buf := make([]byte, blobChunk)
+	for i := up.Held() / uint64(blobChunk); i*uint64(blobChunk) < min(before, s.size); i++ {
+		if err := up.WriteChunk(context.Background(), i, s.chunk(i, buf)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (s synthetic) digest() [32]byte { return state.BlobDigest(s.hashes) }
+
+func roomy(string) (uint64, error) { return 1 << 50, nil }
+
+func newUploads(t *testing.T, limit int64) uploads {
+	return uploads{dir: t.TempDir(), limit: limit, use: &storeUse{inbound: inbound{free: roomy}}}
+}
+
+// A file far larger than the old bound, and than the store's budget, is
+// written to disk a chunk at a time, never held whole, and kept.
+func TestALargeUploadIsNeverHeldWhole(t *testing.T) {
+	s := newSynthetic(96<<20 + 4321)
+	u := newUploads(t, 16<<20)
+	var name string
+	allocated := allocatedBy(t, func() {
+		up, err := u.begin(s.size, s.digest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.send(t, up, s.size)
+		if name, err = up.Commit(context.Background(), s.hashes); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocated > s.size/8 {
+		t.Fatalf("an upload of %d bytes allocated %d", s.size, allocated)
+	}
+	if name != uploadPrefix+s.id {
+		t.Fatalf("named %s, want %s", name, s.id)
+	}
+	if info, err := os.Stat(filepath.Join(u.dir, s.id)); err != nil || uint64(info.Size()) != s.size {
+		t.Fatalf("kept %v, %v", info, err)
+	}
+	if u.use.room != 0 || len(u.use.writing) != 0 {
+		t.Fatalf("still held: %d bytes, %v", u.use.room, u.use.writing)
+	}
+}
+
+// An upload cut short resumes from where it was, and one the Node stopped
+// in from its last checkpoint; either way the file is the bytes sent.
+func TestAnUploadCutShortResumes(t *testing.T) {
+	s := newSynthetic(checkpointEvery + 5<<20 + 99)
+	u := newUploads(t, maxUploads)
+	up, err := u.begin(s.size, s.digest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.send(t, up, 3<<20)
+	up.Abort(context.Background())
+
+	up, err = u.begin(s.size, s.digest())
+	if err != nil || up.Held() != 3<<20 {
+		t.Fatalf("resumed from %d: %v", up.Held(), err)
+	}
+	s.send(t, up, checkpointEvery+2<<20)
+	// The Node stops: neither Abort nor Commit, and its store's use is new.
+	_ = up.f.Close()
+	u.use = &storeUse{inbound: inbound{free: roomy}}
+
+	up, err = u.begin(s.size, s.digest())
+	if err != nil || up.Held() != checkpointEvery {
+		t.Fatalf("resumed after a stop from %d: %v", up.Held(), err)
+	}
+	s.send(t, up, s.size)
+	name, err := up.Commit(context.Background(), s.hashes)
+	if err != nil || name != uploadPrefix+s.id {
+		t.Fatalf("named %s, want %s: %v", name, s.id, err)
+	}
+	if left, _ := os.ReadDir(u.partialDir()); len(left) != 0 {
+		t.Fatalf("left partial files %v", left)
+	}
+}
+
+// An upload the disk has no room for is refused before a byte, with room
+// held for those under way counted.
+func TestAnUploadTheDiskHasNoRoomForIsRefused(t *testing.T) {
+	u := newUploads(t, maxUploads)
+	u.use.free = func(string) (uint64, error) { return diskMargin + 8<<20, nil }
+	first := newSynthetic(6 << 20)
+	up, err := u.begin(first.size, first.digest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := newSynthetic(3 << 20)
+	if _, err := u.begin(second.size, second.digest()); !isCode(err, "full") {
+		t.Fatalf("a second upload past the room: %v", err)
+	}
+	if left, _ := os.ReadDir(u.partialDir()); len(left) != 1 {
+		t.Fatalf("a refused upload left %d partial files", len(left)-1)
+	}
+	up.Abort(context.Background())
+	if _, err := u.begin(second.size, second.digest()); err != nil {
+		t.Fatalf("once the first let go of its room: %v", err)
+	}
+	if _, err := u.begin(64<<30+1, [32]byte{}); !isCode(err, "too_large") {
+		t.Fatalf("past the protocol's bound: %v", err)
+	}
+}
+
+func isCode(err error, code string) bool {
+	r, ok := err.(*state.Rejection)
+	return ok && r.Code == code
+}

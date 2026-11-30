@@ -12,7 +12,8 @@ import (
 // copies being made, and the files being read. It is shared by all of
 // the store's values.
 type storeUse struct {
-	mu       sync.Mutex
+	mu sync.Mutex
+	inbound
 	reserved int64
 	reading  map[string]int
 	// opened and released, set by tests, are called once open has a file,

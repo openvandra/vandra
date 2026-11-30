@@ -1,0 +1,265 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"hash"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+)
+
+// protocolMaxBlob is the largest blob keywire's protocol carries,
+// MaxBlobChunks chunks: 64 GiB at the State's 1 MiB chunks. Files sent
+// are bounded by it only because the protocol is; a keywire release
+// without the bound lifts it.
+var protocolMaxBlob = uint64(state.MaxBlobChunks) * uint64(blobChunk)
+
+const (
+	// diskMargin is the free space an upload leaves on the Node's disk:
+	// one that would leave less is refused as full.
+	diskMargin = 1 << 30
+	// uploadHold is how long an upload left unfinished is kept to resume:
+	// as long as a client keeps a message before it asks the user to send
+	// it again.
+	uploadHold = 24 * time.Hour
+	// checkpointEvery is how much of an upload is written between the
+	// points it resumes from should the Node stop; one cut short resumes
+	// from where it was.
+	checkpointEvery = 64 << 20
+)
+
+// inbound is what of the uploads store clients are writing, under
+// storeUse's lock.
+type inbound struct {
+	// writing are the uploads under way, by their partial file's name.
+	writing map[string]bool
+	// room is the disk space held for what they have yet to write.
+	room uint64
+	// free, set by tests, says how much space dir's disk has free.
+	free func(dir string) (uint64, error)
+}
+
+// uploadSink keeps the files clients write to send: streamed to disk a
+// chunk at a time, resumed from what is kept after a cut, and named by
+// the SHA-256 of their bytes once whole.
+type uploadSink struct{ a *App }
+
+func (s uploadSink) BeginBlob(_ context.Context, _ keywire.Peer, _ string, size uint64, digest [32]byte) (state.BlobUpload, error) {
+	return s.a.up().begin(size, digest)
+}
+
+// keepUpload keeps data as a file sent, as a client writing it would.
+func (a *App) keepUpload(ctx context.Context, data []byte) (string, error) {
+	return a.up().write(ctx, data)
+}
+
+func (u uploads) partialDir() string { return filepath.Join(u.dir, "partial") }
+
+// begin starts, or takes up again, an upload of size bytes whose blob
+// digest is digest, holding the disk space it has yet to write.
+func (u uploads) begin(size uint64, digest [32]byte) (*upload, error) {
+	if u.dir == "" {
+		return nil, &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
+	}
+	if size > protocolMaxBlob {
+		return nil, &state.Rejection{Code: "too_large", Message: "the file is larger than the protocol carries"}
+	}
+	if err := os.MkdirAll(u.partialDir(), 0o700); err != nil {
+		return nil, err
+	}
+	key := hex.EncodeToString(digest[:]) + "-" + strconv.FormatUint(size, 10)
+	c := u.use
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u.sweep(time.Now())
+	if c.writing[key] {
+		return nil, &state.Rejection{Code: "busy", Message: "the file is being sent already"}
+	}
+	path := filepath.Join(u.partialDir(), key)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	up := &upload{u: u, key: key, path: path, f: f, size: size}
+	if err := up.resume(); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	need := size - up.at
+	free := diskFree
+	if c.free != nil {
+		free = c.free
+	}
+	avail, err := free(u.dir)
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if avail < c.room+need+diskMargin {
+		_ = f.Close()
+		if up.at == 0 {
+			_ = os.Remove(path)
+		}
+		return nil, &state.Rejection{Code: "full", Message: fmt.Sprintf("the Node's disk has no room for this file: it needs %d MB more free", (c.room+need+diskMargin-avail)>>20+1)}
+	}
+	if c.writing == nil {
+		c.writing = map[string]bool{}
+	}
+	c.writing[key] = true
+	c.room += need
+	up.room = need
+	return up, nil
+}
+
+// sweep removes the partial files of uploads let go of long ago. It runs
+// under storeUse's lock.
+func (u uploads) sweep(now time.Time) {
+	entries, _ := os.ReadDir(u.partialDir())
+	for _, e := range entries {
+		info, err := e.Info()
+		if err == nil && now.Sub(info.ModTime()) > uploadHold && !u.use.writing[strings.TrimSuffix(e.Name(), ".state")] {
+			_ = os.Remove(filepath.Join(u.partialDir(), e.Name()))
+		}
+	}
+}
+
+// write keeps data whole as an upload.
+func (u uploads) write(ctx context.Context, data []byte) (string, error) {
+	r := bytes.NewReader(data)
+	digest, hashes, err := state.HashBlob(ctx, r, uint64(len(data)), blobChunk)
+	if err != nil {
+		return "", err
+	}
+	up, err := u.begin(uint64(len(data)), digest)
+	if err != nil {
+		return "", err
+	}
+	for i := up.Held() / uint64(blobChunk); i*uint64(blobChunk) < uint64(len(data)); i++ {
+		start := i * uint64(blobChunk)
+		if err := up.WriteChunk(ctx, i, data[start:min(start+uint64(blobChunk), uint64(len(data)))]); err != nil {
+			up.Abort(ctx)
+			return "", err
+		}
+	}
+	return up.Commit(ctx, hashes)
+}
+
+// upload is one attempt at an upload: its bytes are written to a partial
+// file and hashed as they come, and the hash's state kept beside it at
+// each checkpoint, so that a later attempt resumes from it.
+type upload struct {
+	u         uploads
+	key, path string
+	f         *os.File
+	h         hash.Hash
+	size      uint64
+	at, saved uint64
+	room      uint64
+	held      uint64
+}
+
+func (up *upload) statePath() string { return up.path + ".state" }
+
+// resume takes up the partial file from its last checkpoint, or from the
+// start if it has none that fits.
+func (up *upload) resume() error {
+	up.h = sha256.New()
+	data, err := os.ReadFile(up.statePath())
+	if err == nil && len(data) > 8 {
+		at := binary.BigEndian.Uint64(data)
+		info, serr := up.f.Stat()
+		chunk := uint64(blobChunk)
+		if serr == nil && at <= up.size && (at%chunk == 0 || at == up.size) && uint64(info.Size()) >= at &&
+			up.h.(encoding.BinaryUnmarshaler).UnmarshalBinary(data[8:]) == nil {
+			up.at, up.saved, up.held = at, at, at
+			return up.f.Truncate(int64(at))
+		}
+		up.h = sha256.New()
+	}
+	return up.f.Truncate(0)
+}
+
+func (up *upload) Held() uint64 { return up.held }
+
+func (up *upload) WriteChunk(_ context.Context, _ uint64, data []byte) error {
+	if _, err := up.f.WriteAt(data, int64(up.at)); err != nil {
+		return err
+	}
+	up.h.Write(data)
+	up.at += uint64(len(data))
+	n := uint64(len(data))
+	c := up.u.use
+	c.mu.Lock()
+	c.room -= n
+	c.mu.Unlock()
+	up.room -= n
+	if up.at/checkpointEvery > up.saved/checkpointEvery {
+		return up.checkpoint()
+	}
+	return nil
+}
+
+// checkpoint makes what is written so far what a later attempt resumes
+// from: its bytes synced first, then the hash's state.
+func (up *upload) checkpoint() error {
+	if err := up.f.Sync(); err != nil {
+		return err
+	}
+	st, err := up.h.(encoding.BinaryMarshaler).MarshalBinary()
+	if err != nil {
+		return err
+	}
+	data := binary.BigEndian.AppendUint64(nil, up.at)
+	if err := writeFile(up.u.partialDir(), up.statePath(), append(data, st...)); err != nil {
+		return err
+	}
+	up.saved = up.at
+	return nil
+}
+
+// Commit names the file by the SHA-256 of its bytes.
+func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
+	defer up.end()
+	err := up.f.Sync()
+	if cerr := up.f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", err
+	}
+	id := hex.EncodeToString(up.h.Sum(nil))
+	if err := up.u.publish(up.path, id, hashes); err != nil {
+		return "", err
+	}
+	_ = os.Remove(up.statePath())
+	up.u.trim(id)
+	return uploadPrefix + id, nil
+}
+
+// Abort keeps what was written for a later attempt.
+func (up *upload) Abort(context.Context) {
+	defer up.end()
+	_ = up.checkpoint()
+	_ = up.f.Close()
+}
+
+// end lets go of the upload's place and the room it still holds.
+func (up *upload) end() {
+	c := up.u.use
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.writing, up.key)
+	c.room -= up.room
+	up.room = 0
+}

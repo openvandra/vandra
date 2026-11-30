@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
@@ -27,7 +26,7 @@ func newUploadFixture(t *testing.T) *fixture {
 
 func (f *fixture) upload(data []byte) string {
 	f.t.Helper()
-	name, err := f.app.WriteBlob(context.Background(), keywire.Peer{}, uploadPrefix, data)
+	name, err := f.app.keepUpload(context.Background(), data)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -111,7 +110,7 @@ func TestFilesThatCannotBeSentAreRefused(t *testing.T) {
 	// A Node without a place for them takes no files.
 	plain := newFixture(t)
 	create(plain)
-	if _, err := plain.app.WriteBlob(context.Background(), keywire.Peer{}, uploadPrefix, []byte("x")); !isRejection(err) {
+	if _, err := plain.app.keepUpload(context.Background(), []byte("x")); !isRejection(err) {
 		t.Fatalf("written without a place: %v", err)
 	}
 	plain.reject("invalid", "session.send", &apppb.SendMessage{SessionId: sid, Text: "x", Attachments: []*apppb.Attachment{{Blob: notes, Name: "n.txt"}}})
@@ -137,7 +136,7 @@ func TestFileGoneBeforeItsTurnFailsTheTurn(t *testing.T) {
 func TestUploadsKeepTheLatestWithinTheirBound(t *testing.T) {
 	u := uploads{dir: t.TempDir(), limit: 25, use: &storeUse{}}
 	write := func(s string) string {
-		name, err := u.WriteBlob(context.Background(), keywire.Peer{}, uploadPrefix, []byte(s))
+		name, err := u.write(context.Background(), []byte(s))
 		if err != nil {
 			t.Fatal(err)
 		}
