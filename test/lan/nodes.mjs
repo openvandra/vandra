@@ -99,6 +99,7 @@ try {
       .filter({ hasText: new RegExp(`^${path}( · \\d+ ms)?$`) })
       .waitFor();
   }
+  const bKey = (await nodeRow("node-b").getAttribute("href")).split("/")[2];
   await nodeRow("node-c").click();
   // C's page is at C's key.
   await page.waitForURL(/#\/n\/[0-9a-f]{12}\/nodes$/);
@@ -169,12 +170,37 @@ try {
     location.hash = `#/n/${key}/new`;
   }, cKey);
   await page.locator("[data-slot=machine-page]").getByText("node-c", { exact: true }).waitFor();
+  await box.fill("New on C");
+  // Both machine pages reuse the new-conversation view; their boxes must
+  // restore their own drafts rather than copying one into the other.
+  const machine = async (key, name) => {
+    await page.evaluate((key) => {
+      location.hash = `#/n/${key}/new`;
+    }, key);
+    await page.locator("[data-slot=machine-page]").getByText(name, { exact: true }).waitFor();
+  };
+  await machine(bKey, "node-b");
+  assert.equal(await box.textContent(), "");
+  await box.fill("New on B");
+  await machine(cKey, "node-c");
+  await box.getByText("New on C", { exact: true }).waitFor();
   await page.goto(here);
   await box.getByText("Half written", { exact: true }).waitFor();
   await page.reload();
   await box.getByText("Half written", { exact: true }).waitFor();
   await box.fill("");
-  console.log("nodes: a draft stayed while its conversation was away and after a reload");
+  await machine(cKey, "node-c");
+  await box.getByText("New on C", { exact: true }).waitFor();
+  await page.reload();
+  await box.getByText("New on C", { exact: true }).waitFor();
+  await box.fill("");
+  await machine(bKey, "node-b");
+  await box.getByText("New on B", { exact: true }).waitFor();
+  await box.fill("");
+  await page.goto(here);
+  console.log(
+    "nodes: conversation and new-conversation drafts stayed separate and survived reload",
+  );
 
   const key = await deviceKey();
   assert.match(key, /^[0-9a-f]{64}$/);

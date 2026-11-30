@@ -21,6 +21,8 @@ export type Upload = {
   progress?: number | null;
   // pending is its upload while under way.
   pending?: Promise<string>;
+  // A restored box follows the same stream's progress.
+  progressListeners?: Set<(share: number | null) => void>;
   blob?: string;
   error?: string;
 };
@@ -86,10 +88,14 @@ export function useUploads(
     (id: string, u: Upload, file: File) => {
       let shown: number | null = null;
       u.progress = null;
+      const listeners = new Set<(share: number | null) => void>();
+      u.progressListeners = listeners;
       u.pending = upload(file, (share) => {
         const p = share === null ? null : Math.floor(share * 100) / 100;
         if (p === shown || target.current !== scope) return;
         shown = p;
+        u.progress = p;
+        for (const listener of listeners) listener(p);
         update(id, { progress: p });
       });
       void u.pending.then(
@@ -103,22 +109,32 @@ export function useUploads(
     },
     [upload, failed, update, scope],
   );
-  // Follow the same upload promise after the box is mounted again.
-  const following = useRef(kept ? [...kept].filter(([, u]) => u.state === "uploading") : []);
+  // A restored box follows completion and progress without restarting the stream.
   useEffect(() => {
-    const now = following.current;
-    following.current = [];
-    for (const [id, u] of now) {
+    let mounted = true;
+    const subscriptions: (() => void)[] = [];
+    for (const [id, u] of kept ?? []) {
+      if (u.state === "done") continue;
+      const progress = (share: number | null) => {
+        if (target.current === scope) update(id, { progress: share });
+      };
+      u.progressListeners?.add(progress);
+      subscriptions.push(() => u.progressListeners?.delete(progress));
       void u.pending?.then(
         (blob) => {
-          if (target.current === scope) update(id, { state: "done", blob });
+          if (mounted && target.current === scope) update(id, { state: "done", blob });
         },
         (err: Failed) => {
-          if (target.current === scope) update(id, { state: "error", error: failed(err) });
+          if (mounted && target.current === scope)
+            update(id, { state: "error", error: failed(err) });
         },
       );
     }
-  }, [scope, update, failed]);
+    return () => {
+      mounted = false;
+      for (const unsubscribe of subscriptions) unsubscribe();
+    };
+  }, [kept, scope, update, failed]);
   useEffect(() => {
     if (previous.current === scope) return;
     previous.current = scope;

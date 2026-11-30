@@ -1,6 +1,9 @@
 import type { ComposerAttachment, ComposerValue } from "@/components/composer";
+import { t } from "../shared/messages.ts";
 import { chips, newUploadId, type Upload } from "./attachments.ts";
+import { validDraftValue } from "./draftValue.ts";
 import { said } from "./said.ts";
+import { type Failed, uploadFailure } from "./uploadFailure.ts";
 
 // A message box's draft is kept while the box is away, by its key: in
 // memory, its files as they are, for the boxes shown last; and its text
@@ -28,12 +31,20 @@ type Stored = {
 };
 
 const held = new Map<string, KeptDraft>();
+const followed = new WeakMap<Promise<string>, Partial<Upload>>();
+const utf8 = new TextEncoder();
+let generation = 0;
+
+// A box from a forgotten device cannot save its draft during cleanup.
+export const draftGeneration = () => generation;
+
 const unstored = new Map<string, ReturnType<typeof setTimeout>>();
 
 const isEmpty = (value: ComposerValue) => said(value).trim() === "" && chips(value).length === 0;
 
 // keepDraft keeps the draft of the box key, or lets it go if empty.
-export function keepDraft(key: string, draft: KeptDraft): void {
+export function keepDraft(key: string, draft: KeptDraft, owner = generation): void {
+  if (owner !== generation) return;
   held.delete(key);
   if (isEmpty(draft.value)) {
     clearTimeout(unstored.get(key));
@@ -45,11 +56,20 @@ export function keepDraft(key: string, draft: KeptDraft): void {
   const value = draft.value.map((p) =>
     typeof p !== "string" && p.type === "attachment" ? withoutPreview(p) : p,
   );
+  const wanted = new Set(chips(value).map((c) => c.id));
   const uploads = new Map(
-    [...draft.uploads].map(([id, { preview: _, ...u }]): [string, Upload] => [id, u]),
+    [...draft.uploads]
+      .filter(([id]) => wanted.has(id))
+      .map(([id, { preview: _, ...u }]): [string, Upload] => {
+        if (u.pending) follow(u.pending);
+        return [id, { ...u, ...(u.pending ? followed.get(u.pending) : {}) }];
+      }),
   );
   held.set(key, { value, uploads });
-  for (const old of [...held.keys()].slice(0, Math.max(0, held.size - maxHeld))) held.delete(old);
+  for (const old of [...held.keys()].slice(0, Math.max(0, held.size - maxHeld))) {
+    store(old);
+    held.delete(old);
+  }
   clearTimeout(unstored.get(key));
   unstored.set(
     key,
@@ -83,6 +103,7 @@ export function takeDraft(key: string): KeptDraft | undefined {
 
 // forgetDrafts lets go of every draft, as when this device is forgotten.
 export function forgetDrafts(): void {
+  generation++;
   held.clear();
   for (const timer of unstored.values()) clearTimeout(timer);
   unstored.clear();
@@ -111,7 +132,7 @@ function store(key: string) {
   });
   const text = JSON.stringify({ value, blobs, ms: Date.now() } satisfies Stored);
   try {
-    if (text.length > maxStoredBytes) return remove(key);
+    if (utf8.encode(text).byteLength > maxStoredBytes) return remove(key);
     localStorage.setItem(prefix + key, text);
     const all = storedKeys()
       .map((k) => ({ k, ms: storedAt(k) }))
@@ -127,23 +148,58 @@ function store(key: string) {
 function stored(key: string): KeptDraft | undefined {
   let s: Stored;
   try {
-    s = JSON.parse(localStorage.getItem(prefix + key) ?? "null") as Stored;
+    const raw = localStorage.getItem(prefix + key);
+    if (!raw || utf8.encode(raw).byteLength > maxStoredBytes) return undefined;
+    s = JSON.parse(raw) as Stored;
   } catch {
     return undefined;
   }
-  if (!s || !Array.isArray(s.value)) return undefined;
+  if (
+    !s ||
+    !validDraftValue(s.value) ||
+    !s.blobs ||
+    typeof s.blobs !== "object" ||
+    Array.isArray(s.blobs)
+  )
+    return undefined;
   const uploads = new Map<string, Upload>();
   const value = s.value.flatMap((p): ComposerValue => {
     if (typeof p === "string") return [p];
     if (p?.type !== "attachment") return [p];
     const blob = s.blobs?.[p.id];
-    if (typeof blob !== "string") return [];
+    if (typeof blob !== "string" || !blob) return [];
     // Ids are this page's own: those it stored may be another's now.
     const id = newUploadId();
     uploads.set(id, { state: "done", blob });
     return [{ ...p, id }];
   });
   return isEmpty(value) ? undefined : { value, uploads };
+}
+
+// Completion belongs to the draft even while no box is mounted. Remember
+// the outcome too, so an older React snapshot cannot overwrite it.
+function follow(pending: Promise<string>) {
+  if (followed.has(pending)) return;
+  followed.set(pending, {});
+  const settle = (change: Partial<Upload>) => {
+    followed.set(pending, change);
+    for (const [key, draft] of held) {
+      const uploads = new Map(draft.uploads);
+      let changed = false;
+      for (const [id, u] of uploads) {
+        if (u.pending !== pending) continue;
+        uploads.set(id, { ...u, ...change });
+        changed = true;
+      }
+      if (!changed) continue;
+      held.set(key, { ...draft, uploads });
+      store(key);
+    }
+  };
+  void pending.then(
+    (blob) => settle({ state: "done", blob }),
+    (err: Failed) => settle({ state: "error", error: uploadFailure(err) ?? t("files.failed") }),
+  );
 }
 
 function remove(key: string) {

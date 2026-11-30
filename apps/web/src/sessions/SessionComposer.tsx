@@ -43,7 +43,7 @@ import {
   useUploads,
 } from "./attachments.ts";
 import { ComposerDictation, useVoice } from "./ComposerDictation.tsx";
-import { keepDraft, takeDraft } from "./drafts.ts";
+import { draftGeneration, keepDraft, takeDraft } from "./drafts.ts";
 import { MentionLook } from "./MentionLook.tsx";
 import { markdownProps } from "./markdownProps.ts";
 import { StartOpener, StartPicker } from "./StartPicker.tsx";
@@ -74,6 +74,7 @@ export function useComposerState(
   machine = "",
   keep?: string,
 ) {
+  const [generation] = useState(draftGeneration);
   const [kept] = useState(() => (keep ? takeDraft(keep) : undefined));
   // The draft lives outside React state, so a keystroke renders only the
   // boxes that show it, not the conversation that holds them.
@@ -88,17 +89,18 @@ export function useComposerState(
   uploads.current = files.uploads;
   useEffect(() => {
     if (!keep) return;
-    const save = () => keepDraft(keep, { value: draft.get(), uploads: uploads.current });
+    const save = () =>
+      keepDraft(keep, { value: draft.get(), uploads: uploads.current }, generation);
     const unsubscribe = draft.subscribe(save);
     return () => {
       unsubscribe();
       save();
     };
-  }, [keep, draft]);
+  }, [keep, draft, generation]);
   // A file uploaded meanwhile is kept with it, by its blob.
   useEffect(() => {
-    if (keep) keepDraft(keep, { value: draft.get(), uploads: files.uploads });
-  }, [keep, draft, files.uploads]);
+    if (keep) keepDraft(keep, { value: draft.get(), uploads: files.uploads }, generation);
+  }, [keep, draft, files.uploads, generation]);
   // Each message waits for the one before to be accepted, so that the
   // Node queues them in the order they were sent.
   const sending = useRef<Promise<unknown>>(Promise.resolve());
@@ -143,7 +145,7 @@ export function SessionComposer({
   return state ? (
     <SessionComposerBox {...props} state={state} />
   ) : (
-    <OwnSessionComposer {...props} {...(keep ? { keep } : {})} />
+    <OwnSessionComposer key={keep} {...props} {...(keep ? { keep } : {})} />
   );
 }
 
