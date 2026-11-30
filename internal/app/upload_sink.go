@@ -190,7 +190,9 @@ func (u uploads) reclaim(n uint64) bool {
 }
 
 // sweep removes what uploads let go of long ago left: partial files and
-// pins of files gone. It runs under storeUse's lock.
+// pins of files gone; and what references left: hash lists of references
+// gone, and those cut short in their writing. It runs under storeUse's
+// lock.
 func (u uploads) sweep(now time.Time) {
 	old := func(dir string, gone func(name string) bool) {
 		entries, _ := os.ReadDir(dir)
@@ -205,6 +207,10 @@ func (u uploads) sweep(now time.Time) {
 	old(filepath.Join(u.dir, "pins"), func(id string) bool {
 		_, err := os.Lstat(filepath.Join(u.dir, id))
 		return errors.Is(err, os.ErrNotExist)
+	})
+	old(filepath.Join(u.refsDir(), "hashes"), func(id string) bool {
+		_, err := os.Lstat(filepath.Join(u.refsDir(), id))
+		return strings.HasPrefix(id, ".new-") || errors.Is(err, os.ErrNotExist)
 	})
 }
 

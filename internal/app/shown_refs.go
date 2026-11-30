@@ -18,10 +18,11 @@ import (
 const (
 	// refPrefix starts the names of files shown from where they are.
 	refPrefix = "ref/"
-	// maxRefs bounds the files the store refers to; past it, those least
-	// recently shown or read go first.
-	maxRefs = 256
 )
+
+// maxRefs bounds the files the store refers to; past it, those least
+// recently shown or read go first.
+var maxRefs = 256
 
 // fileRef is a file shown from where it is, as it was when shown.
 type fileRef struct {
@@ -132,7 +133,9 @@ func (u uploads) refer(ctx context.Context, path string, f *os.File, info os.Fil
 
 // keepRefHashes keeps the hash list of the reference id, holding its size
 // of the disk in the ledger uploads hold it in while it is written: up to
-// 2 MiB, refused as full where it would leave too little free.
+// 2 MiB, refused as full where it would leave too little free. It is named
+// under the lock trimRefs takes, and only while the reference is there:
+// one let go of meanwhile fails as gone, its list not kept.
 func (u uploads) keepRefHashes(id string, hashes [][32]byte) error {
 	n := uint64(32 * len(hashes))
 	c := u.use
@@ -147,7 +150,35 @@ func (u uploads) keepRefHashes(id string, hashes [][32]byte) error {
 		c.disk -= n
 		c.mu.Unlock()
 	}()
-	return writeHashes(u.refHashesPath(id), hashes)
+	path := u.refHashesPath(id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".new-")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(hashBytes(hashes))
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		if _, serr := os.Lstat(filepath.Join(u.refsDir(), id)); serr != nil {
+			err = gone()
+		}
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 // readRef reads the file reference id names; false if there is none.
@@ -267,6 +298,9 @@ func (c *countingReader) ReadAt(p []byte, off int64) (int, error) {
 // trimRefs lets go of the references least recently shown or read past
 // maxRefs, but never keep.
 func (u uploads) trimRefs(keep string) {
+	u.use.mu.Lock()
+	defer u.use.mu.Unlock()
+	u.sweep(time.Now())
 	entries, err := os.ReadDir(u.refsDir())
 	if err != nil || len(entries) <= maxRefs {
 		return

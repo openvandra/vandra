@@ -656,3 +656,67 @@ func TestAnUploadNamedAsAReferenceLeavesItsHashes(t *testing.T) {
 		t.Fatal("the other bytes are sent as the file shown")
 	}
 }
+
+// A reference let go of while it is being prepared keeps no hash list:
+// its preparing fails as gone. And hash lists left of references gone,
+// or cut short in their writing, are swept.
+func TestAReferenceLetGoOfWhilePreparedLeavesNoHashes(t *testing.T) {
+	defer func(n int) { maxRefs = n }(maxRefs)
+	maxRefs = 1
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
+	dir := t.TempDir()
+	show := func(name string, b byte) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, bytes.Repeat([]byte{b}, 3<<20), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		blob, _, err := u.show(ctx, path)
+		id, ok := strings.CutPrefix(blob, refPrefix)
+		if err != nil || !ok {
+			t.Fatalf("shown as %q: %v", blob, err)
+		}
+		return id
+	}
+	first := show("first.bin", 'f')
+	if u.prepared(first, 3<<20) {
+		t.Skip("hashed as it is shown, where the system tells no file apart")
+	}
+	var second string
+	err := u.prepareRef(ctx, first, func(uint64) {
+		if second == "" {
+			// Another shown meanwhile, past the bound: the first goes.
+			second = show("second.bin", 's')
+		}
+	})
+	if rejected(err) != "gone" {
+		t.Fatalf("prepared a reference let go of: %v", err)
+	}
+	if _, err := os.Stat(u.refHashesPath(first)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("its hash list is kept: %v", err)
+	}
+
+	// Lists left of a reference gone, and of a write cut short, long ago.
+	_ = u.prepareRef(ctx, second, func(uint64) {})
+	hashes := filepath.Dir(u.refHashesPath(second))
+	orphan, partial := filepath.Join(hashes, first), filepath.Join(hashes, ".new-123")
+	for _, p := range []string{orphan, partial} {
+		if err := os.WriteFile(p, make([]byte, 32), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		long := time.Now().Add(-2 * uploadHold)
+		_ = os.Chtimes(p, long, long)
+	}
+	u.use.mu.Lock()
+	u.sweep(time.Now())
+	u.use.mu.Unlock()
+	for _, p := range []string{orphan, partial} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s is kept", filepath.Base(p))
+		}
+	}
+	if !u.prepared(second, 3<<20) {
+		t.Fatal("a reference's own hash list was swept")
+	}
+}
