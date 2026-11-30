@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,6 +35,9 @@ func (g stopGate) StartSession(_ context.Context, s SessionRef) error {
 	tools := ""
 	if len(s.Tools) > 0 {
 		tools = "+tools"
+	}
+	if s.Provider != nil {
+		tools += " on " + s.Provider.ID + "/" + s.Model
 	}
 	g.calls <- "start:" + s.Native + tools + g.during()
 	return nil
@@ -138,5 +142,39 @@ func TestAStopOutlastsFollowingTheTurnAgain(t *testing.T) {
 	f.waitIdle(sid)
 	if got := f.lastTurn(sid); got != "TURN_STATUS_CANCELLED" {
 		t.Fatalf("last turn %s", got)
+	}
+}
+
+// stopProvided is a stopGate that can run through a provider's endpoint.
+type stopProvided struct{ stopGate }
+
+func (g stopProvided) Models(ctx context.Context) ([]*apppb.Model, error) {
+	return modeledGate{g.gate}.Models(ctx)
+}
+func (stopProvided) ProviderDialects() []string { return []string{dResponses} }
+func (stopProvided) ClaudeAccount() bool        { return false }
+
+// Started with its agent's own configuration off, a session runs through
+// the provider standing in, as its next turn would.
+func TestStartUsesTheProviderStandingInForAnOwnConfigurationOff(t *testing.T) {
+	calls := make(chan string, 4)
+	secrets := filepath.Join(t.TempDir(), "secrets")
+	f := waitModels(t, newFixtureWith(t, func(g *gate) Agent {
+		g.bind = true
+		return stopProvided{stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}}
+	}, func(a *App) { a.Secrets = secrets }))
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	f.must("provider.save", endpoint("relay-model"))
+	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "relay-model"})
+	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
+	f.must("session.start", &apppb.StartSession{SessionId: sid})
+	f.called(calls, "start:n1+tools on "+pid+"/relay-model")
+	if s := f.session(sid); s.GetProvider() != pid {
+		t.Fatalf("the stand-in was not chosen for the session: %q", s.GetProvider())
 	}
 }

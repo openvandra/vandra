@@ -161,15 +161,18 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		if !ask.start {
 			return nil
 		}
-		provider, gone, err := a.provider(tx, s)
+		// As its next turn would run, a provider standing in for an own
+		// configuration turned off chosen for it as for that turn.
+		provider, refused, err := a.turnProvider(tx, s)
 		if err != nil {
 			return err
 		}
-		if gone {
-			return errors.New("the session's provider was removed")
+		if refused != "" {
+			return errors.New(refused)
 		}
+		r = ref(s)
 		r.Provider, r.Tools = provider, a.offeredTools()
-		return nil
+		return saveSession(tx, s)
 	})
 	if err == nil && ask.start {
 		err = st.StartSession(ctx, r)

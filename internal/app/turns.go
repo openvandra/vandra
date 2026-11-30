@@ -169,29 +169,9 @@ func (a *App) step(ctx context.Context, id string) error {
 				s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, refusal.Message)
 				return saveSession(tx, s)
 			}
-			provider, gone, err := a.provider(tx, s)
+			provider, refused, err := a.turnProvider(tx, s)
 			if err != nil {
 				return err
-			}
-			off, err := ownOff(tx, s.GetAgent())
-			if err != nil {
-				return err
-			}
-			refused := ""
-			if gone {
-				refused = "the provider this session uses was removed or no longer serves its agent: choose another"
-			} else if provider == nil && off {
-				// Its own configuration turned off: a provider stands in, as
-				// the session's choice from now on.
-				id, model, err := a.standInFor(tx, s.GetAgent())
-				if err != nil {
-					return err
-				}
-				if id == "" || a.chooseModel(tx, s, id, model, "") != nil {
-					refused = ownOffText(s.GetAgent())
-				} else if provider, _, err = a.provider(tx, s); err != nil {
-					return err
-				}
 			}
 			if refused != "" {
 				s.State = apppb.SessionState_SESSION_STATE_IDLE
@@ -288,6 +268,32 @@ func (a *App) step(ctx context.Context, id string) error {
 		start.cancel(nil)
 	}
 	return nil
+}
+
+// turnProvider is where s's next turn runs: its provider, or where its
+// agent's own configuration is off, one standing in, chosen for s from
+// now on; refused says why it cannot run, if it cannot.
+func (a *App) turnProvider(tx state.Tx, s *apppb.Session) (_ *Provider, refused string, _ error) {
+	provider, gone, err := a.provider(tx, s)
+	if err != nil {
+		return nil, "", err
+	}
+	if gone {
+		return nil, "the provider this session uses was removed or no longer serves its agent: choose another", nil
+	}
+	off, err := ownOff(tx, s.GetAgent())
+	if err != nil || provider != nil || !off {
+		return provider, "", err
+	}
+	id, model, err := a.standInFor(tx, s.GetAgent())
+	if err != nil {
+		return nil, "", err
+	}
+	if id == "" || a.chooseModel(tx, s, id, model, "") != nil {
+		return nil, ownOffText(s.GetAgent()), nil
+	}
+	provider, _, err = a.provider(tx, s)
+	return provider, "", err
 }
 
 func (a *App) run(ctx context.Context, id string, t *turn) {
