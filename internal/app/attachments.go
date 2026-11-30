@@ -19,8 +19,10 @@ import (
 const (
 	// uploadPrefix starts the names of blobs clients write to send.
 	uploadPrefix = "upload/"
-	// maxUploads bounds what the Node keeps of them; past it, the files
-	// least recently written or sent go first.
+	// maxUploads bounds what the Node keeps of them past uploadHold; past
+	// it, the files least recently written or sent go first. A file is
+	// never refused for it: one a message may still name is held out of
+	// it, however large, and bounded only by the disk.
 	maxUploads = 1 << 30
 	// maxAttachments bounds the files sent with one message.
 	maxAttachments = 16
@@ -96,6 +98,9 @@ func (u uploads) attach(text string, in []*apppb.Attachment) ([]*apppb.Attachmen
 			return nil, err
 		}
 		u.touch(id)
+		if err := u.pin(id); err != nil {
+			return nil, err
+		}
 		out = append(out, &apppb.Attachment{Blob: at.GetBlob(), Name: at.GetName(), MediaType: http.DetectContentType(head[:n]), Size: uint64(info.Size()), At: at.GetAt()})
 	}
 	return out, nil
@@ -116,6 +121,10 @@ func (u uploads) files(text string, in []*apppb.Attachment) ([]File, error) {
 		dir := filepath.Join(u.dir, "named", id)
 		path := filepath.Join(dir, at.GetName())
 		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		// Its turn holds it as a message did, while the agent reads it.
+		if err := u.pin(id); err != nil {
 			return nil, err
 		}
 		if err := os.Link(filepath.Join(u.dir, id), path); err != nil && !errors.Is(err, os.ErrExist) {

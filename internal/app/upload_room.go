@@ -124,8 +124,10 @@ func (u uploads) evict(room int64, keep string) bool {
 	}
 	var files []kept
 	var total int64
+	now := time.Now()
 	for _, e := range entries {
-		if !validUpload(e.Name()) {
+		// A file a message may still name is held out of the budget.
+		if !validUpload(e.Name()) || u.pinned(e.Name(), now) {
 			continue
 		}
 		info, err := e.Info()
@@ -145,6 +147,7 @@ func (u uploads) evict(room int64, keep string) bool {
 		}
 		_ = os.RemoveAll(filepath.Join(u.dir, "named", f.id))
 		_ = os.Remove(u.hashesPath(f.id))
+		_ = os.Remove(u.pinPath(f.id))
 		if os.Remove(filepath.Join(u.dir, f.id)) == nil {
 			total -= f.size
 		}

@@ -134,7 +134,7 @@ func TestFileGoneBeforeItsTurnFailsTheTurn(t *testing.T) {
 }
 
 func TestUploadsKeepTheLatestWithinTheirBound(t *testing.T) {
-	u := uploads{dir: t.TempDir(), limit: 25, use: &storeUse{}}
+	u := uploads{dir: t.TempDir(), limit: 5, use: &storeUse{}}
 	write := func(s string) string {
 		name, err := u.write(context.Background(), []byte(s))
 		if err != nil {
@@ -144,14 +144,18 @@ func TestUploadsKeepTheLatestWithinTheirBound(t *testing.T) {
 	}
 	old := write("0123456789")
 	used := write("abcdefghij")
-	// Files sent are used, and so kept longer.
-	past := time.Now().Add(-time.Hour)
-	_ = os.Chtimes(filepath.Join(u.dir, old), past, past)
-	_ = os.Chtimes(filepath.Join(u.dir, used), past.Add(time.Minute), past.Add(time.Minute))
-	if _, err := u.attach("", []*apppb.Attachment{{Blob: uploadPrefix + used, Name: "u.txt"}}); err != nil {
+	if _, err := u.files("", []*apppb.Attachment{{Blob: uploadPrefix + old, Name: "o.txt"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := u.files("", []*apppb.Attachment{{Blob: uploadPrefix + old, Name: "o.txt"}}); err != nil {
+	// A day on, no message may still name them.
+	past := time.Now().Add(-uploadHold - time.Hour)
+	for _, id := range []string{old, used} {
+		_ = os.Chtimes(filepath.Join(u.dir, id), past, past)
+		_ = os.Chtimes(u.pinPath(id), past, past)
+		past = past.Add(time.Minute)
+	}
+	// Files sent are used, and so kept longer.
+	if _, err := u.attach("", []*apppb.Attachment{{Blob: uploadPrefix + used, Name: "u.txt"}}); err != nil {
 		t.Fatal(err)
 	}
 	latest := write("ABCDEFGHIJ")

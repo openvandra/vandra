@@ -6,9 +6,12 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
 
 // synthetic is a file of size bytes, made a chunk at a time: its chunk
@@ -155,4 +158,38 @@ func TestAnUploadTheDiskHasNoRoomForIsRefused(t *testing.T) {
 func isCode(err error, code string) bool {
 	r, ok := err.(*state.Rejection)
 	return ok && r.Code == code
+}
+
+// A file a message may still name is never let go of for the budget,
+// however large, while others are; and copies still find room.
+func TestAFileAMessageMayNameIsNotLetGoOf(t *testing.T) {
+	u := newUploads(t, 64)
+	ctx := context.Background()
+	big, err := u.write(ctx, make([]byte, 1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	big = strings.TrimPrefix(big, uploadPrefix)
+	old, err := u.write(ctx, []byte("an old file no message names"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old = strings.TrimPrefix(old, uploadPrefix)
+	past := time.Now().Add(-uploadHold - time.Minute)
+	_ = os.Chtimes(u.pinPath(old), past, past)
+	for i := range 3 {
+		if _, err := u.write(ctx, []byte(strings.Repeat("x", 40+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !u.reserve(60) {
+		t.Fatal("a copy found no room past the files held")
+	}
+	u.release(60)
+	if _, err := u.attach("", []*apppb.Attachment{{Blob: uploadPrefix + big, Name: "big.bin"}}); err != nil {
+		t.Fatalf("the large file is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(u.dir, old)); !os.IsNotExist(err) {
+		t.Fatalf("the old file is kept: %v", err)
+	}
 }

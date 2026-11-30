@@ -7,6 +7,7 @@ import (
 	"encoding"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"os"
@@ -29,9 +30,9 @@ const (
 	// diskMargin is the free space an upload leaves on the Node's disk:
 	// one that would leave less is refused as full.
 	diskMargin = 1 << 30
-	// uploadHold is how long an upload left unfinished is kept to resume:
-	// as long as a client keeps a message before it asks the user to send
-	// it again.
+	// uploadHold is how long a file sent is held out of the store's budget
+	// since it was last used: written, or named by a message. A client
+	// keeps a message this long before it asks the user to send it again.
 	uploadHold = 24 * time.Hour
 	// checkpointEvery is how much of an upload is written between the
 	// points it resumes from should the Node stop; one cut short resumes
@@ -64,7 +65,8 @@ func (a *App) keepUpload(ctx context.Context, data []byte) (string, error) {
 	return a.up().write(ctx, data)
 }
 
-func (u uploads) partialDir() string { return filepath.Join(u.dir, "partial") }
+func (u uploads) partialDir() string       { return filepath.Join(u.dir, "partial") }
+func (u uploads) pinPath(id string) string { return filepath.Join(u.dir, "pins", id) }
 
 // begin starts, or takes up again, an upload of size bytes whose blob
 // digest is digest, holding the disk space it has yet to write.
@@ -122,16 +124,42 @@ func (u uploads) begin(size uint64, digest [32]byte) (*upload, error) {
 	return up, nil
 }
 
-// sweep removes the partial files of uploads let go of long ago. It runs
-// under storeUse's lock.
+// sweep removes what uploads let go of long ago left: partial files and
+// pins of files gone. It runs under storeUse's lock.
 func (u uploads) sweep(now time.Time) {
-	entries, _ := os.ReadDir(u.partialDir())
-	for _, e := range entries {
-		info, err := e.Info()
-		if err == nil && now.Sub(info.ModTime()) > uploadHold && !u.use.writing[strings.TrimSuffix(e.Name(), ".state")] {
-			_ = os.Remove(filepath.Join(u.partialDir(), e.Name()))
+	old := func(dir string, gone func(name string) bool) {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			info, err := e.Info()
+			if err == nil && now.Sub(info.ModTime()) > uploadHold && gone(e.Name()) {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
 		}
 	}
+	old(u.partialDir(), func(name string) bool { return !u.use.writing[strings.TrimSuffix(name, ".state")] })
+	old(filepath.Dir(u.pinPath("")), func(id string) bool {
+		_, err := os.Lstat(filepath.Join(u.dir, id))
+		return errors.Is(err, os.ErrNotExist)
+	})
+}
+
+// pin holds the file id out of the budget for uploadHold from now.
+func (u uploads) pin(id string) error {
+	path := u.pinPath(id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.WriteFile(path, nil, 0o600)
+}
+
+// pinned says the file id is held out of the budget at now.
+func (u uploads) pinned(id string, now time.Time) bool {
+	info, err := os.Stat(u.pinPath(id))
+	return err == nil && now.Sub(info.ModTime()) < uploadHold
 }
 
 // write keeps data whole as an upload.
@@ -228,7 +256,8 @@ func (up *upload) checkpoint() error {
 	return nil
 }
 
-// Commit names the file by the SHA-256 of its bytes.
+// Commit names the file by the SHA-256 of its bytes. It is pinned before
+// it is named, so it is not let go of before a message can name it.
 func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
 	defer up.end()
 	err := up.f.Sync()
@@ -239,6 +268,9 @@ func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
 		return "", err
 	}
 	id := hex.EncodeToString(up.h.Sum(nil))
+	if err := up.u.pin(id); err != nil {
+		return "", err
+	}
 	if err := up.u.publish(up.path, id, hashes); err != nil {
 		return "", err
 	}
