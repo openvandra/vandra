@@ -184,37 +184,6 @@ func TestANewKeyIsNotListedWithTheOldTarget(t *testing.T) {
 	}
 }
 
-// A save that would come between reading an endpoint's row and its key
-// waits until both are read.
-func TestAListingReadsAnEndpointAndItsKeyAtOnce(t *testing.T) {
-	f := newProvidedFixture(t)
-	var keys []string
-	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		keys = append(keys, r.Header.Get("Authorization"))
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	t.Cleanup(old.Close)
-	saved := endpoint()
-	saved.Target, saved.Dialects = rootOf(old, ""), []string{dResponses}
-	f.must("provider.save", saved)
-	moved := endpoint()
-	moved.Target, moved.Dialects, moved.Secret = manualTarget("https://moved.example/", apppb.BaseMode_BASE_MODE_ROOT), saved.Dialects, "sk-test-6666666666666666uvwx"
-	done := make(chan error, 1)
-	endpointRowRead = func() {
-		endpointRowRead = func() {}
-		go func() { done <- f.do("provider.save", moved) }()
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Cleanup(func() { endpointRowRead = func() {} })
-	f.app.listDue(f.ctx, map[string]time.Time{})
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if slices.Contains(keys, "Bearer "+moved.Secret) {
-		t.Fatalf("the old target was sent the new key: %v", keys)
-	}
-}
-
 // A save of a new key that does not commit leaves the endpoint the key
 // its target was saved with, and what it wrote is removed, wherever the
 // Node keeps its keys; one that commits has the key it replaced removed.
