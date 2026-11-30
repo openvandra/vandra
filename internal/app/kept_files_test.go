@@ -493,3 +493,43 @@ func TestACopyOfBytesKeptAlreadyIsGoneBeforeItsRoom(t *testing.T) {
 		t.Fatalf("room let go of with %d bytes on disk: the other copy passes the budget", on)
 	}
 }
+
+// Where the system tells no file from another, a file shown is hashed as
+// it is shown, so other bytes of the same size and time of change shown
+// again from the same path are read as themselves, not refused as the
+// first file changed.
+func TestOtherBytesShownAgainWithoutStampsReadAsThemselves(t *testing.T) {
+	defer func(was func(*os.File, os.FileInfo) (fileID, bool)) { stampFile = was }(stampFile)
+	stampFile = func(*os.File, os.FileInfo) (fileID, bool) { return fileID{}, false }
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
+	path := filepath.Join(t.TempDir(), "big.bin")
+	first, second := bytes.Repeat([]byte{'a'}, 3<<20), bytes.Repeat([]byte{'b'}, 3<<20)
+	if err := os.WriteFile(path, first, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	blobA, _, err := u.show(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, second, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(path, info.ModTime(), info.ModTime())
+	blobB, _, err := u.show(ctx, path)
+	if err != nil || blobB == blobA {
+		t.Fatalf("shown again as %q: %v", blobB, err)
+	}
+	if got := readRef(t, u, strings.TrimPrefix(blobB, refPrefix)); !bytes.Equal(got, second) {
+		t.Fatal("the bytes shown again read otherwise")
+	}
+	// The first file's chunks' hashes refuse the second's bytes.
+	if r, ok, err := u.openRef(strings.TrimPrefix(blobA, refPrefix)); err == nil && ok {
+		err = readChunks(r, func([]byte) {})
+		_ = r.Close()
+		if err == nil {
+			t.Fatal("the first file read from the second's bytes")
+		}
+	}
+}

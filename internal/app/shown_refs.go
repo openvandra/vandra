@@ -31,6 +31,9 @@ type fileRef struct {
 	ID      fileID `json:"id"`
 }
 
+// stampFile is fileStamp; tests take the systems that tell none.
+var stampFile = fileStamp
+
 // fileID tells a file apart from another put in its place, and from
 // itself changed in place with its time of change put back.
 type fileID struct {
@@ -43,7 +46,7 @@ type fileID struct {
 // system tells its fileID. Unstamped, a reference is hashed as it is
 // shown, for its chunks' hashes to tell it apart.
 func refOf(path string, f *os.File, info os.FileInfo) (ref fileRef, stamped bool) {
-	id, stamped := fileStamp(f, info)
+	id, stamped := stampFile(f, info)
 	return fileRef{Path: path, Size: info.Size(), ModTime: info.ModTime().UnixNano(), ID: id}, stamped
 }
 
@@ -67,10 +70,11 @@ func (r fileRef) still() bool {
 func (u uploads) refsDir() string { return filepath.Join(u.dir, "refs") }
 
 // refer keeps a reference to the file f opened at path, too large to
-// copy, reading none of it where the system tells the file's fileID, and
-// hashing it at once where it does not. Its id names the file as it is,
-// so the same file shown again, unchanged, is the same reference, hashed
-// once.
+// copy, reading none of it where the system tells the file's fileID: its
+// id names the file as it is, so the same file shown again, unchanged,
+// is the same reference, hashed once. Where the system tells none, f is
+// hashed at once, and its id is its bytes' digest: other bytes shown
+// from the same path are another reference.
 func (u uploads) refer(ctx context.Context, path string, f *os.File, info os.FileInfo) (string, error) {
 	if uint64(info.Size()) > uint64(maxKept) {
 		return "", errors.New("larger than a file shown may be")
@@ -84,23 +88,36 @@ func (u uploads) refer(ctx context.Context, path string, f *os.File, info os.Fil
 	if err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256(ref)
+	var hashes [][32]byte
+	var digest [32]byte
+	if stamped {
+		digest = sha256.Sum256(ref)
+	} else {
+		if digest, hashes, err = state.HashBlob(ctx, f, uint64(info.Size()), blobChunk); err != nil {
+			return "", err
+		}
+		if after, err := f.Stat(); err != nil || !r.is(f, after) {
+			return "", errors.New("the file changed while it was read")
+		}
+	}
 	id := hex.EncodeToString(digest[:])
 	dir := u.refsDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	at := filepath.Join(dir, id)
-	if _, err := os.Stat(at); err == nil {
+	if _, err := os.Stat(at); err == nil && stamped {
 		now := time.Now()
 		_ = os.Chtimes(at, now, now)
 	} else if err := writeFile(dir, at, ref); err != nil {
 		return "", err
 	}
-	u.trimRefs(id)
-	if !stamped {
-		return id, u.prepareRef(ctx, id, func(uint64) {})
+	if hashes != nil {
+		if err := u.keepHashes(id, hashes); err != nil {
+			return "", err
+		}
 	}
+	u.trimRefs(id)
 	return id, nil
 }
 
