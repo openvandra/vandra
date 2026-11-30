@@ -47,18 +47,21 @@ function ShownFileItem({ file }: { file: ShownFile }) {
     const sink = await saveFile(file.name);
     if (sink) await downloads.start(file, sink);
   };
+  const busy = progress.state === "reading" || progress.state === "preparing";
   const description =
-    progress.state === "reading"
-      ? t("file.progress", { read: fileSize(progress.read), total: fileSize(file.size) })
-      : progress.state === "failed"
-        ? t(progress.gone ? "file.gone" : "file.failed")
-        : fileSize(file.size);
+    progress.state === "preparing"
+      ? t("file.preparing", {
+          percent: String(file.size ? Math.floor((progress.hashed / file.size) * 100) : 0),
+        })
+      : progress.state === "reading"
+        ? t("file.progress", { read: fileSize(progress.read), total: fileSize(file.size) })
+        : progress.state === "failed"
+          ? t(progress.gone ? "file.gone" : "file.failed")
+          : fileSize(file.size);
   return (
     <Attachment
       size="sm"
-      state={
-        progress.state === "reading" ? "processing" : progress.state === "failed" ? "error" : "done"
-      }
+      state={busy ? "processing" : progress.state === "failed" ? "error" : "done"}
     >
       <AttachmentMedia>
         <HugeiconsIcon icon={fileGlyph(file.name, file.mediaType)} strokeWidth={2} />
@@ -67,13 +70,13 @@ function ShownFileItem({ file }: { file: ShownFile }) {
         <AttachmentTitle>{file.name}</AttachmentTitle>
         <AttachmentDescription>{description}</AttachmentDescription>
       </AttachmentContent>
-      {downloads && progress.state !== "reading" && (
+      {downloads && !busy && (
         <AttachmentTrigger
           aria-label={t("file.download", { name: file.name })}
           onClick={() => void start()}
         />
       )}
-      {downloads && progress.state === "reading" && (
+      {downloads && busy && (
         <AttachmentActions>
           <AttachmentAction
             aria-label={t("file.cancel", { name: file.name })}

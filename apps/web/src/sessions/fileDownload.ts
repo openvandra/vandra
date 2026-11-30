@@ -24,6 +24,7 @@ const final = new Set([
   "digest",
   "corrupt",
   "gone",
+  "unprepared",
 ]);
 
 // SinkFailed is the destination failing, as a full disk does: reading
@@ -45,7 +46,8 @@ async function toSink(p: Promise<void>): Promise<void> {
 // download reads the blob name, of size bytes, into sink chunk by chunk,
 // each verified, holding no more of it than the chunk in hand. A read cut
 // off is taken up again where its last chunk ended; progress is told the
-// bytes written.
+// bytes written. A blob the Node is yet to prepare is prepared, once,
+// then read.
 export async function download(
   client: BlobReads,
   name: string,
@@ -53,7 +55,9 @@ export async function download(
   sink: FileSink,
   progress: (written: number) => void,
   signal?: AbortSignal,
+  prepare?: () => Promise<void>,
 ): Promise<void> {
+  let prepared = false;
   let written = 0;
   let digest: Uint8Array | undefined;
   let failed = 0;
@@ -91,6 +95,11 @@ export async function download(
         return;
       } catch (e) {
         if (e instanceof SinkFailed) throw e.cause;
+        if (prepare && !prepared && e instanceof Failure && e.code === "unprepared") {
+          prepared = true;
+          await prepare();
+          continue;
+        }
         if (signal?.aborted || (e instanceof Failure && final.has(e.code)) || ++failed >= tries)
           throw e;
       }

@@ -1,12 +1,15 @@
 import { Failure } from "@bowl42/keywire/state";
 import { type BlobReads, download, type FileSink } from "./fileDownload.ts";
+import { type PrepareClient, prepare } from "./filePrepare.ts";
 import type { ShownFile } from "./shownFiles.ts";
 
-// DownloadState is where a file's download stands: read, the bytes
+// DownloadState is where a file's download stands: preparing, the bytes
+// the Node has hashed of a file it keeps by reference; read, the bytes
 // written so far; failed, till asked again, gone if the file shown
 // changed or is no longer there.
 export type DownloadState =
   | { state: "idle" }
+  | { state: "preparing"; hashed: number }
   | { state: "reading"; read: number }
   | { state: "failed"; gone: boolean };
 
@@ -22,12 +25,12 @@ const gone: DownloadState = { state: "failed", gone: true };
 // FileDownloads runs the downloads of a Node's files, apart from what
 // shows them, so a download goes on while its file is scrolled away.
 export class FileDownloads {
-  readonly #client: BlobReads;
+  readonly #client: BlobReads & PrepareClient;
   readonly #running = new Map<string, { state: DownloadState; stop: AbortController }>();
   readonly #failed = new Map<string, DownloadState>();
   readonly #watchers = new Map<string, Set<() => void>>();
 
-  constructor(client: BlobReads) {
+  constructor(client: BlobReads & PrepareClient) {
     this.#client = client;
   }
 
@@ -75,6 +78,19 @@ export class FileDownloads {
           this.#tell(file.blob);
         },
         run.stop.signal,
+        () => {
+          run.state = { state: "preparing", hashed: 0 };
+          this.#tell(file.blob);
+          return prepare(
+            this.#client,
+            file.blob,
+            (hashed) => {
+              run.state = { state: "preparing", hashed };
+              this.#tell(file.blob);
+            },
+            run.stop.signal,
+          );
+        },
       );
     } catch (e) {
       if (!run.stop.signal.aborted)

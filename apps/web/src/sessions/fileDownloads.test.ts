@@ -12,6 +12,10 @@ it("tells a failed download as the same state each time it is asked", async () =
   ] as const) {
     const downloads = new FileDownloads({
       readBlob: () => Promise.reject(new Failure(code, "no")),
+      mirror: () => {
+        throw new Error("no prepare");
+      },
+      command: () => Promise.reject(new Error("no prepare")),
     });
     await downloads.start(file, sink);
     const state = downloads.state(file.blob);

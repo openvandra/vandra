@@ -152,6 +152,7 @@ export { type RelaySource, RelaySourceKind } from "./gen/vandra/app/v1/relay_syn
 export * from "./links.ts";
 export * from "./live.ts";
 export * from "./refs.ts";
+export * from "./shown.ts";
 export * from "./update.ts";
 export * from "./uri.ts";
 

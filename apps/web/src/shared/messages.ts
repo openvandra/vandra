@@ -1260,6 +1260,7 @@ const en = {
   "file.download": "Download {name}",
   "file.cancel": "Stop downloading {name}",
   "file.progress": "{read} of {total}",
+  "file.preparing": "Preparing {percent}%",
   "file.failed": "Could not download",
   "file.gone": "The file changed or is gone",
   "image.open": "Open in new tab",
