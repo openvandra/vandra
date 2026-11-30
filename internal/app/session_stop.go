@@ -56,7 +56,18 @@ func (a *App) startProcess(tx state.Tx, m *apppb.StartSession) error {
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		return &state.Rejection{Code: "running", Message: "a turn runs the session's process"}
 	}
-	return a.askStop(s.GetId(), stopAsk{start: true})
+	// Refused as its next turn would be; a provider standing in is chosen
+	// for it as for that turn.
+	if _, refused, err := a.turnProvider(tx, s); err != nil || refused != "" {
+		if err != nil {
+			return err
+		}
+		return &state.Rejection{Code: "unavailable", Message: refused}
+	}
+	if err := a.askStop(s.GetId(), stopAsk{start: true}); err != nil {
+		return err
+	}
+	return saveSession(tx, s)
 }
 
 // stoppable loads session id, one whose agent keeps it a process to stop
@@ -168,7 +179,7 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 			return err
 		}
 		if refused != "" {
-			return errors.New(refused)
+			return &state.Rejection{Code: "unavailable", Message: refused}
 		}
 		r = ref(s)
 		r.Provider, r.Tools = provider, a.offeredTools()
@@ -181,5 +192,30 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 	}
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("session process", "session", id, "start", ask.start, "error", err)
+		if ask.start {
+			a.startFailed(ctx, id, err)
+		}
+	}
+}
+
+// startFailed records, as a failed turn is, why session id's process did
+// not start, refused since it was asked or failing to: the session shows
+// it.
+func (a *App) startFailed(ctx context.Context, id string, why error) {
+	msg := why.Error()
+	var r *state.Rejection
+	if errors.As(why, &r) {
+		msg = r.Message
+	}
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, msg)
+		return saveSession(tx, s)
+	})
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("session process start not recorded", "session", id, "error", err)
 	}
 }

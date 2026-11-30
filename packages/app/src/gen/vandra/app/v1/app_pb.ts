@@ -4516,7 +4516,10 @@ export const StopSessionSchema: GenMessage<StopSession> = /*@__PURE__*/
  * resuming its conversation, without a turn; its row in "processes" shows
  * once it runs. Rejected as "unavailable" as "session.stop" is; as
  * "running" while a turn runs, which starts the process itself; as
- * "invalid" before the session has a conversation to resume.
+ * "invalid" before the session has a conversation to resume; as
+ * "unavailable", saying why, where its next turn would be refused. Refused
+ * or failing once taken, the session's last_turn says why, as a failed
+ * turn's does.
  *
  * @generated from message vandra.app.v1.StartSession
  */

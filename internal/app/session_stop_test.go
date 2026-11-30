@@ -2,12 +2,15 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
 
@@ -176,5 +179,28 @@ func TestStartUsesTheProviderStandingInForAnOwnConfigurationOff(t *testing.T) {
 	f.called(calls, "start:n1+tools on "+pid+"/relay-model")
 	if s := f.session(sid); s.GetProvider() != pid {
 		t.Fatalf("the stand-in was not chosen for the session: %q", s.GetProvider())
+	}
+}
+
+// A start its next turn would be refused is refused as it is asked, saying
+// why, and starts nothing.
+func TestStartIsRefusedAsItsNextTurnWouldBe(t *testing.T) {
+	calls := make(chan string, 4)
+	f := waitModels(t, newFixtureWith(t, func(g *gate) Agent {
+		g.bind = true
+		return stopProvided{stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}}
+	}))
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
+	var r *state.Rejection
+	if err := f.do("session.start", &apppb.StartSession{SessionId: sid}); !errors.As(err, &r) || r.Code != "unavailable" || !strings.Contains(r.Message, "is off") {
+		t.Fatalf("start: %v", err)
+	}
+	if f.app.stopAsked(sid) {
+		t.Fatal("a refused start was kept")
 	}
 }
