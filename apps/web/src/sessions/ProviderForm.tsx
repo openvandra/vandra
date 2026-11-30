@@ -48,10 +48,8 @@ import {
   fetchVia,
   type Home,
   type HomeNode,
-  type Moved,
   saveAs,
   savePlan,
-  undoMove,
 } from "./providerHome.ts";
 import { type Chosen, chosenFor } from "./providerModels.ts";
 import {
@@ -134,8 +132,6 @@ export function ProviderForm({
   const needsKey = plan.kind !== "unreachable" && plan.needsKey;
   // fetcher lists the models: the Node that saves, never another.
   const fetcher = fetchVia(plan, id, machines);
-  // moved is a move to another machine left half done, to finish on retry.
-  const [moved, setMoved] = useState<Moved>();
   const ready =
     name.trim() !== "" &&
     (!endpoint || (asked && resolves)) &&
@@ -152,7 +148,7 @@ export function ProviderForm({
     if (!ready || busy) return;
     setBusy(true);
     setError("");
-    const out = await saveAs(plan, id, moved, {
+    const out = await saveAs(plan, id, {
       reachable,
       save: (to, saved) =>
         machine(to)!.commands.saveProvider({
@@ -166,38 +162,16 @@ export function ProviderForm({
           models: endpoint ? chosenFor(models, dialects) : {},
         }),
       remove: (on, id) => machine(on)!.commands.deleteProvider(id),
-      newId,
     });
     setBusy(false);
-    if (!out.ok) {
-      setMoved(out.moved);
-      // A half-done move holds the destination until it is finished or undone.
-      if (out.moved) setKeep({ node: out.moved.to });
-      return setError(failureText(out.failure));
-    }
-    setMoved(undefined);
+    if (!out.ok) return setError(failureText(out.failure));
     if (out.id !== provider?.id) navigate({ ...route, selection: { id: out.id } });
     setSecret("");
   };
   const failureText = (f: Failure) =>
     "rejected" in f
       ? t("command.rejected", { message: f.rejected })
-      : "moving" in f
-        ? t("providers.moving", { node: machine(f.moving)?.name ?? f.moving })
-        : t("providers.unreachable", { node: machine(f.unreachable)?.name ?? f.unreachable });
-  const undo = async () => {
-    if (!moved || busy) return;
-    setBusy(true);
-    setError("");
-    const out = await undoMove(moved, {
-      reachable,
-      remove: (on, id) => machine(on)!.commands.deleteProvider(id),
-    });
-    setBusy(false);
-    if (!out.ok) return setError(failureText(out.failure));
-    setMoved(undefined);
-    setKeep(home);
-  };
+      : t("providers.unreachable", { node: machine(f.unreachable)?.name ?? f.unreachable });
   const removeVia = provider && savePlan(provider.id, home, home, selected, machines);
   const remove = async () => {
     if (!provider || busy || removeVia?.kind !== "save") return;
@@ -280,7 +254,6 @@ export function ProviderForm({
         <Field orientation="responsive">
           <FieldLabel>{t("providers.keptOn")}</FieldLabel>
           <Select
-            disabled={moved !== undefined}
             items={[
               { value: allMachines, label: t("providers.everywhere") },
               ...machines.map((m) => ({ value: m.key, label: m.name })),
@@ -346,11 +319,6 @@ export function ProviderForm({
         <Button type="submit" disabled={!ready || busy}>
           {t("providers.save")}
         </Button>
-        {moved && (
-          <Button type="button" variant="ghost" disabled={busy} onClick={undo}>
-            {t("providers.undoMove")}
-          </Button>
-        )}
         {provider && preset && (
           <Button
             variant="ghost"
@@ -363,7 +331,7 @@ export function ProviderForm({
           <Button
             type="button"
             variant="destructive"
-            disabled={busy || moved !== undefined || removeVia?.kind !== "save"}
+            disabled={busy || removeVia?.kind !== "save"}
             onClick={() => setDeleting(true)}
           >
             {t("providers.delete")}

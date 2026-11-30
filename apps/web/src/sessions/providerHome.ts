@@ -1,4 +1,5 @@
-import { type Provider, ProviderKind } from "@vandra/app";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { encode, type Provider, ProviderKind } from "@vandra/app";
 
 // HomeNode is a machine of the Network as a provider can be kept on it.
 export type HomeNode = {
@@ -123,9 +124,11 @@ export function fetchVia(
   return { node: plan.via, holds: nodes.find((n) => n.key === plan.via)?.holds.has(id) === true };
 }
 
-// Moved is a move whose destination saved the provider under moved, its
-// source not yet having deleted it: a retry saves under moved again.
-export type Moved = { from: string; to: string; id: string; moved: string };
+// movedId is the id provider id takes moved to node: the same on every
+// attempt, so that a move tried again, after any reload, saves over the
+// copy an earlier attempt left there instead of adding another.
+export const movedId = (id: string, node: string): string =>
+  encode(sha256(new TextEncoder().encode(`${id}\n${node}`)).subarray(0, 16));
 
 export type Outcome = { accepted: true } | { accepted: false; message: string };
 
@@ -135,65 +138,30 @@ export type SaveIO = {
   reachable: (node: string) => boolean;
   save: (node: string, p: { id: string; local: boolean }) => Promise<Outcome>;
   remove: (node: string, id: string) => Promise<Outcome>;
-  newId: () => string;
 };
 
-// Failure is why a save did not happen: its Node rejected it, could not be
-// reached, or a move to moving is half done and is to be finished first.
-export type Failure = { rejected: string } | { unreachable: string } | { moving: string };
+// Failure is why a save did not happen: its Node rejected it or could not
+// be reached.
+export type Failure = { rejected: string } | { unreachable: string };
 
-export type SaveResult =
-  | { ok: true; id: string }
-  | {
-      ok: false;
-      failure: Failure;
-      // moved is set while a move is half done.
-      moved?: Moved;
-    };
+export type SaveResult = { ok: true; id: string } | { ok: false; failure: Failure };
 
 // saveAs saves provider id as plan says. A move saves it on its new
-// machine, then deletes it on its old machine if that can still be
-// reached: a command to a Node out of reach would wait to be sent, maybe
-// long after. A move left half done, pending, is finished by the same
-// move, under the id it saved; until then nothing else is saved, and it
-// stays pending whatever fails, so that no second copy is made.
-export async function saveAs(
-  plan: SavePlan,
-  id: string,
-  pending: Moved | undefined,
-  io: SaveIO,
-): Promise<SaveResult> {
-  const kept = pending?.id === id ? { moved: pending } : {};
-  if (plan.kind === "unreachable")
-    return { ok: false, failure: { unreachable: plan.node }, ...kept };
-  if (pending?.id === id && !(plan.kind === "move" && plan.to === pending.to))
-    return { ok: false, failure: { moving: pending.to }, moved: pending };
-  const send = async (node: string, run: () => Promise<Outcome>) =>
-    io.reachable(node) ? await run() : { accepted: false as const, unreachable: node };
-  if (plan.kind === "save") {
-    const out = await send(plan.via, () => io.save(plan.via, { id, local: plan.local }));
-    return out.accepted ? { ok: true, id } : { ok: false, failure: failureOf(out) };
-  }
-  const moved: Moved = kept.moved ?? { from: plan.from, to: plan.to, id, moved: io.newId() };
-  const saved = await send(plan.to, () => io.save(plan.to, { id: moved.moved, local: true }));
-  if (!saved.accepted) return { ok: false, failure: failureOf(saved), ...kept };
+// machine under movedId, then deletes it on its old machine if that can
+// still be reached: a command to a Node out of reach would wait to be
+// sent, maybe long after. Half done, it is finished by moving again.
+export async function saveAs(plan: SavePlan, id: string, io: SaveIO): Promise<SaveResult> {
+  if (plan.kind === "unreachable") return { ok: false, failure: { unreachable: plan.node } };
+  const send = async (node: string, run: () => Promise<Outcome>): Promise<SaveResult> => {
+    if (!io.reachable(node)) return { ok: false, failure: { unreachable: node } };
+    const out = await run();
+    return out.accepted ? { ok: true, id } : { ok: false, failure: { rejected: out.message } };
+  };
+  if (plan.kind === "save")
+    return send(plan.via, () => io.save(plan.via, { id, local: plan.local }));
+  const moved = movedId(id, plan.to);
+  const saved = await send(plan.to, () => io.save(plan.to, { id: moved, local: true }));
+  if (!saved.ok) return saved;
   const out = await send(plan.from, () => io.remove(plan.from, id));
-  return out.accepted
-    ? { ok: true, id: moved.moved }
-    : { ok: false, failure: failureOf(out), moved };
+  return out.ok ? { ok: true, id: moved } : out;
 }
-
-// undoMove removes the copy a half-done move saved, leaving the provider
-// where it was; the move stays pending if that fails.
-export async function undoMove(
-  pending: Moved,
-  io: Pick<SaveIO, "reachable" | "remove">,
-): Promise<{ ok: true } | { ok: false; failure: Failure }> {
-  if (!io.reachable(pending.to)) return { ok: false, failure: { unreachable: pending.to } };
-  const out = await io.remove(pending.to, pending.moved);
-  return out.accepted ? { ok: true } : { ok: false, failure: failureOf(out) };
-}
-
-const failureOf = (
-  out: { accepted: false; message: string } | { accepted: false; unreachable: string },
-) => ("unreachable" in out ? { unreachable: out.unreachable } : { rejected: out.message });
