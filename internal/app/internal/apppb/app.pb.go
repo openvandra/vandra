@@ -2670,7 +2670,9 @@ type QueuedMessage struct {
 	Command *QueuedCommand `protobuf:"bytes,6,opt,name=command,proto3" json:"command,omitempty"`
 	// retry, if set, is the attempt of the Node's own message resuming a
 	// turn that failed for a passing reason, counting from 1.
-	Retry         uint32 `protobuf:"varint,7,opt,name=retry,proto3" json:"retry,omitempty"`
+	Retry uint32 `protobuf:"varint,7,opt,name=retry,proto3" json:"retry,omitempty"`
+	// sent_id is the SendMessage's sent_id, if it gave one.
+	SentId        string `protobuf:"bytes,8,opt,name=sent_id,json=sentId,proto3" json:"sent_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2752,6 +2754,13 @@ func (x *QueuedMessage) GetRetry() uint32 {
 		return x.Retry
 	}
 	return 0
+}
+
+func (x *QueuedMessage) GetSentId() string {
+	if x != nil {
+		return x.SentId
+	}
+	return ""
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -4941,6 +4950,8 @@ type Turn struct {
 	// compaction marks a turn that compacts the session's context, asked
 	// for as a command: a client shows it as one under way.
 	Compaction bool `protobuf:"varint,19,opt,name=compaction,proto3" json:"compaction,omitempty"`
+	// sent_id is the sent_id of the message that started the turn, if any.
+	SentId string `protobuf:"bytes,21,opt,name=sent_id,json=sentId,proto3" json:"sent_id,omitempty"`
 	// rewound marks a turn the conversation was taken back from before
 	// ("session.rewind"): what it said is no longer the conversation's.
 	Rewound       bool `protobuf:"varint,22,opt,name=rewound,proto3" json:"rewound,omitempty"`
@@ -5120,6 +5131,13 @@ func (x *Turn) GetCompaction() bool {
 		return x.Compaction
 	}
 	return false
+}
+
+func (x *Turn) GetSentId() string {
+	if x != nil {
+		return x.SentId
+	}
+	return ""
 }
 
 func (x *Turn) GetRewound() bool {
@@ -9229,7 +9247,11 @@ type SendMessage struct {
 	// steer, while a turn runs, gives this message to the turn, which takes
 	// it between its steps, if its agent can; otherwise it goes first in the
 	// queue.
-	Steer         bool `protobuf:"varint,5,opt,name=steer,proto3" json:"steer,omitempty"`
+	Steer bool `protobuf:"varint,5,opt,name=steer,proto3" json:"steer,omitempty"`
+	// sent_id, if set, is the device's id for the message, 26 lowercase
+	// base32 characters: kept on its queue entry and its turn, so the device
+	// shows the message as sent until the Node shows it.
+	SentId        string `protobuf:"bytes,6,opt,name=sent_id,json=sentId,proto3" json:"sent_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9290,6 +9312,13 @@ func (x *SendMessage) GetSteer() bool {
 		return x.Steer
 	}
 	return false
+}
+
+func (x *SendMessage) GetSentId() string {
+	if x != nil {
+		return x.SentId
+	}
+	return ""
 }
 
 // Command "session.unqueue" takes a message or command out of the queue:
@@ -19108,7 +19137,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bstarting\x18\x02 \x01(\v2\x1c.vandra.app.v1.QueuedMessageR\bstarting\x12\x12\n" +
 	"\x04last\x18\x03 \x01(\x03R\x04last\x12\x14\n" +
 	"\x05bytes\x18\x04 \x01(\x03R\x05bytes\x128\n" +
-	"\bsteering\x18\x05 \x03(\v2\x1c.vandra.app.v1.QueuedMessageR\bsteering\"\x86\x02\n" +
+	"\bsteering\x18\x05 \x03(\v2\x1c.vandra.app.v1.QueuedMessageR\bsteering\"\x9f\x02\n" +
 	"\rQueuedMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12;\n" +
@@ -19116,7 +19145,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bmessages\x18\x04 \x03(\tR\bmessages\x12*\n" +
 	"\x05guest\x18\x05 \x01(\v2\x14.vandra.app.v1.GuestR\x05guest\x126\n" +
 	"\acommand\x18\x06 \x01(\v2\x1c.vandra.app.v1.QueuedCommandR\acommand\x12\x14\n" +
-	"\x05retry\x18\a \x01(\rR\x05retry\"t\n" +
+	"\x05retry\x18\a \x01(\rR\x05retry\x12\x17\n" +
+	"\asent_id\x18\b \x01(\tR\x06sentId\"t\n" +
 	"\x05Retry\x12\x13\n" +
 	"\x05at_ms\x18\x01 \x01(\x03R\x04atMs\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x12\x0e\n" +
@@ -19302,7 +19332,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06branch\x18\r \x01(\tR\x06branch\"V\n" +
 	"\vTurnOutcome\x121\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x19.vandra.app.v1.TurnStatusR\x06status\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xa8\x05\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\xc1\x05\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -19328,7 +19358,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05shown\x18\x12 \x03(\v2\x19.vandra.app.v1.AttachmentR\x05shown\x12\x1e\n" +
 	"\n" +
 	"compaction\x18\x13 \x01(\bR\n" +
-	"compaction\x12\x18\n" +
+	"compaction\x12\x17\n" +
+	"\asent_id\x18\x15 \x01(\tR\x06sentId\x12\x18\n" +
 	"\arewound\x18\x16 \x01(\bR\arewoundB\b\n" +
 	"\x06pricedB\x06\n" +
 	"\x04_endJ\x04\b\x0e\x10\x0f\"d\n" +
@@ -19654,13 +19685,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05level\x18\x02 \x01(\tR\x05level\x12\x1a\n" +
 	"\brevision\x18\x03 \x01(\x03R\brevision\"\x10\n" +
-	"\x0eRefreshHistory\"\x99\x01\n" +
+	"\x0eRefreshHistory\"\xb2\x01\n" +
 	"\vSendMessage\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12;\n" +
 	"\vattachments\x18\x03 \x03(\v2\x19.vandra.app.v1.AttachmentR\vattachments\x12\x14\n" +
-	"\x05steer\x18\x05 \x01(\bR\x05steerJ\x04\b\x04\x10\x05\"J\n" +
+	"\x05steer\x18\x05 \x01(\bR\x05steer\x12\x17\n" +
+	"\asent_id\x18\x06 \x01(\tR\x06sentIdJ\x04\b\x04\x10\x05\"J\n" +
 	"\aUnqueue\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x0e\n" +

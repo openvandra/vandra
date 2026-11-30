@@ -292,6 +292,8 @@ message QueuedMessage {
   // retry, if set, is the attempt of the Node's own message resuming a
   // turn that failed for a passing reason, counting from 1.
   uint32 retry = 7;
+  // sent_id is the SendMessage's sent_id, if it gave one.
+  string sent_id = 8;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -803,6 +805,8 @@ message Turn {
   // compaction marks a turn that compacts the session's context, asked
   // for as a command: a client shows it as one under way.
   bool compaction = 19;
+  // sent_id is the sent_id of the message that started the turn, if any.
+  string sent_id = 21;
   // rewound marks a turn the conversation was taken back from before
   // ("session.rewind"): what it said is no longer the conversation's.
   bool rewound = 22;
@@ -1509,6 +1513,10 @@ message SendMessage {
   // it between its steps, if its agent can; otherwise it goes first in the
   // queue.
   bool steer = 5;
+  // sent_id, if set, is the device's id for the message, 26 lowercase
+  // base32 characters: kept on its queue entry and its turn, so the device
+  // shows the message as sent until the Node shows it.
+  string sent_id = 6;
 }
 
 // Command "session.unqueue" takes a message or command out of the queue:

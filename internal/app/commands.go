@@ -309,13 +309,16 @@ func unbindNative(tx state.Tx, s *apppb.Session) error {
 // queues as one. A guest's text stays a message: compacting is theirs only
 // with "share.compact".
 func (a *App) sendOwn(tx state.Tx, m *apppb.SendMessage) error {
+	if m.GetSentId() != "" && !validID(m.GetSentId()) {
+		return invalid("sent_id must be 26 lowercase base32 characters")
+	}
 	if isCompact(m.GetText()) && len(m.GetAttachments()) == 0 && !m.GetSteer() {
 		s, err := loadSession(tx, m.GetSessionId())
 		if err != nil {
 			return err
 		}
 		if _, ok := as[Compactor](a.agent(s.GetAgent())); ok && s.GetElsewhere() == nil {
-			return a.compact(tx, &apppb.CompactSession{SessionId: m.GetSessionId()})
+			return a.compactAs(tx, &apppb.CompactSession{SessionId: m.GetSessionId()}, nil, m.GetSentId())
 		}
 	}
 	return a.sendAs(tx, m, nil)
@@ -325,6 +328,9 @@ func (a *App) sendOwn(tx state.Tx, m *apppb.SendMessage) error {
 func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) error {
 	if len(m.GetText()) > maxPrompt {
 		return invalid("text must be at most 65536 bytes")
+	}
+	if m.GetSentId() != "" && !validID(m.GetSentId()) {
+		return invalid("sent_id must be 26 lowercase base32 characters")
 	}
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
@@ -350,7 +356,7 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) erro
 	if s.GetElsewhere() != nil {
 		return &state.Rejection{Code: "elsewhere", Message: "the session runs outside this Node; take it over first"}
 	}
-	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest}
+	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest, SentId: m.GetSentId()}
 	if m.GetSteer() && a.steerable(s, queued) {
 		q, err := loadQueue(tx, s.GetId())
 		if err != nil {

@@ -145,6 +145,7 @@ import {
   ListEnginesSchema,
   OpenBridgeSchema,
 } from "./gen/vandra/app/v1/bridge_pb.ts";
+import { newId } from "./uri.ts";
 
 export * from "./agents.ts";
 export * from "./child-defaults.ts";
@@ -646,6 +647,8 @@ export class AppCommands {
       text,
       attachments,
       steer,
+      // So its device shows it as sent until the Node shows it.
+      sentId: newId(),
     });
   }
 

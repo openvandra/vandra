@@ -201,7 +201,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				r.Tools = nil
 			}
 			start = &turn{managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), live: map[string]struct{}{}, startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
-				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest}}
+				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId()}}
 			priceThrough(provider).record(start.record)
 			if err := saveTurn(tx, id, start.record); err != nil {
 				return err

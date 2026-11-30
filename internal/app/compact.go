@@ -12,12 +12,13 @@ import (
 func isCompact(text string) bool { return strings.TrimSpace(text) == "/compact" }
 
 func (a *App) compact(tx state.Tx, m *apppb.CompactSession) error {
-	return a.compactAs(tx, m, nil)
+	return a.compactAs(tx, m, nil, "")
 }
 
 // compactAs compacts for guest, nil for this Network's own, after what is
-// queued; one already last in the queue stands for it.
-func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, guest *apppb.Guest) error {
+// queued; one already last in the queue stands for it. sent is the
+// sent_id of the message that asked for it, if one did.
+func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, guest *apppb.Guest, sent string) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -47,7 +48,7 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, guest *apppb.Guest
 		}
 	}
 	c := &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: &apppb.CompactSession{SessionId: s.GetId()}}}
-	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Command: c, Guest: guest}, false)
+	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Command: c, Guest: guest, SentId: sent}, false)
 	if err != nil {
 		return err
 	}
