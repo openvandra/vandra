@@ -16,7 +16,15 @@ export interface FileSink {
 const tries = 3;
 
 // final are the failures another read would meet again.
-const final = new Set(["not_found", "forbidden", "too_large", "changed", "digest", "corrupt"]);
+const final = new Set([
+  "not_found",
+  "forbidden",
+  "too_large",
+  "changed",
+  "digest",
+  "corrupt",
+  "gone",
+]);
 
 // download reads the blob name, of size bytes, into sink chunk by chunk,
 // each verified, holding no more of it than the chunk in hand. A read cut

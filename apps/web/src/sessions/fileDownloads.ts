@@ -1,24 +1,30 @@
+import { Failure } from "@bowl42/keywire/state";
 import { type BlobReads, download, type FileSink } from "./fileDownload.ts";
 import type { ShownFile } from "./shownFiles.ts";
 
 // DownloadState is where a file's download stands: read, the bytes
-// written so far; failed, till asked again.
+// written so far; failed, till asked again, gone if the file shown
+// changed or is no longer there.
 export type DownloadState =
   | { state: "idle" }
   | { state: "reading"; read: number }
-  | { state: "failed" };
+  | { state: "failed"; gone: boolean };
 
 // maxDownloads bounds the downloads at once.
 const maxDownloads = 4;
 
+// The states that are not progress are each one value, so a view that
+// asks again sees nothing new.
 const idle: DownloadState = { state: "idle" };
+const failed: DownloadState = { state: "failed", gone: false };
+const gone: DownloadState = { state: "failed", gone: true };
 
 // FileDownloads runs the downloads of a Node's files, apart from what
 // shows them, so a download goes on while its file is scrolled away.
 export class FileDownloads {
   readonly #client: BlobReads;
   readonly #running = new Map<string, { state: DownloadState; stop: AbortController }>();
-  readonly #failed = new Set<string>();
+  readonly #failed = new Map<string, DownloadState>();
   readonly #watchers = new Map<string, Set<() => void>>();
 
   constructor(client: BlobReads) {
@@ -26,7 +32,7 @@ export class FileDownloads {
   }
 
   state(blob: string): DownloadState {
-    return this.#running.get(blob)?.state ?? (this.#failed.has(blob) ? { state: "failed" } : idle);
+    return this.#running.get(blob)?.state ?? this.#failed.get(blob) ?? idle;
   }
 
   // full says no other download may start till one ends.
@@ -70,8 +76,9 @@ export class FileDownloads {
         },
         run.stop.signal,
       );
-    } catch {
-      if (!run.stop.signal.aborted) this.#failed.add(file.blob);
+    } catch (e) {
+      if (!run.stop.signal.aborted)
+        this.#failed.set(file.blob, e instanceof Failure && e.code === "gone" ? gone : failed);
     } finally {
       this.#running.delete(file.blob);
       this.#tell(file.blob);

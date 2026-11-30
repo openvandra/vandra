@@ -1257,6 +1257,7 @@ const en = {
   "file.cancel": "Stop downloading {name}",
   "file.progress": "{read} of {total}",
   "file.failed": "Could not download",
+  "file.gone": "The file changed or is gone",
   "image.open": "Open in new tab",
   "image.openInPanel": "Open in side panel",
   "image.items": "Images",

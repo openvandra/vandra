@@ -51,7 +51,7 @@ function ShownFileItem({ file }: { file: ShownFile }) {
     progress.state === "reading"
       ? t("file.progress", { read: fileSize(progress.read), total: fileSize(file.size) })
       : progress.state === "failed"
-        ? t("file.failed")
+        ? t(progress.gone ? "file.gone" : "file.failed")
         : fileSize(file.size);
   return (
     <Attachment
