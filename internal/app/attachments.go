@@ -83,25 +83,14 @@ func (u uploads) attach(text string, in []*apppb.Attachment) ([]*apppb.Attachmen
 		if !validFileName(at.GetName()) {
 			return nil, invalid("a file's name is 1 to 255 bytes, without a directory")
 		}
-		f, err := os.Open(filepath.Join(u.dir, id))
+		head, size, err := u.hold(id)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, &state.Rejection{Code: "not_found", Message: "the Node no longer has " + at.GetName() + ": attach it again"}
 		}
 		if err != nil {
 			return nil, err
 		}
-		head := make([]byte, 512)
-		n, _ := f.Read(head)
-		info, err := f.Stat()
-		_ = f.Close()
-		if err != nil {
-			return nil, err
-		}
-		u.touch(id)
-		if err := u.pin(id); err != nil {
-			return nil, err
-		}
-		out = append(out, &apppb.Attachment{Blob: at.GetBlob(), Name: at.GetName(), MediaType: http.DetectContentType(head[:n]), Size: uint64(info.Size()), At: at.GetAt()})
+		out = append(out, &apppb.Attachment{Blob: at.GetBlob(), Name: at.GetName(), MediaType: http.DetectContentType(head), Size: uint64(size), At: at.GetAt()})
 	}
 	return out, nil
 }

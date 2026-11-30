@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -191,5 +192,31 @@ func TestAFileAMessageMayNameIsNotLetGoOf(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(u.dir, old)); !os.IsNotExist(err) {
 		t.Fatalf("the old file is kept: %v", err)
+	}
+}
+
+// A file found for a message is not let go of between being found and
+// being held as used.
+func TestAFileAttachedIsNotLetGoOfAsItIsFound(t *testing.T) {
+	u := newUploads(t, 5)
+	name, err := u.write(context.Background(), []byte("0123456789"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimPrefix(name, uploadPrefix)
+	past := time.Now().Add(-uploadHold - time.Minute)
+	_ = os.Chtimes(u.pinPath(id), past, past)
+	var wg sync.WaitGroup
+	u.use.attaching = func() {
+		wg.Go(func() { u.trim("") })
+		time.Sleep(50 * time.Millisecond)
+	}
+	_, err = u.attach("", []*apppb.Attachment{{Blob: name, Name: "n.txt"}})
+	wg.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(u.dir, id)); err != nil {
+		t.Fatalf("a file attached was let go of: %v", err)
 	}
 }

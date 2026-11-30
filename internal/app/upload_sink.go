@@ -49,6 +49,8 @@ type inbound struct {
 	room uint64
 	// free, set by tests, says how much space dir's disk has free.
 	free func(dir string) (uint64, error)
+	// attaching, set by tests, is called as attach holds a file.
+	attaching func()
 }
 
 // uploadSink keeps the files clients write to send: streamed to disk a
@@ -294,4 +296,29 @@ func (up *upload) end() {
 	delete(c.writing, up.key)
 	c.room -= up.room
 	up.room = 0
+}
+
+// hold finds the file id a message names and holds it as used now, under
+// the lock eviction takes, so that it is not let go of once found. It
+// returns the file's first bytes and its size.
+func (u uploads) hold(id string) ([]byte, int64, error) {
+	c := u.use
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f, err := os.Open(filepath.Join(u.dir, id))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = f.Close() }()
+	if c.attaching != nil {
+		c.attaching()
+	}
+	head := make([]byte, 512)
+	n, _ := f.Read(head)
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	u.touch(id)
+	return head[:n], info.Size(), u.pin(id)
 }
