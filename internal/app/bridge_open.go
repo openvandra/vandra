@@ -49,15 +49,44 @@ func (a *App) engines(ctx context.Context) *apppb.Engines {
 		if _, ok := as[Engine](o.Agent); !ok {
 			continue
 		}
-		e := &apppb.Engine{Agent: o.ID, Name: o.Name, Models: models[o.ID]}
+		allowed, own := a.answersBridges(ctx, o.ID)
+		if !allowed {
+			continue
+		}
+		e := &apppb.Engine{Agent: o.ID, Name: o.Name}
+		if own {
+			e.Models = models[o.ID]
+		}
 		for _, p := range stored {
 			if with, err := a.engineWith(o.ID, p); err == nil {
 				e.Providers = append(e.Providers, &apppb.EngineProvider{Id: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Models: with.Models})
 			}
 		}
-		out.Engines = append(out.Engines, e)
+		if len(e.Models) > 0 || len(e.Providers) > 0 {
+			out.Engines = append(out.Engines, e)
+		}
 	}
 	return out
+}
+
+// answersBridges says whether agent's restrictions allow bridged turns,
+// and whether its own sign-in can answer them: not while it is signed out
+// or its own configuration is off.
+func (a *App) answersBridges(ctx context.Context, agent string) (allowed, own bool) {
+	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+		if mayUse(tx, agent, apppb.AgentUse_AGENT_USE_BRIDGE) != nil {
+			return nil
+		}
+		allowed = true
+		off, err := ownOff(tx, agent)
+		if err != nil || off {
+			return err
+		}
+		row, err := loadAgent(tx, agent)
+		own = err == nil && row.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT
+		return nil
+	})
+	return allowed, own
 }
 
 // opener answers "bridge.open" with the bridge it keeps or makes.

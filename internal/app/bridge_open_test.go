@@ -214,3 +214,49 @@ func TestBridgeOpensWhateverTheLengthOfItsName(t *testing.T) {
 	}
 	t.Fatal("no bridge kept")
 }
+
+func TestEnginesOfferNoOwnSignInThatCannotAnswer(t *testing.T) {
+	_, two, _, _ := bridgeNodes(t)
+	two.app.mu.Lock()
+	two.app.models["gate"] = []*apppb.Model{{Id: "own-model"}}
+	two.app.mu.Unlock()
+	gate := func() *apppb.Engine {
+		t.Helper()
+		for _, e := range two.app.engines(two.ctx).GetEngines() {
+			if e.GetAgent() == "gate" {
+				return e
+			}
+		}
+		return nil
+	}
+	if e := gate(); len(e.GetModels()) == 0 {
+		t.Fatalf("signed in, no own models: %v", e)
+	}
+
+	// Signed out, its providers still answer, its own sign-in not.
+	if err := two.srv.Update(two.ctx, func(tx state.Tx) error {
+		return saveState(tx, "gate", apppb.AgentState_AGENT_STATE_SIGNED_OUT, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if e := gate(); e == nil || len(e.GetModels()) != 0 || len(e.GetProviders()) != 1 {
+		t.Fatalf("signed out: %v", e)
+	}
+
+	// With nothing left to answer with, it is not offered at all.
+	two.must("provider.delete", &apppb.DeleteProvider{Id: relay})
+	if e := gate(); e != nil {
+		t.Fatalf("signed out, no provider: %v", e)
+	}
+
+	// Nor while its account refuses bridged turns, signed in again.
+	two.must("provider.save", &apppb.SaveProvider{Id: relay, Name: "Relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Target: manualTarget("https://relay.example", apppb.BaseMode_BASE_MODE_CHECKED), Dialects: []string{"anthropic.messages"}, Secret: relaySecret})
+	if err := two.srv.Update(two.ctx, func(tx state.Tx) error { return readyAgain(tx, "gate") }); err != nil {
+		t.Fatal(err)
+	}
+	two.restrict(apppb.AgentUse_AGENT_USE_PERSON)
+	if e := gate(); e != nil {
+		t.Fatalf("restricted: %v", e)
+	}
+}
