@@ -29,13 +29,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { t } from "../shared/messages.ts";
 import { PlanLimitsList } from "./PlanLimits.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
 import type { ProviderPreset } from "./providerCatalog.ts";
 import { type Chosen, chosenFor } from "./providerModels.ts";
-import { agentNames, providerAddress, spokenDialects, usersOf } from "./providers.ts";
+import {
+  agentNames,
+  providerAddress,
+  providerReach,
+  spokenDialects,
+  usersOf,
+} from "./providers.ts";
 import { dialectsOf, draftOf, type TargetDraft, targetOf } from "./providerTarget.ts";
 import { navigate, type Route, routeHref } from "./route.ts";
 
@@ -50,6 +57,7 @@ export function ProviderForm({
   catalogs,
   commands,
   route,
+  node,
   usage,
   page = false,
 }: {
@@ -62,6 +70,8 @@ export function ProviderForm({
   catalogs: CatalogProvider[];
   commands: AppCommands;
   route: Extract<Route, { kind: "providers" }>;
+  // node names the Node the provider is saved on.
+  node: string;
   // usage is what was seen of an account's plan.
   usage?: ProviderLimits | undefined;
   // page is set where the form is the whole page, its name the page's heading.
@@ -74,6 +84,7 @@ export function ProviderForm({
   const [name, setName] = useState(provider?.name ?? preset?.name ?? "");
   const [draft, setDraft] = useState<TargetDraft>(() => draftOf(provider, preset?.catalog?.id));
   const [secret, setSecret] = useState("");
+  const [local, setLocal] = useState(provider?.local ?? false);
   const [models, setModels] = useState<Chosen>(() =>
     Object.fromEntries(Object.entries(provider?.models ?? {}).map(([d, m]) => [d, m.ids])),
   );
@@ -110,6 +121,7 @@ export function ProviderForm({
       secret: secret.trim(),
       // Models of a dialect no longer used go with it.
       models: endpoint ? chosenFor(models, dialects) : {},
+      local,
     });
     setBusy(false);
     if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
@@ -135,7 +147,7 @@ export function ProviderForm({
           </Heading>
           <p className="break-words text-muted-foreground text-xs">
             {[
-              t("providers.everywhere"),
+              providerReach({ local }, node),
               users.length > 0 ? agentNames(users) : t("providers.unused"),
               address,
             ]
@@ -192,6 +204,12 @@ export function ProviderForm({
                 : t("providers.keepSecretPlain")}
             </FieldDescription>
           )}
+        </Field>
+        <Field orientation="responsive">
+          <FieldLabel htmlFor="provider-local">{t("providers.keepOn", { node })}</FieldLabel>
+          <div className="flex">
+            <Switch id="provider-local" checked={local} onCheckedChange={setLocal} />
+          </div>
         </Field>
         {error && <FieldError>{error}</FieldError>}
       </FieldGroup>

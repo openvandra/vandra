@@ -84,6 +84,7 @@ export function ProvidersPage({
               catalogs={catalog?.providers ?? []}
               commands={commands}
               route={route}
+              node={node.name}
               usage={provider && accountLimits(limits, provider)}
               page
             />
@@ -104,7 +105,15 @@ export function ProvidersPage({
           </span>
         }
       >
-        {phone && <ProviderNav agents={agents} places={places} route={route} limits={limits} />}
+        {phone && (
+          <ProviderNav
+            agents={agents}
+            places={places}
+            route={route}
+            limits={limits}
+            node={node.name}
+          />
+        )}
       </AgentAppPage>
     </>
   );

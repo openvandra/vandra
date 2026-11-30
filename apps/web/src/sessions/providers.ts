@@ -93,6 +93,11 @@ export function providerAddress(p: Pick<Provider, "kind" | "target">): string {
   return "";
 }
 
+// providerReach says which machines hold p: all of the Network's, or
+// node, the one it was saved on, alone.
+export const providerReach = (p: Pick<Provider, "local">, node: string): string =>
+  p.local ? t("providers.onlyOn", { node }) : t("providers.everywhere");
+
 // everyAgent is each agent the Network's machines run, once: the
 // providers are the Network's, for any of them.
 export function everyAgent(lists: Agent[][]): Agent[] {

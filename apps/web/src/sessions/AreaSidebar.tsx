@@ -26,7 +26,7 @@ import {
   placeSections,
   providerPlaces,
 } from "./providerPlaces.ts";
-import { everyAgent, spokenDialects } from "./providers.ts";
+import { everyAgent, providerReach, spokenDialects } from "./providers.ts";
 import { type Route, routeHref, sharingViews } from "./route.ts";
 import { sharingLabels } from "./SharingPage.tsx";
 import { settingsSection } from "./settingsSections.ts";
@@ -214,6 +214,7 @@ export function AreaSidebar({
       })),
     );
     const shown = route.kind === "providers" ? route.selection : undefined;
+    const here = nodes.find((n) => n.entry.key === selected)?.entry.name ?? "";
     const row = (p: ProviderPlace) => {
       const to = placeRoute(p, selected === entryKey ? undefined : selected);
       const off = p.node && ownOffCount(p.node);
@@ -233,9 +234,11 @@ export function AreaSidebar({
                   <LimitPercentage window={tightestWindow(accountLimits(limits, p.provider))!} />
                 ),
               }
-            : p.provider?.keyHint
-              ? { count: <span className="font-mono">{p.provider.keyHint}</span> }
-              : {}),
+            : p.provider?.local
+              ? { count: providerReach(p.provider, here) }
+              : p.provider?.keyHint
+                ? { count: <span className="font-mono">{p.provider.keyHint}</span> }
+                : {}),
         current:
           shown !== undefined &&
           href({ kind: "providers", selection: shown, ...there(selected) }) === href(to),

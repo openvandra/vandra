@@ -574,6 +574,8 @@ export class AppCommands {
     dialects: string[];
     secret: string;
     models: Record<string, string[]>;
+    // local keeps it on this Node, not shared with the Network's others.
+    local: boolean;
   }): Promise<CommandOutcome> {
     const models = Object.fromEntries(
       Object.entries(p.models).map(([d, ids]) => [d, create(ModelIdsSchema, { ids })]),

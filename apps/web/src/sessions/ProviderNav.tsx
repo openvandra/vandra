@@ -25,7 +25,7 @@ import {
   placeRoute,
   placeSections,
 } from "./providerPlaces.ts";
-import { agentNames, providerAddress, usersOf } from "./providers.ts";
+import { agentNames, providerAddress, providerReach, usersOf } from "./providers.ts";
 import { type Route, routeHref } from "./route.ts";
 
 type Props = {
@@ -33,20 +33,22 @@ type Props = {
   limits: PlanLimits;
   places: ProviderPlaces;
   route: Extract<Route, { kind: "providers" }>;
+  // node names the Node whose providers are listed.
+  node: string;
 };
 
 // phoneColumns are a row's on a page of its own, after its name: the
 // agents that use it, its key, and its models.
 const phoneColumns = 4;
 
-export function ProviderNav({ agents, limits, places, route }: Props) {
+export function ProviderNav({ agents, limits, places, route, node }: Props) {
   return (
     <nav aria-label={t("providers.title")} className="flex flex-1 shrink-0 flex-col gap-8">
       {placeSections(places).map((section) => (
         <AgentAppProjectSection key={section.id} title={section.title}>
           <ItemGroup columns={phoneColumns}>
             {section.places.map((place) => (
-              <ProviderLink key={placeKey(place)} {...{ agents, limits, route, place }} />
+              <ProviderLink key={placeKey(place)} {...{ agents, limits, route, place, node }} />
             ))}
           </ItemGroup>
         </AgentAppProjectSection>
@@ -62,7 +64,8 @@ function ProviderLink({
   limits,
   route,
   place,
-}: Pick<Props, "agents" | "limits" | "route"> & { place: ProviderPlace }) {
+  node,
+}: Pick<Props, "agents" | "limits" | "route" | "node"> & { place: ProviderPlace }) {
   const href = routeHref(placeRoute(place, route.node));
   const selected = href === routeHref(route);
   const { provider, preset } = place;
@@ -93,6 +96,11 @@ function ProviderLink({
           >
             {place.name}
           </ItemLink>
+          {provider?.local && (
+            <span className="shrink-0 font-normal text-muted-foreground text-xs">
+              {providerReach(provider, node)}
+            </span>
+          )}
           {about && (
             <span className="truncate font-normal text-muted-foreground text-xs max-sm:hidden">
               {providerAddress(about)}

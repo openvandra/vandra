@@ -981,6 +981,8 @@ const en = {
   "providers.ownOffSome": "{n} off",
   "providers.ownSignedOut": "Signed out",
   "providers.everywhere": "All machines",
+  "providers.onlyOn": "{node} only",
+  "providers.keepOn": "Only on {node}",
   "providers.endpointName": "Compatible endpoint",
   "providers.addAnother": "Add another",
   "providers.accountCommand": "claude setup-token",
