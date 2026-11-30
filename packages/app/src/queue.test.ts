@@ -1,7 +1,7 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { expect, test } from "vitest";
 import { QueuedMessageSchema, QueueIndexSchema } from "./gen/vandra/app/v1/app_pb.ts";
-import { decodeQueue } from "./queue.ts";
+import { decodeQueue, emptyQueue } from "./queue.ts";
 
 const entry = (id: bigint, text: string) => ({
   id: id.toString(16).padStart(16, "0"),
@@ -25,5 +25,5 @@ test("orders entries by the index and skips ones not arrived yet", () => {
 });
 
 test("reads no queue before the index arrives", () => {
-  expect(decodeQueue([entry(1n, "first")])).toEqual({ entries: [], starting: undefined });
+  expect(decodeQueue([entry(1n, "first")])).toEqual(emptyQueue);
 });

@@ -2,14 +2,14 @@ import type { CommandOutcome, PendingCommand, RemoteState } from "@bowl42/keywir
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { SendMessageSchema } from "@vandra/app";
 import { afterEach, expect, it, vi } from "vitest";
-import { KeptCommands, maxKeptFileBytes, staleAfterMs } from "./keptCommands.ts";
+import { KeptCommands, maxKeptFileBytes, staleAfterMs, takenForMs } from "./keptCommands.ts";
 import { OUTBOX, transaction } from "./storage.ts";
 import { storage } from "./storageFixture.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
-const message = (text: string) =>
-  toBinary(SendMessageSchema, create(SendMessageSchema, { sessionId: "s1", text }));
+const message = (text: string, more: { sentId?: string; steer?: boolean } = {}) =>
+  toBinary(SendMessageSchema, create(SendMessageSchema, { sessionId: "s1", text, ...more }));
 
 // A client whose commands wait until answered by hand.
 function client(onSend: () => void = () => {}) {
@@ -301,3 +301,61 @@ async function storedPayload() {
   }[];
   return all[0]?.payload;
 }
+
+it("shows a message the Node took until the conversation shows it, and no longer", async () => {
+  storage();
+  let now = 1000;
+  const c = client();
+  const kept = new KeptCommands("n", c, () => now);
+  await kept.start(() => {});
+  const shown = kept.command("session.send", message("hi", { sentId: "one" }));
+  await settle();
+  c.sent[0]!.answer({ accepted: true });
+  expect(await shown).toEqual({ accepted: true });
+  await settle();
+  expect(kept.unsent()).toMatchObject([{ sentId: "one", taken: true, stale: false }]);
+  // Taken, it is not kept for after a restart, nor sent again.
+  const after = new KeptCommands("n", client());
+  await after.start(() => {});
+  expect(after.unsent()).toEqual([]);
+  kept.settle(new Set(["other"]));
+  expect(kept.unsent()).toHaveLength(1);
+  kept.settle(new Set(["one"]));
+  expect(kept.unsent()).toEqual([]);
+});
+
+it("lets a taken message the conversation never shows go after a while, and says so", async () => {
+  storage();
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    let now = 1000;
+    const c = client();
+    const kept = new KeptCommands("n", c, () => now);
+    const changed = vi.fn();
+    await kept.start(changed);
+    void kept.command("session.send", message("lost", { sentId: "two" }));
+    await vi.advanceTimersByTimeAsync(0);
+    c.sent[0]!.answer({ accepted: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kept.unsent()).toMatchObject([{ taken: true }]);
+    changed.mockClear();
+    now += takenForMs;
+    await vi.advanceTimersByTimeAsync(takenForMs);
+    expect(changed).toHaveBeenCalled();
+    expect(kept.unsent()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("lets a steer go as the Node takes it", async () => {
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", c);
+  await kept.start(() => {});
+  void kept.command("session.send", message("now", { sentId: "one", steer: true }));
+  await settle();
+  c.sent[0]!.answer({ accepted: true });
+  await settle();
+  expect(kept.unsent()).toEqual([]);
+});

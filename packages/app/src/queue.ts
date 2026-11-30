@@ -15,9 +15,11 @@ export const queueCollection = (session: string) => `queue/${session}`;
 export interface SessionQueue {
   entries: QueuedMessage[];
   starting: QueuedMessage | undefined;
+  // steering are the messages waiting to be handed to the running turn.
+  steering: QueuedMessage[];
 }
 
-export const emptyQueue: SessionQueue = { entries: [], starting: undefined };
+export const emptyQueue: SessionQueue = { entries: [], starting: undefined, steering: [] };
 
 // decodeQueue reads a session's queue from its collection's rows. An entry
 // the index names but the rows lack yet is left out.
@@ -35,5 +37,6 @@ export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQ
   return {
     entries: order.order.flatMap((id) => byId.get(id) ?? []),
     starting: order.starting,
+    steering: order.steering,
   };
 }

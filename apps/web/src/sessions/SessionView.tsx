@@ -130,7 +130,7 @@ import {
 } from "./turns.ts";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
-import { pendingUnsent } from "./unsent.ts";
+import { pendingUnsent, shownSentIds } from "./unsent.ts";
 import { useLiveItems } from "./useLiveItems.ts";
 import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useSessionQueue } from "./useSessionQueue.ts";
@@ -168,7 +168,7 @@ interface Props {
   // unsent are the messages written to the machine that it has yet to
   // take, and kept those it keeps until it does.
   unsent?: Unsent[];
-  kept?: Pick<KeptCommands, "send" | "remove" | "sendMessage">;
+  kept?: Pick<KeptCommands, "send" | "remove" | "sendMessage" | "settle">;
   // machineName names the machine, for while it is out of reach.
   machineName?: string;
 }
@@ -448,7 +448,20 @@ export function SessionView({
     if (out.accepted) setEditing(undefined);
     return out.accepted ? undefined : out;
   };
-  const pending = useMemo(() => pendingUnsent(unsent, session.id), [unsent, session.id]);
+  // Messages the Node took stay shown as sent until it shows them here.
+  const seen = useMemo(
+    () =>
+      shownSentIds(
+        queue,
+        turnRows.map((r) => decodeTurn(r.data)),
+      ),
+    [queue, turnRows],
+  );
+  const pending = useMemo(
+    () => pendingUnsent(unsent, session.id, seen),
+    [unsent, session.id, seen],
+  );
+  useEffect(() => kept?.settle(seen), [kept, seen]);
   // Until the agent shows something of its turn.
   const working =
     session.state === SessionState.RUNNING &&

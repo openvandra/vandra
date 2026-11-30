@@ -5,7 +5,7 @@ import {
   type Remote,
 } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { SendMessageSchema, type SentFile } from "@vandra/app";
+import { newId, SendMessageSchema, type SentFile } from "@vandra/app";
 import { OUTBOX, transaction } from "./storage.ts";
 
 // kept are the commands kept until the Node answers them, across restarts:
@@ -15,6 +15,12 @@ const kept = new Set(["session.send"]);
 // staleAfterMs is how old a kept command may be and still go without
 // asking: one older waits for the user to send it or let it go.
 export const staleAfterMs = 24 * 60 * 60 * 1000;
+
+// A message the Node took stays shown as sent, in memory only, until the
+// conversation shows it (settle), for at most takenForMs; at most maxTaken
+// are kept so, the oldest let go first.
+export const takenForMs = 60_000;
+const maxTaken = 64;
 
 // maxKeptFileBytes bounds the files kept in the browser's storage with
 // messages yet to go, in all: a copy each, so that they outlast a reload.
@@ -58,11 +64,17 @@ interface Stored extends PendingCommand {
   // files, while any is yet to be uploaded, are its message's files, all
   // put in its payload once uploaded.
   files?: KeptFile[];
+  // takenAtMs is when the Node took it, while it is shown until the
+  // conversation shows it.
+  takenAtMs?: number;
 }
 
 // Unsent is a message the Node has yet to take.
 export interface Unsent {
   id: string;
+  // sentId is the message's own id, as the Node keeps it on its queue
+  // entry and turn.
+  sentId: string;
   session: string;
   text: string;
   attachments: SentFile[];
@@ -74,6 +86,8 @@ export interface Unsent {
   rejected?: string;
   // code is the refusal's, if it had one.
   code?: string;
+  // taken is a message the Node took that the conversation has yet to show.
+  taken: boolean;
 }
 
 // withdrawn is the outcome of a message let go before the Node answered.
@@ -84,8 +98,17 @@ const withdrawn: CommandOutcome = {
 };
 
 // sendPayload is a session.send's payload.
-const sendPayload = (sessionId: string, text: string, attachments: SentFile[], steer: boolean) =>
-  toBinary(SendMessageSchema, create(SendMessageSchema, { sessionId, text, attachments, steer }));
+const sendPayload = (
+  sessionId: string,
+  text: string,
+  attachments: SentFile[],
+  steer: boolean,
+  sentId: string,
+) =>
+  toBinary(
+    SendMessageSchema,
+    create(SendMessageSchema, { sessionId, text, attachments, steer, sentId }),
+  );
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -182,7 +205,9 @@ export class KeptCommands {
     files: MessageFile[],
     steer = false,
   ): Promise<CommandOutcome> {
-    const message = (attachments: SentFile[]) => sendPayload(sessionId, text, attachments, steer);
+    const sentId = newId();
+    const message = (attachments: SentFile[]) =>
+      sendPayload(sessionId, text, attachments, steer, sentId);
     const uploaded = files.flatMap((f) =>
       "blob" in f ? [{ blob: f.blob, name: f.name, at: f.at }] : [],
     );
@@ -229,6 +254,10 @@ export class KeptCommands {
 
   // unsent are the messages the Node has yet to take, oldest first.
   unsent(): Unsent[] {
+    const now = this.#now();
+    for (const [key, s] of this.#held) {
+      if (s.takenAtMs !== undefined && now - s.takenAtMs >= takenForMs) this.#held.delete(key);
+    }
     return [...this.#held.values()]
       .flatMap((s) => {
         let m: ReturnType<typeof fromBinary<typeof SendMessageSchema>>;
@@ -242,6 +271,7 @@ export class KeptCommands {
         return [
           {
             id: hex(s.id),
+            sentId: m.sentId,
             session: m.sessionId,
             text: m.text,
             attachments: [
@@ -253,13 +283,29 @@ export class KeptCommands {
               return held ? [{ name, data: held }] : [];
             }),
             atMs: s.atMs,
-            stale: this.#now() - s.atMs >= staleAfterMs,
+            stale: s.takenAtMs === undefined && now - s.atMs >= staleAfterMs,
             ...(s.rejected ? { rejected: s.rejected } : {}),
             ...(s.rejectedCode ? { code: s.rejectedCode } : {}),
+            taken: s.takenAtMs !== undefined,
           },
         ];
       })
       .sort((a, b) => a.atMs - b.atMs);
+  }
+
+  // settle lets go of the messages the Node took that the conversation now
+  // shows, by their sentId.
+  settle(shown: ReadonlySet<string>): void {
+    let changed = false;
+    for (const [key, s] of this.#held) {
+      if (s.takenAtMs === undefined) continue;
+      const { sentId } = fromBinary(SendMessageSchema, s.payload);
+      if (shown.has(sentId)) {
+        this.#held.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) this.#onChange();
   }
 
   // remove stops sending a message and lets it go. One already on its way
@@ -268,6 +314,10 @@ export class KeptCommands {
     const s = this.#held.get(id);
     if (!s) return;
     this.#held.delete(id);
+    if (s.takenAtMs !== undefined) {
+      this.#onChange();
+      return;
+    }
     this.#uploading.delete(id);
     this.#memory.delete(id);
     this.#client.withdraw(s.id);
@@ -279,7 +329,7 @@ export class KeptCommands {
   // command, as the Node keeps its answer to the old.
   send(id: string): void {
     const s = this.#held.get(id);
-    if (!s) return;
+    if (!s || s.takenAtMs !== undefined) return;
     const { rejected, rejectedCode: _, ...rest } = s;
     const again: Stored = {
       ...rest,
@@ -326,7 +376,10 @@ export class KeptCommands {
       next();
     }
     if (this.#held.get(key) !== s) return out;
-    if (out.accepted || heard) {
+    if (out.accepted && this.#showsUntilSeen(s)) {
+      void this.#delete(key);
+      this.#take(key, s);
+    } else if (out.accepted || heard) {
       this.#held.delete(key);
       this.#memory.delete(key);
       void this.#delete(key);
@@ -337,6 +390,33 @@ export class KeptCommands {
     }
     this.#onChange();
     return out;
+  }
+
+  // #showsUntilSeen says whether s, taken, stays shown until the
+  // conversation shows it: a message the Node keeps by its sentId on a
+  // queue entry or turn. A steer is handed to the turn at once, with no
+  // place to be seen by, so it is let go as it is taken.
+  #showsUntilSeen(s: Stored): boolean {
+    try {
+      const m = fromBinary(SendMessageSchema, s.payload);
+      return m.sentId !== "" && !m.steer;
+    } catch {
+      return false;
+    }
+  }
+
+  // #take keeps s, taken, in memory, within maxTaken.
+  #take(key: string, s: Stored) {
+    s.takenAtMs = this.#now();
+    // Last in, so the oldest taken are let go first.
+    this.#held.delete(key);
+    this.#held.set(key, s);
+    const taken = [...this.#held].filter(([, t]) => t.takenAtMs !== undefined);
+    for (const [old] of taken.slice(0, taken.length - maxTaken)) this.#held.delete(old);
+    // Unseen by then, it goes: told, so what shows it is read again.
+    setTimeout(() => {
+      if (this.#held.get(key) === s && !this.#closed) this.#onChange();
+    }, takenForMs);
   }
 
   // #uploadFiles uploads s's files yet to be, one at a time, and puts
@@ -373,9 +453,9 @@ export class KeptCommands {
       }
     }
     this.#uploading.delete(key);
-    const { sessionId, text, steer } = fromBinary(SendMessageSchema, s.payload);
+    const { sessionId, text, steer, sentId } = fromBinary(SendMessageSchema, s.payload);
     const attachments = files.map((f) => ({ blob: f.blob!, name: f.name, at: f.at }));
-    s.payload = sendPayload(sessionId, text, attachments, steer);
+    s.payload = sendPayload(sessionId, text, attachments, steer, sentId);
     delete s.files;
     await this.#put(s);
     return undefined;
@@ -405,7 +485,7 @@ export class KeptCommands {
 
   async #put(s: Stored) {
     try {
-      if (this.#held.get(hex(s.id)) !== s) return;
+      if (this.#held.get(hex(s.id)) !== s || s.takenAtMs !== undefined) return;
       await transaction([OUTBOX], "readwrite", (tx) => tx.objectStore(OUTBOX).put(s, hex(s.id)));
     } catch {
       // Held in memory still; kept again at its next change.

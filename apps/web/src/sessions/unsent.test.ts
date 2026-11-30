@@ -1,9 +1,13 @@
+import { create } from "@bufbuild/protobuf";
+import { QueuedMessageSchema } from "@vandra/app";
 import { expect, it } from "vitest";
 import type { Unsent } from "../node/keptCommands.ts";
-import { pendingUnsent, shownUnsent } from "./unsent.ts";
+import { pendingUnsent, shownSentIds, shownUnsent } from "./unsent.ts";
 
 const u = (id: string, more: Partial<Unsent> = {}): Unsent => ({
   id,
+  sentId: `sent-${id}`,
+  taken: false,
   session: "s",
   text: id,
   attachments: [],
@@ -22,4 +26,19 @@ it("shows a message on its way in the conversation, and one waiting on the reade
   ];
   expect(pendingUnsent(all, "s").map((x) => x.id)).toEqual(["going"]);
   expect(shownUnsent(all, "s").map((x) => x.id)).toEqual(["old", "refused"]);
+});
+
+it("keeps a message the Node took as sent until the Node shows it", () => {
+  const taken = u("taken", { taken: true });
+  expect(pendingUnsent([taken], "s").map((x) => x.id)).toEqual(["taken"]);
+  expect(pendingUnsent([taken], "s", new Set(["sent-taken"]))).toEqual([]);
+  // Nor shown twice when the Node shows it before it answers.
+  expect(pendingUnsent([u("going")], "s", new Set(["sent-going"]))).toEqual([]);
+});
+
+it("finds the messages the Node shows on its queue and turns", () => {
+  const q = (sentId: string) => create(QueuedMessageSchema, { sentId });
+  const queue = { entries: [q("queued"), q("")], starting: q("starting"), steering: [q("steer")] };
+  const shown = shownSentIds(queue, [{ sentId: "turn" }, { sentId: "" }]);
+  expect([...shown].sort()).toEqual(["queued", "starting", "steer", "turn"]);
 });
