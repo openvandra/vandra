@@ -602,3 +602,57 @@ func TestMakingRoomForUploadsLeavesReferences(t *testing.T) {
 		t.Fatal("the file shown reads otherwise")
 	}
 }
+
+// Where the system tells no file apart, a reference is named by its
+// bytes' digest, the hash of its hash list: an upload of those hashes
+// shares its name, yet not its hash list; and other bytes put in the
+// file's place are never hashed as it, nor sent.
+func TestAnUploadNamedAsAReferenceLeavesItsHashes(t *testing.T) {
+	defer func(was func(*os.File, os.FileInfo) (fileID, bool)) { stampFile = was }(stampFile)
+	stampFile = func(*os.File, os.FileInfo) (fileID, bool) { return fileID{}, false }
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
+	path := filepath.Join(t.TempDir(), "big.bin")
+	a, b := bytes.Repeat([]byte{'a'}, 3<<20), bytes.Repeat([]byte{'b'}, 3<<20)
+	if err := os.WriteFile(path, a, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	blob, _, err := u.show(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimPrefix(blob, refPrefix)
+	_, hashes, _ := state.HashBlob(ctx, bytes.NewReader(a), uint64(len(a)), blobChunk)
+	upload, err := u.keep(ctx, bytes.NewReader(hashBytes(hashes)), int64(32*len(hashes)))
+	if err != nil || upload != id {
+		t.Fatalf("the upload of the hashes is named %q, not %q: %v", upload, id, err)
+	}
+	// The file shown is still prepared, and read as it is.
+	if got := readRef(t, u, id); !bytes.Equal(got, a) {
+		t.Fatal("the file shown reads otherwise")
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(path, info.ModTime(), info.ModTime())
+	sent := func() bool {
+		r, ok, err := u.openRef(id)
+		if err != nil || !ok {
+			return false
+		}
+		defer func() { _ = r.Close() }()
+		return readChunks(r, func([]byte) {}) == nil
+	}
+	if sent() {
+		t.Fatal("the other bytes are sent as the file shown")
+	}
+	// Its hash list lost, it is prepared again: not as the other bytes.
+	_ = os.Remove(u.refHashesPath(id))
+	if err := u.prepareRef(ctx, id, func(uint64) {}); rejected(err) != "gone" {
+		t.Fatalf("prepared the other bytes: %v", err)
+	}
+	if sent() {
+		t.Fatal("the other bytes are sent as the file shown")
+	}
+}

@@ -69,6 +69,15 @@ func (r fileRef) still() bool {
 
 func (u uploads) refsDir() string { return filepath.Join(u.dir, "refs") }
 
+// refHashesPath is where the hash list of the reference id is kept: apart
+// from the uploads', whose names a reference's may share, as a file's
+// bytes can be another's hash list.
+func (u uploads) refHashesPath(id string) string { return filepath.Join(u.refsDir(), "hashes", id) }
+
+func (u uploads) refHashes(id string, n uint64) [][32]byte {
+	return readHashesAt(u.refHashesPath(id), n)
+}
+
 // refer keeps a reference to the file f opened at path, too large to
 // copy, reading none of it where the system tells the file's fileID: its
 // id names the file as it is, so the same file shown again, unchanged,
@@ -138,7 +147,7 @@ func (u uploads) keepRefHashes(id string, hashes [][32]byte) error {
 		c.disk -= n
 		c.mu.Unlock()
 	}()
-	return u.keepHashes(id, hashes)
+	return writeHashes(u.refHashesPath(id), hashes)
 }
 
 // readRef reads the file reference id names; false if there is none.
@@ -185,7 +194,7 @@ func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
 		_ = f.Close()
 		return nil, false, gone()
 	}
-	hashes := u.readHashes(id, blobChunks(uint64(ref.Size)))
+	hashes := u.refHashes(id, blobChunks(uint64(ref.Size)))
 	if hashes == nil {
 		_ = f.Close()
 		return nil, false, unprepared()
@@ -197,7 +206,7 @@ func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
 
 // prepared says whether the file reference id names is hashed already.
 func (u uploads) prepared(id string, size uint64) bool {
-	return u.readHashes(id, blobChunks(size)) != nil
+	return u.refHashes(id, blobChunks(size)) != nil
 }
 
 // prepareRef hashes the file reference id names, if it is still as it
@@ -223,7 +232,7 @@ func (u uploads) prepareRef(ctx context.Context, id string, progress func(uint64
 	if !ref.is(f, info) {
 		return gone()
 	}
-	_, hashes, err := state.HashBlob(ctx, &countingReader{r: f, read: progress}, uint64(ref.Size), blobChunk)
+	digest, hashes, err := state.HashBlob(ctx, &countingReader{r: f, read: progress}, uint64(ref.Size), blobChunk)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -232,6 +241,11 @@ func (u uploads) prepareRef(ctx context.Context, id string, progress func(uint64
 	}
 	if err != nil {
 		return err
+	}
+	// Unstamped, a reference is named by its bytes' digest: other bytes
+	// are another file.
+	if ref.ID == (fileID{}) && hex.EncodeToString(digest[:]) != id {
+		return gone()
 	}
 	return u.keepRefHashes(id, hashes)
 }
@@ -273,6 +287,6 @@ func (u uploads) trimRefs(keep string) {
 			continue
 		}
 		_ = os.Remove(filepath.Join(u.refsDir(), r.id))
-		_ = os.Remove(u.hashesPath(r.id))
+		_ = os.Remove(u.refHashesPath(r.id))
 	}
 }

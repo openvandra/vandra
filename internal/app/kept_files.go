@@ -166,15 +166,24 @@ func (c *chunkHasher) finish() (string, [][32]byte) {
 func (u uploads) hashesPath(id string) string { return filepath.Join(u.dir, "hashes", id) }
 
 func (u uploads) keepHashes(id string, hashes [][32]byte) error {
-	dir := filepath.Join(u.dir, "hashes")
+	return writeHashes(u.hashesPath(id), hashes)
+}
+
+// writeHashes writes a hash list to path.
+func writeHashes(path string, hashes [][32]byte) error {
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	return writeFile(dir, path, hashBytes(hashes))
+}
+
+func hashBytes(hashes [][32]byte) []byte {
 	data := make([]byte, 0, 32*len(hashes))
 	for i := range hashes {
 		data = append(data, hashes[i][:]...)
 	}
-	return writeFile(dir, u.hashesPath(id), data)
+	return data
 }
 
 // open opens the kept file id as a blob, streamed from disk. A file kept
@@ -216,7 +225,12 @@ func (u uploads) open(ctx context.Context, id string) (state.BlobReader, bool, e
 
 // readHashes reads the kept hash list of id, nil unless it has n hashes.
 func (u uploads) readHashes(id string, n uint64) [][32]byte {
-	data, err := os.ReadFile(u.hashesPath(id))
+	return readHashesAt(u.hashesPath(id), n)
+}
+
+// readHashesAt reads the hash list at path, nil unless it has n hashes.
+func readHashesAt(path string, n uint64) [][32]byte {
+	data, err := os.ReadFile(path)
 	if err != nil || uint64(len(data)) != 32*n {
 		return nil
 	}

@@ -45,7 +45,7 @@ func TestShownFilesArePreparedOnlyWhenAskedAndBounded(t *testing.T) {
 		t.Fatalf("shown: %v", got)
 	}
 	blob := func(i int) string { return shown[i].(map[string]any)["blob"].(string) }
-	hashed, _ := os.ReadDir(filepath.Join(uploads, "hashes"))
+	hashed, _ := os.ReadDir(filepath.Join(uploads, "refs", "hashes"))
 	if started.Load() != 0 || len(f.rows(prepares)) != 0 || len(hashed) != 0 {
 		t.Fatal("a file was hashed before it was asked for")
 	}
