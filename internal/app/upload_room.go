@@ -94,6 +94,11 @@ func (u uploads) openReading(id string) (*os.File, func(), error) {
 func (u uploads) publish(tmp, id string, hashes [][32]byte) error {
 	u.use.mu.Lock()
 	defer u.use.mu.Unlock()
+	return u.publishing(tmp, id, hashes)
+}
+
+// publishing is publish, under the lock eviction takes.
+func (u uploads) publishing(tmp, id string, hashes [][32]byte) error {
 	path := filepath.Join(u.dir, id)
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
 		if err := os.Remove(tmp); err != nil {

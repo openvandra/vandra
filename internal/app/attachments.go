@@ -109,17 +109,9 @@ func (u uploads) files(text string, in []*apppb.Attachment) ([]File, error) {
 		id := strings.TrimPrefix(at.GetBlob(), uploadPrefix)
 		dir := filepath.Join(u.dir, "named", id)
 		path := filepath.Join(dir, at.GetName())
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, err
-		}
-		// Its turn holds it as a message did, while the agent reads it.
-		if err := u.pin(id); err != nil {
-			return nil, err
-		}
-		if err := os.Link(filepath.Join(u.dir, id), path); err != nil && !errors.Is(err, os.ErrExist) {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil, errors.New("the Node no longer has " + at.GetName() + ": attach it again")
-			}
+		if err := u.name(id, dir, path); errors.Is(err, os.ErrNotExist) {
+			return nil, errors.New("the Node no longer has " + at.GetName() + ": attach it again")
+		} else if err != nil {
 			return nil, err
 		}
 		place := min(int(at.GetAt()), len(text))
@@ -129,6 +121,24 @@ func (u uploads) files(text string, in []*apppb.Attachment) ([]File, error) {
 		out = append(out, File{Name: at.GetName(), MediaType: at.GetMediaType(), Size: int64(at.GetSize()), Path: path, At: place})
 	}
 	return out, nil
+}
+
+// name links the file id at path, in dir, pinned for its turn as a
+// message held it, while the agent reads it: under the lock eviction
+// takes, so that neither the file nor its names go meanwhile.
+func (u uploads) name(id, dir, path string) error {
+	u.use.mu.Lock()
+	defer u.use.mu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := u.pin(id); err != nil {
+		return err
+	}
+	if err := os.Link(filepath.Join(u.dir, id), path); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return nil
 }
 
 func validUpload(id string) bool {

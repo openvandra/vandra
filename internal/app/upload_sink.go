@@ -50,8 +50,9 @@ type inbound struct {
 	disk uint64
 	// free, set by tests, says how much space dir's disk has free.
 	free func(dir string) (uint64, error)
-	// attaching, set by tests, is called as attach holds a file.
-	attaching func()
+	// attaching, set by tests, is called as attach holds a file, and
+	// reclaiming once reclaim has chosen the files it lets go of.
+	attaching, reclaiming func()
 }
 
 // uploadSink keeps the files clients write to send: streamed to disk a
@@ -170,6 +171,9 @@ func (u uploads) reclaim(n uint64) bool {
 		}
 	}
 	slices.SortFunc(files, func(a, b kept) int { return a.used.Compare(b.used) })
+	if u.use.reclaiming != nil {
+		u.use.reclaiming()
+	}
 	var freed uint64
 	for _, f := range files {
 		if freed >= n {
@@ -204,7 +208,8 @@ func (u uploads) sweep(now time.Time) {
 	})
 }
 
-// pin holds the file id out of the budget for uploadHold from now.
+// pin holds the file id out of the budget for uploadHold from now. It runs
+// under storeUse's lock, which eviction and reclaim take to see pins.
 func (u uploads) pin(id string) error {
 	path := u.pinPath(id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -284,8 +289,9 @@ func (up *upload) WriteChunk(_ context.Context, _ uint64, data []byte) error {
 	return nil
 }
 
-// Commit names the file by the SHA-256 of its bytes. It is pinned before
-// it is named, so it is not let go of before a message can name it.
+// Commit names the file by the SHA-256 of its bytes, pinned as it is named
+// under the lock eviction takes: neither is let go of before a message
+// can name it, even should the store be letting go of the same bytes.
 func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
 	defer up.end()
 	err := up.f.Sync()
@@ -303,10 +309,14 @@ func (up *upload) Commit(_ context.Context, hashes [][32]byte) (string, error) {
 		return "", errors.New("the partial file kept is not the blob's: it starts again")
 	}
 	id := hex.EncodeToString(up.h.Sum(nil))
-	if err := up.u.pin(id); err != nil {
-		return "", err
+	c := up.u.use
+	c.mu.Lock()
+	err = up.u.pin(id)
+	if err == nil {
+		err = up.u.publishing(up.path, id, hashes)
 	}
-	if err := up.u.publish(up.path, id, hashes); err != nil {
+	c.mu.Unlock()
+	if err != nil {
 		return "", err
 	}
 	_ = os.Remove(up.statePath())

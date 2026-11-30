@@ -392,3 +392,59 @@ func TestANewStoreTakesFiles(t *testing.T) {
 		}
 	}
 }
+
+// A file reclaim chose to let go of, uploaded again meanwhile, is kept
+// once the upload commits, and pinned: its pin is never let go of with
+// the copy it was taken for.
+func TestAFileUploadedAgainAsItIsReclaimedStaysPinned(t *testing.T) {
+	u := newUploads(t, maxUploads)
+	s := newSynthetic(2 << 20)
+	path := func() string { return filepath.Join(u.dir, s.id) }
+	tight := false
+	u.use.free = func(string) (uint64, error) {
+		if _, err := os.Stat(path()); err == nil && tight {
+			return diskMargin + 1<<20, nil
+		}
+		return diskMargin + 64<<20, nil
+	}
+	up, err := u.begin(s.size, s.digest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.send(t, up, s.size)
+	if _, err := up.Commit(context.Background(), s.hashes); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-uploadHold - time.Minute)
+	_ = os.Chtimes(u.pinPath(s.id), past, past)
+	_ = os.Chtimes(path(), past, past)
+	// The same bytes again, all written, committing as reclaim chooses.
+	again, err := u.begin(s.size, s.digest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.send(t, again, s.size)
+	var wg sync.WaitGroup
+	u.use.reclaiming = func() {
+		u.use.reclaiming = nil
+		wg.Go(func() {
+			if _, err := again.Commit(context.Background(), s.hashes); err != nil {
+				t.Error(err)
+			}
+		})
+		time.Sleep(50 * time.Millisecond)
+	}
+	other := newSynthetic(3 << 20)
+	tight = true
+	if up, err = u.begin(other.size, other.digest()); err != nil {
+		t.Fatal(err)
+	}
+	up.Abort(context.Background())
+	wg.Wait()
+	if _, err := os.Stat(path()); err != nil {
+		t.Fatalf("the file uploaded again is gone: %v", err)
+	}
+	if !u.pinned(s.id, time.Now()) {
+		t.Fatal("the file uploaded again is not pinned")
+	}
+}
