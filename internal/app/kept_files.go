@@ -58,7 +58,17 @@ func (u uploads) keep(ctx context.Context, in io.Reader, size int64) (string, er
 			u.release(size)
 		}
 	}
-	defer release()
+	// The room is held while the copy is on disk: let go of only once it
+	// is named, or removed.
+	tmp := ""
+	defer func() {
+		if tmp != "" {
+			if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return
+			}
+		}
+		release()
+	}()
 	if err := os.MkdirAll(u.dir, 0o700); err != nil {
 		return "", err
 	}
@@ -66,7 +76,7 @@ func (u uploads) keep(ctx context.Context, in io.Reader, size int64) (string, er
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.Remove(out.Name()) }()
+	tmp = out.Name()
 	h := newChunkHasher(blobChunk)
 	n, err := copyPaged(ctx, io.MultiWriter(out, h), io.LimitReader(in, size+1))
 	if err == nil && n != size {
@@ -82,9 +92,10 @@ func (u uploads) keep(ctx context.Context, in io.Reader, size int64) (string, er
 		return "", err
 	}
 	id, hashes := h.finish()
-	if err := u.publish(out.Name(), id, hashes); err != nil {
+	if err := u.publish(tmp, id, hashes); err != nil {
 		return "", err
 	}
+	tmp = ""
 	release()
 	u.trim(id)
 	return id, nil
@@ -176,7 +187,9 @@ func (u uploads) open(ctx context.Context, id string) (state.BlobReader, bool, e
 	if err != nil {
 		return nil, false, err
 	}
-	keptOpened()
+	if u.use.opened != nil {
+		u.use.opened()
+	}
 	fail := func(err error) (state.BlobReader, bool, error) {
 		_ = f.Close()
 		done()
@@ -199,10 +212,6 @@ func (u uploads) open(ctx context.Context, id string) (state.BlobReader, bool, e
 	b.done = done
 	return b, true, nil
 }
-
-// keptOpened is called once open has the file; tests let other work run
-// there.
-var keptOpened = func() {}
 
 // readHashes reads the kept hash list of id, nil unless it has n hashes.
 func (u uploads) readHashes(id string, n uint64) [][32]byte {

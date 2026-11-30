@@ -15,6 +15,9 @@ type storeUse struct {
 	mu       sync.Mutex
 	reserved int64
 	reading  map[string]int
+	// opened and released, set by tests, are called once open has a file,
+	// and once room held is let go of.
+	opened, released func()
 }
 
 // reserve holds n bytes of the budget for a copy about to be made, first
@@ -34,8 +37,11 @@ func (u uploads) reserve(n int64) bool {
 
 func (u uploads) release(n int64) {
 	u.use.mu.Lock()
-	defer u.use.mu.Unlock()
 	u.use.reserved -= n
+	u.use.mu.Unlock()
+	if u.use.released != nil {
+		u.use.released()
+	}
 }
 
 // trim lets go of the least recently used files past the budget, with
@@ -75,14 +81,17 @@ func (u uploads) openReading(id string) (*os.File, func(), error) {
 
 // publish names the copy at tmp, with its hash list, as the file id,
 // under the lock eviction takes. If the store has the file already, a
-// reader may hold it: it is kept, as used now, and the copy is left to
-// be removed, rather than one put in its place that the store would no
-// longer see.
+// reader may hold it: it is kept, as used now, and the copy removed,
+// rather than one put in its place that the store would no longer see.
+// Either way tmp is gone once it returns nil.
 func (u uploads) publish(tmp, id string, hashes [][32]byte) error {
 	u.use.mu.Lock()
 	defer u.use.mu.Unlock()
 	path := filepath.Join(u.dir, id)
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+		if err := os.Remove(tmp); err != nil {
+			return err
+		}
 		u.touch(id)
 		if u.readHashes(id, uint64(len(hashes))) != nil {
 			return nil

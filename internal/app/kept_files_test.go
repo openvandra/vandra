@@ -328,8 +328,7 @@ func TestAFileOpenedToBeReadIsNotLetGoOf(t *testing.T) {
 	}
 	// As a file a client wrote, it has no hash list yet.
 	_ = os.Remove(u.hashesPath(id))
-	t.Cleanup(func() { keptOpened = func() {} })
-	keptOpened = func() {
+	u.use.opened = func() {
 		// Another copy wants all the room meanwhile.
 		if u.reserve(4 << 20) {
 			u.release(4 << 20)
@@ -376,5 +375,31 @@ func TestTheSameBytesKeptAgainAreTheFileRead(t *testing.T) {
 	}
 	if on := onDisk(t, u.dir); on != int64(len(data)) {
 		t.Fatalf("%d bytes on disk", on)
+	}
+}
+
+// A copy of bytes the store has already is gone from disk before its
+// room is let go of, so no other copy is written into room it takes.
+func TestACopyOfBytesKeptAlreadyIsGoneBeforeItsRoom(t *testing.T) {
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 2 << 20, use: &storeUse{}}
+	data := bytes.Repeat([]byte{'d'}, 1<<20)
+	if _, err := u.keep(ctx, bytes.NewReader(data), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	var on int64
+	held := false
+	u.use.released = func() {
+		u.use.released = nil
+		// Another copy asks for room as soon as this one lets go of it.
+		if held = u.reserve(1 << 20); held {
+			on = onDisk(t, u.dir)
+		}
+	}
+	if _, err := u.keep(ctx, bytes.NewReader(data), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if held && on+1<<20 > u.limit {
+		t.Fatalf("room let go of with %d bytes on disk: the other copy passes the budget", on)
 	}
 }
