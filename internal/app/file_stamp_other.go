@@ -1,9 +1,9 @@
-//go:build !darwin && !linux
+//go:build !linux && !darwin && !freebsd && !netbsd && !openbsd && !dragonfly && !windows
 
 package app
 
 import "os"
 
-// fileStamp is none where the system does not say it: size and time of
-// change alone tell the file, and its chunks' hashes its bytes.
-func fileStamp(os.FileInfo) (ino uint64, ctime int64) { return 0, 0 }
+// fileStamp is none where the system says none: a file shown by
+// reference there is hashed as it is shown.
+func fileStamp(*os.File, os.FileInfo) (fileID, bool) { return fileID{}, false }

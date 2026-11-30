@@ -104,20 +104,27 @@ func TestALargeFileIsReadFromWhereItIsOnlyOncePrepared(t *testing.T) {
 	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
 	dir := t.TempDir()
 
-	// Sparse, 60 GiB: hashing it would take far longer than showing it may.
-	huge := filepath.Join(dir, "huge.bin")
-	if f, err := os.Create(huge); err != nil || f.Truncate(60<<30) != nil || f.Close() != nil {
-		t.Fatal("no sparse file")
-	}
-	began := time.Now()
-	blob, _, err := u.show(ctx, huge)
-	id, ok := strings.CutPrefix(blob, refPrefix)
-	if err != nil || !ok || time.Since(began) > 3*time.Second {
-		t.Fatalf("shown as %q in %v: %v", blob, time.Since(began), err)
-	}
-	if _, _, err := u.openRef(id); rejected(err) != "unprepared" {
-		t.Fatalf("read before it was prepared: %v", err)
-	}
+	t.Run("not read when shown", func(t *testing.T) {
+		// Sparse, 60 GiB: hashing it would take far longer than showing it
+		// may.
+		huge := filepath.Join(t.TempDir(), "huge.bin")
+		f, err := os.Create(huge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(f.Truncate(60<<30), f.Close()); err != nil {
+			t.Skipf("no file of 60 GiB here: %v", err)
+		}
+		began := time.Now()
+		blob, _, err := u.show(ctx, huge)
+		id, ok := strings.CutPrefix(blob, refPrefix)
+		if err != nil || !ok || time.Since(began) > 3*time.Second {
+			t.Fatalf("shown as %q in %v: %v", blob, time.Since(began), err)
+		}
+		if _, _, err := u.openRef(id); rejected(err) != "unprepared" {
+			t.Fatalf("read before it was prepared: %v", err)
+		}
+	})
 
 	data := bytes.Repeat([]byte("shown "), 3<<20/6)
 	path := filepath.Join(dir, "big.bin")
@@ -128,8 +135,8 @@ func TestALargeFileIsReadFromWhereItIsOnlyOncePrepared(t *testing.T) {
 	if err := os.Symlink(path, link); err != nil {
 		t.Fatal(err)
 	}
-	blob, _, err = u.show(ctx, link)
-	id, ok = strings.CutPrefix(blob, refPrefix)
+	blob, _, err := u.show(ctx, link)
+	id, ok := strings.CutPrefix(blob, refPrefix)
 	if err != nil || !ok {
 		t.Fatalf("shown as %q: %v", blob, err)
 	}
@@ -174,6 +181,65 @@ func TestALargeFileIsReadFromWhereItIsOnlyOncePrepared(t *testing.T) {
 	_ = os.Remove(other)
 	if _, _, err := u.openRef(id); rejected(err) != "gone" {
 		t.Fatalf("gone: %v", err)
+	}
+}
+
+// A file shown by reference that is changed before it is prepared, in
+// place or by another put in its place, its size and time of change put
+// back, is refused as changed, not hashed and sent as the one shown.
+func TestAFileChangedBeforeItIsPreparedIsRefused(t *testing.T) {
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
+	dir := t.TempDir()
+	shown := bytes.Repeat([]byte{'a'}, 3<<20)
+	changes := map[string]func(path string) error{
+		"in place": func(path string) error {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				return err
+			}
+			_, err = f.WriteAt([]byte{'b'}, 1<<20)
+			return errors.Join(err, f.Close())
+		},
+		"replaced": func(path string) error {
+			other := path + ".new"
+			if err := os.WriteFile(other, bytes.Repeat([]byte{'b'}, len(shown)), 0o600); err != nil {
+				return err
+			}
+			return os.Rename(other, path)
+		},
+	}
+	for name, change := range changes {
+		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".bin")
+		if err := os.WriteFile(path, shown, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, _ := os.Stat(path)
+		blob, _, err := u.show(ctx, path)
+		id, ok := strings.CutPrefix(blob, refPrefix)
+		if err != nil || !ok {
+			t.Fatalf("%s: shown as %q: %v", name, blob, err)
+		}
+		if u.prepared(id, uint64(len(shown))) {
+			// Hashed as it was shown, where the system tells no file apart:
+			// its chunks' hashes refuse it.
+			continue
+		}
+		// Coarse clocks tick between the file's writing and its change.
+		time.Sleep(20 * time.Millisecond)
+		if err := change(path); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(path, info.ModTime(), info.ModTime())
+		if after, _ := os.Stat(path); after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+			t.Fatalf("%s: size and time not put back", name)
+		}
+		if err := u.prepareRef(ctx, id, func(uint64) {}); rejected(err) != "gone" {
+			t.Fatalf("%s: prepared: %v", name, err)
+		}
+		if _, _, err := u.openRef(id); rejected(err) != "gone" {
+			t.Fatalf("%s: read: %v", name, err)
+		}
 	}
 }
 

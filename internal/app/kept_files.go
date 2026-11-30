@@ -23,8 +23,9 @@ func Limits() state.Limits { return state.Limits{MaxBlob: uint64(maxKept)} }
 // show keeps the file at path for clients to read, returning the blob
 // name the upload is kept under and its size: a copy, if it takes no more
 // than a quarter of the store's budget; else a reference to the file
-// where it is, not read until it is prepared, which must stay there,
-// unchanged, to be read.
+// where it is, which must stay there, unchanged, to be read: not read
+// until it is prepared where the system tells one file from another,
+// hashed at once where it does not.
 func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
 	if u.dir == "" {
 		return "", 0, errors.New("this Node keeps no files")
@@ -35,7 +36,7 @@ func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
 	}
 	defer func() { _ = f.Close() }()
 	if info.Size() > u.limit/4 {
-		id, err := u.refer(path, info)
+		id, err := u.refer(ctx, path, f, info)
 		return refPrefix + id, info.Size(), err
 	}
 	id, err := u.keep(ctx, f, info.Size())

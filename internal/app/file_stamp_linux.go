@@ -1,3 +1,5 @@
+//go:build linux
+
 package app
 
 import (
@@ -5,12 +7,13 @@ import (
 	"syscall"
 )
 
-// fileStamp is what tells a file from another put in its place, or one
-// changed in place without its time of change: its inode and the time
-// its status last changed.
-func fileStamp(info os.FileInfo) (ino uint64, ctime int64) {
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		return st.Ino, st.Ctim.Nano()
+// fileStamp is what tells the file f opened apart from another put in its
+// place (its device and inode), and from itself changed in place with its
+// time of change put back (the time its status last changed).
+func fileStamp(_ *os.File, info os.FileInfo) (fileID, bool) {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileID{}, false
 	}
-	return 0, 0
+	return fileID{Dev: uint64(st.Dev), Inode: uint64(st.Ino), Change: st.Ctim.Nano()}, true
 }

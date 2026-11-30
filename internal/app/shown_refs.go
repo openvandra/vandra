@@ -28,27 +28,50 @@ type fileRef struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mtime"`
-	Change  int64  `json:"ctime"`
-	Inode   uint64 `json:"ino"`
+	ID      fileID `json:"id"`
 }
 
-func refOf(path string, info os.FileInfo) fileRef {
-	ino, ctime := fileStamp(info)
-	return fileRef{Path: path, Size: info.Size(), ModTime: info.ModTime().UnixNano(), Change: ctime, Inode: ino}
+// fileID tells a file apart from another put in its place, and from
+// itself changed in place with its time of change put back.
+type fileID struct {
+	Dev    uint64 `json:"dev"`
+	Inode  uint64 `json:"ino"`
+	Change int64  `json:"ctime"`
 }
 
-// is says whether info is of the file as it was shown.
-func (r fileRef) is(info os.FileInfo) bool {
-	return refOf(r.Path, info) == r
+// refOf is the file f opened at path as it is now; stamped, whether the
+// system tells its fileID. Unstamped, a reference is hashed as it is
+// shown, for its chunks' hashes to tell it apart.
+func refOf(path string, f *os.File, info os.FileInfo) (ref fileRef, stamped bool) {
+	id, stamped := fileStamp(f, info)
+	return fileRef{Path: path, Size: info.Size(), ModTime: info.ModTime().UnixNano(), ID: id}, stamped
+}
+
+// is says whether f, opened, is the file as it was shown.
+func (r fileRef) is(f *os.File, info os.FileInfo) bool {
+	now, _ := refOf(r.Path, f, info)
+	return now == r
+}
+
+// still says whether the file at the reference's path is still the file
+// as it was shown.
+func (r fileRef) still() bool {
+	f, info, err := openRegular(r.Path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	return r.is(f, info)
 }
 
 func (u uploads) refsDir() string { return filepath.Join(u.dir, "refs") }
 
-// refer keeps a reference to the file at path, as info says it is, too
-// large to copy, reading none of it. Its id names the file as it is, so
-// the same file shown again, unchanged, is the same reference, hashed
+// refer keeps a reference to the file f opened at path, too large to
+// copy, reading none of it where the system tells the file's fileID, and
+// hashing it at once where it does not. Its id names the file as it is,
+// so the same file shown again, unchanged, is the same reference, hashed
 // once.
-func (u uploads) refer(path string, info os.FileInfo) (string, error) {
+func (u uploads) refer(ctx context.Context, path string, f *os.File, info os.FileInfo) (string, error) {
 	if uint64(info.Size()) > uint64(maxKept) {
 		return "", errors.New("larger than a file shown may be")
 	}
@@ -56,7 +79,8 @@ func (u uploads) refer(path string, info os.FileInfo) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ref, err := json.Marshal(refOf(abs, info))
+	r, stamped := refOf(abs, f, info)
+	ref, err := json.Marshal(r)
 	if err != nil {
 		return "", err
 	}
@@ -74,6 +98,9 @@ func (u uploads) refer(path string, info os.FileInfo) (string, error) {
 		return "", err
 	}
 	u.trimRefs(id)
+	if !stamped {
+		return id, u.prepareRef(ctx, id, func(uint64) {})
+	}
 	return id, nil
 }
 
@@ -117,7 +144,7 @@ func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
 	if err != nil {
 		return nil, false, gone()
 	}
-	if !ref.is(info) {
+	if !ref.is(f, info) {
 		_ = f.Close()
 		return nil, false, gone()
 	}
@@ -156,17 +183,14 @@ func (u uploads) prepareRef(ctx context.Context, id string, progress func(uint64
 		return gone()
 	}
 	defer func() { _ = f.Close() }()
-	if !ref.is(info) {
+	if !ref.is(f, info) {
 		return gone()
 	}
 	_, hashes, err := state.HashBlob(ctx, &countingReader{r: f, read: progress}, uint64(ref.Size), blobChunk)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if after, serr := os.Stat(ref.Path); serr != nil || !ref.is(after) {
-		return gone()
-	}
-	if after, serr := f.Stat(); serr != nil || !ref.is(after) {
+	if after, serr := f.Stat(); serr != nil || !ref.is(f, after) || !ref.still() {
 		return gone()
 	}
 	if err != nil {
