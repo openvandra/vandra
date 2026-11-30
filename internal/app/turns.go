@@ -255,13 +255,13 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 	}
 	if err == nil && start == nil && running == nil && held != nil && seen.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
-		if ask, ok := a.takeStop(id, false); ok {
+		if ask, ok := a.takeStop(id); ok {
 			a.turns.Go(func() { a.doStop(ctx, id, ask, held) })
 			return nil
 		}
 	}
 	if err == nil && start != nil {
-		a.takeStop(id, true)
+		a.dropStart(id)
 	}
 	if err != nil || start == nil {
 		if held != nil {
@@ -282,7 +282,9 @@ func (a *App) step(ctx context.Context, id string) error {
 		defer a.turns.Done()
 		a.watch(start)
 	}()
-	if start.reattach && seen.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING {
+	if start.reattach && seen.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING || a.stopPending(id) {
+		// A turn followed again, or begun meanwhile, ends before the
+		// process it runs on stops.
 		start.cancel(nil)
 	}
 	return nil

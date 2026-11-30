@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
@@ -97,4 +99,44 @@ func TestStartNeedsAConversationAndStopsAnAgentThatKeepsProcesses(t *testing.T) 
 	create(plain)
 	plain.reject("unavailable", "session.stop", &apppb.StopSession{SessionId: sid})
 	plain.reject("unavailable", "session.start", &apppb.StartSession{SessionId: sid})
+}
+
+// stopCarry is a stopGate whose turns outlive losing track of them.
+type stopCarry struct {
+	stopGate
+	c *carryOn
+}
+
+func (g stopCarry) Reattach(ctx context.Context, s SessionRef, out Output) error {
+	return g.c.Reattach(ctx, s, out)
+}
+
+// A stop asked while the Node has lost track of a turn, before it follows
+// the turn again, still stops the process once that turn has ended.
+func TestAStopOutlastsFollowingTheTurnAgain(t *testing.T) {
+	calls := make(chan string, 4)
+	f := newFixtureWith(t, func(g *gate) Agent {
+		g.bind = true
+		return stopCarry{stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}, &carryOn{gate: g}}
+	})
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	f.agent.release <- fmt.Errorf("lost the holder: %w", ErrLostTrack)
+	for f.ctx.Err() == nil {
+		f.app.mu.Lock()
+		_, followed := f.app.active[sid]
+		f.app.mu.Unlock()
+		if !followed {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	f.must("session.stop", &apppb.StopSession{SessionId: sid})
+	f.started("reattached")
+	f.called(calls, "stop:n1")
+	f.waitIdle(sid)
+	if got := f.lastTurn(sid); got != "TURN_STATUS_CANCELLED" {
+		t.Fatalf("last turn %s", got)
+	}
 }

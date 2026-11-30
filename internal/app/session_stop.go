@@ -105,9 +105,8 @@ func (a *App) stopAsked(id string) bool {
 }
 
 // takeStop takes what session id's process is asked to do, as no turn of
-// it runs; with started, a turn begins instead, which starts its process
-// itself, and the ask is dropped.
-func (a *App) takeStop(id string, started bool) (stopAsk, bool) {
+// it runs.
+func (a *App) takeStop(id string) (stopAsk, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ask, ok := a.stopAsks[id]
@@ -115,11 +114,26 @@ func (a *App) takeStop(id string, started bool) (stopAsk, bool) {
 		return stopAsk{}, false
 	}
 	delete(a.stopAsks, id)
-	if started {
-		return stopAsk{}, false
-	}
 	a.stopping[id] = struct{}{}
 	return ask, true
+}
+
+// stopPending says whether session id's process is asked to stop.
+func (a *App) stopPending(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	ask, asked := a.stopAsks[id]
+	return asked && !ask.start
+}
+
+// dropStart drops a start asked of session id's process, as a turn begins,
+// which starts it itself; a stop asked stays, for once the turn has ended.
+func (a *App) dropStart(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stopAsks[id].start {
+		delete(a.stopAsks, id)
+	}
 }
 
 // doStop does ask with session id's process, on the agent l leases, and lets
