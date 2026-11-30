@@ -3908,7 +3908,10 @@ type Provider struct {
 	// local keeps an endpoint or an account on this Node: it, and its key,
 	// are not shared with the Network's other Nodes, which can use it
 	// through a bridge to this one. A bridge is always this Node's alone.
-	Local         bool `protobuf:"varint,22,opt,name=local,proto3" json:"local,omitempty"`
+	Local bool `protobuf:"varint,22,opt,name=local,proto3" json:"local,omitempty"`
+	// key_version names the file this Node keeps the key in, written anew
+	// for each new key; this Node's own, not shared.
+	KeyVersion    string `protobuf:"bytes,23,opt,name=key_version,json=keyVersion,proto3" json:"key_version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4046,6 +4049,13 @@ func (x *Provider) GetLocal() bool {
 		return x.Local
 	}
 	return false
+}
+
+func (x *Provider) GetKeyVersion() string {
+	if x != nil {
+		return x.KeyVersion
+	}
+	return ""
 }
 
 // Model is a model an agent can run turns with.
@@ -18979,7 +18989,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12+\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x17.vandra.app.v1.BaseModeR\x04mode\"\x1c\n" +
 	"\bModelIds\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xc0\x06\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xe1\x06\n" +
 	"\bProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -18997,7 +19007,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06engine\x18\n" +
 	" \x01(\tR\x06engine\x12'\n" +
 	"\x0fengine_provider\x18\v \x01(\tR\x0eengineProvider\x12\x14\n" +
-	"\x05local\x18\x16 \x01(\bR\x05local\x1aR\n" +
+	"\x05local\x18\x16 \x01(\bR\x05local\x12\x1f\n" +
+	"\vkey_version\x18\x17 \x01(\tR\n" +
+	"keyVersion\x1aR\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01\x1aR\n" +

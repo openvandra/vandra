@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,9 +62,18 @@ type Provider struct {
 	ContextWindow int64
 }
 
-// secretFile is where provider id's secret is kept, outside the entity
-// store, which every paired device can read.
-func (a *App) secretFile(id string) string { return filepath.Join(a.Secrets, id) }
+// keyFile is where provider p's key is kept, outside the entity store,
+// which every paired device can read: a file written anew for each new
+// key and named in p, so that a save that does not commit leaves p the key
+// it had, and the file an agent is given never changes under it. A row
+// naming none keeps its key in a file named for it alone.
+func (a *App) keyFile(p *apppb.Provider) string {
+	name := p.GetId()
+	if v := p.GetKeyVersion(); v != "" {
+		name += "." + v
+	}
+	return filepath.Join(a.Secrets, name)
+}
 
 func loadProvider(tx state.Tx, id string) (*apppb.Provider, error) {
 	b, ok, err := tx.Get(providers, id)
@@ -103,7 +111,7 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 			return nil, false, err
 		}
 		// The session's own key, which tells the engine whom it answers.
-		key, err := a.sessionBridgeKey(p.GetId(), s.GetId())
+		key, err := a.sessionBridgeKey(p, s.GetId())
 		if err != nil {
 			return nil, false, err
 		}
@@ -112,15 +120,12 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 			ContextWindow: a.bridgeWindow(p.GetId())}, false, nil
 	}
 	out, err := a.reached(p, d)
-	if err != nil {
-		return nil, false, err
-	}
-	return out, false, a.giveKey(out, p)
+	return out, false, err
 }
 
 // reached is p as an agent reaching it through dialect d uses it.
 func (a *App) reached(p *apppb.Provider, d string) (*Provider, error) {
-	out := &Provider{ID: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Dialect: d, SecretFile: a.secretFile(p.GetId()), Models: modelsFor(p, d)}
+	out := &Provider{ID: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Dialect: d, SecretFile: a.keyFile(p), Models: modelsFor(p, d)}
 	if p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		return out, nil
 	}
@@ -291,17 +296,29 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	if len(secret) > maxSecret || strings.ContainsFunc(secret, unicode.IsControl) || strings.TrimSpace(secret) != secret {
 		return invalid("the key must be one line of at most 8 KiB")
 	}
-	hint := old.GetKeyHint()
+	hint, version := old.GetKeyHint(), old.GetKeyVersion()
 	keyChanged := false
 	switch {
 	case secret != "":
-		was, _ := os.ReadFile(a.secretFile(m.GetId()))
+		var was []byte
+		if old != nil {
+			was, _ = os.ReadFile(a.keyFile(old))
+		}
 		keyChanged = !bytes.Equal(was, []byte(secret))
 		if old == nil && a.providerCount() >= maxProviders {
 			return invalid("a Node keeps at most 32 providers")
 		}
-		if err := a.writeSecret(m.GetId(), secret); err != nil {
-			return err
+		if keyChanged {
+			// Beside the key the row names until this commits; the one
+			// it replaces, or this if it does not commit, is removed after.
+			version = newKeyVersion()
+			if err := a.writeKey(m.GetId(), version, secret); err != nil {
+				return err
+			}
+			signal(a.keysChanged)
+			if err := keyWritten(); err != nil {
+				return err
+			}
 		}
 		hint = ""
 		if len(secret) >= hintFrom && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
@@ -311,12 +328,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return invalid("a new provider needs its key")
 	}
 	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
-		KeyHint: hint, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal()}
-	if old != nil && (keyChanged || old.GetKind() != row.GetKind() || !proto.Equal(old.GetTarget(), row.GetTarget())) {
-		if err := a.forgetGivenKeys(m.GetId()); err != nil {
-			return err
-		}
-	}
+		KeyHint: hint, KeyVersion: version, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal()}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		a.keepListed(row, old, keyChanged)
 		a.setFamilies(row)
@@ -368,37 +380,13 @@ func removedAt(p *apppb.Provider, at int64) int64 { return max(at, p.GetUpdatedM
 
 // removeProvider removes provider id, its secret and its limit.
 func (a *App) removeProvider(tx state.Tx, id string) error {
-	if err := os.Remove(a.secretFile(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := a.forgetGivenKeys(id); err != nil {
+	if err := a.dropKeys(id); err != nil {
 		return err
 	}
 	if err := tx.Delete(limits, id); err != nil {
 		return err
 	}
 	return tx.Delete(providers, id)
-}
-
-// writeSecret replaces provider id's secret whole.
-func (a *App) writeSecret(id, secret string) error {
-	if err := os.MkdirAll(a.Secrets, 0o700); err != nil {
-		return err
-	}
-	return writeFile(a.Secrets, a.secretFile(id), []byte(secret))
-}
-
-// providerCount counts the secrets kept, one per provider, each under its
-// provider's id.
-func (a *App) providerCount() int {
-	entries, _ := os.ReadDir(a.Secrets)
-	n := 0
-	for _, e := range entries {
-		if validID(e.Name()) {
-			n++
-		}
-	}
-	return n
 }
 
 func providerModels(in []string) ([]string, error) {

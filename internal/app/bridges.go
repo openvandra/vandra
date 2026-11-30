@@ -127,8 +127,12 @@ func (a *App) serveBridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := a.bridgeProvider(r.Context(), id)
-	session, known := a.bridgeCaller(id, r)
-	if err != nil || !known {
+	if err != nil {
+		bridgeFailure(w, http.StatusUnauthorized, "authentication_error", "unknown bridge or key")
+		return
+	}
+	session, known := a.bridgeCaller(p, r)
+	if !known {
 		bridgeFailure(w, http.StatusUnauthorized, "authentication_error", "unknown bridge or key")
 		return
 	}

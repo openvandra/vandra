@@ -98,7 +98,7 @@ func (f *fixture) waitBridges() {
 }
 
 func (f *fixture) bridgeKey(id string) string {
-	b, err := os.ReadFile(f.app.secretFile(id))
+	b, err := os.ReadFile(f.keyPath(id))
 	if err != nil {
 		f.t.Fatal(err)
 	}

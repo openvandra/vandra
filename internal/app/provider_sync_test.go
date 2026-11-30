@@ -22,7 +22,7 @@ func newSharingNodes(t *testing.T) (one, two *fixture, oneNodes *testNodes) {
 
 // heldKey is the key f keeps for provider id, empty if none.
 func (f *fixture) heldKey(id string) string {
-	b, err := os.ReadFile(f.app.secretFile(id))
+	b, err := os.ReadFile(f.keyPath(id))
 	if err != nil {
 		return ""
 	}

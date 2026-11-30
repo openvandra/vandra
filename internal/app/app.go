@@ -409,6 +409,9 @@ type App struct {
 	childSweep childSweep
 	// providersListed says an endpoint is to have its models listed.
 	providersListed chan struct{}
+	// keysChanged says a provider's key was written anew, and the one it
+	// replaces is to be removed.
+	keysChanged chan struct{}
 	// relaysMu orders the changes to the Network's relay list;
 	// relaysChanged and relaysPull are as for providers.
 	relaysMu                  sync.Mutex
@@ -610,6 +613,7 @@ func New(offered ...Offered) *App {
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
 		providersListed:      make(chan struct{}, 1),
+		keysChanged:          make(chan struct{}, 1),
 		retracks:             map[string]int{},
 		retries:              map[string]time.Time{},
 		retryPoke:            make(chan struct{}, 1),
@@ -858,6 +862,7 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.convertLegacyProviders(ctx); err != nil {
 		return err
 	}
+	a.turns.Go(func() { a.keysLoop(ctx) })
 	a.turns.Go(func() { a.providerSyncLoop(ctx) })
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })

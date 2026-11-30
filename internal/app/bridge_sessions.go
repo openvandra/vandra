@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 )
 
@@ -27,10 +28,11 @@ func sessionMAC(secret []byte, session string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// sessionBridgeKey is the file holding session's key to bridge id, written
+// sessionBridgeKey is the file holding session's key to bridge p, written
 // if it is not yet.
-func (a *App) sessionBridgeKey(id, session string) (string, error) {
-	secret, err := os.ReadFile(a.secretFile(id))
+func (a *App) sessionBridgeKey(p *apppb.Provider, session string) (string, error) {
+	id := p.GetId()
+	secret, err := os.ReadFile(a.keyFile(p))
 	if err != nil {
 		return "", err
 	}
@@ -57,11 +59,11 @@ func (a *App) forgetSessionKeys(session string) {
 	}
 }
 
-// bridgeCaller tells who shows r to bridge id: one of this Node's sessions
+// bridgeCaller tells who shows r to bridge p: one of this Node's sessions
 // by the key it was given, or, by the bridge's own key, a caller outside
 // any session, session "". ok is false for neither.
-func (a *App) bridgeCaller(id string, r *http.Request) (session string, ok bool) {
-	secret, err := os.ReadFile(a.secretFile(id))
+func (a *App) bridgeCaller(p *apppb.Provider, r *http.Request) (session string, ok bool) {
+	secret, err := os.ReadFile(a.keyFile(p))
 	if err != nil || len(secret) == 0 {
 		return "", false
 	}

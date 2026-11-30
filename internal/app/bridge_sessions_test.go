@@ -15,7 +15,7 @@ import (
 func TestBridgesTellTheEngineWhichSessionAsks(t *testing.T) {
 	one, two, oneNodes, twoNodes := bridgeNodes(t)
 	id, _ := bridgeTo(t, one, twoNodes.self, "gate", "")
-	path, err := one.app.sessionBridgeKey(id, sidA)
+	path, err := one.app.sessionBridgeKey(one.storedProvider(id), sidA)
 	if err != nil {
 		t.Fatal(err)
 	}

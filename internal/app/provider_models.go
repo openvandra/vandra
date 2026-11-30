@@ -110,7 +110,7 @@ func (a *App) endpointKey(ctx context.Context, id string) (p *apppb.Provider, se
 			return nil
 		}
 		endpointRowRead()
-		b, err := os.ReadFile(a.secretFile(id))
+		b, err := os.ReadFile(a.keyFile(row))
 		if err != nil {
 			return nil
 		}

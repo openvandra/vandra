@@ -74,7 +74,7 @@ func loadRemoved(tx state.Tx, id string) (*apppb.ProviderRemoved, error) {
 func providerSum(p *apppb.Provider, secret []byte) []byte {
 	// What each Node lists for itself is not shared.
 	p = proto.CloneOf(p)
-	p.Listed, p.ListedMs, p.Families = nil, 0, nil
+	p.Listed, p.ListedMs, p.Families, p.KeyVersion = nil, 0, nil, ""
 	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(p)
 	h := sha256.New()
 	h.Write(b)
@@ -117,7 +117,9 @@ func (a *App) sharedProviders(ctx context.Context) (map[string]*apppb.SharedProv
 			if !networkShared(p) {
 				continue
 			}
-			if secret, err := os.ReadFile(a.secretFile(id)); err == nil {
+			if secret, err := os.ReadFile(a.keyFile(p)); err == nil {
+				// Which file keeps it is this Node's own.
+				p.KeyVersion = ""
 				held[id] = &apppb.SharedProvider{Provider: p, Secret: string(secret)}
 			}
 		}
@@ -344,7 +346,7 @@ func (a *App) takeProvider(tx state.Tx, sp *apppb.SharedProvider) error {
 	case !networkShared(old):
 		return nil
 	default:
-		secret, err := os.ReadFile(a.secretFile(old.GetId()))
+		secret, err := os.ReadFile(a.keyFile(old))
 		if err == nil && !newer(theirs, &apppb.ProviderStamp{AtMs: old.GetUpdatedMs(), Sum: providerSum(old, secret)}) {
 			return nil
 		}

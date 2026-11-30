@@ -566,6 +566,9 @@ message Provider {
   // are not shared with the Network's other Nodes, which can use it
   // through a bridge to this one. A bridge is always this Node's alone.
   bool local = 22;
+  // key_version names the file this Node keeps the key in, written anew
+  // for each new key; this Node's own, not shared.
+  string key_version = 23;
 }
 
 // Model is a model an agent can run turns with.

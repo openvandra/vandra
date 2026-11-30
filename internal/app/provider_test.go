@@ -2,8 +2,10 @@ package app
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
@@ -70,6 +72,36 @@ func (f *fixture) providerRow() *apppb.Provider {
 	return p
 }
 
+// storedProvider is f's provider id, nil if none.
+func (f *fixture) storedProvider(id string) *apppb.Provider {
+	b, ok := f.rows(providers)[id]
+	if !ok {
+		return nil
+	}
+	p := &apppb.Provider{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		f.t.Fatal(err)
+	}
+	return p
+}
+
+// keyPath is the file f keeps provider id's key in, "" for none.
+func (f *fixture) keyPath(id string) string {
+	if p := f.storedProvider(id); p != nil {
+		return f.app.keyFile(p)
+	}
+	return ""
+}
+
+// keysKept are the names of the key files f keeps.
+func (f *fixture) keysKept() []string {
+	files, err := f.app.keyFiles()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return slices.Sorted(maps.Keys(files))
+}
+
 func TestProviderSecretsStayOffTheStore(t *testing.T) {
 	f := newProvidedFixture(t)
 	f.must("provider.save", endpoint())
@@ -84,7 +116,7 @@ func TestProviderSecretsStayOffTheStore(t *testing.T) {
 	if p.GetKeyHint() != "…wxyz" || p.GetTarget().GetManual().GetBaseUrl() != "https://relay.example/" {
 		t.Fatalf("provider %v", p)
 	}
-	st, err := os.Stat(f.app.secretFile(pid))
+	st, err := os.Stat(f.keyPath(pid))
 	if err != nil || !privateMode(st.Mode()) {
 		t.Fatalf("secret file %v %v", st, err)
 	}
@@ -92,7 +124,7 @@ func TestProviderSecretsStayOffTheStore(t *testing.T) {
 	m := endpoint()
 	m.Name, m.Secret = "Renamed", ""
 	f.must("provider.save", m)
-	if b, _ := os.ReadFile(f.app.secretFile(pid)); string(b) != secret || f.providerRow().GetKeyHint() != "…wxyz" {
+	if b, _ := os.ReadFile(f.keyPath(pid)); string(b) != secret || f.providerRow().GetKeyHint() != "…wxyz" {
 		t.Fatalf("secret %q after a save without one", b)
 	}
 	// A short secret shows none of itself.
@@ -166,8 +198,8 @@ func TestRemovedProviderFailsTheNextTurn(t *testing.T) {
 	f.must("provider.save", endpoint())
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Provider: pid})
 	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
-	if _, err := os.Stat(f.app.secretFile(pid)); !os.IsNotExist(err) {
-		t.Fatalf("secret left behind: %v", err)
+	if left := f.keysKept(); len(left) != 0 {
+		t.Fatalf("secret left behind: %v", left)
 	}
 	f.must("session.send", send("one"))
 	f.waitIdle(sid)
@@ -193,6 +225,11 @@ func TestAnAgentKeepsTheKeyItsTargetWasSavedWith(t *testing.T) {
 	if b, err := os.ReadFile(f.agent.keyFiles[0]); err == nil && string(b) != secret {
 		t.Fatalf("the old target's key file holds %q", b)
 	}
+	// The key replaced is removed, the one saved kept.
+	f.eventually("the replaced key removed", func() bool {
+		_, err := os.Stat(f.agent.keyFiles[0])
+		return os.IsNotExist(err) && slices.Equal(f.keysKept(), []string{filepath.Base(f.keyPath(pid))})
+	})
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	f.must("session.send", send("two"))
@@ -201,7 +238,7 @@ func TestAnAgentKeepsTheKeyItsTargetWasSavedWith(t *testing.T) {
 	f.waitIdle(sid)
 	equal(t, f.agent.providers, pid+":https://relay.example/v1:"+secret, pid+":https://moved.example/v1:"+moved.Secret)
 	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
-	if left, _ := filepath.Glob(filepath.Join(f.app.Secrets, givenKeys, "*")); len(left) != 0 {
+	if left := f.keysKept(); len(left) != 0 {
 		t.Fatalf("left behind %v", left)
 	}
 }

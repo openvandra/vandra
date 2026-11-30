@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -212,4 +213,35 @@ func TestAListingReadsAnEndpointAndItsKeyAtOnce(t *testing.T) {
 	if slices.Contains(keys, "Bearer "+moved.Secret) {
 		t.Fatalf("the old target was sent the new key: %v", keys)
 	}
+}
+
+// A save of a new key that does not commit leaves the endpoint the key
+// its target was saved with, and what it wrote is removed, wherever the
+// Node keeps its keys; one that commits has the key it replaced removed.
+func TestAKeyASaveDidNotCommitIsNeitherUsedNorKept(t *testing.T) {
+	secrets := filepath.Join(t.TempDir(), "vandra[1]", "secrets")
+	f := waitModels(t, newFixtureWith(t, func(g *gate) Agent { return providedGate{modeledGate{g}} }, func(a *App) { a.Secrets = secrets }))
+	f.must("provider.save", endpoint())
+	kept := f.keysKept()
+	if len(kept) != 1 {
+		t.Fatalf("keys kept %v", kept)
+	}
+	moved := endpoint()
+	moved.Target, moved.Secret = manualTarget("https://moved.example/", apppb.BaseMode_BASE_MODE_ROOT), "sk-test-7777777777777777yzab"
+	keyWritten = func() error { return errors.New("injected") }
+	t.Cleanup(func() { keyWritten = func() error { return nil } })
+	if err := f.do("provider.save", moved); err == nil {
+		t.Fatal("the save committed")
+	}
+	keyWritten = func() error { return nil }
+	p, key, err := f.app.endpointKey(f.ctx, pid)
+	if err != nil || p.GetTarget().GetManual().GetBaseUrl() != "https://relay.example/" || key != secret {
+		t.Fatalf("after a save that failed: %v %q, %v", p.GetTarget(), key, err)
+	}
+	f.eventually("the key written removed", func() bool { return slices.Equal(f.keysKept(), kept) })
+	f.must("provider.save", moved)
+	f.eventually("the key replaced removed", func() bool {
+		k := f.keysKept()
+		return len(k) == 1 && k[0] != kept[0] && k[0] == filepath.Base(f.keyPath(pid))
+	})
 }
