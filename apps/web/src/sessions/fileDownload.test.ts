@@ -8,9 +8,11 @@ const digest = new Uint8Array(32).fill(7);
 // attempts in cut end after that many chunks, or fail as given.
 function reads(chunks: Uint8Array[], cut: (number | Failure)[]) {
   const asked: ReadBlobOptions[] = [];
+  const cancelled = { n: 0 };
   const size = chunks.reduce((n, c) => n + c.length, 0);
   return {
     asked,
+    cancelled,
     client: {
       async readBlob(_name: string, opts: ReadBlobOptions = {}): Promise<BlobRead> {
         asked.push(opts);
@@ -27,6 +29,9 @@ function reads(chunks: Uint8Array[], cut: (number | Failure)[]) {
             if (!next) return c.close();
             sent++;
             c.enqueue(next);
+          },
+          cancel() {
+            cancelled.n++;
           },
         });
         return { size, digest, from, stream };
@@ -74,6 +79,20 @@ describe("download", () => {
     await expect(download(client, "image/s/shown/t/0", 8, s, () => {})).rejects.toThrow("gone");
     expect(s.aborted).toBe(true);
     expect(s.closed).toBe(false);
+  });
+
+  it("lets go of the read, and reads no more, when the file cannot be written", async () => {
+    const { client, asked, cancelled } = reads([chunk(1), chunk(2), chunk(3)], []);
+    const s = sink();
+    s.write = async () => {
+      throw new Error("disk full");
+    };
+    await expect(download(client, "image/s/shown/t/0", 12, s, () => {})).rejects.toThrow(
+      "disk full",
+    );
+    expect(asked.length).toBe(1);
+    expect(cancelled.n).toBe(1);
+    expect(s.aborted).toBe(true);
   });
 
   it("stops when asked", async () => {

@@ -26,6 +26,22 @@ const final = new Set([
   "gone",
 ]);
 
+// SinkFailed is the destination failing, as a full disk does: reading
+// again would meet it again.
+class SinkFailed extends Error {
+  constructor(override readonly cause: unknown) {
+    super("the file could not be written");
+  }
+}
+
+async function toSink(p: Promise<void>): Promise<void> {
+  try {
+    await p;
+  } catch (e) {
+    throw new SinkFailed(e);
+  }
+}
+
 // download reads the blob name, of size bytes, into sink chunk by chunk,
 // each verified, holding no more of it than the chunk in hand. A read cut
 // off is taken up again where its last chunk ended; progress is told the
@@ -53,23 +69,28 @@ export async function download(
         const reader = read.stream.getReader();
         const stop = () => void reader.cancel().catch(() => {});
         signal?.addEventListener("abort", stop, { once: true });
+        let ended = false;
         try {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
             signal?.throwIfAborted();
-            await sink.write(value);
+            await toSink(sink.write(value));
             written += value.length;
             failed = 0;
             progress(written);
           }
+          ended = true;
         } finally {
           signal?.removeEventListener("abort", stop);
+          // A read left unfinished is let go of, not left holding the Node.
+          if (!ended) stop();
         }
         signal?.throwIfAborted();
-        await sink.close();
+        await toSink(sink.close());
         return;
       } catch (e) {
+        if (e instanceof SinkFailed) throw e.cause;
         if (signal?.aborted || (e instanceof Failure && final.has(e.code)) || ++failed >= tries)
           throw e;
       }
