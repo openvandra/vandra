@@ -138,45 +138,60 @@ export type SaveIO = {
   newId: () => string;
 };
 
+// Failure is why a save did not happen: its Node rejected it, could not be
+// reached, or a move to moving is half done and is to be finished first.
+export type Failure = { rejected: string } | { unreachable: string } | { moving: string };
+
 export type SaveResult =
   | { ok: true; id: string }
   | {
       ok: false;
-      failure: { rejected: string } | { unreachable: string };
+      failure: Failure;
       // moved is set while a move is half done.
       moved?: Moved;
     };
 
 // saveAs saves provider id as plan says. A move saves it on its new
-// machine, under the id of a move left half done if it goes to the same
-// one, then deletes it on its old machine if that can still be reached;
-// a command to a Node out of reach would wait to be sent, maybe long after.
+// machine, then deletes it on its old machine if that can still be
+// reached: a command to a Node out of reach would wait to be sent, maybe
+// long after. A move left half done, pending, is finished by the same
+// move, under the id it saved; until then nothing else is saved, and it
+// stays pending whatever fails, so that no second copy is made.
 export async function saveAs(
   plan: SavePlan,
   id: string,
   pending: Moved | undefined,
   io: SaveIO,
 ): Promise<SaveResult> {
-  if (plan.kind === "unreachable") return { ok: false, failure: { unreachable: plan.node } };
+  const kept = pending?.id === id ? { moved: pending } : {};
+  if (plan.kind === "unreachable")
+    return { ok: false, failure: { unreachable: plan.node }, ...kept };
+  if (pending?.id === id && !(plan.kind === "move" && plan.to === pending.to))
+    return { ok: false, failure: { moving: pending.to }, moved: pending };
   const send = async (node: string, run: () => Promise<Outcome>) =>
     io.reachable(node) ? await run() : { accepted: false as const, unreachable: node };
   if (plan.kind === "save") {
     const out = await send(plan.via, () => io.save(plan.via, { id, local: plan.local }));
     return out.accepted ? { ok: true, id } : { ok: false, failure: failureOf(out) };
   }
-  const again = pending?.id === id && pending.from === plan.from && pending.to === plan.to;
-  const moved: Moved = {
-    from: plan.from,
-    to: plan.to,
-    id,
-    moved: again ? pending.moved : io.newId(),
-  };
+  const moved: Moved = kept.moved ?? { from: plan.from, to: plan.to, id, moved: io.newId() };
   const saved = await send(plan.to, () => io.save(plan.to, { id: moved.moved, local: true }));
-  if (!saved.accepted) return { ok: false, failure: failureOf(saved), ...(again ? { moved } : {}) };
+  if (!saved.accepted) return { ok: false, failure: failureOf(saved), ...kept };
   const out = await send(plan.from, () => io.remove(plan.from, id));
   return out.accepted
     ? { ok: true, id: moved.moved }
     : { ok: false, failure: failureOf(out), moved };
+}
+
+// undoMove removes the copy a half-done move saved, leaving the provider
+// where it was; the move stays pending if that fails.
+export async function undoMove(
+  pending: Moved,
+  io: Pick<SaveIO, "reachable" | "remove">,
+): Promise<{ ok: true } | { ok: false; failure: Failure }> {
+  if (!io.reachable(pending.to)) return { ok: false, failure: { unreachable: pending.to } };
+  const out = await io.remove(pending.to, pending.moved);
+  return out.accepted ? { ok: true } : { ok: false, failure: failureOf(out) };
 }
 
 const failureOf = (

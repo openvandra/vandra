@@ -44,12 +44,14 @@ import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
 import type { ProviderPreset } from "./providerCatalog.ts";
 import {
   everywhere,
+  type Failure,
   fetchVia,
   type Home,
   type HomeNode,
   type Moved,
   saveAs,
   savePlan,
+  undoMove,
 } from "./providerHome.ts";
 import { type Chosen, chosenFor } from "./providerModels.ts";
 import {
@@ -169,16 +171,33 @@ export function ProviderForm({
     setBusy(false);
     if (!out.ok) {
       setMoved(out.moved);
+      // A half-done move holds the destination until it is finished or undone.
+      if (out.moved) setKeep({ node: out.moved.to });
       return setError(failureText(out.failure));
     }
     setMoved(undefined);
     if (out.id !== provider?.id) navigate({ ...route, selection: { id: out.id } });
     setSecret("");
   };
-  const failureText = (f: { rejected: string } | { unreachable: string }) =>
+  const failureText = (f: Failure) =>
     "rejected" in f
       ? t("command.rejected", { message: f.rejected })
-      : t("providers.unreachable", { node: machine(f.unreachable)?.name ?? f.unreachable });
+      : "moving" in f
+        ? t("providers.moving", { node: machine(f.moving)?.name ?? f.moving })
+        : t("providers.unreachable", { node: machine(f.unreachable)?.name ?? f.unreachable });
+  const undo = async () => {
+    if (!moved || busy) return;
+    setBusy(true);
+    setError("");
+    const out = await undoMove(moved, {
+      reachable,
+      remove: (on, id) => machine(on)!.commands.deleteProvider(id),
+    });
+    setBusy(false);
+    if (!out.ok) return setError(failureText(out.failure));
+    setMoved(undefined);
+    setKeep(home);
+  };
   const removeVia = provider && savePlan(provider.id, home, home, selected, machines);
   const remove = async () => {
     if (!provider || busy || removeVia?.kind !== "save") return;
@@ -261,6 +280,7 @@ export function ProviderForm({
         <Field orientation="responsive">
           <FieldLabel>{t("providers.keptOn")}</FieldLabel>
           <Select
+            disabled={moved !== undefined}
             items={[
               { value: allMachines, label: t("providers.everywhere") },
               ...machines.map((m) => ({ value: m.key, label: m.name })),
@@ -326,6 +346,11 @@ export function ProviderForm({
         <Button type="submit" disabled={!ready || busy}>
           {t("providers.save")}
         </Button>
+        {moved && (
+          <Button type="button" variant="ghost" disabled={busy} onClick={undo}>
+            {t("providers.undoMove")}
+          </Button>
+        )}
         {provider && preset && (
           <Button
             variant="ghost"
@@ -338,7 +363,7 @@ export function ProviderForm({
           <Button
             type="button"
             variant="destructive"
-            disabled={busy || removeVia?.kind !== "save"}
+            disabled={busy || moved !== undefined || removeVia?.kind !== "save"}
             onClick={() => setDeleting(true)}
           >
             {t("providers.delete")}

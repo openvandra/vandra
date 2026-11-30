@@ -984,6 +984,8 @@ const en = {
   "providers.onlyOn": "{node} only",
   "providers.keptOn": "Kept on",
   "providers.unreachable": "{node} can't be reached",
+  "providers.moving": "Finish or undo the move to {node} first",
+  "providers.undoMove": "Undo move",
   "providers.endpointName": "Compatible endpoint",
   "providers.addAnother": "Add another",
   "providers.accountCommand": "claude setup-token",

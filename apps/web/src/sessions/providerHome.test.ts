@@ -10,6 +10,7 @@ import {
   type SaveIO,
   saveAs,
   savePlan,
+  undoMove,
 } from "./providerHome.ts";
 
 const node = (key: string, holds: string[] = [], reachable = true): HomeNode => ({
@@ -133,6 +134,29 @@ describe("saveAs", () => {
       "save new1 on y",
       "delete p on x",
     ]);
+  });
+
+  it("keeps a half-done move until it is finished or undone", async () => {
+    const all = [...nodes, node("z")];
+    const f = fakeNodes({ remove: { accepted: false, message: "busy" } });
+    const first = await saveAs(move, "p", undefined, f.io);
+    const pending = first.ok ? undefined : first.moved;
+    // Another destination, or saving it where it was, sends nothing.
+    for (const to of [{ node: "z" }, { node: "x" }]) {
+      const other = await saveAs(savePlan("p", { node: "x" }, to, "x", all), "p", pending, f.io);
+      expect(other).toEqual({ ok: false, failure: { moving: "y" }, moved: pending });
+    }
+    const g = fakeNodes();
+    expect(await saveAs(move, "p", pending, g.io)).toEqual({ ok: true, id: "new1" });
+    expect([...f.sent, ...g.sent]).toEqual([
+      "save new1 on y",
+      "delete p on x",
+      "save new1 on y",
+      "delete p on x",
+    ]);
+    const h = fakeNodes();
+    expect(await undoMove(pending!, h.io)).toEqual({ ok: true });
+    expect(h.sent).toEqual(["delete new1 on y"]);
   });
 
   it("sends no delete to a source lost while the destination saves", async () => {
