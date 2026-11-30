@@ -96,12 +96,11 @@ func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
 	if hashes == nil {
 		return nil, false, gone()
 	}
-	f, err := os.Open(ref.Path)
+	f, info, err := openRegular(ref.Path)
 	if err != nil {
 		return nil, false, gone()
 	}
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() != ref.Size || info.ModTime().UnixNano() != ref.ModTime {
+	if info.Size() != ref.Size || info.ModTime().UnixNano() != ref.ModTime {
 		_ = f.Close()
 		return nil, false, gone()
 	}

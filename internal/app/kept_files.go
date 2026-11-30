@@ -30,18 +30,11 @@ func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
 	if u.dir == "" {
 		return "", 0, errors.New("this Node keeps no files")
 	}
-	f, err := os.Open(path)
+	f, info, err := openRegular(path)
 	if err != nil {
 		return "", 0, err
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return "", 0, err
-	}
-	if !info.Mode().IsRegular() {
-		return "", 0, errors.New("not a file")
-	}
 	if info.Size() > u.limit/4 {
 		id, err := u.refer(ctx, path, f, info)
 		return refPrefix + id, info.Size(), err

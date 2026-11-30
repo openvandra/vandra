@@ -134,7 +134,7 @@ func (a *App) showFile(ctx context.Context, dir, path string) (*apppb.Attachment
 
 // sniff is the media type the start of the file at path says.
 func sniff(path string) string {
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
 		return ""
 	}
@@ -146,7 +146,7 @@ func sniff(path string) string {
 
 // pictureSize is the size of the picture at path, if it says.
 func pictureSize(path string) image.Point {
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
 		return image.Point{}
 	}
