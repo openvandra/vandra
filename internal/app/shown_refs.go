@@ -79,7 +79,7 @@ func gone() error {
 }
 
 // openRef opens the file reference id names, if it is still as it was
-// shown: the State checks each chunk read against its hash besides.
+// shown; each chunk is checked against its hash before it is given out.
 func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
 	data, err := os.ReadFile(filepath.Join(u.refsDir(), id))
 	if errors.Is(err, os.ErrNotExist) {
@@ -107,7 +107,7 @@ func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
 	}
 	now := time.Now()
 	_ = os.Chtimes(filepath.Join(u.refsDir(), id), now, now)
-	return &keptBlob{File: f, size: uint64(ref.Size), digest: state.BlobDigest(hashes), hashes: hashes}, true, nil
+	return newVerifiedBlob(f, uint64(ref.Size), state.BlobDigest(hashes), hashes), true, nil
 }
 
 // trimRefs lets go of the references least recently shown or read past

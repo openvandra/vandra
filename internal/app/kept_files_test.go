@@ -191,3 +191,47 @@ func readRef(t *testing.T, u uploads, id string) []byte {
 	}
 	return out.Bytes()
 }
+
+// A file changed on disk while it is read gives out none of its changed
+// bytes, not even those of a chunk's first page: the reader the State
+// reads from checks each whole chunk before any of it is read.
+func TestNoByteOfAFileChangedWhileReadIsGivenOut(t *testing.T) {
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, copying: &copying{}}
+	path := filepath.Join(t.TempDir(), "big.bin")
+	shown := bytes.Repeat([]byte{'a'}, 3<<20)
+	if err := os.WriteFile(path, shown, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blob, _, err := u.show(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok, err := u.openRef(strings.TrimPrefix(blob, refPrefix))
+	if err != nil || !ok {
+		t.Fatalf("open: %v, %v", ok, err)
+	}
+	defer func() { _ = r.Close() }()
+	page := make([]byte, 256<<10)
+	for off := int64(0); off < int64(blobChunk); off += int64(len(page)) {
+		if n, err := r.ReadAt(page, off); n != len(page) || err != nil {
+			t.Fatalf("chunk 0 at %d: %d, %v", off, n, err)
+		}
+	}
+	// The second chunk changes in place, on the file the reader holds.
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt(bytes.Repeat([]byte{'b'}, blobChunk), int64(blobChunk)); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	for i := range page {
+		page[i] = 0
+	}
+	n, err := r.ReadAt(page, int64(blobChunk))
+	if n != 0 || rejected(err) != "gone" || bytes.IndexByte(page, 'b') >= 0 {
+		t.Fatalf("the changed chunk gave out %d bytes: %v", n, err)
+	}
+}

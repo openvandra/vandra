@@ -231,7 +231,7 @@ func (u uploads) open(ctx context.Context, id string) (state.BlobReader, bool, e
 		_ = u.keepHashes(id, hashes)
 	}
 	u.touch(id)
-	return &keptBlob{File: f, size: size, digest: state.BlobDigest(hashes), hashes: hashes}, true, nil
+	return newVerifiedBlob(f, size, state.BlobDigest(hashes), hashes), true, nil
 }
 
 // readHashes reads the kept hash list of id, nil unless it has n hashes.
@@ -252,14 +252,3 @@ func blobChunks(size uint64) uint64 {
 	c := uint64(blobChunk)
 	return (size + c - 1) / c
 }
-
-type keptBlob struct {
-	*os.File
-	size   uint64
-	digest [32]byte
-	hashes [][32]byte
-}
-
-func (b *keptBlob) Size() uint64       { return b.size }
-func (b *keptBlob) Digest() [32]byte   { return b.digest }
-func (b *keptBlob) Hashes() [][32]byte { return b.hashes }
