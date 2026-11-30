@@ -330,7 +330,7 @@ func TestAFileOpenedToBeReadIsNotLetGoOf(t *testing.T) {
 	_ = os.Remove(u.hashesPath(id))
 	u.use.opened = func() {
 		// Another copy wants all the room meanwhile.
-		if u.reserve(4 << 20) {
+		if u.reserve(4<<20) == nil {
 			u.release(4 << 20)
 		}
 	}
@@ -392,7 +392,7 @@ func TestACopyOfBytesKeptAlreadyIsGoneBeforeItsRoom(t *testing.T) {
 	u.use.released = func() {
 		u.use.released = nil
 		// Another copy asks for room as soon as this one lets go of it.
-		if held = u.reserve(1 << 20); held {
+		if held = u.reserve(1<<20) == nil; held {
 			on = onDisk(t, u.dir)
 		}
 	}

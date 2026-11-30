@@ -45,8 +45,10 @@ const (
 type inbound struct {
 	// writing are the uploads under way, by their partial file's name.
 	writing map[string]bool
-	// room is the disk space held for what they have yet to write.
-	room uint64
+	// disk is the space held on the store's disk for what uploads and
+	// copies under way have yet to write: one ledger for both, apart from
+	// the budget, which bounds only what is kept.
+	disk uint64
 	// free, set by tests, says how much space dir's disk has free.
 	free func(dir string) (uint64, error)
 	// attaching, set by tests, is called as attach holds a file.
@@ -101,29 +103,39 @@ func (u uploads) begin(size uint64, digest [32]byte) (*upload, error) {
 		return nil, err
 	}
 	need := size - up.at
+	if err := u.admit(need); err != nil {
+		_ = f.Close()
+		if up.at == 0 {
+			_ = os.Remove(path)
+		}
+		return nil, err
+	}
+	if c.writing == nil {
+		c.writing = map[string]bool{}
+	}
+	c.writing[key] = true
+	up.room = need
+	return up, nil
+}
+
+// admit holds n bytes of the store's disk for a write about to be made,
+// beside what is held already, so long as diskMargin is left free; a
+// full rejection if it is not. It runs under storeUse's lock.
+func (u uploads) admit(n uint64) error {
+	c := u.use
 	free := diskFree
 	if c.free != nil {
 		free = c.free
 	}
 	avail, err := free(u.dir)
 	if err != nil {
-		_ = f.Close()
-		return nil, err
+		return err
 	}
-	if avail < c.room+need+diskMargin {
-		_ = f.Close()
-		if up.at == 0 {
-			_ = os.Remove(path)
-		}
-		return nil, &state.Rejection{Code: "full", Message: fmt.Sprintf("the Node's disk has no room for this file: it needs %d MB more free", (c.room+need+diskMargin-avail)>>20+1)}
+	if want := c.disk + n + diskMargin; avail < want {
+		return &state.Rejection{Code: "full", Message: fmt.Sprintf("the Node's disk has no room for this file: it needs %d MB more free", (want-avail)>>20+1)}
 	}
-	if c.writing == nil {
-		c.writing = map[string]bool{}
-	}
-	c.writing[key] = true
-	c.room += need
-	up.room = need
-	return up, nil
+	c.disk += n
+	return nil
 }
 
 // sweep removes what uploads let go of long ago left: partial files and
@@ -232,7 +244,7 @@ func (up *upload) WriteChunk(_ context.Context, _ uint64, data []byte) error {
 	n := uint64(len(data))
 	c := up.u.use
 	c.mu.Lock()
-	c.room -= n
+	c.disk -= n
 	c.mu.Unlock()
 	up.room -= n
 	if up.at/checkpointEvery > up.saved/checkpointEvery {
@@ -295,7 +307,7 @@ func (up *upload) end() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.writing, up.key)
-	c.room -= up.room
+	c.disk -= up.room
 	up.room = 0
 }
 

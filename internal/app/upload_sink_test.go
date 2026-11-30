@@ -90,8 +90,8 @@ func TestALargeUploadIsNeverHeldWhole(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(u.dir, s.id)); err != nil || uint64(info.Size()) != s.size {
 		t.Fatalf("kept %v, %v", info, err)
 	}
-	if u.use.room != 0 || len(u.use.writing) != 0 {
-		t.Fatalf("still held: %d bytes, %v", u.use.room, u.use.writing)
+	if u.use.disk != 0 || len(u.use.writing) != 0 {
+		t.Fatalf("still held: %d bytes, %v", u.use.disk, u.use.writing)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestAFileAMessageMayNameIsNotLetGoOf(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !u.reserve(60) {
+	if u.reserve(60) != nil {
 		t.Fatal("a copy found no room past the files held")
 	}
 	u.release(60)
@@ -246,5 +246,41 @@ func TestPinsOfFilesGoneAreSwept(t *testing.T) {
 	}
 	if _, err := os.Stat(u.pinPath(kept)); err != nil {
 		t.Fatalf("the pin of a file kept is gone: %v", err)
+	}
+}
+
+// Uploads and copies hold the disk in one ledger: whichever comes first,
+// the other is refused what would eat the margin, and given it once the
+// first lets go, by an upload cut off or a copy's room released.
+func TestUploadsAndCopiesShareTheDisk(t *testing.T) {
+	u := newUploads(t, maxUploads)
+	u.use.free = func(string) (uint64, error) { return diskMargin + 8<<20, nil }
+	upload := newSynthetic(6 << 20)
+	up, err := u.begin(upload.size, upload.digest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.reserve(4 << 20); !isCode(err, "full") {
+		t.Fatalf("a copy past an upload's room: %v", err)
+	}
+	up.Abort(context.Background())
+	if err := u.reserve(4 << 20); err != nil {
+		t.Fatalf("a copy once the upload was cut off: %v", err)
+	}
+	other := newSynthetic(5 << 20)
+	if _, err := u.begin(other.size, other.digest()); !isCode(err, "full") {
+		t.Fatalf("an upload past a copy's room: %v", err)
+	}
+	u.release(4 << 20)
+	up, err = u.begin(other.size, other.digest())
+	if err != nil {
+		t.Fatalf("an upload once the copy let go of its room: %v", err)
+	}
+	other.send(t, up, other.size)
+	if _, err := up.Commit(context.Background(), other.hashes); err != nil {
+		t.Fatal(err)
+	}
+	if u.use.disk != 0 || u.use.reserved != 0 {
+		t.Fatalf("still held: %d bytes of the disk, %d of the budget", u.use.disk, u.use.reserved)
 	}
 }

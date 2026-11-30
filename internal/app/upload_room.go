@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/Bowl42/keywire/go/state"
 )
 
 // storeUse is what of the uploads store is in use: the room held for the
@@ -21,24 +23,28 @@ type storeUse struct {
 	opened, released func()
 }
 
-// reserve holds n bytes of the budget for a copy about to be made, first
+// reserve holds n bytes for a copy about to be made: of the budget, first
 // letting go of the files least recently used until those kept, the room
-// held already and n fit; false if they still do not, those being read
-// kept.
-func (u uploads) reserve(n int64) bool {
+// held already and n fit, those being read kept; and of the disk, as
+// uploads hold it. A *state.Rejection says why it cannot.
+func (u uploads) reserve(n int64) error {
 	c := u.use
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !u.evict(c.reserved+n, "") {
-		return false
+		return &state.Rejection{Code: "busy", Message: "the Node is keeping other files; try again"}
+	}
+	if err := u.admit(uint64(n)); err != nil {
+		return err
 	}
 	c.reserved += n
-	return true
+	return nil
 }
 
 func (u uploads) release(n int64) {
 	u.use.mu.Lock()
 	u.use.reserved -= n
+	u.use.disk -= uint64(n)
 	u.use.mu.Unlock()
 	if u.use.released != nil {
 		u.use.released()

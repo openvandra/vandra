@@ -271,7 +271,7 @@ func AbortWholeUpload(a *App, data []byte) error {
 func UploadsHeld(a *App) (uint64, int) {
 	a.uploadUse.mu.Lock()
 	defer a.uploadUse.mu.Unlock()
-	return a.uploadUse.room, len(a.uploadUse.writing)
+	return a.uploadUse.disk, len(a.uploadUse.writing)
 }
 
 // UploadChunk is the chunk size uploads are hashed in.

@@ -47,8 +47,8 @@ func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
 // the budget while it is made, room made for it first. It returns the
 // file's id.
 func (u uploads) keep(ctx context.Context, in io.Reader, size int64) (string, error) {
-	if !u.reserve(size) {
-		return "", &state.Rejection{Code: "busy", Message: "the Node is keeping other files; try again"}
+	if err := u.reserve(size); err != nil {
+		return "", err
 	}
 	reserved := true
 	release := func() {
