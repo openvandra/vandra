@@ -39,8 +39,10 @@ type gate struct {
 	forks   []string // SessionRef.ForkFrom and ForkAt seen by each turn
 	// providers is each turn's provider, as "id:secret", or "" for none.
 	providers []string
-	files     []File
-	started   chan string
+	// keyFiles is the key file each turn's provider was given, if any.
+	keyFiles []string
+	files    []File
+	started  chan string
 	// pictures are the images the "picture" prompt shows.
 	pictures [][]byte
 
@@ -104,6 +106,9 @@ func (g *gate) Turn(ctx context.Context, session SessionRef, p Prompt, out Outpu
 	g.models = append(g.models, session.Model+"/"+session.Effort)
 	g.forks = append(g.forks, session.ForkFrom+"@"+session.ForkAt)
 	g.providers = append(g.providers, seenProvider(session.Provider))
+	if session.Provider != nil {
+		g.keyFiles = append(g.keyFiles, session.Provider.SecretFile)
+	}
 	if err := out.Applied(); err != nil {
 		return err
 	}

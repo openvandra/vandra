@@ -179,6 +179,33 @@ func TestRemovedProviderFailsTheNextTurn(t *testing.T) {
 	}
 }
 
+// A save moving an endpoint, with a new key, while an agent holds its old
+// target leaves that agent no way to read the new key.
+func TestAnAgentKeepsTheKeyItsTargetWasSavedWith(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", endpoint())
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Provider: pid})
+	f.must("session.send", send("one"))
+	f.started("one")
+	moved := endpoint()
+	moved.Target, moved.Secret = manualTarget("https://moved.example/", apppb.BaseMode_BASE_MODE_ROOT), "sk-test-5555555555555555qrst"
+	f.must("provider.save", moved)
+	if b, err := os.ReadFile(f.agent.keyFiles[0]); err == nil && string(b) != secret {
+		t.Fatalf("the old target's key file holds %q", b)
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	f.must("session.send", send("two"))
+	f.started("two")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	equal(t, f.agent.providers, pid+":https://relay.example/v1:"+secret, pid+":https://moved.example/v1:"+moved.Secret)
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	if left, _ := filepath.Glob(filepath.Join(f.app.Secrets, givenKeys, "*")); len(left) != 0 {
+		t.Fatalf("left behind %v", left)
+	}
+}
+
 const goneProvider = "the provider this session uses was removed or no longer serves its agent: choose another"
 
 func TestProvidersServeEveryAgentOfTheirDialects(t *testing.T) {

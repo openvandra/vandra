@@ -112,7 +112,10 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 			ContextWindow: a.bridgeWindow(p.GetId())}, false, nil
 	}
 	out, err := a.reached(p, d)
-	return out, false, err
+	if err != nil {
+		return nil, false, err
+	}
+	return out, false, a.giveKey(out, p)
 }
 
 // reached is p as an agent reaching it through dialect d uses it.
@@ -309,6 +312,11 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	}
 	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
 		KeyHint: hint, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal()}
+	if old != nil && (keyChanged || old.GetKind() != row.GetKind() || !proto.Equal(old.GetTarget(), row.GetTarget())) {
+		if err := a.forgetGivenKeys(m.GetId()); err != nil {
+			return err
+		}
+	}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		a.keepListed(row, old, keyChanged)
 		a.setFamilies(row)
@@ -361,6 +369,9 @@ func removedAt(p *apppb.Provider, at int64) int64 { return max(at, p.GetUpdatedM
 // removeProvider removes provider id, its secret and its limit.
 func (a *App) removeProvider(tx state.Tx, id string) error {
 	if err := os.Remove(a.secretFile(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := a.forgetGivenKeys(id); err != nil {
 		return err
 	}
 	if err := tx.Delete(limits, id); err != nil {

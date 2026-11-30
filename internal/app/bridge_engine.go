@@ -49,7 +49,7 @@ func (a *App) engine(ctx context.Context, agent, id string) (Engine, *Provider, 
 		if p, err = a.engineWith(agent, stored); err != nil {
 			return &state.Rejection{Code: "refused", Message: err.Error()}
 		}
-		return nil
+		return a.giveKey(p, stored)
 	})
 	return e, p, err
 }
