@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -297,6 +298,22 @@ func (t *transcripts) dropLocked(session string) {
 	if x := t.indexes[session]; x != nil {
 		t.follower.drop(session, x.growing())
 		delete(t.indexes, session)
+	}
+}
+
+// forgetAgent drops the indexes read through agent, a generation taken
+// out of use: the next read of each looks its session up again, through
+// the generation in use then, rather than reading through one stopped.
+func (t *transcripts) forgetAgent(agent Agent) {
+	if agent == nil || !reflect.TypeOf(agent).Comparable() {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for s, x := range t.indexes {
+		if x.agent == agent {
+			t.dropLocked(s)
+		}
 	}
 }
 

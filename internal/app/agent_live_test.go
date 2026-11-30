@@ -69,3 +69,19 @@ func TestATurnAskedWhileItsAgentIsHeldWaitsAndThenRuns(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }
+
+// A transcript read through a generation since replaced is read again
+// through the new one: the old one's plugin may have stopped.
+func TestATranscriptIsReadThroughTheAgentInUse(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	x, err := f.app.transcripts.index(f.ctx, sid)
+	if err != nil || x == nil || x.agent != Agent(f.agent) {
+		t.Fatalf("indexed through %v: %v", x, err)
+	}
+	next := newGate(t)
+	f.app.offerAgent(f.ctx, Offered{ID: "gate", Name: "Gate", Agent: next}, "2222222222222222", false)
+	if x, err = f.app.transcripts.index(f.ctx, sid); err != nil || x == nil || x.agent != Agent(next) {
+		t.Fatalf("after replacing, indexed through %v: %v", x, err)
+	}
+}

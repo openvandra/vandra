@@ -63,6 +63,7 @@ func (a *App) withdrawAgent(ctx context.Context, id string) {
 // its last lease is released.
 func (a *App) drain(gen *generation) {
 	a.gens.stopped(gen)
+	a.transcripts.forgetAgent(gen.Agent)
 	go func() {
 		<-gen.done
 		if c, ok := gen.Agent.(interface{ Close() }); ok && gen.owned {
