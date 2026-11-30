@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+
+// Files an agent shows that are too large to copy are kept by reference
+// to where they are, and not read when shown: their blob reads fail as
+// "unprepared" until the Node has hashed them once, on a client's
+// command. Hashed, they read as any blob, from any device, without
+// hashing again.
+
+// Collection "prepares" holds, by a shown file's blob name
+// ("image/<session>/shown/<turn>/<n>"), where its preparing stands: at
+// most 256 rows, the oldest ended ones let go of first.
+message ShownPrepare {
+  PreparePhase phase = 1;
+  // hashed counts the bytes hashed so far, of size, told at most once a
+  // second.
+  uint64 hashed = 2;
+  uint64 size = 3;
+  int64 updated_ms = 4;
+}
+
+enum PreparePhase {
+  PREPARE_PHASE_UNSPECIFIED = 0;
+  // Waiting for one of the prepares the Node runs at once to end.
+  PREPARE_PHASE_QUEUED = 1;
+  PREPARE_PHASE_HASHING = 2;
+  // Its blob reads now.
+  PREPARE_PHASE_READY = 3;
+  // The file changed or is gone since it was shown: it is not sent.
+  PREPARE_PHASE_CHANGED = 4;
+  // The Node stopped, or reading failed; the command may be sent again.
+  PREPARE_PHASE_FAILED = 5;
+}
+
+// Command "shown.prepare" has the Node hash a file shown by reference so
+// that it can be read. One queued or hashing already is left to run, and
+// a file shown twice is hashed once. It is rejected as "invalid" for a
+// blob not shown by reference, "not_found" for one the Node no longer
+// refers to, and "busy" while 16 others wait.
+message PrepareShown {
+  string blob = 1;
+}

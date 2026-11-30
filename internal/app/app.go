@@ -359,7 +359,9 @@ type App struct {
 	imageFit    *imageFit
 	// uploadUse is what of the uploads is in use.
 	uploadUse storeUse
-	follower  *follower
+	// prep hashes the files shown by reference clients ask for.
+	prep     preparer
+	follower *follower
 	// ManageAgents, set before Register, has the App manage the agents it
 	// runs.
 	ManageAgents *AgentManagement
@@ -648,6 +650,8 @@ func New(offered ...Offered) *App {
 	a.prices.Store(prices.Embedded)
 	a.priceURL = prices.Source.URL
 	a.pricesPoke = make(chan struct{}, 1)
+	a.prep.poke = make(chan struct{}, 1)
+	a.prep.running = map[string]*prepareJob{}
 	for _, o := range offered {
 		a.gens.register(o, "")
 	}
@@ -847,6 +851,10 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.outboxLoop(ctx) })
 	a.turns.Go(func() { a.retryLoop(ctx) })
 	a.turns.Go(func() { a.childArchiveLoop(ctx) })
+	if err := a.failPrepares(ctx); err != nil {
+		return err
+	}
+	a.turns.Go(func() { a.prepareLoop(ctx) })
 	if err := a.convertLegacyProviders(ctx); err != nil {
 		return err
 	}

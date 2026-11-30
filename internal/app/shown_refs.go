@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,50 +28,69 @@ type fileRef struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mtime"`
+	Change  int64  `json:"ctime"`
+	Inode   uint64 `json:"ino"`
+}
+
+func refOf(path string, info os.FileInfo) fileRef {
+	ino, ctime := fileStamp(info)
+	return fileRef{Path: path, Size: info.Size(), ModTime: info.ModTime().UnixNano(), Change: ctime, Inode: ino}
+}
+
+// is says whether info is of the file as it was shown.
+func (r fileRef) is(info os.FileInfo) bool {
+	return refOf(r.Path, info) == r
 }
 
 func (u uploads) refsDir() string { return filepath.Join(u.dir, "refs") }
 
-// refer keeps a reference to the file f, opened at path, too large to
-// copy: its path, size, time of change and blob hash list, read through
-// once. The id it returns is the hash list's digest.
-func (u uploads) refer(ctx context.Context, path string, f *os.File, info os.FileInfo) (string, error) {
+// refer keeps a reference to the file at path, as info says it is, too
+// large to copy, reading none of it. Its id names the file as it is, so
+// the same file shown again, unchanged, is the same reference, hashed
+// once.
+func (u uploads) refer(path string, info os.FileInfo) (string, error) {
 	if uint64(info.Size()) > uint64(maxKept) {
 		return "", errors.New("larger than a file shown may be")
 	}
-	_, hashes, err := state.HashBlob(ctx, f, uint64(info.Size()), blobChunk)
-	if err != nil {
-		return "", err
-	}
-	if after, err := f.Stat(); err != nil || !sameFile(info, after) {
-		return "", errors.New("the file changed while it was read")
-	}
-	digest := state.BlobDigest(hashes)
-	id := hex.EncodeToString(digest[:])
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
 	}
-	ref, err := json.Marshal(fileRef{Path: abs, Size: info.Size(), ModTime: info.ModTime().UnixNano()})
+	ref, err := json.Marshal(refOf(abs, info))
 	if err != nil {
 		return "", err
 	}
+	digest := sha256.Sum256(ref)
+	id := hex.EncodeToString(digest[:])
 	dir := u.refsDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	if err := writeFile(dir, filepath.Join(dir, id), ref); err != nil {
-		return "", err
-	}
-	if err := u.keepHashes(id, hashes); err != nil {
+	at := filepath.Join(dir, id)
+	if _, err := os.Stat(at); err == nil {
+		now := time.Now()
+		_ = os.Chtimes(at, now, now)
+	} else if err := writeFile(dir, at, ref); err != nil {
 		return "", err
 	}
 	u.trimRefs(id)
 	return id, nil
 }
 
-func sameFile(a, b os.FileInfo) bool {
-	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+// readRef reads the file reference id names; false if there is none.
+func (u uploads) readRef(id string) (fileRef, bool, error) {
+	data, err := os.ReadFile(filepath.Join(u.refsDir(), id))
+	if errors.Is(err, os.ErrNotExist) {
+		return fileRef{}, false, nil
+	}
+	if err != nil {
+		return fileRef{}, false, err
+	}
+	var ref fileRef
+	if err := json.Unmarshal(data, &ref); err != nil {
+		return fileRef{}, false, err
+	}
+	return ref, true, nil
 }
 
 // gone is the failure of a read of a file shown from where it is that is
@@ -78,35 +99,94 @@ func gone() error {
 	return &state.Rejection{Code: "gone", Message: "the file changed or is gone"}
 }
 
-// openRef opens the file reference id names, if it is still as it was
-// shown; each chunk is checked against its hash before it is given out.
+// unprepared is the failure of a read of a file shown from where it is
+// that is yet to be hashed: command "shown.prepare" hashes it.
+func unprepared() error {
+	return &state.Rejection{Code: "unprepared", Message: "the file is yet to be prepared"}
+}
+
+// openRef opens the file reference id names, if it is prepared and still
+// as it was shown; each chunk is checked against its hash before it is
+// given out.
 func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
-	data, err := os.ReadFile(filepath.Join(u.refsDir(), id))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil {
+	ref, ok, err := u.readRef(id)
+	if err != nil || !ok {
 		return nil, false, err
-	}
-	var ref fileRef
-	if err := json.Unmarshal(data, &ref); err != nil {
-		return nil, false, err
-	}
-	hashes := u.readHashes(id, blobChunks(uint64(ref.Size)))
-	if hashes == nil {
-		return nil, false, gone()
 	}
 	f, info, err := openRegular(ref.Path)
 	if err != nil {
 		return nil, false, gone()
 	}
-	if info.Size() != ref.Size || info.ModTime().UnixNano() != ref.ModTime {
+	if !ref.is(info) {
 		_ = f.Close()
 		return nil, false, gone()
+	}
+	hashes := u.readHashes(id, blobChunks(uint64(ref.Size)))
+	if hashes == nil {
+		_ = f.Close()
+		return nil, false, unprepared()
 	}
 	now := time.Now()
 	_ = os.Chtimes(filepath.Join(u.refsDir(), id), now, now)
 	return newVerifiedBlob(f, uint64(ref.Size), state.BlobDigest(hashes), hashes), true, nil
+}
+
+// prepared says whether the file reference id names is hashed already.
+func (u uploads) prepared(id string, size uint64) bool {
+	return u.readHashes(id, blobChunks(size)) != nil
+}
+
+// prepareRef hashes the file reference id names, if it is still as it
+// was shown, and keeps its hash list beside it; progress is told the
+// bytes hashed as they are. A file changed or gone fails as gone, before
+// or after it is read.
+func (u uploads) prepareRef(ctx context.Context, id string, progress func(uint64)) error {
+	ref, ok, err := u.readRef(id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return gone()
+	}
+	if u.prepared(id, uint64(ref.Size)) {
+		return nil
+	}
+	f, info, err := openRegular(ref.Path)
+	if err != nil {
+		return gone()
+	}
+	defer func() { _ = f.Close() }()
+	if !ref.is(info) {
+		return gone()
+	}
+	_, hashes, err := state.HashBlob(ctx, &countingReader{r: f, read: progress}, uint64(ref.Size), blobChunk)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if after, serr := os.Stat(ref.Path); serr != nil || !ref.is(after) {
+		return gone()
+	}
+	if after, serr := f.Stat(); serr != nil || !ref.is(after) {
+		return gone()
+	}
+	if err != nil {
+		return err
+	}
+	return u.keepHashes(id, hashes)
+}
+
+// countingReader tells read the bytes read through it so far.
+type countingReader struct {
+	r    io.ReaderAt
+	n    uint64
+	read func(uint64)
+}
+
+func (c *countingReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := c.r.ReadAt(p, off)
+	c.n += uint64(n)
+	c.read(c.n)
+	return n, err
 }
 
 // trimRefs lets go of the references least recently shown or read past

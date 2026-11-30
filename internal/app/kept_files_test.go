@@ -96,12 +96,29 @@ func allocatedBy(t *testing.T, f func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
-// A file larger than a quarter of the store's budget is not copied: it is
-// read from where it is, and only while it is as it was shown.
-func TestALargeFileIsReadFromWhereItIsTillItChanges(t *testing.T) {
+// A file larger than a quarter of the store's budget is not copied, nor
+// read when shown: it is read from where it is once prepared, and only
+// while it is as it was shown.
+func TestALargeFileIsReadFromWhereItIsOnlyOncePrepared(t *testing.T) {
 	ctx := context.Background()
 	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
 	dir := t.TempDir()
+
+	// Sparse, 60 GiB: hashing it would take far longer than showing it may.
+	huge := filepath.Join(dir, "huge.bin")
+	if f, err := os.Create(huge); err != nil || f.Truncate(60<<30) != nil || f.Close() != nil {
+		t.Fatal("no sparse file")
+	}
+	began := time.Now()
+	blob, _, err := u.show(ctx, huge)
+	id, ok := strings.CutPrefix(blob, refPrefix)
+	if err != nil || !ok || time.Since(began) > 3*time.Second {
+		t.Fatalf("shown as %q in %v: %v", blob, time.Since(began), err)
+	}
+	if _, _, err := u.openRef(id); rejected(err) != "unprepared" {
+		t.Fatalf("read before it was prepared: %v", err)
+	}
+
 	data := bytes.Repeat([]byte("shown "), 3<<20/6)
 	path := filepath.Join(dir, "big.bin")
 	if err := os.WriteFile(path, data, 0o600); err != nil {
@@ -111,44 +128,48 @@ func TestALargeFileIsReadFromWhereItIsTillItChanges(t *testing.T) {
 	if err := os.Symlink(path, link); err != nil {
 		t.Fatal(err)
 	}
-	blob, _, err := u.show(ctx, link)
-	id, ok := strings.CutPrefix(blob, refPrefix)
+	blob, _, err = u.show(ctx, link)
+	id, ok = strings.CutPrefix(blob, refPrefix)
 	if err != nil || !ok {
 		t.Fatalf("shown as %q: %v", blob, err)
 	}
 	if entries, _ := os.ReadDir(u.dir); slices.ContainsFunc(entries, func(e os.DirEntry) bool { return validUpload(e.Name()) }) {
 		t.Fatal("the file was copied")
 	}
+	if err := u.prepareRef(ctx, id, func(uint64) {}); err != nil {
+		t.Fatal(err)
+	}
 	if got := readRef(t, u, id); !bytes.Equal(got, data) {
 		t.Fatal("the file reads otherwise than it is")
 	}
 
-	// Another file of the same size and time behind the same name reads
-	// as none: its chunks are not the file's.
+	// Another file of the same size and time put behind the name since it
+	// was shown is not hashed as the one shown, nor read.
 	other := filepath.Join(dir, "other.bin")
 	if err := os.WriteFile(other, bytes.Repeat([]byte("other "), 3<<20/6), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	info, _ := os.Stat(path)
 	_ = os.Chtimes(other, info.ModTime(), info.ModTime())
+	swapped := filepath.Join(dir, "swapped.bin")
+	if err := os.Symlink(path, swapped); err != nil {
+		t.Fatal(err)
+	}
+	blob, _, _ = u.show(ctx, swapped)
+	swappedID := strings.TrimPrefix(blob, refPrefix)
+	_ = os.Remove(swapped)
+	if err := os.Symlink(other, swapped); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.prepareRef(ctx, swappedID, func(uint64) { t.Fatal("another file was read") }); rejected(err) != "gone" {
+		t.Fatalf("prepared another file: %v", err)
+	}
 	_ = os.Remove(link)
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	r, ok, err := u.openRef(id)
-	if err != nil || !ok {
-		t.Fatalf("open: %v, %v", ok, err)
-	}
-	if err := readChunks(r, func([]byte) {}); err == nil {
-		t.Fatal("another file read as the one shown")
-	}
-	_ = r.Close()
-
-	// Changed, or gone, it is refused before any byte.
-	later := info.ModTime().Add(time.Second)
-	_ = os.Chtimes(other, later, later)
 	if _, _, err := u.openRef(id); rejected(err) != "gone" {
-		t.Fatalf("changed: %v", err)
+		t.Fatalf("swapped: %v", err)
 	}
 	_ = os.Remove(other)
 	if _, _, err := u.openRef(id); rejected(err) != "gone" {
@@ -285,6 +306,9 @@ func TestNoByteOfAFileChangedWhileReadIsGivenOut(t *testing.T) {
 	}
 	blob, _, err := u.show(ctx, path)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.prepareRef(ctx, strings.TrimPrefix(blob, refPrefix), func(uint64) {}); err != nil {
 		t.Fatal(err)
 	}
 	r, ok, err := u.openRef(strings.TrimPrefix(blob, refPrefix))
