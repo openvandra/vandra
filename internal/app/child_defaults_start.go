@@ -43,12 +43,17 @@ func (a *App) withDefaults(ctx context.Context, c starter, in *startArgs) error 
 			}
 		}
 		agent := cmp.Or(in.Agent, c.agent)
-		if in.Provider == "" && in.Model == "" && in.Via == nil {
+		if in.Provider == "" && in.Via == nil {
+			// A model named alone runs through the default's provider, if
+			// that provider runs it.
 			for _, l := range layers {
-				if m := agentDefault(l, agent).GetModel(); m != nil && a.canRun(tx, agent, m.GetProvider(), m.GetModel()) {
-					in.Provider, in.Model = cmp.Or(m.GetProvider(), ownProvider), m.GetModel()
-					break
+				m := agentDefault(l, agent).GetModel()
+				if m == nil || !a.canRun(tx, agent, m.GetProvider(), cmp.Or(in.Model, m.GetModel())) {
+					continue
 				}
+				in.Provider = cmp.Or(m.GetProvider(), ownProvider)
+				in.Model = cmp.Or(in.Model, m.GetModel())
+				break
 			}
 		}
 		if in.Effort == "" {

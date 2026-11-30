@@ -49,6 +49,10 @@ func TestStartedSessionsFollowTheDefaults(t *testing.T) {
 	if got := run(start(map[string]any{})); got != "gate/"+pid+"/net-model/" {
 		t.Fatalf("network default: %s", got)
 	}
+	// A model named alone still runs through the default's provider.
+	if got := run(start(map[string]any{"model": "named-model"})); got != "gate/"+pid+"/named-model/" {
+		t.Fatalf("model named alone: %s", got)
+	}
 	// The project's override wins, part by part, but a provider this Node
 	// does not have is passed over.
 	other := "otheraaaaaaaaaaaaaaaaaaaaa"
