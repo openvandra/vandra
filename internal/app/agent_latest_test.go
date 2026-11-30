@@ -70,3 +70,32 @@ func TestNewestReleasesOfAddedAgentsAreChecked(t *testing.T) {
 		t.Fatal("the newest release of a removed agent was asked for")
 	}
 }
+
+// An agent updated to the newest release since it was learned is not
+// offered that release again until the next check.
+func TestAnUpdatedAgentIsNotOfferedTheReleaseItHas(t *testing.T) {
+	rel := &releases{version: "2.0.0"}
+	var machine *fakeMachine
+	npm := func(version string) []agentfind.Observation {
+		return []agentfind.Observation{{Fingerprint: version, Installation: &apppb.AgentInstallation{Id: "aaaaaaaaaaaaaaaa", Path: "/opt/alpha", Version: version,
+			Method: apppb.InstallMethod_INSTALL_METHOD_NPM, Availability: apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE}}}
+	}
+	f, _ := newManagedWith(t, func(m *manager, fm *fakeMachine) {
+		machine = fm
+		m.check = rel.check
+		m.newer = func(installed, latest string) *bool { b := installed < latest; return &b }
+		fm.programs["alpha"] = npm("1.0.0")
+	})
+	f.app.mgr.reconcile(f.ctx)
+	f.app.mgr.checkLatest(f.ctx)
+	machine.programs["alpha"] = npm("2.0.0")
+	f.app.mgr.reconcile(f.ctx)
+	var row apppb.AgentInstallations
+	if err := proto.Unmarshal(f.rows(agentInstallations)["alpha"], &row); err != nil {
+		t.Fatal(err)
+	}
+	inst := row.GetCandidates()[0]
+	if inst.GetVersion() != "2.0.0" || inst.GetLatest().GetNewer() {
+		t.Fatalf("after updating: %v", inst)
+	}
+}

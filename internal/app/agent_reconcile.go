@@ -350,7 +350,15 @@ func (m *manager) publishFound(ctx context.Context, found map[string][]agentfind
 			row := &apppb.AgentInstallations{CheckedMs: now, Problem: problems[id]}
 			for _, o := range obs {
 				inst := proto.Clone(o.Installation).(*apppb.AgentInstallation)
-				inst.Latest = latest[id][inst.GetId()]
+				// Whether it is newer is against the version found now:
+				// an update since the release was learned has caught up.
+				if l := latest[id][inst.GetId()]; l != nil {
+					l = proto.Clone(l).(*apppb.AgentLatest)
+					if l.GetVersion() != "" {
+						l.Newer = m.newer(inst.GetVersion(), l.GetVersion())
+					}
+					inst.Latest = l
+				}
 				inst.Updatable = m.updatable(recipe, inst) == nil
 				row.Candidates = append(row.Candidates, inst)
 			}
