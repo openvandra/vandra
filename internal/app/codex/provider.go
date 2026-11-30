@@ -1,6 +1,8 @@
 package codex
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -17,12 +19,15 @@ func (*Agent) ProviderDialects() []string { return []string{"openai.responses"} 
 // ClaudeAccount: Codex cannot run on one.
 func (*Agent) ClaudeAccount() bool { return false }
 
-// providerID is the id Codex knows p by; empty for its own.
+// providerID is the id Codex knows p by, one for each URL and key file a
+// save gives it, so that a thread defined with those a save replaced is
+// not used again; empty for its own.
 func providerID(p *app.Provider) string {
 	if p == nil {
 		return ""
 	}
-	return providerPrefix + p.ID
+	h := sha256.Sum256([]byte(p.BaseURL + "\x00" + p.SecretFile))
+	return providerPrefix + p.ID + "-" + hex.EncodeToString(h[:4])
 }
 
 // fits says whether a thread running with provider got runs with want: a
