@@ -18,9 +18,11 @@ import {
   elsewhereSince,
   forkPoint,
   keptByFork,
+  rewindPoint,
   rows,
   runningSince,
   startsTurn,
+  turnRecords,
 } from "./turns.ts";
 
 const epoch = new Uint8Array([1]);
@@ -608,6 +610,52 @@ describe("forking", () => {
       4,
     );
     expect(ids(create(SessionSchema, { forkFrom: "o" }))).toHaveLength(4);
+    // Kept through an item before what was read, none of it is shown.
+    expect(ids(create(SessionSchema, { forkFrom: "o", forkAt: "a0" }))).toEqual([]);
+  });
+});
+
+describe("rewinding", () => {
+  // Three turns, each a user's message and the agent's answer; the
+  // second's answer is only a thought.
+  const entries = [
+    user("u1", 0),
+    agent("a1", 1),
+    user("u2", 2),
+    { id: "t2", live: false, kind: "reasoning", text: "", at: 3 } as Entry,
+    user("u3", 4),
+    agent("a3", 5),
+  ];
+  const records = [0, 2, 4].map((start, i) =>
+    create(TurnSchema, {
+      ...record(start, TurnStatus.COMPLETED, 1),
+      id: turnId(BigInt(i + 1)),
+    }),
+  );
+  const shown = rows(entries, idle(), records, 0n, epoch);
+  const at = (id: string) =>
+    rewindPoint(
+      shown,
+      shown.findIndex((r) => r.kind === "user" && r.entry.id === id),
+    );
+
+  it("takes a message back to its agent's last word before it, with its turn", () => {
+    expect(at("u2")).toEqual({ at: "a1", turn: turnId(2n) });
+    // The first, back to nothing.
+    expect(at("u1")).toEqual({ at: "", turn: turnId(1n) });
+  });
+
+  it("does not take back past a turn with nothing of the agent's to keep", () => {
+    expect(at("u3")).toBeUndefined();
+    expect(rewindPoint(shown, 1)).toBeUndefined();
+  });
+
+  it("leaves out the records of turns taken back", () => {
+    const rewound = create(TurnSchema, { id: turnId(3n), rewound: true });
+    const kept = turnRecords(
+      [records[0]!, rewound].map((r) => ({ data: toBinary(TurnSchema, r) })),
+    );
+    expect(kept.map((r) => r.id)).toEqual([turnId(1n)]);
   });
 });
 

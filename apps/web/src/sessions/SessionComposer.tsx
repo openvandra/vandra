@@ -55,6 +55,9 @@ export type ComposerStatus = "ready" | "running" | "stopping";
 // Files yet uploaded come too, as data, and are uploaded again.
 export type SessionComposerHandle = {
   load: (text: string, attachments: SentFile[], waiting?: { name: string; data: Blob }[]) => void;
+  // edit puts a sent message in the box in the draft's place, kept to be
+  // put back if the edit is cancelled (editing).
+  edit: (text: string, attachments: SentFile[]) => void;
 };
 
 // ComposerState is a message box's draft, its files, and its sending:
@@ -144,6 +147,7 @@ function SessionComposerBox({
   onAsideChange,
   inlineFiles = false,
   voice,
+  editing,
 }: {
   state: ComposerState;
   ref?: Ref<SessionComposerHandle>;
@@ -185,6 +189,9 @@ function SessionComposerBox({
   inlineFiles?: boolean;
   // voice is the Node words are dictated to, where it has an engine.
   voice?: Remote;
+  // editing, given, says a sent message is being edited, put in the box by
+  // edit; onCancel is told when the edit is let go.
+  editing?: { onCancel: () => void };
 }) {
   const { setDraft, error, setError, files, sending, machine } = state;
   const draft = useDraft(state.draft);
@@ -192,7 +199,15 @@ function SessionComposerBox({
   // The directory of a new conversation being picked to mention.
   const [starting, setStarting] = useState<string>();
   const actions = useRef<ComposerActions>(null);
+  // The draft an edit took the place of.
+  const beforeEdit = useRef<ComposerValue>([]);
   useImperativeHandle(ref, () => ({
+    edit(text, attachments) {
+      setDraft((current) => {
+        if (!editing) beforeEdit.current = current;
+        return placeFiles(text, attachments, files.load(attachments));
+      });
+    },
     load(text, attachments, waiting = []) {
       const value: ComposerValue = [
         ...placeFiles(text, attachments, files.load(attachments)),
@@ -270,6 +285,16 @@ function SessionComposerBox({
             files.keep(v);
           }}
           onSubmit={submit}
+          {...(editing
+            ? {
+                editing: true,
+                onCancelEdit: () => {
+                  setDraft(beforeEdit.current);
+                  beforeEdit.current = [];
+                  editing.onCancel();
+                },
+              }
+            : {})}
           {...(onStop ? { onStop } : {})}
           status={status}
           followUp="queue"
@@ -301,6 +326,8 @@ function SessionComposerBox({
               more: (n) => (n === 1 ? t("files.moreOne") : t("files.more", { n: String(n) })),
               stop: t("session.stop"),
               attach: t("files.attach"),
+              editing: t("message.editing"),
+              editingDetail: t("message.editingDetail"),
             } satisfies Partial<ComposerLabels>
           }
         >

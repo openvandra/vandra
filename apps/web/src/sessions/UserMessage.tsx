@@ -3,6 +3,7 @@ import {
   CheckListIcon,
   File01Icon,
   MoreHorizontalIcon,
+  PencilEdit02Icon,
   RepeatIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -25,6 +26,7 @@ import {
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import {
   UserMessage as Message,
+  UserMessageAction,
   UserMessageCommand,
   UserMessageFooter,
   type UserMessageLabels,
@@ -49,12 +51,16 @@ export const UserMessage = memo(function UserMessage({
   entry: e,
   footer,
   footerShown = false,
+  onEdit,
 }: {
   entry: Entry & { kind: "message" };
   // footer says something of the message under it, e.g. what it waits for;
   // footerShown shows it always, not only while the message is pointed at.
   footer?: ReactNode;
   footerShown?: boolean;
+  // onEdit, given, edits the message: the conversation is taken back to
+  // before it once the edit is sent.
+  onEdit?: (id: string) => void;
 }) {
   const [open, setOpen] = useFold(`${e.id}:clamp`, false);
   const envelope =
@@ -140,9 +146,14 @@ export const UserMessage = memo(function UserMessage({
             </UserMessageText>
           )
         )}
-        {footer && (
+        {(footer || onEdit) && (
           <UserMessageFooter {...(footerShown && { className: "opacity-100" })}>
             {footer}
+            {onEdit && (
+              <UserMessageAction label={t("message.edit")} onClick={() => onEdit(e.id)}>
+                <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
+              </UserMessageAction>
+            )}
           </UserMessageFooter>
         )}
       </Message>

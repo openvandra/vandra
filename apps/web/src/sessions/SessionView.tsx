@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { NodeIdentity, SessionUsage as SessionUsageRow } from "@vandra/app";
@@ -8,7 +8,6 @@ import {
   COMMANDS,
   decodeItem,
   decodeSessionCommands,
-  decodeTurn,
   earlierCount,
   newId,
   openingPlace,
@@ -119,7 +118,16 @@ import { HandoffWelcome } from "./TemporaryDevice.tsx";
 import { TranscriptLoading } from "./TranscriptLoading.tsx";
 import { TranscriptReading } from "./TranscriptReading.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
-import { elsewhereSince, keptByFork, type Row, rows, runningSince, startsTurn } from "./turns.ts";
+import {
+  elsewhereSince,
+  keptByFork,
+  type Row,
+  rewindPoint,
+  rows,
+  runningSince,
+  startsTurn,
+  turnRecords,
+} from "./turns.ts";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
 import { pendingUnsent } from "./unsent.ts";
@@ -243,6 +251,9 @@ export function SessionView({
   const forkRef = useRef(forkNow);
   forkRef.current = forkNow;
   const fork = useCallback((at: string) => forkRef.current(at), []);
+  // editing is the sent message being edited: where the conversation is
+  // taken back to once the edit is sent.
+  const [editing, setEditing] = useState<{ at: string; turn: string }>();
   const [compactError, setCompactError] = useState("");
   const compact = async () => {
     const out = await commands.compact(session.id);
@@ -269,6 +280,7 @@ export function SessionView({
   const live = useLiveItems(client, session.id);
   const queue = useSessionQueue(client, session.id, nodeKey);
   const turnRows = useCollection(client, turnsCollection(session.id), nodeKey) ?? noRows;
+  const records = useMemo(() => turnRecords(turnRows), [turnRows]);
   // Decoded once per transcript change, not on every live update.
   const items = useMemo(
     () => keptByFork(logEntries.map(decodeItem), session),
@@ -276,7 +288,6 @@ export function SessionView({
   );
   const shownBefore = useRef<Row[]>([]);
   const shown = useMemo(() => {
-    const records = turnRows.map((r) => decodeTurn(r.data));
     const transcript = items;
     const streaming = live;
     const entries = conversation(
@@ -292,7 +303,7 @@ export function SessionView({
     const next = keepRows(shownBefore.current, rows(entries, session, records, base, epoch));
     shownBefore.current = next;
     return next;
-  }, [items, base, epoch, live, turnRows, session, queue.starting]);
+  }, [items, base, epoch, live, records, session, queue.starting]);
   // openCall takes the reader to a tool call, opened: e.g. a subagent's,
   // whose details show what it did.
   const setFold = useSetFold();
@@ -356,12 +367,8 @@ export function SessionView({
     [selecting, items, fromOnly, selectionMode, selection.length, selected],
   );
   const since = useMemo(
-    () =>
-      runningSince(
-        session,
-        turnRows.map((r) => decodeTurn(r.data)),
-      ) ?? elsewhereSince(session),
-    [session, turnRows],
+    () => runningSince(session, records) ?? elsewhereSince(session),
+    [session, records],
   );
   const requests = useMemo(
     () => all.filter((r) => r.sessionId === session.id && !r.answer),
@@ -399,6 +406,48 @@ export function SessionView({
   const taskIndex = useTasks(shown, runningCalls, session.asks);
   const work = useMemo(() => backgroundWork(session), [session]);
   const last = shown.at(-1);
+  // The user's messages that can be edited, taking the conversation back:
+  // at rest, on its agent's own interface, with nothing waiting.
+  const rewindable =
+    !!agent?.fork &&
+    session.state === SessionState.IDLE &&
+    !session.elsewhere &&
+    !session.removed &&
+    session.background.length === 0 &&
+    queue.entries.length === 0;
+  const editable = useMemo(
+    () =>
+      new Set(
+        rewindable
+          ? shown.flatMap((r, i) =>
+              r.kind === "user" && !r.entry.live && rewindPoint(shown, i) ? [r.entry.id] : [],
+            )
+          : [],
+      ),
+    [rewindable, shown],
+  );
+  const editNow = (id: string) => {
+    const i = shown.findIndex((r) => r.kind === "user" && r.entry.id === id);
+    const point = rewindPoint(shown, i);
+    const row = shown[i];
+    if (!point || row?.kind !== "user") return;
+    const sent = records.find((r) => r.id === point.turn)?.attachments ?? [];
+    setEditing(point);
+    composer.current?.edit(
+      row.entry.text,
+      sent.map(({ blob, name, at }) => ({ blob, name, at })),
+    );
+  };
+  const editRef = useRef(editNow);
+  editRef.current = editNow;
+  const edit = useCallback((id: string) => editRef.current(id), []);
+  // rewound takes the conversation back for the edit being sent, if one is.
+  const rewound = async (): Promise<CommandOutcome | undefined> => {
+    if (!editing) return undefined;
+    const out = await commands.rewind(session.id, editing.at, editing.turn);
+    if (out.accepted) setEditing(undefined);
+    return out.accepted ? undefined : out;
+  };
   const pending = useMemo(() => pendingUnsent(unsent, session.id), [unsent, session.id]);
   // Until the agent shows something of its turn.
   const working =
@@ -407,14 +456,7 @@ export function SessionView({
     !(last?.kind === "turn" && last.state === "running") &&
     !(last?.kind === "compaction" && last.entry.live);
   // A compaction says so until the agent shows its own.
-  const summarizing = useMemo(
-    () =>
-      compacting(
-        session,
-        turnRows.map((r) => decodeTurn(r.data)),
-      ),
-    [session, turnRows],
-  );
+  const summarizing = useMemo(() => compacting(session, records), [session, records]);
 
   const composerState = useComposerState(uploader(commands), undefined, machineName);
   // composerBox is the session's message box: under the conversation
@@ -433,17 +475,22 @@ export function SessionView({
       }
       status={composerStatus(session)}
       canSend={(text, files) => canSend(session, queue.entries.length, text, files)}
-      onSend={(text, attachments, steer) => {
+      onSend={async (text, attachments, steer) => {
+        const refused = await rewound();
+        if (refused) return refused;
         setSends((n) => n + 1);
         return commands.send(session.id, text, attachments, steer);
       }}
       // Kept, a message goes at once with its files, uploaded after.
       {...(kept && {
-        onSendFiles: (text: string, files: MessageFile[], steer: boolean) => {
+        onSendFiles: async (text: string, files: MessageFile[], steer: boolean) => {
+          const refused = await rewound();
+          if (refused) return refused;
           setSends((n) => n + 1);
           return kept.sendMessage(session.id, text, files, steer);
         },
       })}
+      {...(editing ? { editing: { onCancel: () => setEditing(undefined) } } : {})}
       upload={uploader(commands)}
       inlineFiles={agent?.inlineFiles ?? false}
       voice={client}
@@ -644,6 +691,9 @@ export function SessionView({
                             // A conversation its agent has yet to write down
                             // has nothing to copy.
                             onFork={agent?.fork && session.native ? fork : undefined}
+                            onEdit={
+                              row.kind === "user" && editable.has(row.entry.id) ? edit : undefined
+                            }
                           />
                         ))}
                         {pending.map((u) => (
@@ -858,6 +908,7 @@ const ConversationRow = memo(function ConversationRow({
   since,
   connection,
   onFork,
+  onEdit,
 }: {
   row: Row;
   last: boolean;
@@ -865,12 +916,13 @@ const ConversationRow = memo(function ConversationRow({
   since: number | undefined;
   connection: LinkLoss | undefined;
   onFork: ((at: string) => void) | undefined;
+  onEdit: ((id: string) => void) | undefined;
 }) {
   const id = row.kind === "turn" ? row.id : row.entry.id;
   return (
     <MessageScrollerItem messageId={id}>
       {row.kind === "user" ? (
-        <UserMessage entry={row.entry} />
+        <UserMessage entry={row.entry} {...(onEdit ? { onEdit } : {})} />
       ) : row.kind === "compaction" ? (
         <Compaction entry={row.entry} />
       ) : (

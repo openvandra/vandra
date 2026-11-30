@@ -145,6 +145,23 @@ try {
     "nodes: the conversation link opened in a second tab, and its turn reached the first",
   );
 
+  // Edited, the second message takes the conversation back to before it,
+  // through the agent, and goes again as written now.
+  await page
+    .locator("[data-slot=user-message]")
+    .filter({ hasText: "From the link" })
+    .getByRole("button", { name: "Edit from here", exact: true })
+    .click();
+  const box = page.getByRole("textbox", { name: "Message the agent", exact: true });
+  await page.getByText("Editing your message").waitFor();
+  assert.equal((await box.textContent())?.trim(), "From the link");
+  await box.fill("Edited");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("You said: Edited", { exact: true }).waitFor();
+  await page.getByText("You said: From the link", { exact: true }).waitFor({ state: "detached" });
+  await page.getByText(`You said: ${prompt}`, { exact: true }).waitFor();
+  console.log("nodes: an edited message took the conversation back and went again");
+
   const key = await deviceKey();
   assert.match(key, /^[0-9a-f]{64}$/);
   await report("session", session);

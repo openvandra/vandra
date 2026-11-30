@@ -8,13 +8,7 @@ import {
   PencilEdit02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  decodeItem,
-  decodeRequest,
-  decodeTurn,
-  type Shared,
-  SharedSessionSchema,
-} from "@vandra/app";
+import { decodeItem, decodeRequest, type Shared, SharedSessionSchema } from "@vandra/app";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   AgentAppColumn,
@@ -84,6 +78,7 @@ import {
 import { SessionTools } from "./SessionTools.tsx";
 import { ShareEnded } from "./ShareEnded.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
+import { turnRecords } from "./turns.ts";
 import { keyedFiles, UserMessage } from "./UserMessage.tsx";
 import { useGuestTranscript } from "./useGuestTranscript.ts";
 
@@ -183,7 +178,7 @@ function GuestContent({
   const namespace = `share/${shareId(shared.id)}`;
   const requestsRows = useCollection(client, `${namespace}/requests`) ?? noRows;
   const turnRows = useCollection(client, `${namespace}/turns`) ?? noRows;
-  const records = useMemo(() => turnRows.map((r) => decodeTurn(r.data)), [turnRows]);
+  const records = useMemo(() => turnRecords(turnRows), [turnRows]);
   const frozen = shared.grant!.scope?.kind.case === "snapshot";
   const { entries, base, epoch, loading, loadEarlier } = useGuestTranscript(
     client,

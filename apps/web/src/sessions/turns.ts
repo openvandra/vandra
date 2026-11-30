@@ -1,5 +1,6 @@
 import {
   decodeItem,
+  decodeTurn,
   type Guest,
   type Session,
   SessionState,
@@ -20,7 +21,8 @@ type TurnState = "running" | "done" | "error" | "stopped";
 // agent's turn (what it did and said until the next user message), or a
 // compaction, which divides turns.
 export type Row =
-  | { kind: "user"; entry: Entry & { kind: "message" } }
+  // turn is the id of the turn record the user's message started, if found.
+  | { kind: "user"; entry: Entry & { kind: "message" }; turn?: string }
   | {
       kind: "turn";
       id: string;
@@ -265,7 +267,11 @@ export function rows(
           ? undefined
           : starts.get(e.at);
       asked = e.timeMs;
-      out.push({ kind: "user", entry: record?.guest ? { ...e, guest: record.guest } : e });
+      out.push({
+        kind: "user",
+        entry: record?.guest ? { ...e, guest: record.guest } : e,
+        ...(record ? { turn: record.id } : {}),
+      });
       continue;
     }
     if (e.kind === "compaction") {
@@ -377,10 +383,32 @@ export function forkPoint(row: Row & { kind: "turn" }): string | undefined {
   return row.entries.findLast((e) => e.kind === "message" && e.role === "agent" && !e.live)?.id;
 }
 
+// rewindPoint is where a session is taken back to, to edit the user's
+// message at rows[i] (Row "user"): through the last its agent said before
+// it, nothing if no turn came before, with the turn the message started.
+// None where the turn before it has no message of the agent's to keep
+// through, as one stopped before it said anything.
+export function rewindPoint(rows: Row[], i: number): { at: string; turn: string } | undefined {
+  const row = rows[i];
+  if (row?.kind !== "user") return undefined;
+  const turn = row.turn ?? "";
+  const before = rows.slice(0, i).findLast((r) => r.kind === "turn");
+  if (!before) return { at: "", turn };
+  const at = forkPoint(before);
+  return at ? { at, turn } : undefined;
+}
+
+// turnRecords are a session's turn records, from its rows, but those its
+// conversation was taken back from before: what they said is gone.
+export const turnRecords = (rows: readonly { data: Uint8Array }[]): Turn[] =>
+  rows.map((r) => decodeTurn(r.data)).filter((t) => !t.rewound);
+
 // keptByFork is what a session shows of its transcript: a copy its first
 // turn has yet to make shows its original's, through the item it keeps.
+// Read back from its end, the original's items before it are those shown;
+// none, while the item is earlier than what was read.
 export function keptByFork<T extends { id: string }>(items: T[], s: Session): T[] {
   if (s.native || !s.forkFrom || !s.forkAt) return items;
   const at = items.findIndex((it) => it.id === s.forkAt);
-  return at < 0 ? items : items.slice(0, at + 1);
+  return at < 0 ? [] : items.slice(0, at + 1);
 }

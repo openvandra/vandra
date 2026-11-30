@@ -103,6 +103,7 @@ import {
   ResolveProviderSchema,
   RetrySessionSchema,
   RevokeDeviceSchema,
+  RewindSessionSchema,
   SaveProviderSchema,
   type Scratch,
   ScratchSchema,
@@ -672,6 +673,13 @@ export class AppCommands {
 
   startSession(sessionId: string): Promise<CommandOutcome> {
     return this.#send("session.start", StartSessionSchema, { sessionId });
+  }
+
+  // rewind takes session sessionId back to before a message of its user's:
+  // keeping its transcript through item at, nothing if empty, and marking
+  // turn, the message's turn, and those after it rewound.
+  rewind(sessionId: string, at: string, turn: string): Promise<CommandOutcome> {
+    return this.#send("session.rewind", RewindSessionSchema, { sessionId, at, turn });
   }
 
   // retry resumes now a session whose failed turn the Node will resume, or,
