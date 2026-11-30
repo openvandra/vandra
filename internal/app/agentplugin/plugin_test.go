@@ -173,6 +173,20 @@ func (testAgent) Processes(context.Context) (map[string]int, error) {
 	return map[string]int{"s1": 4242}, nil
 }
 
+func (testAgent) StopSession(_ context.Context, s app.SessionRef) error {
+	if s.ID != "s1" {
+		return errors.New("no process for " + s.ID)
+	}
+	return nil
+}
+
+func (testAgent) StartSession(_ context.Context, s app.SessionRef) error {
+	if s.Native == "" || len(s.Tools) != 1 {
+		return errors.New("start without its conversation or tools")
+	}
+	return nil
+}
+
 func (testAgent) Awake(s app.SessionRef) bool { return s.Native == "yes" }
 
 func (testAgent) FollowWoken(_ context.Context, s app.SessionRef, out app.Output) error {
@@ -360,6 +374,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		reflect.TypeFor[app.Resolver](), reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
 		reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
+		reflect.TypeFor[app.Stopping](),
 	} {
 		if !p.Declares(c) {
 			t.Fatalf("%v not declared", c)
@@ -394,6 +409,16 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	}
 	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != 4242 || len(got) != 1 {
 		t.Fatalf("processes: %v %v", got, err)
+	}
+
+	if err := p.StopSession(t.Context(), app.SessionRef{ID: "s1"}); err != nil {
+		t.Fatalf("stop-session: %v", err)
+	}
+	if err := p.StopSession(t.Context(), app.SessionRef{ID: "s2"}); err == nil {
+		t.Fatal("stop-session lost the agent's error")
+	}
+	if err := p.StartSession(t.Context(), app.SessionRef{ID: "s1", Native: "n1", Tools: []app.Tool{{Name: "look"}}}); err != nil {
+		t.Fatalf("start-session: %v", err)
 	}
 
 	if !p.Awake(app.SessionRef{Native: "yes"}) || p.Awake(app.SessionRef{Native: "no"}) {

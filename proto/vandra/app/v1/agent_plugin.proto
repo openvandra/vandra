@@ -47,6 +47,8 @@ import "vandra/app/v1/bridge.proto";
 //   detach          PluginEmpty, PluginEmpty
 //   sign-in         PluginSignIn, PluginSignInResult     capability "sign_in"
 //   stop-resting    PluginEmpty, PluginEmpty             capability "resting"
+//   stop-session    PluginSessionRef, PluginEmpty        capability "stops"
+//   start-session   PluginSessionRef, PluginEmpty        capability "stops"
 //
 // "stop-resting" ends the processes the plugin keeps between turns for
 // its sessions, with their holders, as the Node needs before it replaces
@@ -54,6 +56,14 @@ import "vandra/app/v1/bridge.proto";
 // runs and none of its sessions has background tasks. The next turn of a
 // session starts its process anew. A plugin that keeps none between turns
 // does not declare "resting"; the Node then only closes it.
+//
+// "stop-session" ends the process the plugin keeps for a session, with its
+// holder, whatever it carries; the Node calls it only while no turn of
+// the session runs. "start-session" starts that process at rest, resuming
+// the session as its next turn would, with the session given as for a
+// turn but for turn; the next turn takes it as it would one kept from the
+// turn before. A plugin declares "stops" only where it keeps a process of
+// a session's own between turns, and "processes" with it.
 //
 // A plugin whose account may permit only some uses also declares
 // "restricts": until its "account" first answers, the Node starts no turn

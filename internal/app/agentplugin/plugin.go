@@ -264,6 +264,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return true
 	case reflect.TypeFor[app.Running]():
 		return has(capRunning)
+	case reflect.TypeFor[app.Stopping]():
+		return has(capStops)
 	case reflect.TypeFor[app.Resumable]():
 		return info.GetResume() != ""
 	case reflect.TypeFor[app.Interleaving]():
@@ -362,6 +364,14 @@ func (p *Plugin) RestrictsUses() {}
 
 func (p *Plugin) StopResting(ctx context.Context) error {
 	return p.call(ctx, "stop-resting", &apppb.PluginEmpty{}, nil)
+}
+
+func (p *Plugin) StopSession(ctx context.Context, s app.SessionRef) error {
+	return p.call(ctx, "stop-session", sessionOut(s), nil)
+}
+
+func (p *Plugin) StartSession(ctx context.Context, s app.SessionRef) error {
+	return p.call(ctx, "start-session", sessionOut(s), nil)
 }
 
 func (p *Plugin) SignIn(ctx context.Context, challenge func(app.SignInChallenge) error) (bool, string, error) {

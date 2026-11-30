@@ -126,6 +126,8 @@ import {
   SetRelaysSchema,
   SetScratchSchema,
   type StartChoiceSchema,
+  StartSessionSchema,
+  StopSessionSchema,
   TakeOverSchema,
   type TranscriptLoad,
   TranscriptLoadSchema,
@@ -660,6 +662,16 @@ export class AppCommands {
 
   cancel(sessionId: string): Promise<CommandOutcome> {
     return this.#send("session.cancel", CancelTurnSchema, { sessionId });
+  }
+
+  // stopSession ends a session's agent process, and the turn it runs;
+  // startSession starts it again at rest. Only for agents that say "stops".
+  stopSession(sessionId: string): Promise<CommandOutcome> {
+    return this.#send("session.stop", StopSessionSchema, { sessionId });
+  }
+
+  startSession(sessionId: string): Promise<CommandOutcome> {
+    return this.#send("session.start", StartSessionSchema, { sessionId });
   }
 
   // retry resumes now a session whose failed turn the Node will resume, or,

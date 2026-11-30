@@ -86,6 +86,10 @@ func (a *App) step(ctx context.Context, id string) error {
 		t := a.active[id]
 		a.mu.Unlock()
 		running, seen = t, s
+		if t == nil && a.stopBusy(id) {
+			// Looked at again once its process has stopped or started.
+			return nil
+		}
 		var agent Agent
 		if t == nil {
 			l, gated := a.gens.tryAcquire(s.GetAgent())
@@ -250,6 +254,15 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.turns.Go(func() { a.applyChange(ctx, id, running, c) })
 		}
 	}
+	if err == nil && start == nil && running == nil && held != nil && seen.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+		if ask, ok := a.takeStop(id, false); ok {
+			a.turns.Go(func() { a.doStop(ctx, id, ask, held) })
+			return nil
+		}
+	}
+	if err == nil && start != nil {
+		a.takeStop(id, true)
+	}
 	if err != nil || start == nil {
 		if held != nil {
 			held.release()
@@ -403,6 +416,10 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	})
 	if a.liveLogs.end(id, t) {
 		a.srv.LogChanged(liveLog(id))
+	}
+	if a.stopAsked(id) {
+		// Its process stops now the turn has ended.
+		a.touch(id)
 	}
 	// One the agent began that failed may have left it awake to begin it
 	// again: its next news, not this end, follows it.

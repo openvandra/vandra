@@ -28,6 +28,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.send":           handler(a.sendOwn),
 		"session.compact":        handler(a.compact),
 		"session.cancel":         handler(a.cancel),
+		"session.stop":           handler(a.stopProcess),
+		"session.start":          handler(a.startProcess),
 		"session.retry":          handler(a.retrySession),
 		"request.answer":         a.answerRequest,
 		"session.takeOver":       handler(a.takeOver),
@@ -374,6 +376,15 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 	if s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING {
 		return &state.Rejection{Code: "not_running", Message: "no turn to cancel"}
 	}
+	if err := a.endTurn(tx, s); err != nil {
+		return err
+	}
+	return saveSession(tx, s)
+}
+
+// endTurn ends s's running turn: one not yet handed to the agent at once,
+// one it runs as the agent stops. The caller saves s.
+func (a *App) endTurn(tx state.Tx, s *apppb.Session) error {
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return err
@@ -394,7 +405,7 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 		s.State = apppb.SessionState_SESSION_STATE_CANCELLING
 		a.touch(s.GetId())
 	}
-	return saveSession(tx, s)
+	return nil
 }
 
 func (a *App) answer(tx state.Tx, m *apppb.AnswerRequest) error {

@@ -1,0 +1,168 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// maxStops bounds the sessions whose processes are asked to stop or start
+// and not yet done.
+const maxStops = 16
+
+// Stopping is an agent that keeps a process of each session's own between
+// turns, which the user may stop and start.
+type Stopping interface {
+	// StopSession ends s's process, whatever it carries; it is called only
+	// while no turn of s runs.
+	StopSession(ctx context.Context, s SessionRef) error
+	// StartSession starts s's process at rest, resuming s as its next turn
+	// would; s is given as for a turn.
+	StartSession(ctx context.Context, s SessionRef) error
+}
+
+// stopAsk is what a session's process is asked to do: start, or stop.
+type stopAsk struct {
+	start bool
+}
+
+func (a *App) stopProcess(tx state.Tx, m *apppb.StopSession) error {
+	s, err := a.stoppable(tx, m.GetSessionId())
+	if err != nil {
+		return err
+	}
+	if s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+		if err := a.endTurn(tx, s); err != nil {
+			return err
+		}
+	}
+	if err := a.askStop(s.GetId(), stopAsk{}); err != nil {
+		return err
+	}
+	return saveSession(tx, s)
+}
+
+func (a *App) startProcess(tx state.Tx, m *apppb.StartSession) error {
+	s, err := a.stoppable(tx, m.GetSessionId())
+	if err != nil {
+		return err
+	}
+	if s.GetNative() == "" {
+		return invalid("the session has no conversation to resume yet")
+	}
+	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
+		return &state.Rejection{Code: "running", Message: "a turn runs the session's process"}
+	}
+	return a.askStop(s.GetId(), stopAsk{start: true})
+}
+
+// stoppable loads session id, one whose agent keeps it a process to stop
+// and start.
+func (a *App) stoppable(tx state.Tx, id string) (*apppb.Session, error) {
+	s, err := loadSession(tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := as[Stopping](a.agent(s.GetAgent())); !ok {
+		return nil, &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " keeps no process of a session's own on this Node"}
+	}
+	return s, nil
+}
+
+// askStop records what session id's process is asked to do, the last ask
+// replacing one not yet taken, for step to take once no turn runs.
+func (a *App) askStop(id string, ask stopAsk) error {
+	a.mu.Lock()
+	_, asked := a.stopAsks[id]
+	if !asked && len(a.stopAsks)+len(a.stopping) >= maxStops {
+		a.mu.Unlock()
+		return &state.Rejection{Code: "busy", Message: "too many processes are being stopped or started"}
+	}
+	a.stopAsks[id] = ask
+	a.mu.Unlock()
+	a.touch(id)
+	return nil
+}
+
+// stopBusy says whether session id's process is being stopped or started
+// now, while which no turn of it starts.
+func (a *App) stopBusy(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, busy := a.stopping[id]
+	return busy
+}
+
+// stopAsked says whether session id's process is asked to stop or start.
+func (a *App) stopAsked(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, asked := a.stopAsks[id]
+	return asked
+}
+
+// takeStop takes what session id's process is asked to do, as no turn of
+// it runs; with started, a turn begins instead, which starts its process
+// itself, and the ask is dropped.
+func (a *App) takeStop(id string, started bool) (stopAsk, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	ask, ok := a.stopAsks[id]
+	if !ok {
+		return stopAsk{}, false
+	}
+	delete(a.stopAsks, id)
+	if started {
+		return stopAsk{}, false
+	}
+	a.stopping[id] = struct{}{}
+	return ask, true
+}
+
+// doStop does ask with session id's process, on the agent l leases, and lets
+// the session go on.
+func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
+	defer func() {
+		l.release()
+		a.mu.Lock()
+		delete(a.stopping, id)
+		a.mu.Unlock()
+		a.touch(id)
+		a.pokeProcesses()
+	}()
+	st, ok := as[Stopping](l.Agent)
+	if !ok {
+		return
+	}
+	var r SessionRef
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		r = ref(s)
+		if !ask.start {
+			return nil
+		}
+		provider, gone, err := a.provider(tx, s)
+		if err != nil {
+			return err
+		}
+		if gone {
+			return errors.New("the session's provider was removed")
+		}
+		r.Provider, r.Tools = provider, a.offeredTools()
+		return nil
+	})
+	if err == nil && ask.start {
+		err = st.StartSession(ctx, r)
+	} else if err == nil {
+		err = st.StopSession(ctx, r)
+	}
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("session process", "session", id, "start", ask.start, "error", err)
+	}
+}

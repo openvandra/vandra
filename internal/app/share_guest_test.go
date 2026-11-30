@@ -276,7 +276,7 @@ func TestEveryGuestLevelRefusesTheNeverListAndForeignEnvelope(t *testing.T) {
 			q.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
 		}
 		_, p := f.invite(t, q)
-		for _, name := range []string{"session.permission", "session.model", "session.effort", "session.provider", "session.rename", "session.archive", "session.compact", "session.create", "session.fork", "project.add", "provider.save"} {
+		for _, name := range []string{"session.permission", "session.model", "session.effort", "session.provider", "session.rename", "session.archive", "session.compact", "session.stop", "session.start", "session.create", "session.fork", "project.add", "provider.save"} {
 			refused(t, "forbidden", f.command(p, name, &apppb.SendMessage{Text: "forbidden"}))
 		}
 		b, _ := proto.Marshal(&apppb.SendMessage{Text: "foreign"})

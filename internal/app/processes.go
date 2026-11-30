@@ -76,7 +76,9 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 // processFeed keeps a collection of agent processes as source measures
 // them every every, writing only rows that changed by more than a little.
 type processFeed struct {
-	every  time.Duration
+	every time.Duration
+	// poke has it measure again at once.
+	poke   <-chan struct{}
 	source func(ctx context.Context) (map[string]*apppb.AgentProcess, error)
 	// write puts the rows of set and deletes those of gone.
 	write func(ctx context.Context, set map[string]*apppb.AgentProcess, gone []string) error
@@ -107,7 +109,16 @@ func (f processFeed) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-f.poke:
 		}
+	}
+}
+
+// pokeProcesses has the processes loop measure them again now.
+func (a *App) pokeProcesses() {
+	select {
+	case a.processesPoke <- struct{}{}:
+	default:
 	}
 }
 
@@ -141,6 +152,7 @@ func moved(was, is uint64) bool {
 func (a *App) processesLoop(ctx context.Context) {
 	processFeed{
 		every:  processesEvery,
+		poke:   a.processesPoke,
 		source: a.processesNow,
 		write: func(ctx context.Context, set map[string]*apppb.AgentProcess, gone []string) error {
 			return a.srv.Update(ctx, func(tx state.Tx) error {

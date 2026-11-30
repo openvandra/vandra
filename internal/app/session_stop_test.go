@@ -1,0 +1,100 @@
+package app
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// stopGate is a gate that keeps a process per session: it tells calls of
+// each stop and start, with the session's native id, and whether a turn
+// ran meanwhile.
+type stopGate struct {
+	*gate
+	calls   chan string
+	turning *atomic.Int32
+}
+
+func (g stopGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
+	g.turning.Add(1)
+	defer g.turning.Add(-1)
+	return g.gate.Turn(ctx, s, p, out)
+}
+
+func (g stopGate) StopSession(_ context.Context, s SessionRef) error {
+	g.calls <- "stop:" + s.Native + g.during()
+	return nil
+}
+
+func (g stopGate) StartSession(_ context.Context, s SessionRef) error {
+	tools := ""
+	if len(s.Tools) > 0 {
+		tools = "+tools"
+	}
+	g.calls <- "start:" + s.Native + tools + g.during()
+	return nil
+}
+
+func (g stopGate) during() string {
+	if g.turning.Load() > 0 {
+		return " during a turn"
+	}
+	return ""
+}
+
+func (g stopGate) Processes(context.Context) (map[string]int, error) { return nil, nil }
+
+func stopFixture(t *testing.T) (*fixture, chan string) {
+	calls := make(chan string, 4)
+	f := newFixtureWith(t, func(g *gate) Agent {
+		g.bind = true
+		return stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}
+	})
+	return f, calls
+}
+
+func (f *fixture) called(calls <-chan string, want string) {
+	f.t.Helper()
+	select {
+	case got := <-calls:
+		if got != want {
+			f.t.Fatalf("agent was asked %q, want %q", got, want)
+		}
+	case <-f.ctx.Done():
+		f.t.Fatalf("agent never asked %q", want)
+	}
+}
+
+// Stop cancels the turn in flight and ends the process only once the turn
+// has; start resumes the conversation the session is bound to, with what
+// a turn gives the process.
+func TestStopEndsTheTurnThenTheProcessAndStartResumes(t *testing.T) {
+	f, calls := stopFixture(t)
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	f.reject("running", "session.start", &apppb.StartSession{SessionId: sid})
+	f.must("session.stop", &apppb.StopSession{SessionId: sid})
+	f.called(calls, "stop:n1")
+	f.waitIdle(sid)
+	if got := f.lastTurn(sid); got != "TURN_STATUS_CANCELLED" {
+		t.Fatalf("last turn %s", got)
+	}
+	f.must("session.start", &apppb.StartSession{SessionId: sid})
+	f.called(calls, "start:n1+tools")
+	f.must("session.send", send("next"))
+	f.started("next")
+}
+
+func TestStartNeedsAConversationAndStopsAnAgentThatKeepsProcesses(t *testing.T) {
+	f, _ := stopFixture(t)
+	create(f)
+	f.reject("invalid", "session.start", &apppb.StartSession{SessionId: sid})
+
+	plain := newFixture(t)
+	create(plain)
+	plain.reject("unavailable", "session.stop", &apppb.StopSession{SessionId: sid})
+	plain.reject("unavailable", "session.start", &apppb.StartSession{SessionId: sid})
+}

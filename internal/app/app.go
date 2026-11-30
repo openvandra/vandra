@@ -563,6 +563,13 @@ type App struct {
 	// Node, for the elsewhere loop.
 	takeOvers     chan takeOverAsk
 	elsewherePoke chan struct{}
+	// stopAsks are what sessions' processes are asked to do, and stopping
+	// the sessions whose processes are being stopped or started; guarded
+	// by mu.
+	stopAsks map[string]stopAsk
+	stopping map[string]struct{}
+	// processesPoke asks the processes loop to measure them again now.
+	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
 	backgroundPoke chan struct{}
 	// loadPoke asks the loading loop to look again.
@@ -625,6 +632,9 @@ func New(offered ...Offered) *App {
 		refresh:              make(chan struct{}, 1),
 		takeOvers:            make(chan takeOverAsk, 16),
 		elsewherePoke:        make(chan struct{}, 1),
+		stopAsks:             map[string]stopAsk{},
+		stopping:             map[string]struct{}{},
+		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		loadPoke:             make(chan struct{}, 1),
 		taskReads:            make(chan string, 16),
@@ -945,6 +955,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 			_, signIn := as[SignIner](gen.Agent)
 			inline, _ := as[Interleaving](o.Agent)
 			_, running := as[Running](o.Agent)
+			_, stops := as[Stopping](o.Agent)
 			state, problem := cur.GetState(), cur.GetProblem()
 			if _, ok := as[Accounted](o.Agent); !ok {
 				// Nothing to ask: it is ready as offered.
@@ -953,7 +964,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: o.Agent.Permissions(), Models: models[o.ID],
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, InlineFiles: inline != nil && inline.Interleaves(),
-				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running})
+				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running})
 			if err != nil {
 				return err
 			}

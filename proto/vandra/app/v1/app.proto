@@ -397,6 +397,9 @@ message Agent {
   // processes says the Node lists in "processes" each process it runs for
   // one of its sessions: one with no row there has none.
   bool processes = 22;
+  // stops says its sessions' processes stop and start by "session.stop"
+  // and "session.start".
+  bool stops = 23;
 }
 
 // Command "agent.own" turns an agent's own configuration on or off for its
@@ -1538,6 +1541,24 @@ message CompactSession {
 
 // Command "session.cancel" ends the running turn.
 message CancelTurn {
+  string session_id = 1;
+}
+
+// Command "session.stop" ends the session's agent process, cancelling the
+// turn it runs first, as "session.cancel" does; the conversation stays.
+// Its row in "processes" goes once the process has ended. One whose agent
+// keeps no process of its own for a session (Agent.stops) is rejected as
+// "unavailable"; too many stops and starts under way, as "busy".
+message StopSession {
+  string session_id = 1;
+}
+
+// Command "session.start" starts the agent process of a session at rest,
+// resuming its conversation, without a turn; its row in "processes" shows
+// once it runs. Rejected as "unavailable" as "session.stop" is; as
+// "running" while a turn runs, which starts the process itself; as
+// "invalid" before the session has a conversation to resume.
+message StartSession {
   string session_id = 1;
 }
 

@@ -51,6 +51,7 @@ const (
 	capResting  = "resting"
 	capRestrict = "restricts"
 	capRunning  = "processes"
+	capStops    = "stops"
 )
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -195,6 +196,17 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 	case "stop-resting":
 		if r, ok := a.(app.Resting); ok {
 			return nil, r.StopResting(ctx)
+		}
+	case "stop-session", "start-session":
+		if st, ok := a.(app.Stopping); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			if method == "stop-session" {
+				return nil, st.StopSession(ctx, sessionIn(&in))
+			}
+			return nil, st.StartSession(ctx, sessionIn(&in))
 		}
 	case "sign-in":
 		if si, ok := a.(app.SignIner); ok {
@@ -427,6 +439,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(resting, capResting)
 	_, running := a.(app.Running)
 	has(running, capRunning)
+	_, stops := a.(app.Stopping)
+	has(stops, capStops)
 	if r, ok := a.(app.Resumable); ok {
 		out.Resume = r.Resume()
 	}
