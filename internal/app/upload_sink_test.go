@@ -284,3 +284,32 @@ func TestUploadsAndCopiesShareTheDisk(t *testing.T) {
 		t.Fatalf("still held: %d bytes of the disk, %d of the budget", u.use.disk, u.use.reserved)
 	}
 }
+
+// A large file no message may name any longer is let go of to make room
+// for an upload the disk lacks it for; while one may, the upload is
+// refused.
+func TestAnUploadMakesRoomOfFilesNoMessageNames(t *testing.T) {
+	u := newUploads(t, maxUploads)
+	u.use.free = func(string) (uint64, error) {
+		return diskMargin + 8<<20 - uint64(dirBytes(t, u.dir, func(string) bool { return true })), nil
+	}
+	old, err := u.write(context.Background(), make([]byte, 6<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old = strings.TrimPrefix(old, uploadPrefix)
+	next := newSynthetic(6 << 20)
+	if _, err := u.begin(next.size, next.digest()); !isCode(err, "full") {
+		t.Fatalf("an upload past the room of a file pinned: %v", err)
+	}
+	past := time.Now().Add(-uploadHold - time.Minute)
+	_ = os.Chtimes(u.pinPath(old), past, past)
+	up, err := u.begin(next.size, next.digest())
+	if err != nil {
+		t.Fatalf("an upload once the file was no longer pinned: %v", err)
+	}
+	up.Abort(context.Background())
+	if _, err := os.Stat(filepath.Join(u.dir, old)); !os.IsNotExist(err) {
+		t.Fatalf("the old file is kept: %v", err)
+	}
+}

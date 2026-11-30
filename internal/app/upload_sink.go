@@ -12,6 +12,7 @@ import (
 	"hash"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -131,11 +132,55 @@ func (u uploads) admit(n uint64) error {
 	if err != nil {
 		return err
 	}
-	if want := c.disk + n + diskMargin; avail < want {
+	want := c.disk + n + diskMargin
+	// Files the budget would let go of are let go of to make room, those
+	// no message may still name, before anything is refused.
+	if avail < want && u.reclaim(want-avail) {
+		if avail, err = free(u.dir); err != nil {
+			return err
+		}
+	}
+	if avail < want {
 		return &state.Rejection{Code: "full", Message: fmt.Sprintf("the Node's disk has no room for this file: it needs %d MB more free", (want-avail)>>20+1)}
 	}
 	c.disk += n
 	return nil
+}
+
+// reclaim lets go of the files least recently used, but those pinned or
+// being read, until they free n bytes or none is left, and says whether
+// it let go of any. It runs under storeUse's lock.
+func (u uploads) reclaim(n uint64) bool {
+	entries, _ := os.ReadDir(u.dir)
+	type kept struct {
+		id   string
+		size uint64
+		used time.Time
+	}
+	var files []kept
+	now := time.Now()
+	for _, e := range entries {
+		if !validUpload(e.Name()) || u.pinned(e.Name(), now) || u.use.reading[e.Name()] > 0 {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			files = append(files, kept{e.Name(), uint64(info.Size()), info.ModTime()})
+		}
+	}
+	slices.SortFunc(files, func(a, b kept) int { return a.used.Compare(b.used) })
+	var freed uint64
+	for _, f := range files {
+		if freed >= n {
+			break
+		}
+		_ = os.RemoveAll(filepath.Join(u.dir, "named", f.id))
+		_ = os.Remove(u.hashesPath(f.id))
+		_ = os.Remove(u.pinPath(f.id))
+		if os.Remove(filepath.Join(u.dir, f.id)) == nil {
+			freed += f.size
+		}
+	}
+	return freed > 0
 }
 
 // sweep removes what uploads let go of long ago left: partial files and
