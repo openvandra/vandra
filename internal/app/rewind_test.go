@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"fmt"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Bowl42/keywire/go/state"
 	"strings"
@@ -121,6 +123,57 @@ func TestRewindRefusesPendingProcessChanges(t *testing.T) {
 			}
 			if s := f.session(sid); s.GetNative() != "n1" || s.GetRewinds() != 0 {
 				t.Fatalf("refused rewind changed session: %v", s)
+			}
+		})
+	}
+}
+
+func TestRewindEditsAScannedExternalMessage(t *testing.T) {
+	for _, continued := range []bool{false, true} {
+		t.Run(fmt.Sprintf("continued=%t", continued), func(t *testing.T) {
+			f := newFixture(t)
+			f.agent.bind = true
+			create(f)
+			if continued {
+				f.turned("before")
+			} else {
+				// An imported conversation has no Node-run turns.
+				f.edit(sid, func(s *apppb.Session) { s.Native = "n1" })
+			}
+			r := SessionRef{ID: sid, Native: "n1"}
+			for _, line := range [][3]string{{"user", "external-user", "from a terminal"}, {"agent", "external-answer", "done"}} {
+				if err := f.agent.write(r, line[0], line[1], line[2]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var external *apppb.Turn
+			for deadline := time.Now().Add(5 * time.Second); external == nil; {
+				f.items(sid)
+				f.app.pokeScan()
+				for _, b := range f.rows(turnsOf(sid)) {
+					r := &apppb.Turn{}
+					if err := proto.Unmarshal(b, r); err != nil {
+						t.Fatal(err)
+					}
+					if r.GetExternal() {
+						external = r
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("external message was not scanned")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			if continued {
+				f.turned("after")
+			}
+			f.must("session.rewind", &apppb.RewindSession{SessionId: sid, Turn: external.GetId()})
+			if continued && (f.turn(1).GetRewound() || !f.turn(2).GetRewound()) {
+				t.Fatalf("earlier and later Node turns: %v, %v", f.turn(1), f.turn(2))
+			}
+			f.turned("edited")
+			if got := f.agent.natives[len(f.agent.natives)-1]; got != "" {
+				t.Fatalf("edited turn resumed discarded conversation %q", got)
 			}
 		})
 	}

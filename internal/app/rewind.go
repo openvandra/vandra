@@ -1,6 +1,9 @@
 package app
 
 import (
+	"bytes"
+	"strings"
+
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
@@ -84,12 +87,33 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 
 // rewound marks s's turns from turn id from on as rewound.
 func rewound(tx state.Tx, s *apppb.Session, from string) error {
-	for n := s.GetTurns(); n > 0 && turnID(n) >= from; n-- {
+	var external *apppb.Turn
+	if strings.HasPrefix(from, "x") {
+		var ok bool
+		var err error
+		external, ok, err = loadTurn(tx, s.GetId(), from)
+		if err != nil {
+			return err
+		}
+		if !ok || !external.GetExternal() {
+			return invalid("the external turn is no longer in the conversation")
+		}
+	}
+	for n := s.GetTurns(); n > 0; n-- {
+		if external == nil && turnID(n) < from {
+			break
+		}
 		r, ok, err := loadTurn(tx, s.GetId(), turnID(n))
 		if err != nil {
 			return err
 		}
 		if !ok || r.GetRewound() {
+			continue
+		}
+		// External ids are transcript offsets, not Node sequence numbers.
+		// Only positions in the same epoch can be compared. External
+		// records themselves are rebuilt when the transcript changes.
+		if external != nil && (!bytes.Equal(r.GetEpoch(), external.GetEpoch()) || r.GetStart() < external.GetStart()) {
 			continue
 		}
 		r.Rewound = true
@@ -100,8 +124,9 @@ func rewound(tx state.Tx, s *apppb.Session, from string) error {
 	return nil
 }
 
-// validTurnID says whether id is a turn's id, as turnID writes one.
+// validTurnID accepts Node sequence ids and transcript-scanned offset ids.
 func validTurnID(id string) bool {
+	id = strings.TrimPrefix(id, "x")
 	if len(id) != 16 {
 		return false
 	}
