@@ -16,6 +16,7 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { useFold } from "@/hooks/use-fold"
+import { childFold } from "./child-fold"
 import {
   ConversationStatusMark,
   pressing,
@@ -97,8 +98,9 @@ type AppConversation = {
   mark?: React.ReactNode
   /**
    * The conversations started from this one, under it, a level in, along
-   * a line from its icon; it folds them (kept by `use-fold`), saying how
-   * many it hides.
+   * a line from its icon: those that want the reader (a status, theirs
+   * or one under them) and the current one; the others it folds, "+3"
+   * after its title, which opens them (kept by `use-fold`).
    */
   children?: AppConversation[]
 }
@@ -157,13 +159,6 @@ const showing = (
     (conversation) =>
       conversation.status === status ||
       statusesBelow(conversation).includes(status)
-  )
-
-/** How many conversations are under one, at any depth. */
-const descendants = (conversation: AppConversation): number =>
-  (conversation.children ?? []).reduce(
-    (count, child) => count + 1 + descendants(child),
-    0
   )
 
 type AppSidebarProject = AppProject & {
@@ -550,10 +545,13 @@ function ConversationRow({
   navigation,
   branch,
   depth = 0,
+  quiet = false,
 }: {
   conversation: AppConversation
   /** How deep it is: 0 at the top. */
   depth?: number
+  /** One its parent folds, opened: its title in a lighter grey. */
+  quiet?: boolean
   /** Under another: its elbow, ├ with more after it, └ the last. */
   branch?: "middle" | "last" | undefined
   /** In a project: its title under the project's name. */
@@ -572,44 +570,58 @@ function ConversationRow({
   const items = menu?.(conversation)
   // A column for its time, or one kept where its list's rows have times.
   const timeColumn = conversation.time !== undefined || timed
-  const children = conversation.children ?? []
-  const parent = children.length > 0
-  // Its own open by default, folded as the reader leaves it.
-  const [open, setOpen] = useFold(`${conversation.id}:children`, true)
-  // Opened where the reader arrives at one of its children, as a project
-  // is; folded by them there, it stays folded.
-  const arrived = holds(children, navigation.current?.conversation)
-    ? navigation.current?.conversation
-    : undefined
-  const reopen = React.useEffectEvent(() => {
-    if (!open) setOpen(true)
-  })
-  React.useEffect(() => {
-    if (arrived !== undefined) reopen()
-  }, [arrived])
-  const hidden = parent && !open ? descendants(conversation) : 0
-  // Folded, its mark the most pressing of its own and those it hides.
-  const below = hidden ? statusesBelow(conversation) : []
-  const status = hidden
-    ? (pressing.find(
-        (status) => status === conversation.status || below.includes(status)
-      ) ?? conversation.status)
-    : conversation.status
-  const two = conversation.detail !== undefined && conversation.detail !== null
-  // Folded, how many it hides, after its title: "+3", said in full to a
-  // screen reader.
-  const hiddenSaid = hidden > 0 && (
-    <span className="sr-only">{`, ${labels.childCount(hidden)}`}</span>
+  // Its children that do not want the reader are folded until the reader
+  // opens them (kept by `use-fold`).
+  const [open, setOpen] = useFold(`${conversation.id}:folded`, false)
+  const fold = childFold(
+    conversation.children ?? [],
+    open,
+    navigation.current?.conversation
   )
-  const count = hidden > 0 && (
+  const folded = fold.folded
+  const status = conversation.status
+  const two = conversation.detail !== undefined && conversation.detail !== null
+  // Closed, how many it folds, after its title: "+3", said in full to a
+  // screen reader; open, a chevron that folds them again. A pointer's,
+  // in the row's link: the keys have the fold's own button. On a touch
+  // screen it takes the row from the title to the status mark, as tall
+  // as the row and at least a finger wide, the title cut short for it:
+  // its target never over the title or the mark.
+  const foldedSaid = folded > 0 && !open && (
+    <span className="sr-only">{`, ${labels.childCount(folded)}`}</span>
+  )
+  const count = folded > 0 && (
     <span
       data-slot="conversation-count"
       aria-hidden="true"
-      className="shrink-0 text-2xs text-subtle-foreground tabular-nums"
+      className="touch-target relative flex shrink-0 cursor-pointer items-center self-stretch rounded-sm px-1 text-2xs text-subtle-foreground tabular-nums hover:text-sidebar-foreground max-sm:text-xs pointer-coarse:min-w-11 pointer-coarse:flex-1 [&>svg]:size-3.5"
     >
-      +{hidden}
+      {open ? (
+        <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
+      ) : (
+        `+${folded}`
+      )}
     </span>
   )
+  // A click on the count folds or opens, not the link's. Handled here,
+  // not on the count: a handler of its own makes a touch screen's tap
+  // near it, on the title's last letters, land on it.
+  const onRowClick = (event: React.MouseEvent) => {
+    if (
+      folded > 0 &&
+      (event.target as Element).closest("[data-slot=conversation-count]")
+    ) {
+      event.preventDefault()
+      setOpen(!open)
+      return
+    }
+    go.onClick(event)
+  }
+  // Nor does a middle click on it open the conversation in a new tab.
+  const onRowAuxClick = (event: React.MouseEvent) => {
+    if ((event.target as Element).closest("[data-slot=conversation-count]"))
+      event.preventDefault()
+  }
   return (
     <>
       <SidebarMenuItem
@@ -619,7 +631,8 @@ function ConversationRow({
       >
         <SidebarMenuButton
           render={go.render}
-          onClick={go.onClick}
+          onClick={onRowClick}
+          onAuxClick={onRowAuxClick}
           isActive={active}
           aria-current={active ? "page" : undefined}
           // Past the project's icon, under its name.
@@ -632,7 +645,8 @@ function ConversationRow({
             metaRoom,
             stands(status) && running,
             two && twoLines,
-            depth > 0 && childRow
+            depth > 0 && childRow,
+            quiet && "text-muted-foreground"
           )}
         >
           {conversation.icon !== undefined && (
@@ -642,12 +656,9 @@ function ConversationRow({
               className={cn(
                 "shrink-0 text-muted-foreground *:size-4",
                 two ? firstLine : "flex",
-                // Its fold's chevron in its place where the pointer or the
-                // keys are on the row; folded, on a touch screen, always,
-                // which has no pointer to show it.
-                parent &&
-                  "group-hover/menu-item:opacity-0 group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0",
-                hidden > 0 && "pointer-coarse:opacity-0"
+                // Its fold's button in its place while the keys are on it.
+                folded > 0 &&
+                  "group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0"
               )}
             >
               {conversation.icon}
@@ -658,7 +669,7 @@ function ConversationRow({
               <span className={cn(firstLine, "min-w-0 gap-1")}>
                 <span className="truncate">
                   {conversation.title}
-                  {hiddenSaid}
+                  {foldedSaid}
                 </span>
                 {count}
               </span>
@@ -673,14 +684,14 @@ function ConversationRow({
             <span className="flex min-w-0 flex-1 items-center gap-1">
               <span className="truncate">
                 {conversation.title}
-                {hiddenSaid}
+                {foldedSaid}
               </span>
               {count}
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate">
               {conversation.title}
-              {hiddenSaid}
+              {foldedSaid}
             </span>
           )}
           {/* At its end, with no time after it: beside its button while
@@ -722,32 +733,23 @@ function ConversationRow({
             {items}
           </RowMenu>
         )}
-        {parent && (
-          // Over its icon (or where one would be): folds its own.
+        {folded > 0 && (
+          // The keys' way to its folded ones: over its icon (or where one
+          // would be), seen while it has their focus; a pointer has the
+          // count.
           <button
             type="button"
             data-slot="conversation-fold"
             aria-expanded={open}
             aria-label={
               open
-                ? labels.hideChildren(
-                    conversation.title,
-                    descendants(conversation)
-                  )
-                : labels.showChildren(
-                    conversation.title,
-                    descendants(conversation)
-                  )
+                ? labels.hideChildren(conversation.title, folded)
+                : labels.showChildren(conversation.title, folded)
             }
             onClick={() => setOpen(!open)}
             className={cn(
               depth > 0 ? "start-0.5" : "start-1",
-              "touch-target absolute top-1 flex size-6 items-center justify-center rounded-md text-muted-foreground ring-sidebar-ring outline-hidden hover:text-sidebar-foreground focus-visible:ring-2 max-sm:top-2 pointer-coarse:top-2 [&>svg]:size-3.5",
-              conversation.icon !== undefined &&
-                "opacity-0 group-hover/menu-item:opacity-100 focus-visible:opacity-100",
-              conversation.icon !== undefined &&
-                hidden > 0 &&
-                "pointer-coarse:opacity-100"
+              "pointer-events-none absolute top-1 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 ring-sidebar-ring outline-hidden focus-visible:opacity-100 focus-visible:ring-2 max-sm:top-2 pointer-coarse:top-2 [&>svg]:size-3.5"
             )}
           >
             <HugeiconsIcon
@@ -759,7 +761,7 @@ function ConversationRow({
           </button>
         )}
       </SidebarMenuItem>
-      {parent && open && (
+      {fold.shown.length > 0 && (
         // A level in, along a line from its icon: each under its title.
         // A row of its own, not in the conversation's: hovering one of
         // them is not hovering it.
@@ -769,7 +771,7 @@ function ConversationRow({
           className={cn("relative list-none", branch === "middle" && through)}
         >
           <ul className={branches}>
-            {children.map((child, index) => (
+            {fold.shown.map(({ child, folded: quiet }, index) => (
               <ConversationRow
                 key={child.id}
                 conversation={child}
@@ -777,8 +779,9 @@ function ConversationRow({
                 timed={timed}
                 menu={menu}
                 navigation={navigation}
-                branch={index === children.length - 1 ? "last" : "middle"}
+                branch={index === fold.shown.length - 1 ? "last" : "middle"}
                 depth={depth + 1}
+                quiet={quiet}
               />
             ))}
           </ul>

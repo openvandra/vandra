@@ -356,28 +356,7 @@ describe("fewerChildren", () => {
     title: id,
     ...extra,
   });
-  it("keeps the children that want the reader, the current one, and the latest few others", () => {
-    const children = [
-      row("new1"),
-      row("busy", { status: "running" }),
-      row("new2"),
-      row("new3"),
-      row("old1"),
-      row("asked", { status: "waiting" }),
-      row("old2", { children: [row("deep")] }),
-      row("old3"),
-    ];
-    const [parent] = fewerChildren([row("parent", { children })], "deep");
-    expect(parent?.children?.map((c) => c.id)).toEqual([
-      "new1",
-      "busy",
-      "new2",
-      "new3",
-      "asked",
-      "old2",
-    ]);
-  });
-  it("lets subagents that ended go, but the open one, without counting them", () => {
+  it("lets subagents that ended go, but the open one", () => {
     const children = [
       row("p/a/run", { status: "running" }),
       row("p/a/done1"),

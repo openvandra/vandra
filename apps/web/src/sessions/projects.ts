@@ -98,24 +98,15 @@ export const emptiedByNesting = (
   added: boolean,
 ) => !added && before.length > 0 && after.length === 0;
 
-// childrenShown is how many finished conversations a conversation started
-// the sidebar lists under it, the latest; the rest are on the project's page.
-const childrenShown = 3;
-
-// fewerChildren keeps under each row its children that want the reader:
-// running, waiting, failed or unread, or holding current, and the first
-// childrenShown of the other conversations, in their order. A subagent
-// that ended goes, but the one open.
+// fewerChildren lets the subagents that ended go from under each row,
+// but the one open; the sidebar folds the other conversations a row
+// started that do not want the reader.
 export function fewerChildren(rows: AppConversation[], current?: string): AppConversation[] {
   const holds = (r: AppConversation): boolean => r.id === current || (r.children ?? []).some(holds);
   return rows.map((r) => {
     if (!r.children) return r;
-    let others = 0;
     const kept = fewerChildren(r.children, current).filter(
-      (c) =>
-        c.status !== undefined ||
-        holds(c) ||
-        (subagentOfRow(c.id) === undefined && others++ < childrenShown),
+      (c) => c.status !== undefined || holds(c) || subagentOfRow(c.id) === undefined,
     );
     return { ...r, children: kept };
   });
