@@ -53,6 +53,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"pairing.answer":         peerHandler(a.answerPairing),
 		"project.add":            handler(a.addProject),
 		"project.remove":         handler(a.removeProject),
+		"projects.arrange":       handler(a.arrangeProjects),
+		"sessions.arrange":       handler(a.arrangeSessions),
 		"prices.source":          handler(a.setPriceSource),
 		"scratch.place":          handler(a.setScratch),
 		"agent.own":              handler(a.setOwnConfiguration),

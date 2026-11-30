@@ -126,6 +126,12 @@ message Session {
   // ("session.rewind"): an agent that names a new session after the
   // Vandra id names the one it continues from then on anew each time.
   uint32 rewinds = 43;
+  // pinned lists the conversation with the pinned ones, apart from its
+  // project's; rank is where in its list the user placed it, from 1, or 0
+  // where they have not, which lists it first by when it started
+  // ("sessions.arrange").
+  bool pinned = 44;
+  int64 rank = 45;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -1594,6 +1600,33 @@ message RewindSession {
   string turn = 3;
 }
 
+// Command "sessions.arrange" places sessions in the lists that show
+// them, as the user dragged them: each pinned or not, and its rank in its
+// list. Sessions not found are left out; at most 1000 at once.
+message ArrangeSessions {
+  repeated SessionPlace sessions = 1;
+}
+
+message SessionPlace {
+  string session_id = 1;
+  bool pinned = 2;
+  // rank is from 1, or 0 for none, at most 1000000.
+  int64 rank = 3;
+}
+
+// Command "projects.arrange" places projects in the list, as the user
+// dragged them. A directory listed for its sessions alone is added as a
+// project to keep its place; one gone is left out. At most 1000 at once.
+message ArrangeProjects {
+  repeated ProjectPlace projects = 1;
+}
+
+message ProjectPlace {
+  string path = 1;
+  // rank is from 1, or 0 for none, at most 1000000.
+  int64 rank = 2;
+}
+
 // Command "session.cancel" ends the running turn.
 message CancelTurn {
   string session_id = 1;
@@ -2215,6 +2248,10 @@ message Project {
   // hidden marks a directory the person removed: it is not a project while
   // it has no listed session.
   bool hidden = 3;
+  // rank is where among the projects the user placed it, from 1, or 0
+  // where they have not, which lists it first by its name
+  // ("projects.arrange").
+  int64 rank = 4;
 }
 
 // Command "project.add" adds a directory as a project, or shows a removed

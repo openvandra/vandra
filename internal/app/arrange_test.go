@@ -1,0 +1,81 @@
+package app
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+func TestSessionsKeepWhereTheUserPlacedThem(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: otherSid, Cwd: t.TempDir()})
+	f.must("sessions.arrange", &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{
+		{SessionId: sid, Pinned: true, Rank: 1},
+		{SessionId: otherSid, Rank: 2},
+		// Gone meanwhile, it is left out.
+		{SessionId: "goneaaaaaaaaaaaaaaaaaaaaaa", Rank: 3},
+	}})
+	if s := f.session(sid); !s.GetPinned() || s.GetRank() != 1 {
+		t.Fatalf("session %v", s)
+	}
+	if s := f.session(otherSid); s.GetPinned() || s.GetRank() != 2 {
+		t.Fatalf("other %v", s)
+	}
+	f.must("sessions.arrange", &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid}}})
+	if s := f.session(sid); s.GetPinned() || s.GetRank() != 0 {
+		t.Fatalf("unpinned %v", s)
+	}
+
+	for _, bad := range []*apppb.ArrangeSessions{
+		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: -1}}},
+		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: maxRank + 1}}},
+		{Sessions: make([]*apppb.SessionPlace, maxArranged+1)},
+	} {
+		f.reject("invalid", "sessions.arrange", bad)
+	}
+}
+
+func TestProjectsKeepWhereTheUserPlacedThem(t *testing.T) {
+	f := newFixture(t)
+	added, listed := t.TempDir(), t.TempDir()
+	f.must("project.add", &apppb.AddProject{Path: added})
+	gone := filepath.Join(t.TempDir(), "gone")
+	f.must("projects.arrange", &apppb.ArrangeProjects{Projects: []*apppb.ProjectPlace{
+		{Path: added, Rank: 2},
+		// Listed for its sessions alone, it is added to keep its place.
+		{Path: listed, Rank: 1},
+		// No directory now, it has no place to keep.
+		{Path: gone, Rank: 3},
+	}})
+	// Rows are kept by real path, as agents record where they ran.
+	if p := f.project(projectKey(added, false)); p.GetRank() != 2 {
+		t.Fatalf("added %v", p)
+	}
+	if p := f.project(projectKey(listed, false)); p.GetRank() != 1 || p.GetHidden() {
+		t.Fatalf("listed %v", p)
+	}
+	if _, ok := f.rows(projects)[gone]; ok {
+		t.Fatal("a directory gone was added")
+	}
+	// One removed keeps its place, still removed.
+	f.must("project.remove", &apppb.RemoveProject{Path: listed})
+	f.must("projects.arrange", &apppb.ArrangeProjects{Projects: []*apppb.ProjectPlace{{Path: listed, Rank: 5}}})
+	if p := f.project(listed); p.GetRank() != 5 || !p.GetHidden() {
+		t.Fatalf("removed %v", p)
+	}
+	// Added again, it keeps its place.
+	f.must("project.add", &apppb.AddProject{Path: added})
+	if p := f.project(projectKey(added, false)); p.GetRank() != 2 {
+		t.Fatalf("added again %v", p)
+	}
+
+	for _, bad := range []*apppb.ArrangeProjects{
+		{Projects: []*apppb.ProjectPlace{{Path: "relative", Rank: 1}}},
+		{Projects: []*apppb.ProjectPlace{{Path: added, Rank: -1}}},
+		{Projects: make([]*apppb.ProjectPlace, maxArranged+1)},
+	} {
+		f.reject("invalid", "projects.arrange", bad)
+	}
+}
