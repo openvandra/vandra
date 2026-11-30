@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -531,5 +532,36 @@ func TestOtherBytesShownAgainWithoutStampsReadAsThemselves(t *testing.T) {
 		if err == nil {
 			t.Fatal("the first file read from the second's bytes")
 		}
+	}
+}
+
+// A reference's hash list is written only as the disk ledger uploads use
+// lets it: on a disk with no room past the margin, preparing is refused
+// as full, and nothing is written.
+func TestPreparingAReferenceHoldsItsDiskInTheLedger(t *testing.T) {
+	ctx := context.Background()
+	var avail atomic.Uint64
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
+	u.use.free = func(string) (uint64, error) { return avail.Load(), nil }
+	avail.Store(diskMargin + 1<<30)
+	path := filepath.Join(t.TempDir(), "big.bin")
+	if err := os.WriteFile(path, bytes.Repeat([]byte{'r'}, 3<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blob, _, err := u.show(ctx, path)
+	id, ok := strings.CutPrefix(blob, refPrefix)
+	if err != nil || !ok || u.prepared(id, 3<<20) {
+		t.Skipf("shown as %q, hashed already where the system tells no file apart: %v", blob, err)
+	}
+	avail.Store(diskMargin + 32)
+	if err := u.prepareRef(ctx, id, func(uint64) {}); rejected(err) != "full" {
+		t.Fatalf("prepared past the disk's margin: %v", err)
+	}
+	if u.prepared(id, 3<<20) || u.use.disk != 0 {
+		t.Fatalf("written past the margin, or its room still held: %d", u.use.disk)
+	}
+	avail.Store(diskMargin + 1<<30)
+	if err := u.prepareRef(ctx, id, func(uint64) {}); err != nil || !u.prepared(id, 3<<20) || u.use.disk != 0 {
+		t.Fatalf("prepared: %v, its room still held: %d", err, u.use.disk)
 	}
 }

@@ -113,12 +113,32 @@ func (u uploads) refer(ctx context.Context, path string, f *os.File, info os.Fil
 		return "", err
 	}
 	if hashes != nil {
-		if err := u.keepHashes(id, hashes); err != nil {
+		if err := u.keepRefHashes(id, hashes); err != nil {
 			return "", err
 		}
 	}
 	u.trimRefs(id)
 	return id, nil
+}
+
+// keepRefHashes keeps the hash list of the reference id, holding its size
+// of the disk in the ledger uploads hold it in while it is written: up to
+// 2 MiB, refused as full where it would leave too little free.
+func (u uploads) keepRefHashes(id string, hashes [][32]byte) error {
+	n := uint64(32 * len(hashes))
+	c := u.use
+	c.mu.Lock()
+	err := u.admit(n)
+	c.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		c.mu.Lock()
+		c.disk -= n
+		c.mu.Unlock()
+	}()
+	return u.keepHashes(id, hashes)
 }
 
 // readRef reads the file reference id names; false if there is none.
@@ -213,7 +233,7 @@ func (u uploads) prepareRef(ctx context.Context, id string, progress func(uint64
 	if err != nil {
 		return err
 	}
-	return u.keepHashes(id, hashes)
+	return u.keepRefHashes(id, hashes)
 }
 
 // countingReader tells read the bytes read through it so far.
