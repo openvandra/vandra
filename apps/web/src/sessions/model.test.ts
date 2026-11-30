@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import {
   AgentSchema,
   AttachmentSchema,
@@ -516,4 +516,34 @@ test("a message that failed before its turn began remains after the earlier tran
     "a1",
     `prompt:${turnId(2n)}`,
   ]);
+});
+
+test.each([11n, 12n])("a later turn at %s cannot record an interrupted turn's prompt", (start) => {
+  const idle = create(SessionSchema, { state: SessionState.IDLE, turns: 3n });
+  const interrupted = promptTurn({ outcome: { status: TurnStatus.INTERRUPTED } });
+  const next = promptTurn({
+    id: turnId(3n),
+    start,
+    startedMs: 2n,
+    prompt: "next",
+    unrecorded: false,
+    end: start + 1n,
+    outcome: { status: TurnStatus.COMPLETED },
+  });
+  const transcript = [
+    agent("earlier", "earlier"),
+    ...(start === 12n ? [agent("work", "interrupted work")] : []),
+    user("later", "next"),
+  ];
+  const records = [next, interrupted];
+  // Restored records have no transient client history to help locate the boundary.
+  const restored = records.map((r) => fromBinary(TurnSchema, toBinary(TurnSchema, r)));
+  for (const turns of [records, restored]) {
+    const prompts = turnPrompts(idle, turns, [], 10n, epoch, transcript);
+    expect(prompts.map((p) => p.id)).toEqual([`prompt:${turnId(2n)}`]);
+    const entries = conversation(transcript, [], "", undefined, [], prompts);
+    expect(
+      entries.flatMap((e) => (e.kind === "message" && e.role === "user" ? [e.text] : [])),
+    ).toEqual(["look", "next"]);
+  }
 });

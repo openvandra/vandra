@@ -300,6 +300,20 @@ export function turnPrompts(
       : t.outcome
         ? Number(t.end! - base)
         : Number.MAX_SAFE_INTEGER;
+    // Abandoned turns have no end; the next turn still bounds their user items.
+    let end = t.end;
+    if (end === undefined) {
+      for (const next of records) {
+        if (
+          next.id <= t.id ||
+          next.startedMs === 0n ||
+          !sameBytes(next.epoch, t.epoch) ||
+          next.start < t.start
+        )
+          continue;
+        if (end === undefined || next.start < end) end = next.start;
+      }
+    }
     // A turn row can arrive before the transcript it says was recorded.
     // Use its prompt until the corresponding user item is here, then show it once.
     if (
@@ -309,7 +323,7 @@ export function turnPrompts(
           it.kind.case === "user" &&
           !it.kind.value.attachedTo &&
           base + BigInt(i) >= t.start &&
-          (t.end === undefined || base + BigInt(i) < t.end),
+          (end === undefined || base + BigInt(i) < end),
       )
     )
       continue;
