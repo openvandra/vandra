@@ -255,9 +255,13 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		// ended, and no other writes beside it.
 		carries := cur.retire && alive && !settled(cur)
 		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == providerKey(s.Provider)
+		// One carrying work goes on with its provider whatever was saved to
+		// it since, and one an earlier Node started names it as that Node
+		// did: only another provider is another run.
+		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider))
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
-		case carries && !same:
+		case carries && !sameRun:
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
 		case carries || alive && !cur.retire && same && current:

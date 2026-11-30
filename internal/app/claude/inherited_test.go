@@ -140,3 +140,34 @@ func TestAFollowerFailingAsTheTurnEndsRestsIt(t *testing.T) {
 		t.Fatal("still outstanding once ended")
 	}
 }
+
+// An earlier Node named a process's provider without its URL or key file:
+// a turn on that provider still runs on the process carrying work, and
+// only one on another provider is refused.
+func TestACarriedProcessKeepsAProviderNamedTheEarlierWay(t *testing.T) {
+	retireAt(t, time.Hour, time.Hour)
+	h := heldHarness(t)
+	h.agent.PruneAround(known(true))
+	if _, err := h.turn(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.Detach()
+	next := h.nextNode()
+	next.PruneAround(func(string) (bool, bool) { return false, false })
+	h.agent = next
+	other := h.ref
+	other.Provider = &app.Provider{ID: "elsewhere", BaseURL: "http://127.0.0.1:1", SecretFile: "/nonexistent/elsewhere"}
+	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
+		t.Fatalf("with another provider: %v", err)
+	}
+	next.mu.Lock()
+	next.procs[sid].proc.provider = "saved"
+	next.mu.Unlock()
+	h.ref.Provider = &app.Provider{ID: "saved", BaseURL: "http://127.0.0.1:1", SecretFile: "/nonexistent/saved"}
+	if _, err := h.turn(ctx(t), "again"); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.launches(); n != 1 {
+		t.Fatalf("launched %d times", n)
+	}
+}

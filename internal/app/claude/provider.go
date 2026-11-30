@@ -98,6 +98,15 @@ func providerKey(p *app.Provider) string {
 	return key
 }
 
+// providerOf is the provider a providerKey names, as this Node writes it
+// or as an earlier one did, with no URL or key file.
+func providerOf(key string) string {
+	if i := strings.IndexAny(key, "\x00/"); i >= 0 {
+		return key[:i]
+	}
+	return key
+}
+
 // Resume goes on with a session in Claude Code's own interface.
 func (*Agent) Resume() string { return "claude --resume {id}" }
 
