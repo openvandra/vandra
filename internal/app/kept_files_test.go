@@ -565,3 +565,40 @@ func TestPreparingAReferenceHoldsItsDiskInTheLedger(t *testing.T) {
 		t.Fatalf("prepared: %v, its room still held: %d", err, u.use.disk)
 	}
 }
+
+// Making room for uploads lets go of uploads only: a file shown by
+// reference, and its hash list, stay through the budget's eviction, the
+// disk's reclaim and the sweep of pins.
+func TestMakingRoomForUploadsLeavesReferences(t *testing.T) {
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, use: &storeUse{}}
+	avail := uint64(diskMargin + 1<<30)
+	u.use.free = func(string) (uint64, error) { return avail, nil }
+	path := filepath.Join(t.TempDir(), "big.bin")
+	shown := bytes.Repeat([]byte{'r'}, 3<<20)
+	if err := os.WriteFile(path, shown, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blob, _, err := u.show(ctx, path)
+	id, ok := strings.CutPrefix(blob, refPrefix)
+	if err != nil || !ok {
+		t.Fatalf("shown as %q: %v", blob, err)
+	}
+	if err := u.prepareRef(ctx, id, func(uint64) {}); err != nil {
+		t.Fatal(err)
+	}
+	// Copies past the budget, then a disk too full for more.
+	for i := range 6 {
+		if _, err := u.keep(ctx, bytes.NewReader(bytes.Repeat([]byte{byte('a' + i)}, 2<<20)), 2<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	avail = diskMargin
+	u.use.mu.Lock()
+	_ = u.admit(1 << 20)
+	u.sweep(time.Now().Add(365 * 24 * time.Hour))
+	u.use.mu.Unlock()
+	if got := readRef(t, u, id); !bytes.Equal(got, shown) {
+		t.Fatal("the file shown reads otherwise")
+	}
+}
