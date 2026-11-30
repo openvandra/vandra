@@ -420,15 +420,15 @@ export function SessionView({
       new Set(
         rewindable
           ? shown.flatMap((r, i) =>
-              r.kind === "user" && !r.entry.live && rewindPoint(shown, i) ? [r.entry.id] : [],
+              r.kind === "user" && !r.entry.live && rewindPoint(shown, i, base) ? [r.entry.id] : [],
             )
           : [],
       ),
-    [rewindable, shown],
+    [rewindable, shown, base],
   );
   const editNow = (id: string) => {
     const i = shown.findIndex((r) => r.kind === "user" && r.entry.id === id);
-    const point = rewindPoint(shown, i);
+    const point = rewindPoint(shown, i, base);
     const row = shown[i];
     if (!point || row?.kind !== "user") return;
     const sent = records.find((r) => r.id === point.turn)?.attachments ?? [];

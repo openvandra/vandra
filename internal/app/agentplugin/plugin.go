@@ -366,6 +366,10 @@ func (p *Plugin) RestrictsUses() {}
 
 func (p *Plugin) Forks() {}
 
+func (p *Plugin) PrepareRewind(s app.SessionRef) error {
+	return p.quick("prepare-rewind", sessionOut(s), nil)
+}
+
 func (p *Plugin) StopResting(ctx context.Context) error {
 	return p.call(ctx, "stop-resting", &apppb.PluginEmpty{}, nil)
 }

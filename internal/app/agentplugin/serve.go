@@ -194,6 +194,14 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			items, found, err := d.Subagent(ctx, sessionIn(in.GetSession()), in.GetCall())
 			return &apppb.PluginSubagentResult{Items: items, Ok: found}, err
 		}
+	case "prepare-rewind":
+		if f, ok := a.(app.Forking); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, f.PrepareRewind(sessionIn(&in))
+		}
 	case "stop-resting":
 		if r, ok := a.(app.Resting); ok {
 			return nil, r.StopResting(ctx)

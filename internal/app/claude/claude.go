@@ -263,12 +263,15 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		// is the session's one process until it is: what it carries is not
 		// ended, and no other writes beside it.
 		carries := cur.retire && alive && !settled(cur)
+		cur.proc.mu.Lock()
+		sameNative := cur.proc.native == "" || cur.proc.native == s.Native
+		cur.proc.mu.Unlock()
 		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == providerKey(s.Provider) &&
-			(cur.proc.native == "" || cur.proc.native == s.Native)
+			sameNative
 		// One carrying work goes on with its provider whatever was saved to
 		// it since, and one an earlier Node started names it as that Node
-		// did: only another provider is another run.
-		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider))
+		// did. A different conversation cannot take the work it carries.
+		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider)) && sameNative
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
 		case carries && !sameRun:

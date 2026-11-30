@@ -139,7 +139,7 @@ type process struct {
 	// model, effort and provider are the ones it was started with.
 	model, effort, provider string
 	// native is Claude Code's session it runs, as started or moved on to;
-	// empty for one taken on from an earlier Node, not known.
+	// empty when the holder did not record it.
 	native string
 	// installed is the program it runs, as Installed named it.
 	installed string
@@ -168,6 +168,7 @@ type kept struct {
 	ToolsKey string          `json:"tools_key,omitempty"`
 	Woken    bool            `json:"woken,omitempty"`
 	Session  string          `json:"session,omitempty"`
+	Native   string          `json:"native,omitempty"`
 	Resting  bool            `json:"resting,omitempty"`
 	// Installed is the program it runs, as Installed named it.
 	Installed string `json:"installed,omitempty"`
@@ -277,7 +278,7 @@ func adopt(h *agentprocess.Held) *process {
 	p.installed = k.Installed
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
 	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
-	p.woken, p.session, p.resting = k.Woken, k.Session, k.Resting
+	p.woken, p.session, p.resting, p.native = k.Woken, k.Session, k.Resting, k.Native
 	p.replayUnknown = h.Replay < 0
 	p.inherited = true
 	var init struct {
@@ -291,7 +292,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Mode: p.mode, Model: p.model, Effort: p.effort, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Resting: p.resting, Installed: p.installed})
+	b, err := json.Marshal(kept{Mode: p.mode, Model: p.model, Effort: p.effort, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Installed: p.installed})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)

@@ -64,5 +64,7 @@ func (*Agent) Resume() string { return "codex resume {id}" }
 
 func (*Agent) Forks() {}
 
+func (*Agent) PrepareRewind(app.SessionRef) error { return nil }
+
 // Interleaves: Codex takes a message's images among its text.
 func (*Agent) Interleaves() bool { return true }

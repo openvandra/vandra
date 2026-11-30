@@ -61,6 +61,8 @@ func (g *gate) Transcript(s SessionRef) Transcript { return Transcript{Path: g.T
 
 func (g *gate) Forks() {}
 
+func (g *gate) PrepareRewind(SessionRef) error { return nil }
+
 var gateLevels = []*apppb.PermissionLevel{
 	{Id: "ask", Label: "Ask", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
 	{Id: "full", Label: "Full", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL},

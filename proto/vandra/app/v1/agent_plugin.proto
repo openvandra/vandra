@@ -67,7 +67,10 @@ import "vandra/app/v1/bridge.proto";
 // A plugin whose agent, on a session's first turn, continues a copy of
 // its session fork_from cut through item fork_at (all of it, if empty)
 // declares "fork". A session is copied, or taken back, only on one that
-// does.
+// does. Before taking it back the Node calls "prepare-rewind", with a
+// PluginSessionRef: the plugin refuses while its process carries work,
+// and retires an idle process before the Node changes the conversation.
+// This does not change an agent transcript.
 //
 // A plugin whose account may permit only some uses also declares
 // "restricts": until its "account" first answers, the Node starts no turn

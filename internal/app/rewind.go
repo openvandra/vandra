@@ -22,7 +22,8 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := as[Forking](a.agent(s.GetAgent())); !ok {
+	forking, ok := as[Forking](a.agent(s.GetAgent()))
+	if !ok {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot take a conversation back on this Node"}
 	}
 	if s.GetElsewhere() != nil {
@@ -30,6 +31,13 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		return &state.Rejection{Code: "busy", Message: "stop the turn before taking the conversation back"}
+	}
+	a.mu.Lock()
+	_, stopping := a.stopping[s.GetId()]
+	_, asked := a.stopAsks[s.GetId()]
+	a.mu.Unlock()
+	if stopping || asked {
+		return &state.Rejection{Code: "busy", Message: "the session's process is being stopped or started"}
 	}
 	if len(s.GetBackground()) > 0 {
 		return &state.Rejection{Code: "busy", Message: "background tasks still run in the conversation"}
@@ -49,6 +57,9 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 	}
 	if from == "" {
 		return invalid("the conversation has nothing to take back yet")
+	}
+	if err := forking.PrepareRewind(ref(s)); err != nil {
+		return &state.Rejection{Code: "busy", Message: err.Error()}
 	}
 	if s.GetNative() != "" {
 		if err := unbindNative(tx, s); err != nil {

@@ -110,6 +110,8 @@ func fresh(s app.SessionRef) string {
 
 func (Agent) Forks() {}
 
+func (Agent) PrepareRewind(app.SessionRef) error { return nil }
+
 func (a Agent) Turn(ctx context.Context, session app.SessionRef, p app.Prompt, out app.Output) (err error) {
 	// As the real agents, it looks at pictures as such and is given other
 	// files by their paths.

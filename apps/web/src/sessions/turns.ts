@@ -386,14 +386,18 @@ export function forkPoint(row: Row & { kind: "turn" }): string | undefined {
 // rewindPoint is where a session is taken back to, to edit the user's
 // message at rows[i] (Row "user"): through the last its agent said before
 // it, nothing if no turn came before, with the turn the message started.
-// None where the turn before it has no message of the agent's to keep
+// None if the preceding turn is not loaded, or has no agent message to keep
 // through, as one stopped before it said anything.
-export function rewindPoint(rows: Row[], i: number): { at: string; turn: string } | undefined {
+export function rewindPoint(
+  rows: Row[],
+  i: number,
+  base = 0n,
+): { at: string; turn: string } | undefined {
   const row = rows[i];
   if (row?.kind !== "user") return undefined;
   const turn = row.turn ?? "";
   const before = rows.slice(0, i).findLast((r) => r.kind === "turn");
-  if (!before) return { at: "", turn };
+  if (!before) return base === 0n ? { at: "", turn } : undefined;
   const at = forkPoint(before);
   return at ? { at, turn } : undefined;
 }

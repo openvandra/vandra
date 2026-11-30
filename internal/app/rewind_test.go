@@ -1,6 +1,9 @@
 package app
 
 import (
+	"errors"
+
+	"github.com/Bowl42/keywire/go/state"
 	"strings"
 	"testing"
 	"time"
@@ -87,4 +90,38 @@ func TestRewindWaitsForTheConversationToRest(t *testing.T) {
 		f.reject("invalid", "session.rewind", bad)
 	}
 	f.must("session.rewind", rewind)
+}
+
+func TestRewindRefusesPendingProcessChanges(t *testing.T) {
+	f := newFixture(t)
+	f.agent.bind = true
+	create(f)
+	f.turned("original")
+	for _, phase := range []string{"asked stop", "asked start", "stopping", "starting"} {
+		t.Run(phase, func(t *testing.T) {
+			err := f.app.srv.Update(f.ctx, func(tx state.Tx) error {
+				f.app.mu.Lock()
+				if strings.HasPrefix(phase, "asked") {
+					f.app.stopAsks[sid] = stopAsk{start: phase == "asked start"}
+				} else {
+					f.app.stopping[sid] = struct{}{}
+				}
+				f.app.mu.Unlock()
+				defer func() {
+					f.app.mu.Lock()
+					delete(f.app.stopAsks, sid)
+					delete(f.app.stopping, sid)
+					f.app.mu.Unlock()
+				}()
+				return f.app.rewind(tx, &apppb.RewindSession{SessionId: sid, Turn: turnID(1)})
+			})
+			var rejected *state.Rejection
+			if !errors.As(err, &rejected) || rejected.Code != "busy" {
+				t.Fatalf("rewind during %s: %v", phase, err)
+			}
+			if s := f.session(sid); s.GetNative() != "n1" || s.GetRewinds() != 0 {
+				t.Fatalf("refused rewind changed session: %v", s)
+			}
+		})
+	}
 }

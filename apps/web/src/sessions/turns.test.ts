@@ -650,6 +650,11 @@ describe("rewinding", () => {
     expect(rewindPoint(shown, 1)).toBeUndefined();
   });
 
+  it("does not mistake the loaded window for the start of the conversation", () => {
+    expect(rewindPoint(shown, 0, 20n)).toBeUndefined();
+    expect(rewindPoint(shown, 2, 20n)).toEqual({ at: "a1", turn: turnId(2n) });
+  });
+
   it("leaves out the records of turns taken back", () => {
     const rewound = create(TurnSchema, { id: turnId(3n), rewound: true });
     const kept = turnRecords(

@@ -173,6 +173,15 @@ func (testAgent) Processes(context.Context) (map[string]int, error) {
 	return map[string]int{"s1": 4242}, nil
 }
 
+func (testAgent) Forks() {}
+
+func (testAgent) PrepareRewind(s app.SessionRef) error {
+	if s.Native != "n1" || s.Rewinds != 3 {
+		return errors.New("conversation still carries work")
+	}
+	return nil
+}
+
 func (testAgent) StopSession(_ context.Context, s app.SessionRef) error {
 	if s.ID != "s1" {
 		return errors.New("no process for " + s.ID)
@@ -374,11 +383,18 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		reflect.TypeFor[app.Resolver](), reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
 		reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
-		reflect.TypeFor[app.Stopping](),
+		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](),
 	} {
 		if !p.Declares(c) {
 			t.Fatalf("%v not declared", c)
 		}
+	}
+
+	if err := p.PrepareRewind(app.SessionRef{ID: "s1", Native: "n1", Rewinds: 3}); err != nil {
+		t.Fatalf("prepare rewind: %v", err)
+	}
+	if err := p.PrepareRewind(app.SessionRef{ID: "s1", Native: "busy"}); err == nil || !strings.Contains(err.Error(), "carries work") {
+		t.Fatalf("prepare rewind of a busy conversation: %v", err)
 	}
 
 	if got := p.Resolve("opus"); got != "real-opus" {

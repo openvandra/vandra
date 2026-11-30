@@ -19,6 +19,9 @@ type Commanded interface {
 type Forking interface {
 	Agent
 	Forks()
+	// PrepareRewind refuses while s's process carries work, and retires
+	// an idle process before the Node changes the conversation it runs.
+	PrepareRewind(s SessionRef) error
 }
 
 // Compactor is an agent that can replace a session's context with a

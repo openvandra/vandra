@@ -165,6 +165,8 @@ func (*Agent) Resume() string { return "pi --session {id}" }
 
 func (*Agent) Forks() {}
 
+func (*Agent) PrepareRewind(app.SessionRef) error { return nil }
+
 const (
 	levelAsk      = "ask"
 	levelAutoEdit = "auto-edit"
