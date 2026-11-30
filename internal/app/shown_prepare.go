@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -24,8 +25,9 @@ const (
 	// maxPrepareRows the rows kept, the oldest ended let go of first.
 	maxPreparing      = 2
 	maxPrepareWaiting = 16
-	maxPrepareRows    = 256
 )
+
+var maxPrepareRows = 256
 
 // prepareTell is how often a file being hashed tells how far it is.
 var prepareTell = time.Second
@@ -41,8 +43,10 @@ type preparer struct {
 	// held across transactions.
 	waiting atomic.Int32
 	poke    chan struct{}
-	// hold, set by tests, is called as each file starts to be hashed.
-	hold func(ctx context.Context)
+	// hold, set by tests, is called as each file starts to be hashed;
+	// trimming, with the rows chosen to be let go of, before they are.
+	hold     func(ctx context.Context)
+	trimming func(blobs []string)
 }
 
 // prepareJob is the hashing of one file, and the rows, of each blob name
@@ -289,25 +293,47 @@ func (a *App) tellPrepare(ctx context.Context, blobs []string, phase apppb.Prepa
 	})
 }
 
-// trimPrepares lets go of the oldest ended rows past maxPrepareRows.
+// trimPrepares lets go of the oldest ended rows past maxPrepareRows: each
+// only if, read again as it is let go of, it is still as it was chosen,
+// not one asked for again since.
 func (a *App) trimPrepares(ctx context.Context, rows []state.Row, told []*apppb.ShownPrepare) error {
 	if len(rows) <= maxPrepareRows {
 		return nil
 	}
 	var ended []int
 	for i, m := range told {
-		if p := m.GetPhase(); p != apppb.PreparePhase_PREPARE_PHASE_QUEUED && p != apppb.PreparePhase_PREPARE_PHASE_HASHING {
+		if !active(m) {
 			ended = append(ended, i)
 		}
 	}
 	slices.SortFunc(ended, func(x, y int) int { return cmp.Compare(told[x].GetUpdatedMs(), told[y].GetUpdatedMs()) })
 	ended = ended[:min(len(ended), len(rows)-maxPrepareRows)]
+	if a.prep.trimming != nil {
+		var blobs []string
+		for _, i := range ended {
+			blobs = append(blobs, rows[i].ID)
+		}
+		a.prep.trimming(blobs)
+	}
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		for _, i := range ended {
+			now, ok, err := tx.Get(prepares, rows[i].ID)
+			if err != nil {
+				return err
+			}
+			if !ok || !bytes.Equal(now, rows[i].Data) {
+				continue
+			}
 			if err := tx.Delete(prepares, rows[i].ID); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// active says whether a prepare is yet to end.
+func active(m *apppb.ShownPrepare) bool {
+	p := m.GetPhase()
+	return p == apppb.PreparePhase_PREPARE_PHASE_QUEUED || p == apppb.PreparePhase_PREPARE_PHASE_HASHING
 }
