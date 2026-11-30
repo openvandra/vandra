@@ -5,11 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"hash"
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/Bowl42/keywire/go/state"
 )
@@ -22,29 +22,92 @@ var maxKept = int64(state.MaxBlobChunks) * int64(blobChunk)
 // as large as the protocol carries, for the files agents show.
 func Limits() state.Limits { return state.Limits{MaxBlob: uint64(maxKept)} }
 
-// keep copies the file at path into the store, a page at a time, under
-// the SHA-256 of its bytes, and keeps its blob hash list beside it so a
-// read streams it without hashing it again. It returns the file's id and
-// size.
-func (u uploads) keep(ctx context.Context, path string) (string, int64, error) {
+// show keeps the file at path for clients to read, returning the blob
+// name the upload is kept under and its size: a copy, if it takes no more
+// than a quarter of the store's budget; else a reference to the file
+// where it is, which must stay there to be read.
+func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
 	if u.dir == "" {
 		return "", 0, errors.New("this Node keeps no files")
 	}
-	in, err := os.Open(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", 0, err
 	}
-	defer func() { _ = in.Close() }()
-	if err := os.MkdirAll(u.dir, 0o700); err != nil {
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
 		return "", 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", 0, errors.New("not a file")
+	}
+	if info.Size() > u.limit/4 {
+		id, err := u.refer(ctx, path, f, info)
+		return refPrefix + id, info.Size(), err
+	}
+	id, err := u.keep(ctx, f, info.Size())
+	return uploadPrefix + id, info.Size(), err
+}
+
+// copying counts the bytes of the copies being made, which the store's
+// budget holds room for till they are done.
+type copying struct {
+	mu    sync.Mutex
+	bytes int64
+}
+
+func (c *copying) reserve(n, limit int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.bytes+n > limit {
+		return false
+	}
+	c.bytes += n
+	return true
+}
+
+func (c *copying) release(n int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bytes -= n
+}
+
+func (c *copying) held() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.bytes
+}
+
+// keep copies in, of size bytes, into the store, a page at a time, under
+// the SHA-256 of its bytes, and keeps its blob hash list beside it so a
+// read streams it without hashing it again. The copy holds its size of
+// the budget while it is made. It returns the file's id.
+func (u uploads) keep(ctx context.Context, in io.Reader, size int64) (string, error) {
+	if !u.copying.reserve(size, u.limit) {
+		return "", &state.Rejection{Code: "busy", Message: "the Node is keeping other files; try again"}
+	}
+	reserved := true
+	release := func() {
+		if reserved {
+			reserved = false
+			u.copying.release(size)
+		}
+	}
+	defer release()
+	if err := os.MkdirAll(u.dir, 0o700); err != nil {
+		return "", err
 	}
 	out, err := os.CreateTemp(u.dir, ".new-")
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	defer func() { _ = os.Remove(out.Name()) }()
 	h := newChunkHasher(blobChunk)
-	size, err := copyPaged(ctx, io.MultiWriter(out, h), in)
+	n, err := copyPaged(ctx, io.MultiWriter(out, h), io.LimitReader(in, size+1))
+	if err == nil && n != size {
+		err = errors.New("the file changed while it was kept")
+	}
 	if err == nil {
 		err = out.Sync()
 	}
@@ -52,22 +115,23 @@ func (u uploads) keep(ctx context.Context, path string) (string, int64, error) {
 		err = cerr
 	}
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	id, hashes := h.finish()
 	if err := os.Rename(out.Name(), filepath.Join(u.dir, id)); err != nil {
-		return "", 0, err
+		return "", err
 	}
 	if err := u.keepHashes(id, hashes); err != nil {
-		return "", 0, err
+		return "", err
 	}
+	release()
 	u.touch(id)
 	u.trim(id)
-	return id, size, nil
+	return id, nil
 }
 
-// copyPaged copies src to dst a page at a time until src ends, ctx is
-// done, or the copy passes maxKept.
+// copyPaged copies src to dst a page at a time until src ends or ctx is
+// done.
 func copyPaged(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {
 	buf := make([]byte, 64<<10)
 	var n int64
@@ -77,9 +141,7 @@ func copyPaged(ctx context.Context, dst io.Writer, src io.Reader) (int64, error)
 		}
 		k, err := src.Read(buf)
 		if k > 0 {
-			if n += int64(k); n > maxKept {
-				return n, fmt.Errorf("larger than the %d GiB a file may be", maxKept>>30)
-			}
+			n += int64(k)
 			if _, werr := dst.Write(buf[:k]); werr != nil {
 				return n, werr
 			}

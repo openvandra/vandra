@@ -357,7 +357,9 @@ type App struct {
 	transcripts *transcripts
 	liveLogs    *liveLogs
 	imageFit    *imageFit
-	follower    *follower
+	// copying are the files being kept as uploads.
+	copying  copying
+	follower *follower
 	// ManageAgents, set before Register, has the App manage the agents it
 	// runs.
 	ManageAgents *AgentManagement

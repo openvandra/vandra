@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -8,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 )
@@ -57,15 +61,15 @@ func TestALargeFileStreamsWithoutBeingHeldWhole(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	u := uploads{dir: t.TempDir(), limit: maxUploads}
+	u := uploads{dir: t.TempDir(), limit: maxUploads, copying: &copying{}}
 	ctx := context.Background()
 
 	allocated := allocatedBy(t, func() {
-		id, n, err := u.keep(ctx, src)
-		if err != nil || n != size {
-			t.Fatalf("kept %d bytes: %v", n, err)
+		blob, n, err := u.show(ctx, src)
+		if err != nil || n != size || !strings.HasPrefix(blob, uploadPrefix) {
+			t.Fatalf("kept %d bytes as %s: %v", n, blob, err)
 		}
-		r, ok, err := u.open(ctx, id)
+		r, ok, err := u.open(ctx, strings.TrimPrefix(blob, uploadPrefix))
 		if err != nil || !ok || r.Size() != size {
 			t.Fatalf("open: %v, %v", ok, err)
 		}
@@ -90,4 +94,100 @@ func allocatedBy(t *testing.T, f func()) uint64 {
 	f()
 	runtime.ReadMemStats(&after)
 	return after.TotalAlloc - before.TotalAlloc
+}
+
+// A file larger than a quarter of the store's budget is not copied: it is
+// read from where it is, and only while it is as it was shown.
+func TestALargeFileIsReadFromWhereItIsTillItChanges(t *testing.T) {
+	ctx := context.Background()
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, copying: &copying{}}
+	dir := t.TempDir()
+	data := bytes.Repeat([]byte("shown "), 3<<20/6)
+	path := filepath.Join(dir, "big.bin")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.bin")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	blob, _, err := u.show(ctx, link)
+	id, ok := strings.CutPrefix(blob, refPrefix)
+	if err != nil || !ok {
+		t.Fatalf("shown as %q: %v", blob, err)
+	}
+	if entries, _ := os.ReadDir(u.dir); slices.ContainsFunc(entries, func(e os.DirEntry) bool { return validUpload(e.Name()) }) {
+		t.Fatal("the file was copied")
+	}
+	if got := readRef(t, u, id); !bytes.Equal(got, data) {
+		t.Fatal("the file reads otherwise than it is")
+	}
+
+	// Another file of the same size and time behind the same name reads
+	// as none: its chunks are not the file's.
+	other := filepath.Join(dir, "other.bin")
+	if err := os.WriteFile(other, bytes.Repeat([]byte("other "), 3<<20/6), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	_ = os.Chtimes(other, info.ModTime(), info.ModTime())
+	_ = os.Remove(link)
+	if err := os.Symlink(other, link); err != nil {
+		t.Fatal(err)
+	}
+	r, ok, err := u.openRef(id)
+	if err != nil || !ok {
+		t.Fatalf("open: %v, %v", ok, err)
+	}
+	if err := readChunks(r, func([]byte) {}); err == nil {
+		t.Fatal("another file read as the one shown")
+	}
+	_ = r.Close()
+
+	// Changed, or gone, it is refused before any byte.
+	later := info.ModTime().Add(time.Second)
+	_ = os.Chtimes(other, later, later)
+	if _, _, err := u.openRef(id); rejected(err) != "gone" {
+		t.Fatalf("changed: %v", err)
+	}
+	_ = os.Remove(other)
+	if _, _, err := u.openRef(id); rejected(err) != "gone" {
+		t.Fatalf("gone: %v", err)
+	}
+}
+
+// Copies being made hold their room in the budget: another that would
+// pass it waits for them.
+func TestCopiesBeingMadeCountAgainstTheBudget(t *testing.T) {
+	ctx := context.Background()
+	c := &copying{}
+	u := uploads{dir: t.TempDir(), limit: 8 << 20, copying: c}
+	path := filepath.Join(t.TempDir(), "file.bin")
+	if err := os.WriteFile(path, make([]byte, 2<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !c.reserve(7<<20, u.limit) {
+		t.Fatal("could not hold room")
+	}
+	if _, _, err := u.show(ctx, path); rejected(err) != "busy" {
+		t.Fatalf("kept past the budget: %v", err)
+	}
+	c.release(7 << 20)
+	if _, _, err := u.show(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readRef(t *testing.T, u uploads, id string) []byte {
+	t.Helper()
+	r, ok, err := u.openRef(id)
+	if err != nil || !ok {
+		t.Fatalf("open: %v, %v", ok, err)
+	}
+	defer func() { _ = r.Close() }()
+	var out bytes.Buffer
+	if err := readChunks(r, func(c []byte) { out.Write(c) }); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
 }

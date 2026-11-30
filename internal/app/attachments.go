@@ -51,7 +51,7 @@ type Prompt struct {
 	Files []File
 }
 
-func (a *App) up() uploads { return uploads{a.Uploads, maxUploads} }
+func (a *App) up() uploads { return uploads{a.Uploads, maxUploads, &a.copying} }
 
 // MaxBlob and WriteBlob keep the files clients write to send.
 func (a *App) MaxBlob(ctx context.Context, peer keywire.Peer, prefix string) (int64, error) {
@@ -67,6 +67,8 @@ func (a *App) WriteBlob(ctx context.Context, peer keywire.Peer, prefix string, d
 type uploads struct {
 	dir   string
 	limit int64
+	// copying are the copies being made, shared by all of the store's.
+	copying *copying
 }
 
 func (u uploads) MaxBlob(context.Context, keywire.Peer, string) (int64, error) {
@@ -128,7 +130,7 @@ func (u uploads) trim(keep string) {
 	}
 	slices.SortFunc(files, func(a, b kept) int { return a.used.Compare(b.used) })
 	for _, f := range files {
-		if total <= u.limit {
+		if total <= u.limit-u.copying.held() {
 			break
 		}
 		if f.id == keep {

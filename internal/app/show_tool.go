@@ -38,7 +38,7 @@ var showable = map[string]bool{
 // show in the conversation; a larger one it downloads, as any file.
 const maxInline = 32 << 20
 
-const showDescription = "Show the user files of this machine in the conversation: any file, of any size. Pictures (PNG, JPEG, GIF, WebP) and videos (MP4, WebM) show in the conversation; any other file (a document, a spreadsheet, an archive) shows as one the user can download or open. Use it to give the user what you made, e.g. a report, a screen recording or a screenshot: reading a file does not show it to the user. Paths are absolute or in the conversation's directory."
+var showDescription = fmt.Sprintf("Show the user files of this machine in the conversation: any file, of any size. Pictures (PNG, JPEG, GIF, WebP) and videos (MP4, WebM) show in the conversation; any other file (a document, a spreadsheet, an archive) shows as one the user can download or open. A large file (over %d MB) is sent from where it is, not copied: leave it in place, unchanged, until the user has downloaded it. Use it to give the user what you made, e.g. a report, a screen recording or a screenshot: reading a file does not show it to the user. Paths are absolute or in the conversation's directory.", maxUploads/4>>20)
 
 const showSchema = `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8,"description":"The files to show, in order."}},"required":["paths"]}`
 
@@ -120,18 +120,16 @@ func (a *App) showFile(ctx context.Context, dir, path string) (*apppb.Attachment
 	if !info.Mode().IsRegular() {
 		return nil, image.Point{}, errors.New("not a file")
 	}
-	u := a.up()
-	id, size, err := u.keep(ctx, path)
+	blob, size, err := a.up().show(ctx, path)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
-	kept := filepath.Join(u.dir, id)
-	sniffed := sniff(kept)
+	sniffed := sniff(path)
 	var shape image.Point
 	if pictures[sniffed] {
-		shape = pictureSize(kept)
+		shape = pictureSize(path)
 	}
-	return &apppb.Attachment{Blob: uploadPrefix + id, Name: filepath.Base(path), MediaType: shownType(path, sniffed), Size: uint64(size)}, shape, nil
+	return &apppb.Attachment{Blob: blob, Name: filepath.Base(path), MediaType: shownType(path, sniffed), Size: uint64(size)}, shape, nil
 }
 
 // sniff is the media type the start of the file at path says.
@@ -182,13 +180,14 @@ func shownBlob(session, turn string, n int) string {
 	return fmt.Sprintf("%s%s/shown/%s/%d", imagePrefix, session, turn, n)
 }
 
-// shownAt is the kept file of those shown in session's turns at
-// "<turn>/<n>", and its id among uploads; nil if there is none.
-func (a *App) shownAt(ctx context.Context, session, at string) (*apppb.Attachment, string, error) {
+// shownAt is the file of those shown in session's turns at "<turn>/<n>",
+// and its id among uploads, or among references if ref; nil if there is
+// none.
+func (a *App) shownAt(ctx context.Context, session, at string) (f *apppb.Attachment, id string, ref bool, err error) {
 	turn, n, _ := strings.Cut(at, "/")
 	k, err := strconv.Atoi(n)
 	if err != nil || k < 0 || k >= maxShown || len(turn) != 16 {
-		return nil, "", nil
+		return nil, "", false, nil
 	}
 	var r *apppb.Turn
 	var ok bool
@@ -196,26 +195,32 @@ func (a *App) shownAt(ctx context.Context, session, at string) (*apppb.Attachmen
 		r, ok, err = loadTurn(tx, session, turn)
 		return err
 	}); err != nil || !ok || k >= len(r.GetShown()) {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	f := proto.CloneOf(r.GetShown()[k])
+	f = proto.CloneOf(r.GetShown()[k])
+	if id, ok := strings.CutPrefix(f.GetBlob(), refPrefix); ok && validUpload(id) {
+		return f, id, true, nil
+	}
 	id, isUpload := strings.CutPrefix(f.GetBlob(), uploadPrefix)
 	if !isUpload || !validUpload(id) {
-		return nil, "", nil
+		return nil, "", false, nil
 	}
 	// A picture or video is served only as what its bytes still say.
 	if showable[f.GetMediaType()] && sniff(filepath.Join(a.Uploads, id)) != f.GetMediaType() {
-		return nil, "", nil
+		return nil, "", false, nil
 	}
-	return f, id, nil
+	return f, id, false, nil
 }
 
 // openShown streams the file at "<turn>/<n>" of those shown in session's
-// turns from disk, whatever its size.
+// turns from disk, whatever its size: its copy, or the file where it is.
 func (a *App) openShown(ctx context.Context, session, at string) (state.BlobReader, bool, error) {
-	f, id, err := a.shownAt(ctx, session, at)
+	f, id, ref, err := a.shownAt(ctx, session, at)
 	if err != nil || f == nil {
 		return nil, false, err
+	}
+	if ref {
+		return a.up().openRef(id)
 	}
 	return a.up().open(ctx, id)
 }
@@ -224,8 +229,8 @@ func (a *App) openShown(ctx context.Context, session, at string) (state.BlobRead
 // shown in session's turns, to make it smaller, or nil: a file larger
 // than maxInline is read only as it is kept.
 func (a *App) shownFileData(ctx context.Context, session, at string) ([]byte, error) {
-	f, id, err := a.shownAt(ctx, session, at)
-	if err != nil || f == nil || !showable[f.GetMediaType()] || f.GetSize() > maxInline {
+	f, id, ref, err := a.shownAt(ctx, session, at)
+	if err != nil || f == nil || ref || !showable[f.GetMediaType()] || f.GetSize() > maxInline {
 		return nil, err
 	}
 	data, err := os.ReadFile(filepath.Join(a.Uploads, id))
