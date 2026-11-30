@@ -1,7 +1,9 @@
 import type { CommandOutcome, PendingCommand, RemoteState } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { SendMessageSchema } from "@vandra/app";
+import { ItemSchema, QueuedMessageSchema, SendMessageSchema } from "@vandra/app";
 import { afterEach, expect, it, vi } from "vitest";
+import { conversation } from "../sessions/model.ts";
+import { pendingUnsent, shownSentIds, unsentEntry } from "../sessions/unsent.ts";
 import { KeptCommands, maxKeptFileBytes, staleAfterMs, takenForMs } from "./keptCommands.ts";
 import { OUTBOX, transaction } from "./storage.ts";
 import { storage } from "./storageFixture.ts";
@@ -390,4 +392,60 @@ it("bounds retained copies and their expiry timer, and cancels it when settled o
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each(["removed", "steered"])(
+  "does not restore a queued copy %s by another device",
+  async (action) => {
+    storage();
+    const c = client();
+    const kept = new KeptCommands("n", c);
+    await kept.start(() => {});
+    const sent = kept.command("session.send", message("original", { sentId: "sent" }));
+    await settle();
+    c.sent[0]!.answer({ accepted: true });
+    await sent;
+    expect(pendingUnsent(kept.unsent(), "s1")).toHaveLength(1);
+    const entry = create(QueuedMessageSchema, { sentId: "sent", text: "edited on another device" });
+    const queue = { entries: [entry], starting: undefined, steering: [] as (typeof entry)[] };
+    const mirror = () => {
+      const shown = shownSentIds(queue, []);
+      kept.settle(shown);
+      return pendingUnsent(kept.unsent(), "s1", shown);
+    };
+    expect(mirror()).toEqual([]);
+    queue.entries = [];
+    if (action === "steered") {
+      queue.steering = [entry];
+      expect(mirror()).toEqual([]);
+      // The agent records the edited user message, without a turn's sentId.
+      queue.steering = [];
+      const recorded = create(ItemSchema, {
+        id: "recorded-user",
+        kind: { case: "user", value: { text: entry.text } },
+      });
+      const messages = [...conversation([recorded], [], ""), ...mirror().map(unsentEntry)];
+      expect(messages).toMatchObject([{ id: "recorded-user", text: entry.text }]);
+      expect(messages).toHaveLength(1);
+    }
+    // Only mirrored updates occur: no local remove or send-now command.
+    expect(mirror()).toEqual([]);
+    kept.close();
+  },
+);
+
+it("remembers a Node message seen and removed before its acknowledgement arrives", async () => {
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", c);
+  await kept.start(() => {});
+  const sent = kept.command("session.send", message("original", { sentId: "sent" }));
+  await settle();
+  kept.settle(new Set(["sent"]));
+  kept.settle(new Set());
+  expect(kept.unsent()).toEqual([]);
+  c.sent[0]!.answer({ accepted: true });
+  await sent;
+  expect(kept.unsent()).toEqual([]);
+  kept.close();
 });

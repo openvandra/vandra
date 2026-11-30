@@ -43,19 +43,6 @@ it("finds the messages the Node shows on its queue and turns", () => {
   expect([...shown].sort()).toEqual(["queued", "starting", "steer", "turn"]);
 });
 
-it("keeps the copy available while the queue hands a message to a turn", () => {
-  const taken = u("taken", { taken: true });
-  const queue = {
-    entries: [],
-    starting: create(QueuedMessageSchema, { sentId: taken.sentId }),
-    steering: [],
-  };
-  expect(pendingUnsent([taken], "s", shownSentIds(queue, []))).toEqual([]);
-  queue.starting = create(QueuedMessageSchema);
-  expect(pendingUnsent([taken], "s", shownSentIds(queue, []))).toEqual([taken]);
-  expect(pendingUnsent([taken], "s", shownSentIds(queue, [{ sentId: taken.sentId }]))).toEqual([]);
-});
-
 it("shows a starting message once when its turn arrives before its queue is cleared", () => {
   const starting = create(QueuedMessageSchema, { text: "look", sentId: "sent" });
   expect(shownStarting(starting, [])).toBe(starting);

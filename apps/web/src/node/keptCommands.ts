@@ -132,6 +132,7 @@ export class KeptCommands {
   readonly #waking = new Set<() => void>();
   readonly #unwatch: () => void;
   readonly #held = new Map<string, Stored>();
+  readonly #shown = new WeakSet<Stored>();
   #onChange: () => void = () => {};
   // #turn settles once the kept command sent last is answered: they go one
   // at a time, so the Node takes them in the order written.
@@ -267,6 +268,7 @@ export class KeptCommands {
     this.#expire();
     return [...this.#held.values()]
       .flatMap((s) => {
+        if (this.#shown.has(s)) return [];
         let m: ReturnType<typeof fromBinary<typeof SendMessageSchema>>;
         try {
           m = fromBinary(SendMessageSchema, s.payload);
@@ -300,14 +302,16 @@ export class KeptCommands {
       .sort((a, b) => a.atMs - b.atMs);
   }
 
-  // settle lets go of the messages the Node took that the conversation now
-  // shows, by their sentId.
+  // Once the Node shows a message, its mirrored state owns what follows,
+  // including queue edits, removal and steering from any device.
   settle(shown: ReadonlySet<string>): void {
     let changed = false;
     for (const [key, s] of this.#held) {
-      if (s.takenAtMs === undefined) continue;
       const { sentId } = fromBinary(SendMessageSchema, s.payload);
       if (shown.has(sentId)) {
+        if (!this.#shown.has(s)) changed = true;
+        this.#shown.add(s);
+        if (s.takenAtMs === undefined) continue;
         this.#held.delete(key);
         changed = true;
       }
@@ -409,6 +413,7 @@ export class KeptCommands {
   // queue entry or turn. A steer is handed to the turn at once, with no
   // place to be seen by, so it is let go as it is taken.
   #showsUntilSeen(s: Stored): boolean {
+    if (this.#shown.has(s)) return false;
     try {
       const m = fromBinary(SendMessageSchema, s.payload);
       return m.sentId !== "" && !m.steer;

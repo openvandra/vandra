@@ -462,10 +462,7 @@ export function SessionView({
     () => pendingUnsent(unsent, session.id, seen),
     [unsent, session.id, seen],
   );
-  // Keep the copy through the handoff between queue and turn collections.
-  useEffect(() => {
-    kept?.settle(new Set(turnRows.map((r) => decodeTurn(r.data).sentId).filter(Boolean)));
-  }, [kept, turnRows]);
+  useEffect(() => kept?.settle(seen), [kept, seen]);
   // Until the agent shows something of its turn.
   const working =
     session.state === SessionState.RUNNING &&
