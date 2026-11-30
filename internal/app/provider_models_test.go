@@ -158,3 +158,27 @@ func TestAnEndpointsModelsAreListedAndKept(t *testing.T) {
 		t.Fatalf("a failed listing left %v", p)
 	}
 }
+
+func TestANewKeyIsNotListedWithTheOldTarget(t *testing.T) {
+	f := newProvidedFixture(t)
+	old, oldAsked := modelsServer(t, secret)
+	moved, _ := modelsServer(t, "sk-test-4444444444444444mnop")
+	saved := endpoint()
+	saved.Target = rootOf(old, "")
+	f.must("provider.save", saved)
+	// The save moving it, with a new key, lands after the endpoints due
+	// were read.
+	endpointsRead = func() {
+		endpointsRead = func() {}
+		saved.Target, saved.Secret = rootOf(moved, ""), "sk-test-4444444444444444mnop"
+		f.must("provider.save", saved)
+	}
+	t.Cleanup(func() { endpointsRead = func() {} })
+	f.app.listDue(f.ctx, map[string]time.Time{})
+	if oldAsked.Load() != 0 {
+		t.Fatalf("the old target was asked %d times", oldAsked.Load())
+	}
+	if p := f.providerRow(); !slices.Equal(p.GetListed()[dResponses].GetIds(), []string{"gpt-x"}) {
+		t.Fatalf("listed %v", p)
+	}
+}

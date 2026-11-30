@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"maps"
-	"os"
 	"slices"
 	"time"
 
@@ -60,6 +59,10 @@ func (a *App) listingLoop(ctx context.Context) {
 	}
 }
 
+// endpointsRead runs, in tests, between reading the endpoints due and
+// listing them.
+var endpointsRead = func() {}
+
 // listDue lists the endpoints due, and says how long until the next is.
 func (a *App) listDue(ctx context.Context, failed map[string]time.Time) time.Duration {
 	var endpoints []*apppb.Provider
@@ -72,6 +75,7 @@ func (a *App) listDue(ctx context.Context, failed map[string]time.Time) time.Dur
 		return listRetry
 	}
 	a.refreshFamilies(ctx, endpoints)
+	endpointsRead()
 	next := listEvery
 	for _, p := range endpoints {
 		now := time.Now()
@@ -99,12 +103,12 @@ func (a *App) listDue(ctx context.Context, failed map[string]time.Time) time.Dur
 	return next
 }
 
-// listEndpoint lists p's models for each of its dialects and keeps them,
-// unless p changed meanwhile; a dialect whose list fails keeps what it
-// last listed.
+// listEndpoint lists the models of endpoint p, as it is now, for each of
+// its dialects and keeps them, unless it changed meanwhile; a dialect
+// whose list fails keeps what it last listed.
 func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
-	secret, err := os.ReadFile(a.secretFile(p.GetId()))
-	if err != nil {
+	p, secret, err := a.endpointKey(ctx, p.GetId())
+	if err != nil || p == nil {
 		return false
 	}
 	u, err := resolveTarget(p.GetTarget(), p.GetDialects())
@@ -114,7 +118,7 @@ func (a *App) listEndpoint(ctx context.Context, p *apppb.Provider) bool {
 	}
 	c, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
-	got, failed := listDialects(c, u, p.GetDialects(), string(secret))
+	got, failed := listDialects(c, u, p.GetDialects(), secret)
 	for d, err := range failed {
 		slog.Info("listing a provider's models failed", "provider", p.GetName(), "dialect", d, "err", err)
 	}

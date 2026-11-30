@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/modelwire/auth"
 	"github.com/Bowl42/modelwire/catalog"
 	"github.com/Bowl42/modelwire/dialect"
@@ -75,27 +76,43 @@ func (q providerModelLister) Query(ctx context.Context, _ keywire.Peer, args []b
 // savedKey is the key of endpoint id, which goes only where it is saved
 // to: devices never read keys, so none may send one elsewhere.
 func (a *App) savedKey(ctx context.Context, id string, target *apppb.ProviderTarget) (string, error) {
-	var p *apppb.Provider
-	err := a.eachEntity(ctx, providers, func(b []byte) {
-		row := &apppb.Provider{}
-		if proto.Unmarshal(b, row) == nil && row.GetId() == id {
-			p = row
-		}
-	})
+	p, secret, err := a.endpointKey(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	if p == nil || p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+	if p == nil {
 		return "", invalid("listing models needs a key or a saved endpoint")
 	}
 	if !proto.Equal(p.GetTarget(), target) {
 		return "", invalid("a changed target needs the key")
 	}
-	b, err := os.ReadFile(a.secretFile(id))
-	if err != nil {
-		return "", invalid("listing models needs a key or a saved endpoint")
-	}
-	return string(b), nil
+	return secret, nil
+}
+
+// endpointKey reads endpoint id's row and its key in one update, as a
+// save writes them, so that a key is never paired with a target other
+// than the one it was saved with; p is nil if there is no such endpoint
+// or key.
+func (a *App) endpointKey(ctx context.Context, id string) (p *apppb.Provider, secret string, _ error) {
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		row, err := loadProvider(tx, id)
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if row.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
+			return nil
+		}
+		b, err := os.ReadFile(a.secretFile(id))
+		if err != nil {
+			return nil
+		}
+		p, secret = row, string(b)
+		return nil
+	})
+	return p, secret, err
 }
 
 var modelsClient = &http.Client{
