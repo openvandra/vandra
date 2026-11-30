@@ -2126,7 +2126,10 @@ function KeptMedia({ parts }: { parts: AgentToolCall[] }) {
             "max-w-span-6 min-w-0 [&_[data-slot=media-gallery-item]]:max-w-full",
             // Several pictures, or a video or a recording: a row of their
             // own, their spans the row's.
-            "has-data-[slot=media-gallery-player]:max-w-full has-data-[slot=media-gallery-player]:basis-full has-[[data-slot=media-gallery-item]~[data-slot=media-gallery-item]]:max-w-full has-[[data-slot=media-gallery-item]~[data-slot=media-gallery-item]]:basis-full"
+            "has-data-[slot=media-gallery-player]:max-w-full has-data-[slot=media-gallery-player]:basis-full has-[[data-slot=media-gallery-item]~[data-slot=media-gallery-item]]:max-w-full has-[[data-slot=media-gallery-item]~[data-slot=media-gallery-item]]:basis-full",
+            // Files to download: each card as wide as its name and progress,
+            // which half a phone's row cuts short.
+            "has-data-[slot=attachment]:max-w-full"
           )}
         >
           {part.media}
