@@ -84,16 +84,18 @@ func providerSettings(p *app.Provider) map[string]any {
 	return settings
 }
 
-// providerKey says which provider a process runs with, and the context
-// window it compacts within.
+// providerKey says which provider a process runs with, where and with
+// which key file, and the context window it compacts within: a process
+// whose URL or key file a save replaced is not used again.
 func providerKey(p *app.Provider) string {
 	if p == nil {
 		return ""
 	}
+	key := p.ID + "\x00" + p.BaseURL + "\x00" + p.SecretFile
 	if p.ContextWindow > 0 {
-		return p.ID + "/" + strconv.FormatInt(p.ContextWindow, 10)
+		return key + "/" + strconv.FormatInt(p.ContextWindow, 10)
 	}
-	return p.ID
+	return key
 }
 
 // Resume goes on with a session in Claude Code's own interface.
