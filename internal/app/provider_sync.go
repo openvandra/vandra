@@ -88,10 +88,6 @@ func newer(x, y *apppb.ProviderStamp) bool {
 	return x.GetAtMs() > y.GetAtMs() || x.GetAtMs() == y.GetAtMs() && bytes.Compare(x.GetSum(), y.GetSum()) > 0
 }
 
-// providersListed runs, in tests, between listing the shared providers
-// and reading their keys.
-var providersListed = func() {}
-
 // sharedProviders reads this Node's shared providers with their keys, and
 // its removals.
 func (a *App) sharedProviders(ctx context.Context) (map[string]*apppb.SharedProvider, []*apppb.ProviderRemoved, error) {
@@ -105,7 +101,6 @@ func (a *App) sharedProviders(ctx context.Context) (map[string]*apppb.SharedProv
 	if err != nil {
 		return nil, nil, err
 	}
-	providersListed()
 	// A save writes a key and its row in one update: read each row again,
 	// with its key, within one too, so that a key a save made local is
 	// never paired with the row it replaced.
