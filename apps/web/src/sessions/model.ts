@@ -455,7 +455,11 @@ const stepStatus = (s: PlanStatus): PlanStepNow["status"] | undefined =>
         ? "done"
         : undefined;
 
-export function composerStatus(s: Session): ComposerStatus {
+// composerStatus is how the composer stands by s: running too while taken,
+// when the Node took a message the session's row has yet to show it busy
+// with, as the Node marks it busy as it takes one.
+export function composerStatus(s: Session, taken = false): ComposerStatus {
+  if (taken && s.state === SessionState.IDLE) return "running";
   switch (s.state) {
     case SessionState.RUNNING:
       return "running";
@@ -475,7 +479,8 @@ export const canSend = (s: Session, queued: number, text: string, files = 0) =>
   (text.trim() !== "" || files > 0) &&
   !s.elsewhere &&
   (s.state === SessionState.IDLE || queued < maxQueued);
-export const canCancel = (s: Session) => s.state === SessionState.RUNNING;
+export const canCancel = (s: Session, taken = false) =>
+  s.state === SessionState.RUNNING || (taken && s.state === SessionState.IDLE);
 
 // runningTurnStart finds where in a log view starting at base, under epoch,
 // session s's running turn began, as the Node says: from the session's

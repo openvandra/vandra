@@ -462,6 +462,8 @@ export function SessionView({
     [unsent, session.id, seen],
   );
   useEffect(() => kept?.settle(seen), [kept, seen]);
+  // A message the Node took has made the session busy, before its row says.
+  const taken = pending.some((u) => u.taken);
   // Until the agent shows something of its turn.
   const working =
     session.state === SessionState.RUNNING &&
@@ -486,7 +488,7 @@ export function SessionView({
           <MentionSuggestions client={client} where={{ sessionId: session.id }} node={nodeKey} />
         </>
       }
-      status={composerStatus(session)}
+      status={composerStatus(session, taken)}
       canSend={(text, files) => canSend(session, queue.entries.length, text, files)}
       onSend={async (text, attachments, steer) => {
         const refused = await rewound();
@@ -516,7 +518,7 @@ export function SessionView({
         ? {}
         : {
             onStop: () => {
-              if (canCancel(session)) void commands.cancel(session.id);
+              if (canCancel(session, taken)) void commands.cancel(session.id);
             },
           })}
       tools={

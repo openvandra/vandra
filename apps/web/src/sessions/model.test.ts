@@ -17,6 +17,7 @@ import {
   canCancel,
   canSend,
   compacting,
+  composerStatus,
   conversation,
   defaultAgent,
   maxQueued,
@@ -267,6 +268,17 @@ test("send and stop follow the session state", () => {
   expect(canSend(running, maxQueued, "x")).toBe(false);
   expect(canCancel(running)).toBe(true);
   expect(canCancel(idle)).toBe(false);
+});
+
+test("a message the Node took makes the session stoppable before its row says it is busy", () => {
+  const idle = create(SessionSchema, { state: SessionState.IDLE });
+  const cancelling = create(SessionSchema, { state: SessionState.CANCELLING });
+  expect(composerStatus(idle)).toBe("ready");
+  expect(composerStatus(idle, true)).toBe("running");
+  expect(canCancel(idle, true)).toBe(true);
+  // Once its row says more, the row is followed.
+  expect(composerStatus(cancelling, true)).toBe("stopping");
+  expect(canCancel(cancelling, true)).toBe(false);
 });
 
 test("only turns that did not complete leave a notice", () => {
