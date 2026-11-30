@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,29 +22,38 @@ func TestAnAgentShowsTheUserItsFiles(t *testing.T) {
 	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
 		t.Fatal(err)
 	}
-	for name, data := range map[string][]byte{"rec.mp4": video, "shot.png": picture.Bytes(), "notes.txt": []byte("plain words")} {
+	sheet := []byte("PK\x03\x04 a spreadsheet's archive")
+	for name, data := range map[string][]byte{"rec.mp4": video, "shot.png": picture.Bytes(), "sheet.xlsx": sheet, "fake.png": []byte("plain words")} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	got := f.call(sidA, "show_files", map[string]any{"paths": []string{"rec.mp4", filepath.Join(dir, "shot.png")}})
+	got := f.call(sidA, "show_files", map[string]any{"paths": []string{"rec.mp4", filepath.Join(dir, "shot.png"), "sheet.xlsx", "fake.png"}})
 	shown, _ := got["shown"].([]any)
-	if len(shown) != 2 {
+	if len(shown) != 4 {
 		t.Fatalf("shown: %v", got)
 	}
 	want := []struct {
-		name, kind string
-		data       []byte
-	}{{"rec.mp4", "video/mp4", video}, {"shot.png", "image/png", picture.Bytes()}}
+		name  string
+		kinds []any
+		data  []byte
+	}{
+		{"rec.mp4", []any{"video/mp4"}, video},
+		{"shot.png", []any{"image/png"}, picture.Bytes()},
+		// Any file shows, to download, typed by its name where the system
+		// knows it, else by its bytes; one named a picture its bytes are
+		// not is not told as one.
+		{"sheet.xlsx", []any{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/zip"}, sheet},
+		{"fake.png", []any{"application/octet-stream"}, []byte("plain words")},
+	}
 	for i, w := range want {
 		s := shown[i].(map[string]any)
-		if s["name"] != w.name || s["type"] != w.kind {
+		if s["name"] != w.name || !slices.Contains(w.kinds, s["type"]) {
 			t.Fatalf("shown %d: %v", i, s)
 		}
-		data, ok, err := f.app.ReadBlob(f.ctx, keywire.Peer{}, s["blob"].(string), nil)
-		if err != nil || !ok || !bytes.Equal(data, w.data) {
-			t.Fatalf("%s reads as %d bytes, %v, %v", w.name, len(data), ok, err)
+		if data := readBlob(t, f, s["blob"].(string)); !bytes.Equal(data, w.data) {
+			t.Fatalf("%s reads as %q", w.name, data)
 		}
 	}
 	if s := shown[1].(map[string]any); s["width"] != float64(3) || s["height"] != float64(2) {
@@ -53,19 +63,36 @@ func TestAnAgentShowsTheUserItsFiles(t *testing.T) {
 	// Only what was shown is read, and only under its own conversation.
 	blob := shown[0].(map[string]any)["blob"].(string)
 	for _, name := range []string{
-		strings.TrimSuffix(blob, "/0") + "/2",
+		strings.TrimSuffix(blob, "/0") + "/4",
 		strings.Replace(blob, sidA, sidB, 1),
 	} {
-		if _, ok, _ := f.app.ReadBlob(f.ctx, keywire.Peer{}, name, nil); ok {
+		if r, ok, _ := (imageBlobs{f.app}).OpenBlob(f.ctx, keywire.Peer{}, name, nil); ok {
+			_ = r.Close()
 			t.Fatalf("%s reads", name)
 		}
 	}
-	// Not a picture or a video, nor a file at all: refused.
-	for _, path := range []string{"notes.txt", "missing.mp4", dir} {
+	// Not a file at all: refused.
+	for _, path := range []string{"missing.mp4", dir, "/dev/null"} {
 		f.send(sidA, `call show_files {"paths":["`+path+`"]}`)
 		f.waitIdle(sidA)
 		if said := f.said(sidA); !strings.Contains(said, "error:") {
 			t.Fatalf("%s: %q", path, said)
 		}
 	}
+}
+
+// readBlob reads the image blob name as the State serves it: chunk by
+// chunk, each checked against its hash.
+func readBlob(t *testing.T, f *fixture, name string) []byte {
+	t.Helper()
+	r, ok, err := (imageBlobs{f.app}).OpenBlob(f.ctx, keywire.Peer{}, name, nil)
+	if err != nil || !ok {
+		t.Fatalf("%s: %v, %v", name, ok, err)
+	}
+	defer func() { _ = r.Close() }()
+	var out bytes.Buffer
+	if err := readChunks(r, func(chunk []byte) { out.Write(chunk) }); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
 }

@@ -135,6 +135,7 @@ func (u uploads) trim(keep string) {
 			continue
 		}
 		_ = os.RemoveAll(filepath.Join(u.dir, "named", f.id))
+		_ = os.Remove(u.hashesPath(f.id))
 		if os.Remove(filepath.Join(u.dir, f.id)) == nil {
 			total -= f.size
 		}

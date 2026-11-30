@@ -1,12 +1,13 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
+	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,14 +27,18 @@ const (
 	maxShown     = 32
 )
 
-// showable are the media types the user is shown: pictures, and videos a
-// browser plays.
+// showable are the media types shown in the conversation: pictures, and
+// videos a browser plays. Any other file shows as one to download.
 var showable = map[string]bool{
 	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
 	"video/mp4": true, "video/webm": true,
 }
 
-const showDescription = "Show the user files of this machine in the conversation: pictures (PNG, JPEG, GIF, WebP) and videos (MP4, WebM), up to 32 MB each. Use it to give the user what you made, e.g. a screen recording or a screenshot: reading a file does not show it to the user. Paths are absolute or in the conversation's directory."
+// maxInline is the largest picture or video a client reads whole, to
+// show in the conversation; a larger one it downloads, as any file.
+const maxInline = 32 << 20
+
+const showDescription = "Show the user files of this machine in the conversation: any file, of any size. Pictures (PNG, JPEG, GIF, WebP) and videos (MP4, WebM) show in the conversation; any other file (a document, a spreadsheet, an archive) shows as one the user can download or open. Use it to give the user what you made, e.g. a report, a screen recording or a screenshot: reading a file does not show it to the user. Paths are absolute or in the conversation's directory."
 
 const showSchema = `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8,"description":"The files to show, in order."}},"required":["paths"]}`
 
@@ -115,26 +120,61 @@ func (a *App) showFile(ctx context.Context, dir, path string) (*apppb.Attachment
 	if !info.Mode().IsRegular() {
 		return nil, image.Point{}, errors.New("not a file")
 	}
-	if info.Size() > maxUpload {
-		return nil, image.Point{}, fmt.Errorf("larger than %d MB", maxUpload>>20)
-	}
-	data, err := os.ReadFile(path)
+	u := a.up()
+	id, size, err := u.keep(ctx, path)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
-	t := http.DetectContentType(data)
-	if !showable[t] {
-		return nil, image.Point{}, fmt.Errorf("%s is not a picture or video shown", t)
+	kept := filepath.Join(u.dir, id)
+	sniffed := sniff(kept)
+	var shape image.Point
+	if pictures[sniffed] {
+		shape = pictureSize(kept)
 	}
-	blob, err := a.up().WriteBlob(ctx, keywire.Peer{}, uploadPrefix, data)
+	return &apppb.Attachment{Blob: uploadPrefix + id, Name: filepath.Base(path), MediaType: shownType(path, sniffed), Size: uint64(size)}, shape, nil
+}
+
+// sniff is the media type the start of the file at path says.
+func sniff(path string) string {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, image.Point{}, err
+		return ""
 	}
-	var size image.Point
-	if c, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-		size = image.Pt(c.Width, c.Height)
+	defer func() { _ = f.Close() }()
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(f, head)
+	return http.DetectContentType(head[:n])
+}
+
+// pictureSize is the size of the picture at path, if it says.
+func pictureSize(path string) image.Point {
+	f, err := os.Open(path)
+	if err != nil {
+		return image.Point{}
 	}
-	return &apppb.Attachment{Blob: blob, Name: filepath.Base(path), MediaType: t, Size: uint64(len(data))}, size, nil
+	defer func() { _ = f.Close() }()
+	c, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return image.Point{}
+	}
+	return image.Pt(c.Width, c.Height)
+}
+
+// shownType is the media type a file shown is told by: its bytes', for a
+// picture or video shown; else its name's, but never a picture's or a
+// video's its bytes do not bear out.
+func shownType(path, sniffed string) string {
+	if showable[sniffed] {
+		return sniffed
+	}
+	t := mime.TypeByExtension(filepath.Ext(path))
+	if t == "" {
+		return sniffed
+	}
+	if strings.HasPrefix(t, "image/") || strings.HasPrefix(t, "video/") {
+		return "application/octet-stream"
+	}
+	return t
 }
 
 // shownBlob names the n-th file shown in a session's turn.
@@ -142,13 +182,13 @@ func shownBlob(session, turn string, n int) string {
 	return fmt.Sprintf("%s%s/shown/%s/%d", imagePrefix, session, turn, n)
 }
 
-// shownFileData reads the file at "<turn>/<n>" of those shown in session's
-// turns, or nil.
-func (a *App) shownFileData(ctx context.Context, session, at string) ([]byte, error) {
+// shownAt is the kept file of those shown in session's turns at
+// "<turn>/<n>", and its id among uploads; nil if there is none.
+func (a *App) shownAt(ctx context.Context, session, at string) (*apppb.Attachment, string, error) {
 	turn, n, _ := strings.Cut(at, "/")
 	k, err := strconv.Atoi(n)
 	if err != nil || k < 0 || k >= maxShown || len(turn) != 16 {
-		return nil, nil
+		return nil, "", nil
 	}
 	var r *apppb.Turn
 	var ok bool
@@ -156,19 +196,56 @@ func (a *App) shownFileData(ctx context.Context, session, at string) ([]byte, er
 		r, ok, err = loadTurn(tx, session, turn)
 		return err
 	}); err != nil || !ok || k >= len(r.GetShown()) {
-		return nil, err
+		return nil, "", err
 	}
 	f := proto.CloneOf(r.GetShown()[k])
 	id, isUpload := strings.CutPrefix(f.GetBlob(), uploadPrefix)
-	if !showable[f.GetMediaType()] || !isUpload || !validUpload(id) {
-		return nil, nil
+	if !isUpload || !validUpload(id) {
+		return nil, "", nil
 	}
-	data, err := os.ReadFile(filepath.Join(a.Uploads, id))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+	// A picture or video is served only as what its bytes still say.
+	if showable[f.GetMediaType()] && sniff(filepath.Join(a.Uploads, id)) != f.GetMediaType() {
+		return nil, "", nil
 	}
-	if err != nil || http.DetectContentType(data) != f.GetMediaType() {
+	return f, id, nil
+}
+
+// openShown streams the file at "<turn>/<n>" of those shown in session's
+// turns from disk, whatever its size.
+func (a *App) openShown(ctx context.Context, session, at string) (state.BlobReader, bool, error) {
+	f, id, err := a.shownAt(ctx, session, at)
+	if err != nil || f == nil {
+		return nil, false, err
+	}
+	return a.up().open(ctx, id)
+}
+
+// shownFileData reads whole the picture or video at "<turn>/<n>" of those
+// shown in session's turns, to make it smaller, or nil: a file larger
+// than maxInline is read only as it is kept.
+func (a *App) shownFileData(ctx context.Context, session, at string) ([]byte, error) {
+	f, id, err := a.shownAt(ctx, session, at)
+	if err != nil || f == nil || !showable[f.GetMediaType()] || f.GetSize() > maxInline {
 		return nil, err
 	}
-	return data, nil
+	data, err := os.ReadFile(filepath.Join(a.Uploads, id))
+	if errors.Is(err, os.ErrNotExist) || len(data) > maxInline {
+		return nil, nil
+	}
+	return data, err
+}
+
+// imageBlobs serves the image blobs: files shown, read as kept, streamed
+// from disk; the rest, and smaller copies, whole.
+type imageBlobs struct{ a *App }
+
+func (s imageBlobs) OpenBlob(ctx context.Context, peer keywire.Peer, name string, variant []byte) (state.BlobReader, bool, error) {
+	session, rest, _ := strings.Cut(strings.TrimPrefix(name, imagePrefix), "/")
+	if at, ok := strings.CutPrefix(rest, "shown/"); ok && len(variant) == 0 {
+		if !validID(session) {
+			return nil, false, nil
+		}
+		return s.a.openShown(ctx, session, at)
+	}
+	return wholeBlobs{s.a}.OpenBlob(ctx, peer, name, variant)
 }

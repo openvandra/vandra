@@ -681,7 +681,7 @@ func (a *App) Register(srv *state.State) error {
 	// ciphertext lengths many observations.
 	add(srv.HandleLogs(transcriptPrefix, a.transcripts, state.Members|state.Nodes, state.Compressed()))
 	add(srv.HandleLogs(liveLogPrefix, a.liveLogs, state.Members))
-	add(srv.HandleBlobs(imagePrefix, wholeBlobs{a}, state.Members))
+	add(srv.HandleBlobs(imagePrefix, imageBlobs{a}, state.Members))
 	add(srv.HandleBlobWrites(uploadPrefix, wholeWrites{a}, state.Members))
 	add(srv.HandleBlobs(subagentPrefix, wholeBlobs{subagents{a}}, state.Members))
 	add(srv.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })}, state.Members))

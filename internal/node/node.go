@@ -155,6 +155,7 @@ func Run(ctx context.Context, cfg Config) error {
 	srv, err := state.Open(ctx, state.Options{
 		Store:        durable,
 		Collections:  application.Collections(),
+		Limits:       app.Limits(),
 		OnRefused:    application.GuestRefused,
 		OnSubscribed: application.GuestSubscribed,
 	})
