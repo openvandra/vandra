@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -89,7 +90,9 @@ func TestAPromptsUpdatesComeBeforeItsAnswer(t *testing.T) {
 	if res.StopReason != StopEndTurn || res.Usage.InputTokens != 100 {
 		t.Fatalf("answer %+v", res)
 	}
-	got := strings.Join(r.kinds(), ",")
+	// The session's commands are announced after session/new answers, so
+	// they may land anywhere; only the prompt's own updates are ordered.
+	got := strings.Join(slices.DeleteFunc(r.kinds(), func(k string) bool { return k == "available_commands_update" }), ",")
 	if !strings.HasSuffix(got, "agent_thought_chunk,agent_message_chunk,agent_message_chunk,usage_update,session_info_update") {
 		t.Fatalf("updates %s", got)
 	}
