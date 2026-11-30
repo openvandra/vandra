@@ -13,6 +13,14 @@ type Commanded interface {
 	Commands(ctx context.Context) ([]*apppb.Command, error)
 }
 
+// Forking is an agent that, on a session's first turn, continues a copy
+// of its session ForkFrom cut through item ForkAt (all of it, if empty),
+// binding the copy. A session is copied only on one.
+type Forking interface {
+	Agent
+	Forks()
+}
+
 // Compactor is an agent that can replace a session's context with a
 // summary of it.
 type Compactor interface {

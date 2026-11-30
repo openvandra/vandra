@@ -157,6 +157,9 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 	if agent == nil {
 		return &state.Rejection{Code: "unavailable", Message: "no agent " + s.GetAgent() + " on this Node"}
 	}
+	if _, ok := as[Forking](agent); !ok && s.GetForkFrom() != "" {
+		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot copy a conversation"}
+	}
 	if err := choosePermission(s, agent, m.GetPermission()); err != nil {
 		return err
 	}

@@ -77,6 +77,8 @@ type line struct {
 }
 
 // Permissions are pretend levels: the fake agent behaves the same at each.
+func (Agent) Forks() {}
+
 func (Agent) Permissions() []*apppb.PermissionLevel {
 	return []*apppb.PermissionLevel{
 		{Id: "ask", Label: "Ask", Description: "Asks before running anything", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},

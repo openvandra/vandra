@@ -400,6 +400,10 @@ message Agent {
   // stops says its sessions' processes stop and start by "session.stop"
   // and "session.start".
   bool stops = 23;
+  // fork says the agent continues a copy of a conversation cut at one of
+  // its items: only then can such a copy be made ("session.create" with
+  // copy or fork).
+  bool fork = 24;
 }
 
 // Command "agent.own" turns an agent's own configuration on or off for its

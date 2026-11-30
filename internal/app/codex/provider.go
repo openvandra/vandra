@@ -62,5 +62,7 @@ func withProvider(params map[string]any, p *app.Provider) {
 // Resume goes on with a thread in Codex's own interface.
 func (*Agent) Resume() string { return "codex resume {id}" }
 
+func (*Agent) Forks() {}
+
 // Interleaves: Codex takes a message's images among its text.
 func (*Agent) Interleaves() bool { return true }

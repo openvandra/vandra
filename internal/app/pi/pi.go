@@ -163,6 +163,8 @@ func parseVersion(s string) ([3]int, bool) {
 // Resume is pi's own way to go on with a session.
 func (*Agent) Resume() string { return "pi --session {id}" }
 
+func (*Agent) Forks() {}
+
 const (
 	levelAsk      = "ask"
 	levelAutoEdit = "auto-edit"

@@ -52,6 +52,7 @@ const (
 	capRestrict = "restricts"
 	capRunning  = "processes"
 	capStops    = "stops"
+	capFork     = "fork"
 )
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -441,6 +442,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(running, capRunning)
 	_, stops := a.(app.Stopping)
 	has(stops, capStops)
+	_, forking := a.(app.Forking)
+	has(forking, capFork)
 	if r, ok := a.(app.Resumable); ok {
 		out.Resume = r.Resume()
 	}

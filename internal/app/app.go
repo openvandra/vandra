@@ -956,6 +956,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 			inline, _ := as[Interleaving](o.Agent)
 			_, running := as[Running](o.Agent)
 			_, stops := as[Stopping](o.Agent)
+			_, fork := as[Forking](o.Agent)
 			state, problem := cur.GetState(), cur.GetProblem()
 			if _, ok := as[Accounted](o.Agent); !ok {
 				// Nothing to ask: it is ready as offered.
@@ -964,7 +965,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: o.Agent.Permissions(), Models: models[o.ID],
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, InlineFiles: inline != nil && inline.Interleaves(),
-				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running})
+				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork})
 			if err != nil {
 				return err
 			}

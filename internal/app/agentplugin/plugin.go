@@ -266,6 +266,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capRunning)
 	case reflect.TypeFor[app.Stopping]():
 		return has(capStops)
+	case reflect.TypeFor[app.Forking]():
+		return has(capFork)
 	case reflect.TypeFor[app.Resumable]():
 		return info.GetResume() != ""
 	case reflect.TypeFor[app.Interleaving]():
@@ -361,6 +363,8 @@ func (p *Plugin) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.Agent
 
 // RestrictsUses is declared by the plugins whose account may restrict uses.
 func (p *Plugin) RestrictsUses() {}
+
+func (p *Plugin) Forks() {}
 
 func (p *Plugin) StopResting(ctx context.Context) error {
 	return p.call(ctx, "stop-resting", &apppb.PluginEmpty{}, nil)

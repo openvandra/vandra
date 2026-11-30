@@ -64,6 +64,9 @@ import "vandra/app/v1/bridge.proto";
 // turn but for turn; the next turn takes it as it would one kept from the
 // turn before. A plugin declares "stops" only where it keeps a process of
 // a session's own between turns, and "processes" with it.
+// A plugin whose agent, on a session's first turn, continues a copy of
+// its session fork_from cut through item fork_at (all of it, if empty)
+// declares "fork". A session is copied only on one that does.
 //
 // A plugin whose account may permit only some uses also declares
 // "restricts": until its "account" first answers, the Node starts no turn

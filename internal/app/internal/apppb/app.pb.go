@@ -3081,7 +3081,11 @@ type Agent struct {
 	Processes bool `protobuf:"varint,22,opt,name=processes,proto3" json:"processes,omitempty"`
 	// stops says its sessions' processes stop and start by "session.stop"
 	// and "session.start".
-	Stops         bool `protobuf:"varint,23,opt,name=stops,proto3" json:"stops,omitempty"`
+	Stops bool `protobuf:"varint,23,opt,name=stops,proto3" json:"stops,omitempty"`
+	// fork says the agent continues a copy of a conversation cut at one of
+	// its items: only then can such a copy be made ("session.create" with
+	// copy or fork).
+	Fork          bool `protobuf:"varint,24,opt,name=fork,proto3" json:"fork,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3266,6 +3270,13 @@ func (x *Agent) GetProcesses() bool {
 func (x *Agent) GetStops() bool {
 	if x != nil {
 		return x.Stops
+	}
+	return false
+}
+
+func (x *Agent) GetFork() bool {
+	if x != nil {
+		return x.Fork
 	}
 	return false
 }
@@ -19030,7 +19041,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11AppliedPermission\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xa9\x06\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xbd\x06\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12@\n" +
@@ -19057,7 +19068,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"checked_ms\x18\x14 \x01(\x03R\tcheckedMs\x12\x17\n" +
 	"\asign_in\x18\x15 \x01(\bR\x06signIn\x12\x1c\n" +
 	"\tprocesses\x18\x16 \x01(\bR\tprocesses\x12\x14\n" +
-	"\x05stops\x18\x17 \x01(\bR\x05stopsJ\x04\b\x05\x10\x06\"=\n" +
+	"\x05stops\x18\x17 \x01(\bR\x05stops\x12\x12\n" +
+	"\x04fork\x18\x18 \x01(\bR\x04forkJ\x04\b\x05\x10\x06\"=\n" +
 	"\x13SetOwnConfiguration\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x10\n" +
 	"\x03off\x18\x02 \x01(\bR\x03off\"2\n" +

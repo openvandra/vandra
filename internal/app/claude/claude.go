@@ -178,6 +178,8 @@ func native(s app.SessionRef) string {
 	return uuidString(hex.EncodeToString(id[:]))
 }
 
+func (*Agent) Forks() {}
+
 // acquire returns s's process, starting one if needed, and marks it busy.
 // One being ended is waited for, and then replaced.
 // A process being ended is waited for, and then replaced; one taken on

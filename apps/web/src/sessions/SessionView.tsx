@@ -643,7 +643,7 @@ export function SessionView({
                             connection={row === last ? link : undefined}
                             // A conversation its agent has yet to write down
                             // has nothing to copy.
-                            onFork={session.native ? fork : undefined}
+                            onFork={agent?.fork && session.native ? fork : undefined}
                           />
                         ))}
                         {pending.map((u) => (
