@@ -253,9 +253,12 @@ type PluginSessionRef struct {
 	Model      string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
 	Effort     string `protobuf:"bytes,8,opt,name=effort,proto3" json:"effort,omitempty"`
 	// provider, turn and tools are set for turns only.
-	Provider      *PluginProvider `protobuf:"bytes,9,opt,name=provider,proto3" json:"provider,omitempty"`
-	Turn          string          `protobuf:"bytes,10,opt,name=turn,proto3" json:"turn,omitempty"`
-	Tools         []*PluginTool   `protobuf:"bytes,11,rep,name=tools,proto3" json:"tools,omitempty"`
+	Provider *PluginProvider `protobuf:"bytes,9,opt,name=provider,proto3" json:"provider,omitempty"`
+	Turn     string          `protobuf:"bytes,10,opt,name=turn,proto3" json:"turn,omitempty"`
+	Tools    []*PluginTool   `protobuf:"bytes,11,rep,name=tools,proto3" json:"tools,omitempty"`
+	// rewinds counts how often the session was taken back: an agent that
+	// names a new session after id names the one it starts then anew.
+	Rewinds       uint32 `protobuf:"varint,12,opt,name=rewinds,proto3" json:"rewinds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -365,6 +368,13 @@ func (x *PluginSessionRef) GetTools() []*PluginTool {
 		return x.Tools
 	}
 	return nil
+}
+
+func (x *PluginSessionRef) GetRewinds() uint32 {
+	if x != nil {
+		return x.Rewinds
+	}
+	return 0
 }
 
 // PluginProvider is where a turn's model runs, other than where the
@@ -4274,7 +4284,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x11provider_dialects\x18\a \x03(\tR\x10providerDialects\x12%\n" +
 	"\x0eclaude_account\x18\b \x01(\bR\rclaudeAccount\x12!\n" +
 	"\finline_files\x18\x06 \x01(\bR\vinlineFilesJ\x04\b\x05\x10\x06\"\r\n" +
-	"\vPluginEmpty\"\xd0\x02\n" +
+	"\vPluginEmpty\"\xea\x02\n" +
 	"\x10PluginSessionRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x16\n" +
@@ -4289,7 +4299,8 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\bprovider\x18\t \x01(\v2\x1d.vandra.app.v1.PluginProviderR\bprovider\x12\x12\n" +
 	"\x04turn\x18\n" +
 	" \x01(\tR\x04turn\x12/\n" +
-	"\x05tools\x18\v \x03(\v2\x19.vandra.app.v1.PluginToolR\x05tools\"\x80\x02\n" +
+	"\x05tools\x18\v \x03(\v2\x19.vandra.app.v1.PluginToolR\x05tools\x12\x18\n" +
+	"\arewinds\x18\f \x01(\rR\arewinds\"\x80\x02\n" +
 	"\x0ePluginProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +

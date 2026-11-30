@@ -184,3 +184,40 @@ func TestResumeTranscriptMovedToAnotherFolder(t *testing.T) {
 		t.Fatalf("transcript %q", tr)
 	}
 }
+
+// A session taken back continues a copy of its own under a new id, each
+// time anew, and a new session if nothing is kept.
+func TestRewoundSessionStartsUnderANewID(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.turn(ctx(t), "one"); err != nil {
+		t.Fatal(err)
+	}
+	first := h.bound[0]
+	h.ref = app.SessionRef{ID: sid, Cwd: h.ref.Cwd, ForkFrom: first, Rewinds: 1}
+	if _, err := h.turn(ctx(t), "two"); err != nil {
+		t.Fatal(err)
+	}
+	copied := native(h.ref)
+	if len(h.bound) != 2 || h.bound[1] != copied || copied == first {
+		t.Fatalf("bound %q", h.bound)
+	}
+	if want := "--resume=" + first + " --fork-session --session-id=" + copied; !strings.HasSuffix(h.logLines()[1], want) {
+		t.Fatalf("launched %q, want %q", h.logLines()[1], want)
+	}
+	if orig := strings.Join(h.transcriptOf(app.SessionRef{ID: sid, Cwd: h.ref.Cwd, Native: first}), "|"); strings.Contains(orig, "two") {
+		t.Fatalf("original changed: %q", orig)
+	}
+
+	h.ref = app.SessionRef{ID: sid, Cwd: h.ref.Cwd, Rewinds: 2}
+	if _, err := h.turn(ctx(t), "three"); err != nil {
+		t.Fatal(err)
+	}
+	fresh := native(h.ref)
+	if len(h.bound) != 3 || h.bound[2] != fresh || fresh == first || fresh == copied {
+		t.Fatalf("bound %q, fresh %q, launched %q", h.bound, fresh, h.logLines())
+	}
+	h.ref.Native = fresh
+	if got := strings.Join(h.transcript(), "|"); strings.Contains(got, "one") || !strings.Contains(got, "user:three") {
+		t.Fatalf("started over with %q", got)
+	}
+}

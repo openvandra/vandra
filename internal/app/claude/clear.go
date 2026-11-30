@@ -16,5 +16,8 @@ func (t *turn) follow(f frame) error {
 		return err
 	}
 	t.native = f.SessionID
+	t.p.mu.Lock()
+	t.p.native = f.SessionID
+	t.p.mu.Unlock()
 	return nil
 }

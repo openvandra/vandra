@@ -66,7 +66,8 @@ import "vandra/app/v1/bridge.proto";
 // a session's own between turns, and "processes" with it.
 // A plugin whose agent, on a session's first turn, continues a copy of
 // its session fork_from cut through item fork_at (all of it, if empty)
-// declares "fork". A session is copied only on one that does.
+// declares "fork". A session is copied, or taken back, only on one that
+// does.
 //
 // A plugin whose account may permit only some uses also declares
 // "restricts": until its "account" first answers, the Node starts no turn
@@ -176,6 +177,9 @@ message PluginSessionRef {
   PluginProvider provider = 9;
   string turn = 10;
   repeated PluginTool tools = 11;
+  // rewinds counts how often the session was taken back: an agent that
+  // names a new session after id names the one it starts then anew.
+  uint32 rewinds = 12;
 }
 
 // PluginProvider is where a turn's model runs, other than where the

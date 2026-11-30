@@ -89,6 +89,8 @@ type transcripts struct {
 // projecting lines at the mark before it.
 type index struct {
 	mu sync.Mutex
+	// source is what the session read was looked up as (sourceOf).
+	source string
 	// turns are those this Node ran of the session, guarded by turnsMu.
 	turnsMu sync.Mutex
 	turns   nodeTurnLog
@@ -266,6 +268,7 @@ func (t *transcripts) index(ctx context.Context, session string) (*index, error)
 			t.evictLocked()
 		}
 		x = newIndex(agent, agent.Transcript(r), cache)
+		x.source = sourceOf(r)
 		x.notify = t.tasksChanged
 		x.started = t.loadStarted
 		t.indexes[session] = x
@@ -285,6 +288,21 @@ func (t *transcripts) warm(ctx context.Context, session string) error {
 	defer x.lock("warm")()
 	return x.refresh()
 }
+
+// moved drops session's index if the session is now looked up as another
+// source, as after it was taken back: an index made from what it was
+// before, even while it changed, is read no more.
+func (t *transcripts) moved(session, source string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if x := t.indexes[session]; x != nil && x.source != source {
+		t.dropLocked(session)
+	}
+}
+
+// sourceOf is what names the transcript a reader of r reads: the agent's
+// session it shows, and for a new one, how often it was taken back.
+func sourceOf(r SessionRef) string { return fmt.Sprintf("%s\x00%d", r.Native, r.Rewinds) }
 
 // forget drops session's index, so the next read looks the session up
 // again.

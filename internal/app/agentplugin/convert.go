@@ -32,7 +32,7 @@ func providerIn(p *apppb.PluginProvider) *app.Provider {
 
 func sessionOut(s app.SessionRef) *apppb.PluginSessionRef {
 	out := &apppb.PluginSessionRef{
-		Id: s.ID, Cwd: s.Cwd, Native: s.Native, ForkFrom: s.ForkFrom, ForkAt: s.ForkAt,
+		Id: s.ID, Cwd: s.Cwd, Native: s.Native, ForkFrom: s.ForkFrom, ForkAt: s.ForkAt, Rewinds: s.Rewinds,
 		Permission: s.Permission, Model: s.Model, Effort: s.Effort, Turn: s.Turn,
 		Provider: providerOut(s.Provider),
 	}
@@ -44,7 +44,7 @@ func sessionOut(s app.SessionRef) *apppb.PluginSessionRef {
 
 func sessionIn(s *apppb.PluginSessionRef) app.SessionRef {
 	out := app.SessionRef{
-		ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(),
+		ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Rewinds: s.GetRewinds(),
 		Permission: s.GetPermission(), Model: s.GetModel(), Effort: s.GetEffort(), Turn: s.GetTurn(),
 	}
 	out.Provider = providerIn(s.GetProvider())

@@ -226,6 +226,10 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		return saveSession(tx, s)
 	})
+	if err == nil && seen != nil {
+		// Its transcript may be another's now, as after it was taken back.
+		a.transcripts.moved(id, sourceOf(transcriptRef(seen)))
+	}
 	if err == nil && running != nil {
 		a.mu.Lock()
 		c := pendingChange(running, seen)

@@ -138,6 +138,9 @@ type process struct {
 	mode, pending string
 	// model, effort and provider are the ones it was started with.
 	model, effort, provider string
+	// native is Claude Code's session it runs, as started or moved on to;
+	// empty for one taken on from an earlier Node, not known.
+	native string
 	// installed is the program it runs, as Installed named it.
 	installed string
 	// init is what it answered to initialize.

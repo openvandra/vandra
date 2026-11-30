@@ -30,6 +30,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.cancel":         handler(a.cancel),
 		"session.stop":           handler(a.stopProcess),
 		"session.start":          handler(a.startProcess),
+		"session.rewind":         handler(a.rewind),
 		"session.retry":          handler(a.retrySession),
 		"request.answer":         a.answerRequest,
 		"session.takeOver":       handler(a.takeOver),

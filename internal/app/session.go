@@ -40,9 +40,19 @@ func outcome(status apppb.TurnStatus, msg string) *apppb.TurnOutcome {
 	return &apppb.TurnOutcome{Status: status, Error: msg}
 }
 
+// transcriptRef is s as its transcript is read: a copy yet to be made reads as
+// its original.
+func transcriptRef(s *apppb.Session) SessionRef {
+	r := ref(s)
+	if r.Native == "" && r.ForkFrom != "" {
+		r.Native, r.ForkFrom, r.ForkAt = r.ForkFrom, "", ""
+	}
+	return r
+}
+
 func ref(s *apppb.Session) SessionRef {
-	return SessionRef{ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Permission: s.GetPermission(),
-		Model: s.GetModel(), Effort: s.GetEffort()}
+	return SessionRef{ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Rewinds: s.GetRewinds(),
+		Permission: s.GetPermission(), Model: s.GetModel(), Effort: s.GetEffort()}
 }
 
 // lookup reads session id outside any command, for readers without a Tx,
@@ -59,10 +69,7 @@ func (a *App) lookup(ctx context.Context, id string) (SessionRef, Agent, bool, e
 		if err != nil {
 			return err
 		}
-		r, agent = ref(s), a.agent(s.GetAgent())
-		if r.Native == "" && r.ForkFrom != "" {
-			r.Native, r.ForkFrom, r.ForkAt = r.ForkFrom, "", ""
-		}
+		r, agent = transcriptRef(s), a.agent(s.GetAgent())
 		return nil
 	})
 	return r, agent, agent != nil, err

@@ -77,8 +77,6 @@ type line struct {
 }
 
 // Permissions are pretend levels: the fake agent behaves the same at each.
-func (Agent) Forks() {}
-
 func (Agent) Permissions() []*apppb.PermissionLevel {
 	return []*apppb.PermissionLevel{
 		{Id: "ask", Label: "Ask", Description: "Asks before running anything", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
@@ -96,10 +94,21 @@ func (a Agent) Transcript(s app.SessionRef) app.Transcript {
 func (a Agent) TranscriptPath(s app.SessionRef) string {
 	native := s.Native
 	if native == "" {
-		native = s.ID
+		native = fresh(s)
 	}
 	return filepath.Join(a.Dir, native+".jsonl")
 }
+
+// fresh is the native id a session starts under: its Vandra id, and
+// after it was taken back, a new one each time.
+func fresh(s app.SessionRef) string {
+	if s.Rewinds == 0 {
+		return s.ID
+	}
+	return fmt.Sprintf("%s-%d", s.ID, s.Rewinds)
+}
+
+func (Agent) Forks() {}
 
 func (a Agent) Turn(ctx context.Context, session app.SessionRef, p app.Prompt, out app.Output) (err error) {
 	// As the real agents, it looks at pictures as such and is given other
@@ -126,7 +135,7 @@ func (a Agent) Turn(ctx context.Context, session app.SessionRef, p app.Prompt, o
 		if err := a.begin(session, out); err != nil {
 			return err
 		}
-		session.Native = session.ID
+		session.Native = fresh(session)
 	}
 	if err := out.Applied(); err != nil {
 		return err
@@ -223,7 +232,7 @@ func (a Agent) Turn(ctx context.Context, session app.SessionRef, p app.Prompt, o
 // begin binds a new session to a file named after it, copying the
 // original's transcript into it for a fork.
 func (a Agent) begin(s app.SessionRef, out app.Output) error {
-	if err := out.Bind(s.ID); err != nil {
+	if err := out.Bind(fresh(s)); err != nil {
 		return err
 	}
 	if s.ForkFrom == "" {
@@ -238,7 +247,7 @@ func (a Agent) begin(s app.SessionRef, out app.Output) error {
 			return err
 		}
 	}
-	return os.WriteFile(filepath.Join(a.Dir, s.ID+".jsonl"), b, 0o600)
+	return os.WriteFile(filepath.Join(a.Dir, fresh(s)+".jsonl"), b, 0o600)
 }
 
 // through keeps a transcript's lines up to the one of item at.

@@ -4,8 +4,10 @@ package claude
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -169,13 +171,18 @@ func (a *Agent) TranscriptPath(s app.SessionRef) string {
 }
 
 // native is Claude Code's id for s: the one bound, or for a new session one
-// made from the Vandra id.
+// made from the Vandra id, anew each time the session was taken back, as
+// the one made before is Claude Code's already.
 func native(s app.SessionRef) string {
 	if s.Native != "" {
 		return s.Native
 	}
 	id, _ := uri.ParseID(s.ID)
-	return uuidString(hex.EncodeToString(id[:]))
+	if s.Rewinds == 0 {
+		return uuidString(hex.EncodeToString(id[:]))
+	}
+	sum := sha256.Sum256(fmt.Appendf(id[:], "/%d", s.Rewinds))
+	return uuidString(hex.EncodeToString(sum[:16]))
 }
 
 func (*Agent) Forks() {}
@@ -256,7 +263,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		// is the session's one process until it is: what it carries is not
 		// ended, and no other writes beside it.
 		carries := cur.retire && alive && !settled(cur)
-		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == providerKey(s.Provider)
+		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == providerKey(s.Provider) &&
+			(cur.proc.native == "" || cur.proc.native == s.Native)
 		// One carrying work goes on with its provider whatever was saved to
 		// it since, and one an earlier Node started names it as that Node
 		// did: only another provider is another run.
@@ -273,9 +281,9 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Unlock()
 			return cur.proc, nil, nil
 		}
-		// Gone, or started with another model, effort, provider or tools, by
-		// a program since upgraded, or by an earlier Node and done with its
-		// work: the next one resumes the session with this turn's.
+		// Gone, or started with another model, effort, provider, session or
+		// tools, by a program since upgraded, or by an earlier Node and done
+		// with its work: the next one resumes the session with this turn's.
 		delete(a.procs, s.ID)
 		stale = cur.proc
 	}
@@ -347,6 +355,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.mu.Lock()
 		p.mode = mode(s)
 		p.model, p.effort, p.provider = s.Model, s.Effort, providerKey(s.Provider)
+		p.native = s.Native
 		p.installed = installed
 		p.session = s.ID
 		p.mu.Unlock()

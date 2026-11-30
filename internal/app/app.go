@@ -61,6 +61,9 @@ type SessionRef struct {
 	// ForkAt is the id of the item of ForkFrom's transcript the copy keeps
 	// through; empty keeps it all.
 	ForkAt string
+	// Rewinds counts how often the session was taken back: an agent that
+	// names a new session after ID names the one it starts then anew.
+	Rewinds uint32
 	// Permission is the id of the level the session is to run at; empty
 	// means the agent's default.
 	Permission string

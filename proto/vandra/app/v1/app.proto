@@ -122,6 +122,10 @@ message Session {
   // session is made; absent on one made before it was kept, which the
   // Node never archives by itself.
   optional bool user_sent = 42;
+  // rewinds counts how often the conversation was taken back
+  // ("session.rewind"): an agent that names a new session after the
+  // Vandra id names the one it continues from then on anew each time.
+  uint32 rewinds = 43;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -401,8 +405,8 @@ message Agent {
   // and "session.start".
   bool stops = 23;
   // fork says the agent continues a copy of a conversation cut at one of
-  // its items: only then can such a copy be made ("session.create" with
-  // copy or fork).
+  // its items: such a copy can be made ("session.create" with fork_at), and
+  // a conversation taken back ("session.rewind").
   bool fork = 24;
 }
 
@@ -799,6 +803,9 @@ message Turn {
   // compaction marks a turn that compacts the session's context, asked
   // for as a command: a client shows it as one under way.
   bool compaction = 19;
+  // rewound marks a turn the conversation was taken back from before
+  // ("session.rewind"): what it said is no longer the conversation's.
+  bool rewound = 22;
 }
 
 // TurnScan is how far the Node has found the turns of a session's
@@ -1541,6 +1548,22 @@ message ReorderQueue {
 // "unavailable"; one with no context yet, as "invalid".
 message CompactSession {
   string session_id = 1;
+}
+
+// Command "session.rewind" takes an idle session back to before one of
+// its user's messages, through its agent's own interface, as a copy
+// would be made: what the conversation keeps runs through item at of its
+// transcript, the last its agent said before that message, or nothing if
+// at is empty; the turn that message started, turn, and those after it
+// are marked rewound. Its agent continues from there on the session's
+// next turn. Rejected while a turn runs or is queued, background tasks
+// run, a process outside the Node runs the session, or its agent does not
+// fork (Agent.fork).
+message RewindSession {
+  string session_id = 1;
+  string at = 2;
+  // turn is the id of the turn record the message started, if it has one.
+  string turn = 3;
 }
 
 // Command "session.cancel" ends the running turn.

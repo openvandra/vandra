@@ -68,10 +68,14 @@ var gateLevels = []*apppb.PermissionLevel{
 
 func (g *gate) Permissions() []*apppb.PermissionLevel { return gateLevels }
 
-// TranscriptPath names a bound session's file after its native id.
+// TranscriptPath names a bound session's file after its native id, and an
+// unbound one's after its Vandra id, anew each time it was taken back.
 func (g *gate) TranscriptPath(s SessionRef) string {
 	if s.Native != "" {
 		return filepath.Join(g.dir, "native-"+s.Native)
+	}
+	if s.Rewinds > 0 {
+		return filepath.Join(g.dir, fmt.Sprintf("%s-%d", s.ID, s.Rewinds))
 	}
 	return filepath.Join(g.dir, s.ID)
 }
