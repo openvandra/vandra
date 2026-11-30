@@ -80,6 +80,9 @@ type transcripts struct {
 	mu      sync.Mutex
 	indexes map[string]*index
 	clock   uint64
+	// generation invalidates lookups made outside mu. A global counter
+	// leaves no per-session state behind when an index is forgotten.
+	generation uint64
 }
 
 // index locates the items of one transcript: its copied parts, then the
@@ -243,39 +246,51 @@ func (x *index) newMeter() {
 
 // index returns session's index, or nil if there is no such session.
 func (t *transcripts) index(ctx context.Context, session string) (*index, error) {
-	t.mu.Lock()
-	x := t.indexes[session]
-	t.clock++
-	if x != nil {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		t.mu.Lock()
+		generation := t.generation
+		x := t.indexes[session]
+		t.clock++
+		if x != nil {
+			x.used = t.clock
+		}
+		t.mu.Unlock()
+		if x != nil {
+			return x, nil
+		}
+		r, agent, ok, err := t.lookup(ctx, session)
+		if err != nil || !ok {
+			return nil, err
+		}
+		var cache TranscriptIndex
+		if t.cache != nil {
+			cache = t.cache()
+		}
+		t.mu.Lock()
+		if generation != t.generation {
+			// A move or drop may have overtaken lookup, even with no
+			// cached index to drop. Look up the committed source again.
+			t.mu.Unlock()
+			continue
+		}
+		if x = t.indexes[session]; x == nil {
+			if len(t.indexes) >= maxIndexed {
+				t.evictLocked()
+			}
+			x = newIndex(agent, agent.Transcript(r), cache)
+			x.source = sourceOf(r)
+			x.notify = t.tasksChanged
+			x.started = t.loadStarted
+			t.indexes[session] = x
+			t.follower.want(session, x.growing())
+		}
 		x.used = t.clock
-	}
-	t.mu.Unlock()
-	if x != nil {
+		t.mu.Unlock()
 		return x, nil
 	}
-	r, agent, ok, err := t.lookup(ctx, session)
-	if err != nil || !ok {
-		return nil, err
-	}
-	var cache TranscriptIndex
-	if t.cache != nil {
-		cache = t.cache()
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if x = t.indexes[session]; x == nil {
-		if len(t.indexes) >= maxIndexed {
-			t.evictLocked()
-		}
-		x = newIndex(agent, agent.Transcript(r), cache)
-		x.source = sourceOf(r)
-		x.notify = t.tasksChanged
-		x.started = t.loadStarted
-		t.indexes[session] = x
-		t.follower.want(session, x.growing())
-	}
-	x.used = t.clock
-	return x, nil
 }
 
 // warm indexes session's transcript ahead of its first read, as a read
@@ -295,7 +310,7 @@ func (t *transcripts) warm(ctx context.Context, session string) error {
 func (t *transcripts) moved(session, source string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if x := t.indexes[session]; x != nil && x.source != source {
+	if x := t.indexes[session]; x == nil || x.source != source {
 		t.dropLocked(session)
 	}
 }
@@ -313,6 +328,7 @@ func (t *transcripts) forget(session string) {
 }
 
 func (t *transcripts) dropLocked(session string) {
+	t.generation++
 	if x := t.indexes[session]; x != nil {
 		t.follower.drop(session, x.growing())
 		delete(t.indexes, session)
