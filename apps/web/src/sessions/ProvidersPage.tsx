@@ -77,7 +77,10 @@ export function ProvidersPage({
           ) : (
             <ProviderForm
               client={client}
-              key={routeHref(route)}
+              // Started again on every save of the provider: a form begun on
+              // an older copy, such as the cache's, would save its old
+              // fields back, sharing again a provider made local.
+              key={`${routeHref(route)}@${provider?.updatedMs ?? ""}`}
               agents={agents}
               provider={provider}
               preset={preset}
