@@ -19,6 +19,7 @@ import (
 // changed since it was shown is refused; and a Node stopped while one is
 // hashed leaves it failed, to be asked for again.
 func TestShownFilesArePreparedOnlyWhenAskedAndBounded(t *testing.T) {
+	hashesFiles(t)
 	uploads := t.TempDir()
 	f, _ := newMessagingFixture(t, func(a *App) { a.Uploads = uploads })
 	release := make(chan struct{})
@@ -85,9 +86,14 @@ func TestShownFilesArePreparedOnlyWhenAskedAndBounded(t *testing.T) {
 	}
 	ready := apppb.PreparePhase_PREPARE_PHASE_READY
 	f.waitPrepares(map[int]apppb.PreparePhase{0: ready, 1: ready, 2: ready, 3: ready, 4: apppb.PreparePhase_PREPARE_PHASE_CHANGED}, blob)
-	if data := readBlob(t, f, blob(3)); len(data) != maxUploads/4+1 {
-		t.Fatalf("read %d bytes", len(data))
+	r, ok, err := (imageBlobs{f.app}).OpenBlob(f.ctx, keywire.Peer{}, blob(3), nil)
+	if err != nil || !ok || r.Size() != maxUploads/4+1 {
+		t.Fatalf("open: %v, %v", ok, err)
 	}
+	if _, err := r.ReadAt(make([]byte, blobChunk), 0); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
 	if r, _, err := (imageBlobs{f.app}).OpenBlob(f.ctx, keywire.Peer{}, blob(4), nil); r != nil || rejected(err) != "gone" {
 		t.Fatalf("a changed file reads: %v", err)
 	}
@@ -136,25 +142,16 @@ func (f *fixture) showSparse(names ...string) func(int) string {
 	return func(i int) string { return shown[i].(map[string]any)["blob"].(string) }
 }
 
-// A file asked for again just as its old row is chosen to be let go of
-// keeps its row, and its prepare ends where the client sees it.
+// Rows past the bound let go of the oldest ended first, never one yet to
+// end: a file asked for again keeps its row, and its prepare ends where
+// the client sees it.
 func TestARetryIsNotLetGoOfAsRowsAreTrimmed(t *testing.T) {
+	hashesFiles(t)
 	// Restored once the Node has stopped: cleanups run last first.
 	t.Cleanup(func(n int) func() { return func() { maxPrepareRows = n } }(maxPrepareRows))
 	maxPrepareRows = 2
-	var armed atomic.Bool
-	var f *fixture
-	var blob func(int) string
-	retried := make(chan error, 1)
-	f, _ = newMessagingFixture(t, func(a *App) {
-		a.Uploads = t.TempDir()
-		a.prep.trimming = func(blobs []string) {
-			if armed.Load() && len(blobs) == 1 && blobs[0] == blob(0) && armed.CompareAndSwap(true, false) {
-				retried <- f.do("shown.prepare", &apppb.PrepareShown{Blob: blob(0)})
-			}
-		}
-	})
-	blob = f.showSparse("c.bin", "a.bin", "b.bin")
+	f, _ := newMessagingFixture(t, func(a *App) { a.Uploads = t.TempDir() })
+	blob := f.showSparse("c.bin", "a.bin", "b.bin")
 	// c.bin changed since it was shown: its prepare ends as changed.
 	if err := os.WriteFile(filepath.Join(f.session(sidA).GetCwd(), "c.bin"), []byte("other"), 0o600); err != nil {
 		t.Fatal(err)
@@ -165,17 +162,62 @@ func TestARetryIsNotLetGoOfAsRowsAreTrimmed(t *testing.T) {
 	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(1)})
 	f.waitPrepares(map[int]apppb.PreparePhase{1: ready}, blob)
 
-	// The third row passes the bound; c.bin's, the oldest ended, is chosen,
-	// and asked for again before it is let go of.
+	// c.bin's, the oldest ended, is asked for again, then a third row
+	// passes the bound: a.bin's goes, not c.bin's.
 	first := f.prepareVersion(blob(0))
-	armed.Store(true)
+	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(0)})
 	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(2)})
-	if err := <-retried; err != nil {
-		t.Fatal(err)
-	}
-	f.waitPrepares(map[int]apppb.PreparePhase{0: changed, 2: ready}, blob)
+	f.waitPrepares(map[int]apppb.PreparePhase{0: changed}, blob)
 	if f.prepareVersion(blob(0)) <= first {
 		t.Fatal("the retry ended unseen")
+	}
+}
+
+// Rows are bounded as they are written: those of files hashed already
+// let go of the oldest ended, a file is asked for under at most
+// maxPrepareJoined names at once, and no name is two.
+func TestPrepareRowsAreBounded(t *testing.T) {
+	hashesFiles(t)
+	t.Cleanup(func(rows, joined int) func() {
+		return func() { maxPrepareRows, maxPrepareJoined = rows, joined }
+	}(maxPrepareRows, maxPrepareJoined))
+	maxPrepareRows, maxPrepareJoined = 4, 3
+	release := make(chan struct{})
+	f, _ := newMessagingFixture(t, func(a *App) {
+		a.Uploads = t.TempDir()
+		a.prep.hold = func(ctx context.Context) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}
+	})
+	names := []string{"y.bin", "y.bin", "y.bin", "y.bin", "y.bin", "y.bin", "y.bin", "y.bin"}
+	blob := f.showSparse(names...)
+	alias := blob(1)[:len(blob(1))-1] + "01"
+	f.reject("invalid", "shown.prepare", &apppb.PrepareShown{Blob: alias})
+
+	// One file, four names asked for while it is hashed: three join.
+	for i := range 3 {
+		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+	}
+	f.reject("busy", "shown.prepare", &apppb.PrepareShown{Blob: blob(3)})
+	hashing := apppb.PreparePhase_PREPARE_PHASE_HASHING
+	f.waitPrepares(map[int]apppb.PreparePhase{0: hashing, 1: hashing, 2: hashing}, blob)
+	close(release)
+	ready := apppb.PreparePhase_PREPARE_PHASE_READY
+	f.waitPrepares(map[int]apppb.PreparePhase{0: ready, 1: ready, 2: ready}, blob)
+
+	// Hashed, each name more is ready at once, the oldest let go of.
+	for i := 3; i < len(names); i++ {
+		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		if n := len(f.rows(prepares)); n > maxPrepareRows {
+			t.Fatalf("%d rows", n)
+		}
+	}
+	f.waitPrepares(map[int]apppb.PreparePhase{7: ready, 6: ready, 5: ready, 4: ready}, blob)
+	if rows := f.rows(prepares); len(rows) != maxPrepareRows || rows[alias] != nil {
+		t.Fatalf("rows: %d", len(rows))
 	}
 }
 
@@ -192,4 +234,12 @@ func (f *fixture) prepareVersion(blob string) uint64 {
 		}
 	}
 	return 0
+}
+
+// hashesFiles gives the fixtures of a test that hashes files of hundreds
+// of MiB longer to run, with other packages' tests alongside.
+func hashesFiles(t *testing.T) {
+	was := fixtureLife
+	fixtureLife = 30 * time.Second
+	t.Cleanup(func() { fixtureLife = was })
 }

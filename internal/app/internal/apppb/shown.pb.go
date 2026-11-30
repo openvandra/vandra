@@ -84,8 +84,9 @@ func (PreparePhase) EnumDescriptor() ([]byte, []int) {
 }
 
 // Collection "prepares" holds, by a shown file's blob name
-// ("image/<session>/shown/<turn>/<n>"), where its preparing stands: at
-// most 256 rows, the oldest ended ones let go of first.
+// ("image/<session>/shown/<turn>/<n>", n without leading zeros), where
+// its preparing stands: at most 256 rows, the oldest ended ones let go
+// of first.
 type ShownPrepare struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Phase PreparePhase           `protobuf:"varint,1,opt,name=phase,proto3,enum=vandra.app.v1.PreparePhase" json:"phase,omitempty"`
@@ -156,11 +157,128 @@ func (x *ShownPrepare) GetUpdatedMs() int64 {
 	return 0
 }
 
+// Collection "prepare-index", row "index", is the Node's own list of the
+// rows of "prepares", oldest first, by which it bounds them in the
+// transaction that writes them: a client has no use for it.
+type PrepareIndex struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*PrepareEntry        `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareIndex) Reset() {
+	*x = PrepareIndex{}
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareIndex) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareIndex) ProtoMessage() {}
+
+func (x *PrepareIndex) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareIndex.ProtoReflect.Descriptor instead.
+func (*PrepareIndex) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_shown_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PrepareIndex) GetEntries() []*PrepareEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+type PrepareEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Blob  string                 `protobuf:"bytes,1,opt,name=blob,proto3" json:"blob,omitempty"`
+	// ref is the id of the reference of the file the row is of.
+	Ref           string       `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	Phase         PreparePhase `protobuf:"varint,3,opt,name=phase,proto3,enum=vandra.app.v1.PreparePhase" json:"phase,omitempty"`
+	UpdatedMs     int64        `protobuf:"varint,4,opt,name=updated_ms,json=updatedMs,proto3" json:"updated_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareEntry) Reset() {
+	*x = PrepareEntry{}
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareEntry) ProtoMessage() {}
+
+func (x *PrepareEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareEntry.ProtoReflect.Descriptor instead.
+func (*PrepareEntry) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_shown_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *PrepareEntry) GetBlob() string {
+	if x != nil {
+		return x.Blob
+	}
+	return ""
+}
+
+func (x *PrepareEntry) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *PrepareEntry) GetPhase() PreparePhase {
+	if x != nil {
+		return x.Phase
+	}
+	return PreparePhase_PREPARE_PHASE_UNSPECIFIED
+}
+
+func (x *PrepareEntry) GetUpdatedMs() int64 {
+	if x != nil {
+		return x.UpdatedMs
+	}
+	return 0
+}
+
 // Command "shown.prepare" has the Node hash a file shown by reference so
 // that it can be read. One queued or hashing already is left to run, and
 // a file shown twice is hashed once. It is rejected as "invalid" for a
 // blob not shown by reference, "not_found" for one the Node no longer
-// refers to, and "busy" while 16 others wait.
+// refers to, and "busy" while 16 others wait, or 8 others of the same
+// file.
 type PrepareShown struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Blob          string                 `protobuf:"bytes,1,opt,name=blob,proto3" json:"blob,omitempty"`
@@ -170,7 +288,7 @@ type PrepareShown struct {
 
 func (x *PrepareShown) Reset() {
 	*x = PrepareShown{}
-	mi := &file_vandra_app_v1_shown_proto_msgTypes[1]
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -182,7 +300,7 @@ func (x *PrepareShown) String() string {
 func (*PrepareShown) ProtoMessage() {}
 
 func (x *PrepareShown) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_shown_proto_msgTypes[1]
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -195,7 +313,7 @@ func (x *PrepareShown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareShown.ProtoReflect.Descriptor instead.
 func (*PrepareShown) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_shown_proto_rawDescGZIP(), []int{1}
+	return file_vandra_app_v1_shown_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *PrepareShown) GetBlob() string {
@@ -214,6 +332,14 @@ const file_vandra_app_v1_shown_proto_rawDesc = "" +
 	"\x05phase\x18\x01 \x01(\x0e2\x1b.vandra.app.v1.PreparePhaseR\x05phase\x12\x16\n" +
 	"\x06hashed\x18\x02 \x01(\x04R\x06hashed\x12\x12\n" +
 	"\x04size\x18\x03 \x01(\x04R\x04size\x12\x1d\n" +
+	"\n" +
+	"updated_ms\x18\x04 \x01(\x03R\tupdatedMs\"E\n" +
+	"\fPrepareIndex\x125\n" +
+	"\aentries\x18\x01 \x03(\v2\x1b.vandra.app.v1.PrepareEntryR\aentries\"\x86\x01\n" +
+	"\fPrepareEntry\x12\x12\n" +
+	"\x04blob\x18\x01 \x01(\tR\x04blob\x12\x10\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\x121\n" +
+	"\x05phase\x18\x03 \x01(\x0e2\x1b.vandra.app.v1.PreparePhaseR\x05phase\x12\x1d\n" +
 	"\n" +
 	"updated_ms\x18\x04 \x01(\x03R\tupdatedMs\"\"\n" +
 	"\fPrepareShown\x12\x12\n" +
@@ -239,19 +365,23 @@ func file_vandra_app_v1_shown_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_shown_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_vandra_app_v1_shown_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_vandra_app_v1_shown_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_vandra_app_v1_shown_proto_goTypes = []any{
 	(PreparePhase)(0),    // 0: vandra.app.v1.PreparePhase
 	(*ShownPrepare)(nil), // 1: vandra.app.v1.ShownPrepare
-	(*PrepareShown)(nil), // 2: vandra.app.v1.PrepareShown
+	(*PrepareIndex)(nil), // 2: vandra.app.v1.PrepareIndex
+	(*PrepareEntry)(nil), // 3: vandra.app.v1.PrepareEntry
+	(*PrepareShown)(nil), // 4: vandra.app.v1.PrepareShown
 }
 var file_vandra_app_v1_shown_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.ShownPrepare.phase:type_name -> vandra.app.v1.PreparePhase
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	3, // 1: vandra.app.v1.PrepareIndex.entries:type_name -> vandra.app.v1.PrepareEntry
+	0, // 2: vandra.app.v1.PrepareEntry.phase:type_name -> vandra.app.v1.PreparePhase
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_shown_proto_init() }
@@ -265,7 +395,7 @@ func file_vandra_app_v1_shown_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_shown_proto_rawDesc), len(file_vandra_app_v1_shown_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

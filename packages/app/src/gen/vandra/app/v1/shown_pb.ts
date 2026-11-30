@@ -10,12 +10,13 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/shown.proto.
  */
 export const file_vandra_app_v1_shown: GenFile = /*@__PURE__*/
-  fileDesc("Chl2YW5kcmEvYXBwL3YxL3Nob3duLnByb3RvEg12YW5kcmEuYXBwLnYxImwKDFNob3duUHJlcGFyZRIqCgVwaGFzZRgBIAEoDjIbLnZhbmRyYS5hcHAudjEuUHJlcGFyZVBoYXNlEg4KBmhhc2hlZBgCIAEoBBIMCgRzaXplGAMgASgEEhIKCnVwZGF0ZWRfbXMYBCABKAMiHAoMUHJlcGFyZVNob3duEgwKBGJsb2IYASABKAkqsAEKDFByZXBhcmVQaGFzZRIdChlQUkVQQVJFX1BIQVNFX1VOU1BFQ0lGSUVEEAASGAoUUFJFUEFSRV9QSEFTRV9RVUVVRUQQARIZChVQUkVQQVJFX1BIQVNFX0hBU0hJTkcQAhIXChNQUkVQQVJFX1BIQVNFX1JFQURZEAMSGQoVUFJFUEFSRV9QSEFTRV9DSEFOR0VEEAQSGAoUUFJFUEFSRV9QSEFTRV9GQUlMRUQQBUI2WjRnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chl2YW5kcmEvYXBwL3YxL3Nob3duLnByb3RvEg12YW5kcmEuYXBwLnYxImwKDFNob3duUHJlcGFyZRIqCgVwaGFzZRgBIAEoDjIbLnZhbmRyYS5hcHAudjEuUHJlcGFyZVBoYXNlEg4KBmhhc2hlZBgCIAEoBBIMCgRzaXplGAMgASgEEhIKCnVwZGF0ZWRfbXMYBCABKAMiPAoMUHJlcGFyZUluZGV4EiwKB2VudHJpZXMYASADKAsyGy52YW5kcmEuYXBwLnYxLlByZXBhcmVFbnRyeSJpCgxQcmVwYXJlRW50cnkSDAoEYmxvYhgBIAEoCRILCgNyZWYYAiABKAkSKgoFcGhhc2UYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByZXBhcmVQaGFzZRISCgp1cGRhdGVkX21zGAQgASgDIhwKDFByZXBhcmVTaG93bhIMCgRibG9iGAEgASgJKrABCgxQcmVwYXJlUGhhc2USHQoZUFJFUEFSRV9QSEFTRV9VTlNQRUNJRklFRBAAEhgKFFBSRVBBUkVfUEhBU0VfUVVFVUVEEAESGQoVUFJFUEFSRV9QSEFTRV9IQVNISU5HEAISFwoTUFJFUEFSRV9QSEFTRV9SRUFEWRADEhkKFVBSRVBBUkVfUEhBU0VfQ0hBTkdFRBAEEhgKFFBSRVBBUkVfUEhBU0VfRkFJTEVEEAVCNlo0Z2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcC9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
 
 /**
  * Collection "prepares" holds, by a shown file's blob name
- * ("image/<session>/shown/<turn>/<n>"), where its preparing stands: at
- * most 256 rows, the oldest ended ones let go of first.
+ * ("image/<session>/shown/<turn>/<n>", n without leading zeros), where
+ * its preparing stands: at most 256 rows, the oldest ended ones let go
+ * of first.
  *
  * @generated from message vandra.app.v1.ShownPrepare
  */
@@ -52,11 +53,67 @@ export const ShownPrepareSchema: GenMessage<ShownPrepare> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_shown, 0);
 
 /**
+ * Collection "prepare-index", row "index", is the Node's own list of the
+ * rows of "prepares", oldest first, by which it bounds them in the
+ * transaction that writes them: a client has no use for it.
+ *
+ * @generated from message vandra.app.v1.PrepareIndex
+ */
+export type PrepareIndex = Message<"vandra.app.v1.PrepareIndex"> & {
+  /**
+   * @generated from field: repeated vandra.app.v1.PrepareEntry entries = 1;
+   */
+  entries: PrepareEntry[];
+};
+
+/**
+ * Describes the message vandra.app.v1.PrepareIndex.
+ * Use `create(PrepareIndexSchema)` to create a new message.
+ */
+export const PrepareIndexSchema: GenMessage<PrepareIndex> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_shown, 1);
+
+/**
+ * @generated from message vandra.app.v1.PrepareEntry
+ */
+export type PrepareEntry = Message<"vandra.app.v1.PrepareEntry"> & {
+  /**
+   * @generated from field: string blob = 1;
+   */
+  blob: string;
+
+  /**
+   * ref is the id of the reference of the file the row is of.
+   *
+   * @generated from field: string ref = 2;
+   */
+  ref: string;
+
+  /**
+   * @generated from field: vandra.app.v1.PreparePhase phase = 3;
+   */
+  phase: PreparePhase;
+
+  /**
+   * @generated from field: int64 updated_ms = 4;
+   */
+  updatedMs: bigint;
+};
+
+/**
+ * Describes the message vandra.app.v1.PrepareEntry.
+ * Use `create(PrepareEntrySchema)` to create a new message.
+ */
+export const PrepareEntrySchema: GenMessage<PrepareEntry> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_shown, 2);
+
+/**
  * Command "shown.prepare" has the Node hash a file shown by reference so
  * that it can be read. One queued or hashing already is left to run, and
  * a file shown twice is hashed once. It is rejected as "invalid" for a
  * blob not shown by reference, "not_found" for one the Node no longer
- * refers to, and "busy" while 16 others wait.
+ * refers to, and "busy" while 16 others wait, or 8 others of the same
+ * file.
  *
  * @generated from message vandra.app.v1.PrepareShown
  */
@@ -72,7 +129,7 @@ export type PrepareShown = Message<"vandra.app.v1.PrepareShown"> & {
  * Use `create(PrepareShownSchema)` to create a new message.
  */
 export const PrepareShownSchema: GenMessage<PrepareShown> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_shown, 1);
+  messageDesc(file_vandra_app_v1_shown, 3);
 
 /**
  * @generated from enum vandra.app.v1.PreparePhase

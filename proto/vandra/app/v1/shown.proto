@@ -11,8 +11,9 @@ option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
 // hashing again.
 
 // Collection "prepares" holds, by a shown file's blob name
-// ("image/<session>/shown/<turn>/<n>"), where its preparing stands: at
-// most 256 rows, the oldest ended ones let go of first.
+// ("image/<session>/shown/<turn>/<n>", n without leading zeros), where
+// its preparing stands: at most 256 rows, the oldest ended ones let go
+// of first.
 message ShownPrepare {
   PreparePhase phase = 1;
   // hashed counts the bytes hashed so far, of size, told at most once a
@@ -35,11 +36,27 @@ enum PreparePhase {
   PREPARE_PHASE_FAILED = 5;
 }
 
+// Collection "prepare-index", row "index", is the Node's own list of the
+// rows of "prepares", oldest first, by which it bounds them in the
+// transaction that writes them: a client has no use for it.
+message PrepareIndex {
+  repeated PrepareEntry entries = 1;
+}
+
+message PrepareEntry {
+  string blob = 1;
+  // ref is the id of the reference of the file the row is of.
+  string ref = 2;
+  PreparePhase phase = 3;
+  int64 updated_ms = 4;
+}
+
 // Command "shown.prepare" has the Node hash a file shown by reference so
 // that it can be read. One queued or hashing already is left to run, and
 // a file shown twice is hashed once. It is rejected as "invalid" for a
 // blob not shown by reference, "not_found" for one the Node no longer
-// refers to, and "busy" while 16 others wait.
+// refers to, and "busy" while 16 others wait, or 8 others of the same
+// file.
 message PrepareShown {
   string blob = 1;
 }

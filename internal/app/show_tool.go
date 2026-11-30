@@ -227,11 +227,29 @@ func shownRef(f *apppb.Attachment) (string, bool) {
 }
 
 // shownName is the session of a shown file's blob name, and where it is
-// among the session's turns, "<turn>/<n>".
+// among the session's turns, "<turn>/<n>": one name for each file, n
+// without leading zeros, so no two rows of prepares are of one name.
 func shownName(name string) (session, at string, ok bool) {
 	session, rest, _ := strings.Cut(strings.TrimPrefix(name, imagePrefix), "/")
 	at, ok = strings.CutPrefix(rest, "shown/")
-	return session, at, ok && strings.HasPrefix(name, imagePrefix) && validID(session)
+	turn, n, _ := strings.Cut(at, "/")
+	k, err := strconv.Atoi(n)
+	ok = ok && strings.HasPrefix(name, imagePrefix) && validID(session) &&
+		err == nil && k >= 0 && k < maxShown && strconv.Itoa(k) == n && validTurn(turn)
+	return session, at, ok
+}
+
+// validTurn says whether id is a turn's id, as turnID writes it.
+func validTurn(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // openShown streams the file at "<turn>/<n>" of those shown in session's

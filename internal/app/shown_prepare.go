@@ -1,19 +1,15 @@
 package app
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -21,13 +17,19 @@ const (
 	// its blob name.
 	prepares = "prepares"
 	// maxPreparing bounds the files hashed at once; maxPrepareWaiting
-	// those queued behind them, past which a prepare is refused as busy;
-	// maxPrepareRows the rows kept, the oldest ended let go of first.
+	// those queued behind them, past which a prepare is refused as busy.
 	maxPreparing      = 2
 	maxPrepareWaiting = 16
 )
 
-var maxPrepareRows = 256
+var (
+	// maxPrepareRows bounds the rows of prepares, the oldest ended let go
+	// of first.
+	maxPrepareRows = 256
+	// maxPrepareJoined bounds the rows of one file yet to be prepared:
+	// the names it was shown as and is asked for under.
+	maxPrepareJoined = 8
+)
 
 // prepareTell is how often a file being hashed tells how far it is.
 var prepareTell = time.Second
@@ -43,14 +45,13 @@ type preparer struct {
 	// held across transactions.
 	waiting atomic.Int32
 	poke    chan struct{}
-	// hold, set by tests, is called as each file starts to be hashed;
-	// trimming, with the rows chosen to be let go of, before they are.
-	hold     func(ctx context.Context)
-	trimming func(blobs []string)
+	// hold, set by tests, is called as each file starts to be hashed.
+	hold func(ctx context.Context)
 }
 
 // prepareJob is the hashing of one file, and the rows, of each blob name
-// it was shown as and asked under, that tell how far it is.
+// it was shown as and asked under, that tell how far it is: at most
+// maxPrepareJoined.
 type prepareJob struct {
 	rows   []string
 	size   uint64
@@ -62,6 +63,10 @@ func (p *preparer) wake() {
 	case p.poke <- struct{}{}:
 	default:
 	}
+}
+
+func busyPreparing() error {
+	return &state.Rejection{Code: "busy", Message: "the Node is preparing other files; try again"}
 }
 
 // prepareShown queues the hashing of the file shown as m's blob, unless
@@ -88,78 +93,61 @@ func (a *App) prepareShown(tx state.Tx, m *apppb.PrepareShown) error {
 		}
 		return &state.Rejection{Code: "not_found", Message: "the Node no longer refers to the file"}
 	}
-	row, err := loadPrepare(tx, m.GetBlob())
+	b, err := openPrepares(tx)
 	if err != nil {
 		return err
 	}
-	if p := row.GetPhase(); p == apppb.PreparePhase_PREPARE_PHASE_QUEUED || p == apppb.PreparePhase_PREPARE_PHASE_HASHING {
+	if e := b.entry(m.GetBlob()); e != nil && activePhase(e.GetPhase()) {
 		return nil
 	}
-	next := &apppb.ShownPrepare{Size: f.GetSize(), UpdatedMs: time.Now().UnixMilli()}
+	next := &apppb.ShownPrepare{Size: f.GetSize()}
 	if a.up().prepared(id, f.GetSize()) {
 		next.Phase, next.Hashed = apppb.PreparePhase_PREPARE_PHASE_READY, f.GetSize()
-		return putMessage(tx, prepares, m.GetBlob(), next)
+	} else {
+		joined := b.count(func(e *apppb.PrepareEntry) bool { return e.GetRef() == id && activePhase(e.GetPhase()) })
+		if joined >= maxPrepareJoined || a.prep.waiting.Load() >= maxPrepareWaiting {
+			return busyPreparing()
+		}
+		a.prep.waiting.Add(1)
+		next.Phase = apppb.PreparePhase_PREPARE_PHASE_QUEUED
+		a.prep.wake()
 	}
-	if a.prep.waiting.Load() >= maxPrepareWaiting {
-		return &state.Rejection{Code: "busy", Message: "the Node is preparing other files; try again"}
-	}
-	a.prep.waiting.Add(1)
-	next.Phase = apppb.PreparePhase_PREPARE_PHASE_QUEUED
-	a.prep.wake()
-	return putMessage(tx, prepares, m.GetBlob(), next)
-}
-
-func loadPrepare(tx state.Tx, blob string) (*apppb.ShownPrepare, error) {
-	b, ok, err := tx.Get(prepares, blob)
-	if err != nil || !ok {
-		return nil, err
-	}
-	m := &apppb.ShownPrepare{}
-	return m, proto.Unmarshal(b, m)
-}
-
-// preparesRows reads the rows of prepares, oldest first.
-func (a *App) preparesRows(ctx context.Context) ([]state.Row, []*apppb.ShownPrepare, error) {
-	var rows []state.Row
-	var told []*apppb.ShownPrepare
-	for after := uint64(0); ; {
-		p, err := a.srv.Read(ctx, prepares, after, 256, 1<<20)
+	if ok, err := b.put(m.GetBlob(), id, next); err != nil || !ok {
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
-		for _, r := range p.Rows {
-			after = r.Version
-			m := &apppb.ShownPrepare{}
-			if r.Deleted || proto.Unmarshal(r.Data, m) != nil {
-				continue
-			}
-			rows = append(rows, r)
-			told = append(told, m)
-		}
-		if !p.More {
-			return rows, told, nil
-		}
+		return busyPreparing()
 	}
+	return b.save()
 }
 
 // failPrepares ends the prepares the last Node left queued or hashing as
 // failed, for a client to ask again.
 func (a *App) failPrepares(ctx context.Context) error {
-	rows, told, err := a.preparesRows(ctx)
-	if err != nil {
-		return err
-	}
 	return a.srv.Update(ctx, func(tx state.Tx) error {
-		for i, m := range told {
-			if p := m.GetPhase(); p == apppb.PreparePhase_PREPARE_PHASE_QUEUED || p == apppb.PreparePhase_PREPARE_PHASE_HASHING {
-				m.Phase, m.UpdatedMs = apppb.PreparePhase_PREPARE_PHASE_FAILED, time.Now().UnixMilli()
-				if err := putMessage(tx, prepares, rows[i].ID, m); err != nil {
+		b, err := openPrepares(tx)
+		if err != nil {
+			return err
+		}
+		for _, e := range b.idx.GetEntries() {
+			if activePhase(e.GetPhase()) {
+				if err := b.end(e, apppb.PreparePhase_PREPARE_PHASE_FAILED); err != nil {
 					return err
 				}
 			}
 		}
-		return nil
+		return b.save()
 	})
+}
+
+// end writes e's row ended in phase, as of its size.
+func (b *prepareBook) end(e *apppb.PrepareEntry, phase apppb.PreparePhase) error {
+	row, err := b.row(e.GetBlob())
+	if err != nil {
+		return err
+	}
+	_, err = b.put(e.GetBlob(), e.GetRef(), &apppb.ShownPrepare{Phase: phase, Size: row.GetSize()})
+	return err
 }
 
 // prepareLoop starts the prepares queued as hashing ends, joining those
@@ -184,51 +172,59 @@ func (a *App) schedulePrepares(ctx context.Context) error {
 	if err := a.srv.Update(ctx, func(state.Tx) error { return nil }); err != nil {
 		return err
 	}
-	rows, told, err := a.preparesRows(ctx)
-	if err != nil {
-		return err
-	}
-	if err := a.trimPrepares(ctx, rows, told); err != nil {
-		return err
-	}
 	p := &a.prep
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	type join struct {
+		job  *prepareJob
+		blob string
+	}
+	var started map[string]*prepareJob
+	var joins []join
 	waiting := int32(0)
-	defer func() { p.waiting.Store(waiting) }()
-	for i, m := range told {
-		if m.GetPhase() != apppb.PreparePhase_PREPARE_PHASE_QUEUED {
-			continue
-		}
-		blob := rows[i].ID
-		id := ""
-		if session, at, ok := shownName(blob); ok {
-			if f, ref, isRef, err := a.shownAt(ctx, session, at); err != nil {
-				return err
-			} else if f != nil && isRef {
-				id = ref
-			}
-		}
-		if id == "" {
-			if err := a.tellPrepare(ctx, []string{blob}, apppb.PreparePhase_PREPARE_PHASE_CHANGED, 0, m.GetSize()); err != nil {
-				return err
-			}
-			continue
-		}
-		job := p.running[id]
-		if job == nil && len(p.running) >= maxPreparing {
-			waiting++
-			continue
-		}
-		if job == nil {
-			job = &prepareJob{size: m.GetSize()}
-			p.running[id] = job
-			a.turns.Go(func() { a.runPrepare(ctx, id, job) })
-		}
-		job.rows = append(job.rows, blob)
-		if err := a.tellPrepare(ctx, []string{blob}, apppb.PreparePhase_PREPARE_PHASE_HASHING, job.hashed, job.size); err != nil {
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		started, joins, waiting = map[string]*prepareJob{}, nil, 0
+		b, err := openPrepares(tx)
+		if err != nil {
 			return err
 		}
+		for _, e := range b.idx.GetEntries() {
+			if e.GetPhase() != apppb.PreparePhase_PREPARE_PHASE_QUEUED {
+				continue
+			}
+			row, err := b.row(e.GetBlob())
+			if err != nil {
+				return err
+			}
+			job := p.running[e.GetRef()]
+			if job == nil {
+				job = started[e.GetRef()]
+			}
+			if job == nil && len(p.running)+len(started) >= maxPreparing {
+				waiting++
+				continue
+			}
+			if job == nil {
+				job = &prepareJob{size: row.GetSize()}
+				started[e.GetRef()] = job
+			}
+			if _, err := b.put(e.GetBlob(), e.GetRef(), &apppb.ShownPrepare{Phase: apppb.PreparePhase_PREPARE_PHASE_HASHING, Hashed: job.hashed, Size: job.size}); err != nil {
+				return err
+			}
+			joins = append(joins, join{job, e.GetBlob()})
+		}
+		return b.save()
+	})
+	p.waiting.Store(waiting)
+	if err != nil {
+		return err
+	}
+	for _, j := range joins {
+		j.job.rows = append(j.job.rows, j.blob)
+	}
+	for id, job := range started {
+		p.running[id] = job
+		a.turns.Go(func() { a.runPrepare(ctx, id, job) })
 	}
 	return nil
 }
@@ -281,59 +277,22 @@ func rejectionCode(err error) string {
 	return ""
 }
 
+// tellPrepare writes the rows of blobs, those yet to end, as phase says.
 func (a *App) tellPrepare(ctx context.Context, blobs []string, phase apppb.PreparePhase, hashed, size uint64) error {
-	m := &apppb.ShownPrepare{Phase: phase, Hashed: hashed, Size: size, UpdatedMs: time.Now().UnixMilli()}
 	return a.srv.Update(ctx, func(tx state.Tx) error {
-		for _, b := range blobs {
-			if err := putMessage(tx, prepares, b, m); err != nil {
-				return err
-			}
+		b, err := openPrepares(tx)
+		if err != nil {
+			return err
 		}
-		return nil
-	})
-}
-
-// trimPrepares lets go of the oldest ended rows past maxPrepareRows: each
-// only if, read again as it is let go of, it is still as it was chosen,
-// not one asked for again since.
-func (a *App) trimPrepares(ctx context.Context, rows []state.Row, told []*apppb.ShownPrepare) error {
-	if len(rows) <= maxPrepareRows {
-		return nil
-	}
-	var ended []int
-	for i, m := range told {
-		if !active(m) {
-			ended = append(ended, i)
-		}
-	}
-	slices.SortFunc(ended, func(x, y int) int { return cmp.Compare(told[x].GetUpdatedMs(), told[y].GetUpdatedMs()) })
-	ended = ended[:min(len(ended), len(rows)-maxPrepareRows)]
-	if a.prep.trimming != nil {
-		var blobs []string
-		for _, i := range ended {
-			blobs = append(blobs, rows[i].ID)
-		}
-		a.prep.trimming(blobs)
-	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
-		for _, i := range ended {
-			now, ok, err := tx.Get(prepares, rows[i].ID)
-			if err != nil {
-				return err
-			}
-			if !ok || !bytes.Equal(now, rows[i].Data) {
+		for _, blob := range blobs {
+			e := b.entry(blob)
+			if e == nil || !activePhase(e.GetPhase()) {
 				continue
 			}
-			if err := tx.Delete(prepares, rows[i].ID); err != nil {
+			if _, err := b.put(blob, e.GetRef(), &apppb.ShownPrepare{Phase: phase, Hashed: hashed, Size: size}); err != nil {
 				return err
 			}
 		}
-		return nil
+		return b.save()
 	})
-}
-
-// active says whether a prepare is yet to end.
-func active(m *apppb.ShownPrepare) bool {
-	p := m.GetPhase()
-	return p == apppb.PreparePhase_PREPARE_PHASE_QUEUED || p == apppb.PreparePhase_PREPARE_PHASE_HASHING
 }
