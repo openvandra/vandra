@@ -50,7 +50,8 @@ func (a *App) turnUsage(ctx context.Context, session string, r *apppb.Turn, epoc
 // showing its prompt.
 func (a *App) markRecorded(ctx context.Context, session string, t *turn) error {
 	r := t.record
-	if !r.GetUnrecorded() || !a.transcripts.userSince(session, r.GetEpoch(), r.GetStart()) {
+	// Not begun, it has no place in the transcript to look from.
+	if !r.GetUnrecorded() || r.GetStartedMs() == 0 || !a.transcripts.userSince(session, r.GetEpoch(), r.GetStart()) {
 		return nil
 	}
 	r.Unrecorded = false

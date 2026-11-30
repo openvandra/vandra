@@ -99,6 +99,7 @@ const promptTurn = (values: Parameters<typeof create<typeof TurnSchema>>[1] = {}
     id: turnId(2n),
     epoch,
     start: 11n,
+    startedMs: 1n,
     prompt: "look",
     unrecorded: true,
     ...values,
@@ -173,9 +174,10 @@ test("a failed turn's prompt appears at its start and gives its row the recorded
 
 test("only turns of the same epoch that ran or run show their prompts", () => {
   const first = promptTurn({ outcome: { status: TurnStatus.FAILED } });
-  const next = promptTurn({ id: turnId(3n), start: 12n, prompt: "later" });
+  // Left with no outcome by a Node that stopped: it runs no more.
+  const left = promptTurn({ id: turnId(1n), start: 10n, prompt: "earlier" });
   const other = promptTurn({ epoch: new Uint8Array([9]), start: 11n });
-  expect(turnPrompts(running, [next, other, first], [], 10n, epoch).map((e) => e.id)).toEqual([
+  expect(turnPrompts(running, [left, other, first], [], 10n, epoch).map((e) => e.id)).toEqual([
     `prompt:${turnId(2n)}`,
   ]);
 });
@@ -184,6 +186,7 @@ test("a failed turn with no transcript entries still shows its prompt or files a
   const turn = create(TurnSchema, {
     id: turnId(1n),
     epoch,
+    startedMs: 1n,
     prompt: "look",
     unrecorded: true,
     end: 0n,
@@ -218,13 +221,32 @@ test("prompts need a matching epoch, a visible start and a running or ended turn
   expect(turnPrompts(running, [promptTurn({ id: turnId(1n) })], [], 10n, epoch)).toEqual([]);
   expect(
     turnPrompts(
-      create(SessionSchema, { state: SessionState.IDLE }),
+      create(SessionSchema, { state: SessionState.IDLE, turns: 2n }),
       [promptTurn()],
       [],
       10n,
       epoch,
     ),
   ).toEqual([]);
+});
+
+test("a turn's prompt shows as it leaves the queue, before it begins or its session's row says so", () => {
+  // The session's row still says the turn before; the new turn's record,
+  // not begun, has no place in the transcript yet.
+  const behind = create(SessionSchema, { state: SessionState.IDLE, turns: 1n });
+  const starting = promptTurn({ epoch: new Uint8Array(), start: 0n, startedMs: 0n });
+  const prompts = turnPrompts(behind, [starting], [], 10n, epoch);
+  expect(prompts).toMatchObject([{ id: `prompt:${turnId(2n)}`, text: "look", live: true }]);
+  const got = conversation([agent("a1", "earlier")], [], "", undefined, [], prompts);
+  expect(got.map((e) => e.id)).toEqual(["a1", `prompt:${turnId(2n)}`]);
+  // Once it ended, an ended turn that never began is not shown out of place.
+  const ended = promptTurn({
+    epoch: new Uint8Array(),
+    start: 0n,
+    startedMs: 0n,
+    outcome: { status: TurnStatus.FAILED },
+  });
+  expect(turnPrompts(behind, [ended], [], 10n, epoch)).toEqual([]);
 });
 
 test("compact turns have no prompt to show", () => {

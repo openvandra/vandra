@@ -275,13 +275,24 @@ export function turnPrompts(
   epoch: Uint8Array,
 ): TurnPrompt[] {
   const prompts: TurnPrompt[] = [];
+  const latest = records
+    .map((t) => t.id)
+    .sort()
+    .at(-1);
   for (const t of records) {
-    if (!sameBytes(t.epoch, epoch) || t.start < base || !t.unrecorded) continue;
-    if (!t.prompt && t.attachments.length === 0) continue;
+    if (!t.unrecorded || (!t.prompt && t.attachments.length === 0)) continue;
+    const n = BigInt(`0x${t.id}`);
+    // A turn the session's row has yet to count runs, the last one, until
+    // its record says how it ended: the two rows come apart.
     const running =
-      !t.outcome && s.state !== SessionState.IDLE && s.turns !== 0n && t.id === turnId(s.turns);
+      !t.outcome &&
+      (s.turns < n ? t.id === latest : s.state !== SessionState.IDLE && s.turns === n);
     if (!t.outcome && !running) continue;
-    const at = Number(t.start - base);
+    // Not begun, it has no place in the transcript yet: after all of it.
+    const begun = t.startedMs !== 0n;
+    if (begun && (!sameBytes(t.epoch, epoch) || t.start < base)) continue;
+    if (!begun && !running) continue;
+    const at = begun ? Number(t.start - base) : Number.MAX_SAFE_INTEGER;
     if (running && live.some((it) => it.kind.case === "user")) continue;
     const images = t.attachments.flatMap((a) => (a.image ? [toolImage(a.image)] : []));
     const files = t.attachments.filter((a) => !a.image).map((a) => a.name);
