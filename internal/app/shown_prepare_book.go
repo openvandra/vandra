@@ -21,6 +21,9 @@ const (
 type prepareBook struct {
 	tx  state.Tx
 	idx *apppb.PrepareIndex
+	// changed says the index is to be written: a write unchanged would
+	// still be a commit, which wakes the scheduler that follows it.
+	changed bool
 }
 
 func openPrepares(tx state.Tx) (*prepareBook, error) {
@@ -66,6 +69,7 @@ func (b *prepareBook) put(blob, ref string, m *apppb.ShownPrepare) (bool, error)
 		b.idx.Entries = append(b.idx.Entries, e)
 	}
 	e.Phase, e.UpdatedMs = m.GetPhase(), m.GetUpdatedMs()
+	b.changed = true
 	return true, putMessage(b.tx, prepares, blob, m)
 }
 
@@ -86,11 +90,18 @@ func (b *prepareBook) trim(most int) (bool, error) {
 			return false, err
 		}
 		b.idx.Entries = slices.Delete(b.idx.Entries, oldest, oldest+1)
+		b.changed = true
 	}
 	return true, nil
 }
 
-func (b *prepareBook) save() error { return putMessage(b.tx, prepareIndex, indexRow, b.idx) }
+// save writes the index, if it changed.
+func (b *prepareBook) save() error {
+	if !b.changed {
+		return nil
+	}
+	return putMessage(b.tx, prepareIndex, indexRow, b.idx)
+}
 
 // row reads blob's row.
 func (b *prepareBook) row(blob string) (*apppb.ShownPrepare, error) {

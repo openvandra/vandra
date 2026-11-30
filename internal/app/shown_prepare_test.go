@@ -294,3 +294,45 @@ func TestThePrepareQueueHoldsItsBoundAsCommandsInterleave(t *testing.T) {
 		t.Fatalf("%d queued", n)
 	}
 }
+
+// The scheduler writes nothing while there is nothing to do: not on a
+// Node with no prepares, nor while every hashing slot is taken and the
+// rest wait. A write would be a commit, waking it again.
+func TestPreparesAreStillWhileNothingCanStart(t *testing.T) {
+	hashesFiles(t)
+	f, _ := newMessagingFixture(t, func(a *App) {
+		a.Uploads = t.TempDir()
+		a.prep.hold = func(ctx context.Context) { <-ctx.Done() }
+	})
+	still := func(what string) {
+		t.Helper()
+		before := f.indexVersion()
+		time.Sleep(300 * time.Millisecond)
+		if after := f.indexVersion(); after != before {
+			t.Fatalf("%s: the index went from version %d to %d", what, before, after)
+		}
+	}
+	still("idle")
+	blob := f.showSparse("a.bin", "b.bin", "c.bin")
+	for i := range 3 {
+		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+	}
+	hashing, queued := apppb.PreparePhase_PREPARE_PHASE_HASHING, apppb.PreparePhase_PREPARE_PHASE_QUEUED
+	f.waitPrepares(map[int]apppb.PreparePhase{0: hashing, 1: hashing, 2: queued}, blob)
+	still("slots taken")
+}
+
+// indexVersion is the version of the prepares index, 0 if it has none.
+func (f *fixture) indexVersion() uint64 {
+	f.t.Helper()
+	page, err := f.srv.Read(f.ctx, prepareIndex, 0, 10, 1<<20)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, r := range page.Rows {
+		if r.ID == indexRow {
+			return r.Version
+		}
+	}
+	return 0
+}
