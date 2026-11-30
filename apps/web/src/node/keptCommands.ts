@@ -179,7 +179,12 @@ export class KeptCommands {
   }
 
   // command submits a command, keeping it first if the user wrote it.
-  command(name: string, payload: Uint8Array = new Uint8Array(0)): Promise<CommandOutcome> {
+  // Unless heard, a refusal is not only answered but kept, to say why.
+  command(
+    name: string,
+    payload: Uint8Array = new Uint8Array(0),
+    heard = true,
+  ): Promise<CommandOutcome> {
     if (!kept.has(name)) return this.#client.command(name, payload);
     const atMs = this.#now();
     const s: Stored = {
@@ -193,7 +198,7 @@ export class KeptCommands {
     this.#held.set(hex(s.id), s);
     void this.#put(s);
     this.#onChange();
-    return this.#submit(s, true);
+    return this.#submit(s, heard);
   }
 
   // sendMessage sends text to session with files, some perhaps yet to be
@@ -204,6 +209,7 @@ export class KeptCommands {
     text: string,
     files: MessageFile[],
     steer = false,
+    heard = true,
   ): Promise<CommandOutcome> {
     const sentId = newId();
     const message = (attachments: SentFile[]) =>
@@ -211,7 +217,8 @@ export class KeptCommands {
     const uploaded = files.flatMap((f) =>
       "blob" in f ? [{ blob: f.blob, name: f.name, at: f.at }] : [],
     );
-    if (uploaded.length === files.length) return this.command("session.send", message(uploaded));
+    if (uploaded.length === files.length)
+      return this.command("session.send", message(uploaded), heard);
     let keeping = 0;
     for (const s of this.#held.values())
       for (const f of s.files ?? []) keeping += f.data?.size ?? 0;
@@ -243,7 +250,7 @@ export class KeptCommands {
     this.#held.set(hex(s.id), s);
     void this.#put(s);
     this.#onChange();
-    return this.#submit(s, true);
+    return this.#submit(s, heard);
   }
 
   close(): void {

@@ -18,6 +18,7 @@ import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { KeptCommands } from "../node/keptCommands.ts";
 import type { NodeEntry } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
@@ -38,6 +39,7 @@ import { worktreeName } from "./worktreeName.ts";
 export function NewConversation({
   client,
   commands,
+  kept,
   agents,
   providers,
   limits,
@@ -71,6 +73,7 @@ export function NewConversation({
   onStarted?: (project: string | null) => void;
   client: Remote;
   commands: AppCommands;
+  kept?: Pick<KeptCommands, "sendMessage">;
   agents: Agent[];
   providers: Provider[];
   limits: PlanLimits;
@@ -358,6 +361,7 @@ export function NewConversation({
       nodeKey={nodeKey}
       client={client}
       commands={commands}
+      {...(kept ? { kept } : {})}
       agent={agent}
       choices={choices}
       cwd={cwd}

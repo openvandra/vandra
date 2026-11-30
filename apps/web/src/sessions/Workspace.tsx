@@ -359,6 +359,7 @@ export function Workspace({
     onOpenPath: (path: string) => addAndOpen(path, selected.entry.key, "new"),
     client,
     commands,
+    ...(model.kept ? { kept: model.kept } : {}),
     agents,
     providers,
     limits,
@@ -664,8 +665,12 @@ export function Workspace({
         limits={limits}
       />
     );
-  } else if (!model.synced) {
-    // Not known yet, rather than missing.
+  } else if (
+    !model.synced ||
+    (route.kind === "conversation" && model.unsent.some((u) => u.session === route.id))
+  ) {
+    // Not known yet, rather than missing: as when just started here, its
+    // first message on its way.
     main = <AgentAppHeader />;
   } else {
     main = (
