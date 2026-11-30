@@ -88,6 +88,7 @@ import { navigate, type Route, resolveNode, routeHref, useRoute } from "./route.
 import { SearchDialog } from "./SearchDialog.tsx";
 import { SearchPage } from "./SearchPage.tsx";
 import { type SessionAction, SessionMenuItems } from "./SessionMenuItems.tsx";
+import { SessionProcessItem } from "./SessionProcessItem.tsx";
 import { SessionView } from "./SessionView.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { SharingPage } from "./SharingPage.tsx";
@@ -271,21 +272,30 @@ export function Workspace({
   };
   // renameArchive is the end of a conversation's menu, in the sidebar and
   // its header alike.
-  const renameArchive = (id: string) => (
-    <>
-      <DropdownMenuItem onClick={() => setRenaming(id)}>
-        <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
-        {t("session.rename")}
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        disabled={!archivable(views.sessions.find((s) => s.id === id)?.row)}
-        onClick={() => void archive(id)}
-      >
-        <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
-        {t("session.archive")}
-      </DropdownMenuItem>
-    </>
-  );
+  const renameArchive = (id: string) => {
+    const source = views.sessions.find((s) => s.id === id);
+    const model = source && models.get(source.node.key);
+    return (
+      <>
+        {source && model && (
+          <SessionProcessItem
+            client={model.client}
+            commands={model.commands}
+            session={source.row}
+            agent={model.agents.find((a) => a.id === source.row.agent)}
+          />
+        )}
+        <DropdownMenuItem onClick={() => setRenaming(id)}>
+          <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
+          {t("session.rename")}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!archivable(source?.row)} onClick={() => void archive(id)}>
+          <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
+          {t("session.archive")}
+        </DropdownMenuItem>
+      </>
+    );
+  };
   // opening is an action the sidebar's menu asked of a conversation, taken
   // once its page shows.
   const [opening, setOpening] = useState<{ id: string; action: SessionAction }>();

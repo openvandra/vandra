@@ -563,6 +563,8 @@ const en = {
   "session.renameTitle": "Rename conversation",
   "session.renameLabel": "Title",
   "session.archive": "Archive",
+  "session.stopProcess": "Stop",
+  "session.startProcess": "Start",
   "search.title": "Search",
   "search.dialog": "Search projects and conversations, or type a path",
   "search.addFolder": "Add {path} as a project",
