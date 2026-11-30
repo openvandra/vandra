@@ -29,12 +29,15 @@ const pictures = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"])
 
 let ids = 0;
 
+// newUploadId names a file added to a message, unique in this page.
+export const newUploadId = () => `upload-${++ids}`;
+
 // uploadedAttachments restores files already held by the Node, without uploading.
 export function uploadedAttachments(attachments: SentFile[]) {
   const value: ComposerAttachment[] = [];
   const uploads = new Map<string, Upload>();
   for (const { blob, name } of attachments) {
-    const id = `upload-${++ids}`;
+    const id = newUploadId();
     value.push({ type: "attachment", id, name });
     uploads.set(id, { state: "done", blob });
   }
@@ -58,8 +61,14 @@ export const chips = (value: ComposerValue): ComposerAttachment[] =>
 // useUploads uploads each file added to a message as it is added. The
 // message's chips say which go with it: one removed from the message is
 // let go once the message changes.
-export function useUploads(upload: Uploader, failed: (err: Failed) => string, scope = "") {
-  const [uploads, setUploads] = useState<Map<string, Upload>>(new Map());
+// Uploads kept while the box was away are followed again.
+export function useUploads(
+  upload: Uploader,
+  failed: (err: Failed) => string,
+  scope = "",
+  kept?: Map<string, Upload>,
+) {
+  const [uploads, setUploads] = useState<Map<string, Upload>>(() => kept ?? new Map());
   const live = useRef(uploads);
   live.current = uploads;
   const target = useRef(scope);
@@ -94,6 +103,22 @@ export function useUploads(upload: Uploader, failed: (err: Failed) => string, sc
     },
     [upload, failed, update, scope],
   );
+  // Follow the same upload promise after the box is mounted again.
+  const following = useRef(kept ? [...kept].filter(([, u]) => u.state === "uploading") : []);
+  useEffect(() => {
+    const now = following.current;
+    following.current = [];
+    for (const [id, u] of now) {
+      void u.pending?.then(
+        (blob) => {
+          if (target.current === scope) update(id, { state: "done", blob });
+        },
+        (err: Failed) => {
+          if (target.current === scope) update(id, { state: "error", error: failed(err) });
+        },
+      );
+    }
+  }, [scope, update, failed]);
   useEffect(() => {
     if (previous.current === scope) return;
     previous.current = scope;
@@ -113,7 +138,7 @@ export function useUploads(upload: Uploader, failed: (err: Failed) => string, sc
   const add = useCallback(
     (files: File[]): ComposerAttachment[] => {
       const added = files.map((file) => {
-        const id = `upload-${++ids}`;
+        const id = newUploadId();
         const u: Upload = {
           file,
           state: "uploading",

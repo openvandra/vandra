@@ -468,7 +468,13 @@ export function SessionView({
   // A compaction says so until the agent shows its own.
   const summarizing = useMemo(() => compacting(session, records), [session, records]);
 
-  const composerState = useComposerState(uploader(commands), undefined, machineName);
+  // The draft stays while the conversation is away, and after a reload.
+  const composerState = useComposerState(
+    uploader(commands),
+    undefined,
+    machineName,
+    nodeKey && `${nodeKey}/${session.id}`,
+  );
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (

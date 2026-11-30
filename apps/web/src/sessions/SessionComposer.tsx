@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useEffect,
   useId,
   useImperativeHandle,
   useRef,
@@ -42,6 +43,7 @@ import {
   useUploads,
 } from "./attachments.ts";
 import { ComposerDictation, useVoice } from "./ComposerDictation.tsx";
+import { keepDraft, takeDraft } from "./drafts.ts";
 import { MentionLook } from "./MentionLook.tsx";
 import { markdownProps } from "./markdownProps.ts";
 import { StartOpener, StartPicker } from "./StartPicker.tsx";
@@ -65,17 +67,38 @@ export type SessionComposerHandle = {
 export type ComposerState = ReturnType<typeof useComposerState>;
 
 // useComposerState holds a session's draft for the boxes that show it.
-// machine names where its files go, for what is said when one cannot.
-export function useComposerState(upload?: Uploader, uploadScope?: string, machine = "") {
+// With keep, the box's key, the draft is kept while it is away.
+export function useComposerState(
+  upload?: Uploader,
+  uploadScope?: string,
+  machine = "",
+  keep?: string,
+) {
+  const [kept] = useState(() => (keep ? takeDraft(keep) : undefined));
   // The draft lives outside React state, so a keystroke renders only the
   // boxes that show it, not the conversation that holds them.
-  const [draft] = useState(newDraft);
+  const [draft] = useState(() => newDraft(kept?.value));
   const [error, setError] = useState("");
   const failed = useCallback(
     (err: Failed) => uploadFailure(err, machine) ?? t("files.failed"),
     [machine],
   );
-  const files = useUploads(upload ?? noUpload, failed, uploadScope);
+  const files = useUploads(upload ?? noUpload, failed, uploadScope, kept?.uploads);
+  const uploads = useRef(files.uploads);
+  uploads.current = files.uploads;
+  useEffect(() => {
+    if (!keep) return;
+    const save = () => keepDraft(keep, { value: draft.get(), uploads: uploads.current });
+    const unsubscribe = draft.subscribe(save);
+    return () => {
+      unsubscribe();
+      save();
+    };
+  }, [keep, draft]);
+  // A file uploaded meanwhile is kept with it, by its blob.
+  useEffect(() => {
+    if (keep) keepDraft(keep, { value: draft.get(), uploads: files.uploads });
+  }, [keep, draft, files.uploads]);
   // Each message waits for the one before to be accepted, so that the
   // Node queues them in the order they were sent.
   const sending = useRef<Promise<unknown>>(Promise.resolve());
@@ -84,8 +107,8 @@ export function useComposerState(upload?: Uploader, uploadScope?: string, machin
 
 type Draft = ReturnType<typeof newDraft>;
 
-function newDraft() {
-  let value: ComposerValue = [];
+function newDraft(initial: ComposerValue = []) {
+  let value: ComposerValue = initial;
   const listeners = new Set<() => void>();
   return {
     get: () => value,
@@ -111,19 +134,24 @@ type SessionComposerProps = Parameters<typeof SessionComposerBox>[0];
 // SessionComposer is the message box of a session, or of one about to
 // start. The message stays in it until the Node accepts it. Boxes given
 // one state edit one draft.
+// Without state, a box of its own keeps its draft by keep, if given.
 export function SessionComposer({
   state,
+  keep,
   ...props
-}: Omit<SessionComposerProps, "state"> & { state?: ComposerState }) {
+}: Omit<SessionComposerProps, "state"> & { state?: ComposerState; keep?: string }) {
   return state ? (
     <SessionComposerBox {...props} state={state} />
   ) : (
-    <OwnSessionComposer {...props} />
+    <OwnSessionComposer {...props} {...(keep ? { keep } : {})} />
   );
 }
 
-function OwnSessionComposer(props: Omit<SessionComposerProps, "state">) {
-  const state = useComposerState(props.upload, props.uploadScope);
+function OwnSessionComposer({
+  keep,
+  ...props
+}: Omit<SessionComposerProps, "state"> & { keep?: string }) {
+  const state = useComposerState(props.upload, props.uploadScope, "", keep);
   return <SessionComposerBox {...props} state={state} />;
 }
 

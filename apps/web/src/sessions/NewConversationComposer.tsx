@@ -87,6 +87,8 @@ export function NewConversationComposer({
   return (
     <MentionHere value={nodeKey}>
       <SessionComposer
+        // Each machine's and project's new conversation keeps its draft.
+        keep={`${nodeKey}/new/${project ?? ""}`}
         status="ready"
         above={above}
         tools={tools}

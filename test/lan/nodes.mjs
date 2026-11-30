@@ -161,6 +161,20 @@ try {
   await page.getByText("You said: From the link", { exact: true }).waitFor({ state: "detached" });
   await page.getByText(`You said: ${prompt}`, { exact: true }).waitFor();
   console.log("nodes: an edited message took the conversation back and went again");
+  // A draft left in the box stays while the conversation is away, and
+  // after the page is opened again.
+  await box.fill("Half written");
+  const here = page.url();
+  await page.evaluate((key) => {
+    location.hash = `#/n/${key}/new`;
+  }, cKey);
+  await page.locator("[data-slot=machine-page]").getByText("node-c", { exact: true }).waitFor();
+  await page.goto(here);
+  await box.getByText("Half written", { exact: true }).waitFor();
+  await page.reload();
+  await box.getByText("Half written", { exact: true }).waitFor();
+  await box.fill("");
+  console.log("nodes: a draft stayed while its conversation was away and after a reload");
 
   const key = await deviceKey();
   assert.match(key, /^[0-9a-f]{64}$/);

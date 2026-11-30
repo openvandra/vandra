@@ -1,5 +1,6 @@
 import { indexedDBDeviceStore, KeptDevice } from "@bowl42/keywire/nodekit";
 import { DOMAIN } from "@vandra/app";
+import { forgetDrafts } from "../sessions/drafts.ts";
 import { migrateLegacyDevice } from "./legacyDevice.ts";
 import { letGoHeldLogs } from "./logCache.ts";
 import { letGoHeldMirrors } from "./mirrorCache.ts";
@@ -14,6 +15,7 @@ export const loadDevice = async (): Promise<Device | undefined> => {
 };
 
 export async function clearDeviceCaches(): Promise<void> {
+  forgetDrafts();
   letGoHeldLogs();
   letGoHeldMirrors();
   await transaction([MIRRORS, MIRROR_TIMES, LOGS, LOG_TIMES, OUTBOX], "readwrite", (tx) => {
