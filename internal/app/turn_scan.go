@@ -25,6 +25,9 @@ const (
 	// maxSeenUsage bounds the usage ids remembered of a turn: the agent writes
 	// the same request again only close by.
 	maxSeenUsage = 64
+	// scanBatch bounds the turn records one transaction writes, well under
+	// the rows a transaction may write.
+	scanBatch = 1024
 )
 
 // externalID names the turn found starting at offset start.
@@ -413,15 +416,19 @@ func (a *App) dropExternal(ctx context.Context, id string) error {
 			break
 		}
 	}
-	if len(drop) == 0 {
-		return nil
-	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
-		for _, d := range drop {
-			if err := tx.Delete(turnsOf(id), d); err != nil {
-				return err
+	// A few at a time: a transaction writes at most so many rows, and
+	// what one leaves the next pass drops.
+	for batch := range slices.Chunk(drop, scanBatch) {
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			for _, d := range batch {
+				if err := tx.Delete(turnsOf(id), d); err != nil {
+					return err
+				}
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }

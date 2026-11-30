@@ -58,3 +58,58 @@ func TestTurnsMoveToTheEpochOfATailFoundAgain(t *testing.T) {
 		t.Fatalf("scan %v owner %v", s, k.owner)
 	}
 }
+
+// A transcript with more turns found than a transaction writes rows has
+// them moved and dropped all the same, rather than failing every pass.
+func TestManyFoundTurnsMoveAndGo(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	e1, e2 := []byte("e1"), []byte("e2")
+	const n = 5000
+	for from := 0; from < n; from += 1000 {
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			for i := from; i < from+1000; i++ {
+				if err := saveTurn(tx, sid, &apppb.Turn{Id: externalID(uint64(i)), Epoch: e1, Start: uint64(i), External: true}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() (found, under2 int) {
+		for after := uint64(0); ; {
+			page, err := f.srv.Read(f.ctx, turnsOf(sid), after, 1024, 4<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range page.Rows {
+				after = e.Version
+				r := &apppb.Turn{}
+				if !e.Deleted && proto.Unmarshal(e.Data, r) == nil {
+					found++
+					if bytes.Equal(r.GetEpoch(), e2) {
+						under2++
+					}
+				}
+			}
+			if !page.More {
+				return
+			}
+		}
+	}
+	k := &scanning{state: &apppb.TurnScan{Epoch: e1, Scanned: n}, turns: nodeTurnLog{node: map[string]nodeTurn{}}}
+	if err := f.app.rebaseTurns(f.ctx, sid, transcriptHead{epoch: e2, prev: e1, shift: 1 << 20}, k); err != nil {
+		t.Fatal(err)
+	}
+	if found, under2 := count(); found != n || under2 != n {
+		t.Fatalf("after moving: %d turns, %d under the new epoch", found, under2)
+	}
+	if err := f.app.dropExternal(f.ctx, sid); err != nil {
+		t.Fatal(err)
+	}
+	if found, _ := count(); found != 0 {
+		t.Fatalf("%d found turns left", found)
+	}
+}
