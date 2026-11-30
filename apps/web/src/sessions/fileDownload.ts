@@ -15,6 +15,9 @@ export interface FileSink {
 // tries bounds the reads in a row that fail before any chunk comes.
 const tries = 3;
 
+// maxPrepares bounds the prepares of one download.
+const maxPrepares = 3;
+
 // final are the failures another read would meet again.
 const final = new Set([
   "not_found",
@@ -46,8 +49,9 @@ async function toSink(p: Promise<void>): Promise<void> {
 // download reads the blob name, of size bytes, into sink chunk by chunk,
 // each verified, holding no more of it than the chunk in hand. A read cut
 // off is taken up again where its last chunk ended; progress is told the
-// bytes written. A blob the Node is yet to prepare is prepared, once,
-// then read.
+// bytes written. A blob the Node is yet to prepare is prepared, then
+// read again: whether it is prepared, only a read tells. It is prepared
+// at most maxPrepares times, then fails as "failed", to be asked again.
 export async function download(
   client: BlobReads,
   name: string,
@@ -55,9 +59,9 @@ export async function download(
   sink: FileSink,
   progress: (written: number) => void,
   signal?: AbortSignal,
-  prepare?: () => Promise<void>,
+  prepare?: () => Promise<unknown>,
 ): Promise<void> {
-  let prepared = false;
+  let prepared = 0;
   let written = 0;
   let digest: Uint8Array | undefined;
   let failed = 0;
@@ -95,8 +99,9 @@ export async function download(
         return;
       } catch (e) {
         if (e instanceof SinkFailed) throw e.cause;
-        if (prepare && !prepared && e instanceof Failure && e.code === "unprepared") {
-          prepared = true;
+        if (prepare && e instanceof Failure && e.code === "unprepared") {
+          if (++prepared > maxPrepares)
+            throw new Failure("failed", "the file could not be prepared");
           await prepare();
           continue;
         }

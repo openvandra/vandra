@@ -104,4 +104,47 @@ describe("download", () => {
     expect(s.aborted).toBe(true);
     expect(s.writes.length).toBe(1);
   });
+
+  it("reads again after a prepare whose end was lost, then prepares again, a few times", async () => {
+    const unprepared = () => new Failure("unprepared", "not yet");
+    // Prepared, though how it ended was lost: the read tells.
+    const { client } = reads([chunk(1)], [unprepared()]);
+    const s = sink();
+    let prepares = 0;
+    await download(
+      client,
+      "image/s/shown/t/0",
+      4,
+      s,
+      () => {},
+      undefined,
+      async () => {
+        prepares++;
+        return "lost";
+      },
+    );
+    expect(s.writes).toEqual([chunk(1)]);
+    expect(prepares).toBe(1);
+
+    // Never prepared: asked a few times, then failed, to be asked again.
+    const never = reads([chunk(1)], [unprepared(), unprepared(), unprepared(), unprepared()]);
+    const t = sink();
+    prepares = 0;
+    await expect(
+      download(
+        never.client,
+        "image/s/shown/t/0",
+        4,
+        t,
+        () => {},
+        undefined,
+        async () => {
+          prepares++;
+          return "lost";
+        },
+      ),
+    ).rejects.toMatchObject({ code: "failed" });
+    expect(prepares).toBe(3);
+    expect(t.aborted).toBe(true);
+  });
 });
