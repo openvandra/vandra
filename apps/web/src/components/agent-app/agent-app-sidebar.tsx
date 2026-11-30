@@ -99,7 +99,7 @@ type AppConversation = {
   /**
    * The conversations started from this one, under it, a level in, along
    * a line from its icon: those that want the reader (a status, theirs
-   * or one under them) and the current one; the others it folds, "+3"
+   * or one under them) and the current one; the others it folds, a chevron
    * after its title, which opens them (kept by `use-fold`).
    */
   children?: AppConversation[]
@@ -240,7 +240,7 @@ type AgentAppSidebarLabels = {
   noConversations: string
   projectMenu: (project: string) => string
   conversationMenu: (conversation: string) => string
-  /** A folded conversation's "+2", said in full: "2 conversations". */
+  /** How many a conversation folds, said in full: "2 conversations". */
   childCount: (count: number) => string
   /** The button that folds a conversation's own: "Hide 2 under …". */
   hideChildren: (conversation: string, count: number) => string
@@ -586,12 +586,13 @@ function ConversationRow({
   const folded = fold.folded
   const status = conversation.status
   const two = conversation.detail !== undefined && conversation.detail !== null
-  // Closed, how many it folds, after its title: "+3", said in full to a
-  // screen reader; open, a chevron that folds them again. A pointer's,
-  // in the row's link: the keys have the fold's own button. On a touch
-  // screen it takes the row from the title to the status mark, as tall
-  // as the row and at least a finger wide, the title cut short for it:
-  // its target never over the title or the mark.
+  // Folding it, after its title: a chevron, across while closed and down
+  // while open, how many it folds said to a screen reader and on hover. A
+  // pointer's, in the row's link, as is its icon: the keys have the
+  // fold's own button. On a touch screen it takes the row from the title
+  // to the status mark, as tall as the row and at least a finger wide,
+  // the title cut short for it: its target never over the title or the
+  // mark.
   const foldedSaid = folded > 0 && !open && (
     <span className="sr-only">{`, ${labels.childCount(folded)}`}</span>
   )
@@ -599,33 +600,37 @@ function ConversationRow({
     <span
       data-slot="conversation-count"
       aria-hidden="true"
-      className="touch-target relative flex shrink-0 cursor-pointer items-center self-stretch rounded-sm px-1 text-2xs text-subtle-foreground tabular-nums hover:text-sidebar-foreground max-sm:text-xs pointer-coarse:min-w-11 pointer-coarse:flex-1 [&>svg]:size-3.5"
+      title={open ? undefined : labels.childCount(folded)}
+      className="touch-target relative flex shrink-0 cursor-pointer items-center self-stretch rounded-sm px-1 text-subtle-foreground hover:text-sidebar-foreground pointer-coarse:min-w-11 pointer-coarse:flex-1 [&>svg]:size-3.5"
     >
-      {open ? (
-        <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
-      ) : (
-        `+${folded}`
-      )}
+      <HugeiconsIcon
+        icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+        strokeWidth={2}
+        className="rtl:data-[open=false]:rotate-180"
+        data-open={open}
+      />
     </span>
   )
-  // A click on the count folds or opens, not the link's. Handled here,
-  // not on the count: a handler of its own makes a touch screen's tap
-  // near it, on the title's last letters, land on it.
+  // A click on the chevron or the icon folds or opens, not the link's.
+  // Handled here, not on them: a handler of its own makes a touch
+  // screen's tap near the chevron, on the title's last letters, land on
+  // it.
+  const onFold = (event: React.MouseEvent) =>
+    folded > 0 &&
+    (event.target as Element).closest(
+      "[data-slot=conversation-count],[data-slot=conversation-icon]"
+    ) !== null
   const onRowClick = (event: React.MouseEvent) => {
-    if (
-      folded > 0 &&
-      (event.target as Element).closest("[data-slot=conversation-count]")
-    ) {
+    if (onFold(event)) {
       event.preventDefault()
       setOpen(!open)
       return
     }
     go.onClick(event)
   }
-  // Nor does a middle click on it open the conversation in a new tab.
+  // Nor does a middle click on them open the conversation in a new tab.
   const onRowAuxClick = (event: React.MouseEvent) => {
-    if ((event.target as Element).closest("[data-slot=conversation-count]"))
-      event.preventDefault()
+    if (onFold(event)) event.preventDefault()
   }
   return (
     <>
@@ -663,7 +668,7 @@ function ConversationRow({
                 two ? firstLine : "flex",
                 // Its fold's button in its place while the keys are on it.
                 folded > 0 &&
-                  "group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0"
+                  "cursor-pointer group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0"
               )}
             >
               {conversation.icon}
