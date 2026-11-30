@@ -44,15 +44,17 @@ interface KeptFile {
 }
 
 // lostCode refuses a message whose file was held only in memory, before
-// the page was loaded again.
+// the page was loaded again; the refusal's message is the file's name.
 const lostCode = "lost";
 
 // Stored is a kept command as IndexedDB holds it, by its id in hex.
 interface Stored extends PendingCommand {
   node: string;
   atMs: number;
-  // rejected is why the Node refused it, sent again on its own.
+  // rejected is why the Node refused it, sent again on its own, and
+  // rejectedCode the refusal's code, if it had one.
   rejected?: string;
+  rejectedCode?: string;
   // files, while any is yet to be uploaded, are its message's files, all
   // put in its payload once uploaded.
   files?: KeptFile[];
@@ -70,6 +72,8 @@ export interface Unsent {
   // stale is kept too long to send without asking.
   stale: boolean;
   rejected?: string;
+  // code is the refusal's, if it had one.
+  code?: string;
 }
 
 // withdrawn is the outcome of a message let go before the Node answered.
@@ -251,6 +255,7 @@ export class KeptCommands {
             atMs: s.atMs,
             stale: this.#now() - s.atMs >= staleAfterMs,
             ...(s.rejected ? { rejected: s.rejected } : {}),
+            ...(s.rejectedCode ? { code: s.rejectedCode } : {}),
           },
         ];
       })
@@ -275,7 +280,7 @@ export class KeptCommands {
   send(id: string): void {
     const s = this.#held.get(id);
     if (!s) return;
-    const { rejected, ...rest } = s;
+    const { rejected, rejectedCode: _, ...rest } = s;
     const again: Stored = {
       ...rest,
       atMs: this.#now(),
@@ -327,6 +332,7 @@ export class KeptCommands {
       void this.#delete(key);
     } else {
       s.rejected = out.message;
+      if (out.code) s.rejectedCode = out.code;
       void this.#put(s);
     }
     this.#onChange();
@@ -345,7 +351,7 @@ export class KeptCommands {
       if (f.blob !== undefined) continue;
       let upload = this.#uploading.get(key)?.get(i);
       const data = f.data ?? this.#memory.get(key)?.get(i);
-      if (!data) return { accepted: false, code: lostCode, message: `attach ${f.name} again` };
+      if (!data) return { accepted: false, code: lostCode, message: f.name };
       let wait = minUploadWaitMs;
       for (;;) {
         if (this.#closed || this.#held.get(key) !== s) return undefined;

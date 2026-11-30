@@ -416,7 +416,7 @@ export function SessionView({
     [session, turnRows],
   );
 
-  const composerState = useComposerState(uploader(commands));
+  const composerState = useComposerState(uploader(commands), undefined, machineName);
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
@@ -816,6 +816,7 @@ export function SessionView({
               {kept && (
                 <UnsentMessages
                   session={session.id}
+                  machine={machineName}
                   unsent={unsent}
                   onSend={(id) => kept.send(id)}
                   onRemove={(id) => kept.remove(id)}

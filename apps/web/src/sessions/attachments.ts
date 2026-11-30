@@ -5,6 +5,7 @@ import type { MessageFile } from "../node/keptCommands.ts";
 import { withProgress } from "../node/uploadProgress.ts";
 import { t } from "../shared/messages.ts";
 import { filesAt, textIndex } from "./said.ts";
+import type { Failed } from "./uploadFailure.ts";
 
 // Upload is a file added to a message being written, by its chip's id:
 // uploading, uploaded as blob, or failed. A file of any size is taken: it
@@ -57,7 +58,7 @@ export const chips = (value: ComposerValue): ComposerAttachment[] =>
 // useUploads uploads each file added to a message as it is added. The
 // message's chips say which go with it: one removed from the message is
 // let go once the message changes.
-export function useUploads(upload: Uploader, failed: (message: string) => string, scope = "") {
+export function useUploads(upload: Uploader, failed: (err: Failed) => string, scope = "") {
   const [uploads, setUploads] = useState<Map<string, Upload>>(new Map());
   const live = useRef(uploads);
   live.current = uploads;
@@ -87,7 +88,7 @@ export function useUploads(upload: Uploader, failed: (message: string) => string
           if (target.current === scope) update(id, { state: "done", blob });
         },
         (err: Error) => {
-          if (target.current === scope) update(id, { state: "error", error: failed(err.message) });
+          if (target.current === scope) update(id, { state: "error", error: failed(err) });
         },
       );
     },

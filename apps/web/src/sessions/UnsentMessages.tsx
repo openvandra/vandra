@@ -6,18 +6,22 @@ import { useImageSources } from "./images.tsx";
 import { queueLabels } from "./QueuedMessages.tsx";
 import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
 import { shownUnsent } from "./unsent.ts";
+import { uploadFailure } from "./uploadFailure.ts";
 
 // UnsentMessages shows the messages written to a conversation that wait
 // on the reader: kept too long to go without asking, or refused. Each can
 // be taken back to edit, sent now or let go.
 export function UnsentMessages({
   session,
+  machine,
   unsent,
   onSend,
   onRemove,
   onLoad,
 }: {
   session: string;
+  // machine names where the messages go.
+  machine: string;
   unsent: Unsent[];
   onSend: (id: string) => void;
   onRemove: (id: string) => void;
@@ -31,7 +35,9 @@ export function UnsentMessages({
       items={shown.map((u) => ({
         id: u.id,
         text: u.text,
-        ...(u.rejected ? { time: u.rejected } : {}),
+        ...(u.rejected
+          ? { time: uploadFailure({ code: u.code, message: u.rejected }, machine) ?? u.rejected }
+          : {}),
         attachments: queueThumbs(u.attachments, srcs),
       }))}
       paused

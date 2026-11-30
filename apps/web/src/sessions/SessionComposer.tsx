@@ -3,6 +3,7 @@ import type { SentFile } from "@vandra/app";
 import {
   type ReactNode,
   type Ref,
+  useCallback,
   useId,
   useImperativeHandle,
   useRef,
@@ -45,6 +46,7 @@ import { MentionLook } from "./MentionLook.tsx";
 import { markdownProps } from "./markdownProps.ts";
 import { StartOpener, StartPicker } from "./StartPicker.tsx";
 import { said } from "./said.ts";
+import { type Failed, uploadFailure } from "./uploadFailure.ts";
 import { useEnterSends } from "./useEnterSends.ts";
 
 export type ComposerStatus = "ready" | "running" | "stopping";
@@ -60,16 +62,21 @@ export type SessionComposerHandle = {
 export type ComposerState = ReturnType<typeof useComposerState>;
 
 // useComposerState holds a session's draft for the boxes that show it.
-export function useComposerState(upload?: Uploader, uploadScope?: string) {
+// machine names where its files go, for what is said when one cannot.
+export function useComposerState(upload?: Uploader, uploadScope?: string, machine = "") {
   // The draft lives outside React state, so a keystroke renders only the
   // boxes that show it, not the conversation that holds them.
   const [draft] = useState(newDraft);
   const [error, setError] = useState("");
+  const failed = useCallback(
+    (err: Failed) => uploadFailure(err, machine) ?? t("files.failed"),
+    [machine],
+  );
   const files = useUploads(upload ?? noUpload, failed, uploadScope);
   // Each message waits for the one before to be accepted, so that the
   // Node queues them in the order they were sent.
   const sending = useRef<Promise<unknown>>(Promise.resolve());
-  return { draft, setDraft: draft.set, error, setError, files, sending };
+  return { draft, setDraft: draft.set, error, setError, files, sending, machine };
 }
 
 type Draft = ReturnType<typeof newDraft>;
@@ -179,7 +186,7 @@ function SessionComposerBox({
   // voice is the Node words are dictated to, where it has an engine.
   voice?: Remote;
 }) {
-  const { setDraft, error, setError, files, sending } = state;
+  const { setDraft, error, setError, files, sending, machine } = state;
   const draft = useDraft(state.draft);
   const enterSends = useEnterSends();
   // The directory of a new conversation being picked to mention.
@@ -230,7 +237,7 @@ function SessionComposerBox({
       if (!out.accepted) {
         setDraft((current) => appendDraft(message, current));
         files.restore(taken);
-        setError(t("command.rejected", { message: out.message }));
+        setError(uploadFailure(out, machine) ?? t("command.rejected", { message: out.message }));
       } else {
         files.release(taken);
         setError("");
@@ -336,4 +343,3 @@ export const appendDraft = (draft: ComposerValue, value: ComposerValue): Compose
 ];
 
 const noUpload = () => Promise.reject(new Error("no uploads"));
-const failed = (message: string) => t("files.failed", { message });

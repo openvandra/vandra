@@ -271,7 +271,7 @@ it("holds a file past what it keeps in memory only, asking for it again after a 
   const two = new KeptCommands("n", after, Date.now, online.upload);
   await two.start(() => {});
   await vi.waitFor(() =>
-    expect(two.unsent()).toMatchObject([{ text: "x", rejected: "attach big.iso again" }]),
+    expect(two.unsent()).toMatchObject([{ text: "x", code: "lost", rejected: "big.iso" }]),
   );
   expect(after.sent).toHaveLength(0);
 });
