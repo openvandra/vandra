@@ -261,6 +261,17 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	case old.GetKind() != m.GetKind() && m.GetSecret() == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider changing kind needs its new secret")
 	}
+	if sharedKind(m.GetKind()) && !m.GetLocal() {
+		// Shared again after a removal, it must be newer than the removal,
+		// which other Nodes keep, whatever this Node's clock says.
+		r, err := loadRemoved(tx, m.GetId())
+		if err != nil {
+			return err
+		}
+		if r != nil && r.GetAtMs() >= at {
+			at = r.GetAtMs() + 1
+		}
+	}
 	secret := m.GetSecret()
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && (old == nil || old.GetKind() != m.GetKind()) {
 		// What the agents using it show this Node, which makes it up.
@@ -312,7 +323,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	case old != nil && networkShared(old):
 		// No longer shared: to the other Nodes it is as if removed, and
 		// they drop their copies; this Node keeps its own.
-		if err := putRemoved(tx, m.GetId(), at); err != nil {
+		if err := putRemoved(tx, m.GetId(), removedAt(old, at)); err != nil {
 			return err
 		}
 		signal(a.providersChanged)
@@ -326,13 +337,18 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 		return err
 	}
 	if networkShared(p) {
-		if err := putRemoved(tx, m.GetId(), time.Now().UnixMilli()); err != nil {
+		if err := putRemoved(tx, m.GetId(), removedAt(p, time.Now().UnixMilli())); err != nil {
 			return err
 		}
 		signal(a.providersChanged)
 	}
 	return a.removeProvider(tx, m.GetId())
 }
+
+// removedAt is when a shared provider p removed at at counts as removed:
+// no older than p, which a clock behind the one that stamped p would
+// otherwise leave standing, and so bring back.
+func removedAt(p *apppb.Provider, at int64) int64 { return max(at, p.GetUpdatedMs()) }
 
 // removeProvider removes provider id, its secret and its limit.
 func (a *App) removeProvider(tx state.Tx, id string) error {

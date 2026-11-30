@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"google.golang.org/protobuf/proto"
@@ -103,5 +104,48 @@ func TestAKeyMadeLocalDuringAPullIsNotGiven(t *testing.T) {
 	got := &apppb.SharedProviders{}
 	if err != nil || proto.Unmarshal(b, got) != nil || len(got.GetProviders()) != 0 {
 		t.Fatalf("pulled %v, %v", got.GetProviders(), err)
+	}
+}
+
+// saveAt saves m on f as changed at, as a Node whose clock is elsewhere.
+func (f *fixture) saveAt(m *apppb.SaveProvider, at time.Time) {
+	f.t.Helper()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return f.app.saveProviderAt(tx, m, at.UnixMilli()) }); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestSharingAgainOutrunsARemovalFromAClockAhead(t *testing.T) {
+	one, two, oneNodes, twoNodes := newNodeFixtures(t, func(a *App) { a.Secrets = t.TempDir() })
+	two.must("provider.save", endpoint())
+	one.eventually("one takes it", func() bool { return one.heldKey(pid) == secret })
+	oneNodes.setDown(true)
+	twoNodes.setDown(true)
+	two.must("provider.save", localEndpoint())
+	// one, its clock an hour ahead, edits its copy meanwhile; two removes
+	// it again at that time.
+	one.saveAt(endpoint("m1"), time.Now().Add(time.Hour))
+	oneNodes.setDown(false)
+	twoNodes.setDown(false)
+	two.app.pullAllProviders(two.ctx)
+	one.eventually("one drops its edit", func() bool { return !one.holds(pid) })
+	two.must("provider.save", endpoint())
+	two.app.pullAllProviders(two.ctx)
+	one.app.pullAllProviders(one.ctx)
+	if two.heldKey(pid) != secret || two.providerRow().GetLocal() {
+		t.Fatalf("two lost its provider: key %q", two.heldKey(pid))
+	}
+	one.eventually("one takes it again", func() bool { return one.heldKey(pid) == secret })
+}
+
+func TestARemovalOutrunsARowFromAClockAhead(t *testing.T) {
+	one, two, _ := newSharingNodes(t)
+	two.saveAt(endpoint(), time.Now().Add(time.Hour))
+	one.eventually("one takes it", func() bool { return one.heldKey(pid) == secret })
+	two.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	one.app.pullAllProviders(one.ctx)
+	two.app.pullAllProviders(two.ctx)
+	if one.holds(pid) || two.holds(pid) {
+		t.Fatalf("the removed provider stayed: one %v, two %v", one.holds(pid), two.holds(pid))
 	}
 }
