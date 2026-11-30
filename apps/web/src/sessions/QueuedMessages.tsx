@@ -17,6 +17,7 @@ import { useImageSources } from "./images.tsx";
 import { MessagePartyTitle } from "./MessageParties.tsx";
 import { messageEnvelope } from "./messageEnvelope.ts";
 import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
+import { queuedRefs } from "./queuedRefs.ts";
 
 // QueuedMessages shows what was sent during a turn and waits for it to end,
 // to edit in place or back in the composer, reorder, drop, or send now:
@@ -46,7 +47,9 @@ export function QueuedMessages({
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
   const save = async (id: string, text: string) => {
-    const out = await commands.editQueued(session.id, BigInt(id), text);
+    // The row showed its mentions by name: the edit gets their tags back.
+    const was = queue.find((q) => String(q.id) === id)?.text ?? "";
+    const out = await commands.editQueued(session.id, BigInt(id), queuedRefs(was).restore(text));
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
   const edit = async (id: string) => {
@@ -98,9 +101,9 @@ export function QueuedMessages({
 // sender is cut short, so that what it says keeps the row.
 function queuedText(text: string) {
   const envelope = messageEnvelope(text);
-  if (!envelope) return { text };
+  if (!envelope) return { text: queuedRefs(text).shown };
   return {
-    text: envelope.body,
+    text: queuedRefs(envelope.body).shown,
     icon: agentIcon(envelope.from.agent ?? ""),
     from: <MessagePartyTitle party={envelope.from} />,
     editable: false,
