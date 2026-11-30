@@ -89,6 +89,10 @@ func (a *App) savedKey(ctx context.Context, id string, target *apppb.ProviderTar
 	return secret, nil
 }
 
+// endpointRowRead runs, in tests, between reading an endpoint's row and
+// its key.
+var endpointRowRead = func() {}
+
 // endpointKey reads endpoint id's row and its key in one update, as a
 // save writes them, so that a key is never paired with a target other
 // than the one it was saved with; p is nil if there is no such endpoint
@@ -105,6 +109,7 @@ func (a *App) endpointKey(ctx context.Context, id string) (p *apppb.Provider, se
 		if row.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 			return nil
 		}
+		endpointRowRead()
 		b, err := os.ReadFile(a.secretFile(id))
 		if err != nil {
 			return nil
