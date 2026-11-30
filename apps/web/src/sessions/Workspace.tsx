@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { Archive02Icon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { Archive02Icon, PencilEdit02Icon, PinIcon, PinOffIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type Agent, mergePairings, ReachSchema, scopedId, usageId } from "@vandra/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -97,6 +97,7 @@ import { FilesContext } from "./ShownFiles.tsx";
 import { SubagentView } from "./SubagentView.tsx";
 import { subagentOfRow, subagentRowId } from "./subagents.ts";
 import { AllUsagePage, UsagePage } from "./UsagePage.tsx";
+import { useArrangement } from "./useArrangement.ts";
 import { BridgeNodes } from "./useBridging.ts";
 import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useProjectActions } from "./useProjectActions.tsx";
@@ -183,9 +184,11 @@ export function Workspace({
     [model.limits, models, selected.entry.key],
   );
   const connection = entry.entry.state;
+  // Where the user put the sidebar's rows, a move shown until kept.
+  const { placed, projectRanks, arrange, pin } = useArrangement(models);
   const views = useMemo(
-    () => nodeProjects(nodes, models, { here: entryKey }),
-    [nodes, models, entryKey],
+    () => nodeProjects(nodes, models, { here: entryKey, placed, projectRanks }),
+    [nodes, models, entryKey, placed, projectRanks],
   );
   const mentionable = useMemo(
     () =>
@@ -225,6 +228,10 @@ export function Workspace({
     });
   }, [nodes, views.projects, shownId]);
   const sidebarLoose = useMemo(() => fewerChildren(views.loose, shownId), [views.loose, shownId]);
+  const sidebarPinned = useMemo(
+    () => fewerChildren(views.pinned, shownId),
+    [views.pinned, shownId],
+  );
   // Usage is not shown on a new conversation, so no hours are needed.
   const draftRows = useMemo(() => projectsList(nodes, models, new Map()), [nodes, models]);
   const [draftKey, setDraftKey] = useState(0);
@@ -284,6 +291,12 @@ export function Workspace({
             session={source.row}
             agent={model.agents.find((a) => a.id === source.row.agent)}
           />
+        )}
+        {source && (
+          <DropdownMenuItem onClick={() => pin(id, !source.row.pinned)}>
+            <HugeiconsIcon icon={source.row.pinned ? PinOffIcon : PinIcon} strokeWidth={2} />
+            {t(source.row.pinned ? "sidebar.unpin" : "sidebar.pin")}
+          </DropdownMenuItem>
         )}
         <DropdownMenuItem onClick={() => setRenaming(id)}>
           <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
@@ -748,6 +761,21 @@ export function Workspace({
               layout="tree"
               newConversationProject="none"
               conversations={sidebarLoose}
+              pinned={sidebarPinned}
+              onArrange={(move) =>
+                arrange(move, {
+                  projects: views.projects,
+                  pinned: views.pinned,
+                  loose: views.loose,
+                  conversationsOf: views.projects,
+                })
+              }
+              sortLabels={{
+                pickedUp: (title) => t("sidebar.pickedUp", { title }),
+                over: (title, over) => t("sidebar.over", { title, over }),
+                dropped: (title) => t("sidebar.dropped", { title }),
+                cancelled: (title) => t("sidebar.cancelled", { title }),
+              }}
               // Past ones alone are left to the machine page: a group of
               // only "Show all" would go to the page the reader is on.
               {...(views.loose.length > 0 && homePast.length > 0
@@ -814,6 +842,7 @@ export function Workspace({
                   showProject: (project) => t("chats.showProject", { project }),
                   unavailable: (reason) => t("chats.unavailableReason", { reason }),
                   resize: t("app.resizeSidebar"),
+                  pinned: t("sidebar.pinned"),
                 } satisfies AgentAppSidebarLabels
               }
             />

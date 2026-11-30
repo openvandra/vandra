@@ -40,6 +40,16 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { listed } from "./listed"
 import {
+  PINNED,
+  SidebarSort,
+  SortableList,
+  useDropList,
+  useSortableRow,
+  useSorting,
+  type AppSidebarMove,
+  type SortLabels,
+} from "./sortable-rows"
+import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -252,9 +262,12 @@ type AgentAppSidebarLabels = {
   unavailable: (reason: string) => string
   /** Its edge, which the reader drags to make it wider or narrower. */
   resize: string
+  /** The pinned conversations' group. */
+  pinned: string
 }
 
 const defaultLabels: AgentAppSidebarLabels = {
+  pinned: "Pinned",
   navigation: "Projects and conversations",
   newConversation: "New conversation",
   newConversationIn: (project) => `New conversation in ${project}`,
@@ -551,8 +564,11 @@ function ConversationRow({
   branch,
   depth = 0,
   quiet = false,
+  sort,
 }: {
   conversation: AppConversation
+  /** The list it is dragged in, if it can be: one at the top of its list. */
+  sort?: string
   /** How deep it is: 0 at the top. */
   depth?: number
   /** One its parent folds, opened: its title in a lighter grey. */
@@ -570,6 +586,15 @@ function ConversationRow({
   navigation: Navigation
 }) {
   const go = useGo(navigation, { conversation: conversation.id })
+  const drag = useSortableRow(
+    {
+      kind: "conversation",
+      list: sort ?? "",
+      id: conversation.id,
+      title: conversation.title,
+    },
+    sort === undefined
+  )
   const active = navigation.current?.conversation === conversation.id
   const labels = navigation.labels
   const items = menu?.(conversation)
@@ -635,12 +660,22 @@ function ConversationRow({
   return (
     <>
       <SidebarMenuItem
+        ref={drag.ref}
+        style={drag.style}
+        {...drag.hold}
         data-slot="conversation"
         data-branch={branch}
-        className={branch && cn(elbow, branch === "middle" ? tee : corner)}
+        data-dragging={drag.dragging || undefined}
+        data-over={drag.over || undefined}
+        className={cn(
+          branch && cn(elbow, branch === "middle" ? tee : corner),
+          // Lifted while it moves; a row it would go before, marked.
+          "data-dragging:relative data-dragging:z-10 data-dragging:opacity-60 data-over:rounded-md data-over:bg-sidebar-accent"
+        )}
       >
         <SidebarMenuButton
           render={go.render}
+          {...drag.described}
           onClick={onRowClick}
           onAuxClick={onRowAuxClick}
           isActive={active}
@@ -939,11 +974,14 @@ function ProjectRow({
   conversationMenu,
   navigation,
   openState,
+  sort,
 }: {
   project: AppSidebarProject
   name: string
   hint?: string
   shown: number
+  /** The list of projects it is dragged in, if it can be. */
+  sort?: string
   openState: ProjectsOpen
   onNewConversation?: (project?: string) => void
   menu?: (project: AppSidebarProject) => React.ReactNode
@@ -954,6 +992,10 @@ function ProjectRow({
   const current = navigation.current
   // Its name with what tells it apart, for the names of its buttons.
   const label = hint ? `${name} ${hint}` : name
+  const drag = useSortableRow(
+    { kind: "project", list: sort ?? "", id: project.id, title: label },
+    sort === undefined
+  )
   // Where the reader is: its page, or one of its conversations.
   const conversations = project.conversations ?? []
   const here =
@@ -1028,11 +1070,20 @@ function ProjectRow({
       onOpenChange={setOpen}
       // 16px from the project before, its rows close under it: each
       // project a group, though its rows' icons share the column.
-      render={<li data-slot="project" className="not-first:mt-4" />}
+      render={
+        <li
+          ref={drag.ref}
+          style={drag.style}
+          data-slot="project"
+          data-dragging={drag.dragging || undefined}
+          className="not-first:mt-4 data-dragging:relative data-dragging:z-10 data-dragging:opacity-60"
+        />
+      }
     >
-      <div data-slot="project-row" className="group/menu-item relative">
+      <div data-slot="project-row" className="group/menu-item relative" {...drag.hold}>
         <SidebarMenuButton
           render={go.render}
+          {...drag.described}
           onClick={onRowClick}
           onAuxClick={onRowAuxClick}
           isActive={page}
@@ -1110,16 +1161,25 @@ function ProjectRow({
       {/* Clipped as it opens and closes: room for its rows' focus rings. */}
       <CollapsibleContent className="-m-1 p-1">
         <SidebarMenu>
-          {listed(conversations, shown, navigation.current?.conversation).map((conversation) => (
-            <ConversationRow
-              key={conversation.id}
-              conversation={conversation}
-              nested
-              timed={timed}
-              menu={conversationMenu}
-              navigation={navigation}
-            />
-          ))}
+          <SortableConversations
+            conversations={listed(
+              conversations,
+              shown,
+              navigation.current?.conversation
+            )}
+          >
+            {(conversation) => (
+              <ConversationRow
+                key={conversation.id}
+                conversation={conversation}
+                nested
+                timed={timed}
+                menu={conversationMenu}
+                navigation={navigation}
+                sort={`project:${project.id}`}
+              />
+            )}
+          </SortableConversations>
           {/* Under the project's name, as its conversations are. */}
           {total === 0 && (
             <li
@@ -1161,10 +1221,17 @@ type Rows = {
 function ProjectRows({
   projects,
   unavailable,
+  sort,
   ...rows
-}: Rows & { projects: AppSidebarProject[]; unavailable?: boolean }) {
+}: Rows & {
+  projects: AppSidebarProject[]
+  unavailable?: boolean
+  /** The list they are dragged in, in a tree. */
+  sort?: string
+}) {
   const names = React.useMemo(() => projectNames(projects), [projects])
-  return projects.map((project) => {
+  const list = rows.layout === "tree" ? sort : undefined
+  const rendered = projects.map((project) => {
     const name = names.get(project.id) ?? { name: project.name ?? project.path }
     const common = {
       project,
@@ -1178,6 +1245,7 @@ function ProjectRows({
       <ProjectRow
         key={project.id}
         {...common}
+        {...(list ? { sort: list } : {})}
         shown={rows.shown}
         openState={rows.openState}
         {...(!unavailable && rows.onNewConversation
@@ -1189,6 +1257,80 @@ function ProjectRows({
       />
     )
   })
+  return list ? (
+    <SortableList ids={projects.map((project) => `project:${project.id}`)}>
+      {rendered}
+    </SortableList>
+  ) : (
+    rendered
+  )
+}
+
+/** Conversations at the top of a list, which can be dragged in it. */
+function SortableConversations({
+  conversations,
+  children,
+}: {
+  conversations: AppConversation[]
+  children: (conversation: AppConversation) => React.ReactNode
+}) {
+  return (
+    <SortableList
+      ids={conversations.map((conversation) => `conversation:${conversation.id}`)}
+    >
+      {conversations.map(children)}
+    </SortableList>
+  )
+}
+
+/**
+ * The pinned conversations, as a group of their own above the projects,
+ * while there are any: one is dropped on the group to go at its end. None
+ * shows while there is none, not even as a row is dragged: what moves
+ * under a drag as it starts would be dropped by.
+ */
+function PinnedRows({
+  conversations,
+  rows,
+}: {
+  conversations: AppConversation[]
+  rows: Rows
+}) {
+  const { dragging } = useSorting()
+  const labels = rows.navigation.labels
+  const drop = useDropList(PINNED, labels.pinned)
+  const offered = dragging?.kind === "conversation" && dragging.list !== PINNED
+  if (conversations.length === 0) return null
+  const timed = conversations.some(
+    (conversation) => conversation.time !== undefined
+  )
+  return (
+    <SidebarGroup
+      ref={drop.setNodeRef}
+      data-slot="agent-app-pinned"
+      data-over={(offered && drop.isOver) || undefined}
+      className="rounded-md group-data-[variant=inset]:px-0 data-over:bg-sidebar-accent"
+    >
+      <SidebarGroupLabel className={groupLabel}>{labels.pinned}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          <SortableConversations conversations={conversations}>
+            {(conversation) => (
+              <ConversationRow
+                key={conversation.id}
+                conversation={conversation}
+                nested={false}
+                timed={timed}
+                menu={rows.conversationMenu}
+                navigation={rows.navigation}
+                sort={PINNED}
+              />
+            )}
+          </SortableConversations>
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  )
 }
 
 function LooseRows({
@@ -1198,26 +1340,38 @@ function LooseRows({
   shown,
   navigation,
   conversationMenu,
+  sort,
 }: Rows & {
   conversations: AppConversation[]
   total: number
   target: AppTarget
+  /** The list they are dragged in. */
+  sort: string
 }) {
   const timed = conversations.some(
     (conversation) => conversation.time !== undefined
   )
   return (
     <>
-      {listed(conversations, shown, navigation.current?.conversation).map((conversation) => (
-        <ConversationRow
-          key={conversation.id}
-          conversation={conversation}
-          nested={false}
-          timed={timed}
-          menu={conversationMenu}
-          navigation={navigation}
-        />
-      ))}
+      <SortableConversations
+        conversations={listed(
+          conversations,
+          shown,
+          navigation.current?.conversation
+        )}
+      >
+        {(conversation) => (
+          <ConversationRow
+            key={conversation.id}
+            conversation={conversation}
+            nested={false}
+            timed={timed}
+            menu={conversationMenu}
+            navigation={navigation}
+            sort={sort}
+          />
+        )}
+      </SortableConversations>
       {total > Math.min(shown, conversations.length) && (
         <ShowAllRow
           target={target}
@@ -1343,12 +1497,14 @@ function GroupSection({
               {...rows}
               projects={group.projects}
               unavailable={group.unavailable !== undefined}
+              sort={`projects:${group.id}`}
             />
             <LooseRows
               {...rows}
               conversations={conversations}
               total={total}
               target={target}
+              sort={`loose:${group.id}`}
             />
             {group.projects.length === 0 &&
               total === 0 &&
@@ -1488,6 +1644,9 @@ function SidebarEdge({ label }: { label: string }) {
  * links where `href` gives an address.
  */
 function AgentAppSidebar({
+  pinned = [],
+  onArrange,
+  sortLabels,
   projects: projectsProp,
   conversations: conversationsProp,
   conversationCount: conversationCountProp,
@@ -1516,6 +1675,16 @@ function AgentAppSidebar({
   variant,
   ...props
 }: Omit<React.ComponentProps<typeof Sidebar>, "onSelect"> & {
+  /** The pinned conversations, in their order: a group above the rest. */
+  pinned?: AppConversation[]
+  /**
+   * Given, the reader drags projects and conversations to arrange them,
+   * and conversations into and out of the pinned (`AppSidebarMove`), in
+   * a `tree`: the app keeps where each goes.
+   */
+  onArrange?: (move: AppSidebarMove) => void
+  /** What a screen reader is told while a row is dragged. */
+  sortLabels?: Partial<SortLabels>
   /**
    * In the order to show them, e.g. most recently active first. With
    * `groups`, the groups' by default, in their order.
@@ -1694,62 +1863,69 @@ function AgentAppSidebar({
       }
       {...props}
     >
-      {grouped ? (
-        groups?.map((group) => (
-          <GroupSection
-            key={group.id}
-            group={group}
-            rows={rows}
-            onAddProject={onAddProject}
-          />
-        ))
-      ) : (
-        <>
-          <SidebarGroup
-            data-slot="agent-app-projects"
-            className="group-data-[variant=inset]:px-0"
-          >
-            <SidebarGroupLabel className={groupLabel}>
-              {labels.projects}
-            </SidebarGroupLabel>
-            {onAddProject && (
-              <SidebarGroupAction
-                className={groupAction}
-                aria-label={labels.addProject}
-                onClick={() => onAddProject()}
-              >
-                <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} />
-              </SidebarGroupAction>
-            )}
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <ProjectRows {...rows} projects={projects} />
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          {/* With more than it lists, even none: "Show all" goes to them. */}
-          {looseTotal > 0 && (
+      <SidebarSort
+        onArrange={layout === "tree" ? onArrange : undefined}
+        {...(sortLabels ? { labels: sortLabels } : {})}
+      >
+        <PinnedRows conversations={pinned} rows={rows} />
+        {grouped ? (
+          groups?.map((group) => (
+            <GroupSection
+              key={group.id}
+              group={group}
+              rows={rows}
+              onAddProject={onAddProject}
+            />
+          ))
+        ) : (
+          <>
             <SidebarGroup
-              data-slot="agent-app-conversations"
+              data-slot="agent-app-projects"
               className="group-data-[variant=inset]:px-0"
             >
               <SidebarGroupLabel className={groupLabel}>
-                {labels.conversations}
+                {labels.projects}
               </SidebarGroupLabel>
+              {onAddProject && (
+                <SidebarGroupAction
+                  className={groupAction}
+                  aria-label={labels.addProject}
+                  onClick={() => onAddProject()}
+                >
+                  <HugeiconsIcon icon={PlusSignIcon} strokeWidth={2} />
+                </SidebarGroupAction>
+              )}
               <SidebarGroupContent>
                 <SidebarMenu>
-                  <LooseRows
-                    {...rows}
-                    conversations={conversations}
-                    total={looseTotal}
-                    target={conversationsTarget}
-                  />
+                  <ProjectRows {...rows} projects={projects} sort="projects" />
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-          )}
-        </>
-      )}
+            {/* With more than it lists, even none: "Show all" goes to them. */}
+            {looseTotal > 0 && (
+              <SidebarGroup
+                data-slot="agent-app-conversations"
+                className="group-data-[variant=inset]:px-0"
+              >
+                <SidebarGroupLabel className={groupLabel}>
+                  {labels.conversations}
+                </SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    <LooseRows
+                      {...rows}
+                      conversations={conversations}
+                      total={looseTotal}
+                      target={conversationsTarget}
+                      sort="loose"
+                    />
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )}
+          </>
+        )}
+      </SidebarSort>
     </SidebarShell>
   )
 }
@@ -2155,6 +2331,7 @@ function AgentAppSidebarTitle({
 }
 
 export {
+  type AppSidebarMove,
   AgentAppAreaSidebar,
   AgentAppSidebar,
   AgentAppSidebarTitle,

@@ -43,6 +43,15 @@ async function answer() {
   throw new Error("timed out waiting for pairing approval");
 }
 
+// waitUntil waits for check to hold, for 15 seconds at most.
+async function waitUntil(check) {
+  for (let tries = 0; tries < 150; tries++) {
+    if (await check()) return;
+    await delay(100);
+  }
+  throw new Error("waited too long");
+}
+
 async function deviceKey() {
   return page.evaluate(
     () =>
@@ -201,6 +210,56 @@ try {
   console.log(
     "nodes: conversation and new-conversation drafts stayed separate and survived reload",
   );
+  // The conversations in no project, newest first, are dragged into the
+  // order the reader wants, and one pinned; both kept by C, so they stay
+  // after a reload.
+  await page.evaluate((key) => {
+    location.hash = `#/n/${key}/new`;
+  }, cKey);
+  await page.getByRole("textbox", { name: "Message the agent", exact: true }).fill("Second");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText("You said: Second", { exact: true }).waitFor();
+  const loose = navigation.locator("[data-slot=agent-app-conversations] [data-slot=conversation]");
+  const looseOrder = async () =>
+    (await loose.allTextContents()).map((text) => (text.includes("Second") ? "second" : "first"));
+  assert.deepEqual(await looseOrder(), ["second", "first"]);
+  const first = navigation.locator(`a[href="#/n/${cKey}/c/${session}"]`);
+  // Space takes hold, the arrows move it once held, Space drops it.
+  const dragged = navigation.locator("[data-slot=conversation][data-dragging]");
+  const over = navigation.locator("[data-slot=conversation][data-over]:not([data-dragging])");
+  await first.focus();
+  await page.keyboard.press("Space");
+  await dragged.waitFor();
+  // dnd-kit hears the keys of a drag from the next task on.
+  await delay(200);
+  await page.keyboard.press("ArrowUp");
+  await over.waitFor();
+  await page.keyboard.press("Space");
+  await dragged.waitFor({ state: "detached" });
+  await waitUntil(async () => (await looseOrder()).join() === "first,second");
+  await navigation.getByRole("button", { name: "More for Second", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  const pinned = navigation.locator("[data-slot=agent-app-pinned]");
+  await pinned.getByText("Second", { exact: true }).waitFor();
+  await page.reload();
+  await pinned.getByText("Second", { exact: true }).waitFor();
+  assert.deepEqual(await looseOrder(), ["first"]);
+  // Dragged up among the pinned, it is pinned before the other.
+  const pinnedOrder = async () =>
+    (await pinned.locator("[data-slot=conversation]").allTextContents()).map((text) =>
+      text.includes("Second") ? "second" : "first",
+    );
+  await first.focus();
+  await page.keyboard.press("Space");
+  await dragged.waitFor();
+  // dnd-kit hears the keys of a drag from the next task on.
+  await delay(200);
+  await page.keyboard.press("ArrowUp");
+  await over.waitFor();
+  await page.keyboard.press("Space");
+  await dragged.waitFor({ state: "detached" });
+  await waitUntil(async () => (await pinnedOrder()).join() === "first,second");
+  console.log("nodes: conversations kept the order they were dragged into, and were pinned");
 
   const key = await deviceKey();
   assert.match(key, /^[0-9a-f]{64}$/);
