@@ -57,7 +57,7 @@ export function LimitPercentage({ window }: { window: LimitWindow }) {
 export function PlanLimitsHeader({ row }: { row: ProviderLimits }) {
   return (
     <div className="flex flex-col gap-2 border-b pt-1 pb-2">
-      <PlanLimitsList row={row} />
+      <PlanLimitsList row={row} dated />
     </div>
   );
 }
@@ -97,7 +97,9 @@ export function PlanLimitsList({ row, dated = false }: { row: ProviderLimits; da
         }))}
       />
       {observed > 0 && now - observed > staleAfterMs && (
-        <p className="text-muted-foreground text-xs">{limitFreshness(BigInt(observed), now)}</p>
+        <p className="text-muted-foreground text-xs">
+          {`${limitFreshness(BigInt(observed), now)} · ${limitReset(BigInt(observed))}`}
+        </p>
       )}
     </>
   );
