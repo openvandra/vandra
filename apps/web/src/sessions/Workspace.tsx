@@ -805,6 +805,8 @@ export function Workspace({
                     t("chats.hideChildren", { conversation, n: String(n) }),
                   showChildren: (conversation, n) =>
                     t("chats.showChildren", { conversation, n: String(n) }),
+                  hideProject: (project) => t("chats.hideProject", { project }),
+                  showProject: (project) => t("chats.showProject", { project }),
                   unavailable: (reason) => t("chats.unavailableReason", { reason }),
                   resize: t("app.resizeSidebar"),
                 } satisfies AgentAppSidebarLabels

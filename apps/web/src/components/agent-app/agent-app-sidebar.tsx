@@ -245,6 +245,9 @@ type AgentAppSidebarLabels = {
   /** The button that folds a conversation's own: "Hide 2 under …". */
   hideChildren: (conversation: string, count: number) => string
   showChildren: (conversation: string, count: number) => string
+  /** Its folder's button, which folds a project's conversations. */
+  hideProject: (project: string) => string
+  showProject: (project: string) => string
   status: Record<ConversationStatus, string>
   unavailable: (reason: string) => string
   /** Its edge, which the reader drags to make it wider or narrower. */
@@ -274,6 +277,8 @@ const defaultLabels: AgentAppSidebarLabels = {
     `Hide ${count === 1 ? "the conversation" : `${count} conversations`} under ${conversation}`,
   showChildren: (conversation, count) =>
     `Show ${count === 1 ? "the conversation" : `${count} conversations`} under ${conversation}`,
+  hideProject: (project) => `Hide the conversations in ${project}`,
+  showProject: (project) => `Show the conversations in ${project}`,
   status: statusLabels,
   unavailable: (reason) => `Unavailable: ${reason}`,
   resize: "Sidebar width",
@@ -992,6 +997,24 @@ function ProjectRow({
       ? () => onNewConversation(project.id)
       : undefined
 
+  // The row goes to its page; a click on its folder folds or opens it
+  // instead. Handled here, not on the folder, as a conversation's count.
+  const go = useGo(navigation, { project: project.id })
+  const onFolder = (event: React.MouseEvent) =>
+    (event.target as Element).closest("[data-slot=project-fold-icon]") !==
+    null
+  const onRowClick = (event: React.MouseEvent) => {
+    if (onFolder(event)) {
+      event.preventDefault()
+      setOpen(!open)
+      return
+    }
+    go.onClick(event)
+  }
+  const onRowAuxClick = (event: React.MouseEvent) => {
+    if (onFolder(event)) event.preventDefault()
+  }
+
   return (
     // Its row and its conversations side by side, not one in the other:
     // hovering the project would show its conversations' buttons too.
@@ -1003,35 +1026,32 @@ function ProjectRow({
       render={<li data-slot="project" className="not-first:mt-4" />}
     >
       <div data-slot="project-row" className="group/menu-item relative">
-        <CollapsibleTrigger
-          render={
-            <SidebarMenuButton
-              isActive={page}
-              aria-current={page ? "page" : undefined}
-              className={cn(
-                row,
-                projectHead,
-                // Room for its buttons only while they show.
-                newHere && items ? twoActionsMeta : metaRoom,
-                !open && stands(status) && running
-              )}
-            />
-          }
-        >
-          {/* Open or closed, as its folder. */}
-          {open ? (
-            <HugeiconsIcon
-              icon={FolderOpenIcon}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          ) : (
-            <HugeiconsIcon
-              icon={Folder01Icon}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
+        <SidebarMenuButton
+          render={go.render}
+          onClick={onRowClick}
+          onAuxClick={onRowAuxClick}
+          isActive={page}
+          aria-current={page ? "page" : undefined}
+          className={cn(
+            row,
+            projectHead,
+            // Room for its buttons only while they show.
+            newHere && items ? twoActionsMeta : metaRoom,
+            !open && stands(status) && running
           )}
+        >
+          {/* Open or closed, as its folder, which a pointer folds and
+              opens; the keys have the fold's own button over it. */}
+          <span
+            data-slot="project-fold-icon"
+            aria-hidden="true"
+            className="touch-target relative flex shrink-0 cursor-pointer items-center self-stretch group-has-[[data-slot=project-fold]:focus-visible]/menu-item:opacity-0 [&>svg]:size-4"
+          >
+            <HugeiconsIcon
+              icon={open ? FolderOpenIcon : Folder01Icon}
+              strokeWidth={2}
+            />
+          </span>
           <ProjectRowName
             project={project}
             name={name}
@@ -1056,6 +1076,20 @@ function ProjectRow({
               {meta}
             </span>
           )}
+        </SidebarMenuButton>
+        {/* The keys' way to fold it: over its folder, seen while it has
+            their focus; a pointer has the folder. */}
+        <CollapsibleTrigger
+          data-slot="project-fold"
+          aria-label={
+            open ? labels.hideProject(label) : labels.showProject(label)
+          }
+          className="pointer-events-none absolute inset-y-0 start-1 my-auto flex size-6 items-center justify-center rounded-md text-sidebar-foreground opacity-0 ring-sidebar-ring outline-hidden focus-visible:opacity-100 focus-visible:ring-2 [&>svg]:size-4"
+        >
+          <HugeiconsIcon
+            icon={open ? FolderOpenIcon : Folder01Icon}
+            strokeWidth={2}
+          />
         </CollapsibleTrigger>
         {newHere && (
           <RowAction

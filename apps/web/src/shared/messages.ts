@@ -551,6 +551,8 @@ const en = {
   "chats.children": "{n} conversations",
   "chats.hideChildren": "Hide {n} under {conversation}",
   "chats.showChildren": "Show {n} under {conversation}",
+  "chats.hideProject": "Hide the conversations in {project}",
+  "chats.showProject": "Show the conversations in {project}",
   "chats.unavailableReason": "Unavailable: {reason}",
   "session.rename": "Rename…",
   "session.resume": "Copy the command to go on in {agent} in a terminal",
