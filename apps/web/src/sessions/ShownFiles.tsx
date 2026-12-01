@@ -45,8 +45,7 @@ function ShownFileItem({ file }: { file: ShownFile }) {
   );
   const start = async () => {
     if (!downloads || downloads.full()) return;
-    const sink = await saveFile(file.name);
-    if (sink) await downloads.start(file, sink);
+    await downloads.start(file, saveFile(file.name));
   };
   const busy = progress.state === "reading" || progress.state === "preparing";
   const description =

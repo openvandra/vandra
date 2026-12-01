@@ -1,3 +1,5 @@
+import { appSaveFile } from "../shared/shell.ts";
+import { androidFileSave } from "./androidFileSave.ts";
 import type { FileSink } from "./fileDownload.ts";
 
 // The File System Access API's picker, where the browser has it: Chromium
@@ -21,6 +23,7 @@ const heldFor = 10 * 60_000;
 // page until whole, then handed to the browser, or the app, to save or
 // share. Undefined if the reader closed the picker.
 export async function saveFile(name: string): Promise<FileSink | undefined> {
+  if (window.vandraShell) return androidFileSave(name);
   const picker = globalThis as unknown as Partial<SavePicker>;
   if (typeof picker.showSaveFilePicker === "function" && window.top === window) {
     let handle: Awaited<ReturnType<SavePicker["showSaveFilePicker"]>>;
@@ -50,6 +53,15 @@ function heldFile(name: string): FileSink {
         new Blob(parts as BlobPart[], { type: "application/octet-stream" }),
       );
       parts = [];
+      const save = appSaveFile();
+      if (save) {
+        try {
+          await save(url, name);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+        return;
+      }
       const a = document.createElement("a");
       a.href = url;
       a.download = name;

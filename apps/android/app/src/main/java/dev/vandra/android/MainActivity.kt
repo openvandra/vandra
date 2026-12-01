@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
     // The page's way to hear back, and what it asked to be told of Nodes
     // on the local network: looked for while the app shows.
     private var reply: JavaScriptReplyProxy? = null
+    private val fileDownloads by lazy { FileDownloads(this) }
     private var discovering = false
     private var discovery: LanDiscovery? = null
 
@@ -126,6 +127,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        fileDownloads.clear()
         stopDiscovery()
         web?.destroy()
         web = null
@@ -188,7 +190,11 @@ class MainActivity : ComponentActivity() {
             WebViewCompat.addWebMessageListener(web, "vandraShell", ours) { from, body, _, mainFrame, proxy ->
                 if (!mainFrame || from !== this.web) return@addWebMessageListener
                 reply = proxy
-                body.data?.let(ShellMessage::parse)?.let(::told)
+                body.data?.let { data ->
+                    if (!fileDownloads.receive(data) { proxy.postMessage(it) }) {
+                        ShellMessage.parse(data)?.let(::told)
+                    }
+                }
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -250,6 +256,7 @@ class MainActivity : ComponentActivity() {
 
     // forgetPage drops what the page asked for, before it goes.
     private fun forgetPage() {
+        fileDownloads.clear()
         stopDiscovery()
         discovering = false
         reply = null
@@ -371,7 +378,10 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-            if (view === web) bar.visibility = View.VISIBLE
+            if (view === web) {
+                fileDownloads.clear()
+                bar.visibility = View.VISIBLE
+            }
         }
 
         // Android ends a page's process to free memory, leaving the view

@@ -12,7 +12,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
     var log: ((String) -> Void)?
 
     private enum Purpose {
-        case save
+        case save(name: String? = nil, reply: ((Any?, String?) -> Void)? = nil)
         case copy(name: String, reply: (Any?, String?) -> Void)
     }
 
@@ -22,6 +22,7 @@ final class Downloads: NSObject, WKDownloadDelegate {
     }
 
     private var jobs: [WKDownload: Job] = [:]
+    private var starting = 0
 
     /// Copies are kept here, under the app's caches, till the next copy.
     private let copies = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -30,21 +31,36 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     /// save takes a download the page started, into ~/Downloads.
     func save(_ download: WKDownload) {
-        guard jobs.count < Self.maxActive else {
+        guard jobs.count + starting < Self.maxActive else {
             log?("download refused: too many at once")
             return download.cancel()
         }
         download.delegate = self
-        jobs[download] = Job(purpose: .save)
+        jobs[download] = Job(purpose: .save())
+    }
+
+    /// A blob is handed over explicitly after the page has read the Node,
+    /// when the click's user activation may already have expired.
+    func save(_ url: URL, name: String, in web: WKWebView, reply: @escaping (Any?, String?) -> Void) {
+        guard jobs.count + starting < Self.maxActive else { return reply(nil, "too many at once") }
+        starting += 1
+        web.startDownload(using: URLRequest(url: url)) { [weak self] download in
+            guard let self else { return download.cancel() }
+            starting -= 1
+            download.delegate = self
+            jobs[download] = Job(purpose: .save(name: name, reply: reply))
+        }
     }
 
     /// copy reads url in web, then puts it on the clipboard as a file
     /// called name, replacing the copy before it.
     func copy(_ url: URL, name: String, in web: WKWebView, reply: @escaping (Any?, String?) -> Void) {
-        guard jobs.count < Self.maxActive else { return reply(nil, "too many at once") }
+        guard jobs.count + starting < Self.maxActive else { return reply(nil, "too many at once") }
         try? FileManager.default.removeItem(at: copies)
+        starting += 1
         web.startDownload(using: URLRequest(url: url)) { [weak self] download in
             guard let self else { return download.cancel() }
+            starting -= 1
             download.delegate = self
             jobs[download] = Job(purpose: .copy(name: name, reply: reply))
         }
@@ -58,10 +74,10 @@ final class Downloads: NSObject, WKDownloadDelegate {
         let fm = FileManager.default
         let destination: URL
         switch job.purpose {
-        case .save:
+        case .save(let name, _):
             let folder = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
             let taken = Set(jobs.values.compactMap { $0.destination?.lastPathComponent })
-            destination = uniqueFile(in: folder, named: safeFileName(suggestedFilename)) {
+            destination = uniqueFile(in: folder, named: safeFileName(name ?? suggestedFilename)) {
                 taken.contains($0) || fm.fileExists(atPath: folder.appendingPathComponent($0).path)
             }
         case .copy(let name, let reply):
@@ -89,9 +105,9 @@ final class Downloads: NSObject, WKDownloadDelegate {
     func downloadDidFinish(_ download: WKDownload) {
         guard let job = jobs.removeValue(forKey: download), let file = job.destination else { return }
         switch job.purpose {
-        case .save:
-            // As browsers do: the Dock's Downloads stack bounces, and
-            // nothing more.
+        case .save(_, let reply):
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            reply?(nil, nil)
             DistributedNotificationCenter.default().post(
                 name: Notification.Name("com.apple.DownloadFileFinished"), object: file.path)
         case .copy(_, let reply):
@@ -109,6 +125,9 @@ final class Downloads: NSObject, WKDownloadDelegate {
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         guard let job = jobs.removeValue(forKey: download) else { return }
         log?("download failed: \(error.localizedDescription)")
-        if case .copy(_, let reply) = job.purpose { reply(nil, "copy failed") }
+        switch job.purpose {
+        case .save(_, let reply): reply?(nil, "download failed")
+        case .copy(_, let reply): reply(nil, "copy failed")
+        }
     }
 }

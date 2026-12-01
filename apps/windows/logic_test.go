@@ -64,3 +64,21 @@ func TestSetupReadsWhatJoinSays(t *testing.T) {
 		t.Fatal("names")
 	}
 }
+
+func TestDownloadsTakeOnlyTheNodePagesOwnBlobs(t *testing.T) {
+	origin := "http://127.0.0.1:7878"
+	if !pageBlob("blob:"+origin+"/synthetic", origin) {
+		t.Fatal("refused the page's download")
+	}
+	for _, address := range []string{
+		"blob:http://127.0.0.1:7879/synthetic",
+		"blob:https://example.com/synthetic",
+		"blob:null/synthetic",
+		"file:///synthetic",
+		origin + "/synthetic",
+	} {
+		if pageBlob(address, origin) {
+			t.Fatalf("allowed %q", address)
+		}
+	}
+}

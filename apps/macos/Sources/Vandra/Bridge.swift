@@ -19,6 +19,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     /// copyFile puts the file at a page's blob: URL on the clipboard, as
     /// a file of the name given.
     var copyFile: ((URL, String, @escaping (Any?, String?) -> Void) -> Void)?
+    /// saveFile saves the page's completed blob under its original name.
+    var saveFile: ((URL, String, @escaping (Any?, String?) -> Void) -> Void)?
     /// rejoin has this machine join the Network an invite link names, in
     /// place of its own, as the person confirmed on the page.
     var rejoin: ((String) -> Void)?
@@ -50,12 +52,14 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let error = body["error"] as? String else { return replyHandler(nil, "malformed error") }
             log?.write(error)
             replyHandler(nil, nil)
-        case "copyFile":
+        case "copyFile", "saveFile":
             guard let link = body["url"] as? String, let url = pageBlob(link, of: origin),
                 let name = body["name"] as? String, (1...255).contains(name.utf8.count)
-            else { return replyHandler(nil, "malformed copy") }
-            guard let copyFile else { return replyHandler(nil, "not allowed") }
-            copyFile(url, name, replyHandler)
+            else { return replyHandler(nil, "malformed file") }
+            guard let take = kind == "copyFile" ? copyFile : saveFile else {
+                return replyHandler(nil, "not allowed")
+            }
+            take(url, name, replyHandler)
         case "rejoin":
             guard let link = body["link"] as? String, link.utf8.count <= 4096 else {
                 return replyHandler(nil, "malformed link")

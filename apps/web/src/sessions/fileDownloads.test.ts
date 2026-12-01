@@ -57,3 +57,20 @@ it("lets go of a download stopped while the Node is yet to take its prepare", as
   expect(downloads.state(file.blob)).toEqual({ state: "idle" });
   expect(downloads.full()).toBe(false);
 });
+
+it("reports destination failures and releases the download slot", async () => {
+  const downloads = new FileDownloads({
+    readBlob: () => {
+      throw new Error("must not read");
+    },
+    mirror: () => {
+      throw new Error("must not prepare");
+    },
+    command: () => {
+      throw new Error("must not prepare");
+    },
+  });
+  await downloads.start(file, Promise.reject(new Error("disk full")));
+  expect(downloads.state(file.blob)).toEqual({ state: "failed", gone: false });
+  expect(downloads.full()).toBe(false);
+});

@@ -1,0 +1,85 @@
+package dev.vandra.android
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import org.json.JSONObject
+import java.io.OutputStream
+
+// Only the trusted main frame calls this. Incomplete files stay pending and
+// are removed when the page goes away; each write is at most 48 KiB.
+class FileDownloads(private val context: Context) {
+    private data class Job(val uri: Uri, val stream: OutputStream)
+    private val jobs = mutableMapOf<String, Job>()
+    private val resolver get() = context.contentResolver
+
+    fun receive(body: String, reply: (String) -> Unit): Boolean {
+        if (body.length > 67_000) return true
+        val message = try { JSONObject(body) } catch (_: Exception) { return false }
+        if (message.optString("kind") != "file") return false
+        val id = message.optString("id")
+        if (!id.matches(Regex("[a-f0-9-]{36}"))) return true
+        val answer = JSONObject().put("kind", "file").put("id", id)
+        try {
+            require(message.opt("id") is String && message.opt("op") is String && message.opt("data") is String) {
+                "invalid file request"
+            }
+            val data = message.optString("data")
+            when (message.optString("op")) {
+                "start" -> {
+                    require(jobs.size < 4 && !jobs.containsKey(id)) { "too many files" }
+                    require(data.isNotBlank() && data.length <= 255) { "invalid file name" }
+                    val name = data.map { if (it == '/' || it == '\\' || it.code < 32) '-' else it }.joinToString("")
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: error("could not create file")
+                    try {
+                        val stream = resolver.openOutputStream(uri) ?: error("could not open file")
+                        jobs[id] = Job(uri, stream)
+                    } catch (e: Exception) {
+                        resolver.delete(uri, null, null)
+                        throw e
+                    }
+                }
+                "write" -> {
+                    require(data.length <= 65_536) { "file chunk too large" }
+                    val job = jobs[id] ?: error("no file")
+                    job.stream.write(Base64.decode(data, Base64.NO_WRAP))
+                }
+                "close" -> {
+                    val job = jobs[id] ?: error("no file")
+                    job.stream.close()
+                    check(resolver.update(job.uri, ContentValues().apply {
+                        put(MediaStore.Downloads.IS_PENDING, 0)
+                    }, null, null) == 1) { "could not publish file" }
+                    jobs.remove(id)
+                }
+                "abort" -> discard(id)
+                else -> error("unknown file operation")
+            }
+        } catch (_: Exception) {
+            discard(id)
+            answer.put("error", "Could not save file")
+        }
+        reply(answer.toString())
+        return true
+    }
+
+    private fun discard(id: String) {
+        val job = jobs.remove(id) ?: return
+        runCatching { job.stream.close() }
+        runCatching { resolver.delete(job.uri, null, null) }
+    }
+
+    fun clear() {
+        jobs.keys.toList().forEach(::discard)
+    }
+}

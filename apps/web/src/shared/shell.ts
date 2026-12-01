@@ -393,3 +393,13 @@ export function moveWindowByTitlebar(controls: string): () => void {
   document.addEventListener("mousedown", pressed);
   return () => document.removeEventListener("mousedown", pressed);
 }
+
+// appSaveFile hands a completed blob to WebKit's download API, preserving
+// its name even after the original click's activation has expired.
+export function appSaveFile(): ((url: string, name: string) => Promise<void>) | undefined {
+  const b = macBridge();
+  if (!b) return undefined;
+  return async (url, name) => {
+    await b.postMessage({ kind: "saveFile", url, name });
+  };
+}

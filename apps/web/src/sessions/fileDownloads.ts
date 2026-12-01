@@ -55,9 +55,12 @@ export class FileDownloads {
 
   // start downloads file into sink, unless it is downloading already or
   // too many are; it resolves once the download ends.
-  async start(file: ShownFile, sink: FileSink): Promise<void> {
+  async start(
+    file: ShownFile,
+    destination: FileSink | Promise<FileSink | undefined>,
+  ): Promise<void> {
     if (this.#running.has(file.blob) || this.full()) {
-      await sink.abort();
+      await (await destination)?.abort();
       return;
     }
     const run = {
@@ -68,6 +71,8 @@ export class FileDownloads {
     this.#failed.delete(file.blob);
     this.#tell(file.blob);
     try {
+      const sink = await destination;
+      if (!sink) return;
       await download(
         this.#client,
         file.blob,

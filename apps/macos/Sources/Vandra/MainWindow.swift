@@ -72,6 +72,10 @@ final class MainWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         notifier.open = { [weak self] in self?.go($0) }
         downloads.log = { [weak self] in self?.bridge.log?.write($0) }
+        bridge.saveFile = { [weak self] url, name, reply in
+            guard let self else { return reply(nil, "not allowed") }
+            downloads.save(url, name: name, in: web, reply: reply)
+        }
         bridge.copyFile = { [weak self] url, name, reply in
             guard let self else { return reply(nil, "not allowed") }
             downloads.copy(url, name: name, in: web, reply: reply)

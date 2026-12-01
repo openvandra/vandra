@@ -128,7 +128,7 @@ func (v *view) isNode(address string) bool { return v.origin != "" && sameOrigin
 // own; any other address goes to the system's browser or nowhere.
 func (v *view) navigationStarting(_, args unsafe.Pointer) {
 	address := comString(args, navStartingURI)
-	if v.isNode(address) || sameOrigin(address, setupOrigin) || strings.HasPrefix(address, "about:") ||
+	if v.isNode(address) || pageBlob(address, v.origin) || sameOrigin(address, setupOrigin) || strings.HasPrefix(address, "about:") ||
 		strings.HasPrefix(address, "data:") {
 		return
 	}

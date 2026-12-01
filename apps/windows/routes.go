@@ -69,3 +69,9 @@ func external(address string) bool {
 	}
 	return false
 }
+
+// pageBlob allows the Node page's own download URLs through navigation.
+func pageBlob(address, origin string) bool {
+	inner, ok := strings.CutPrefix(address, "blob:")
+	return ok && origin != "" && sameOrigin(inner, origin)
+}
