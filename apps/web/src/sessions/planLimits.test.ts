@@ -75,6 +75,10 @@ it("formats resets in the browser's local zone, leaving unknown times unknown", 
     const reset = BigInt(Date.parse("2026-11-19T16:00:00Z"));
     expect(limitReset(reset, Date.parse("2026-11-17T16:00:00Z"), "en-GB")).toBe("Thu 19/11, 08:00");
     expect(limitReset(reset, Date.parse("2026-11-19T09:00:00Z"), "en-GB")).toBe("08:00");
+    // UTC dates differ here, but both instants are November 19 locally.
+    expect(limitReset(reset, Date.parse("2026-11-20T07:59:00Z"), "en-GB")).toBe("08:00");
+    // Crossing local midnight restores the date for an older observation too.
+    expect(limitReset(reset, Date.parse("2026-11-20T08:00:00Z"), "en-GB")).toBe("Thu 19/11, 08:00");
     expect(limitReset(0n, 0, "en-GB")).toBe("—");
   } finally {
     vi.unstubAllEnvs();
@@ -89,6 +93,12 @@ it("counts down to a reset and stops claiming one once it is due", () => {
   expect(limitResetIn(at(180), now)).toBe("3h");
   expect(limitResetIn(at(47 * 60), now)).toBe("1d 23h");
   expect(limitResetIn(at(5 * 24 * 60 + 30), now)).toBe("5d");
+  expect(limitResetIn(BigInt(now + 1), now)).toBe("1m");
+  expect(limitResetIn(at(59), now)).toBe("59m");
+  expect(limitResetIn(at(60), now)).toBe("1h");
+  expect(limitResetIn(at(24 * 60 - 1), now)).toBe("23h 59m");
+  expect(limitResetIn(at(24 * 60), now)).toBe("1d");
+  expect(limitResetIn(at(0), now)).toBe("—");
   expect(limitResetIn(at(-1), now)).toBe("—");
   expect(limitResetIn(0n, now)).toBe("—");
 });
