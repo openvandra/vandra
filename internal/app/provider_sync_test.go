@@ -135,3 +135,11 @@ func TestOnlyTheNetworksNodesReadSharedKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestASharedEndpointTakingNoKeyReachesTheOtherNodesSo(t *testing.T) {
+	one, two, _ := newSharingNodes(t)
+	two.must("provider.save", keyless())
+	one.eventually("one takes it", func() bool {
+		return one.storedProvider(pid).GetNoKey() && one.heldKey(pid) == noKeySecret
+	})
+}

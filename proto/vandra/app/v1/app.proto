@@ -607,6 +607,8 @@ message Provider {
   // key_version names the file this Node keeps the key in, written anew
   // for each new key; this Node's own, not shared.
   string key_version = 23;
+  // no_key says a relay or local server takes no key.
+  bool no_key = 24;
 }
 
 // Model is a model an agent can run turns with.
@@ -1393,6 +1395,9 @@ message SaveProvider {
   // local keeps an endpoint or an account on this Node alone, as
   // Provider's. A shared one turned local leaves the other Nodes.
   bool local = 16;
+  // no_key saves an endpoint at a manual target that takes no key, with
+  // no secret; turned off, the endpoint needs its key again.
+  bool no_key = 17;
 }
 
 // Command "provider.delete" removes a provider and its secret. Sessions
@@ -1410,6 +1415,9 @@ message ListProviderModels {
   repeated string dialects = 6;
   string secret = 4;
   reserved 2, 3;
+  // no_key lists a manual target's models without a key, as one saved
+  // with no_key is used.
+  bool no_key = 7;
 }
 
 message ProviderModelList {

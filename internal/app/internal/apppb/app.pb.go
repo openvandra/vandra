@@ -4116,7 +4116,9 @@ type Provider struct {
 	Local bool `protobuf:"varint,22,opt,name=local,proto3" json:"local,omitempty"`
 	// key_version names the file this Node keeps the key in, written anew
 	// for each new key; this Node's own, not shared.
-	KeyVersion    string `protobuf:"bytes,23,opt,name=key_version,json=keyVersion,proto3" json:"key_version,omitempty"`
+	KeyVersion string `protobuf:"bytes,23,opt,name=key_version,json=keyVersion,proto3" json:"key_version,omitempty"`
+	// no_key says a relay or local server takes no key.
+	NoKey         bool `protobuf:"varint,24,opt,name=no_key,json=noKey,proto3" json:"no_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4261,6 +4263,13 @@ func (x *Provider) GetKeyVersion() string {
 		return x.KeyVersion
 	}
 	return ""
+}
+
+func (x *Provider) GetNoKey() bool {
+	if x != nil {
+		return x.NoKey
+	}
+	return false
 }
 
 // Model is a model an agent can run turns with.
@@ -8423,7 +8432,10 @@ type SaveProvider struct {
 	EngineProvider string `protobuf:"bytes,10,opt,name=engine_provider,json=engineProvider,proto3" json:"engine_provider,omitempty"`
 	// local keeps an endpoint or an account on this Node alone, as
 	// Provider's. A shared one turned local leaves the other Nodes.
-	Local         bool `protobuf:"varint,16,opt,name=local,proto3" json:"local,omitempty"`
+	Local bool `protobuf:"varint,16,opt,name=local,proto3" json:"local,omitempty"`
+	// no_key saves an endpoint at a manual target that takes no key, with
+	// no secret; turned off, the endpoint needs its key again.
+	NoKey         bool `protobuf:"varint,17,opt,name=no_key,json=noKey,proto3" json:"no_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8535,6 +8547,13 @@ func (x *SaveProvider) GetLocal() bool {
 	return false
 }
 
+func (x *SaveProvider) GetNoKey() bool {
+	if x != nil {
+		return x.NoKey
+	}
+	return false
+}
+
 // Command "provider.delete" removes a provider and its secret. Sessions
 // using it fail their next turn until given another.
 type DeleteProvider struct {
@@ -8585,11 +8604,14 @@ func (x *DeleteProvider) GetId() string {
 // dialect, as its model lists say. Without a secret it uses the key saved
 // for provider id, and only at that provider's saved target.
 type ListProviderModels struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Target        *ProviderTarget        `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
-	Dialects      []string               `protobuf:"bytes,6,rep,name=dialects,proto3" json:"dialects,omitempty"`
-	Secret        string                 `protobuf:"bytes,4,opt,name=secret,proto3" json:"secret,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Target   *ProviderTarget        `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
+	Dialects []string               `protobuf:"bytes,6,rep,name=dialects,proto3" json:"dialects,omitempty"`
+	Secret   string                 `protobuf:"bytes,4,opt,name=secret,proto3" json:"secret,omitempty"`
+	// no_key lists a manual target's models without a key, as one saved
+	// with no_key is used.
+	NoKey         bool `protobuf:"varint,7,opt,name=no_key,json=noKey,proto3" json:"no_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8650,6 +8672,13 @@ func (x *ListProviderModels) GetSecret() string {
 		return x.Secret
 	}
 	return ""
+}
+
+func (x *ListProviderModels) GetNoKey() bool {
+	if x != nil {
+		return x.NoKey
+	}
+	return false
 }
 
 type ProviderModelList struct {
@@ -19653,7 +19682,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12+\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x17.vandra.app.v1.BaseModeR\x04mode\"\x1c\n" +
 	"\bModelIds\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xe1\x06\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xf8\x06\n" +
 	"\bProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -19673,7 +19702,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0fengine_provider\x18\v \x01(\tR\x0eengineProvider\x12\x14\n" +
 	"\x05local\x18\x16 \x01(\bR\x05local\x12\x1f\n" +
 	"\vkey_version\x18\x17 \x01(\tR\n" +
-	"keyVersion\x1aR\n" +
+	"keyVersion\x12\x15\n" +
+	"\x06no_key\x18\x18 \x01(\bR\x05noKey\x1aR\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01\x1aR\n" +
@@ -20025,7 +20055,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"/\n" +
 	"\x0eArchiveSession\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\xec\x03\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x83\x04\n" +
 	"\fSaveProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -20038,17 +20068,19 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06engine\x18\t \x01(\tR\x06engine\x12'\n" +
 	"\x0fengine_provider\x18\n" +
 	" \x01(\tR\x0eengineProvider\x12\x14\n" +
-	"\x05local\x18\x10 \x01(\bR\x05local\x1aR\n" +
+	"\x05local\x18\x10 \x01(\bR\x05local\x12\x15\n" +
+	"\x06no_key\x18\x11 \x01(\bR\x05noKey\x1aR\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\a\x10\b\" \n" +
 	"\x0eDeleteProvider\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x9b\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xb2\x01\n" +
 	"\x12ListProviderModels\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x125\n" +
 	"\x06target\x18\x05 \x01(\v2\x1d.vandra.app.v1.ProviderTargetR\x06target\x12\x1a\n" +
 	"\bdialects\x18\x06 \x03(\tR\bdialects\x12\x16\n" +
-	"\x06secret\x18\x04 \x01(\tR\x06secretJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\xc6\x02\n" +
+	"\x06secret\x18\x04 \x01(\tR\x06secret\x12\x15\n" +
+	"\x06no_key\x18\a \x01(\bR\x05noKeyJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\xc6\x02\n" +
 	"\x11ProviderModelList\x12D\n" +
 	"\x06listed\x18\x05 \x03(\v2,.vandra.app.v1.ProviderModelList.ListedEntryR\x06listed\x12D\n" +
 	"\x06errors\x18\x06 \x03(\v2,.vandra.app.v1.ProviderModelList.ErrorsEntryR\x06errors\x1aR\n" +

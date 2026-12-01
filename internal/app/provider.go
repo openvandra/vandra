@@ -25,6 +25,9 @@ const (
 	// hintFrom is the shortest secret whose end is shown: four of at least
 	// sixteen characters say which key it is and little of it.
 	hintFrom = 16
+	// noKeySecret is the key file of an endpoint that takes none: agents
+	// insist on a key, which a server taking none ignores.
+	noKeySecret = "no-key"
 )
 
 // Provided is an Agent whose sessions can have their models run by a
@@ -267,6 +270,10 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	default:
 		return invalid("unknown kind of provider")
 	}
+	secret, err := keyOf(m, target)
+	if err != nil {
+		return err
+	}
 	models := map[string]*apppb.ModelIds{}
 	for d, ids := range m.GetModels() {
 		if !slices.Contains(dialects, d) {
@@ -289,10 +296,11 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		old = nil
 	case err != nil:
 		return err
-	case old.GetKind() != m.GetKind() && m.GetSecret() == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
+	case old.GetKind() != m.GetKind() && secret == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider changing kind needs its new secret")
+	case old.GetNoKey() && !m.GetNoKey() && secret == "":
+		return invalid("a provider taking a key needs it")
 	}
-	secret := m.GetSecret()
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && (old == nil || old.GetKind() != m.GetKind()) {
 		// What the agents using it show this Node, which makes it up.
 		secret = newBridgeKey()
@@ -332,7 +340,8 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return invalid("a new provider needs its key")
 	}
 	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
-		KeyHint: hint, KeyVersion: version, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal()}
+		KeyHint: hint, KeyVersion: version, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal(),
+		NoKey: m.GetNoKey()}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		a.keepListed(row, old, keyChanged)
 		a.setFamilies(row)
@@ -391,6 +400,22 @@ func (a *App) removeProvider(tx state.Tx, id string) error {
 		return err
 	}
 	return tx.Delete(providers, id)
+}
+
+// keyOf is the secret m saves: the one given, or for an endpoint taking
+// no key, which only a manual target can be, noKeySecret.
+func keyOf(m *apppb.SaveProvider, target *apppb.ProviderTarget) (string, error) {
+	if !m.GetNoKey() {
+		return m.GetSecret(), nil
+	}
+	if target.GetManual() == nil {
+		return "", invalid("only a relay or a local server takes no key")
+	}
+	// A shared one comes from another Node with the key file it keeps.
+	if s := m.GetSecret(); s != "" && s != noKeySecret {
+		return "", invalid("a provider taking no key is saved without one")
+	}
+	return noKeySecret, nil
 }
 
 func providerModels(in []string) ([]string, error) {

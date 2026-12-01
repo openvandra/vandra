@@ -381,3 +381,45 @@ func TestAModelIsNamedForAProviderListingNone(t *testing.T) {
 		t.Fatalf("session %v", s)
 	}
 }
+
+// keyless is a local server taking no key.
+func keyless() *apppb.SaveProvider {
+	m := endpoint()
+	m.Target, m.Secret, m.NoKey = manualTarget("http://127.0.0.1:3425", apppb.BaseMode_BASE_MODE_ROOT), "", true
+	return m
+}
+
+// A relay or local server taking no key is saved without one, and its
+// agents are still given one to send, which it ignores; a catalogued
+// provider always takes its key.
+func TestAnEndpointTakingNoKeyIsSavedWithoutOne(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", keyless())
+	row := f.providerRow()
+	if !row.GetNoKey() || row.GetKeyHint() != "" {
+		t.Fatalf("provider %v", row)
+	}
+	p, err := f.app.reached(row, dResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := seenProvider(p); got != pid+":http://127.0.0.1:3425/v1:"+noKeySecret {
+		t.Fatalf("agent given %q", got)
+	}
+	catalogued := keyless()
+	catalogued.Target = catalogTarget(&apppb.CatalogTarget{Provider: "deepseek"})
+	catalogued.Dialects = []string{dMessages}
+	f.reject("invalid", "provider.save", catalogued)
+	withKey := keyless()
+	withKey.Secret = secret
+	f.reject("invalid", "provider.save", withKey)
+	// Taking a key again, it needs one.
+	taking := keyless()
+	taking.NoKey = false
+	f.reject("invalid", "provider.save", taking)
+	taking.Secret = secret
+	f.must("provider.save", taking)
+	if f.providerRow().GetNoKey() || f.heldKey(pid) != secret {
+		t.Fatalf("provider %v, key %q", f.providerRow(), f.heldKey(pid))
+	}
+}

@@ -53,6 +53,8 @@ type NewProvider struct {
 	Dialects []string          `json:"dialects,omitempty"`
 	Models   []string          `json:"models,omitempty"`
 	Secret   string            `json:"secret"`
+	// NoKey is a relay's or local server's that takes no key.
+	NoKey bool `json:"no_key,omitempty"`
 }
 
 // Control answers a command of the Node's own user about bridges and
@@ -122,7 +124,7 @@ func (a *App) providersInfo(ctx context.Context) ([]ProviderInfo, error) {
 }
 
 func (a *App) addProvider(ctx context.Context, n NewProvider) (string, error) {
-	m := &apppb.SaveProvider{Id: uri.NewID().String(), Name: n.Name, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: n.Secret}
+	m := &apppb.SaveProvider{Id: uri.NewID().String(), Name: n.Name, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: n.Secret, NoKey: n.NoKey}
 	if !n.Account {
 		m.Kind, m.Dialects = apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, n.Dialects
 		if n.BaseURL != "" {

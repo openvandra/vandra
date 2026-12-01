@@ -51,6 +51,11 @@ func (q providerModelLister) Query(ctx context.Context, _ keywire.Peer, args []b
 	if len(secret) > maxSecret {
 		return nil, invalid("the key must be one line of at most 8 KiB")
 	}
+	if m.GetNoKey() {
+		if secret, err = keyOf(&apppb.SaveProvider{NoKey: true, Secret: secret}, target); err != nil {
+			return nil, err
+		}
+	}
 	if secret == "" {
 		if secret, err = q.a.savedKey(ctx, m.GetId(), target); err != nil {
 			return nil, err

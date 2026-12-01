@@ -42,6 +42,7 @@ func runProviders(args []string) error {
 	})
 	models := fl.String("models", "", "comma-separated models to offer with it")
 	account := fl.Bool("account", false, "a Claude account, by a token from `claude setup-token`")
+	noKey := fl.Bool("no-key", false, "a relay or local server that takes no key, none read")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -64,13 +65,17 @@ func runProviders(args []string) error {
 		return w.Flush()
 	}
 	if fl.NArg() != 1 {
-		return errors.New("usage: vandra providers add [--catalog ID [--site S] [--region R] | --url URL [--mode M] [--base D=URL ...]] --dialects D,... [--models M,...] [--account] [--dir DIR] <name>")
+		return errors.New("usage: vandra providers add [--catalog ID [--site S] [--region R] | --url URL [--mode M] [--base D=URL ...] [--no-key]] --dialects D,... [--models M,...] [--account] [--dir DIR] <name>")
 	}
-	line, err := bufio.NewReader(io.LimitReader(os.Stdin, 16<<10)).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return err
+	var line string
+	if !*noKey {
+		var err error
+		line, err = bufio.NewReader(io.LimitReader(os.Stdin, 16<<10)).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
 	}
-	p := app.NewProvider{Name: fl.Arg(0), Account: *account, Catalog: *catalog, Site: *site, Region: *region, BaseURL: *base, Mode: *mode, Bases: bases, Secret: strings.TrimSpace(line)}
+	p := app.NewProvider{Name: fl.Arg(0), Account: *account, Catalog: *catalog, Site: *site, Region: *region, BaseURL: *base, Mode: *mode, Bases: bases, Secret: strings.TrimSpace(line), NoKey: *noKey}
 	if *dialects != "" {
 		p.Dialects = strings.Split(*dialects, ",")
 	}
