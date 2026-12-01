@@ -18,30 +18,67 @@
       ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
       : String(getSelection() || "");
   };
-  for (const type of ["copy", "cut"]) {
-    document.addEventListener(
-      type,
-      (event) => {
-        const fallback = selected();
-        let copied = "";
-        // Registered during capture, after the page's existing window
-        // listeners. Native clipboard data becomes unreadable after dispatch.
-        const snapshot = (current) => {
-          if (current === event) copied = event.clipboardData?.getData("text/plain") ?? "";
-        };
-        window.addEventListener(type, snapshot);
-        // A microtask can run between native event listeners. Publish only
-        // after the whole dispatch, including the page's cancellation.
-        setTimeout(() => {
-          window.removeEventListener(type, snapshot);
-          try {
-            set(event.defaultPrevented ? copied : fallback);
-          } catch {}
-        });
-      },
-      true,
-    );
-  }
+  const events = new WeakMap();
+  const writes = new WeakMap();
+  const getData = DataTransfer.prototype.getData;
+  // Native clipboard data expires after dispatch. Record successful writes
+  // while it is accessible, even when a handler stops propagation.
+  const track = (prototype, methods) => {
+    for (const method of methods) {
+      const native = prototype[method];
+      prototype[method] = function (...args) {
+        const result = Reflect.apply(native, this, args);
+        const pending = writes.get(this);
+        if (pending && pending.event.eventPhase !== 0) {
+          pending.copied = Reflect.apply(getData, pending.data, ["text/plain"]);
+          pending.written = true;
+        }
+        return result;
+      };
+    }
+  };
+  track(DataTransfer.prototype, ["setData", "clearData"]);
+  track(DataTransferItemList.prototype, ["add", "remove", "clear"]);
+  const capture = (event) => {
+    const existing = events.get(event);
+    if (existing) return existing;
+    let complete;
+    const pending = {
+      event,
+      data: event.clipboardData,
+      items: event.clipboardData?.items,
+      fallback: selected(),
+      copied: "",
+      written: false,
+      error: undefined,
+      done: new Promise((resolve) => {
+        complete = resolve;
+      }),
+    };
+    events.set(event, pending);
+    if (pending.data) {
+      writes.set(pending.data, pending);
+      writes.set(pending.items, pending);
+    }
+    // A microtask can run between native event listeners. One task owns the
+    // final outcome for both native events and our synthetic copy request.
+    setTimeout(() => {
+      if (pending.data) {
+        writes.delete(pending.data);
+        writes.delete(pending.items);
+      }
+      try {
+        if (!event.defaultPrevented) set(pending.fallback);
+        else if (pending.written) set(pending.copied);
+        // Cancellation without a recorded write leaves the clipboard alone.
+      } catch (error) {
+        pending.error = error;
+      }
+      complete();
+    });
+    return pending;
+  };
+  for (const type of ["copy", "cut"]) window.addEventListener(type, capture, true);
   const api = navigator.clipboard;
   if (api) {
     api.writeText = async (value) => set(String(value));
@@ -57,16 +94,16 @@
   }
   window.__vandraClipboard = {
     copy: async () => {
-      const fallback = selected();
       const data = new DataTransfer();
       const event = new ClipboardEvent("copy", {
         bubbles: true,
         cancelable: true,
         clipboardData: data,
       });
-      const native = (document.activeElement || document.body).dispatchEvent(event);
-      set(native ? fallback : data.getData("text/plain"));
-      await Promise.resolve();
+      const pending = capture(event);
+      (document.activeElement || document.body).dispatchEvent(event);
+      await pending.done;
+      if (pending.error) throw pending.error;
       return text;
     },
     paste: (value) => {
