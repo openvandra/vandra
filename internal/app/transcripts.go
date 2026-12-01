@@ -145,6 +145,8 @@ type index struct {
 	background atomic.Pointer[[]*apppb.BackgroundTask]
 	// titled marks a title indexed since takeTasks last told of news.
 	titled bool
+	// agentTitle survives publication so a cached index can offer it after restart.
+	agentTitle string
 	// subagents is what it last had of the subagents, for an agent that
 	// is Delegating, read without the index's lock.
 	subagents atomic.Pointer[[]*apppb.Subagent]
@@ -727,6 +729,8 @@ func (x *index) rewritten() {
 	x.newMeter()
 	_ = x.tasks.resume(nil)
 	x.lastUser, x.anyUser = 0, false
+	x.agentTitle = ""
+	x.title.Store(nil)
 	for i := range x.segs {
 		x.segs[i].size, x.segs[i].full = 0, false
 	}
@@ -954,7 +958,8 @@ func (x *index) indexLines(i int, got []LineRead) error {
 	}
 	for _, line := range got {
 		x.indexLine(i, shown(line.Items, nil), line.Used)
-		if t := pastTitle(line.Title); t != "" {
+		if t := TranscriptTitle(line.Title); t != "" {
+			x.agentTitle = t
 			x.title.Store(&t)
 			x.titled = true
 		}

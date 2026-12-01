@@ -36,6 +36,7 @@ const (
 	capCompact  = "compact"
 	capUsage    = "usage"
 	capLinewise = "usage-linewise"
+	capTitles   = "titles"
 	capReattach = "reattach"
 	capSubagent = "subagent"
 	capEngine   = "engine"
@@ -420,6 +421,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(usage, capUsage)
 	_, linewise := a.(app.Linewise)
 	has(linewise, capLinewise)
+	_, titles := a.(app.Titled)
+	has(titles, capTitles)
 	_, reattach := a.(app.Reattacher)
 	has(reattach, capReattach)
 	_, subagent := a.(app.Delegating)

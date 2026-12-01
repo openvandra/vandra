@@ -75,6 +75,14 @@ type countedAgent struct {
 	projected *atomic.Int64
 }
 
+func (a countedAgent) LineTitle(line []byte) string {
+	title, ok := strings.CutPrefix(strings.TrimSpace(string(line)), "title:")
+	if !ok {
+		return ""
+	}
+	return title
+}
+
 func (a countedAgent) Project(line []byte) ([]*apppb.Item, error) {
 	a.projected.Add(1)
 	return a.modelAgent.Project(line)
@@ -216,4 +224,25 @@ func TestTranscriptChangedWhileDownIsIndexedAgain(t *testing.T) {
 		t.Fatalf("shrunk: head %d, same epoch %v", shrunk.Head, shrunk.Epoch == same.Epoch)
 	}
 	equal(t, render(t, shrunk.Entries...), "unknown:usage:d")
+}
+
+// A restart between indexing a title and publishing it must not lose it.
+func TestCachedTranscriptRetainsItsTitleAcrossRestart(t *testing.T) {
+	f := newCachedFixture(t)
+	f.write("title:Fix login\n", os.O_APPEND)
+	if err := f.tr.warm(context.Background(), sid); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	f.agent.projected.Store(0)
+	if err := f.tr.warm(context.Background(), sid); err != nil {
+		t.Fatal(err)
+	}
+	titles := f.tr.titles()
+	if title := titles[sid]; title == nil || *title != "Fix login" {
+		t.Fatalf("restored titles %v", titles)
+	}
+	if n := f.agent.projected.Load(); n != 0 {
+		t.Fatalf("reread %d cached lines", n)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -66,7 +67,7 @@ func (p *Plugin) StreamLines(ctx context.Context, r app.LineRange, project bool,
 	}
 	span := r.To - r.From
 	return c.stream(ctx, "stream", in, maxWindow, callTimeout, func(ch *apppb.PluginChunk) error {
-		got, err := linesIn(ch.GetRead())
+		got, err := linesIn(ch.GetRead(), in.GetProject() && slices.Contains(p.about().GetCapabilities(), capTitles))
 		if err != nil {
 			return err
 		}
@@ -106,7 +107,7 @@ func (p *Plugin) read(in *apppb.PluginRead, m app.Meter) ([]app.LineRead, error)
 	if err := p.quick("read", in, &res); err != nil {
 		return nil, err
 	}
-	out, err := linesIn(res.GetRead())
+	out, err := linesIn(res.GetRead(), in.GetProject() && slices.Contains(p.about().GetCapabilities(), capTitles))
 	if err != nil {
 		return nil, err
 	}
@@ -117,14 +118,17 @@ func (p *Plugin) read(in *apppb.PluginRead, m app.Meter) ([]app.LineRead, error)
 }
 
 // linesIn is the lines a read answered, a PluginLinesRead in binary.
-func linesIn(b []byte) ([]app.LineRead, error) {
+func linesIn(b []byte, titles bool) ([]app.LineRead, error) {
 	var read apppb.PluginLinesRead
 	if err := proto.Unmarshal(b, &read); err != nil {
 		return nil, err
 	}
 	out := make([]app.LineRead, len(read.GetLines()))
 	for i, l := range read.GetLines() {
-		out[i] = app.LineRead{Size: l.GetSize(), Items: l.GetItems(), Title: l.GetTitle()}
+		out[i] = app.LineRead{Size: l.GetSize(), Items: l.GetItems()}
+		if titles {
+			out[i].Title = app.TranscriptTitle(l.GetTitle())
+		}
 		for _, u := range l.GetUsage() {
 			out[i].Used = append(out[i].Used, usageIn(u))
 		}
@@ -288,7 +292,7 @@ func projectLines(a app.Agent, in *apppb.PluginRead, lines [][]byte, sizes []int
 					continue
 				}
 				if t, ok := a.(app.Titled); ok {
-					read[i].Title = t.LineTitle(lines[i])
+					read[i].Title = app.TranscriptTitle(t.LineTitle(lines[i]))
 				}
 				if items, err := a.Project(lines[i]); err == nil {
 					if !in.GetImages() {

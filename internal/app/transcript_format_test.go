@@ -16,10 +16,10 @@ import (
 // The digest of the fixtures below under app.TranscriptFormat. Changing
 // one without the other fails the test.
 const (
-	goldenFormat = 4
-	goldenDigest = `claude 267cc3c9e084449c4d9707734aa26abc62cd977eb7081c91f5b2955ddf19da43
-codex bbe61bbf9511bb0f85c19b00ca088269c6cae996874b7a4cb1abbc074e482226
-pi 506d4ece0cbb140219c6e0171bc14d0fa0e9248dadc798bad83baed408df4569
+	goldenFormat = 5
+	goldenDigest = `claude 50829f82045c9fb2fb9b431300a18e83adeb3a35d3c878a9abb7c1159fc3a871
+codex eefb943bd742b8488d85111057010295613945f54266001f5d68e8fb8ac4d46a
+pi b446a9653522b4d16f2cbb405a00f022aeec95f0268475fa0eb9a7976f7148d5
 `
 )
 
@@ -31,6 +31,7 @@ var formatFixtures = []struct {
 	lines []string
 }{
 	{"claude", &claude.Agent{}, []string{
+		`{"type":"custom-title","customTitle":"Fix login %[1]d"}`,
 		`{"type":"user","uuid":"u%[1]d","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"hello %[1]d"}}`,
 		`{"type":"assistant","uuid":"a%[1]d","timestamp":"2026-01-01T00:00:01Z","requestId":"req_%[1]d","message":{"id":"msg_%[1]d","model":"claude-x","content":[{"type":"thinking","thinking":"hm","signature":"s"},{"type":"text","text":"x"},` +
 			`{"type":"tool_use","id":"toolu_%[1]d","name":"Bash","input":{"command":"make","run_in_background":true}}],` +
@@ -48,6 +49,7 @@ var formatFixtures = []struct {
 		`{"timestamp":"2026-01-01T00:00:06Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":600,"output_tokens":50},"model_context_window":258400}}}`,
 	}},
 	{"pi", &pi.Agent{}, []string{
+		`{"type":"session_info","name":"Fix login %[1]d"}`,
 		`{"type":"session","version":3,"id":"s1","timestamp":"2026-01-01T00:00:00Z","cwd":"/p"}`,
 		`{"type":"message","id":"u%[1]d","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"one","timestamp":1}}`,
 		`{"type":"message","id":"a%[1]d","parentId":"u%[1]d","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant",` +

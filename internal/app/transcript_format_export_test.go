@@ -31,6 +31,7 @@ func TranscriptDigest(t *testing.T, agent Agent, path string) string {
 	var h strings.Builder
 	head := cache.heads[x.key]
 	fmt.Fprintf(&h, "head %d %v %v %q %q %v %d %d %x %d\n", head.Items, head.Begun, head.Chained, head.Meter, head.Tasks, head.Tailed, head.Cut, head.Start, head.Prev, head.PrevStart)
+	fmt.Fprintf(&h, "title %q\n", head.Title)
 	for _, s := range head.Segments {
 		fmt.Fprintf(&h, "segment %d %v\n", s.Size, s.Full)
 	}

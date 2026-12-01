@@ -62,6 +62,12 @@ func (x *index) load() {
 	x.items, x.saved, x.dirty = h.Items, h.Items, false
 	x.tailed, x.cut, x.base = h.Tailed, h.Cut, h.Start
 	x.prev, x.prevBase = h.Prev, h.PrevStart
+	x.agentTitle = TranscriptTitle(h.Title)
+	if x.agentTitle != "" {
+		title := x.agentTitle
+		x.title.Store(&title)
+		x.titled = true
+	}
 	x.takenUp = true
 	x.based = !h.Tailed || x.segs[len(x.segs)-1].size >= h.Cut && x.copiedRead()
 }
@@ -115,6 +121,7 @@ func (x *index) save() {
 		h.Meter = x.meter.State()
 	}
 	h.Tasks = x.tasks.state()
+	h.Title = x.agentTitle
 	for i := range x.segs {
 		s := &x.segs[i]
 		if s.probed != s.size {

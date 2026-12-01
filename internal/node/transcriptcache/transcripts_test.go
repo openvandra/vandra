@@ -24,7 +24,7 @@ func usageOf(model string, input int64) app.Usage {
 // the start keeps nothing of the old.
 func TestTranscriptIndexKeptInParts(t *testing.T) {
 	x, _ := open(t)
-	h := app.TranscriptHead{Epoch: []byte{1}, Begun: true, Items: 70, Meter: []byte("m"),
+	h := app.TranscriptHead{Epoch: []byte{1}, Begun: true, Items: 70, Meter: []byte("m"), Title: "Fix login",
 		Segments: []app.TranscriptSegment{{Size: 10, Full: true, Probe: []byte{2}}, {Size: 500, Probe: []byte{3}}}}
 	save(t, x, 0, h, []app.TranscriptMark{{Item: 0}, {Item: 64, Seg: 1, Line: 400, K: 1}}, map[int]app.Usage{3: usageOf("a", 5)})
 	h.Items, h.Segments[1].Size = 140, 900

@@ -211,8 +211,8 @@ func TestPastTitleKeepsTheFirstLine(t *testing.T) {
 		{`Compare <vandra-ref uri="vandra://networks/` + strings.Repeat("a", 52) + `/nodes/` + strings.Repeat("a", 26) + `/sessions/` + strings.Repeat("a", 26) + `" title="Fix parser"/> with main`,
 			"Compare Fix parser with main"},
 	} {
-		if got := pastTitle(tc.in); got != tc.want {
-			t.Errorf("pastTitle(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := TranscriptTitle(tc.in); got != tc.want {
+			t.Errorf("TranscriptTitle(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

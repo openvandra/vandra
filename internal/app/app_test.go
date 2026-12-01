@@ -801,3 +801,54 @@ func TestAgentTitlesOnlyUnnamedSessions(t *testing.T) {
 		t.Fatalf("title %q, want the person's", got)
 	}
 }
+
+// A title already waiting to publish cannot win against a rename in flight.
+func TestPendingAgentTitleCannotReplaceARename(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return titled{g} })
+	create(f)
+	titleTurn(f, "hello", "Agent")
+	f.stop()
+	x := f.app.transcripts.indexes[sid]
+	title := "Pending"
+	x.title.Store(&title)
+	done := make(chan error, 1)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		go func() { done <- f.app.publishTitles(f.ctx) }()
+		return f.app.rename(tx, &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if s := f.session(sid); s.GetTitle() != "Mine" || !s.GetNamed() {
+		t.Fatalf("renamed session %v", s)
+	}
+}
+
+func TestCopiesKeepAPersonsNameProtected(t *testing.T) {
+	for _, title := range []string{"", "Copy"} {
+		t.Run(title, func(t *testing.T) {
+			f := newFixture(t)
+			withPast(f)
+			f.must("session.create", &apppb.CreateSession{Id: sid, From: "gate:old"})
+			f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+			f.must("session.create", &apppb.CreateSession{Id: otherSid, Copy: sid, Title: title})
+			f.stop()
+			x := &index{}
+			inherited := "Agent"
+			x.title.Store(&inherited)
+			f.app.transcripts.indexes[otherSid] = x
+			if err := f.app.publishTitles(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := title
+			if want == "" {
+				want = "Mine"
+			}
+			if s := f.session(otherSid); s.GetTitle() != want || !s.GetNamed() {
+				t.Fatalf("copied session %v", s)
+			}
+		})
+	}
+}

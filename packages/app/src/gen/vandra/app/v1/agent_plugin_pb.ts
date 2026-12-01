@@ -750,7 +750,8 @@ export const PluginLinesReadSchema: GenMessage<PluginLinesRead> = /*@__PURE__*/
 /**
  * PluginLineRead is one line read: the bytes it took, newline included,
  * its items, none for a line the plugin cannot project, and what its
- * requests used. title, given when projecting, is what the line names the
+ * requests used. title, given when projecting by a plugin declaring
+ * "titles", is at most 200 bytes on one line. It is what the line names the
  * session, where the agent records a title in its transcript: one it gave
  * or one a person gave it there; the last line naming one has its title.
  *

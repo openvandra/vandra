@@ -20,7 +20,7 @@ import (
 
 // version is the schema's, and of how text is indexed; a cache of
 // another is made again.
-const version = 15
+const version = 16
 
 const schema = `
 CREATE TABLE files (
@@ -56,6 +56,7 @@ CREATE TABLE transcripts (
 	items INTEGER NOT NULL,
 	meter BLOB,
 	tasks BLOB,
+	title TEXT NOT NULL,
 	tailed INTEGER NOT NULL,
 	cut INTEGER NOT NULL,
 	start INTEGER NOT NULL,

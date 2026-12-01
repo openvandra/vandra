@@ -114,7 +114,7 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 				Agent:     agent,
 				Native:    p.Native,
 				Cwd:       p.Cwd,
-				Title:     pastTitle(p.Title),
+				Title:     TranscriptTitle(p.Title),
 				UpdatedMs: p.Updated.UnixMilli(),
 				Session:   string(session),
 				Checkout:  places[i].checkout,
@@ -165,12 +165,12 @@ func (a *App) pokeHistory() {
 // maxPastTitle is how many characters of a past session's title are kept.
 const maxPastTitle = 80
 
-// pastTitle is how a past session is named: an agent gives either a title
+// TranscriptTitle bounds a title read from an agent: either a title
 // of its own or the first prompt, which can run to many lines. Only the
 // first line with text is kept, cut short as a new session's title is,
 // and within the bytes a title may take. A message another session sent
 // is named by what it says, not by its envelope.
-func pastTitle(s string) string {
+func TranscriptTitle(s string) string {
 	for line := range strings.Lines(refs.Title(opened(s))) {
 		if line = strings.TrimSpace(line); line != "" {
 			if r := []rune(line); len(r) > maxPastTitle || len(line) > maxTitle {

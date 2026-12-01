@@ -377,7 +377,7 @@ func safest(agent Agent) string {
 // titleOf names a started session as its starter did or, if it did not,
 // after the first line of its prompt, cut short as a past session's title.
 func titleOf(title, prompt string) string {
-	return cmp.Or(pastTitle(title), pastTitle(prompt))
+	return cmp.Or(TranscriptTitle(title), TranscriptTitle(prompt))
 }
 
 func (a *App) stopTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {

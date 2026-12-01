@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
@@ -84,7 +86,7 @@ func serveLying() int {
 		case "initialize":
 			return &apppb.PluginInfo{Protocol: Protocol}, nil
 		case "read":
-			b, err := proto.Marshal(&apppb.PluginLinesRead{Lines: []*apppb.PluginLineRead{{Size: 6}, {Size: 6}}})
+			b, err := proto.Marshal(&apppb.PluginLinesRead{Lines: []*apppb.PluginLineRead{{Size: 6, Title: "Undeclared"}, {Size: 6}}})
 			return &apppb.PluginReadResult{Read: b}, err
 		case "stream":
 			// A line beyond the range for one ending at 6; for one ending
@@ -186,6 +188,12 @@ func TestThePluginReadsImagesOnlyWhenAsked(t *testing.T) {
 // read it, only where the lines are projected.
 func TestThePluginTellsTheTitlesLinesGive(t *testing.T) {
 	p := startAs(t, "reading")
+	if !slices.Contains(p.about().GetCapabilities(), capTitles) {
+		t.Fatal("the plugin did not declare transcript titles")
+	}
+	if slices.Contains(start(t).about().GetCapabilities(), capTitles) {
+		t.Fatal("an agent without titles declared them")
+	}
 	path := filepath.Join(t.TempDir(), "t.jsonl")
 	if err := os.WriteFile(path, []byte("a\ntitle Fix login\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -367,5 +375,33 @@ func BenchmarkReadThroughThePlugin(b *testing.B) {
 				at += l.Size
 			}
 		}
+	}
+}
+
+func TestPluginTitlesAreBoundedAndDeclared(t *testing.T) {
+	p := startAs(t, "reading")
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	line := "title " + strings.Repeat("界", 300) + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.ReadLines(app.LineRange{Path: path, To: int64(len(line))}, true, nil)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("read %v, %v", got, err)
+	}
+	if title := got[0].Title; title == "" || len(title) > 200 || !utf8.ValidString(title) {
+		t.Fatalf("title %q", title)
+	}
+	var streamed []app.LineRead
+	if err := p.StreamLines(t.Context(), app.LineRange{Path: path, To: int64(len(line))}, true, nil, func(lines []app.LineRead) error {
+		streamed = append(streamed, lines...)
+		return nil
+	}); err != nil || len(streamed) != 1 || streamed[0].Title != got[0].Title {
+		t.Fatalf("streamed titles %v, %v", streamed, err)
+	}
+	liar := startAs(t, "lying")
+	got, err = liar.ReadLines(app.LineRange{To: 12}, true, nil)
+	if err != nil || len(got) != 2 || got[0].Title != "" {
+		t.Fatalf("undeclared title: %v, %v", got, err)
 	}
 }

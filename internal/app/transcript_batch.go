@@ -78,7 +78,7 @@ func readRange(agent Agent, r LineRange, project bool, m Meter) ([]LineRead, err
 	if t, ok := as[Titled](agent); ok && project {
 		for i, l := range lines {
 			if l != nil {
-				out[i].Title = t.LineTitle(l)
+				out[i].Title = TranscriptTitle(t.LineTitle(l))
 			}
 		}
 	}

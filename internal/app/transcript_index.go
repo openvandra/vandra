@@ -24,12 +24,12 @@ type TranscriptIndex interface {
 }
 
 // TranscriptFormat versions what an index keeps, and the projection it
-// counts items by: marks, usage, the meter's and the tasks' state, where
+// counts items by: marks, usage, titles, the meter's and the tasks' state, where
 // its offsets count from, and the items the shipped agents project from
 // their lines. A change to any of them makes it another format;
 // TestTranscriptFormat fails until this and the digest the test records
 // are both changed.
-const TranscriptFormat = 4
+const TranscriptFormat = 5
 
 // TranscriptHead is how far a transcript is indexed: its first Items items,
 // read from Segments, one per file.
@@ -41,6 +41,8 @@ type TranscriptHead struct {
 	Items          int
 	// Meter is the State of the meter that read the lines indexed.
 	Meter []byte
+	// Title is the latest title the agent recorded, published or not.
+	Title string
 	// Tasks is what the index learned of the background tasks so far.
 	Tasks    []byte
 	Segments []TranscriptSegment

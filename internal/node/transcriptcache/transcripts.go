@@ -22,8 +22,8 @@ func (x *Cache) Head(key string) (app.TranscriptHead, bool, error) {
 	var h app.TranscriptHead
 	var used int64
 	var format int
-	err := x.r.QueryRow(`SELECT epoch, begun, chained, items, meter, tasks, tailed, cut, start, prev, prev_start, used, format FROM transcripts WHERE key = ?`, key).
-		Scan(&h.Epoch, &h.Begun, &h.Chained, &h.Items, &h.Meter, &h.Tasks, &h.Tailed, &h.Cut, &h.Start, &h.Prev, &h.PrevStart, &used, &format)
+	err := x.r.QueryRow(`SELECT epoch, begun, chained, items, meter, tasks, title, tailed, cut, start, prev, prev_start, used, format FROM transcripts WHERE key = ?`, key).
+		Scan(&h.Epoch, &h.Begun, &h.Chained, &h.Items, &h.Meter, &h.Tasks, &h.Title, &h.Tailed, &h.Cut, &h.Start, &h.Prev, &h.PrevStart, &used, &format)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && format != x.format {
 		return h, false, nil
 	}
@@ -143,14 +143,14 @@ func (x *Cache) Save(key string, from int, h app.TranscriptHead, marks []app.Tra
 			return err
 		}
 	}
-	res, err := tx.Exec(`UPDATE transcripts SET epoch = ?, begun = ?, chained = ?, items = ?, meter = ?, tasks = ?, tailed = ?, cut = ?, start = ?, prev = ?, prev_start = ?, used = ?, format = ? WHERE key = ?`,
-		h.Epoch, h.Begun, h.Chained, h.Items, h.Meter, h.Tasks, h.Tailed, h.Cut, int64(h.Start), h.Prev, int64(h.PrevStart), x.stamp(), x.format, key)
+	res, err := tx.Exec(`UPDATE transcripts SET epoch = ?, begun = ?, chained = ?, items = ?, meter = ?, tasks = ?, title = ?, tailed = ?, cut = ?, start = ?, prev = ?, prev_start = ?, used = ?, format = ? WHERE key = ?`,
+		h.Epoch, h.Begun, h.Chained, h.Items, h.Meter, h.Tasks, h.Title, h.Tailed, h.Cut, int64(h.Start), h.Prev, int64(h.PrevStart), x.stamp(), x.format, key)
 	if err != nil {
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		if _, err := tx.Exec(`INSERT INTO transcripts (key, epoch, begun, chained, items, meter, tasks, tailed, cut, start, prev, prev_start, used, format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			key, h.Epoch, h.Begun, h.Chained, h.Items, h.Meter, h.Tasks, h.Tailed, h.Cut, int64(h.Start), h.Prev, int64(h.PrevStart), x.stamp(), x.format); err != nil {
+		if _, err := tx.Exec(`INSERT INTO transcripts (key, epoch, begun, chained, items, meter, tasks, title, tailed, cut, start, prev, prev_start, used, format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			key, h.Epoch, h.Begun, h.Chained, h.Items, h.Meter, h.Tasks, h.Title, h.Tailed, h.Cut, int64(h.Start), h.Prev, int64(h.PrevStart), x.stamp(), x.format); err != nil {
 			return err
 		}
 		if err := x.prune(tx); err != nil {
