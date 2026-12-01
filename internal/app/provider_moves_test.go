@@ -143,3 +143,16 @@ func TestDistinctMovedCopiesSurviveThirdNodeSync(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderUpdateRefusesASuppliedMoveSource(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", endpoint())
+	before := f.providerRow()
+	update := endpoint()
+	update.Secret = "synthetic-replacement-key"
+	update.MoveSource = &apppb.ProviderMoveSource{Node: "00000000000000000000000000000001", Id: movedPID, Revision: f.providerRevision(pid)}
+	f.reject("invalid", "provider.save", update)
+	if !proto.Equal(before, f.providerRow()) || f.heldKey(pid) != secret {
+		t.Fatal("rejected dependency changed the existing provider or its key")
+	}
+}
