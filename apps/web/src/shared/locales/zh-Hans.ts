@@ -1271,6 +1271,8 @@ export const zhHans = {
   "turn.reconnectingOf": "正在重新连接 {attempt}/{attempts}",
   "turn.offline": "已断开连接",
   "turn.cancelled": "回合已停止。",
+  "turn.modelUnavailable": "模型不可用",
+  "turn.bridgeUnavailable": "桥接机器离线",
   "turn.providerUnavailable": "提供商不可用",
   "turn.earlierWork": "先前任务使用了不同设置",
   "turn.chooseModel": "选择模型",

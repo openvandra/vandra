@@ -140,7 +140,7 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			if grace != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("claude: exited before the turn ended: %w", p.err)
+			return fmt.Errorf("claude: exited before the turn ended: %w", errors.Join(app.ErrTransient, p.err))
 		}
 	}
 }

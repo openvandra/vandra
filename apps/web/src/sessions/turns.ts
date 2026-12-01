@@ -142,6 +142,7 @@ export function rows(
   // failure is why record's turn failed, unless the session says it.
   const failure = (record: Turn | undefined) =>
     record?.outcome?.status === TurnStatus.FAILED &&
+    !record.outcome.continued &&
     !(record.id === turnId(s.turns) && s.state === SessionState.IDLE)
       ? record.outcome.error
       : undefined;

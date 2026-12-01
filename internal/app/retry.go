@@ -14,7 +14,7 @@ import (
 
 // defaultRetryDelays are how long the Node waits before each resume of a
 // turn that failed for a passing reason; there are as many resumes.
-var defaultRetryDelays = []time.Duration{30 * time.Second, 2 * time.Minute, 8 * time.Minute}
+var defaultRetryDelays = []time.Duration{30 * time.Second}
 
 // passingSigns are what a failure that is likely to pass says: a service
 // busy, unavailable, rate limited or out of reach for a while.

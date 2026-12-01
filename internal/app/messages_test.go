@@ -26,6 +26,7 @@ type caller struct {
 	// failedOnce is set once a "fail once" turn failed; failAll fails
 	// every turn of B as a busy service would.
 	failedOnce, failAll atomic.Bool
+	partialFail         bool
 	// released are the sessions told to release their bridged runs.
 	relMu    sync.Mutex
 	released []string
@@ -51,6 +52,11 @@ func (c *caller) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) e
 			}
 		}
 		if l == "fail" || l == "fail once" && !c.failedOnce.Swap(true) || c.failAll.Load() && s.ID == sidB {
+			if c.partialFail {
+				if err := out.Live(Live{Item: &apppb.Item{Id: "partial", Kind: &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: "Partial work"}}}}); err != nil {
+					return err
+				}
+			}
 			return errors.New("503 Service Unavailable: no capacity right now")
 		}
 		if l == "break" {

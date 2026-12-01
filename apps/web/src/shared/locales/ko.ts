@@ -1291,6 +1291,8 @@ export const ko = {
   "turn.reconnectingOf": "Reconnecting {attempt}/{attempts}",
   "turn.offline": "Disconnected",
   "turn.cancelled": "응답이 중지되었습니다.",
+  "turn.modelUnavailable": "모델을 사용할 수 없음",
+  "turn.bridgeUnavailable": "브리지 기기가 오프라인임",
   "turn.providerUnavailable": "공급자를 사용할 수 없음",
   "turn.earlierWork": "이전 작업이 다른 설정을 사용 중",
   "turn.chooseModel": "모델 선택",

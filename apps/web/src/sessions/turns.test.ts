@@ -731,3 +731,11 @@ describe("marked steers", () => {
     expect(shown[2]).toMatchObject({ kind: "user", entry: { id: "next" } });
   });
 });
+
+it("Node-continued attempts do not become historical failure cards", () => {
+  const r = record(0, TurnStatus.FAILED, 10);
+  r.outcome!.error = "synthetic transient";
+  r.outcome!.continued = true;
+  const got = rows([user("u", 0), agent("a", 1)], idle(), [r], 0n, epoch);
+  expect(got.some((row) => row.kind === "turn" && row.error !== undefined)).toBe(false);
+});

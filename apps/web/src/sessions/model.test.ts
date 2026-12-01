@@ -547,3 +547,14 @@ test.each([11n, 12n])("a later turn at %s cannot record an interrupted turn's pr
     ).toEqual(["look", "next"]);
   }
 });
+
+test("a Node-scheduled resume stays pending and can be stopped", () => {
+  const s = create(SessionSchema, {
+    state: SessionState.IDLE,
+    lastTurn: { status: TurnStatus.FAILED, error: "synthetic" },
+    retry: { attempt: 1, of: 1 },
+  });
+  expect(turnNotice(s)).toBeUndefined();
+  expect(composerStatus(s)).toBe("running");
+  expect(canCancel(s)).toBe(true);
+});

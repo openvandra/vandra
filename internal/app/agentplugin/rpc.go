@@ -41,6 +41,7 @@ var kinds = []struct {
 }{
 	{"signed_out", app.ErrSignedOut},
 	{"earlier_work", app.ErrEarlierWork},
+	{"transient", app.ErrTransient},
 	{"no_turn", app.ErrNoTurn},
 	{"lost_track", app.ErrLostTrack},
 	{"canceled", context.Canceled},
@@ -83,7 +84,7 @@ var errNotFound = errors.New("agentplugin: no such method")
 var errTooLong = fmt.Errorf("agentplugin: a message over %d bytes", maxLine)
 
 // ErrStopped says the plugin's process ended while a call was open.
-var ErrStopped = errors.New("agentplugin: the agent's plugin stopped")
+var ErrStopped = fmt.Errorf("agentplugin: the agent's plugin stopped: %w", app.ErrTransient)
 
 // handler answers a call, or a notification whose answer is dropped.
 type handler func(ctx context.Context, method string, params json.RawMessage) (proto.Message, error)

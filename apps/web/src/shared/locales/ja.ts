@@ -1307,6 +1307,8 @@ export const ja = {
   "turn.reconnectingOf": "再接続中 {attempt}/{attempts}",
   "turn.offline": "接続切断",
   "turn.cancelled": "ターンが停止しました。",
+  "turn.modelUnavailable": "モデルを利用できません",
+  "turn.bridgeUnavailable": "ブリッジのマシンがオフラインです",
   "turn.providerUnavailable": "プロバイダーを利用できません",
   "turn.earlierWork": "以前の処理は異なる設定を使用しています",
   "turn.chooseModel": "モデルを選択",

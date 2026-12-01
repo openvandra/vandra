@@ -34,6 +34,12 @@ func (a *App) stopProcess(tx state.Tx, m *apppb.StopSession) error {
 	if err != nil {
 		return err
 	}
+	if s.GetRetry() != nil {
+		if err := a.dropRetry(tx, s); err != nil {
+			return err
+		}
+		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
+	}
 	if s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
 		if err := a.endTurn(tx, s); err != nil {
 			return err

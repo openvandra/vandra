@@ -33,7 +33,6 @@ import { MessageDivider } from "@/components/message-divider";
 import { MessageScrollerLoadEarlier } from "@/components/message-scroller-load-earlier";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -755,7 +754,7 @@ export function SessionView({
                             <RequestWaiting request={current} />
                           </MessageScrollerItem>
                         )}
-                        {working && (
+                        {(working || session.retry) && (
                           <MessageScrollerItem>
                             {summarizing ? (
                               <MessageDivider running>{t("compaction.running")}</MessageDivider>
@@ -790,40 +789,6 @@ export function SessionView({
                                       setModelError(out.accepted ? undefined : out.message),
                                     )
                                 }
-                                {...(session.retry
-                                  ? {
-                                      retry: {
-                                        at: Number(session.retry.atMs),
-                                        attempt: session.retry.attempt,
-                                        attempts: session.retry.of,
-                                      },
-                                      action: (
-                                        <ButtonGroup>
-                                          <Button
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => void commands.retry(session.id)}
-                                          >
-                                            {t("retry.now")}
-                                          </Button>
-                                          <Button
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => void commands.retry(session.id, true)}
-                                          >
-                                            {t("retry.drop")}
-                                          </Button>
-                                        </ButtonGroup>
-                                      ),
-                                      labels: {
-                                        retryNow: t("retry.now"),
-                                        retryingIn: (s: number) => t("retry.in", { s }),
-                                        retrying: t("retry.retrying"),
-                                        attempt: (n: number, of: number | undefined) =>
-                                          t("retry.attempt", { n, of: of ?? n }),
-                                      },
-                                    }
-                                  : {})}
                               />
                             ) : (
                               <Marker role="status">

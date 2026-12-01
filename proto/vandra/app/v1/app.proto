@@ -137,6 +137,8 @@ message Session {
   // ("sessions.arrange").
   bool pinned = 44;
   int64 rank = 45;
+  // custom_model records an explicitly entered id outside the model catalog.
+  bool custom_model = 47;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -759,6 +761,9 @@ message TurnOutcome {
   string code = 3;
   // provider_name is known when an unavailable provider still has a row.
   string provider_name = 4;
+  // continued means the Node scheduled a continuation; its terminal turn
+  // reports the failure if recovery does not succeed.
+  bool continued = 5;
 }
 
 enum TurnStatus {

@@ -1,0 +1,138 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+// Waiting uses the session's existing bounded queue: one pending turn and
+// at most maxQueued behind it. No prompt is submitted twice to the queue.
+func (a *App) runRecovering(id string, t *turn) error {
+	out := &output{a: a, id: id, t: t}
+	if t.reattach {
+		a.liveLogs.adopt(id, t)
+		return t.agent.(Reattacher).Reattach(t.ctx, t.ref, out)
+	}
+	if t.woken {
+		return t.agent.(Waker).FollowWoken(t.ctx, t.ref, out)
+	}
+	wait, poll := a.workWait, a.workPoll
+	if wait == 0 {
+		wait = 2 * time.Minute
+	}
+	if poll == 0 {
+		poll = time.Second
+	}
+	var until time.Time
+	retried := t.retry > 0
+	for {
+		if err := t.ctx.Err(); err != nil {
+			return err
+		}
+		if err := a.checkTurnChoice(t.ctx, id, t); err != nil {
+			return err
+		}
+		var err error
+		switch {
+		case t.compact:
+			err = t.agent.(Compactor).Compact(t.ctx, t.ref, out)
+		default:
+			err = t.agent.Turn(t.ctx, t.ref, t.prompt, out)
+		}
+		if err == nil || t.ctx.Err() != nil || t.produced.Load() {
+			return err
+		}
+		if errors.Is(err, ErrEarlierWork) {
+			if until.IsZero() {
+				until = time.Now().Add(wait)
+			}
+			if !time.Now().Before(until) {
+				return err
+			}
+			timer := time.NewTimer(min(poll, time.Until(until)))
+			select {
+			case <-t.ctx.Done():
+				timer.Stop()
+				return t.ctx.Err()
+			case <-timer.C:
+			}
+			// Waiting for an earlier process is expected silence, not a stall.
+			out.Alive()
+			continue
+		}
+		if !retried && (errors.Is(err, ErrTransient) || passing(err.Error())) {
+			retried = true
+			t.recoveredTransient = true
+			continue
+		}
+		return err
+	}
+}
+
+func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
+	var node string
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		a.mu.Lock()
+		t.ref.Native = s.GetNative()
+		offered, known := a.models[s.GetAgent()]
+		list := slices.Clone(offered)
+		a.mu.Unlock()
+		if t.ref.Provider != nil {
+			p, err := loadProvider(tx, t.ref.Provider.ID)
+			if isNotFound(err) {
+				return errProviderUnavailable
+			}
+			if err != nil {
+				return err
+			}
+			if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+				node = p.GetNode()
+				return nil
+			}
+			d, ok := a.dialectFor(s.GetAgent(), p)
+			if !ok {
+				return errProviderUnavailable
+			}
+			if ids := modelsFor(p, d); len(ids) > 0 {
+				known = true
+				list = nil
+				for _, id := range ids {
+					list = append(list, &apppb.Model{Id: id})
+				}
+			}
+		}
+		if t.ref.Model != "" && !t.customModel && known && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
+			return errModelUnavailable
+		}
+		return nil
+	})
+	if err != nil || node == "" {
+		return err
+	}
+	if a.Nodes == nil {
+		return errBridgeUnavailable
+	}
+	_, self := a.Nodes.Self()
+	if node == self.String() {
+		return nil
+	}
+	remote, ok := parseNodeID(node)
+	if !ok {
+		return errBridgeUnavailable
+	}
+	check, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := a.Nodes.Client(check, remote); err != nil {
+		return errBridgeUnavailable
+	}
+	return nil
+}

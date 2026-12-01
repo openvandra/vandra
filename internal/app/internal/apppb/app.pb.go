@@ -1733,8 +1733,10 @@ type Session struct {
 	// project's; rank is where in its list the user placed it, from 1, or 0
 	// where they have not, which lists it first by when it started
 	// ("sessions.arrange").
-	Pinned        bool  `protobuf:"varint,44,opt,name=pinned,proto3" json:"pinned,omitempty"`
-	Rank          int64 `protobuf:"varint,45,opt,name=rank,proto3" json:"rank,omitempty"`
+	Pinned bool  `protobuf:"varint,44,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	Rank   int64 `protobuf:"varint,45,opt,name=rank,proto3" json:"rank,omitempty"`
+	// custom_model records an explicitly entered id outside the model catalog.
+	CustomModel   bool `protobuf:"varint,47,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2033,6 +2035,13 @@ func (x *Session) GetRank() int64 {
 		return x.Rank
 	}
 	return 0
+}
+
+func (x *Session) GetCustomModel() bool {
+	if x != nil {
+		return x.CustomModel
+	}
+	return false
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -5022,7 +5031,10 @@ type TurnOutcome struct {
 	// code names a recovery the Node offers; empty for other failures.
 	Code string `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
 	// provider_name is known when an unavailable provider still has a row.
-	ProviderName  string `protobuf:"bytes,4,opt,name=provider_name,json=providerName,proto3" json:"provider_name,omitempty"`
+	ProviderName string `protobuf:"bytes,4,opt,name=provider_name,json=providerName,proto3" json:"provider_name,omitempty"`
+	// continued means the Node scheduled a continuation; its terminal turn
+	// reports the failure if recovery does not succeed.
+	Continued     bool `protobuf:"varint,5,opt,name=continued,proto3" json:"continued,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5083,6 +5095,13 @@ func (x *TurnOutcome) GetProviderName() string {
 		return x.ProviderName
 	}
 	return ""
+}
+
+func (x *TurnOutcome) GetContinued() bool {
+	if x != nil {
+		return x.Continued
+	}
+	return false
 }
 
 // Collection "turns/<session id>" holds the turns this Node has run for a
@@ -19495,7 +19514,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xd8\t\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xfb\t\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -19541,7 +19560,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\tuser_sent\x18* \x01(\bH\x00R\buserSent\x88\x01\x01\x12\x18\n" +
 	"\arewinds\x18+ \x01(\rR\arewinds\x12\x16\n" +
 	"\x06pinned\x18, \x01(\bR\x06pinned\x12\x12\n" +
-	"\x04rank\x18- \x01(\x03R\x04rankB\f\n" +
+	"\x04rank\x18- \x01(\x03R\x04rank\x12!\n" +
+	"\fcustom_model\x18/ \x01(\bR\vcustomModelB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1c\"\x83\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -19809,12 +19829,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	" \x01(\bR\x04gone\x126\n" +
 	"\telsewhere\x18\v \x01(\v2\x18.vandra.app.v1.ElsewhereR\telsewhere\x12\x18\n" +
 	"\aremoved\x18\f \x01(\bR\aremoved\x12\x16\n" +
-	"\x06branch\x18\r \x01(\tR\x06branch\"\x8f\x01\n" +
+	"\x06branch\x18\r \x01(\tR\x06branch\"\xad\x01\n" +
 	"\vTurnOutcome\x121\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x19.vandra.app.v1.TurnStatusR\x06status\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x12\n" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
-	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\"\xd9\x05\n" +
+	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\x12\x1c\n" +
+	"\tcontinued\x18\x05 \x01(\bR\tcontinued\"\xd9\x05\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

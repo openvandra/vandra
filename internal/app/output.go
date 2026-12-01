@@ -24,6 +24,9 @@ type output struct {
 }
 
 func (o *output) Live(l Live) error {
+	if l.Item.GetUser() == nil {
+		o.t.produced.Store(true)
+	}
 	o.Alive()
 	a, id, t := o.a, o.id, o.t
 	item := l.Item.GetId()
@@ -95,6 +98,7 @@ func (o *output) Bind(native string) error {
 // is taken in a transaction of its own, so an answer whose command failed
 // to commit is never delivered.
 func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
+	o.t.produced.Store(true)
 	a := o.a
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

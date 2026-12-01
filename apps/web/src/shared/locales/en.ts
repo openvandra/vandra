@@ -1290,6 +1290,8 @@ export const en = {
   "turn.reconnectingOf": "Reconnecting {attempt}/{attempts}",
   "turn.offline": "Disconnected",
   "turn.cancelled": "Turn stopped.",
+  "turn.modelUnavailable": "Model unavailable",
+  "turn.bridgeUnavailable": "Bridge machine offline",
   "turn.providerUnavailable": "Provider unavailable",
   "turn.earlierWork": "Earlier work uses different settings",
   "turn.chooseModel": "Choose model",

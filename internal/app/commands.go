@@ -391,6 +391,13 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 	if err != nil {
 		return err
 	}
+	if s.GetRetry() != nil {
+		if err := a.dropRetry(tx, s); err != nil {
+			return err
+		}
+		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
+		return saveSession(tx, s)
+	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING {
 		return &state.Rejection{Code: "not_running", Message: "no turn to cancel"}
 	}

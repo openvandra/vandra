@@ -17,29 +17,35 @@ export function TurnFailure({
   onStop?: (() => void) | undefined;
 }) {
   const provider = outcome.code === "provider_unavailable";
+  const model = outcome.code === "model_unavailable";
+  const bridge = outcome.code === "bridge_unavailable";
   const earlier = outcome.code === "earlier_work";
-  const recover = provider ? onChooseModel : earlier ? onStop : undefined;
+  const recover = provider || model || bridge ? onChooseModel : earlier ? onStop : undefined;
   return (
     <MessageError
       {...props}
       title={
-        provider
-          ? t("turn.providerUnavailable")
-          : earlier
-            ? t("turn.earlierWork")
-            : (title ?? t("turn.failed"))
+        model
+          ? t("turn.modelUnavailable")
+          : bridge
+            ? t("turn.bridgeUnavailable")
+            : provider
+              ? t("turn.providerUnavailable")
+              : earlier
+                ? t("turn.earlierWork")
+                : (title ?? t("turn.failed"))
       }
       description={
         provider
           ? outcome.providerName || undefined
-          : earlier
+          : earlier || model || bridge
             ? undefined
             : outcome.error && <span className="whitespace-pre-wrap">{outcome.error}</span>
       }
       action={
         recover ? (
           <Button size="sm" variant="outline" onClick={recover}>
-            {t(provider ? "turn.chooseModel" : "turn.stopEarlierWork")}
+            {t(provider || model || bridge ? "turn.chooseModel" : "turn.stopEarlierWork")}
           </Button>
         ) : (
           props.action

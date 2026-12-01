@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,19 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 )
+
+// reachableBridgeNodes lets the synthetic agent use its remote bridge;
+// no model request is sent by this fixture.
+type reachableBridgeNodes struct{}
+
+func (reachableBridgeNodes) Self() (keywire.NetworkID, keywire.NodeID) {
+	return keywire.NetworkID{}, keywire.NodeID{1}
+}
+func (reachableBridgeNodes) SelfName() string   { return "Synthetic" }
+func (reachableBridgeNodes) Others() []NodeInfo { return nil }
+func (reachableBridgeNodes) Client(context.Context, keywire.NodeID) (*state.Client, error) {
+	return &state.Client{}, nil
+}
 
 // newBridgedFixture has session A run through a bridge to another Node,
 // and the Network's default for started sessions run through a provider
@@ -23,6 +37,7 @@ func newBridgedFixture(t *testing.T) (*fixture, string) {
 		a.gens.register(Offered{ID: "other", Name: "Other", Agent: modeledCaller{&caller{gate: g, hold: make(chan struct{})}}}, "")
 		dir := t.TempDir()
 		a.Secrets, a.BridgesAddr = filepath.Join(dir, "secrets"), filepath.Join(dir, "bridges.addr")
+		a.Nodes = reachableBridgeNodes{}
 	}))
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Title: "a", Cwd: t.TempDir()})
 	f.must("provider.save", endpoint())

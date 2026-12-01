@@ -108,6 +108,7 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		}
 	}
 	s.Provider, s.Model, s.Effort = provider, model, effort
+	s.CustomModel = model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 	a.recent.note(s.GetAgent(), provider, model, time.Now().UnixMilli())
 	return nil
 }
@@ -147,7 +148,7 @@ func (a *App) setModel(tx state.Tx, m *apppb.SetModel) error {
 	if err := a.chooseModel(tx, s, m.GetProvider(), m.GetModel(), m.GetEffort()); err != nil {
 		return err
 	}
-	if s.GetLastTurn().GetCode() == "provider_unavailable" {
+	if s.GetLastTurn().GetCode() == "provider_unavailable" || s.GetLastTurn().GetCode() == "model_unavailable" || s.GetLastTurn().GetCode() == "bridge_unavailable" {
 		s.LastTurn = nil
 	}
 	return saveSession(tx, s)

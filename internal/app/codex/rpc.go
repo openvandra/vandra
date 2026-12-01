@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
 )
 
 const (
@@ -75,7 +77,7 @@ type rpc struct {
 	parents map[string]string
 }
 
-var errClosed = errors.New("codex: connection to app-server closed")
+var errClosed = fmt.Errorf("codex: connection to app-server closed: %w", app.ErrTransient)
 
 func newRPC(w wire) *rpc {
 	r := &rpc{w: w, done: make(chan struct{}), calls: map[int64]chan message{}, threads: map[string]chan message{}, providers: map[string]string{},

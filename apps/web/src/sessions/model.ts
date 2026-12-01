@@ -490,6 +490,7 @@ const stepStatus = (s: PlanStatus): PlanStepNow["status"] | undefined =>
         : undefined;
 
 export function composerStatus(s: Session): ComposerStatus {
+  if (s.retry) return "running";
   switch (s.state) {
     case SessionState.RUNNING:
       return "running";
@@ -509,7 +510,7 @@ export const canSend = (s: Session, queued: number, text: string, files = 0) =>
   (text.trim() !== "" || files > 0) &&
   !s.elsewhere &&
   (s.state === SessionState.IDLE || queued < maxQueued);
-export const canCancel = (s: Session) => s.state === SessionState.RUNNING;
+export const canCancel = (s: Session) => s.state === SessionState.RUNNING || !!s.retry;
 
 // runningTurnStart finds where in a log view starting at base, under epoch,
 // session s's running turn began, as the Node says: from the session's
@@ -549,7 +550,7 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) =>
 export function turnNotice(
   s: Session,
 ): { key: MessageKey; error: string; failed: boolean } | undefined {
-  if (s.state !== SessionState.IDLE || !s.lastTurn) return undefined;
+  if (s.retry || s.state !== SessionState.IDLE || !s.lastTurn) return undefined;
   const error = s.lastTurn.error;
   switch (s.lastTurn.status) {
     case TurnStatus.CANCELLED:

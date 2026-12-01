@@ -454,7 +454,8 @@ type App struct {
 	wake        chan struct{}
 	turns       sync.WaitGroup
 	// stall is how long a turn may stay silent; see watch.
-	stall time.Duration
+	stall              time.Duration
+	workWait, workPoll time.Duration
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string

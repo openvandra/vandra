@@ -11,7 +11,21 @@ import (
 // still be working. Stopping the session process permits a fresh start.
 var ErrEarlierWork = errors.New("earlier work is still using different settings")
 
+var ErrTransient = errors.New("agent process ended unexpectedly")
+var errProviderUnavailable = errors.New("the chosen provider is unavailable")
+var errModelUnavailable = errors.New("the chosen model is no longer available")
+var errBridgeUnavailable = errors.New("the bridge machine is offline")
+
 func failureCode(err error) string {
+	if errors.Is(err, errProviderUnavailable) {
+		return "provider_unavailable"
+	}
+	if errors.Is(err, errModelUnavailable) {
+		return "model_unavailable"
+	}
+	if errors.Is(err, errBridgeUnavailable) {
+		return "bridge_unavailable"
+	}
 	if errors.Is(err, ErrEarlierWork) {
 		return "earlier_work"
 	}

@@ -16,7 +16,10 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
-	agent Agent
+	produced           atomic.Bool
+	recoveredTransient bool
+	customModel        bool
+	agent              Agent
 	// lease holds the generation agent belongs to while the turn runs.
 	lease   *lease
 	ref     SessionRef
@@ -188,7 +191,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				}
 				r.Tools = nil
 			}
-			start = &turn{managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), live: map[string]struct{}{}, startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			start = &turn{customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), live: map[string]struct{}{}, startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), Unrecorded: true}}
@@ -313,17 +316,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		err = folder(t.ref.Cwd)
 	}
 	if err == nil {
-		out := &output{a: a, id: id, t: t}
-		if t.reattach {
-			a.liveLogs.adopt(id, t)
-			err = t.agent.(Reattacher).Reattach(t.ctx, t.ref, out)
-		} else if t.woken {
-			err = t.agent.(Waker).FollowWoken(t.ctx, t.ref, out)
-		} else if t.compact {
-			err = t.agent.(Compactor).Compact(t.ctx, t.ref, out)
-		} else {
-			err = t.agent.Turn(t.ctx, t.ref, t.prompt, out)
-		}
+		err = a.runRecovering(id, t)
 	}
 	if detached(ctx, t, err) {
 		// The agent carries on; the next Node follows the turn.
@@ -395,14 +388,16 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		if err := saveTurn(tx, id, t.record); err != nil {
-			return err
-		}
+
 		// A turn failed for a passing reason resumes later, still carrying
 		// its asks; it is the user's to stop.
 		carried := t.record.GetMessages()
-		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && a.retryLater(s, t.retry, msg, carried) {
+		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
+			s.LastTurn.Continued = true
 			carried = nil
+		}
+		if err := saveTurn(tx, id, t.record); err != nil {
+			return err
 		}
 		if err := a.settleCarried(tx, id, carried, status, said, msg); err != nil {
 			return err

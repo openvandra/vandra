@@ -601,3 +601,11 @@ func TestEarlierWorkSurvivesThePluginErrorBoundary(t *testing.T) {
 		t.Fatal("message text supplied a recovery code")
 	}
 }
+
+func TestTransientProcessFailureKeepsItsKind(t *testing.T) {
+	for _, err := range []error{app.ErrTransient, ErrStopped} {
+		if !errors.Is(fromWire(toWire(err)), app.ErrTransient) {
+			t.Fatal("process retry kind was lost")
+		}
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/app/internal/hidden"
 )
@@ -134,7 +135,7 @@ func (p *process) read(stdout io.Reader) {
 	if said := p.stderr.String(); said != "" {
 		err = fmt.Errorf("%w: %s", err, said)
 	}
-	p.err = err
+	p.err = errors.Join(app.ErrTransient, err)
 	close(p.done)
 }
 

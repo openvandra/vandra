@@ -11,9 +11,11 @@ import (
 // newRetryFixture is a messaging fixture whose Node resumes a turn that
 // failed for a passing reason after delay, up to three times.
 func newRetryFixture(t *testing.T, delay time.Duration) (*fixture, *caller) {
-	return newMessagingFixture(t, func(a *App) {
+	f, c := newMessagingFixture(t, func(a *App) {
 		a.retryDelays = []time.Duration{delay, delay, delay}
 	})
+	c.partialFail = true
+	return f, c
 }
 
 func (f *fixture) askB(text string, wait int) map[string]any {
@@ -105,4 +107,18 @@ func askStatus(f *fixture, text string) apppb.MessageStatus {
 		}
 	}
 	return apppb.MessageStatus_MESSAGE_STATUS_UNSPECIFIED
+}
+
+func TestCancelDropsANodeScheduledResume(t *testing.T) {
+	f, c := newRetryFixture(t, time.Hour)
+	c.failAll.Store(true)
+	f.askB("pending recovery", 0)
+	f.waitIdle(sidB)
+	if f.session(sidB).GetRetry() == nil {
+		t.Fatal("missing pending resume")
+	}
+	f.must("session.cancel", &apppb.CancelTurn{SessionId: sidB})
+	if s := f.session(sidB); s.GetRetry() != nil || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_CANCELLED {
+		t.Fatalf("pending resume not cancelled: %v", s)
+	}
 }
