@@ -1,3 +1,4 @@
+import { waitForInitialLanguage } from "./initialLanguage.ts";
 import {
   changeMessageLocale,
   getMessageLocale,
@@ -65,9 +66,9 @@ export async function initializeLanguage() {
   } catch {
     // Some WebViews do not expose storage on their setup origin.
   }
-  await applyLanguage();
   updateDocumentLanguage();
   subscribeMessages(updateDocumentLanguage);
+  await waitForInitialLanguage(applyLanguage());
   addEventListener("languagechange", () => {
     if (preference === "system") void applyLanguage();
   });
