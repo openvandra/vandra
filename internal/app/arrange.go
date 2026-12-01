@@ -15,8 +15,7 @@ const (
 	maxRank     = 1_000_000
 )
 
-// arrangeSessions places sessions as the user dragged them: pinned or not,
-// and where in their list. A session gone meanwhile is left out.
+// arrangeSessions changes only the fields the user intended to change. A session gone meanwhile is left out.
 func (a *App) arrangeSessions(tx state.Tx, peer keywire.Peer, m *apppb.ArrangeSessions) error {
 	if !device(peer) {
 		return forbidden()
@@ -40,10 +39,12 @@ func (a *App) arrangeSessions(tx state.Tx, peer keywire.Peer, m *apppb.ArrangeSe
 		if err != nil {
 			return err
 		}
-		if s.GetPinned() == p.GetPinned() && s.GetRank() == p.GetRank() {
-			continue
+		if p.Pinned != nil && s.GetPinned() != p.GetPinned() {
+			s.Pinned, s.Rank = p.GetPinned(), 0
 		}
-		s.Pinned, s.Rank = p.GetPinned(), p.GetRank()
+		if p.Rank != nil {
+			s.Rank = p.GetRank()
+		}
 		if err := saveSession(tx, s); err != nil {
 			return err
 		}

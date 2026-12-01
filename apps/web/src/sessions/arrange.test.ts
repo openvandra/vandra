@@ -29,16 +29,16 @@ describe("movedBefore", () => {
 
 it("ranks a list from 1, telling each Node of its own", () => {
   const order = [`${a}:s1`, `${b}:s2`, `${a}:s3`];
-  expect(sessionPlaces(order, true)).toEqual(
+  expect(sessionPlaces(order)).toEqual(
     new Map([
       [
         a,
         [
-          { sessionId: "s1", pinned: true, rank: 1n },
-          { sessionId: "s3", pinned: true, rank: 3n },
+          { sessionId: "s1", rank: 1n },
+          { sessionId: "s3", rank: 3n },
         ],
       ],
-      [b, [{ sessionId: "s2", pinned: true, rank: 2n }]],
+      [b, [{ sessionId: "s2", rank: 2n }]],
     ]),
   );
   expect(projectPlaces([`${b}:/w/one`, `${a}:/w/two`])).toEqual(
@@ -47,9 +47,7 @@ it("ranks a list from 1, telling each Node of its own", () => {
       [a, [{ path: "/w/two", rank: 2n }]],
     ]),
   );
-  expect(unpinnedPlace(`${a}:s1`)).toEqual(
-    new Map([[a, [{ sessionId: "s1", pinned: false, rank: 0n }]]]),
-  );
+  expect(unpinnedPlace(`${a}:s1`)).toEqual(new Map([[a, [{ sessionId: "s1", pinned: false }]]]));
 });
 
 it("lists those never placed first, as they come, then the placed by rank", () => {
@@ -81,16 +79,37 @@ describe("conversationPlaces", () => {
 
   it("pins one where it is dropped among the pinned", () => {
     const move = { conversation: c("x2").id, pinned: true, after: c("p1").id };
-    expect(ranks(conversationPlaces(move, lists))).toEqual(["p1:pin1", "x2:pin2", "p2:pin3"]);
+    expect(ranks(conversationPlaces(move, lists))).toEqual(["p1:1", "x2:pin2", "p2:3"]);
   });
 
   it("takes one out of the pinned to the top of its own list, wherever dropped", () => {
     const move = { conversation: c("p1").id, pinned: false, before: c("l2").id };
-    expect(ranks(conversationPlaces(move, lists))).toEqual(["p1:0"]);
+    expect(ranks(conversationPlaces(move, lists))).toEqual(["p1:undefined"]);
   });
 
   it("keeps nothing of a drop on another list than its own", () => {
     const move = { conversation: c("x1").id, pinned: false, before: c("l1").id };
     expect(conversationPlaces(move, lists).size).toBe(0);
   });
+});
+
+it("reorders ranks without carrying stale pin state", () => {
+  const one = { id: `${a}:one` },
+    two = { id: `${a}:two` };
+  const lists = { pinned: [], loose: [one, two], conversationsOf: [] };
+  expect(
+    conversationPlaces({ conversation: two.id, pinned: false, before: one.id }, lists).get(a),
+  ).toEqual([
+    { sessionId: "two", rank: 1n },
+    { sessionId: "one", rank: 2n },
+  ]);
+  expect(
+    conversationPlaces(
+      { conversation: one.id, pinned: true },
+      { ...lists, pinned: [one, two] },
+    ).get(a),
+  ).toEqual([
+    { sessionId: "two", rank: 1n },
+    { sessionId: "one", rank: 2n },
+  ]);
 });

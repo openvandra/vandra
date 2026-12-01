@@ -9798,8 +9798,8 @@ func (x *RewindSession) GetTurn() string {
 }
 
 // Command "sessions.arrange" places sessions in the lists that show
-// them, as the user dragged them: each pinned or not, and its rank in its
-// list. Sessions not found are left out; at most 1000 at once.
+// them, as the user dragged them. Only fields explicitly present change.
+// A pin change resets the rank unless a rank is also supplied. Sessions not found are left out; at most 1000 at once.
 type ArrangeSessions struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sessions      []*SessionPlace        `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
@@ -9847,9 +9847,9 @@ func (x *ArrangeSessions) GetSessions() []*SessionPlace {
 type SessionPlace struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Pinned    bool                   `protobuf:"varint,2,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	Pinned    *bool                  `protobuf:"varint,2,opt,name=pinned,proto3,oneof" json:"pinned,omitempty"`
 	// rank is from 1, or 0 for none, at most 1000000.
-	Rank          int64 `protobuf:"varint,3,opt,name=rank,proto3" json:"rank,omitempty"`
+	Rank          *int64 `protobuf:"varint,3,opt,name=rank,proto3,oneof" json:"rank,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9892,15 +9892,15 @@ func (x *SessionPlace) GetSessionId() string {
 }
 
 func (x *SessionPlace) GetPinned() bool {
-	if x != nil {
-		return x.Pinned
+	if x != nil && x.Pinned != nil {
+		return *x.Pinned
 	}
 	return false
 }
 
 func (x *SessionPlace) GetRank() int64 {
-	if x != nil {
-		return x.Rank
+	if x != nil && x.Rank != nil {
+		return *x.Rank
 	}
 	return 0
 }
@@ -20125,12 +20125,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x02at\x18\x02 \x01(\tR\x02at\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\tR\x04turn\"J\n" +
 	"\x0fArrangeSessions\x127\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1b.vandra.app.v1.SessionPlaceR\bsessions\"Y\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1b.vandra.app.v1.SessionPlaceR\bsessions\"w\n" +
 	"\fSessionPlace\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06pinned\x18\x02 \x01(\bR\x06pinned\x12\x12\n" +
-	"\x04rank\x18\x03 \x01(\x03R\x04rank\"J\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
+	"\x06pinned\x18\x02 \x01(\bH\x00R\x06pinned\x88\x01\x01\x12\x17\n" +
+	"\x04rank\x18\x03 \x01(\x03H\x01R\x04rank\x88\x01\x01B\t\n" +
+	"\a_pinnedB\a\n" +
+	"\x05_rank\"J\n" +
 	"\x0fArrangeProjects\x127\n" +
 	"\bprojects\x18\x01 \x03(\v2\x1b.vandra.app.v1.ProjectPlaceR\bprojects\"6\n" +
 	"\fProjectPlace\x12\x12\n" +
@@ -21523,6 +21525,7 @@ func file_vandra_app_v1_app_proto_init() {
 		(*Request_Questions)(nil),
 		(*Request_Start)(nil),
 	}
+	file_vandra_app_v1_app_proto_msgTypes[96].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[173].OneofWrappers = []any{
 		(*ShareScope_Whole)(nil),
 		(*ShareScope_From)(nil),

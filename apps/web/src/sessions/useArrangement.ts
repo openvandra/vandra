@@ -58,7 +58,7 @@ export function useArrangement(models: Map<string, NodeModel>) {
   const pin = useCallback(
     (id: string, pinned: boolean) => {
       const places = pinned
-        ? new Map([[id.slice(0, 64), [{ sessionId: id.slice(65), pinned: true, rank: 0n }]]])
+        ? new Map([[id.slice(0, 64), [{ sessionId: id.slice(65), pinned: true }]]])
         : unpinnedPlace(id);
       void tell(places, (model, list) => model.commands.arrangeSessions(list));
     },

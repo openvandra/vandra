@@ -673,7 +673,7 @@ export class AppCommands {
   // arrangeSessions places sessions in their lists: pinned or not, and
   // their rank there, from 1 (0, none).
   arrangeSessions(
-    sessions: { sessionId: string; pinned: boolean; rank: bigint }[],
+    sessions: { sessionId: string; pinned?: boolean; rank?: bigint }[],
   ): Promise<CommandOutcome> {
     return this.#send("sessions.arrange", ArrangeSessionsSchema, { sessions });
   }

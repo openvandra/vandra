@@ -16,10 +16,10 @@ func TestSessionsKeepWhereTheUserPlacedThem(t *testing.T) {
 	create(f)
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: otherSid, Cwd: t.TempDir()})
 	f.must("sessions.arrange", &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{
-		{SessionId: sid, Pinned: true, Rank: 1},
-		{SessionId: otherSid, Rank: 2},
+		{SessionId: sid, Pinned: proto.Bool(true), Rank: proto.Int64(1)},
+		{SessionId: otherSid, Rank: proto.Int64(2)},
 		// Gone meanwhile, it is left out.
-		{SessionId: "goneaaaaaaaaaaaaaaaaaaaaaa", Rank: 3},
+		{SessionId: "goneaaaaaaaaaaaaaaaaaaaaaa", Rank: proto.Int64(3)},
 	}})
 	if s := f.session(sid); !s.GetPinned() || s.GetRank() != 1 {
 		t.Fatalf("session %v", s)
@@ -27,15 +27,15 @@ func TestSessionsKeepWhereTheUserPlacedThem(t *testing.T) {
 	if s := f.session(otherSid); s.GetPinned() || s.GetRank() != 2 {
 		t.Fatalf("other %v", s)
 	}
-	f.must("sessions.arrange", &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid}}})
+	f.must("sessions.arrange", &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid, Pinned: proto.Bool(false)}}})
 	if s := f.session(sid); s.GetPinned() || s.GetRank() != 0 {
 		t.Fatalf("unpinned %v", s)
 	}
 
 	for _, bad := range []*apppb.ArrangeSessions{
-		{Sessions: []*apppb.SessionPlace{{SessionId: "invalid", Rank: 1}}},
-		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: -1}}},
-		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: maxRank + 1}}},
+		{Sessions: []*apppb.SessionPlace{{SessionId: "invalid", Rank: proto.Int64(1)}}},
+		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: proto.Int64(-1)}}},
+		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: proto.Int64(maxRank + 1)}}},
 		{Sessions: make([]*apppb.SessionPlace, maxArranged+1)},
 	} {
 		f.reject("invalid", "sessions.arrange", bad)
@@ -90,7 +90,7 @@ func TestOnlyDevicesArrangeTheSidebar(t *testing.T) {
 	create(f)
 	for _, peer := range []keywire.Peer{{Role: keywire.RoleGuest}, {Role: keywire.RoleOwner, Node: keywire.NodeID{9}}} {
 		for name, payload := range map[string]proto.Message{
-			"sessions.arrange": &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid, Pinned: true, Rank: 1}}},
+			"sessions.arrange": &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid, Pinned: proto.Bool(true), Rank: proto.Int64(1)}}},
 			"projects.arrange": &apppb.ArrangeProjects{Projects: []*apppb.ProjectPlace{{Path: "/synthetic/project", Rank: 1}}},
 		} {
 			b, err := proto.Marshal(payload)
@@ -108,5 +108,26 @@ func TestOnlyDevicesArrangeTheSidebar(t *testing.T) {
 	}
 	if s := f.session(sid); s.GetPinned() || s.GetRank() != 0 {
 		t.Fatal("rejected arrangement changed session")
+	}
+}
+
+func TestStaleReorderDoesNotChangePins(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: otherSid, Cwd: t.TempDir()})
+	stale := &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{
+		{SessionId: otherSid, Rank: proto.Int64(1)}, {SessionId: sid, Rank: proto.Int64(2)},
+	}}
+	f.must("sessions.arrange", &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid, Pinned: proto.Bool(true)}}})
+	f.must("sessions.arrange", stale)
+	if s := f.session(sid); !s.GetPinned() || s.GetRank() != 2 {
+		t.Fatalf("stale reorder reversed pin: %v", s)
+	}
+	f.must("sessions.arrange", &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid, Pinned: proto.Bool(false)}}})
+	if s := f.session(sid); s.GetPinned() || s.GetRank() != 0 {
+		t.Fatalf("unpin: %v", s)
+	}
+	if s := f.session(otherSid); s.GetPinned() || s.GetRank() != 1 {
+		t.Fatalf("pin changed another session: %v", s)
 	}
 }
