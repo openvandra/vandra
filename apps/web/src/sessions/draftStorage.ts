@@ -1,14 +1,16 @@
+import { newId } from "@vandra/app";
+
 const prefix = "vandra.draft:";
 const maxStored = 64;
 export const maxStoredBytes = 256 << 10;
 const utf8 = new TextEncoder();
 const epochKey = "vandra.draft-device";
-let generation: string = crypto.randomUUID();
+let generation: string = newId();
 function epoch(): string {
   try {
     let value = localStorage.getItem(epochKey);
     if (!value) {
-      value = crypto.randomUUID();
+      value = newId();
       localStorage.setItem(epochKey, value);
     }
     return value;
@@ -30,7 +32,7 @@ const revisions = new Map<string, MemoryRevision>();
 function memoryRevision(key: string): MemoryRevision {
   let memory = revisions.get(key);
   if (!memory) {
-    memory = { token: crypto.randomUUID(), valid: true, confirmed: revision(key) };
+    memory = { token: newId(), valid: true, confirmed: revision(key) };
     revisions.set(key, memory);
     if (revisions.size > maxStored) {
       const oldest = revisions.keys().next().value!;
@@ -66,18 +68,18 @@ export function draftOwner(key?: string, fresh = false): Owner {
   const confirmed = key ? revision(key) : null;
   const memory: MemoryRevision = key
     ? memoryRevision(key)
-    : { token: crypto.randomUUID(), valid: true, confirmed };
+    : { token: newId(), valid: true, confirmed };
   if (memory.confirmed !== confirmed) {
     memory.confirmed = confirmed;
     if (!memory.pending?.wanted?.fresh) {
-      memory.token = crypto.randomUUID();
+      memory.token = newId();
       memory.clear = undefined;
     }
   }
   return {
     epoch: generation,
     memory,
-    token: fresh ? crypto.randomUUID() : memory.token,
+    token: fresh ? newId() : memory.token,
     claim: fresh,
   };
 }
@@ -115,9 +117,7 @@ export function persist(
   const previous = entry?.wanted;
   // Coalescing changes content, never the storage-confirmed guard.
   const target =
-    fresh || cleared
-      ? crypto.randomUUID()
-      : (previous?.revision ?? owner.memory.confirmed ?? crypto.randomUUID());
+    fresh || cleared ? newId() : (previous?.revision ?? owner.memory.confirmed ?? newId());
   const serialized = JSON.stringify({ ...content, revision: target });
   const text =
     utf8.encode(serialized).byteLength <= maxStoredBytes
@@ -237,7 +237,7 @@ export const read = (key: string): string | null =>
   generation === epoch() ? localStorage.getItem(storageKey(key)) : null;
 
 export function forgetStoredDrafts(): void {
-  generation = crypto.randomUUID();
+  generation = newId();
   for (const memory of revisions.values()) memory.valid = false;
   revisions.clear();
   for (const entry of writing.values()) {

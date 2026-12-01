@@ -1,3 +1,4 @@
+import { newId } from "@vandra/app";
 import type { ComposerAttachment, ComposerValue } from "@/components/composer";
 import { t } from "../shared/messages.ts";
 import { chips, newUploadId, type Upload } from "./attachments.ts";
@@ -64,7 +65,7 @@ export function keepDraft(
   if (isEmpty(draft.value)) {
     clearTimeout(unstored.get(key));
     unstored.delete(key);
-    const cleared = { ...owner, token: crypto.randomUUID(), claim: false };
+    const cleared = { ...owner, token: newId(), claim: false };
     persist(key, cleared, { ms: Date.now() }, edit, true, owner);
     return cleared;
   }
