@@ -1029,6 +1029,7 @@ const en = {
   "providers.useCatalog": "Use {name}",
   "providers.resolvesAs": "Resolves",
   "providers.readAs": "Read as {mode}",
+  "providers.noKey": "Takes no key",
   "providers.key": "API key",
   "providers.token": "Token",
   "providers.keepSecret": "Saved {hint}",

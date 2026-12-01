@@ -270,10 +270,11 @@ export async function findFiles(
 
 // listProviderModels asks an endpoint, through the Node, for the models
 // it lists for each dialect: with the key given, or else the one saved for
-// provider id at its saved target. It fails with the Node's Failure.
+// provider id at its saved target, or none for a target taking none. It
+// fails with the Node's Failure.
 export async function listProviderModels(
   client: Pick<Remote, "query">,
-  ask: { id: string; target: ProviderTarget; dialects: string[]; secret: string },
+  ask: { id: string; target: ProviderTarget; dialects: string[]; secret: string; noKey: boolean },
 ): Promise<ProviderModelList> {
   const args = toBinary(ListProviderModelsSchema, create(ListProviderModelsSchema, ask));
   return fromBinary(ProviderModelListSchema, await client.query("provider.models", args));
@@ -583,6 +584,8 @@ export class AppCommands {
     models: Record<string, string[]>;
     // local keeps it on this Node, not shared with the Network's others.
     local: boolean;
+    // noKey saves a relay or local server that takes no key, secret empty.
+    noKey: boolean;
   }): Promise<CommandOutcome> {
     const models = Object.fromEntries(
       Object.entries(p.models).map(([d, ids]) => [d, create(ModelIdsSchema, { ids })]),

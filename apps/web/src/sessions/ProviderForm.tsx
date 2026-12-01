@@ -36,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PlanLimitsList } from "./PlanLimits.tsx";
@@ -111,6 +112,7 @@ export function ProviderForm({
   const [name, setName] = useState(provider?.name ?? preset?.name ?? "");
   const [draft, setDraft] = useState<TargetDraft>(() => draftOf(provider, preset?.catalog?.id));
   const [secret, setSecret] = useState("");
+  const [noKey, setNoKey] = useState(provider?.noKey ?? false);
   const [keep, setKeep] = useState<Home>(home);
   const [models, setModels] = useState<Chosen>(() =>
     Object.fromEntries(Object.entries(provider?.models ?? {}).map(([d, m]) => [d, m.ids])),
@@ -129,7 +131,11 @@ export function ProviderForm({
   const resolves = resolution !== undefined && resolution.problems.length === 0;
   const machine = (key: string) => machines.find((m) => m.key === key);
   const plan = savePlan(provider?.id, home, keep, selected, machines);
-  const needsKey = plan.kind !== "unreachable" && plan.needsKey;
+  // Only a relay or a local server can take no key.
+  const keyless = endpoint && draft.kind === "manual" && noKey;
+  // One that took none needs its key once it takes one.
+  const needsKey =
+    plan.kind !== "unreachable" && !keyless && (plan.needsKey || provider?.noKey === true);
   // fetcher lists the models: the Node that saves, never another.
   const fetcher = fetchVia(plan, id, machines);
   const ready =
@@ -157,7 +163,8 @@ export function ProviderForm({
           kind,
           ...(endpoint ? { target } : {}),
           dialects: endpoint ? dialects : [],
-          secret: secret.trim(),
+          secret: keyless ? "" : secret.trim(),
+          noKey: keyless,
           // Models of a dialect no longer used go with it.
           models: endpoint ? chosenFor(models, dialects) : {},
         }),
@@ -231,26 +238,34 @@ export function ProviderForm({
             onChange={setDraft}
           />
         )}
-        <Field orientation="responsive">
-          <FieldLabel htmlFor="provider-secret">
-            {t(endpoint ? "providers.key" : "providers.token")}
-          </FieldLabel>
-          <Input
-            id="provider-secret"
-            type="password"
-            value={secret}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setSecret(e.target.value)}
-          />
-          {provider && !needsKey && (
-            <FieldDescription>
-              {provider.keyHint
-                ? t("providers.keepSecret", { hint: provider.keyHint })
-                : t("providers.keepSecretPlain")}
-            </FieldDescription>
-          )}
-        </Field>
+        {endpoint && draft.kind === "manual" && (
+          <Field orientation="horizontal">
+            <FieldLabel htmlFor="provider-no-key">{t("providers.noKey")}</FieldLabel>
+            <Switch id="provider-no-key" checked={noKey} onCheckedChange={setNoKey} />
+          </Field>
+        )}
+        {!keyless && (
+          <Field orientation="responsive">
+            <FieldLabel htmlFor="provider-secret">
+              {t(endpoint ? "providers.key" : "providers.token")}
+            </FieldLabel>
+            <Input
+              id="provider-secret"
+              type="password"
+              value={secret}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+            {provider && !needsKey && (
+              <FieldDescription>
+                {provider.keyHint
+                  ? t("providers.keepSecret", { hint: provider.keyHint })
+                  : t("providers.keepSecretPlain")}
+              </FieldDescription>
+            )}
+          </Field>
+        )}
         <Field orientation="responsive">
           <FieldLabel>{t("providers.keptOn")}</FieldLabel>
           <Select
@@ -297,7 +312,7 @@ export function ProviderForm({
         <ProviderModels
           client={fetcher && machine(fetcher.node)?.client}
           agents={agents}
-          ask={{ id, target, dialects, secret: secret.trim() }}
+          ask={{ id, target, dialects, secret: keyless ? "" : secret.trim(), noKey: keyless }}
           ready={resolves}
           saved={
             fetcher?.holds === true &&

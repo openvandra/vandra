@@ -34,7 +34,13 @@ import { agentNames, agentsOf } from "./providers.ts";
 const shownAtMost = 60;
 const filterFrom = 10;
 
-type Ask = { id: string; target: ProviderTarget; dialects: string[]; secret: string };
+type Ask = {
+  id: string;
+  target: ProviderTarget;
+  dialects: string[];
+  secret: string;
+  noKey: boolean;
+};
 
 // ProviderModels chooses the models a provider offers through each of its
 // dialects, from those listed for it or typed in; with none chosen, it
@@ -66,7 +72,10 @@ export function ProviderModels({
   const [filter, setFilter] = useState("");
   const [typed, setTyped] = useState("");
   const able =
-    client !== undefined && ready && ask.dialects.length > 0 && (saved || ask.secret !== "");
+    client !== undefined &&
+    ready &&
+    ask.dialects.length > 0 &&
+    (saved || ask.secret !== "" || ask.noKey);
   // Asked for only when wanted: a long list is slow to come.
   const fetchModels = async () => {
     if (!client) return;
