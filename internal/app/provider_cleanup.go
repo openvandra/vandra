@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -25,12 +26,27 @@ func (q providerCleaner) Query(ctx context.Context, peer keywire.Peer, args []by
 		return nil, invalid("malformed query")
 	}
 	err := q.a.srv.Update(ctx, func(tx state.Tx) error {
-		err := q.a.deleteProvider(tx, m)
+		p, err := loadProvider(tx, m.GetId())
 		// A previous attempt may have committed without its answer arriving.
 		if isNotFound(err) {
 			return nil
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		if err := checkProviderRevision(p, m.GetExpected()); err != nil {
+			return err
+		}
+		if source := p.GetMoveSource(); source != nil {
+			if q.a.cleanupSourcePresent(source) {
+				return &state.Rejection{Code: "pending", Message: "this provider still has source cleanup pending"}
+			}
+			p.MoveSource = nil
+			if err := putMessage(tx, providers, p.GetId(), p); err != nil {
+				return err
+			}
+		}
+		return q.a.deleteProvider(tx, m)
 	})
 	return nil, err
 }
@@ -77,6 +93,13 @@ func (a *App) cleanupProviderSources(ctx context.Context, retries map[string]pro
 		}
 	}
 	for id, source := range pending {
+		// Roster removal ends an intent even while its retry is backed off.
+		if !a.cleanupSourcePresent(source) {
+			if a.clearProviderSource(ctx, id, source) {
+				delete(retries, id)
+			}
+			continue
+		}
 		retry := retries[id]
 		if !proto.Equal(retry.source, source) {
 			retry = providerCleanupRetry{source: source}
@@ -132,6 +155,15 @@ func (a *App) tryProviderCleanup(ctx context.Context, id string, source *apppb.P
 	if err != nil && (!errors.As(err, &failure) || failure.Code != "conflict") {
 		return false
 	}
+	return a.clearProviderSource(ctx, id, source)
+}
+
+func (a *App) cleanupSourcePresent(source *apppb.ProviderMoveSource) bool {
+	node, ok := parseNodeID(source.GetNode())
+	return ok && a.Nodes != nil && slices.ContainsFunc(a.Nodes.Others(), func(n NodeInfo) bool { return n.ID == node })
+}
+
+func (a *App) clearProviderSource(ctx context.Context, id string, source *apppb.ProviderMoveSource) bool {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		p, err := loadProvider(tx, id)
 		if isNotFound(err) {

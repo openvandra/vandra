@@ -404,9 +404,8 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 	if err != nil {
 		return err
 	}
-	expected := m.GetExpected()
-	if expected == nil || expected.GetUpdatedMs() != p.GetUpdatedMs() || expected.GetKeyVersion() != p.GetKeyVersion() {
-		return &state.Rejection{Code: "conflict", Message: "the provider changed; refresh before removing it"}
+	if err := checkProviderRevision(p, m.GetExpected()); err != nil {
+		return err
 	}
 
 	if networkShared(p) {
@@ -416,6 +415,13 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 		signal(a.providersChanged)
 	}
 	return a.removeProvider(tx, m.GetId())
+}
+
+func checkProviderRevision(p *apppb.Provider, expected *apppb.ProviderRevision) error {
+	if expected == nil || expected.GetUpdatedMs() != p.GetUpdatedMs() || expected.GetKeyVersion() != p.GetKeyVersion() {
+		return &state.Rejection{Code: "conflict", Message: "the provider changed; refresh before removing it"}
+	}
+	return nil
 }
 
 // removedAt is when a shared provider p removed at at counts as removed:
