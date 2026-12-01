@@ -244,11 +244,18 @@ try {
   await page.reload();
   await pinned.getByText("Second", { exact: true }).waitFor();
   assert.deepEqual(await looseOrder(), ["first"]);
-  // Dragged up among the pinned, it is pinned before the other.
+  // Pinning belongs to the menu; once pinned, a row can be dragged only
+  // among the pinned. New pins follow the list's initial order.
   const pinnedOrder = async () =>
     (await pinned.locator("[data-slot=conversation]").allTextContents()).map((text) =>
       text.includes("Second") ? "second" : "first",
     );
+  await first
+    .locator("..")
+    .getByRole("button", { name: /^More for / })
+    .click();
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  await waitUntil(async () => (await pinnedOrder()).join() === "second,first");
   await first.focus();
   await page.keyboard.press("Space");
   await dragged.waitFor();
@@ -259,7 +266,10 @@ try {
   await page.keyboard.press("Space");
   await dragged.waitFor({ state: "detached" });
   await waitUntil(async () => (await pinnedOrder()).join() === "first,second");
-  console.log("nodes: conversations kept the order they were dragged into, and were pinned");
+  await page.reload();
+  await pinned.getByText("Second", { exact: true }).waitFor();
+  assert.deepEqual(await pinnedOrder(), ["first", "second"]);
+  console.log("nodes: conversations kept their dragged order and were pinned by the menu");
 
   const key = await deviceKey();
   assert.match(key, /^[0-9a-f]{64}$/);

@@ -1753,8 +1753,8 @@ function AgentAppSidebar({
   pinned?: AppConversation[]
   /**
    * Given, the reader drags projects and conversations to arrange them,
-   * and conversations into and out of the pinned (`AppSidebarMove`), in
-   * a `tree`: the app keeps where each goes.
+   * each within its own list (`AppSidebarMove`), in a `tree`: the app
+   * keeps where each goes. Pinning belongs to the conversation menu.
    */
   onArrange?: (move: AppSidebarMove) => void
   /** What a screen reader is told while a row is dragged. */

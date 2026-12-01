@@ -66,7 +66,10 @@ describe("conversationPlaces", () => {
   const lists = {
     pinned: [c("p1"), c("p2")],
     loose: [c("l1"), c("l2")],
-    conversationsOf: [{ conversations: [c("x1"), c("x2"), c("x3")] }],
+    conversationsOf: [
+      { conversations: [c("x1"), c("x2"), c("x3")] },
+      { conversations: [c("y1"), c("y2")] },
+    ],
   };
   const ranks = (places: ReturnType<typeof conversationPlaces>) =>
     (places.get(a) ?? []).map((p) => `${p.sessionId}:${p.rank}`);
@@ -78,11 +81,14 @@ describe("conversationPlaces", () => {
     expect(ranks(conversationPlaces(loose, lists))).toEqual(["l2:1", "l1:2"]);
   });
 
-  it("keeps nothing of a drop on another list than its own", () => {
-    const move = { conversation: c("x1").id, before: c("l1").id };
-    expect(conversationPlaces(move, lists).size).toBe(0);
-    const pinned = { conversation: c("p1").id, before: c("x1").id };
-    expect(conversationPlaces(pinned, lists).size).toBe(0);
+  it("rejects drops between pinned, project and no-project lists in either direction", () => {
+    const ids = [c("p1").id, c("x1").id, c("y1").id, c("l1").id];
+    for (const conversation of ids) {
+      for (const before of ids.filter((id) => id !== conversation)) {
+        expect(conversationPlaces({ conversation, before }, lists).size).toBe(0);
+        expect(conversationPlaces({ conversation, after: before }, lists).size).toBe(0);
+      }
+    }
   });
 });
 
@@ -102,27 +108,28 @@ it("reorders ranks without carrying stale pin state", () => {
   ]);
 });
 
-it("ranks hidden rows with the full list when a shortened list is arranged", () => {
-  const rows = Array.from({ length: 8 }, (_, i) => ({ id: `${a}:s${i}` }));
+it("keeps hidden rows in place on the first arrangement and when the open row moves up", () => {
+  const rows = Array.from({ length: 8 }, (_, i) => ({ id: `${a}:s${i}`, rank: 0n }));
   const visible = listed(rows, 3, rows[7]!.id);
   expect(visible.map((c) => c.id)).toEqual([rows[0]!.id, rows[1]!.id, rows[2]!.id, rows[7]!.id]);
-  // Dropped after the last of those shown: before every hidden one.
-  const move = { conversation: visible[0]!.id, after: visible[2]!.id };
-  const places = conversationPlaces(move, { pinned: [], loose: rows, conversationsOf: [] });
-  expect(places.get(a)).toEqual(
-    [rows[1]!, rows[2]!, rows[0]!, ...rows.slice(3)].map((c, i) => ({
-      sessionId: c.id.slice(65),
-      rank: BigInt(i + 1),
-    })),
+  const arranged = (places: ReturnType<typeof conversationPlaces>) => {
+    const ranks = new Map(places.get(a)!.map((p) => [`${a}:${p.sessionId}`, p.rank]));
+    return ranked(rows, (row) => ranks.get(row.id) ?? row.rank).map((row) => row.id);
+  };
+  // The first arrangement gives previously unranked rows ranks too. Dropping
+  // after the visible prefix must still leave every hidden row behind it.
+  const places = conversationPlaces(
+    { conversation: visible[0]!.id, after: visible[2]!.id },
+    { pinned: [], loose: rows, conversationsOf: [] },
   );
+  expect(arranged(places)).toEqual(
+    [rows[1]!, rows[2]!, rows[0]!, ...rows.slice(3)].map((row) => row.id),
+  );
+  // The open row can leave the hidden suffix; every other row keeps its
+  // position relative to the others, including those still hidden.
   const project = conversationPlaces(
     { conversation: rows[7]!.id, before: rows[0]!.id },
     { pinned: [], loose: [], conversationsOf: [{ conversations: rows }] },
   );
-  expect(project.get(a)).toEqual(
-    [rows[7]!, ...rows.slice(0, 7)].map((c, i) => ({
-      sessionId: c.id.slice(65),
-      rank: BigInt(i + 1),
-    })),
-  );
+  expect(arranged(project)).toEqual([rows[7]!, ...rows.slice(0, 7)].map((row) => row.id));
 });
