@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -205,7 +206,10 @@ func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
 // Node whose clock is ahead may have stamped them, and the Network's
 // Nodes keep the newest.
 func (a *App) saveProvider(tx state.Tx, m *apppb.SaveProvider) error {
-	at := time.Now().UnixMilli()
+	if m.GetFloorMs() < 0 || m.GetFloorMs() == math.MaxInt64 {
+		return invalid("invalid provider revision floor")
+	}
+	at := max(time.Now().UnixMilli(), m.GetFloorMs()+1)
 	old, err := loadProvider(tx, m.GetId())
 	switch {
 	case err == nil:

@@ -9,6 +9,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"google.golang.org/protobuf/proto"
 )
 
 func localEndpoint() *apppb.SaveProvider {
@@ -234,11 +235,39 @@ func TestMovingALocalProviderKeepsDestinationSessionsAndIgnoresStaleRemoval(t *t
 
 func TestAPartialMoveConvertedToSharedSurvivesSync(t *testing.T) {
 	one, two, _ := newSharingNodes(t)
-	one.must("provider.save", localEndpoint())
+	one.must("provider.save", endpoint())
+	// The source previously withdrew its shared copy with a clock ahead.
+	future := time.Now().Add(time.Hour).UnixMilli()
+	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
+		if err := one.app.saveProviderAt(tx, localEndpoint(), future-1); err != nil {
+			return err
+		}
+		return putRemoved(tx, pid, future)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	two.must("provider.save", localEndpoint())
-	// Conversion keeps the destination local until source cleanup commits.
-	one.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid)})
-	two.must("provider.save", endpoint())
+	args, err := proto.Marshal(&apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := (providerCleaner{one.app}).Query(one.ctx, keywire.Peer{}, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := new(apppb.ProviderCleanup)
+	if err := proto.Unmarshal(b, out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.GetAccepted() || out.GetFloorMs() < future {
+		t.Fatalf("cleanup lost the source revision: %v", out)
+	}
+	shared := endpoint()
+	shared.FloorMs = out.GetFloorMs()
+	two.must("provider.save", shared)
+	if two.providerRow().GetUpdatedMs() <= future {
+		t.Fatal("publication did not supersede source tombstone")
+	}
 	one.app.pullAllProviders(one.ctx)
 	two.app.pullAllProviders(two.ctx)
 	one.eventually("shared copy arrives", func() bool { return one.holds(pid) })
@@ -246,5 +275,30 @@ func TestAPartialMoveConvertedToSharedSurvivesSync(t *testing.T) {
 	two.app.pullAllProviders(two.ctx)
 	if !one.holds(pid) || !two.holds(pid) || one.providerRow().GetLocal() || two.providerRow().GetLocal() {
 		t.Fatal("stale local ownership removed the shared provider")
+	}
+	if one.heldKey(pid) != secret || two.heldKey(pid) != secret {
+		t.Fatal("shared provider lost its key")
+	}
+}
+
+func TestProviderCleanupRefusesAStaleRevision(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", localEndpoint())
+	stale := f.providerRevision(pid)
+	f.must("provider.save", localEndpoint())
+	args, err := proto.Marshal(&apppb.DeleteProvider{Id: pid, Expected: stale})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := (providerCleaner{f.app}).Query(f.ctx, keywire.Peer{}, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := new(apppb.ProviderCleanup)
+	if err := proto.Unmarshal(b, out); err != nil {
+		t.Fatal(err)
+	}
+	if out.GetAccepted() || out.GetMessage() == "" || f.heldKey(pid) != secret || !f.holds(pid) {
+		t.Fatal("stale cleanup removed the current provider or its key")
 	}
 }

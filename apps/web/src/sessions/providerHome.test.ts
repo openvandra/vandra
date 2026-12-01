@@ -205,12 +205,12 @@ describe("fetchVia", () => {
 
 it("cleans stale local copies conditionally before publishing a partial move as shared", async () => {
   const nodes = [node("x", ["p"]), node("y", ["p"])];
-  const f = fakeNodes();
+  const f = fakeNodes({ accepted: true, floorMs: 9000n });
   const seen: unknown[] = [];
   const save = f.io.save;
   const remove = f.io.remove;
   f.io.save = (n, p) => {
-    seen.push(["save", n, p.local]);
+    seen.push(["save", n, p.local, p.floorMs]);
     return save(n, p);
   };
   f.io.remove = (n, id, expected) => {
@@ -220,9 +220,9 @@ it("cleans stale local copies conditionally before publishing a partial move as 
   const plan = savePlan("p", { node: "y" }, everywhere, "y", nodes);
   expect(await saveAs(plan, "p", nodes, f.io)).toEqual({ ok: true, id: "p" });
   expect(seen).toEqual([
-    ["save", "y", true],
+    ["save", "y", true, undefined],
     ["delete", "x", { updatedMs: 1n, keyVersion: "synthetic-version" }],
-    ["save", "y", false],
+    ["save", "y", false, 9000n],
   ]);
   const blocked = fakeNodes({ accepted: false, message: "provider changed" });
   const local: boolean[] = [];

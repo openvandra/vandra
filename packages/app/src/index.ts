@@ -83,6 +83,7 @@ import {
   type Provider,
   type ProviderCatalog,
   ProviderCatalogSchema,
+  ProviderCleanupSchema,
   type ProviderKind,
   type ProviderLimits,
   ProviderLimitsSchema,
@@ -301,6 +302,20 @@ export async function resolveProvider(
 ): Promise<ProviderResolution> {
   const args = toBinary(ResolveProviderSchema, create(ResolveProviderSchema, { target, dialects }));
   return fromBinary(ProviderResolutionSchema, await client.query("provider.resolve", args));
+}
+
+// cleanupProvider conditionally removes a source copy and returns the revision
+// that a replacement shared publication must supersede.
+export async function cleanupProvider(
+  client: Pick<Remote, "query">,
+  id: string,
+  expected: Pick<Provider, "updatedMs" | "keyVersion">,
+) {
+  const args = toBinary(DeleteProviderSchema, create(DeleteProviderSchema, { id, expected }));
+  const out = fromBinary(ProviderCleanupSchema, await client.query("provider.cleanup", args));
+  return out.accepted
+    ? { accepted: true as const, floorMs: out.floorMs }
+    : { accepted: false as const, message: out.message };
 }
 
 // listDirectories lists the directories in path on the Node's machine, or in
@@ -586,6 +601,7 @@ export class AppCommands {
     local: boolean;
     // noKey saves a relay or local server that takes no key, secret empty.
     noKey: boolean;
+    floorMs?: bigint;
   }): Promise<CommandOutcome> {
     const models = Object.fromEntries(
       Object.entries(p.models).map(([d, ids]) => [d, create(ModelIdsSchema, { ids })]),

@@ -124,13 +124,13 @@ export function fetchVia(
   return { node: plan.via, holds: nodes.find((n) => n.key === plan.via)?.holds.has(id) === true };
 }
 
-export type Outcome = { accepted: true } | { accepted: false; message: string };
+export type Outcome = { accepted: true; floorMs?: bigint } | { accepted: false; message: string };
 
 // SaveIO is how a save reaches the Nodes; reachable is asked when a
 // command is about to be sent, not when the save began.
 export type SaveIO = {
   reachable: (node: string) => boolean;
-  save: (node: string, p: { id: string; local: boolean }) => Promise<Outcome>;
+  save: (node: string, p: { id: string; local: boolean; floorMs?: bigint }) => Promise<Outcome>;
   remove: (
     node: string,
     id: string,
@@ -155,9 +155,11 @@ export async function saveAs(
   io: SaveIO,
 ): Promise<SaveResult> {
   if (plan.kind === "unreachable") return { ok: false, failure: { unreachable: plan.node } };
+  let floorMs = 0n;
   const send = async (node: string, run: () => Promise<Outcome>): Promise<SaveResult> => {
     if (!io.reachable(node)) return { ok: false, failure: { unreachable: node } };
     const out = await run();
+    if (out.accepted && out.floorMs !== undefined && out.floorMs > floorMs) floorMs = out.floorMs;
     return out.accepted ? { ok: true, id } : { ok: false, failure: { rejected: out.message } };
   };
   const to = plan.kind === "save" ? plan.via : plan.to;
@@ -171,6 +173,6 @@ export async function saveAs(
     const out = await send(n.key, () => io.remove(n.key, id, n.locals.get(id)!));
     if (!out.ok) return out;
   }
-  if (staged) return send(to, () => io.save(to, { id, local: false }));
+  if (staged) return send(to, () => io.save(to, { id, local: false, floorMs }));
   return { ok: true, id };
 }

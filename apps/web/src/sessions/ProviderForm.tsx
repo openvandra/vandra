@@ -6,6 +6,7 @@ import {
   type Agent,
   type AppCommands,
   type CatalogProvider,
+  cleanupProvider,
   newId,
   type Provider,
   ProviderKind,
@@ -172,7 +173,7 @@ export function ProviderForm({
           // Models of a dialect no longer used go with it.
           models: endpoint ? chosenFor(models, dialects) : {},
         }),
-      remove: (on, id, expected) => machine(on)!.commands.deleteProvider(id, expected),
+      remove: (on, id, expected) => cleanupProvider(machine(on)!.client, id, expected),
     });
     setBusy(false);
     if (!out.ok) return setError(failureText(out.failure));

@@ -1413,6 +1413,8 @@ message SaveProvider {
   // no_key saves an endpoint at a manual target that takes no key, with
   // no secret; turned off, the endpoint needs its key again.
   bool no_key = 17;
+  // floor_ms is the newest revision superseded by cleanup on other Nodes.
+  int64 floor_ms = 18;
 }
 
 // Command "provider.delete" removes a provider and its secret. Sessions
@@ -3335,4 +3337,11 @@ message ProviderRevision {
   int64 updated_ms = 1;
   // key_version also distinguishes removal and recreation within one clock tick.
   string key_version = 2;
+}
+
+// ProviderCleanup reports a conditional deletion and the revision it supersedes.
+message ProviderCleanup {
+  bool accepted = 1;
+  string message = 2;
+  int64 floor_ms = 3;
 }
