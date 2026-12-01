@@ -298,8 +298,10 @@ type Page struct {
 	life context.Context
 	end  context.CancelFunc
 
-	mu    sync.Mutex
-	frame func(Frame)
+	mu          sync.Mutex
+	frame       func(Frame)
+	inputActive time.Time
+	inputWaking bool
 	// seen takes what the helper sees, if set before the page loads.
 	seen func(Seen)
 	// frameID is the page's main frame, where the helper runs.

@@ -140,9 +140,9 @@ globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs
 };
 
 // changed says the tab's page changed: it is encoded for a while.
-globalThis.changed = (tab) => {
+globalThis.changed = (tab, duration = live) => {
   const c = captures.get(tab);
-  if (c) c.until = performance.now() + live;
+  if (c) c.until = Math.max(c.until, performance.now() + duration);
 };
 
 // key has the next piece be one a viewer can start from.

@@ -66,20 +66,20 @@ func (p *Page) Mouse(ctx context.Context, m Mouse) error {
 	case "mouseMoved":
 		if !entered {
 			over["type"] = "dragEnter"
-			if err := p.Call(ctx, "Input.dispatchDragEvent", over, nil); err != nil {
+			if err := p.sendInput(ctx, "Input.dispatchDragEvent", over); err != nil {
 				return err
 			}
 			over["type"] = "dragOver"
 		}
-		return p.Call(ctx, "Input.dispatchDragEvent", over, nil)
+		return p.sendInput(ctx, "Input.dispatchDragEvent", over)
 	case "mouseReleased":
 		over["type"] = "drop"
-		if err := p.Call(ctx, "Input.dispatchDragEvent", over, nil); err != nil {
+		if err := p.sendInput(ctx, "Input.dispatchDragEvent", over); err != nil {
 			return err
 		}
 	default:
 		over["type"] = "dragCancel"
-		_ = p.Call(ctx, "Input.dispatchDragEvent", over, nil)
+		_ = p.sendInput(ctx, "Input.dispatchDragEvent", over)
 	}
 	return p.dispatchMouse(ctx, m)
 }
@@ -87,13 +87,13 @@ func (p *Page) Mouse(ctx context.Context, m Mouse) error {
 func (p *Page) dispatchMouse(ctx context.Context, m Mouse) error {
 	if m.Type == "mouseWheel" {
 		// CDP requires both deltas, including a zero on the other axis.
-		return p.Call(ctx, "Input.dispatchMouseEvent", struct {
+		return p.sendInput(ctx, "Input.dispatchMouseEvent", struct {
 			Mouse
 			DeltaX float64 `json:"deltaX"`
 			DeltaY float64 `json:"deltaY"`
-		}{m, m.DeltaX, m.DeltaY}, nil)
+		}{m, m.DeltaX, m.DeltaY})
 	}
-	return p.Call(ctx, "Input.dispatchMouseEvent", m, nil)
+	return p.sendInput(ctx, "Input.dispatchMouseEvent", m)
 }
 
 // held is the button a drag with buttons held is of, or "none".
@@ -124,16 +124,25 @@ func (p *Page) dragged(e Event) {
 }
 
 func (p *Page) Key(ctx context.Context, k Key) error {
-	return p.Call(ctx, "Input.dispatchKeyEvent", k, nil)
+	return p.sendInput(ctx, "Input.dispatchKeyEvent", k)
 }
 
 // Insert types text as committed input, as an input method does.
 func (p *Page) Insert(ctx context.Context, text string) error {
-	return p.Call(ctx, "Input.insertText", map[string]any{"text": text}, nil)
+	return p.sendInput(ctx, "Input.insertText", map[string]any{"text": text})
 }
 
 // Compose shows text being composed by an input method, with the
 // selection within it.
 func (p *Page) Compose(ctx context.Context, text string, start, end int) error {
-	return p.Call(ctx, "Input.imeSetComposition", map[string]any{"text": text, "selectionStart": start, "selectionEnd": end}, nil)
+	return p.sendInput(ctx, "Input.imeSetComposition", map[string]any{"text": text, "selectionStart": start, "selectionEnd": end})
+}
+
+// Dispatch before waking capture: an isolated input never waits for the encoder.
+func (p *Page) sendInput(ctx context.Context, method string, params any) error {
+	if err := p.Call(ctx, method, params, nil); err != nil {
+		return err
+	}
+	p.wakeInput()
+	return nil
 }
