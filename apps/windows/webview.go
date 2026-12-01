@@ -50,14 +50,9 @@ func newView(w *window, data, web string, log *slog.Logger) *view {
 	v := &view{w: w, log: log}
 	c := edge.NewChromium()
 	c.DataPath = data
-	c.AcceleratorKeyCallback = func(key uint) bool {
-		if key != 'N' || !keyPressed(0x11) || keyPressed(0x10) || keyPressed(0x12) {
-			return false
-		}
-		// Leave the synchronous WebView2 callback before calling the page.
-		w.do(func() { c.Eval("window.dispatchEvent(new Event('vandra:new-conversation'))") })
-		return true
-	}
+	// Ctrl+N is handled by the page's keydown listener. go-webview2's
+	// accelerator callback resets Handled to false after calling us, so
+	// forwarding there would also deliver keydown and start twice.
 	c.NavigationCompletedCallback = func(_ *edge.ICoreWebView2, args *edge.ICoreWebView2NavigationCompletedEventArgs) {
 		var ok, status int32
 		comCall(unsafe.Pointer(args), navCompletedIsSuccess, uintptr(unsafe.Pointer(&ok)))
@@ -203,9 +198,4 @@ func (v *view) answer(id int, value any, err error) {
 	}
 	b, _ := json.Marshal(a)
 	_ = v.webview.PostWebMessageAsString(string(b))
-}
-
-func keyPressed(key uintptr) bool {
-	state, _, _ := procGetKeyState.Call(key)
-	return state&0x8000 != 0
 }
