@@ -88,7 +88,7 @@ func (a *App) projectsLoop(ctx context.Context) {
 			return
 		case <-a.projectsPoke:
 		}
-		if err := a.replaceSessions(ctx); err != nil && ctx.Err() == nil {
+		if err := a.placeProjects(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("sessions not placed again", "error", err)
 		}
 	}

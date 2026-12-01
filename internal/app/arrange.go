@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -70,42 +71,57 @@ func (a *App) arrangeProjects(tx state.Tx, peer keywire.Peer, m *apppb.ArrangePr
 			return invalid("path must be an absolute, clean path")
 		}
 	}
+	count, err := countProjects(tx)
+	if err != nil {
+		return err
+	}
+	planned := make(map[string]*apppb.Project)
 	added := false
 	for _, p := range m.GetProjects() {
-		// Kept as listed, removed; or by real path, added.
-		b, ok, err := tx.Get(projects, p.GetPath())
-		if err == nil && !ok {
-			b, ok, err = tx.Get(projects, projectKey(p.GetPath(), false))
-		}
+		key := p.GetPath()
+		b, ok, err := tx.Get(projects, key)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			if p.GetRank() == 0 {
-				continue
-			}
-			if st, err := os.Stat(p.GetPath()); err != nil || !st.IsDir() {
-				continue
-			}
-			key, err := writeProject(tx, p.GetPath(), false)
+			key = projectKey(key, false)
+			b, ok, err = tx.Get(projects, key)
 			if err != nil {
 				return err
 			}
-			if b, _, err = tx.Get(projects, key); err != nil {
-				return err
+		}
+		row := planned[key]
+		if row == nil {
+			row = &apppb.Project{}
+			if ok {
+				if err := proto.Unmarshal(b, row); err != nil {
+					return err
+				}
+			} else {
+				if p.GetRank() == 0 {
+					continue
+				}
+				if st, err := os.Stat(p.GetPath()); err != nil || !st.IsDir() {
+					continue
+				}
+				if len(key) > maxProjectPath {
+					return invalid("a project's path must be at most 256 bytes")
+				}
+				if count >= maxProjects {
+					return &state.Rejection{Code: "limit", Message: "a Node keeps at most 200 projects"}
+				}
+				row = &apppb.Project{Path: key, AddedMs: time.Now().UnixMilli()}
+				count++
+				added = true
 			}
-			a.noteProject(key, false)
-			added = true
-		}
-		row := &apppb.Project{}
-		if err := proto.Unmarshal(b, row); err != nil {
-			return err
-		}
-		if row.GetRank() == p.GetRank() {
-			continue
 		}
 		row.Rank = p.GetRank()
-		if b, err = proto.Marshal(row); err != nil {
+		planned[key] = row
+	}
+	// No writes or ownership changes until the entire batch is valid.
+	for _, row := range planned {
+		b, err := proto.Marshal(row)
+		if err != nil {
 			return err
 		}
 		if err := tx.Put(projects, row.GetPath(), b); err != nil {
@@ -113,6 +129,10 @@ func (a *App) arrangeProjects(tx state.Tx, peer keywire.Peer, m *apppb.ArrangePr
 		}
 	}
 	if added {
+		if err := setProjectCount(tx, count); err != nil {
+			return err
+		}
+		// The worker reads persisted rows, waiting for this transaction to end.
 		a.pokeProjects()
 	}
 	return nil

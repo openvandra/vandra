@@ -2,13 +2,15 @@ package app
 
 import (
 	"errors"
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	"google.golang.org/protobuf/proto"
+	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestSessionsKeepWhereTheUserPlacedThem(t *testing.T) {
@@ -129,5 +131,56 @@ func TestStaleReorderDoesNotChangePins(t *testing.T) {
 	}
 	if s := f.session(otherSid); s.GetPinned() || s.GetRank() != 1 {
 		t.Fatalf("pin changed another session: %v", s)
+	}
+}
+
+func TestRejectedProjectBatchDoesNotClaimAWorktree(t *testing.T) {
+	f := newFixture(t)
+	root := realDir(t.TempDir())
+	for i := 0; i < maxProjects-1; i++ {
+		dir := filepath.Join(root, strconv.Itoa(i))
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.must("project.add", &apppb.AddProject{Path: dir})
+	}
+	main, wt := filepath.Join(root, "repo"), filepath.Join(root, "worktree")
+	if err := os.MkdirAll(filepath.Join(main, ".git", "worktrees", "other"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(wt, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+filepath.Join(main, ".git", "worktrees", "other")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Cwd: wt})
+	before := f.app.ownProjects.Load()
+	m := &apppb.ArrangeProjects{Projects: []*apppb.ProjectPlace{{Path: wt, Rank: 1}, {Path: main, Rank: 2}}}
+	f.reject("limit", "projects.arrange", m)
+	if len(f.rows(projects)) != maxProjects-1 || string(f.rows(projectCount)[projectCountID]) != strconv.Itoa(maxProjects-1) {
+		t.Fatal("rejected batch changed persisted projects")
+	}
+	if f.app.ownProject(wt) || len(*f.app.ownProjects.Load()) != len(*before) {
+		t.Fatal("rejected batch changed worktree ownership")
+	}
+	// Even a valid batch must not publish ownership inside its transaction.
+	m.Projects = m.Projects[:1]
+	err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := f.app.arrangeProjects(tx, keywire.Peer{Role: keywire.RoleMember}, m); err != nil {
+			return err
+		}
+		if f.app.ownProject(wt) {
+			t.Error("ownership published before commit")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The worker refreshes ownership and places the existing session after commit.
+	f.waitSession(sid, func(s *apppb.Session) bool { return s.GetCheckout() == "" })
+	if !f.app.ownProject(wt) || len(f.rows(projects)) != maxProjects {
+		t.Fatal("committed worktree was not claimed")
 	}
 }
