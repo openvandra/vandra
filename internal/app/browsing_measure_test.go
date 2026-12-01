@@ -35,7 +35,8 @@ func TestBrowserViewLatency(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, ok := browser.Find(dir); !ok {
+	found, ok := browser.Find(dir)
+	if !ok {
 		t.Skip("no Chromium-based browser")
 	}
 	was := fixtureLife
@@ -65,7 +66,14 @@ func TestBrowserViewLatency(t *testing.T) {
 	}
 	pixels := make(chan viewPixel, 128)
 	var count, keys atomic.Int64
-	viewer, err := f.app.browse.b.NewPage(ctx, site.URL+"/viewer", func(e browser.Event) {
+	// The viewer is a separate browser, as on a real client. Sharing its
+	// window and CDP pipe with the source changes what the capture measures.
+	client, err := browser.Launch(ctx, found.Path, filepath.Join(t.TempDir(), "profile"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	viewer, err := client.NewPage(ctx, site.URL+"/viewer", func(e browser.Event) {
 		if e.Method != "Runtime.bindingCalled" {
 			return
 		}
@@ -104,8 +112,7 @@ func TestBrowserViewLatency(t *testing.T) {
  })()`, nil); err != nil {
 		t.Fatal(err)
 	}
-	// The loopback viewer shares Chromium only to decode frames. It must
-	// not change the source's focus, unlike a viewer on another device.
+	// Bring the source forward without involving the client's window.
 	if err := source.page.Call(ctx, "Page.bringToFront", nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +166,18 @@ func TestBrowserViewLatency(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	for _, kind := range []string{"typing", "clicking", "scrolling", "dragging"} {
+		if action := os.Getenv("VANDRA_BROWSER_ACTION"); action != "" && action != kind {
+			continue
+		}
+		// Wheel-handler paints can be held by Chromium's animated-content
+		// capture sampler. Measure moved page pixels; the handler mode keeps
+		// that separate paint path reproducible for capture diagnostics.
+		contentScroll := kind == "scrolling" && os.Getenv("VANDRA_BROWSER_SCROLL_MARKER") != "handler"
+		if contentScroll {
+			if err := source.page.Evaluate(ctx, `document.querySelector('input')?.remove();document.body.insertAdjacentHTML('beforeend','<div id="bands" style="position:absolute;inset:0 0 auto;height:5000px;background:repeating-linear-gradient(black 0 10px,white 10px 20px)"></div>');scrollTo(0,0)`, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if kind == "dragging" {
 			send(&apppb.BrowserInput{Kind: &apppb.BrowserInput_Pointer{Pointer: &apppb.BrowserPointer{Type: "down", X: 200, Y: 100, Button: "left", Buttons: 1, ClickCount: 1}}})
 		}
@@ -169,7 +188,11 @@ func TestBrowserViewLatency(t *testing.T) {
 				<-pixels
 			}
 			var before int
-			if err := source.page.Evaluate(ctx, "n", &before); err != nil {
+			expression := "n"
+			if contentScroll {
+				expression = "Math.floor(scrollY/10)"
+			}
+			if err := source.page.Evaluate(ctx, expression, &before); err != nil {
 				t.Fatal(err)
 			}
 			start := time.Now()
@@ -183,8 +206,11 @@ func TestBrowserViewLatency(t *testing.T) {
 			case "dragging":
 				send(&apppb.BrowserInput{Kind: &apppb.BrowserInput_Pointer{Pointer: &apppb.BrowserPointer{Type: "move", X: float64(200 + i), Y: 100, Buttons: 1}}})
 			}
+			sampleTimeout := time.After(2 * time.Second)
 			for {
 				select {
+				case <-sampleTimeout:
+					t.Fatalf("%s sample %d: no matching pixel", kind, i)
 				case pixel := <-pixels:
 					if pixel.white == ((before+1)%2 == 1) {
 						samples = append(samples, float64(pixel.at.Sub(start).Microseconds())/1000)
@@ -206,6 +232,12 @@ func TestBrowserViewLatency(t *testing.T) {
 		}
 		if kind == "dragging" {
 			send(&apppb.BrowserInput{Kind: &apppb.BrowserInput_Pointer{Pointer: &apppb.BrowserPointer{Type: "up", X: 249, Y: 100, Button: "left", ClickCount: 1}}})
+		}
+		if contentScroll {
+			if err := source.page.Evaluate(ctx, "document.getElementById('bands').remove()", nil); err != nil {
+				t.Fatal(err)
+			}
+			t.Log("scroll marker: content displacement")
 		}
 		sort.Float64s(samples)
 		t.Logf("%s input-to-view-canvas n=%d p50=%.1fms p95=%.1fms", kind, len(samples), samples[(len(samples)+1)/2-1], samples[(len(samples)*95+99)/100-1])
