@@ -97,6 +97,8 @@ export function nodeProjects(
     nodes.flatMap(({ entry }) => (entry.node ? [[uriNodeId(entry.node), entry.key]] : [])),
   );
   const parentOf = (id: string) => {
+    // An explicit pin takes precedence over the session's ancestry.
+    if (placeOf(id).pinned) return undefined;
     const parent = byId.get(id)?.row.parent;
     if (!parent) return undefined;
     try {

@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ProjectSchema, SessionSchema } from "@vandra/app";
+import { ProjectSchema, SessionSchema, sessionUri } from "@vandra/app";
 import { expect, it } from "vitest";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -48,4 +48,35 @@ it("lists each list as the user arranged it, the pinned apart", () => {
   expect(ids(views.projects[0]!.conversations)).toEqual(["three", "two", "one"]);
   expect(ids(views.pinned)).toEqual(["pinned"]);
   expect(ids(views.loose)).toEqual(["loose"]);
+});
+
+it("moves a pinned child to Pinned with its descendants, independent of its parent", () => {
+  const node = "0123456789abcdef0123456789abcdef";
+  const network = new Uint8Array(32);
+  const parentId = "a".repeat(26),
+    childId = `${"b".repeat(25)}a`,
+    grandchildId = `${"c".repeat(25)}a`;
+  const members = [{ entry: { key, name: "box", node } }] as unknown as NodeClient[];
+  const parent = session(parentId, 1);
+  const child = session(childId, 2, { parent: sessionUri(network, node, parentId) });
+  const grandchild = session(grandchildId, 3, { parent: sessionUri(network, node, childId) });
+  const state = models([parent, child, grandchild]);
+  const read = () => nodeProjects(members, state);
+  const before = read();
+  expect(ids(before.pinned)).toEqual([]);
+  expect(ids(before.projects[0]!.conversations)).toEqual([parentId]);
+  expect(ids(before.projects[0]!.conversations[0]!.children!)).toEqual([childId]);
+  child.pinned = true;
+  const pinned = read();
+  expect(ids(pinned.projects[0]!.conversations)).toEqual([parentId]);
+  expect(pinned.projects[0]!.conversations[0]!.children).toBeUndefined();
+  expect(ids(pinned.pinned)).toEqual([childId]);
+  expect(ids(pinned.pinned[0]!.children!)).toEqual([grandchildId]);
+  parent.pinned = true;
+  expect(ids(read().pinned)).toEqual([childId, parentId]);
+  child.pinned = false;
+  const returned = read();
+  expect(ids(returned.pinned)).toEqual([parentId]);
+  expect(ids(returned.pinned[0]!.children!)).toEqual([childId]);
+  expect(ids(returned.pinned[0]!.children![0]!.children!)).toEqual([grandchildId]);
 });
