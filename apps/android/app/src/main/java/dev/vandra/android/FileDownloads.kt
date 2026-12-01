@@ -1,8 +1,11 @@
 package dev.vandra.android
 
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -26,7 +29,39 @@ class FileDownloads private constructor(private val context: Context) {
     private val resolver get() = context.contentResolver
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
-    private val worker = FileWorker { discardAll() }
+    private var recovered = false
+    private val worker = FileWorker {
+        discardAll()
+        runCatching { recover() }
+    }
+
+    init {
+        worker.clear()
+    }
+
+    // Recovery runs once per process, before new pending files are created.
+    // A provider failure is retried by the next request, never by deleting
+    // files already active in this process.
+    private fun recover() {
+        if (recovered) return
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val query = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            putString(
+                ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "${MediaStore.Downloads.IS_PENDING} = 1 AND ${MediaStore.Downloads.OWNER_PACKAGE_NAME} = ?",
+            )
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(context.packageName))
+        }
+        val cursor = resolver.query(collection, arrayOf(MediaStore.Downloads._ID), query, null)
+            ?: error("could not read pending downloads")
+        cursor.use {
+            while (it.moveToNext()) {
+                resolver.delete(ContentUris.withAppendedId(collection, it.getLong(0)), null, null)
+            }
+        }
+        recovered = true
+    }
 
     fun receive(body: String, reply: (String) -> Unit): Boolean {
         if (body.length > 67_000) return true
@@ -48,6 +83,7 @@ class FileDownloads private constructor(private val context: Context) {
     private fun process(message: JSONObject, id: String): String {
         val answer = JSONObject().put("kind", "file").put("id", id)
         try {
+            recover()
             require(message.opt("id") is String && message.opt("op") is String && message.opt("data") is String) {
                 "invalid file request"
             }
