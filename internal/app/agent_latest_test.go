@@ -88,7 +88,9 @@ func TestAnUpdatedAgentIsNotOfferedTheReleaseItHas(t *testing.T) {
 	})
 	f.app.mgr.reconcile(f.ctx)
 	f.app.mgr.checkLatest(f.ctx)
+	machine.mu.Lock()
 	machine.programs["alpha"] = npm("2.0.0")
+	machine.mu.Unlock()
 	f.app.mgr.reconcile(f.ctx)
 	var row apppb.AgentInstallations
 	if err := proto.Unmarshal(f.rows(agentInstallations)["alpha"], &row); err != nil {
