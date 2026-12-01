@@ -28,6 +28,8 @@ import {
   engineSources,
   fromBridgePick,
 } from "./bridge.ts";
+import { choiceLabel } from "./choiceLabel.ts";
+
 import { familyHeading } from "./modelFamily.ts";
 import { NodeName } from "./NodeLabel.tsx";
 import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
@@ -64,20 +66,6 @@ export const noChoice: ModelChoice = { provider: AGENT, model: "", effort: "" };
 // effortFor keeps effort for model if it has it, else its default.
 export function effortFor(model: Model | undefined, effort: string): string {
   return model?.efforts.some((e) => e.id === effort) ? effort : "";
-}
-
-// choiceLabel names a choice as the button shows it: "Opus · High", or
-// "Relay · Opus" with a provider.
-export function choiceLabel(agent: Agent, providers: Provider[], choice: ModelChoice): string {
-  const provider = providers.find((p) => p.id === choice.provider);
-  const model = modelsWith(agent, provider).find((m) => m.id === choice.model);
-  const name =
-    model?.id === "" && model.standsFor
-      ? `${t("model.default")} · ${model.standsFor}`
-      : model?.name || choice.model || t("model.default");
-  const effort = model?.efforts.find((e) => e.id === choice.effort);
-  const label = effort ? `${name} · ${effort.name || effort.id}` : name;
-  return choice.provider ? `${provider?.name || choice.provider} · ${label}` : label;
 }
 
 // effortName names how hard a choice has its model think, its default
@@ -359,7 +347,8 @@ export function ModelPicker({
       ? [
           {
             id: currentValue,
-            label: providers.find((p) => p.id === value.provider)?.name ?? value.provider,
+            label:
+              providers.find((p) => p.id === value.provider)?.name || t("model.unknownProvider"),
             models: [{ id: currentValue, label: value.model || t("model.default") }],
           },
         ]
@@ -415,10 +404,24 @@ export function ModelPicker({
     if (guess) setOther({ target: guess, name: targetName(guess), id });
   };
 
+  const chosenLabel = [
+    ...(marked ? [agent.name || agent.id] : []),
+    current
+      ? `${providers.find((p) => p.id === value.provider)?.name || t("model.unknownProvider")} · ${
+          bridgePage.flatMap((g) => g.models).find((m) => m.id === currentValue)?.label ||
+          value.model ||
+          t("model.default")
+        }`
+      : unset?.chosen
+        ? unset.label
+        : choiceLabel(agent, providers, value),
+  ].join(" · ");
+
   return (
     <>
       <Picker
         groups={local}
+        valueLabel={chosenLabel}
         {...(unset ? { unset: { label: unset.label, onSelect: unset.choose } } : {})}
         field={field}
         {...(bridging
@@ -487,20 +490,7 @@ export function ModelPicker({
             title: t("model.label"),
             trigger: () =>
               t("model.button", {
-                choice: [
-                  ...(marked ? [agent.name || agent.id] : []),
-                  current
-                    ? // A bridge's model is its agent's, not this one's.
-                      `${providers.find((p) => p.id === value.provider)?.name || value.provider} · ${
-                        bridgePage.flatMap((g) => g.models).find((m) => m.id === currentValue)
-                          ?.label ||
-                        value.model ||
-                        t("model.default")
-                      }`
-                    : unset?.chosen
-                      ? unset.label
-                      : choiceLabel(agent, providers, value),
-                ].join(" · "),
+                choice: chosenLabel,
               }) +
               (window
                 ? `, ${t("limits.used", { percent: limitPercent(window.usedFraction!) })}`

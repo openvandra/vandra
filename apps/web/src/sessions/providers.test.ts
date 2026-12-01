@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentSchema, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { choiceLabel } from "./ModelPicker.tsx";
+import { choiceLabel } from "./choiceLabel.ts";
 import { agentNames, modelsWith, providersFor, usersOf } from "./providers.ts";
 
 const agent = create(AgentSchema, {

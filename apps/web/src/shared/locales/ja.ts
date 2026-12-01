@@ -787,6 +787,7 @@ export const ja = {
   "model.conversation": "この会話",
   "model.loading": "モデルを更新中…",
   "model.unavailableValue": "{name} は利用できません",
+  "model.unknownProvider": "不明なプロバイダー",
   "model.valueGone":
     "{name} は現在利用できません。別のモデルを選択するまで、選択されたままになります。",
   "model.none": "現時点ではモデルがありません",

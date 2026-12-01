@@ -777,6 +777,7 @@ export const ko = {
   "model.conversation": "이 대화",
   "model.loading": "Refreshing models…",
   "model.unavailableValue": "{name}, not available",
+  "model.unknownProvider": "알 수 없는 제공업체",
   "model.valueGone": "{name}은 현재 사용할 수 없습니다. 다른 것을 선택할 때까지 선택된 상태입니다.",
   "model.none": "No models yet",
   "model.pin": "Pin",

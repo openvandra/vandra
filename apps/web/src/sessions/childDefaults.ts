@@ -6,7 +6,7 @@ import {
   type Provider,
   ProviderKind,
 } from "@vandra/app";
-import { choiceLabel } from "./ModelPicker.tsx";
+import { choiceLabel } from "./choiceLabel.ts";
 import { everyAgent, modelsWith } from "./providers.ts";
 
 // What sessions agents start run, as a page edits it: the agent, and each

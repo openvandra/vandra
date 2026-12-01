@@ -766,6 +766,7 @@ export const zhHans = {
   "model.conversation": "本对话",
   "model.loading": "正在刷新模型…",
   "model.unavailableValue": "{name}，不可用",
+  "model.unknownProvider": "未知提供商",
   "model.valueGone": "{name} 目前不可用。在您选择其他模型前，该选项将保持选中状态。",
   "model.none": "尚无模型",
   "model.pin": "固定",

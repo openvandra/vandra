@@ -775,6 +775,7 @@ export const en = {
   "model.conversation": "This conversation",
   "model.loading": "Refreshing models…",
   "model.unavailableValue": "{name}, not available",
+  "model.unknownProvider": "Unknown provider",
   "model.valueGone": "{name} is not available now. It stays chosen until you pick another.",
   "model.none": "No models yet",
   "model.pin": "Pin",

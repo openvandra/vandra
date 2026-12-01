@@ -1,10 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
+import { choiceLabel } from "./choiceLabel.ts";
 import {
   agentGroups,
   BRIDGE_PAGE,
-  choiceLabel,
   customTarget,
   effortFor,
   pickedId,
