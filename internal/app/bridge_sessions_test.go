@@ -26,15 +26,15 @@ func TestBridgesTellTheEngineWhichSessionAsks(t *testing.T) {
 		t.Fatalf("session's own key: %d %s", status, body)
 	}
 	// The session's agent is told the window of the model answering, to
-	// compact within it.
-	var window int64
+	// compact within it, and that its requests leave from another Node.
+	var seen *Provider
 	err = one.app.srv.Update(one.ctx, func(tx state.Tx) error {
-		p, _, err := one.app.provider(tx, &apppb.Session{Id: sidA, Agent: "gate", Provider: id})
-		window = p.ContextWindow
+		var err error
+		seen, _, err = one.app.provider(tx, &apppb.Session{Id: sidA, Agent: "gate", Provider: id})
 		return err
 	})
-	if err != nil || window != engineWindow {
-		t.Fatalf("window %d (%v)", window, err)
+	if err != nil || seen.ContextWindow != engineWindow || !seen.Bridged {
+		t.Fatalf("provider %+v (%v)", seen, err)
 	}
 	// Two may ask for the session's own record, over the same channel.
 	if status, body := one.ask(id, string(key), "seed"); status != 200 || !strings.Contains(body, "seeded by gate: seed") {

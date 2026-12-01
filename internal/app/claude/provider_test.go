@@ -82,3 +82,45 @@ func TestAccountTokenGoesInTheEnvironment(t *testing.T) {
 		t.Fatal("started without its token")
 	}
 }
+
+func TestABridgedClaudeCodeSendsNoTelemetryFromThisNode(t *testing.T) {
+	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, "vs-session-key")
+	settingsEnv := func() map[string]string {
+		var settings struct {
+			Env map[string]string `json:"env"`
+		}
+		if err := json.Unmarshal([]byte(providerArgs(p)[1]), &settings); err != nil {
+			t.Fatal(err)
+		}
+		return settings.Env
+	}
+	// An endpoint called from here keeps the user's choice.
+	if env := settingsEnv(); env["DISABLE_TELEMETRY"] != "" || env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] != "" {
+		t.Fatalf("an endpoint called from here was quieted: %v", env)
+	}
+	p.Bridged = true
+	// Over the Node's environment and the user's settings alike.
+	env, err := providerEnv(append(nodeEnv, "DISABLE_TELEMETRY=0"), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range quietVars {
+		k, v, _ := strings.Cut(q, "=")
+		if !slices.Contains(env, q) || slices.Contains(env, k+"=0") || settingsEnv()[k] != v {
+			t.Fatalf("%s not set: env %v, settings %v", q, env, settingsEnv())
+		}
+	}
+}
+
+func TestAnIdleProcessStartedUnquietedIsNotUsedForABridge(t *testing.T) {
+	p := &app.Provider{ID: "bridge", BaseURL: "http://127.0.0.1:1/bridges/bridge", SecretFile: "/k"}
+	before := providerKey(p)
+	p.Bridged = true
+	if providerKey(p) == before {
+		t.Fatal("a process started without quieting would be used again")
+	}
+	// One carrying work still goes on with the same provider.
+	if providerOf(providerKey(p)) != providerOf(before) {
+		t.Fatal("quieting named another provider")
+	}
+}

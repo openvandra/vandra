@@ -15,7 +15,7 @@ func providerOut(p *app.Provider) *apppb.PluginProvider {
 	}
 	return &apppb.PluginProvider{
 		Id: p.ID, Name: p.Name, Kind: p.Kind, Dialect: p.Dialect, BaseUrl: p.BaseURL,
-		SecretFile: p.SecretFile, Models: p.Models, ContextWindow: p.ContextWindow,
+		SecretFile: p.SecretFile, Models: p.Models, ContextWindow: p.ContextWindow, Bridged: p.Bridged,
 	}
 }
 
@@ -26,7 +26,7 @@ func providerIn(p *apppb.PluginProvider) *app.Provider {
 	}
 	return &app.Provider{
 		ID: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Dialect: p.GetDialect(), BaseURL: p.GetBaseUrl(),
-		SecretFile: p.GetSecretFile(), Models: p.GetModels(), ContextWindow: p.GetContextWindow(),
+		SecretFile: p.GetSecretFile(), Models: p.GetModels(), ContextWindow: p.GetContextWindow(), Bridged: p.GetBridged(),
 	}
 }
 

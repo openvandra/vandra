@@ -27,6 +27,11 @@ var authVars = []string{
 	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
 }
 
+// quietVars keep a Claude Code whose requests are bridged from sending
+// anything else from this Node itself: telemetry, error reports, update
+// checks and the like, which would show its address.
+var quietVars = []string{"DISABLE_TELEMETRY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+
 // providerEnv is the environment for a process of s: env without what a
 // parent Claude Code set, and with s's provider, without the Node's way to
 // sign in. An account's token can only go in the environment.
@@ -39,6 +44,11 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 		k, _, _ := strings.Cut(e, "=")
 		return slices.Contains(authVars, k)
 	})
+	if p.Bridged {
+		env = append(slices.DeleteFunc(env, func(e string) bool {
+			return slices.ContainsFunc(quietVars, func(q string) bool { k, _, _ := strings.Cut(q, "="); return strings.HasPrefix(e, k+"=") })
+		}), quietVars...)
+	}
 	if p.ContextWindow > 0 {
 		// Compacting within the window of the model answering, where it is
 		// smaller than the one Claude Code believes.
@@ -74,6 +84,13 @@ func providerSettings(p *app.Provider) map[string]any {
 	for _, k := range authVars {
 		env[k] = ""
 	}
+	if p.Bridged {
+		// Above the user's own settings, which may turn them back on.
+		for _, q := range quietVars {
+			k, v, _ := strings.Cut(q, "=")
+			env[k] = v
+		}
+	}
 	settings := map[string]any{"env": env}
 	if p.Kind == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		env["ANTHROPIC_BASE_URL"] = p.BaseURL
@@ -85,13 +102,17 @@ func providerSettings(p *app.Provider) map[string]any {
 }
 
 // providerKey says which provider a process runs with, where and with
-// which key file, and the context window it compacts within: a process
-// whose URL or key file a save replaced is not used again.
+// which key file, whether quieted for a bridge, and the context window it
+// compacts within: a process whose URL or key file a save replaced, or
+// started before it was quieted, is not used again.
 func providerKey(p *app.Provider) string {
 	if p == nil {
 		return ""
 	}
 	key := p.ID + "\x00" + p.BaseURL + "\x00" + p.SecretFile
+	if p.Bridged {
+		key += "\x00quiet"
+	}
 	if p.ContextWindow > 0 {
 		return key + "/" + strconv.FormatInt(p.ContextWindow, 10)
 	}

@@ -60,6 +60,10 @@ type Provider struct {
 	// where known, as a bridge's engine tells it: the agent is to compact
 	// within it.
 	ContextWindow int64
+	// Bridged says the endpoint is a bridge, whose requests leave from
+	// another Node: the agent is to send nothing else from this one it can
+	// keep from sending, such as telemetry.
+	Bridged bool
 }
 
 // keyFile is where provider p's key is kept, outside the entity store,
@@ -117,7 +121,7 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 		}
 		// To the agent, a bridge is an endpoint on this Node.
 		return &Provider{ID: p.GetId(), Name: p.GetName(), Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Dialect: d, BaseURL: base, SecretFile: key,
-			ContextWindow: a.bridgeWindow(p.GetId())}, false, nil
+			ContextWindow: a.bridgeWindow(p.GetId()), Bridged: true}, false, nil
 	}
 	out, err := a.reached(p, d)
 	return out, false, err

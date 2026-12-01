@@ -395,6 +395,11 @@ type PluginProvider struct {
 	// the Node knows it, as for a bridge whose engine said: the agent
 	// compacts within it.
 	ContextWindow int64 `protobuf:"varint,9,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	// bridged says the endpoint is a bridge, whose requests leave from
+	// another Node: the agent sends nothing else from this one it can keep
+	// from sending, such as telemetry, so that this Node's address is not
+	// shown either.
+	Bridged       bool `protobuf:"varint,10,opt,name=bridged,proto3" json:"bridged,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -483,6 +488,13 @@ func (x *PluginProvider) GetContextWindow() int64 {
 		return x.ContextWindow
 	}
 	return 0
+}
+
+func (x *PluginProvider) GetBridged() bool {
+	if x != nil {
+		return x.Bridged
+	}
+	return false
 }
 
 // PluginTool is a tool the Node offers the model, run by output/call.
@@ -4300,7 +4312,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x04turn\x18\n" +
 	" \x01(\tR\x04turn\x12/\n" +
 	"\x05tools\x18\v \x03(\v2\x19.vandra.app.v1.PluginToolR\x05tools\x12\x18\n" +
-	"\arewinds\x18\f \x01(\rR\arewinds\"\x80\x02\n" +
+	"\arewinds\x18\f \x01(\rR\arewinds\"\x9a\x02\n" +
 	"\x0ePluginProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -4310,7 +4322,9 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\vsecret_file\x18\x06 \x01(\tR\n" +
 	"secretFile\x12\x16\n" +
 	"\x06models\x18\a \x03(\tR\x06models\x12%\n" +
-	"\x0econtext_window\x18\t \x01(\x03R\rcontextWindowJ\x04\b\x04\x10\x05\"Z\n" +
+	"\x0econtext_window\x18\t \x01(\x03R\rcontextWindow\x12\x18\n" +
+	"\abridged\x18\n" +
+	" \x01(\bR\abridgedJ\x04\b\x04\x10\x05\"Z\n" +
 	"\n" +
 	"PluginTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +

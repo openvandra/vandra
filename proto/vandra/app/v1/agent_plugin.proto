@@ -203,6 +203,11 @@ message PluginProvider {
   // the Node knows it, as for a bridge whose engine said: the agent
   // compacts within it.
   int64 context_window = 9;
+  // bridged says the endpoint is a bridge, whose requests leave from
+  // another Node: the agent sends nothing else from this one it can keep
+  // from sending, such as telemetry, so that this Node's address is not
+  // shown either.
+  bool bridged = 10;
 }
 
 // PluginTool is a tool the Node offers the model, run by output/call.
