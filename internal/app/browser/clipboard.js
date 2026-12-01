@@ -23,12 +23,19 @@
       type,
       (event) => {
         const fallback = selected();
-        queueMicrotask(() => {
-          const value = event.defaultPrevented
-            ? (event.clipboardData?.getData("text/plain") ?? "")
-            : fallback;
+        let copied = "";
+        // Registered during capture, after the page's existing window
+        // listeners. Native clipboard data becomes unreadable after dispatch.
+        const snapshot = (current) => {
+          if (current === event) copied = event.clipboardData?.getData("text/plain") ?? "";
+        };
+        window.addEventListener(type, snapshot);
+        // A microtask can run between native event listeners. Publish only
+        // after the whole dispatch, including the page's cancellation.
+        setTimeout(() => {
+          window.removeEventListener(type, snapshot);
           try {
-            set(value);
+            set(event.defaultPrevented ? copied : fallback);
           } catch {}
         });
       },
