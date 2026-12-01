@@ -833,6 +833,7 @@ export function Workspace({
                   projectMenu: (project) => t("projects.menu", { name: project }),
                   newConversationIn: (project) => t("chats.newIn", { project }),
                   showAll: (n) => t("chats.showAll", { n: String(n) }),
+                  showLess: t("chats.showLess"),
                   childCount: (n) => t("chats.children", { n: String(n) }),
                   hideChildren: (conversation, n) =>
                     t("chats.hideChildren", { conversation, n: String(n) }),

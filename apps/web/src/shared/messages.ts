@@ -559,6 +559,7 @@ const en = {
   "chats.menu": "More for {conversation}",
   "chats.newIn": "New conversation in {project}",
   "chats.showAll": "Show all ({n})",
+  "chats.showLess": "Show less",
   "chats.children": "{n} conversations",
   "chats.hideChildren": "Hide {n} under {conversation}",
   "chats.showChildren": "Show {n} under {conversation}",

@@ -245,8 +245,13 @@ type AgentAppSidebarLabels = {
   addProjectIn: (group: string) => string
   addProject: string
   conversations: string
-  /** To a project's page: "Show all (12)". */
+  /**
+   * Under a list cut short: "Show all (12)", which lists the rest in
+   * place, or goes to their page where the app has not given them.
+   */
   showAll: (conversations: number) => string
+  /** Under a list shown in full: "Show less", back to its first few. */
+  showLess: string
   noConversations: string
   projectMenu: (project: string) => string
   conversationMenu: (conversation: string) => string
@@ -281,6 +286,7 @@ const defaultLabels: AgentAppSidebarLabels = {
   addProject: "Add project",
   conversations: "Conversations",
   showAll: (conversations) => `Show all (${conversations})`,
+  showLess: "Show less",
   noConversations: "No conversations yet",
   projectMenu: (project) => `More for ${project}`,
   conversationMenu: (conversation) => `More for ${conversation}`,
@@ -524,34 +530,97 @@ function RowMenu({
   )
 }
 
-/** "Show all (12)": to the page of a list the sidebar shows the latest of. */
+/**
+ * A list's conversations, its first `shown` until the reader shows all
+ * (kept by `use-fold`, under `key`), and the row under them: "Show all"
+ * and "Show less" where it holds more than it lists; where the app has
+ * more than it gave, "Show all" to their page.
+ */
+function useShowAll(
+  key: string,
+  conversations: AppConversation[],
+  shown: number,
+  total: number,
+  navigation: Navigation
+) {
+  const [all, setAll] = useFold(`${key}:all`, false)
+  const more = conversations.length > shown
+  const rows =
+    all && more
+      ? conversations
+      : listed(conversations, shown, navigation.current?.conversation)
+  const footer = more
+    ? { all, toggle: () => setAll(!all) }
+    : total > conversations.length
+      ? { link: true as const }
+      : undefined
+  return { rows, footer, total }
+}
+
+/** "Show all (12)" or "Show less" under a list, as `useShowAll` says. */
 function ShowAllRow({
-  target,
+  footer,
   total,
-  here,
+  target,
   isNested,
   navigation,
 }: {
-  target: AppTarget
+  footer: ReturnType<typeof useShowAll>["footer"]
   total: number
-  /** Whether the reader is on that page. */
-  here: boolean
+  /** The page of the list, where the app has more than it gave. */
+  target: AppTarget
   isNested: boolean
   navigation: Navigation
 }) {
-  const go = useGo(navigation, target)
+  if (!footer) return null
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        render={go.render}
-        onClick={go.onClick}
-        isActive={here}
-        aria-current={here ? "page" : undefined}
-        className={cn(row, isNested && nested)}
-      >
-        {navigation.labels.showAll(total)}
-      </SidebarMenuButton>
+      {"link" in footer ? (
+        <ShowAllLink
+          target={target}
+          isNested={isNested}
+          navigation={navigation}
+        >
+          {navigation.labels.showAll(total)}
+        </ShowAllLink>
+      ) : (
+        <SidebarMenuButton
+          aria-expanded={footer.all}
+          onClick={footer.toggle}
+          className={cn(row, isNested && nested)}
+        >
+          {footer.all
+            ? navigation.labels.showLess
+            : navigation.labels.showAll(total)}
+        </SidebarMenuButton>
+      )}
     </SidebarMenuItem>
+  )
+}
+
+function ShowAllLink({
+  target,
+  isNested,
+  navigation,
+  children,
+}: {
+  target: AppTarget
+  isNested: boolean
+  navigation: Navigation
+  children: React.ReactNode
+}) {
+  const go = useGo(navigation, target)
+  const here = isAt(navigation.current, target)
+  return (
+    <SidebarMenuButton
+      render={go.render}
+      onClick={go.onClick}
+      isActive={here}
+      aria-current={here ? "page" : undefined}
+      className={cn(row, isNested && nested)}
+    >
+      {children}
+    </SidebarMenuButton>
   )
 }
 
@@ -1031,6 +1100,13 @@ function ProjectRow({
     if (arrived !== undefined) reopen()
   }, [arrived])
   const { total, status, meta } = projectFacts(project)
+  const list = useShowAll(
+    `${project.id}:project`,
+    conversations,
+    shown,
+    total,
+    navigation
+  )
   const timed = conversations.some(
     (conversation) => conversation.time !== undefined
   )
@@ -1162,11 +1238,7 @@ function ProjectRow({
       <CollapsibleContent className="-m-1 p-1">
         <SidebarMenu>
           <SortableConversations
-            conversations={listed(
-              conversations,
-              shown,
-              navigation.current?.conversation
-            )}
+            conversations={list.rows}
           >
             {(conversation) => (
               <ConversationRow
@@ -1191,15 +1263,13 @@ function ProjectRow({
               {labels.noConversations}
             </li>
           )}
-          {total > Math.min(shown, conversations.length) && (
-            <ShowAllRow
-              target={{ project: project.id }}
-              total={total}
-              here={current?.project === project.id}
-              isNested
-              navigation={navigation}
-            />
-          )}
+          <ShowAllRow
+            footer={list.footer}
+            total={total}
+            target={{ project: project.id }}
+            isNested
+            navigation={navigation}
+          />
         </SidebarMenu>
       </CollapsibleContent>
     </Collapsible>
@@ -1351,14 +1421,17 @@ function LooseRows({
   const timed = conversations.some(
     (conversation) => conversation.time !== undefined
   )
+  const list = useShowAll(
+    `${JSON.stringify(target)}:loose`,
+    conversations,
+    shown,
+    total,
+    navigation
+  )
   return (
     <>
       <SortableConversations
-        conversations={listed(
-          conversations,
-          shown,
-          navigation.current?.conversation
-        )}
+        conversations={list.rows}
       >
         {(conversation) => (
           <ConversationRow
@@ -1372,15 +1445,13 @@ function LooseRows({
           />
         )}
       </SortableConversations>
-      {total > Math.min(shown, conversations.length) && (
-        <ShowAllRow
-          target={target}
-          total={total}
-          here={isAt(navigation.current, target)}
-          isNested={false}
-          navigation={navigation}
-        />
-      )}
+      <ShowAllRow
+        footer={list.footer}
+        total={total}
+        target={target}
+        isNested={false}
+        navigation={navigation}
+      />
     </>
   )
 }
