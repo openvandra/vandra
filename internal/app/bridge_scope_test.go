@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
@@ -44,7 +43,7 @@ func TestBridgeChoiceSurvivesAnAccountBecomingShared(t *testing.T) {
 				for _, p := range e.GetProviders() {
 					if p.GetId() == account {
 						offered = true
-						if !slices.Contains(p.GetModels(), "opus") {
+						if len(p.GetModels()) != 0 || len(e.GetCatalog()) != 2 || e.GetCatalog()[1].GetId() != "opus" || e.GetCatalog()[1].GetName() != "Opus" || e.GetCatalog()[0].GetStandsFor() != "Opus" {
 							t.Fatalf("account bridge has no selectable model: %v", p)
 						}
 					}

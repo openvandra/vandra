@@ -1348,7 +1348,10 @@ type Engine struct {
 	Models []*Model `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty"`
 	// providers are the Node's providers the agent can answer with; never a
 	// bridge.
-	Providers     []*EngineProvider `protobuf:"bytes,4,rep,name=providers,proto3" json:"providers,omitempty"`
+	Providers []*EngineProvider `protobuf:"bytes,4,rep,name=providers,proto3" json:"providers,omitempty"`
+	// catalog names the agent's models even when its own sign-in cannot answer.
+	// A provider listing no model ids inherits this catalog.
+	Catalog       []*Model `protobuf:"bytes,5,rep,name=catalog,proto3" json:"catalog,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1407,6 +1410,13 @@ func (x *Engine) GetModels() []*Model {
 func (x *Engine) GetProviders() []*EngineProvider {
 	if x != nil {
 		return x.Providers
+	}
+	return nil
+}
+
+func (x *Engine) GetCatalog() []*Model {
+	if x != nil {
+		return x.Catalog
 	}
 	return nil
 }
@@ -1685,12 +1695,13 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\asession\x18\x02 \x01(\tR\asession\"\r\n" +
 	"\vListEngines\":\n" +
 	"\aEngines\x12/\n" +
-	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\"\x9d\x01\n" +
+	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\"\xcd\x01\n" +
 	"\x06Engine\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
 	"\x06models\x18\x03 \x03(\v2\x14.vandra.app.v1.ModelR\x06models\x12;\n" +
-	"\tproviders\x18\x04 \x03(\v2\x1d.vandra.app.v1.EngineProviderR\tproviders\"}\n" +
+	"\tproviders\x18\x04 \x03(\v2\x1d.vandra.app.v1.EngineProviderR\tproviders\x12.\n" +
+	"\acatalog\x18\x05 \x03(\v2\x14.vandra.app.v1.ModelR\acatalog\"}\n" +
 	"\x0eEngineProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -1777,12 +1788,13 @@ var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
 	18, // 14: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
 	22, // 15: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
 	19, // 16: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
-	23, // 17: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	22, // 17: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
+	23, // 18: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_bridge_proto_init() }

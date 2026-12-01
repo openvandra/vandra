@@ -197,6 +197,9 @@ message Engine {
   // providers are the Node's providers the agent can answer with; never a
   // bridge.
   repeated EngineProvider providers = 4;
+  // catalog names the agent's models even when its own sign-in cannot answer.
+  // A provider listing no model ids inherits this catalog.
+  repeated Model catalog = 5;
 }
 
 message EngineProvider {

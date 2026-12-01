@@ -218,7 +218,7 @@ func TestBridgeOpensWhateverTheLengthOfItsName(t *testing.T) {
 func TestEnginesOfferNoOwnSignInThatCannotAnswer(t *testing.T) {
 	_, two, _, _ := bridgeNodes(t)
 	two.app.mu.Lock()
-	two.app.models["gate"] = []*apppb.Model{{Id: "own-model"}}
+	two.app.models["gate"] = []*apppb.Model{{Id: "own-model", Name: "Own Model"}}
 	two.app.mu.Unlock()
 	gate := func() *apppb.Engine {
 		t.Helper()
@@ -229,7 +229,7 @@ func TestEnginesOfferNoOwnSignInThatCannotAnswer(t *testing.T) {
 		}
 		return nil
 	}
-	if e := gate(); len(e.GetModels()) == 0 {
+	if e := gate(); len(e.GetModels()) == 0 || len(e.GetCatalog()) != 1 || e.GetCatalog()[0].GetName() != "Own Model" {
 		t.Fatalf("signed in, no own models: %v", e)
 	}
 
@@ -239,7 +239,7 @@ func TestEnginesOfferNoOwnSignInThatCannotAnswer(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if e := gate(); e == nil || len(e.GetModels()) != 0 || len(e.GetProviders()) != 1 {
+	if e := gate(); e == nil || len(e.GetModels()) != 0 || len(e.GetProviders()) != 1 || len(e.GetCatalog()) != 1 || e.GetCatalog()[0].GetName() != "Own Model" {
 		t.Fatalf("signed out: %v", e)
 	}
 

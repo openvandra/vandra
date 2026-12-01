@@ -1,7 +1,14 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentSchema, type Engine, ModelSchema, ProviderKind, ProviderSchema } from "@vandra/app";
+import {
+  AgentSchema,
+  type Engine,
+  EngineSchema,
+  ModelSchema,
+  ProviderKind,
+  ProviderSchema,
+} from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { bridgeOf } from "./bridge.ts";
+import { bridgeOf, engineSources } from "./bridge.ts";
 import {
   agentGroups,
   BRIDGE_PAGE,
@@ -10,6 +17,7 @@ import {
   customTarget,
   fromBridgeValue,
 } from "./ModelPicker.tsx";
+import { modelsWith } from "./providers.ts";
 import { askEngines } from "./useBridging.ts";
 
 const bridge = create(ProviderSchema, {
@@ -43,6 +51,45 @@ const codex = {
 } as unknown as Engine;
 
 describe("bridges", () => {
+  it("inherits named models in catalog order without offering a disabled own sign-in", () => {
+    const catalog = [
+      create(ModelSchema, { name: "Default", standsFor: "Opus 5.5" }),
+      create(ModelSchema, { id: "opus", name: "Opus 5.5", family: "opus" }),
+      create(ModelSchema, { id: "sonnet", name: "Sonnet 4.6", family: "sonnet" }),
+    ];
+    for (const own of [true, false]) {
+      const engine = create(EngineSchema, {
+        agent: "claude",
+        catalog,
+        models: own ? catalog : [],
+        providers: [{ id: "account", kind: ProviderKind.ACCOUNT }],
+      });
+      const { agent, providers } = engineSources(engine);
+      expect(agent.ownOff).toBe(!own);
+      expect(modelsWith(agent, providers[0])).toEqual(catalog.slice(1));
+      expect(modelsWith(agent, undefined)).toEqual(catalog);
+    }
+  });
+
+  it("uses the information an older Node can supply", () => {
+    const engine = create(EngineSchema, {
+      agent: "claude",
+      models: [model(""), model("opus")],
+      providers: [{ id: "account", kind: ProviderKind.ACCOUNT }],
+    });
+    let sources = engineSources(engine);
+    expect(sources.agent.ownOff).toBe(false);
+    expect(modelsWith(sources.agent, sources.providers[0]).map((m) => m.id)).toEqual(["opus"]);
+    engine.models = [];
+    engine.providers[0]!.models = ["sonnet", "opus"];
+    sources = engineSources(engine);
+    expect(sources.agent.ownOff).toBe(true);
+    expect(modelsWith(sources.agent, sources.providers[0]).map((m) => m.name)).toEqual([
+      "opus",
+      "sonnet",
+    ]);
+  });
+
   it("is a bridge's agent and provider, and no other provider's", () => {
     expect(bridgeOf([bridge, relay], "r")).toEqual({
       node: "n2",
