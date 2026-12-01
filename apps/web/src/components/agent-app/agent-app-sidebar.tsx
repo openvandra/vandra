@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
-import { listed } from "./listed"
+import { listed, listExpansion } from "./listed"
 import {
   PINNED,
   SidebarSort,
@@ -544,15 +544,15 @@ function useShowAll(
   navigation: Navigation
 ) {
   const [all, setAll] = useFold(`${key}:all`, false)
-  const more = conversations.length > shown
+  const expansion = listExpansion(conversations.length, total, shown)
   const rows =
-    all && more
+    all && expansion === "toggle"
       ? conversations
       : listed(conversations, shown, navigation.current?.conversation)
-  const footer = more
-    ? { all, toggle: () => setAll(!all) }
-    : total > conversations.length
-      ? { link: true as const }
+  const footer = expansion === "page"
+    ? { link: true as const }
+    : expansion === "toggle"
+      ? { all, toggle: () => setAll(!all) }
       : undefined
   return { rows, footer, total }
 }

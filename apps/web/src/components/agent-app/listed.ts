@@ -15,3 +15,9 @@ export function listed<T extends { id: string; children?: T[] }>(
   const later = rows.slice(shown).find(holds)
   return later ? [...first, later] : first
 }
+
+/** A complete list expands here; an incomplete one still needs its page. */
+export function listExpansion(available: number, total: number, shown: number) {
+  if (total > available) return "page"
+  return available > shown ? "toggle" : undefined
+}

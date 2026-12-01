@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { listed } from "../components/agent-app/listed.ts";
 import {
   conversationPlaces,
   movedBefore,
@@ -112,4 +113,28 @@ it("reorders ranks without carrying stale pin state", () => {
     { sessionId: "two", rank: 1n },
     { sessionId: "one", rank: 2n },
   ]);
+});
+
+it("ranks hidden rows with the full list when a shortened list is arranged", () => {
+  const rows = Array.from({ length: 8 }, (_, i) => ({ id: `${a}:s${i}` }));
+  const visible = listed(rows, 3, rows[7]!.id);
+  expect(visible.map((c) => c.id)).toEqual([rows[0]!.id, rows[1]!.id, rows[2]!.id, rows[7]!.id]);
+  const move = { conversation: visible[0]!.id, pinned: false, after: visible[3]!.id };
+  const places = conversationPlaces(move, { pinned: [], loose: rows, conversationsOf: [] });
+  expect(places.get(a)).toEqual(
+    [...rows.slice(1), rows[0]!].map((c, i) => ({
+      sessionId: c.id.slice(65),
+      rank: BigInt(i + 1),
+    })),
+  );
+  const project = conversationPlaces(
+    { conversation: rows[7]!.id, pinned: false, before: rows[0]!.id },
+    { pinned: [], loose: [], conversationsOf: [{ conversations: rows }] },
+  );
+  expect(project.get(a)).toEqual(
+    [rows[7]!, ...rows.slice(0, 7)].map((c, i) => ({
+      sessionId: c.id.slice(65),
+      rank: BigInt(i + 1),
+    })),
+  );
 });
