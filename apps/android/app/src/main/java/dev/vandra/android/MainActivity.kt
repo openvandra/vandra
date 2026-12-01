@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
     // The page's way to hear back, and what it asked to be told of Nodes
     // on the local network: looked for while the app shows.
     private var reply: JavaScriptReplyProxy? = null
-    private val fileDownloads by lazy { FileDownloads(this) }
+    private val fileDownloads by lazy { FileDownloads.get(this) }
     private var discovering = false
     private var discovery: LanDiscovery? = null
 

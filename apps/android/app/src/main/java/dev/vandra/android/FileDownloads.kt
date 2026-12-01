@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
 import org.json.JSONObject
@@ -11,10 +13,20 @@ import java.io.OutputStream
 
 // Only the trusted main frame calls this. Incomplete files stay pending and
 // are removed when the page goes away; each write is at most 48 KiB.
-class FileDownloads(private val context: Context) {
+class FileDownloads private constructor(private val context: Context) {
+    companion object {
+        private var instance: FileDownloads? = null
+
+        // Activity recreation shares the same worker and its cleanup order.
+        fun get(context: Context): FileDownloads = instance
+            ?: FileDownloads(context.applicationContext).also { instance = it }
+    }
     private data class Job(val uri: Uri, val stream: OutputStream)
     private val jobs = mutableMapOf<String, Job>()
     private val resolver get() = context.contentResolver
+    private val main = Handler(Looper.getMainLooper())
+    private var generation = 0
+    private val worker = FileWorker { discardAll() }
 
     fun receive(body: String, reply: (String) -> Unit): Boolean {
         if (body.length > 67_000) return true
@@ -22,6 +34,18 @@ class FileDownloads(private val context: Context) {
         if (message.optString("kind") != "file") return false
         val id = message.optString("id")
         if (!id.matches(Regex("[a-f0-9-]{36}"))) return true
+        val page = generation
+        if (!worker.submit {
+            val answer = process(message, id)
+            main.post { if (page == generation) reply(answer) }
+        }) {
+            reply(JSONObject().put("kind", "file").put("id", id)
+                .put("error", "Too many file requests").toString())
+        }
+        return true
+    }
+
+    private fun process(message: JSONObject, id: String): String {
         val answer = JSONObject().put("kind", "file").put("id", id)
         try {
             require(message.opt("id") is String && message.opt("op") is String && message.opt("data") is String) {
@@ -69,8 +93,7 @@ class FileDownloads(private val context: Context) {
             discard(id)
             answer.put("error", "Could not save file")
         }
-        reply(answer.toString())
-        return true
+        return answer.toString()
     }
 
     private fun discard(id: String) {
@@ -79,7 +102,12 @@ class FileDownloads(private val context: Context) {
         runCatching { resolver.delete(job.uri, null, null) }
     }
 
-    fun clear() {
+    private fun discardAll() {
         jobs.keys.toList().forEach(::discard)
+    }
+
+    fun clear() {
+        generation++
+        worker.clear()
     }
 }
