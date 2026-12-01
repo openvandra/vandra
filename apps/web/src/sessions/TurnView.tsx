@@ -50,6 +50,7 @@ import { SubagentSteps } from "./Subagent.tsx";
 import { shownFiles } from "./shownFiles.ts";
 import { type Source, sources } from "./sources.ts";
 import { timedSteers } from "./steerTimes.ts";
+import { TurnFailure } from "./TurnFailure.tsx";
 import { turnLabels } from "./turnLabels.ts";
 import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
 import { keyedFiles, ShareMessageMenu } from "./UserMessage.tsx";
@@ -448,12 +449,7 @@ export const TurnView = memo(function TurnView({
   const openCommand = useOpenCommand();
   const tasks = useContext(TasksContext);
   const failed = row.error !== undefined && (
-    <MessageError
-      title={t("turn.failed")}
-      {...(row.error
-        ? { description: <span className="whitespace-pre-wrap">{row.error}</span> }
-        : {})}
-    />
+    <TurnFailure outcome={row.failure ?? { error: row.error, code: "", providerName: "" }} />
   );
   // A turn that failed before its agent showed anything is only why.
   if (failed && row.entries.length === 0) return failed;

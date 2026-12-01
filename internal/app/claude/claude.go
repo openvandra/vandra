@@ -37,7 +37,7 @@ var errNoRoom = errors.New("claude: as many Claude Code processes run as may, an
 // earlier Node, has not given back all its holder said it kept.
 var errReplayPending = errors.New("claude: Claude Code started before the Node restarted has not yet given back what it wrote meanwhile; send the message again in a moment")
 
-var errCarriesWork = errors.New("claude: Claude Code started before the Node restarted may still be working in this conversation, with another model, effort or provider than this message's; send it again with those, or once that work is done")
+var errCarriesWork = app.ErrEarlierWork
 
 // replayWait bounds how long a turn waits for a Claude Code taken on from
 // an earlier Node to have its replay read, as one of an earlier holder

@@ -691,6 +691,7 @@ export function Workspace({
               ...(n.entry.os ? { os: n.entry.os } : {}),
               reachable: n.entry.state === "connected",
               holds: new Set(m.providers.map((p) => p.id)),
+              locals: new Set(m.providers.filter((p) => p.local).map((p) => p.id)),
               client: n.client,
               commands: m.commands,
             },

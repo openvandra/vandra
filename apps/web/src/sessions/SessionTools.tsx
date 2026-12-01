@@ -35,7 +35,11 @@ export function SessionTools({
   level,
   onLevelChange,
   context,
+  modelOpen,
+  onModelOpenChange,
 }: {
+  modelOpen?: boolean;
+  onModelOpenChange?: (open: boolean) => void;
   // node is the key of the Node the session is on, to bridge from.
   node?: string | undefined;
   agent: Agent | undefined;
@@ -72,7 +76,10 @@ export function SessionTools({
         key="effort"
         icon={<HugeiconsIcon icon={BrainIcon} strokeWidth={2} />}
         value={effort}
-        onClick={() => setOpened("model")}
+        onClick={() => {
+          setOpened("model");
+          onModelOpenChange?.(true);
+        }}
       >
         {t("model.effort")}
       </ComposerOptionsItem>
@@ -91,6 +98,7 @@ export function SessionTools({
           value={choice}
           onValueChange={onChoiceChange}
           {...opener("model")}
+          {...(modelOpen !== undefined ? { open: modelOpen, onOpenChange: onModelOpenChange } : {})}
         />
       </ComposerPinned>
       <Fold>

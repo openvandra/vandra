@@ -190,6 +190,19 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 	} else if err == nil {
 		err = st.StopSession(ctx, r)
 	}
+	if err == nil && !ask.start {
+		err = a.srv.Update(ctx, func(tx state.Tx) error {
+			s, err := loadSession(tx, id)
+			if err != nil {
+				return err
+			}
+			if s.GetLastTurn().GetCode() != "earlier_work" {
+				return nil
+			}
+			s.LastTurn = nil
+			return saveSession(tx, s)
+		})
+	}
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("session process", "session", id, "start", ask.start, "error", err)
 		if ask.start {
@@ -213,6 +226,7 @@ func (a *App) startFailed(ctx context.Context, id string, why error) {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, msg)
+		s.LastTurn.Code = failureCode(why)
 		return saveSession(tx, s)
 	})
 	if err != nil && ctx.Err() == nil {

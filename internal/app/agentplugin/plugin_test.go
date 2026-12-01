@@ -590,3 +590,14 @@ func TestAPluginCanSuppressTelemetryForABridgedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEarlierWorkSurvivesThePluginErrorBoundary(t *testing.T) {
+	err := fmt.Errorf("synthetic agent: %w", app.ErrEarlierWork)
+	got := fromWire(toWire(err))
+	if !errors.Is(got, app.ErrEarlierWork) || got.Error() != err.Error() {
+		t.Fatalf("recovery lost: %v", got)
+	}
+	if errors.Is(fromWire(&wireError{Message: err.Error()}), app.ErrEarlierWork) {
+		t.Fatal("message text supplied a recovery code")
+	}
+}

@@ -1,5 +1,4 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { encode, type Provider, ProviderKind } from "@vandra/app";
+import { type Provider, ProviderKind } from "@vandra/app";
 
 // HomeNode is a machine of the Network as a provider can be kept on it.
 export type HomeNode = {
@@ -8,6 +7,7 @@ export type HomeNode = {
   reachable: boolean;
   // holds are the ids of the providers its Node has.
   holds: ReadonlySet<string>;
+  locals: ReadonlySet<string>;
 };
 
 // Home is where a provider is kept: on every machine, or on one alone.
@@ -50,7 +50,7 @@ export const homeOf = (owners: ReadonlyMap<string, string>, id: string | undefin
 // SavePlan is how a provider is saved where it is to be kept:
 // - save: by the Node at via, local or shared;
 // - move: kept on one machine, to be kept on another, whose Node never
-//   receives the key from the first: saved anew, under a new id, on to
+//   receives the key from the first: saved under the same id on to
 //   with the key entered again, then deleted on from;
 // - unreachable: node, whose Node must save it, cannot be reached.
 export type SavePlan =
@@ -124,12 +124,6 @@ export function fetchVia(
   return { node: plan.via, holds: nodes.find((n) => n.key === plan.via)?.holds.has(id) === true };
 }
 
-// movedId is the id provider id takes moved to node: the same on every
-// attempt, so that a move tried again, after any reload, saves over the
-// copy an earlier attempt left there instead of adding another.
-export const movedId = (id: string, node: string): string =>
-  encode(sha256(new TextEncoder().encode(`${id}\n${node}`)).subarray(0, 16));
-
 export type Outcome = { accepted: true } | { accepted: false; message: string };
 
 // SaveIO is how a save reaches the Nodes; reachable is asked when a
@@ -146,12 +140,10 @@ export type Failure = { rejected: string } | { unreachable: string };
 
 export type SaveResult = { ok: true; id: string } | { ok: false; failure: Failure };
 
-// saveAs saves provider id as plan says. A move saves it on its new
-// machine under movedId, then deletes it on its old machine if that can
-// still be reached: a command to a Node out of reach would wait to be
-// sent, maybe long after. Half done, it is finished by moving again. Any
-// save also deletes, before the old copy, what moves half done left on
-// other machines than the one it is saved on, which nodes say they hold.
+// saveAs keeps a provider's identity when moving it. Local rows ignore
+// remote updates and removals; keeping the id lets destination sessions
+// resume with it. The key must still be entered again on the destination.
+// A partial move can be retried; only reachable Nodes receive deletes.
 export async function saveAs(
   plan: SavePlan,
   id: string,
@@ -168,16 +160,13 @@ export async function saveAs(
   const saved =
     plan.kind === "save"
       ? await send(to, () => io.save(to, { id, local: plan.local }))
-      : await send(to, () => io.save(to, { id: movedId(id, to), local: true }));
+      : await send(to, () => io.save(to, { id, local: true }));
   if (!saved.ok) return saved;
   for (const n of nodes) {
-    const left = movedId(id, n.key);
-    if (plan.kind === "move" && n.key === to) continue;
-    if (!n.holds.has(left)) continue;
-    const out = await send(n.key, () => io.remove(n.key, left));
+    if (n.key === to || (plan.kind === "save" && !plan.local)) continue;
+    if (!n.locals.has(id)) continue;
+    const out = await send(n.key, () => io.remove(n.key, id));
     if (!out.ok) return out;
   }
-  if (plan.kind === "save") return saved;
-  const out = await send(plan.from, () => io.remove(plan.from, id));
-  return out.ok ? { ok: true, id: movedId(id, to) } : out;
+  return { ok: true, id };
 }

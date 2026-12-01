@@ -30,7 +30,6 @@ import {
 } from "@/components/agent-app/agent-app";
 import type { AppProject } from "@/components/agent-app/project-picker";
 import { MessageDivider } from "@/components/message-divider";
-import { MessageError } from "@/components/message-error";
 import { MessageScrollerLoadEarlier } from "@/components/message-scroller-load-earlier";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -118,6 +117,7 @@ import { type SelectionScope, selectedIds, toggleShareSelection } from "./sharin
 import { HandoffWelcome } from "./TemporaryDevice.tsx";
 import { TranscriptLoading } from "./TranscriptLoading.tsx";
 import { TranscriptReading } from "./TranscriptReading.tsx";
+import { TurnFailure } from "./TurnFailure.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
 import {
   elsewhereSince,
@@ -224,6 +224,7 @@ export function SessionView({
     const out = await commands.setPermission(session.id, level, session.permissionRevision);
     setPermissionError(out.accepted ? undefined : out.message);
   };
+  const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
   const setModel = async (choice: ModelChoice) => {
     const out = await commands.setModel(session.id, choice);
@@ -535,6 +536,8 @@ export function SessionView({
           })}
       tools={
         <SessionTools
+          modelOpen={modelOpen}
+          onModelOpenChange={setModelOpen}
           node={nodeKey}
           agent={agent}
           providers={providers}
@@ -776,15 +779,17 @@ export function SessionView({
                         {notice && (
                           <MessageScrollerItem>
                             {notice.failed ? (
-                              <MessageError
+                              <TurnFailure
+                                outcome={session.lastTurn!}
                                 title={t(notice.key)}
-                                {...(notice.error
-                                  ? {
-                                      description: (
-                                        <span className="whitespace-pre-wrap">{notice.error}</span>
-                                      ),
-                                    }
-                                  : {})}
+                                onChooseModel={() => setModelOpen(true)}
+                                onStop={() =>
+                                  void commands
+                                    .stopSession(session.id)
+                                    .then((out) =>
+                                      setModelError(out.accepted ? undefined : out.message),
+                                    )
+                                }
                                 {...(session.retry
                                   ? {
                                       retry: {

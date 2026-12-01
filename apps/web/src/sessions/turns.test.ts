@@ -62,6 +62,18 @@ const shape = (r: ReturnType<typeof rows>) =>
   );
 
 describe("rows", () => {
+  it("keeps structured recovery details with an earlier failed turn", () => {
+    const r = record(0, TurnStatus.FAILED, 10);
+    r.outcome = create(TurnOutcomeSchema, {
+      status: TurnStatus.FAILED,
+      code: "provider_unavailable",
+      providerName: "Example Relay",
+      error: "synthetic",
+    });
+    const got = rows([user("u", 0), agent("a", 1)], idle(), [r], 0n, epoch);
+    const failed = got.find((row) => row.kind === "turn");
+    expect(failed?.kind === "turn" && failed.failure).toEqual(r.outcome);
+  });
   it("split turns at the user's messages, each as its record says", () => {
     const entries = [user("u1", 0), agent("a1", 1), user("u2", 2), agent("a2", 3), agent("a3", 4)];
     const records = [record(0, TurnStatus.FAILED, 4000), record(2, TurnStatus.COMPLETED, 48_000)];

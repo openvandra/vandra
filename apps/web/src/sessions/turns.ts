@@ -43,6 +43,7 @@ export type Row =
       // not say; unset for the session's latest, which says it below the
       // conversation.
       error?: string;
+      failure?: Turn["outcome"];
       entries: Entry[];
     }
   | { kind: "compaction"; entry: Entry & { kind: "compaction" } };
@@ -191,12 +192,22 @@ export function rows(
       // A turn that failed before its agent showed anything still says why.
       const error = failure(record);
       if (opened && record && error !== undefined)
-        out.push({ kind: "turn", id: `failed:${record.id}`, state: "error", error, entries: [] });
+        out.push({
+          kind: "turn",
+          id: `failed:${record.id}`,
+          state: "error",
+          error,
+          failure: record.outcome,
+          entries: [],
+        });
       return;
     }
     turn.state = interrupted ? "stopped" : (ended(record?.outcome?.status) ?? "done");
     const error = interrupted ? undefined : failure(record);
-    if (error !== undefined) turn.error = error;
+    if (error !== undefined) {
+      turn.error = error;
+      turn.failure = record?.outcome;
+    }
     if (turn.state === "stopped" && record?.outcome?.status !== TurnStatus.INTERRUPTED)
       turn.byYou = true;
     const last = Math.max(...turn.entries.map((e) => e.timeMs ?? -Infinity));

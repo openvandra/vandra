@@ -159,7 +159,15 @@ func (a *App) step(ctx context.Context, id string) error {
 				return err
 			}
 			if refused != "" {
-				return a.failStarting(tx, s, q, refused)
+				o, err := providerFailure(tx, s)
+				if err != nil {
+					return err
+				}
+				if s.GetProvider() == "" {
+					o.Error = refused
+					o.ProviderName = ""
+				}
+				return a.failStartingOutcome(tx, s, q, o)
 			}
 			rev := s.GetPermissionRevision()
 			s.Turns++
@@ -356,6 +364,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	}
 	used := a.turnUsage(endCtx, id, t.record, epoch, head)
 	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
+	code := failureCode(err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	_ = a.srv.Update(endCtx, func(tx state.Tx) error {
 		// Under the store's write lock, so no step sees the session idle
@@ -375,6 +384,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		s.State = apppb.SessionState_SESSION_STATE_IDLE
 		s.LastTurn = outcome(status, msg)
+		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
+			s.LastTurn.Code = code
+		}
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded

@@ -100,8 +100,13 @@ func turnName(session, turn string) string { return session + "/" + turn }
 
 // failStarting keeps a message whose queue entry was taken but could not run.
 func (a *App) failStarting(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage, msg string) error {
+	return a.failStartingOutcome(tx, s, q, outcome(apppb.TurnStatus_TURN_STATUS_FAILED, msg))
+}
+
+func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage, o *apppb.TurnOutcome) error {
+	msg := o.GetError()
 	s.State = apppb.SessionState_SESSION_STATE_IDLE
-	s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, msg)
+	s.LastTurn = o
 	if err := a.settleCarried(tx, s.GetId(), q.GetMessages(), apppb.TurnStatus_TURN_STATUS_FAILED, "", msg); err != nil {
 		return err
 	}

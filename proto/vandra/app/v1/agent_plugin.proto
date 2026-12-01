@@ -120,7 +120,7 @@ import "vandra/app/v1/bridge.proto";
 // flight for the next Node rather than end them; it may still ask the
 // Node's methods until it answers. An error's data, where it means more than its
 // message, names it in "kind": "signed_out" (account), "no_turn",
-// "canceled".
+// "canceled", "earlier_work" (stop the session process before changing settings).
 
 // PluginInitialize starts the conversation.
 message PluginInitialize {

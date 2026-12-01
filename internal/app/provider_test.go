@@ -209,6 +209,9 @@ func TestRemovedProviderFailsTheNextTurn(t *testing.T) {
 	if len(f.agent.providers) != 0 {
 		t.Fatal("the agent ran a turn")
 	}
+	if got := f.session(sid).GetLastTurn(); got.GetCode() != "provider_unavailable" || got.GetProviderName() != "" || f.turn(1).GetOutcome().GetCode() != got.GetCode() {
+		t.Fatalf("provider recovery not recorded: %v", got)
+	}
 }
 
 // A save moving an endpoint, with a new key, while an agent holds its old
@@ -243,7 +246,7 @@ func TestAnAgentKeepsTheKeyItsTargetWasSavedWith(t *testing.T) {
 	}
 }
 
-const goneProvider = "the provider this session uses was removed or no longer serves its agent: choose another"
+const goneProvider = "This provider is unavailable"
 
 func TestProvidersServeEveryAgentOfTheirDialects(t *testing.T) {
 	f := newProvidedFixture(t)
@@ -265,6 +268,17 @@ func TestProvidersServeEveryAgentOfTheirDialects(t *testing.T) {
 	f.waitIdle(sid)
 	if got := f.lastTurn(sid); got != "TURN_STATUS_FAILED"+goneProvider {
 		t.Fatalf("last turn %s", got)
+	}
+	if got := f.session(sid).GetLastTurn(); got.GetCode() != "provider_unavailable" || got.GetProviderName() != "Relay" {
+		t.Fatalf("missing provider name and recovery code: %v", got)
+	}
+	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	if f.session(sid).GetLastTurn() == nil {
+		t.Fatal("a rejected selection cleared the failure")
+	}
+	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	if f.session(sid).GetLastTurn() != nil {
+		t.Fatal("a working selection kept the failure")
 	}
 	// An agent that cannot use providers has none.
 	dir := t.TempDir()

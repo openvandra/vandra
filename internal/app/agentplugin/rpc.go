@@ -40,6 +40,7 @@ var kinds = []struct {
 	err  error
 }{
 	{"signed_out", app.ErrSignedOut},
+	{"earlier_work", app.ErrEarlierWork},
 	{"no_turn", app.ErrNoTurn},
 	{"lost_track", app.ErrLostTrack},
 	{"canceled", context.Canceled},

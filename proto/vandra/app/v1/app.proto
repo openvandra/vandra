@@ -755,6 +755,10 @@ enum SessionState {
 message TurnOutcome {
   TurnStatus status = 1;
   string error = 2;
+  // code names a recovery the Node offers; empty for other failures.
+  string code = 3;
+  // provider_name is known when an unavailable provider still has a row.
+  string provider_name = 4;
 }
 
 enum TurnStatus {

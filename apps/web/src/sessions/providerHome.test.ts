@@ -5,7 +5,6 @@ import {
   everywhere,
   fetchVia,
   type HomeNode,
-  movedId,
   networkProviders,
   type Outcome,
   type SaveIO,
@@ -18,6 +17,7 @@ const node = (key: string, holds: string[] = [], reachable = true): HomeNode => 
   name: key.toUpperCase(),
   reachable,
   holds: new Set(holds),
+  locals: new Set(holds),
 });
 
 describe("savePlan", () => {
@@ -118,7 +118,7 @@ describe("saveAs", () => {
   const p = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
   const nodes = [node("x", [p]), node("y")];
   const move = savePlan(p, { node: "x" }, { node: "y" }, "x", nodes);
-  const onY = movedId(p, "y");
+  const onY = p;
 
   it("finishes a move left half done over the same copy, from nothing kept", async () => {
     const f = fakeNodes({ accepted: false, message: "busy" });
@@ -135,8 +135,6 @@ describe("saveAs", () => {
       `save ${onY} on y`,
       `delete ${p} on x`,
     ]);
-    expect(movedId(p, "y")).toMatch(/^[a-z2-7]{26}$/);
-    expect(movedId(p, "z")).not.toBe(onY);
   });
 
   it("deletes what a move half done left, moving elsewhere or saving back", async () => {
@@ -144,11 +142,11 @@ describe("saveAs", () => {
     await saveAs(move, p, nodes, f.io);
     // As mirrored after: the copy on y, the provider still on x.
     const after = [node("x", [p]), node("y", [onY]), node("z")];
-    const onZ = movedId(p, "z");
+    const onZ = p;
     const g = fakeNodes();
     const toZ = savePlan(p, { node: "x" }, { node: "z" }, "x", after);
     expect(await saveAs(toZ, p, after, g.io)).toEqual({ ok: true, id: onZ });
-    expect(g.sent).toEqual([`save ${onZ} on z`, `delete ${onY} on y`, `delete ${p} on x`]);
+    expect(g.sent).toEqual([`save ${onZ} on z`, `delete ${p} on x`, `delete ${onY} on y`]);
     // Saved back where it was instead; y out of reach leaves it to a retry.
     const h = fakeNodes();
     h.down.add("y");
@@ -160,6 +158,17 @@ describe("saveAs", () => {
     h.down.delete("y");
     expect(await saveAs(back, p, after, h.io)).toEqual({ ok: true, id: p });
     expect(h.sent).toEqual([`save ${p} on x`, `save ${p} on x`, `delete ${onY} on y`]);
+  });
+
+  it("lets the Node withdraw shared copies when a provider becomes local", async () => {
+    const shared = [node("x", [p]), node("y", [p])].map((n) => ({
+      ...n,
+      locals: new Set<string>(),
+    }));
+    const f = fakeNodes();
+    const plan = savePlan(p, everywhere, { node: "y" }, "x", shared);
+    expect(await saveAs(plan, p, shared, f.io)).toEqual({ ok: true, id: p });
+    expect(f.sent).toEqual([`save ${p} on y`]);
   });
 
   it("sends no delete to a source lost while the destination saves", async () => {

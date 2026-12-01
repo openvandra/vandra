@@ -5016,9 +5016,13 @@ func (x *PastSession) GetBranch() string {
 }
 
 type TurnOutcome struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        TurnStatus             `protobuf:"varint,1,opt,name=status,proto3,enum=vandra.app.v1.TurnStatus" json:"status,omitempty"`
-	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status TurnStatus             `protobuf:"varint,1,opt,name=status,proto3,enum=vandra.app.v1.TurnStatus" json:"status,omitempty"`
+	Error  string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// code names a recovery the Node offers; empty for other failures.
+	Code string `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
+	// provider_name is known when an unavailable provider still has a row.
+	ProviderName  string `protobuf:"bytes,4,opt,name=provider_name,json=providerName,proto3" json:"provider_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5063,6 +5067,20 @@ func (x *TurnOutcome) GetStatus() TurnStatus {
 func (x *TurnOutcome) GetError() string {
 	if x != nil {
 		return x.Error
+	}
+	return ""
+}
+
+func (x *TurnOutcome) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *TurnOutcome) GetProviderName() string {
+	if x != nil {
+		return x.ProviderName
 	}
 	return ""
 }
@@ -19791,10 +19809,12 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	" \x01(\bR\x04gone\x126\n" +
 	"\telsewhere\x18\v \x01(\v2\x18.vandra.app.v1.ElsewhereR\telsewhere\x12\x18\n" +
 	"\aremoved\x18\f \x01(\bR\aremoved\x12\x16\n" +
-	"\x06branch\x18\r \x01(\tR\x06branch\"V\n" +
+	"\x06branch\x18\r \x01(\tR\x06branch\"\x8f\x01\n" +
 	"\vTurnOutcome\x121\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x19.vandra.app.v1.TurnStatusR\x06status\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xd9\x05\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12\x12\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
+	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\"\xd9\x05\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

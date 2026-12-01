@@ -147,5 +147,8 @@ func (a *App) setModel(tx state.Tx, m *apppb.SetModel) error {
 	if err := a.chooseModel(tx, s, m.GetProvider(), m.GetModel(), m.GetEffort()); err != nil {
 		return err
 	}
+	if s.GetLastTurn().GetCode() == "provider_unavailable" {
+		s.LastTurn = nil
+	}
 	return saveSession(tx, s)
 }

@@ -195,3 +195,39 @@ func TestARemovalOutrunsARowFromAClockAhead(t *testing.T) {
 		t.Fatalf("the removed provider stayed: one %v, two %v", one.holds(pid), two.holds(pid))
 	}
 }
+
+func TestMovingALocalProviderKeepsDestinationSessionsAndIgnoresStaleRemoval(t *testing.T) {
+	one, two, _ := newSharingNodes(t)
+	one.must("provider.save", localEndpoint())
+	// The destination session used this provider before it was kept elsewhere.
+	two.must("provider.save", localEndpoint())
+	two.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Cwd: t.TempDir(), Provider: pid, Model: "synthetic-model"})
+	two.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	// Moving enters a new key on the destination, retaining the provider id.
+	moved := localEndpoint()
+	moved.Secret = "synthetic-destination-key"
+	two.must("provider.save", moved)
+	one.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	if err := two.app.srv.Update(two.ctx, func(tx state.Tx) error { return two.app.takeRemoved(tx, pid, time.Now().UnixMilli()+1000) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := two.session(sid); got.GetProvider() != pid {
+		t.Fatalf("session lost provider: %v", got)
+	}
+	if err := two.app.srv.Update(two.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sid)
+		if err != nil {
+			return err
+		}
+		p, refused, err := two.app.turnProvider(tx, s)
+		if err != nil || refused != "" || p == nil || p.ID != pid {
+			t.Fatalf("moved provider unavailable: %v, %q, %v", p, refused, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !two.holds(pid) || one.holds(pid) {
+		t.Fatal("provider did not move")
+	}
+}
