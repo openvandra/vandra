@@ -61,7 +61,6 @@ func (a *App) offeredTools() []Tool {
 const maxCalls = 16
 
 func (o *output) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
-	o.t.produced.Store(true)
 	a := o.a
 	if guest := o.t.record.GetGuest(); guest != nil {
 		_ = a.srv.Update(ctx, func(tx state.Tx) error {

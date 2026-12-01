@@ -44,7 +44,7 @@ func (a *App) runRecovering(id string, t *turn) error {
 		default:
 			err = t.agent.Turn(t.ctx, t.ref, t.prompt, out)
 		}
-		if err == nil || t.ctx.Err() != nil || t.produced.Load() {
+		if err == nil || t.ctx.Err() != nil {
 			return err
 		}
 		if errors.Is(err, ErrEarlierWork) {
@@ -65,7 +65,7 @@ func (a *App) runRecovering(id string, t *turn) error {
 			out.Alive()
 			continue
 		}
-		if !retried && (errors.Is(err, ErrTransient) || passing(err.Error())) {
+		if !t.submitted.Load() && !retried && errors.Is(err, ErrTransient) {
 			retried = true
 			t.recoveredTransient = true
 			continue

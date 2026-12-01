@@ -16,7 +16,7 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
-	produced           atomic.Bool
+	submitted          atomic.Bool
 	recoveredTransient bool
 	customModel        bool
 	agent              Agent
@@ -392,7 +392,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// A turn failed for a passing reason resumes later, still carrying
 		// its asks; it is the user's to stop.
 		carried := t.record.GetMessages()
-		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
+		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
 		}

@@ -71,6 +71,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	blocks, user := a.blocks(p, prompt)
 	rec.write(user)
 	rec.prompt(id)
+	out.Submitted()
 	res, err := p.p.Prompt(ctx, acp.PromptRequest{SessionID: id, Prompt: blocks})
 	a.sinks.drop(id, rec)
 	ferr := rec.finish()

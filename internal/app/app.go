@@ -129,6 +129,9 @@ type Answer struct {
 
 // Output receives what an agent produces during a turn.
 type Output interface {
+	// Submitted marks the boundary before a prompt may be handed to the agent.
+	// It is called before writing, including when an acknowledgement may be lost.
+	Submitted()
 	// Live reports an item still being written. Calls come from one
 	// goroutine.
 	Live(Live) error

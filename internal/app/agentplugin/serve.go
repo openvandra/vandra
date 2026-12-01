@@ -489,6 +489,9 @@ func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
 }
 
+// The Node marked submission before dispatching this plugin call.
+func (o *output) Submitted() {}
+
 func (o *output) Applied() error {
 	return o.c.call(context.Background(), "output/applied", &apppb.PluginOut{Out: o.out}, nil)
 }

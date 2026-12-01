@@ -609,3 +609,5 @@ func TestTransientProcessFailureKeepsItsKind(t *testing.T) {
 		}
 	}
 }
+
+func (*recorded) Submitted() {}

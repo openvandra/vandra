@@ -123,7 +123,9 @@ func (*engineOutput) Live(app.Live) error { return nil }
 func (*engineOutput) Ask(context.Context, *apppb.Request) (app.Answer, error) {
 	return app.Answer{}, errors.New("claude: a bridged turn asks nobody")
 }
-func (*engineOutput) Bind(string) error                                           { return nil }
+func (*engineOutput) Bind(string) error { return nil }
+func (*engineOutput) Submitted()        {}
+
 func (*engineOutput) Applied() error                                              { return nil }
 func (*engineOutput) Alive()                                                      {}
 func (*engineOutput) Moved(string) error                                          { return nil }

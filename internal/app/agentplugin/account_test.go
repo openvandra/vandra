@@ -52,3 +52,5 @@ func TestAnAccountCarriesItsRestrictionsThroughThePlugin(t *testing.T) {
 		t.Fatalf("restrictions %v", restrictions)
 	}
 }
+
+func (*accountOut) Submitted() {}

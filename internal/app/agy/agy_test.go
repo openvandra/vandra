@@ -224,7 +224,9 @@ func (o *output) Live(app.Live) error { return nil }
 func (o *output) Ask(ctx context.Context, _ *apppb.Request) (app.Answer, error) {
 	return app.Answer{}, nil
 }
-func (o *output) Bind(native string) error        { o.bound = native; return nil }
+func (o *output) Bind(native string) error { o.bound = native; return nil }
+func (o *output) Submitted()               {}
+
 func (o *output) Applied() error                  { o.applied = true; return nil }
 func (o *output) Alive()                          {}
 func (o *output) Moved(string) error              { return nil }

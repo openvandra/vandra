@@ -61,6 +61,8 @@ func (r *recorder) Bind(native string) error {
 	return nil
 }
 
+func (r *recorder) Submitted() {}
+
 func (r *recorder) Applied() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

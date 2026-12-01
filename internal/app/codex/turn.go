@@ -76,6 +76,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if effort != "" {
 		params["effort"] = effort
 	}
+	out.Submitted()
 	err = r.call(startCtx, "turn/start", params, &started)
 	if err != nil {
 		return err

@@ -304,7 +304,12 @@ func (p *Plugin) withBridge(s served) (string, func()) {
 func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output) error {
 	id, done := p.withOut(out)
 	defer done()
-	return p.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	c, err := p.conn(ctx)
+	if err != nil {
+		return errors.Join(app.ErrTransient, err)
+	}
+	out.Submitted()
+	return c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
 }
 
 func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {
@@ -398,7 +403,12 @@ func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt)
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
 	id, done := p.withOut(out)
 	defer done()
-	return p.call(ctx, "compact", &apppb.PluginCompact{Out: id, Session: sessionOut(s)}, nil)
+	c, err := p.conn(ctx)
+	if err != nil {
+		return errors.Join(app.ErrTransient, err)
+	}
+	out.Submitted()
+	return c.call(ctx, "compact", &apppb.PluginCompact{Out: id, Session: sessionOut(s)}, nil)
 }
 
 func (p *Plugin) Reattach(ctx context.Context, s app.SessionRef, out app.Output) error {

@@ -122,3 +122,26 @@ func TestProcessFailureAfterOutputDoesNotReplayThePrompt(t *testing.T) {
 		t.Fatal("replayed a turn after output")
 	}
 }
+
+type acceptedWithoutEvents struct {
+	*gate
+	calls *atomic.Int32
+}
+
+func (g acceptedWithoutEvents) Turn(_ context.Context, _ SessionRef, _ Prompt, out Output) error {
+	g.calls.Add(1)
+	// The submit was accepted, but its acknowledgement and all events were lost.
+	out.Submitted()
+	return ErrTransient
+}
+func TestAcceptedSubmissionWithoutEventsIsNeverReplayed(t *testing.T) {
+	calls := new(atomic.Int32)
+	f := newFixtureWith(t, func(g *gate) Agent { return acceptedWithoutEvents{g, calls} })
+	create(f)
+	f.must("session.send", send("accepted without acknowledgement"))
+	f.waitIdle(sid)
+	s := f.session(sid)
+	if calls.Load() != 1 || s.GetTurns() != 1 || s.GetRetry() != nil || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED {
+		t.Fatalf("accepted work replayed: calls %d, %v", calls.Load(), s)
+	}
+}

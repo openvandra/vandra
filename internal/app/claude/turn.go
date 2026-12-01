@@ -73,6 +73,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	}
 	stopServing := p.serve(ctx, out, nil)
 	defer stopServing()
+	out.Submitted()
 	if err := p.send(userFrame(s.Native, message)); err != nil {
 		p.kill()
 		return err

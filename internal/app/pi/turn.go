@@ -48,6 +48,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		return err
 	}
 	return a.run(ctx, s, out, func(ctx context.Context, t *turn) (bool, error) {
+		out.Submitted()
 		data, err := t.p.call(ctx, "prompt", msg)
 		if err != nil {
 			return false, err

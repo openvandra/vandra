@@ -14,7 +14,6 @@ func newRetryFixture(t *testing.T, delay time.Duration) (*fixture, *caller) {
 	f, c := newMessagingFixture(t, func(a *App) {
 		a.retryDelays = []time.Duration{delay, delay, delay}
 	})
-	c.partialFail = true
 	return f, c
 }
 

@@ -89,9 +89,11 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (app.Answer, error) 
 }
 
 func (o *output) Bind(native string) error { o.bound = native; return nil }
-func (o *output) Applied() error           { o.applied = true; return nil }
-func (o *output) Alive()                   {}
-func (o *output) Moved(string) error       { return nil }
+func (o *output) Submitted()               {}
+
+func (o *output) Applied() error     { o.applied = true; return nil }
+func (o *output) Alive()             {}
+func (o *output) Moved(string) error { return nil }
 func (o *output) Commands(list []*apppb.Command) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()

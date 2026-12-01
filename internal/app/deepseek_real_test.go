@@ -97,7 +97,9 @@ func (*said) Ask(ctx context.Context, r *apppb.Request) (app.Answer, error) {
 	<-ctx.Done()
 	return app.Answer{}, ctx.Err()
 }
-func (*said) Bind(string) error                                           { return nil }
+func (*said) Bind(string) error { return nil }
+func (*said) Submitted()        {}
+
 func (*said) Applied() error                                              { return nil }
 func (*said) Alive()                                                      {}
 func (*said) Moved(string) error                                          { return nil }

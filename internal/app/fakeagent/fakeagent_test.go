@@ -28,6 +28,8 @@ func (f liveFunc) Live(l app.Live) error { return f(l) }
 
 func (liveFunc) Bind(string) error { return nil }
 
+func (liveFunc) Submitted() {}
+
 func (liveFunc) Applied() error { return nil }
 
 func (liveFunc) Account(*apppb.AgentAccount, *apppb.AgentRestrictions) error { return nil }

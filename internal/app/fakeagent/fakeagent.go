@@ -129,6 +129,7 @@ func (a Agent) Turn(ctx context.Context, session app.SessionRef, p app.Prompt, o
 	if prompt == FailPrompt {
 		return errors.New("fake agent failed as asked")
 	}
+	out.Submitted()
 	account, restrictions, _ := a.Account(ctx)
 	if err := out.Account(account, restrictions); err != nil {
 		return err

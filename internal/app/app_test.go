@@ -105,6 +105,7 @@ func (g *gate) write(s SessionRef, role, id, text string) error {
 }
 
 func (g *gate) Turn(ctx context.Context, session SessionRef, p Prompt, out Output) error {
+	out.Submitted()
 	prompt := p.Told(nil)
 	g.files = append(g.files, p.Files...)
 	emit := out.Live
