@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -22,7 +23,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/keywire/go/state/sqlitestore"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
+	"google.golang.org/protobuf/proto"
+	_ "modernc.org/sqlite"
 )
 
 // side is what the requester's tool prints: only the requester's machine
@@ -455,11 +461,33 @@ func (n *node) bridge(t *testing.T, id string) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := filepath.Glob(filepath.Join(n.dir, "secrets", id+".*"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("bridge %s's key: %d files, %v", id, len(files), err)
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(n.dir, "node.db")+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
 	}
-	key, err := os.ReadFile(files[0])
+	defer db.Close()
+	store, err := sqlitestore.Open(context.Background(), db, sqlitestore.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	p := &apppb.Provider{}
+	if err := store.Update(context.Background(), func(tx state.StoreTx) error {
+		row, ok, err := tx.Get("providers", id)
+		if err != nil {
+			return err
+		}
+		if !ok || row.Deleted {
+			return fmt.Errorf("no provider %s", id)
+		}
+		return proto.Unmarshal(row.Data, p)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p.GetKeyVersion() == "" {
+		t.Fatalf("bridge %s has no key version", id)
+	}
+	key, err := os.ReadFile(filepath.Join(n.dir, "secrets", id+"."+p.GetKeyVersion()))
 	if err != nil {
 		t.Fatal(err)
 	}
