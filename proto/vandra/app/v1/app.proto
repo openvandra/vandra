@@ -1473,6 +1473,10 @@ message ProviderResolution {
   repeated ResolvedDialect dialects = 1;
   // problems are what keeps it from resolving.
   repeated ProviderProblem problems = 2;
+  // mode, for a manual target with problems, is another way of reading
+  // its base URL in which it resolves, if one does; exact, which checks
+  // nothing, is never offered.
+  BaseMode mode = 3;
 }
 
 message ResolvedDialect {

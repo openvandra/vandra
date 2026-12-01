@@ -136,3 +136,24 @@ func BenchmarkResolveTarget(b *testing.B) {
 		}
 	}
 }
+
+// A relay serving dialects of several versions at its root resolves in
+// no single reading as typed: the Node says which reading would do,
+// rather than leaving the form refused.
+func TestAManualTargetThatDoesNotResolveSaysWhichModeWould(t *testing.T) {
+	both := []string{dMessages, dResponses}
+	for base, want := range map[string]apppb.BaseMode{
+		"http://127.0.0.1:3425":    apppb.BaseMode_BASE_MODE_ROOT,
+		"http://127.0.0.1:3425/v1": apppb.BaseMode_BASE_MODE_CORRECTED,
+		// An official host is to be set up from the catalog, in any mode.
+		"https://api.deepseek.com/anthropic": apppb.BaseMode_BASE_MODE_UNSPECIFIED,
+	} {
+		got := resolved(t, manualTarget(base, apppb.BaseMode_BASE_MODE_CHECKED), both...)
+		if len(got.GetProblems()) == 0 || got.GetMode() != want {
+			t.Errorf("%s: mode %v, problems %v", base, got.GetMode(), got.GetProblems())
+		}
+	}
+	if got := resolved(t, manualTarget("http://127.0.0.1:3425", apppb.BaseMode_BASE_MODE_ROOT), both...); got.GetMode() != apppb.BaseMode_BASE_MODE_UNSPECIFIED {
+		t.Fatalf("a resolving target offered mode %v", got.GetMode())
+	}
+}

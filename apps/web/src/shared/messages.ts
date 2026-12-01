@@ -1027,6 +1027,8 @@ const en = {
   "providers.dialects": "APIs",
   "providers.official": "Catalog",
   "providers.useCatalog": "Use {name}",
+  "providers.resolvesAs": "Resolves",
+  "providers.readAs": "Read as {mode}",
   "providers.key": "API key",
   "providers.token": "Token",
   "providers.keepSecret": "Saved {hint}",

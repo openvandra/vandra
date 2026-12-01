@@ -63,6 +63,11 @@ export function ProviderTargetFields({
   const choices = choicesOf(resolution?.problems ?? []);
   const offered = offeredDialects(draft, catalog, wanted);
   const resolved = (d: string) => resolution?.dialects.find((r) => r.dialect === d);
+  // offeredMode is the reading of a relay's URL the Node says resolves it.
+  const offeredMode =
+    draft.kind === "manual" && resolution?.mode !== draft.mode
+      ? modes.find((m) => m.value === resolution?.mode)
+      : undefined;
   const toggle = (d: string, on: boolean) =>
     onChange({ ...draft, dialects: on ? [...dialects, d] : dialects.filter((x) => x !== d) });
   return (
@@ -88,6 +93,20 @@ export function ProviderTargetFields({
             items={modes.map((m) => ({ value: String(m.value), label: m.label }))}
             onChange={(v) => onChange({ ...draft, mode: Number(v) as BaseMode })}
           />
+          {offeredMode && (
+            <Field orientation="responsive">
+              <FieldLabel>{t("providers.resolvesAs")}</FieldLabel>
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onChange({ ...draft, mode: offeredMode.value })}
+                >
+                  {t("providers.readAs", { mode: offeredMode.label })}
+                </Button>
+              </div>
+            </Field>
+          )}
         </>
       ) : (
         <CatalogFields draft={draft} catalog={catalog} choices={choices} onChange={onChange} />

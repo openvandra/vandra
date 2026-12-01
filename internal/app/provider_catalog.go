@@ -115,6 +115,7 @@ func (providerResolver) Query(_ context.Context, _ keywire.Peer, args []byte) ([
 	u, err := resolveTarget(target, dialects)
 	if err != nil {
 		out.Problems = problemsOf(err)
+		out.Mode = resolvingMode(target, dialects)
 		return proto.Marshal(out)
 	}
 	for _, d := range u.Dialects {
@@ -130,4 +131,29 @@ func (providerResolver) Query(_ context.Context, _ keywire.Peer, args []byte) ([
 		out.Dialects = append(out.Dialects, r)
 	}
 	return proto.Marshal(out)
+}
+
+// otherModes are the ways of reading a manual base URL offered when the
+// one chosen does not resolve, the least changed first. Exact, which
+// checks nothing, would resolve a base the dialects are not served at.
+var otherModes = []apppb.BaseMode{apppb.BaseMode_BASE_MODE_CHECKED, apppb.BaseMode_BASE_MODE_ROOT, apppb.BaseMode_BASE_MODE_CORRECTED}
+
+// resolvingMode is the first of otherModes in which manual target t
+// resolves for dialects, as a relay serving dialects of several versions
+// at its root does as a root and not as typed; unspecified for none.
+func resolvingMode(t *apppb.ProviderTarget, dialects []string) apppb.BaseMode {
+	m := t.GetManual()
+	if m == nil {
+		return apppb.BaseMode_BASE_MODE_UNSPECIFIED
+	}
+	for _, mode := range otherModes {
+		if mode == m.GetMode() {
+			continue
+		}
+		other := &apppb.ManualTarget{BaseUrl: m.GetBaseUrl(), Mode: mode, Bases: m.GetBases()}
+		if _, err := resolveTarget(&apppb.ProviderTarget{Target: &apppb.ProviderTarget_Manual{Manual: other}}, dialects); err == nil {
+			return mode
+		}
+	}
+	return apppb.BaseMode_BASE_MODE_UNSPECIFIED
 }
