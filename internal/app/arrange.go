@@ -1,7 +1,7 @@
 package app
 
 import (
-	"errors"
+	"os"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -83,11 +83,10 @@ func (a *App) arrangeProjects(tx state.Tx, peer keywire.Peer, m *apppb.ArrangePr
 			if p.GetRank() == 0 {
 				continue
 			}
-			key, err := writeProject(tx, p.GetPath(), false)
-			var refused *state.Rejection
-			if errors.As(err, &refused) {
+			if st, err := os.Stat(p.GetPath()); err != nil || !st.IsDir() {
 				continue
 			}
+			key, err := writeProject(tx, p.GetPath(), false)
 			if err != nil {
 				return err
 			}

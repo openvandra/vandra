@@ -150,6 +150,7 @@ func TestProjectLimit(t *testing.T) {
 		f.must("project.add", &apppb.AddProject{Path: d})
 	}
 	f.reject("limit", "project.add", &apppb.AddProject{Path: dirs[maxProjects]})
+	f.reject("limit", "projects.arrange", &apppb.ArrangeProjects{Projects: []*apppb.ProjectPlace{{Path: dirs[maxProjects], Rank: 1}}})
 	// Touching one already added is not past the limit.
 	f.must("project.add", &apppb.AddProject{Path: dirs[0]})
 	f.must("project.remove", &apppb.RemoveProject{Path: dirs[0]})
