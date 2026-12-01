@@ -1,0 +1,48 @@
+package app
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+func TestKeylessModelListingIsExplicitAndDoesNotUseASavedKey(t *testing.T) {
+	f := newProvidedFixture(t)
+	srv, _ := modelsServer(t, secret)
+	saved := endpoint()
+	saved.Target = rootOf(srv, "")
+	f.must("provider.save", saved)
+	got, err := f.listModels(&apppb.ListProviderModels{Id: pid, Target: saved.Target, Dialects: []string{dResponses}, NoKey: true})
+	if err != nil || got.GetErrors()[dResponses] != "HTTP 401" || len(got.GetListed()) != 0 {
+		t.Fatalf("keyless listing used the saved key: %v, %v", got, err)
+	}
+	for name, ask := range map[string]*apppb.ListProviderModels{
+		"catalog":  {Target: catalogTarget(&apppb.CatalogTarget{Provider: "openai"}), Dialects: []string{dResponses}, NoKey: true},
+		"secret":   {Target: saved.Target, Dialects: []string{dResponses}, Secret: secret, NoKey: true},
+		"implicit": {Target: saved.Target, Dialects: []string{dResponses}},
+	} {
+		_, err := f.listModels(ask)
+		var rejection *state.Rejection
+		if !errors.As(err, &rejection) || rejection.Code != "invalid" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestKeylessModelListingUsesTheAgentsPlaceholder(t *testing.T) {
+	f := newProvidedFixture(t)
+	srv, _ := modelsServer(t, noKeySecret)
+	got, err := f.listModels(&apppb.ListProviderModels{Target: rootOf(srv, ""), Dialects: []string{dResponses}, NoKey: true})
+	if err != nil || len(got.GetListed()[dResponses].GetIds()) != 1 || len(got.GetErrors()) != 0 {
+		t.Fatalf("keyless listing: %v, %v", got, err)
+	}
+}
+
+func TestAccountsAndBridgesCannotBeKeyless(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{Id: pid, Name: "Account", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, NoKey: true})
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{Id: pid, Name: "Bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: keywire.NodeID{7}.String(), Engine: "gate", NoKey: true})
+}
