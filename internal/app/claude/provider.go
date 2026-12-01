@@ -30,7 +30,11 @@ var authVars = []string{
 // quietVars keep a Claude Code whose requests are bridged from sending
 // anything else from this Node itself: telemetry, error reports, update
 // checks and the like, which would show its address.
-var quietVars = []string{"DISABLE_TELEMETRY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+var quietVars = []string{
+	"DISABLE_TELEMETRY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+	// OpenTelemetry is an independent opt-in, even with nonessential traffic off.
+	"CLAUDE_CODE_ENABLE_TELEMETRY=0",
+}
 
 // providerEnv is the environment for a process of s: env without what a
 // parent Claude Code set, and with s's provider, without the Node's way to
@@ -45,9 +49,11 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 		return slices.Contains(authVars, k)
 	})
 	if p.Bridged {
-		env = append(slices.DeleteFunc(env, func(e string) bool {
-			return slices.ContainsFunc(quietVars, func(q string) bool { k, _, _ := strings.Cut(q, "="); return strings.HasPrefix(e, k+"=") })
-		}), quietVars...)
+		for _, q := range quietVars {
+			k, _, _ := strings.Cut(q, "=")
+			env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
+		}
+		env = append(env, quietVars...)
 	}
 	if p.ContextWindow > 0 {
 		// Compacting within the window of the model answering, where it is

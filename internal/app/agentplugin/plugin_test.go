@@ -70,6 +70,11 @@ type testAgent struct {
 
 func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out app.Output) error {
 	switch p.Text {
+	case "bridged":
+		if s.Provider == nil || !s.Provider.Bridged {
+			return errors.New("plugin would send telemetry for a bridged turn")
+		}
+		return nil
 	case "work":
 		if err := out.Bind("native-" + s.ID); err != nil {
 			return err
@@ -575,5 +580,13 @@ func TestAPluginThatCannotRunIsNotStarted(t *testing.T) {
 	t.Setenv(asPlugin, "1")
 	if _, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{}); err == nil || !strings.Contains(err.Error(), "no directory") {
 		t.Fatalf("started: %v", err)
+	}
+}
+
+func TestAPluginCanSuppressTelemetryForABridgedTurn(t *testing.T) {
+	p := start(t)
+	s := app.SessionRef{ID: "s1", Provider: &app.Provider{ID: "bridge", Bridged: true}}
+	if err := p.Turn(t.Context(), s, app.Prompt{Text: "bridged"}, &recorded{}); err != nil {
+		t.Fatal(err)
 	}
 }

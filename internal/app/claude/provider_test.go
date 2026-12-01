@@ -100,13 +100,13 @@ func TestABridgedClaudeCodeSendsNoTelemetryFromThisNode(t *testing.T) {
 	}
 	p.Bridged = true
 	// Over the Node's environment and the user's settings alike.
-	env, err := providerEnv(append(nodeEnv, "DISABLE_TELEMETRY=0"), p)
+	env, err := providerEnv(append(nodeEnv, "DISABLE_TELEMETRY=0", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=", "CLAUDE_CODE_ENABLE_TELEMETRY=1"), p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range quietVars {
+	for _, q := range []string{"DISABLE_TELEMETRY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_ENABLE_TELEMETRY=0"} {
 		k, v, _ := strings.Cut(q, "=")
-		if !slices.Contains(env, q) || slices.Contains(env, k+"=0") || settingsEnv()[k] != v {
+		if !slices.Contains(env, q) || slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") && e != q }) || settingsEnv()[k] != v {
 			t.Fatalf("%s not set: env %v, settings %v", q, env, settingsEnv())
 		}
 	}

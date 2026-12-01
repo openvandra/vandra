@@ -339,6 +339,7 @@ func (f *fake) result(subtype string, isError bool, text string) {
 }
 
 func (f *fake) turn(userUUID, prompt string) {
+	fakeTelemetry()
 	f.record(map[string]any{"type": "user", "uuid": userUUID, "sessionId": f.session, "message": map[string]any{"role": "user", "content": prompt}})
 	f.mu.Lock()
 	m := f.mode
