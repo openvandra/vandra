@@ -59,7 +59,17 @@ func (a *App) engines(ctx context.Context) *apppb.Engines {
 		}
 		for _, p := range stored {
 			if with, err := a.engineWith(o.ID, p); err == nil {
-				e.Providers = append(e.Providers, &apppb.EngineProvider{Id: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Models: with.Models})
+				listed := with.Models
+				if len(listed) == 0 {
+					// An account or an endpoint without its own catalog offers the
+					// agent's named models, even when its own sign-in is off.
+					for _, m := range models[o.ID] {
+						if m.GetId() != "" {
+							listed = append(listed, m.GetId())
+						}
+					}
+				}
+				e.Providers = append(e.Providers, &apppb.EngineProvider{Id: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Models: listed})
 			}
 		}
 		if len(e.Models) > 0 || len(e.Providers) > 0 {
