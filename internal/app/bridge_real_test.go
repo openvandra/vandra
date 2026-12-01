@@ -455,7 +455,11 @@ func (n *node) bridge(t *testing.T, id string) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := os.ReadFile(filepath.Join(n.dir, "secrets", id))
+	files, err := filepath.Glob(filepath.Join(n.dir, "secrets", id+".*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("bridge %s's key: %d files, %v", id, len(files), err)
+	}
+	key, err := os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}
