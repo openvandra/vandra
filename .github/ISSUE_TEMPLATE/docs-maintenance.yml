@@ -1,0 +1,17 @@
+name: Documentation or maintenance
+description: Report a documentation gap or propose a maintenance task.
+body:
+  - type: input
+    id: area
+    attributes:
+      label: Affected area
+      description: Name the relevant document, component, or workflow.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Describe what needs to change and why.
+    validations:
+      required: true

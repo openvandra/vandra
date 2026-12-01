@@ -1,0 +1,39 @@
+name: Bug report
+description: Report behavior that does not work as expected.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Vandra version
+      description: Include the release version or commit SHA if you know it.
+  - type: input
+    id: platform
+    attributes:
+      label: Affected platform
+      description: Include the affected app or Node, operating system, and browser if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Walk through the steps that trigger the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs and screenshots
+      description: Remove credentials and personal information before sharing.
