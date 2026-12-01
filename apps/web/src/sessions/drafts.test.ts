@@ -470,13 +470,16 @@ it("expires uploaded files on the held memory path as well as reload", async () 
   ).toBe(false);
 });
 
-it("skips persistence without Web Locks while keeping the draft in memory", async () => {
+it("persists uploaded attachments without Web Locks while keeping live files in memory", async () => {
   vi.stubGlobal("navigator", {});
   const a = await page();
   a.keepDraft("node/s1", draft());
   await a.flushDrafts();
   expect(a.takeDraft("node/s1")).toBeDefined();
-  expect((await page()).takeDraft("node/s1")).toBeUndefined();
+  const restored = (await page()).takeDraft("node/s1")!;
+  expect(attachmentsOf(restored.value, restored.uploads).map((file) => file.blob)).toEqual([
+    "upload/n1",
+  ]);
 });
 
 it("keeps fresh text typed before a queued send-clear finishes, despite old cleanup", async () => {
@@ -955,4 +958,23 @@ it("keeps live uploads with a pending user edit when a remount reads another tab
     "upload/n1",
     "upload/completed-after-remount",
   ]);
+});
+
+it("persists and guards drafts on HTTP pages without Web Locks", async () => {
+  vi.stubGlobal("navigator", {});
+  const a = await page();
+  const owner = a.keepDraft(
+    "node/s1",
+    { value: ["Half written"], uploads: new Map() },
+    a.draftGeneration("node/s1"),
+    true,
+  );
+  await a.flushDrafts();
+  const b = await page();
+  expect(b.takeDraft("node/s1")?.value).toEqual(["Half written"]);
+  b.keepDraft("node/s1", { value: [], uploads: new Map() }, b.draftGeneration("node/s1"), true);
+  await b.flushDrafts();
+  a.keepDraft("node/s1", { value: ["Half written"], uploads: new Map() }, owner);
+  await a.flushDrafts();
+  expect((await page()).takeDraft("node/s1")).toBeUndefined();
 });

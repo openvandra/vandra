@@ -131,10 +131,6 @@ export function persist(
     guard: previous ? previous.guard : source.memory.confirmed,
     fresh: fresh || previous?.fresh === true,
   };
-  if (!globalThis.navigator?.locks) {
-    install(wanted);
-    return;
-  }
   if (entry) entry.wanted = wanted;
   else {
     if (writing.size >= maxPending) {
@@ -185,27 +181,34 @@ function start(key: string): void {
   if (entry.task) return;
   let written: Wanted | undefined;
   entry.task = Promise.resolve()
-    .then(() =>
-      entry.controller.signal.aborted
-        ? undefined
-        : navigator.locks.request("vandra-drafts", { signal: entry.controller.signal }, () => {
-            written = entry.wanted;
-            if (!written) return;
-            const { owner, guard, text, fresh } = written;
-            if (!sameDevice(owner) || (!fresh && !locallyCurrent(owner))) return;
-            if (!fresh && revision(key) !== guard) {
-              reject(key, written);
-              return;
-            }
-            install(written);
-            write(key, text);
-            owner.memory.confirmed = written.revision;
-            owner.claim = false;
-            // This intent is accepted, so a later intent starts with its own
-            // confirmed guard even while this lock request is settling.
-            if (entry.wanted === written) entry.wanted = undefined;
-          }),
-    )
+    .then(() => {
+      if (entry.controller.signal.aborted) return;
+      const change = () => {
+        written = entry.wanted;
+        if (!written) return;
+        const { owner, guard, text, fresh } = written;
+        if (!sameDevice(owner) || (!fresh && !locallyCurrent(owner))) return;
+        if (!fresh && revision(key) !== guard) {
+          reject(key, written);
+          return;
+        }
+        install(written);
+        write(key, text);
+        owner.memory.confirmed = written.revision;
+        owner.claim = false;
+        // This intent is accepted, so a later intent starts with its own
+        // confirmed guard even while this lock request is settling.
+        if (entry.wanted === written) entry.wanted = undefined;
+      };
+      if (globalThis.navigator?.locks)
+        return navigator.locks.request(
+          "vandra-drafts",
+          { signal: entry.controller.signal },
+          change,
+        );
+      // Plain HTTP has no Web Locks; keep the read-check-write in one task.
+      change();
+    })
     .catch(() => {
       // Storage or locks may be refused; the draft remains in memory.
       written ??= entry.wanted;
