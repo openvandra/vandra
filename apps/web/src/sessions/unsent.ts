@@ -1,4 +1,4 @@
-import type { QueuedMessage, SessionQueue, Turn } from "@vandra/app";
+import type { QueuedMessage, SentMessage, Turn } from "@vandra/app";
 import type { Unsent } from "../node/keptCommands.ts";
 import type { Entry } from "./model.ts";
 
@@ -7,33 +7,26 @@ import type { Entry } from "./model.ts";
 export const shownUnsent = (unsent: Unsent[], session: string) =>
   unsent.filter((u) => u.session === session && (u.stale || u.rejected !== undefined));
 
-// pendingUnsent are session's messages on their way to its machine, shown
-// in the conversation as sent until the machine takes them, in or out of
-// reach, and then until the conversation shows them: by their sentId among
-// shown.
+// pendingUnsent are session's messages shown as sending until the Node
+// supplies their durable outcomes, whether this device is connected or not.
 export const pendingUnsent = (
   unsent: Unsent[],
   session: string,
-  shown: ReadonlySet<string> = new Set(),
+  settled: ReadonlySet<string> = new Set(),
 ) =>
   unsent.filter(
     (u) =>
       u.session === session &&
       !u.stale &&
       u.rejected === undefined &&
-      // Its answer may come after the Node shows it.
-      !shown.has(u.sentId),
+      // Its command answer may come after the authoritative outcome.
+      !settled.has(u.sentId),
   );
 
-// shownSentIds are the sentIds of the messages a session's Node shows: on
-// its queue's entries, the one starting and those steering, and on its
-// turns.
-export function shownSentIds(queue: SessionQueue, turns: Pick<Turn, "sentId">[]): Set<string> {
-  const ids = new Set<string>();
-  const all = [...queue.entries, ...queue.steering, ...(queue.starting ? [queue.starting] : [])];
-  for (const { sentId } of [...all, ...turns]) if (sentId) ids.add(sentId);
-  return ids;
-}
+// Only the Node's durable outcomes settle a retained copy. Transient queue
+// entries and turns can come and go while this conversation is unmounted.
+export const settledSentIds = (sent: readonly SentMessage[], sender: string): Set<string> =>
+  new Set(sent.filter((m) => m.sender === sender).map((m) => m.sentId));
 
 // unsentEntry is an unsent message as the conversation shows it.
 export const unsentEntry = (u: Unsent): Entry & { kind: "message" } => ({
@@ -48,6 +41,12 @@ export const unsentEntry = (u: Unsent): Entry & { kind: "message" } => ({
 });
 
 // A turn and the queue entry it took can arrive in either order.
-export function shownStarting(starting: QueuedMessage | undefined, turns: Pick<Turn, "sentId">[]) {
-  return starting?.sentId && turns.some((t) => t.sentId === starting.sentId) ? undefined : starting;
+export function shownStarting(
+  starting: QueuedMessage | undefined,
+  turns: Pick<Turn, "sentId" | "sender">[],
+) {
+  return starting?.sentId &&
+    turns.some((t) => t.sentId === starting.sentId && t.sender === starting.sender)
+    ? undefined
+    : starting;
 }

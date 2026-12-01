@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/hex"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -206,7 +207,7 @@ func (a *App) sendGuest(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) e
 			return err
 		}
 	}
-	return a.sendAs(tx, m, guest)
+	return a.sendAs(tx, m, guest, hex.EncodeToString(guest.GetDevice()))
 }
 
 func guestOwnsTurn(tx state.Tx, session string, peer keywire.Peer) (bool, error) {

@@ -275,6 +275,24 @@ message QueueIndex {
   // the Node gives them to its agent; one the agent will not take goes back
   // first in the queue.
   repeated QueuedMessage steering = 5;
+  // Recent authoritative outcomes survive queue removal and steering.
+  repeated SentMessage sent = 6;
+}
+
+message SentMessage {
+  string sent_id = 1;
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_QUEUED = 1;
+    STATE_REMOVED = 2;
+    STATE_STEERED = 3;
+    STATE_STARTED = 4;
+    STATE_COMPACTED = 5;
+  }
+  State state = 2;
+  string turn = 3;
+  // Authenticated device public key, encoded as lowercase hex.
+  string sender = 4;
 }
 
 message QueuedMessage {
@@ -294,6 +312,7 @@ message QueuedMessage {
   uint32 retry = 7;
   // sent_id is the SendMessage's sent_id, if it gave one.
   string sent_id = 8;
+  string sender = 9;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -810,6 +829,7 @@ message Turn {
   // rewound marks a turn the conversation was taken back from before
   // ("session.rewind"): what it said is no longer the conversation's.
   bool rewound = 22;
+  string sender = 23;
 }
 
 // TurnScan is how far the Node has found the turns of a session's

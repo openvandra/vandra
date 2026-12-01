@@ -73,6 +73,9 @@ func TestASteerTheTurnRefusesWaitsFirst(t *testing.T) {
 	if q := f.queue(sid); q[0].GetSentId() != sentNext {
 		t.Fatalf("steering lost its sent id: %v", q)
 	}
+	if sent := f.sentMessages(); len(sent) != 1 || sent[0].GetState() != apppb.SentMessage_STATE_QUEUED || sent[0].GetTurn() != "" {
+		t.Fatalf("restored steering outcome %v", sent)
+	}
 	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if q := queueOf(f.queue(sid)); q != "now,b" {

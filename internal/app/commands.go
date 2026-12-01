@@ -25,7 +25,7 @@ const (
 func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":         handler(a.create),
-		"session.send":           handler(a.sendOwn),
+		"session.send":           peerHandler(a.sendOwn),
 		"session.compact":        handler(a.compact),
 		"session.cancel":         handler(a.cancel),
 		"session.stop":           handler(a.stopProcess),
@@ -308,7 +308,7 @@ func unbindNative(tx state.Tx, s *apppb.Session) error {
 // as "session.compact" for an agent that compacts through the Node, so it
 // queues as one. A guest's text stays a message: compacting is theirs only
 // with "share.compact".
-func (a *App) sendOwn(tx state.Tx, m *apppb.SendMessage) error {
+func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, m *apppb.SendMessage) error {
 	if m.GetSentId() != "" && !validID(m.GetSentId()) {
 		return invalid("sent_id must be 26 lowercase base32 characters")
 	}
@@ -318,14 +318,14 @@ func (a *App) sendOwn(tx state.Tx, m *apppb.SendMessage) error {
 			return err
 		}
 		if _, ok := as[Compactor](a.agent(s.GetAgent())); ok && s.GetElsewhere() == nil {
-			return a.compactAs(tx, &apppb.CompactSession{SessionId: m.GetSessionId()}, nil, m.GetSentId())
+			return a.compactAs(tx, &apppb.CompactSession{SessionId: m.GetSessionId()}, nil, m.GetSentId(), peer.Key.String())
 		}
 	}
-	return a.sendAs(tx, m, nil)
+	return a.sendAs(tx, m, nil, peer.Key.String())
 }
 
 // sendAs sends for guest, nil for this Network's own.
-func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) error {
+func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, sender string) error {
 	if len(m.GetText()) > maxPrompt {
 		return invalid("text must be at most 65536 bytes")
 	}
@@ -356,7 +356,7 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) erro
 	if s.GetElsewhere() != nil {
 		return &state.Rejection{Code: "elsewhere", Message: "the session runs outside this Node; take it over first"}
 	}
-	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest, SentId: m.GetSentId()}
+	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest, SentId: m.GetSentId(), Sender: sender}
 	if m.GetSteer() && a.steerable(s, queued) {
 		q, err := loadQueue(tx, s.GetId())
 		if err != nil {
@@ -407,6 +407,7 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session) error {
 		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
 			return err
 		}
+		q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
 		if err := q.clearStarting(); err != nil {
 			return err
 		}

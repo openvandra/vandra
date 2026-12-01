@@ -4,6 +4,7 @@ import {
   type QueuedMessage,
   QueuedMessageSchema,
   QueueIndexSchema,
+  type SentMessage,
 } from "./gen/vandra/app/v1/app_pb.ts";
 
 // queueCollection holds a session's queue: its entries, by id, and their
@@ -17,9 +18,15 @@ export interface SessionQueue {
   starting: QueuedMessage | undefined;
   // steering are the messages waiting to be handed to the running turn.
   steering: QueuedMessage[];
+  sent: SentMessage[];
 }
 
-export const emptyQueue: SessionQueue = { entries: [], starting: undefined, steering: [] };
+export const emptyQueue: SessionQueue = {
+  entries: [],
+  starting: undefined,
+  steering: [],
+  sent: [],
+};
 
 // decodeQueue reads a session's queue from its collection's rows. An entry
 // the index names but the rows lack yet is left out.
@@ -38,5 +45,6 @@ export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQ
     entries: order.order.flatMap((id) => byId.get(id) ?? []),
     starting: order.starting,
     steering: order.steering,
+    sent: order.sent,
   };
 }

@@ -48,7 +48,7 @@ func (a *App) manageCommand(ctx context.Context, c state.Call, name string, g *a
 		return err
 	}
 	if name == "share.compact" {
-		return a.compactAs(c.Tx, m.(*apppb.CompactSession), guest, "")
+		return a.compactAs(c.Tx, m.(*apppb.CompactSession), guest, "", "")
 	}
 	c.Payload = payload
 	return a.commands()["session."+strings.TrimPrefix(name, "share.")](ctx, c)

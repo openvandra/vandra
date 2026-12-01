@@ -129,7 +129,7 @@ export function Workspace({
   network: Uint8Array;
 }) {
   const route = useRoute();
-  const models = useNodeModels(nodes);
+  const models = useNodeModels(nodes, ownKey);
   const bridgeNodes = useMemo(() => ({ nodes, models, network }), [nodes, models, network]);
   const shared = useSharedCatalog(nodes, guests);
   const entry = nodes.find((n) => n.entry.key === entryKey) ?? nodes[0]!;

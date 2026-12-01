@@ -45,6 +45,7 @@ func (a *App) steer(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage) e
 		}
 	}
 	q.index.Steering = append(q.index.Steering, m)
+	q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_QUEUED, "")
 	a.touch(s.GetId())
 	return q.save()
 }
@@ -58,6 +59,9 @@ func (a *App) takeSteering(ctx context.Context, tx state.Tx, id string, t *turn)
 	}
 	given := q.index.GetSteering()
 	q.index.Steering = nil
+	for _, m := range given {
+		q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_STEERED, t.record.GetId())
+	}
 	if err := q.save(); err != nil {
 		return err
 	}
@@ -138,6 +142,7 @@ func (q *sessionQueue) restore(back []*apppb.QueuedMessage) error {
 		if err := q.put(m); err != nil {
 			return err
 		}
+		q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_QUEUED, "")
 		ids = append(ids, m.GetId())
 		q.index.Bytes += int64(len(m.GetText()))
 	}

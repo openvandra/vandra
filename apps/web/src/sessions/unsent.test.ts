@@ -1,8 +1,8 @@
 import { create } from "@bufbuild/protobuf";
-import { QueuedMessageSchema } from "@vandra/app";
+import { QueuedMessageSchema, SentMessageSchema } from "@vandra/app";
 import { expect, it } from "vitest";
 import type { Unsent } from "../node/keptCommands.ts";
-import { pendingUnsent, shownSentIds, shownStarting, shownUnsent } from "./unsent.ts";
+import { pendingUnsent, settledSentIds, shownStarting, shownUnsent } from "./unsent.ts";
 
 const u = (id: string, more: Partial<Unsent> = {}): Unsent => ({
   id,
@@ -36,16 +36,15 @@ it("keeps a message the Node took as sent until the Node shows it", () => {
   expect(pendingUnsent([u("going")], "s", new Set(["sent-going"]))).toEqual([]);
 });
 
-it("finds the messages the Node shows on its queue and turns", () => {
-  const q = (sentId: string) => create(QueuedMessageSchema, { sentId });
-  const queue = { entries: [q("queued"), q("")], starting: q("starting"), steering: [q("steer")] };
-  const shown = shownSentIds(queue, [{ sentId: "turn" }, { sentId: "" }]);
-  expect([...shown].sort()).toEqual(["queued", "starting", "steer", "turn"]);
+it("settles only from durable Node outcomes", () => {
+  const sent = [create(SentMessageSchema, { sender: "device", sentId: "removed" })];
+  expect([...settledSentIds(sent, "device")]).toEqual(["removed"]);
 });
 
 it("shows a starting message once when its turn arrives before its queue is cleared", () => {
-  const starting = create(QueuedMessageSchema, { text: "look", sentId: "sent" });
+  const starting = create(QueuedMessageSchema, { text: "look", sentId: "sent", sender: "device" });
   expect(shownStarting(starting, [])).toBe(starting);
-  expect(shownStarting(starting, [{ sentId: "other" }])).toBe(starting);
-  expect(shownStarting(starting, [{ sentId: "sent" }])).toBeUndefined();
+  expect(shownStarting(starting, [{ sentId: "other", sender: "device" }])).toBe(starting);
+  expect(shownStarting(starting, [{ sentId: "sent", sender: "other-device" }])).toBe(starting);
+  expect(shownStarting(starting, [{ sentId: "sent", sender: "device" }])).toBeUndefined();
 });

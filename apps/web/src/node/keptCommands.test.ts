@@ -1,9 +1,16 @@
 import type { CommandOutcome, PendingCommand, RemoteState } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { ItemSchema, QueuedMessageSchema, SendMessageSchema } from "@vandra/app";
+import {
+  decodeQueue,
+  ItemSchema,
+  QueueIndexSchema,
+  SendMessageSchema,
+  SentMessage_State,
+  SentMessageSchema,
+} from "@vandra/app";
 import { afterEach, expect, it, vi } from "vitest";
 import { conversation } from "../sessions/model.ts";
-import { pendingUnsent, shownSentIds, unsentEntry } from "../sessions/unsent.ts";
+import { pendingUnsent, settledSentIds, unsentEntry } from "../sessions/unsent.ts";
 import { KeptCommands, maxKeptFileBytes, staleAfterMs, takenForMs } from "./keptCommands.ts";
 import { OUTBOX, transaction } from "./storage.ts";
 import { storage } from "./storageFixture.ts";
@@ -70,14 +77,14 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 it("keeps a message until the Node takes it, sent again under its id after a restart", async () => {
   storage();
   const before = client();
-  const one = new KeptCommands("n", before);
+  const one = new KeptCommands("n", "device", before);
   await one.start(() => {});
   void one.command("session.send", message("hi"));
   await settle();
   expect(one.unsent()).toMatchObject([{ session: "s1", text: "hi", stale: false }]);
   // The page goes away unanswered; the next one sends it again.
   const after = client();
-  const two = new KeptCommands("n", after);
+  const two = new KeptCommands("n", "device", after);
   await two.start(() => {});
   await settle();
   expect(after.sent).toHaveLength(1);
@@ -86,14 +93,14 @@ it("keeps a message until the Node takes it, sent again under its id after a res
   await settle();
   expect(two.unsent()).toEqual([]);
   const third = client();
-  await new KeptCommands("n", third).start(() => {});
+  await new KeptCommands("n", "device", third).start(() => {});
   expect(third.sent).toHaveLength(0);
 });
 
 it("lets what is not the user's own go straight through, unkept", async () => {
   storage();
   const c = client();
-  const kept = new KeptCommands("n", c);
+  const kept = new KeptCommands("n", "device", c);
   await kept.start(() => {});
   void kept.command("session.cancel", new Uint8Array());
   await settle();
@@ -105,13 +112,13 @@ it("waits to be asked to send what is too old, and keeps why the Node refused on
   storage();
   let now = 1_000;
   const first = client();
-  const one = new KeptCommands("n", first, () => now);
+  const one = new KeptCommands("n", "device", first, () => now);
   await one.start(() => {});
   void one.command("session.send", message("old"));
   await settle();
   now += staleAfterMs;
   const c = client();
-  const two = new KeptCommands("n", c, () => now);
+  const two = new KeptCommands("n", "device", c, () => now);
   await two.start(() => {});
   expect(c.sent).toHaveLength(0);
   expect(two.unsent()).toMatchObject([{ text: "old", stale: true }]);
@@ -130,7 +137,7 @@ it("waits to be asked to send what is too old, and keeps why the Node refused on
 it("lets a message go when removed, and stops sending it", async () => {
   storage();
   const c = client();
-  const kept = new KeptCommands("n", c);
+  const kept = new KeptCommands("n", "device", c);
   await kept.start(() => {});
   void kept.command("session.send", message("no"));
   await settle();
@@ -139,25 +146,25 @@ it("lets a message go when removed, and stops sending it", async () => {
   expect(c.withdraw).toHaveBeenCalledWith(c.sent[0]!.id);
   expect(kept.unsent()).toEqual([]);
   const next = client();
-  await new KeptCommands("n", next).start(() => {});
+  await new KeptCommands("n", "device", next).start(() => {});
   expect(next.sent).toHaveLength(0);
 });
 
 it("keeps each Node's messages to it", async () => {
   storage();
-  const kept = new KeptCommands("a", client());
+  const kept = new KeptCommands("a", "device", client());
   await kept.start(() => {});
   void kept.command("session.send", message("for a"));
   await settle();
   const other = client();
-  await new KeptCommands("b", other).start(() => {});
+  await new KeptCommands("b", "device", other).start(() => {});
   expect(other.sent).toHaveLength(0);
 });
 
 it("keeps every message at once, and sends them one at a time in order", async () => {
   storage();
   const c = client();
-  const kept = new KeptCommands("n", c);
+  const kept = new KeptCommands("n", "device", c);
   await kept.start(() => {});
   const first = kept.command("session.send", message("one"));
   const second = kept.command("session.send", message("two"));
@@ -186,7 +193,7 @@ it("stores a command's outcome epoch before it is sent", async () => {
     expect(rows[0]!.epoch).toEqual(epoch);
   });
   const remote = client(sent);
-  const kept = new KeptCommands("n", remote);
+  const kept = new KeptCommands("n", "device", remote);
   await kept.start(() => {});
   const result = kept.command("session.send", message("hi"));
   await settle();
@@ -217,7 +224,7 @@ it("takes a message with files at once, uploading them after, across a restart",
   storage();
   const before = client();
   const offline = uploads();
-  const one = new KeptCommands("n", before, Date.now, offline.upload);
+  const one = new KeptCommands("n", "device", before, Date.now, offline.upload);
   await one.start(() => {});
   void one.sendMessage(
     "s1",
@@ -238,7 +245,7 @@ it("takes a message with files at once, uploading them after, across a restart",
   const after = client();
   const online = uploads();
   online.letThrough();
-  const two = new KeptCommands("n", after, Date.now, online.upload);
+  const two = new KeptCommands("n", "device", after, Date.now, online.upload);
   await two.start(() => {});
   await settle();
   await vi.waitFor(() => expect(after.sent).toHaveLength(1));
@@ -253,7 +260,7 @@ it("takes a message with files at once, uploading them after, across a restart",
 it("holds a file past what it keeps in memory only, asking for it again after a restart", async () => {
   storage();
   const before = client();
-  const one = new KeptCommands("n", before, Date.now, uploads().upload);
+  const one = new KeptCommands("n", "device", before, Date.now, uploads().upload);
   await one.start(() => {});
   const big = {
     size: maxKeptFileBytes + 1,
@@ -270,7 +277,7 @@ it("holds a file past what it keeps in memory only, asking for it again after a 
   const after = client();
   const online = uploads();
   online.letThrough();
-  const two = new KeptCommands("n", after, Date.now, online.upload);
+  const two = new KeptCommands("n", "device", after, Date.now, online.upload);
   await two.start(() => {});
   await vi.waitFor(() =>
     expect(two.unsent()).toMatchObject([{ text: "x", code: "lost", rejected: "big.iso" }]),
@@ -282,7 +289,7 @@ it("stops uploading a message let go", async () => {
   storage();
   const c = client();
   const offline = uploads();
-  const kept = new KeptCommands("n", c, Date.now, offline.upload);
+  const kept = new KeptCommands("n", "device", c, Date.now, offline.upload);
   await kept.start(() => {});
   const out = kept.sendMessage("s1", "y", [{ name: "f", at: 0, data: new Blob(["f"]) }]);
   await settle();
@@ -308,7 +315,7 @@ it("shows a message the Node took until the conversation shows it, and no longer
   storage();
   const now = 1000;
   const c = client();
-  const kept = new KeptCommands("n", c, () => now);
+  const kept = new KeptCommands("n", "device", c, () => now);
   await kept.start(() => {});
   const shown = kept.command("session.send", message("hi", { sentId: "one" }));
   await settle();
@@ -317,12 +324,12 @@ it("shows a message the Node took until the conversation shows it, and no longer
   await settle();
   expect(kept.unsent()).toMatchObject([{ sentId: "one", taken: true, stale: false }]);
   // Taken, it is not kept for after a restart, nor sent again.
-  const after = new KeptCommands("n", client());
+  const after = new KeptCommands("n", "device", client());
   await after.start(() => {});
   expect(after.unsent()).toEqual([]);
-  kept.settle(new Set(["other"]));
+  kept.settle("s1", [create(SentMessageSchema, { sender: "device", sentId: "other" })]);
   expect(kept.unsent()).toHaveLength(1);
-  kept.settle(new Set(["one"]));
+  kept.settle("s1", [create(SentMessageSchema, { sender: "device", sentId: "one" })]);
   expect(kept.unsent()).toEqual([]);
 });
 
@@ -332,7 +339,7 @@ it("lets a taken message the conversation never shows go after a while, and says
   try {
     let now = 1000;
     const c = client();
-    const kept = new KeptCommands("n", c, () => now);
+    const kept = new KeptCommands("n", "device", c, () => now);
     const changed = vi.fn();
     await kept.start(changed);
     void kept.command("session.send", message("lost", { sentId: "two" }));
@@ -350,15 +357,24 @@ it("lets a taken message the conversation never shows go after a while, and says
   }
 });
 
-it("lets a steer go as the Node takes it", async () => {
+it("keeps a steer until the Node reports its outcome", async () => {
   storage();
   const c = client();
-  const kept = new KeptCommands("n", c);
+  const kept = new KeptCommands("n", "device", c);
   await kept.start(() => {});
   void kept.command("session.send", message("now", { sentId: "one", steer: true }));
   await settle();
   c.sent[0]!.answer({ accepted: true });
   await settle();
+  expect(kept.unsent()).toHaveLength(1);
+  kept.settle("s1", [
+    create(SentMessageSchema, {
+      sender: "device",
+      sentId: "one",
+      state: SentMessage_State.STEERED,
+      turn: "1",
+    }),
+  ]);
   expect(kept.unsent()).toEqual([]);
 });
 
@@ -368,7 +384,7 @@ it("bounds retained copies and their expiry timer, and cancels it when settled o
   try {
     let now = 1000;
     const c = client();
-    const kept = new KeptCommands("n", c, () => now);
+    const kept = new KeptCommands("n", "device", c, () => now);
     await kept.start(() => {});
     for (let i = 0; i < 70; i++) {
       now++;
@@ -380,7 +396,10 @@ it("bounds retained copies and their expiry timer, and cancels it when settled o
     expect(kept.unsent()).toHaveLength(64);
     expect(kept.unsent()[0]!.text).toBe("6");
     expect(vi.getTimerCount()).toBe(1);
-    kept.settle(new Set(kept.unsent().map((u) => u.sentId)));
+    kept.settle(
+      "s1",
+      kept.unsent().map((u) => create(SentMessageSchema, { sender: "device", sentId: u.sentId })),
+    );
     expect(vi.getTimerCount()).toBe(0);
     const sent = kept.command("session.send", message("last", { sentId: "last" }));
     await vi.advanceTimersByTimeAsync(0);
@@ -399,37 +418,51 @@ it.each(["removed", "steered"])(
   async (action) => {
     storage();
     const c = client();
-    const kept = new KeptCommands("n", c);
+    const kept = new KeptCommands("n", "device", c);
     await kept.start(() => {});
     const sent = kept.command("session.send", message("original", { sentId: "sent" }));
     await settle();
+    c.link(); // Reconnect while the conversation remains unmounted.
     c.sent[0]!.answer({ accepted: true });
     await sent;
     expect(pendingUnsent(kept.unsent(), "s1")).toHaveLength(1);
-    const entry = create(QueuedMessageSchema, { sentId: "sent", text: "edited on another device" });
-    const queue = { entries: [entry], starting: undefined, steering: [] as (typeof entry)[] };
-    const mirror = () => {
-      const shown = shownSentIds(queue, []);
-      kept.settle(shown);
-      return pendingUnsent(kept.unsent(), "s1", shown);
-    };
-    expect(mirror()).toEqual([]);
-    queue.entries = [];
+    // The sender is away: it never mirrors the accepted queue entry.
+    // Its first snapshot is after another device removed it, or edited it
+    // and sent it into the running turn, and the agent recorded that text.
+    const queue = decodeQueue([
+      {
+        id: "index",
+        data: toBinary(
+          QueueIndexSchema,
+          create(QueueIndexSchema, {
+            sent: [
+              {
+                sentId: "sent",
+                sender: "device",
+                state: action === "removed" ? SentMessage_State.REMOVED : SentMessage_State.STEERED,
+                turn: action === "steered" ? "1" : "",
+              },
+            ],
+          }),
+        ),
+      },
+    ]);
+    const shown = settledSentIds(queue.sent, "device");
+    expect(pendingUnsent(kept.unsent(), "s1", shown)).toEqual([]);
+    kept.settle("s1", queue.sent);
     if (action === "steered") {
-      queue.steering = [entry];
-      expect(mirror()).toEqual([]);
-      // The agent records the edited user message, without a turn's sentId.
-      queue.steering = [];
       const recorded = create(ItemSchema, {
         id: "recorded-user",
-        kind: { case: "user", value: { text: entry.text } },
+        kind: { case: "user", value: { text: "edited on another device" } },
       });
-      const messages = [...conversation([recorded], [], ""), ...mirror().map(unsentEntry)];
-      expect(messages).toMatchObject([{ id: "recorded-user", text: entry.text }]);
+      const messages = [
+        ...conversation([recorded], [], ""),
+        ...pendingUnsent(kept.unsent(), "s1").map(unsentEntry),
+      ];
+      expect(messages).toMatchObject([{ id: "recorded-user", text: "edited on another device" }]);
       expect(messages).toHaveLength(1);
     }
-    // Only mirrored updates occur: no local remove or send-now command.
-    expect(mirror()).toEqual([]);
+    expect(kept.unsent()).toEqual([]);
     kept.close();
   },
 );
@@ -437,15 +470,61 @@ it.each(["removed", "steered"])(
 it("remembers a Node message seen and removed before its acknowledgement arrives", async () => {
   storage();
   const c = client();
-  const kept = new KeptCommands("n", c);
+  const kept = new KeptCommands("n", "device", c);
   await kept.start(() => {});
   const sent = kept.command("session.send", message("original", { sentId: "sent" }));
   await settle();
-  kept.settle(new Set(["sent"]));
-  kept.settle(new Set());
+  kept.settle("s1", [create(SentMessageSchema, { sender: "device", sentId: "sent" })]);
+  kept.settle("s1", []);
   expect(kept.unsent()).toEqual([]);
   c.sent[0]!.answer({ accepted: true });
   await sent;
+  expect(kept.unsent()).toEqual([]);
+  kept.close();
+});
+
+it("isolates colliding sent ids by authenticated sender and session", async () => {
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", "device", c);
+  await kept.start(() => {});
+  const sent = kept.command("session.send", message("still pending", { sentId: "same" }));
+  await settle();
+  const other = [
+    create(SentMessageSchema, {
+      sender: "other-device",
+      sentId: "same",
+      state: SentMessage_State.REMOVED,
+    }),
+  ];
+  kept.settle("s1", other);
+  expect(pendingUnsent(kept.unsent(), "s1", settledSentIds(other, kept.sender))).toHaveLength(1);
+  const own = [
+    create(SentMessageSchema, {
+      sender: "device",
+      sentId: "same",
+      state: SentMessage_State.QUEUED,
+    }),
+  ];
+  kept.settle("another-session", own);
+  expect(kept.unsent()).toHaveLength(1);
+  c.sent[0]!.answer({ accepted: true });
+  await sent;
+  expect(kept.unsent()).toHaveLength(1);
+  // A first background snapshot includes 64 messages from another device
+  // and the outcome of this device's sole retained copy.
+  own[0]!.state = SentMessage_State.REMOVED;
+  const snapshot = [
+    ...Array.from({ length: 64 }, (_, i) =>
+      create(SentMessageSchema, {
+        sender: "other-device",
+        sentId: String(i),
+        state: SentMessage_State.REMOVED,
+      }),
+    ),
+    ...own,
+  ];
+  kept.settle("s1", snapshot);
   expect(kept.unsent()).toEqual([]);
   kept.close();
 });

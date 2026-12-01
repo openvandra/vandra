@@ -85,6 +85,7 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 	}
 	q.index.Last++
 	m.Id = q.index.GetLast()
+	q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_QUEUED, "")
 	if start {
 		q.index.Starting = m
 		return q.save()
@@ -111,6 +112,7 @@ func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 
 // remove drops queued entry m.
 func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
+	q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
 	q.unlink(m)
 	if err := q.tx.Delete(queueCollection(q.session), turnID(m.GetId())); err != nil {
 		return err
@@ -121,7 +123,11 @@ func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
 // start makes queued entry m the starting one.
 func (q *sessionQueue) start(m *apppb.QueuedMessage) error {
 	q.index.Starting = m
-	return q.remove(m)
+	q.unlink(m)
+	if err := q.tx.Delete(queueCollection(q.session), turnID(m.GetId())); err != nil {
+		return err
+	}
+	return q.save()
 }
 
 // clearStarting drops the starting entry, handed to the agent or

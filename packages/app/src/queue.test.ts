@@ -1,6 +1,10 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { expect, test } from "vitest";
-import { QueuedMessageSchema, QueueIndexSchema } from "./gen/vandra/app/v1/app_pb.ts";
+import {
+  QueuedMessageSchema,
+  QueueIndexSchema,
+  SentMessage_State,
+} from "./gen/vandra/app/v1/app_pb.ts";
 import { decodeQueue, emptyQueue } from "./queue.ts";
 
 const entry = (id: bigint, text: string) => ({
@@ -26,4 +30,26 @@ test("orders entries by the index and skips ones not arrived yet", () => {
 
 test("reads no queue before the index arrives", () => {
   expect(decodeQueue([entry(1n, "first")])).toEqual(emptyQueue);
+});
+
+test("reads durable sent outcomes after all queue entries have gone", () => {
+  const q = decodeQueue([
+    {
+      id: "index",
+      data: toBinary(
+        QueueIndexSchema,
+        create(QueueIndexSchema, {
+          sent: [
+            { sentId: "removed", state: SentMessage_State.REMOVED },
+            { sentId: "steered", state: SentMessage_State.STEERED, turn: "1" },
+          ],
+        }),
+      ),
+    },
+  ]);
+  expect(q.entries).toEqual([]);
+  expect(q.sent).toMatchObject([
+    { sentId: "removed", state: SentMessage_State.REMOVED },
+    { sentId: "steered", state: SentMessage_State.STEERED, turn: "1" },
+  ]);
 });

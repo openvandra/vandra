@@ -109,8 +109,11 @@ func (a *App) failStarting(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage
 	epoch, head := a.transcripts.head(s.GetId())
 	r := &apppb.Turn{Id: turnID(s.GetTurns()), Epoch: epoch, Start: head,
 		Prompt: q.GetText(), Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), q.GetAttachments()),
-		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(),
+		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(), Sender: q.GetSender(),
 		Compaction: q.GetCommand().GetCompact() != nil, Unrecorded: true}
+	if err := recordSent(tx, s.GetId(), q.GetSender(), q.GetSentId(), apppb.SentMessage_STATE_STARTED, r.GetId()); err != nil {
+		return err
+	}
 	ended(r, s.GetLastTurn(), epoch, head)
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err

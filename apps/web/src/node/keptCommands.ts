@@ -5,7 +5,7 @@ import {
   type Remote,
 } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { newId, SendMessageSchema, type SentFile } from "@vandra/app";
+import { newId, SendMessageSchema, type SentFile, type SentMessage } from "@vandra/app";
 import { OUTBOX, transaction } from "./storage.ts";
 
 // kept are the commands kept until the Node answers them, across restarts:
@@ -17,7 +17,7 @@ const kept = new Set(["session.send"]);
 export const staleAfterMs = 24 * 60 * 60 * 1000;
 
 // A message the Node took stays shown as sent, in memory only, until the
-// conversation shows it (settle), for at most takenForMs; at most maxTaken
+// Node outcome arrives (settle), for at most takenForMs; at most maxTaken
 // are kept so, the oldest let go first.
 export const takenForMs = 60_000;
 const maxTaken = 64;
@@ -65,7 +65,7 @@ interface Stored extends PendingCommand {
   // put in its payload once uploaded.
   files?: KeptFile[];
   // takenAtMs is when the Node took it, while it is shown until the
-  // conversation shows it.
+  // Node outcome arrives.
   takenAtMs?: number;
 }
 
@@ -86,7 +86,7 @@ export interface Unsent {
   rejected?: string;
   // code is the refusal's, if it had one.
   code?: string;
-  // taken is a message the Node took that the conversation has yet to show.
+  // taken is a message the Node took whose outcome has yet to arrive.
   taken: boolean;
 }
 
@@ -132,7 +132,7 @@ export class KeptCommands {
   readonly #waking = new Set<() => void>();
   readonly #unwatch: () => void;
   readonly #held = new Map<string, Stored>();
-  readonly #shown = new WeakSet<Stored>();
+  readonly #settled = new WeakSet<Stored>();
   #onChange: () => void = () => {};
   // #turn settles once the kept command sent last is answered: they go one
   // at a time, so the Node takes them in the order written.
@@ -140,6 +140,7 @@ export class KeptCommands {
 
   constructor(
     node: string,
+    readonly sender: string,
     client: Pick<Remote, "command" | "withdraw" | "resume" | "watchPending" | "watch">,
     now: () => number = Date.now,
     upload: (data: Blob) => Promise<string> = () => Promise.reject(new Error("no uploads")),
@@ -268,7 +269,7 @@ export class KeptCommands {
     this.#expire();
     return [...this.#held.values()]
       .flatMap((s) => {
-        if (this.#shown.has(s)) return [];
+        if (this.#settled.has(s)) return [];
         let m: ReturnType<typeof fromBinary<typeof SendMessageSchema>>;
         try {
           m = fromBinary(SendMessageSchema, s.payload);
@@ -302,15 +303,16 @@ export class KeptCommands {
       .sort((a, b) => a.atMs - b.atMs);
   }
 
-  // Once the Node shows a message, its mirrored state owns what follows,
-  // including queue edits, removal and steering from any device.
-  settle(shown: ReadonlySet<string>): void {
+  // Durable Node outcomes own queue edits, removal and steering from any
+  // device, even when this client never observed the queue entry.
+  settle(session: string, sent: readonly SentMessage[]): void {
+    const settled = new Set(sent.filter((m) => m.sender === this.sender).map((m) => m.sentId));
     let changed = false;
     for (const [key, s] of this.#held) {
-      const { sentId } = fromBinary(SendMessageSchema, s.payload);
-      if (shown.has(sentId)) {
-        if (!this.#shown.has(s)) changed = true;
-        this.#shown.add(s);
+      const { sessionId, sentId } = fromBinary(SendMessageSchema, s.payload);
+      if (sessionId === session && settled.has(sentId)) {
+        if (!this.#settled.has(s)) changed = true;
+        this.#settled.add(s);
         if (s.takenAtMs === undefined) continue;
         this.#held.delete(key);
         changed = true;
@@ -392,7 +394,7 @@ export class KeptCommands {
     }
     if (this.#held.get(key) !== s) return out;
     if (out.accepted) this.#memory.delete(key);
-    if (out.accepted && this.#showsUntilSeen(s)) {
+    if (out.accepted && this.#waitsForOutcome(s)) {
       void this.#delete(key);
       this.#take(key, s);
     } else if (out.accepted || heard) {
@@ -408,15 +410,13 @@ export class KeptCommands {
     return out;
   }
 
-  // #showsUntilSeen says whether s, taken, stays shown until the
-  // conversation shows it: a message the Node keeps by its sentId on a
-  // queue entry or turn. A steer is handed to the turn at once, with no
-  // place to be seen by, so it is let go as it is taken.
-  #showsUntilSeen(s: Stored): boolean {
-    if (this.#shown.has(s)) return false;
+  // Accepted copies wait for a durable Node outcome, including steers
+  // whose transient queue entry may never reach this client.
+  #waitsForOutcome(s: Stored): boolean {
+    if (this.#settled.has(s)) return false;
     try {
       const m = fromBinary(SendMessageSchema, s.payload);
-      return m.sentId !== "" && !m.steer;
+      return m.sentId !== "";
     } catch {
       return false;
     }

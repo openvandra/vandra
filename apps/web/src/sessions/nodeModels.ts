@@ -50,12 +50,14 @@ import { nodeSync } from "./nodeSync.ts";
 
 // emptyNodeModel is a model of a Node yet to be mirrored. Given the Node's
 // key, the messages written to it are kept until it takes them.
-export function emptyNodeModel(client: Remote, node?: string) {
+export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: string }) {
   const direct = new AppCommands(client);
   const kept =
-    node === undefined
+    keptBy === undefined
       ? undefined
-      : new KeptCommands(node, client, Date.now, (data) => direct.upload(data));
+      : new KeptCommands(keptBy.node, keptBy.sender, client, Date.now, (data) =>
+          direct.upload(data),
+        );
   return {
     client,
     commands: new AppCommands(
@@ -161,7 +163,7 @@ interface Held {
 // Reconcile by client so path and roster changes never reset live mirrors.
 // Each Node's mirrors start from what was kept of them, so a Node out of
 // reach still shows as it last was.
-export function useNodeModels(nodes: NodeClient[]): Map<string, NodeModel> {
+export function useNodeModels(nodes: NodeClient[], sender: string): Map<string, NodeModel> {
   const held = useRef(new Map<string, Held>());
   const [models, setModels] = useState(new Map<string, NodeModel>());
   useEffect(() => {
@@ -169,13 +171,13 @@ export function useNodeModels(nodes: NodeClient[]): Map<string, NodeModel> {
       setModels(new Map([...held.current].map(([key, { model }]) => [key, { ...model }])));
     const clients = new Map(nodes.map(({ entry, client }) => [entry.key, client]));
     for (const [key, value] of held.current) {
-      if (clients.get(key) === value.model.client) continue;
+      if (clients.get(key) === value.model.client && value.model.kept?.sender === sender) continue;
       release(key, value);
       held.current.delete(key);
     }
     for (const { entry, client } of nodes) {
       if (held.current.has(entry.key)) continue;
-      const model = emptyNodeModel(client, entry.key);
+      const model = emptyNodeModel(client, { node: entry.key, sender });
       const h: Held = { model, mirrors: [], keeping: new Map() };
       void model.kept?.start(() => {
         model.unsent = model.kept?.unsent() ?? [];
@@ -217,7 +219,7 @@ export function useNodeModels(nodes: NodeClient[]): Map<string, NodeModel> {
       });
     }
     publish();
-  }, [nodes]);
+  }, [nodes, sender]);
   useEffect(() => {
     const flush = () => {
       for (const [key, h] of held.current) keepNow(key, h);
