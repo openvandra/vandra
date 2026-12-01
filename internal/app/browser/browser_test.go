@@ -148,6 +148,7 @@ func TestFramesShowThePageAndInputReachesIt(t *testing.T) {
 	if value != "hi 你" {
 		t.Fatalf("input holds %q", value)
 	}
+
 	if err := p.Unwatch(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +242,7 @@ func TestABrowserDrivenThroughAPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Settle(ctx, time.Second)
 	var title string
 	if err := p.Evaluate(ctx, "document.title", &title); err != nil || title != "t" {
 		t.Fatalf("title %q, %v", title, err)
@@ -292,6 +294,7 @@ func TestAnAgentActsOnTheOutline(t *testing.T) {
 	if err := p.Click(ctx, box); err != nil {
 		t.Fatal(err)
 	}
+	p.Settle(ctx, time.Second)
 	var title string
 	if err := p.Evaluate(ctx, "document.title", &title); err != nil || title != "hi Ada" {
 		t.Fatalf("title %q, %v", title, err)
