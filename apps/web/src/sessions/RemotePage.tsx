@@ -11,7 +11,7 @@ import {
   type PageView,
   viewBrowserPage,
 } from "@vandra/app";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrowserAgent, BrowserConsoleMessage, BrowserRemote } from "@/components/browser";
 import { MediaBridge } from "./MediaBridge.tsx";
 import { RemoteVideo, videoCodecs } from "./remoteVideo.ts";
@@ -80,7 +80,7 @@ export function RemotePage({
   const tab = useNodePage(client, url, adopt, feed);
   // Looked at, or hearing or seeing this device: the view stays open.
   const sending = !!(media?.sendAudio || media?.sendVideo);
-  useView(client, shown || sending ? tab : undefined, viewFeed);
+  useView(client, shown || sending ? tab : undefined, viewFeed, shown);
   return (
     <MediaBridge state={shown || sending ? media : undefined} send={send} site={siteOf(url)} />
   );
@@ -142,7 +142,9 @@ function useNodePage(
 
 // useView streams page tab while there is one, looking again after the
 // connection is lost.
-function useView(client: Remote, tab: string | undefined, feed: ViewFeed) {
+function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visible: boolean) {
+  const active = useRef(visible);
+  active.current = visible;
   // biome-ignore lint/correctness/useExhaustiveDependencies: feed is stable by contract
   useEffect(() => {
     if (!tab) return;
@@ -218,6 +220,10 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed) {
               urls.push(src);
               while (urls.length > 2) URL.revokeObjectURL(urls.shift()!);
               remote.frame = { src, width: f.width, height: f.height };
+            } else if (s.kind.case === "clipboard") {
+              if (active.current && document.hasFocus())
+                void navigator.clipboard?.writeText(s.kind.value).catch(() => {});
+              continue;
             } else if (s.kind.case === "cursor") {
               remote.cursor = s.kind.value;
             } else if (s.kind.case === "caret") {

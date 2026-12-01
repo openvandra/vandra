@@ -29,6 +29,17 @@ describe("browserInput", () => {
     expect(cancelled).toMatchObject({ case: "composition", value: { text: "" } });
   });
 
+  it("keeps paste separate from committed input so page paste handlers run", () => {
+    expect(browserInput({ type: "paste", text: "pasted" })?.kind).toEqual({
+      case: "clipboard",
+      value: "pasted",
+    });
+    expect(browserInput({ type: "text", text: "typed" })?.kind).toEqual({
+      case: "text",
+      value: "typed",
+    });
+  });
+
   it("scrolls by pixels however the wheel counts", () => {
     const k = browserInput({
       type: "wheel",

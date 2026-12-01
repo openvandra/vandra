@@ -85,7 +85,7 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 	}
 	ctx, cancel := context.WithTimeout(ctx, browserCall)
 	defer cancel()
-	text, err := t.page.Selected(ctx)
+	text, err := t.page.Copy(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +263,11 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 	case *apppb.BrowserInput_Keyframe:
 		t.streamKey(ctx)
 		return nil
+	case *apppb.BrowserInput_Clipboard:
+		if len(k.Clipboard) > 1<<20 {
+			return invalid("clipboard text exceeds 1 MiB")
+		}
+		return t.page.Paste(ctx, k.Clipboard)
 	case *apppb.BrowserInput_Text:
 		return t.page.Insert(ctx, k.Text)
 	case *apppb.BrowserInput_Resize:

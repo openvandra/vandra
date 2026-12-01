@@ -1,0 +1,79 @@
+(() => {
+  if (window.top !== window || window.__vandraClipboard) return;
+  const limit = 1 << 20;
+  let text = "";
+  const set = (value) => {
+    if (new TextEncoder().encode(value).length > limit)
+      throw new DOMException("Clipboard text exceeds 1 MiB", "QuotaExceededError");
+    text = value;
+    document.dispatchEvent(
+      new CustomEvent("vandraClipboard", {
+        detail: JSON.stringify({ t: "clipboard", text }),
+      }),
+    );
+  };
+  const selected = () => {
+    const el = document.activeElement;
+    return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+      ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
+      : String(getSelection() || "");
+  };
+  for (const type of ["copy", "cut"]) {
+    document.addEventListener(
+      type,
+      (event) => {
+        const fallback = selected();
+        queueMicrotask(() => {
+          const value = event.defaultPrevented
+            ? (event.clipboardData?.getData("text/plain") ?? "")
+            : fallback;
+          try {
+            set(value);
+          } catch {}
+        });
+      },
+      true,
+    );
+  }
+  const api = navigator.clipboard;
+  if (api) {
+    api.writeText = async (value) => set(String(value));
+    api.readText = async () => text;
+    api.write = async (items) => {
+      const item = items.find((item) => item.types.includes("text/plain"));
+      if (!item) throw new DOMException("Only plain text is supported", "NotSupportedError");
+      set(await (await item.getType("text/plain")).text());
+    };
+    api.read = async () => [
+      new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }) }),
+    ];
+  }
+  window.__vandraClipboard = {
+    copy: async () => {
+      const fallback = selected();
+      const data = new DataTransfer();
+      const event = new ClipboardEvent("copy", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: data,
+      });
+      const native = (document.activeElement || document.body).dispatchEvent(event);
+      set(native ? fallback : data.getData("text/plain"));
+      await Promise.resolve();
+      return text;
+    },
+    paste: (value) => {
+      // A paste from a viewer is not a new copy to broadcast back.
+      text = value;
+      const data = new DataTransfer();
+      data.setData("text/plain", value);
+      const event = new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: data,
+      });
+      if ((document.activeElement || document.body).dispatchEvent(event))
+        document.execCommand("insertText", false, value);
+    },
+  };
+})();

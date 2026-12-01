@@ -33,6 +33,13 @@ var helper = `(() => {
       if (m.t === "media" || m.t === "media-end") tell(m);
     } catch {}
   });
+  document.addEventListener("vandraClipboard", (e) => {
+    try {
+      const m = JSON.parse(e.detail);
+      if (m.t === "clipboard" && typeof m.text === "string" && m.text.length <= 1 << 20)
+        tell({ t: "clipboard", text: m.text });
+    } catch {}
+  });
   window.__vandraNext = () => told.length ? told.splice(0) : new Promise((resolve) => {
     const done = () => { wake = null; clearTimeout(timer); resolve(told.splice(0)); };
     const timer = setTimeout(done, 20000);
@@ -87,9 +94,11 @@ var cursorHelper string
 // Seen is what the helper saw.
 type Seen struct {
 	// Kind is "cursor", "caret", "select", "media" (the page asks for a
-	// microphone or camera) or "media-end" (it stopped every track).
+	// microphone or camera), "media-end" (it stopped every track), or
+	// "clipboard" (newly copied text).
 	Kind   string
 	Cursor string
+	Text   string
 	// Box is the caret's or the select's; nil for no caret.
 	Box      *Box
 	Options  []Option
@@ -129,6 +138,12 @@ func (p *Page) instrument(ctx context.Context) error {
 		return err
 	}
 	if err := p.Inspect(ctx, helper, nil); err != nil {
+		return err
+	}
+	if err := p.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": clipboard}, nil); err != nil {
+		return err
+	}
+	if err := p.Evaluate(ctx, clipboard, nil); err != nil {
 		return err
 	}
 	return p.Evaluate(ctx, media, nil)
@@ -173,9 +188,10 @@ func (p *Page) listen() {
 // told passes on one thing the helper saw.
 func (p *Page) told(raw json.RawMessage) {
 	var m struct {
-		T string `json:"t"`
-		C string `json:"c"`
-		B *struct {
+		T    string `json:"t"`
+		C    string `json:"c"`
+		Text string `json:"text"`
+		B    *struct {
 			X, Y, W, H float64
 		} `json:"b"`
 		M  bool   `json:"m"`
@@ -192,7 +208,7 @@ func (p *Page) told(raw json.RawMessage) {
 	if json.Unmarshal(raw, &m) != nil || p.seen == nil {
 		return
 	}
-	s := Seen{Kind: m.T, Cursor: m.C, Multiple: m.M, Ask: m.ID, Audio: m.A, Video: m.V}
+	s := Seen{Kind: m.T, Cursor: m.C, Text: m.Text, Multiple: m.M, Ask: m.ID, Audio: m.A, Video: m.V}
 	if m.B != nil {
 		s.Box = &Box{m.B.X, m.B.Y, m.B.W, m.B.H}
 	}

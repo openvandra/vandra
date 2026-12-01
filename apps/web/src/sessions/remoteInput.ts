@@ -80,8 +80,9 @@ export function browserInput(input: BrowserRemoteInput): BrowserInput | undefine
         },
       });
     case "text":
-    case "paste":
       return of({ kind: { case: "text", value: input.text } });
+    case "paste":
+      return of({ kind: { case: "clipboard", value: input.text } });
     case "resize":
       return of({
         kind: {

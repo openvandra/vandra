@@ -119,7 +119,7 @@ func (v *viewer) take() []*apppb.BrowserScreen {
 }
 
 // screenKinds are sent in this order: the frame last, as the largest.
-var screenKinds = []string{"dialog", "select", "media", "agent", "cursor", "caret", "console", "frame"}
+var screenKinds = []string{"dialog", "select", "media", "agent", "clipboard", "cursor", "caret", "console", "frame"}
 
 // show tells every viewer s, the latest of its kind.
 func (t *tab) show(kind string, s *apppb.BrowserScreen) {
@@ -140,6 +140,16 @@ func (t *tab) seen(s browser.Seen) {
 		return &apppb.BrowserBox{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
 	}
 	switch s.Kind {
+	case "clipboard":
+		if len(s.Text) > 1<<20 {
+			return
+		}
+		// Clipboard changes are events, never replayed to a joining viewer.
+		t.mu.Lock()
+		for v := range t.viewers {
+			v.put("clipboard", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Clipboard{Clipboard: s.Text}})
+		}
+		t.mu.Unlock()
 	case "cursor":
 		t.show("cursor", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Cursor{Cursor: s.Cursor}})
 	case "caret":
