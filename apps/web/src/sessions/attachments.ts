@@ -11,6 +11,7 @@ import type { Failed } from "./uploadFailure.ts";
 // uploading, uploaded as blob, or failed. A file of any size is taken: it
 // is streamed to the Node, which refuses one only if its disk is full.
 export type Upload = {
+  uploadedAt?: number;
   // Restored blobs need no local File.
   file?: File;
   // preview is an object URL of an image, while the chip may show it.
@@ -100,7 +101,7 @@ export function useUploads(
       });
       void u.pending.then(
         (blob) => {
-          if (target.current === scope) update(id, { state: "done", blob });
+          if (target.current === scope) update(id, { state: "done", blob, uploadedAt: Date.now() });
         },
         (err: Error) => {
           if (target.current === scope) update(id, { state: "error", error: failed(err) });
@@ -122,7 +123,8 @@ export function useUploads(
       subscriptions.push(() => u.progressListeners?.delete(progress));
       void u.pending?.then(
         (blob) => {
-          if (mounted && target.current === scope) update(id, { state: "done", blob });
+          if (mounted && target.current === scope)
+            update(id, { state: "done", blob, uploadedAt: Date.now() });
         },
         (err: Failed) => {
           if (mounted && target.current === scope)

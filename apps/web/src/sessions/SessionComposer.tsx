@@ -74,7 +74,8 @@ export function useComposerState(
   machine = "",
   keep?: string,
 ) {
-  const [generation] = useState(draftGeneration);
+  const generation = useRef<ReturnType<typeof draftGeneration> | null>(null);
+  if (!generation.current) generation.current = draftGeneration(keep);
   const [kept] = useState(() => (keep ? takeDraft(keep) : undefined));
   // The draft lives outside React state, so a keystroke renders only the
   // boxes that show it, not the conversation that holds them.
@@ -89,18 +90,24 @@ export function useComposerState(
   uploads.current = files.uploads;
   useEffect(() => {
     if (!keep) return;
-    const save = () =>
-      keepDraft(keep, { value: draft.get(), uploads: uploads.current }, generation);
-    const unsubscribe = draft.subscribe(save);
+    const save = (edit = false) => {
+      generation.current = keepDraft(
+        keep,
+        { value: draft.get(), uploads: uploads.current },
+        generation.current!,
+        edit,
+      );
+    };
+    const unsubscribe = draft.subscribe(() => save(true));
     return () => {
       unsubscribe();
       save();
     };
-  }, [keep, draft, generation]);
+  }, [keep, draft]);
   // A file uploaded meanwhile is kept with it, by its blob.
   useEffect(() => {
-    if (keep) keepDraft(keep, { value: draft.get(), uploads: files.uploads }, generation);
-  }, [keep, draft, files.uploads, generation]);
+    if (keep) keepDraft(keep, { value: draft.get(), uploads: files.uploads }, generation.current!);
+  }, [keep, draft, files.uploads]);
   // Each message waits for the one before to be accepted, so that the
   // Node queues them in the order they were sent.
   const sending = useRef<Promise<unknown>>(Promise.resolve());
