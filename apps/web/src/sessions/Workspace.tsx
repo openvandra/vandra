@@ -184,11 +184,11 @@ export function Workspace({
     [model.limits, models, selected.entry.key],
   );
   const connection = entry.entry.state;
-  // Where the user put the sidebar's rows, a move shown until kept.
-  const { placed, projectRanks, arrange, pin } = useArrangement(models);
+  // Submit sidebar moves to their Nodes.
+  const { arrange, pin } = useArrangement(models);
   const views = useMemo(
-    () => nodeProjects(nodes, models, { here: entryKey, placed, projectRanks }),
-    [nodes, models, entryKey, placed, projectRanks],
+    () => nodeProjects(nodes, models, { here: entryKey }),
+    [nodes, models, entryKey],
   );
   const mentionable = useMemo(
     () =>

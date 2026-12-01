@@ -21,21 +21,16 @@ export type Placed = { pinned: boolean; rank: bigint };
 // only from the agents' own history are left out unless withHistory. Where
 // there are several Nodes, a conversation on another than here is marked
 // with its machine. Each list is as the user arranged it (arrange.ts), the
-// pinned conversations in a list of their own; placed and projectRanks, by
-// scoped id, stand for what the Nodes have yet to say of a move just made.
+// pinned conversations in a list of their own, following the Nodes' state.
 export function nodeProjects(
   nodes: NodeClient[],
   models: Map<string, NodeModel>,
   {
     here,
     withHistory = false,
-    placed,
-    projectRanks,
   }: {
     here?: string;
     withHistory?: boolean;
-    placed?: ReadonlyMap<string, Placed>;
-    projectRanks?: ReadonlyMap<string, bigint>;
   } = {},
 ) {
   const sources = nodes.flatMap(({ entry }) => {
@@ -63,7 +58,7 @@ export function nodeProjects(
   const order = new Map(started.map(({ id }, i) => [id, i]));
   const placeOf = (id: string): Placed => {
     const row = byId.get(id)?.row;
-    return placed?.get(id) ?? { pinned: row?.pinned ?? false, rank: row?.rank ?? 0n };
+    return { pinned: row?.pinned ?? false, rank: row?.rank ?? 0n };
   };
   // A list of conversations as the user arranged it.
   const arranged = <T extends { id: string }>(list: T[]) =>
@@ -126,7 +121,7 @@ export function nodeProjects(
             return {
               ...project,
               id,
-              rank: projectRanks?.get(id) ?? row?.rank ?? 0n,
+              rank: row?.rank ?? 0n,
               added: row !== undefined && !row.hidden,
               conversations: arranged(
                 project.conversations.map((c) => conversation(node.key, c.id)),

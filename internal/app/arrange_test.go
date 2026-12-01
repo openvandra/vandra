@@ -1,6 +1,10 @@
 package app
 
 import (
+	"errors"
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"google.golang.org/protobuf/proto"
 	"path/filepath"
 	"testing"
 
@@ -29,6 +33,7 @@ func TestSessionsKeepWhereTheUserPlacedThem(t *testing.T) {
 	}
 
 	for _, bad := range []*apppb.ArrangeSessions{
+		{Sessions: []*apppb.SessionPlace{{SessionId: "invalid", Rank: 1}}},
 		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: -1}}},
 		{Sessions: []*apppb.SessionPlace{{SessionId: sid, Rank: maxRank + 1}}},
 		{Sessions: make([]*apppb.SessionPlace, maxArranged+1)},
@@ -77,5 +82,31 @@ func TestProjectsKeepWhereTheUserPlacedThem(t *testing.T) {
 		{Projects: make([]*apppb.ProjectPlace, maxArranged+1)},
 	} {
 		f.reject("invalid", "projects.arrange", bad)
+	}
+}
+
+func TestOnlyDevicesArrangeTheSidebar(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	for _, peer := range []keywire.Peer{{Role: keywire.RoleGuest}, {Role: keywire.RoleOwner, Node: keywire.NodeID{9}}} {
+		for name, payload := range map[string]proto.Message{
+			"sessions.arrange": &apppb.ArrangeSessions{Sessions: []*apppb.SessionPlace{{SessionId: sid, Pinned: true, Rank: 1}}},
+			"projects.arrange": &apppb.ArrangeProjects{Projects: []*apppb.ProjectPlace{{Path: "/synthetic/project", Rank: 1}}},
+		} {
+			b, err := proto.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = f.srv.Update(f.ctx, func(tx state.Tx) error {
+				return f.app.commands()[name](f.ctx, state.Call{Tx: tx, Peer: peer, Payload: b})
+			})
+			var rejection *state.Rejection
+			if !errors.As(err, &rejection) || rejection.Code != "forbidden" {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+	}
+	if s := f.session(sid); s.GetPinned() || s.GetRank() != 0 {
+		t.Fatal("rejected arrangement changed session")
 	}
 }

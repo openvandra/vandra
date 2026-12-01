@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -16,11 +17,17 @@ const (
 
 // arrangeSessions places sessions as the user dragged them: pinned or not,
 // and where in their list. A session gone meanwhile is left out.
-func (a *App) arrangeSessions(tx state.Tx, m *apppb.ArrangeSessions) error {
+func (a *App) arrangeSessions(tx state.Tx, peer keywire.Peer, m *apppb.ArrangeSessions) error {
+	if !device(peer) {
+		return forbidden()
+	}
 	if len(m.GetSessions()) > maxArranged {
 		return invalid("at most 1000 sessions are arranged at once")
 	}
 	for _, p := range m.GetSessions() {
+		if !validID(p.GetSessionId()) {
+			return invalid("session id must be 26 lowercase base32 characters")
+		}
 		if p.GetRank() < 0 || p.GetRank() > maxRank {
 			return invalid("a rank is from 0 to 1000000")
 		}
@@ -47,7 +54,10 @@ func (a *App) arrangeSessions(tx state.Tx, m *apppb.ArrangeSessions) error {
 // arrangeProjects places projects as the user dragged them. A directory
 // listed for its sessions alone is added, to keep its place; one that is
 // not a directory now has none to keep, and is left out.
-func (a *App) arrangeProjects(tx state.Tx, m *apppb.ArrangeProjects) error {
+func (a *App) arrangeProjects(tx state.Tx, peer keywire.Peer, m *apppb.ArrangeProjects) error {
+	if !device(peer) {
+		return forbidden()
+	}
 	if len(m.GetProjects()) > maxArranged {
 		return invalid("at most 1000 projects are arranged at once")
 	}

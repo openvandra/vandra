@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ProjectSchema, SessionSchema, scopedId } from "@vandra/app";
+import { ProjectSchema, SessionSchema } from "@vandra/app";
 import { expect, it } from "vitest";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -48,14 +48,4 @@ it("lists each list as the user arranged it, the pinned apart", () => {
   expect(ids(views.projects[0]!.conversations)).toEqual(["three", "two", "one"]);
   expect(ids(views.pinned)).toEqual(["pinned"]);
   expect(ids(views.loose)).toEqual(["loose"]);
-});
-
-it("shows a move the Nodes have yet to say of", () => {
-  const views = nodeProjects(nodes, models(sessions), {
-    placed: new Map([[scopedId(key, "one"), { pinned: true, rank: 2n }]]),
-    projectRanks: new Map([[scopedId(key, "/w/zed"), 2n]]),
-  });
-  expect(ids(views.pinned)).toEqual(["pinned", "one"]);
-  expect(ids(views.projects[0]!.conversations)).toEqual(["three", "two"]);
-  expect(views.projects.map((p) => p.path)).toEqual(["/w/app", "/w/lib", "/w/zed"]);
 });
