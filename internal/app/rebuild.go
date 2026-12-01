@@ -64,7 +64,11 @@ func (a *App) restore(ctx context.Context, id string) error {
 			return err
 		}
 		cur.Removed = false
-		cur.Checkout, cur.Home = a.place(cwd)
+		cur.Checkout, cur.Home, err = a.placeIn(tx, cwd)
+		if err != nil {
+			return err
+		}
+		cur.Branch = ""
 		if cur.Checkout != "" {
 			cur.Branch = branchOf(cwd)
 		}

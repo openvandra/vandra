@@ -18,11 +18,15 @@ func (a *App) withDefaults(ctx context.Context, c starter, in *startArgs) error 
 	if in.From != "" {
 		return nil
 	}
-	project := ""
-	if cwd := cmp.Or(in.Cwd, c.cwd); cwd != "" {
-		project = realDir(a.projectOf(cwd))
-	}
 	return a.srv.Update(ctx, func(tx state.Tx) error {
+		project := ""
+		if cwd := cmp.Or(in.Cwd, c.cwd); cwd != "" {
+			checkout, _, err := a.placeIn(tx, cwd)
+			if err != nil {
+				return err
+			}
+			project = realDir(cmp.Or(checkout, cwd))
+		}
 		network, err := loadChildDefaults(tx, childDefaults, childDefaultsID)
 		if err != nil {
 			return err

@@ -35,8 +35,6 @@ const (
 	hourDays = 400
 	// maxModels bounds the models of one session's usage.
 	maxModels = 64
-	// maxPlaces bounds the dirs whose checkouts are remembered.
-	maxPlaces = 4096
 )
 
 // ledger sums what the agents' models used, from their records, into the
@@ -65,8 +63,6 @@ type ledger struct {
 	read bool
 	// passed marks that a pass has listed the files once.
 	passed bool
-	// places are the main checkouts of the dirs hours were spent in.
-	places map[string]string
 }
 
 // ledgerFile is how far one file has been read, and its meter's state.
@@ -87,7 +83,6 @@ func newLedger() *ledger {
 		seen:     map[uint64]struct{}{},
 		sessions: map[string]*apppb.SessionUsage{},
 		hours:    map[string]*apppb.HourUsage{},
-		places:   map[string]string{},
 		dirty:    map[string]struct{}{},
 		latest:   map[string]time.Time{},
 		rooted:   map[string]bool{},
@@ -414,23 +409,14 @@ func count(m *apppb.ModelUsage, t Tokens, cost float64, priced bool) {
 	}
 }
 
-// publish writes the rows that changed, deleting those no longer summed.
-// checkoutOf is the main checkout of dir, where hour row id was spent,
-// looked up once a dir. A worktree removed since keeps the checkout its
-// row was published with while it was there.
+// checkoutOf reads project ownership in the publishing transaction. A
+// removed worktree keeps the checkout its hour row was published with.
 func (l *ledger) checkoutOf(a *App, tx state.Tx, id, dir string) (string, error) {
-	if c, ok := l.places[dir]; ok && c != "" {
-		return c, nil
+	c, _, err := a.placeIn(tx, dir)
+	if err != nil {
+		return "", err
 	}
-	if len(l.places) >= maxPlaces {
-		clear(l.places)
-	}
-	c, ok := l.places[dir]
-	if !ok {
-		c, _ = a.place(dir)
-		l.places[dir] = c
-	}
-	if c != "" {
+	if c != "" || dirExists(dir) {
 		return c, nil
 	}
 	b, ok, err := tx.Get(usageHours, id)
@@ -440,9 +426,6 @@ func (l *ledger) checkoutOf(a *App, tx state.Tx, id, dir string) (string, error)
 	old := &apppb.HourUsage{}
 	if err := proto.Unmarshal(b, old); err != nil {
 		return "", err
-	}
-	if old.GetCwd() == dir && old.GetCheckout() != "" {
-		l.places[dir] = old.GetCheckout()
 	}
 	return old.GetCheckout(), nil
 }

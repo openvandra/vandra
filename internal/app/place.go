@@ -97,8 +97,7 @@ func agentCheckoutOf(dir string) string {
 	return checkout
 }
 
-// place marks where dir is: a worktree's main checkout, unless it is a
-// project of its own, and whether it is the user's home directory.
+// place is cached placement for read-only views. Writes use placeIn.
 func (a *App) place(dir string) (checkout string, home bool) {
 	if checkout = worktreeCheckout(dir); checkout != "" && a.ownProject(dir) {
 		checkout = ""

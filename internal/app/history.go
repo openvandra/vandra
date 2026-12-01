@@ -62,7 +62,7 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 	if len(past) > maxHistory {
 		past = past[:maxHistory]
 	}
-	// Looked at before the update, which holds the store while it runs.
+	// Project ownership is read inside the publishing transaction.
 	type where struct {
 		checkout string
 		home     bool
@@ -79,18 +79,7 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 		gone[dir] = !dirExists(dir)
 		return gone[dir]
 	}
-	for i, p := range past {
-		places[i].checkout, places[i].home = a.place(p.Cwd)
-		if p.Cwd == "" {
-			continue
-		}
-		dir := places[i].checkout
-		if dir == "" {
-			dir = p.Cwd
-		}
-		places[i].gone = isGone(dir)
-		places[i].removed = isGone(p.Cwd)
-	}
+
 	var outside map[string]*apppb.Elsewhere
 	if o := a.outside.Load(); o != nil {
 		outside = *o
@@ -99,6 +88,19 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		clear(listed)
 		for i, p := range past {
+			var err error
+			places[i].checkout, places[i].home, err = a.placeIn(tx, p.Cwd)
+			if err != nil {
+				return err
+			}
+			if p.Cwd != "" {
+				dir := places[i].checkout
+				if dir == "" {
+					dir = p.Cwd
+				}
+				places[i].gone = isGone(dir)
+				places[i].removed = isGone(p.Cwd)
+			}
 			if p.Native == "" || len(p.Native) > maxNative {
 				continue
 			}
