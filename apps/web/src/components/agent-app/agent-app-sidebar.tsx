@@ -362,9 +362,11 @@ function useGo(navigation: Navigation, target: AppTarget) {
 
 /**
  * Under a project's name, past its folder: its conversations' rows; a
- * conversation's icon, if any, takes the folder's place instead.
+ * conversation's icon, if any, takes the folder's place instead. On a
+ * touch screen the leading icons' column is 32px, room for a fold's
+ * finger before the title, so every row's title starts in one column.
  */
-const nested = "ps-8"
+const nested = "ps-8 pointer-coarse:ps-12"
 
 /**
  * A row whose mark asks for the reader (running, waiting for them, or
@@ -730,8 +732,7 @@ function ConversationRow({
               data-slot="conversation-icon"
               aria-hidden="true"
               className={cn(
-                "w-4 shrink-0 text-muted-foreground *:size-4",
-                folded > 0 && "pointer-coarse:w-8",
+                "w-4 shrink-0 text-muted-foreground *:size-4 pointer-coarse:w-8",
                 two ? firstLine : "flex",
                 folded > 0 &&
                   "pointer-fine:group-hover/menu-item:opacity-0 group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0"
