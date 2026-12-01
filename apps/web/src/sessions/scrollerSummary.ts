@@ -8,15 +8,15 @@ export function scrollerSummary(
 ): string | undefined {
   const phrases: string[] = [];
   if (queued > 0)
-    phrases.push(t(queued === 1 ? "scroller.queuedOne" : "scroller.queued", { n: String(queued) }));
+    phrases.push(t(queued === 1 ? "scroller.queuedOne" : "scroller.queued", { n: queued }));
   if (questions > 0)
     phrases.push(
-      t(questions === 1 ? "scroller.questionOne" : "scroller.questions", { n: String(questions) }),
+      t(questions === 1 ? "scroller.questionOne" : "scroller.questions", { n: questions }),
     );
   if (permissions > 0)
     phrases.push(
       t(permissions === 1 ? "scroller.permissionOne" : "scroller.permissions", {
-        n: String(permissions),
+        n: permissions,
       }),
     );
   return phrases.length

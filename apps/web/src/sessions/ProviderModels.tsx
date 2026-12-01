@@ -121,7 +121,7 @@ export function ProviderModels({
       description={
         <span className="tabular-nums">
           {offersListed
-            ? t("providers.allModels", { n: String(models.length) })
+            ? t("providers.allModels", { n: models.length })
             : served
                 .map((d) =>
                   served.length > 1
@@ -165,7 +165,7 @@ export function ProviderModels({
               <Item size="compact" role="listitem">
                 <ItemContent className="min-w-0">
                   <ItemTitle className="font-normal text-muted-foreground">
-                    {t("providers.allModels", { n: String(found.length) })}
+                    {t("providers.allModels", { n: found.length })}
                   </ItemTitle>
                 </ItemContent>
                 {served.length === 1 && (
@@ -183,7 +183,7 @@ export function ProviderModels({
                       <Switch
                         checked={allChosen(chosen, d, ids)}
                         disabled={ids.length === 0}
-                        aria-label={`${t("providers.allModels", { n: String(ids.length) })} · ${named(d)}`}
+                        aria-label={`${t("providers.allModels", { n: ids.length })} · ${named(d)}`}
                         onCheckedChange={(on) => onChange(choseAll(chosen, d, ids, on))}
                       />
                     </span>

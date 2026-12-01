@@ -9,7 +9,8 @@ import {
   turnId,
 } from "@vandra/app";
 import { mcpToolName } from "@/components/tool-call-data";
-import { t } from "../shared/messages.ts";
+import { formatNumber, numberFormat } from "../shared/format.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { type Entry, runningTurnStart } from "./model.ts";
 
 // unmarkedSteers are the agents whose steers look like prompts.
@@ -336,15 +337,14 @@ export function elsewhereSince(s: Session): number | undefined {
 // duration words a length of time as the turn's title shows it.
 export function duration(ms: number): string {
   const sec = Math.max(1, Math.round(ms / 1000));
-  if (sec < 60) return `${sec}s`;
+  if (sec < 60) return `${formatNumber(sec)}s`;
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ${sec % 60}s`;
-  return `${Math.floor(min / 60)}h ${min % 60}m`;
+  if (min < 60) return `${formatNumber(min)}m ${formatNumber(sec % 60)}s`;
+  return `${formatNumber(Math.floor(min / 60))}h ${formatNumber(min % 60)}m`;
 }
 
 // tokens words a count of tokens compactly: "1.2K".
-export const tokens = (n: number): string =>
-  new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+export const tokens = numberFormat({ notation: "compact", maximumFractionDigits: 1 });
 
 // callName names a call of a tool Vandra has no words for: the tool and
 // its title, or the tool alone when the title only repeats it.
@@ -360,8 +360,8 @@ export function callName(tool: string, title: string): string {
 export function clock(ms: number, now = new Date()): string {
   const at = new Date(ms);
   if (at.toDateString() === now.toDateString())
-    return at.toLocaleTimeString(undefined, { timeStyle: "short" });
-  return at.toLocaleString(undefined, {
+    return at.toLocaleTimeString(getMessageLocale(), { timeStyle: "short" });
+  return at.toLocaleString(getMessageLocale(), {
     month: "short",
     day: "numeric",
     ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

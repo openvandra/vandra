@@ -90,7 +90,7 @@ export function VoiceMachines({ nodes, held }: { nodes: NodeClient[]; held: Voic
           {nodes.map((n, i) => {
             const { url, latencyMs } = reachOf(reaches[i], held);
             const address = url === undefined ? undefined : url || t("voice.default");
-            const latency = t("voice.latency", { ms: String(latencyMs ?? 0) });
+            const latency = t("voice.latency", { ms: latencyMs ?? 0 });
             const at = address === undefined ? undefined : `${address} · ${latency}`;
             // On a phone a long address is cut, not its latency or the
             // machine's name.

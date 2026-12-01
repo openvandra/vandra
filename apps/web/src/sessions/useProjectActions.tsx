@@ -64,7 +64,7 @@ export function useProjectActions(models: Map<string, NodeModel>, selected: stri
     ).length;
     toast.add({
       title: t("project.removed", { name: folderName(project.path) }),
-      ...(n > 0 ? { description: t("project.removedConversations", { n: String(n) }) } : {}),
+      ...(n > 0 ? { description: t("project.removedConversations", { n }) } : {}),
       actionProps: {
         children: t("project.undo"),
         onClick: () => void add(node, project.path),

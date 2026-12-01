@@ -25,6 +25,7 @@ import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, DrawnMark, StepDots } from "../shared/Doodle.tsx";
 import { t } from "../shared/messages.ts";
 import { computer, type Found, firstLaunch, LocalNetworkDenied } from "../shared/shell.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
 import { networksOf } from "./foundNetworks.ts";
 import { JoinScene } from "./JoinScene.tsx";
@@ -55,6 +56,7 @@ type Step =
 // FirstLaunch is the macOS app's first page: start a new Network on this
 // Mac, or join one found on the local network or by an invite link.
 export function FirstLaunch() {
+  useMessages();
   const [step, setStep] = useState<Step>({ kind: "choose" });
   // rejoining is this machine leaving its Network for another, as the
   // person chose: what it starts with, should the join fail, is the Network

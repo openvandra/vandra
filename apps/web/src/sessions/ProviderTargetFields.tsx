@@ -31,13 +31,6 @@ import {
 // unset stands for no value in a Select, which needs one not empty.
 const unset = "-";
 
-const modes = [
-  { value: BaseMode.CHECKED, label: t("providers.mode.checked") },
-  { value: BaseMode.ROOT, label: t("providers.mode.root") },
-  { value: BaseMode.CORRECTED, label: t("providers.mode.corrected") },
-  { value: BaseMode.EXACT, label: t("providers.mode.exact") },
-];
-
 // ProviderTargetFields edits where an endpoint is: a catalogued provider's
 // site, region, endpoints and account values, or a relay's URL, and the
 // dialects it is used through, as the Node's resolution of it asks.
@@ -60,6 +53,12 @@ export function ProviderTargetFields({
   catalogName: (id: string) => string;
   onChange: (draft: TargetDraft) => void;
 }) {
+  const modes = [
+    { value: BaseMode.CHECKED, label: t("providers.mode.checked") },
+    { value: BaseMode.ROOT, label: t("providers.mode.root") },
+    { value: BaseMode.CORRECTED, label: t("providers.mode.corrected") },
+    { value: BaseMode.EXACT, label: t("providers.mode.exact") },
+  ];
   const choices = choicesOf(resolution?.problems ?? []);
   const offered = offeredDialects(draft, catalog, wanted);
   const resolved = (d: string) => resolution?.dialects.find((r) => r.dialect === d);

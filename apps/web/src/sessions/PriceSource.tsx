@@ -9,17 +9,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCollection } from "../node/hooks.ts";
+import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { relative } from "./PastSessions.tsx";
-
-// The sources a Node reads prices from: the catalog built in alone, or
-// with models.dev's prices for the models it does not price.
-const sources = [
-  { value: "catalog", label: t("prices.catalog") },
-  { value: "models.dev", label: t("prices.withModelsDev") },
-];
-
-const whole = new Intl.NumberFormat();
 
 // usePrices is where the Node reads its prices, as it says.
 export function usePrices(client: Remote): Prices | undefined {
@@ -34,12 +26,12 @@ export function pricesLine(p: Prices | undefined, now = Date.now()): string {
   // What is read from the web is named as it is.
   const name = p.source;
   if (p.error) return t("prices.failed", { source: name, error: p.error });
-  if (p.source === "catalog") return t("prices.fromCatalog", { n: whole.format(Number(p.models)) });
+  if (p.source === "catalog") return t("prices.fromCatalog", { n: formatNumber(Number(p.models)) });
   if (p.readMs === 0n) return t("prices.reading", { source: name });
   return t("prices.from", {
     source: name,
     when: relative(Number(p.readMs), now),
-    n: whole.format(Number(p.models)),
+    n: formatNumber(Number(p.models)),
   });
 }
 
@@ -52,6 +44,12 @@ export function PriceSource({
   prices: Prices | undefined;
   commands: AppCommands;
 }) {
+  // The sources a Node reads prices from: the catalog built in alone, or
+  // with models.dev's prices for the models it does not price.
+  const sources = [
+    { value: "catalog", label: t("prices.catalog") },
+    { value: "models.dev", label: t("prices.withModelsDev") },
+  ];
   const [error, setError] = useState("");
   return (
     <Select

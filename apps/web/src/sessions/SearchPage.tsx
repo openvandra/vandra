@@ -192,9 +192,7 @@ export function SearchPage({
                     <ItemMeta className="max-sm:hidden">{machine.name}</ItemMeta>
                   )}
                   <ItemMeta className="max-sm:hidden">
-                    {f.hit && f.hit.matches > 1
-                      ? t("search.matches", { n: String(f.hit.matches) })
-                      : ""}
+                    {f.hit && f.hit.matches > 1 ? t("search.matches", { n: f.hit.matches }) : ""}
                   </ItemMeta>
                   <ItemMeta>{f.atMs > 0 ? relative(f.atMs) : ""}</ItemMeta>
                 </Item>

@@ -20,6 +20,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { ceiling } from "./DayChart.tsx";
 import { GuestName } from "./GuestName.tsx";
@@ -36,7 +37,7 @@ import {
   sharingStats,
 } from "./sharing.ts";
 
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const date = dateTimeFormat({ month: "short", day: "numeric" });
 export function SharingOverview({
   shares,
   incoming,
@@ -90,16 +91,16 @@ export function SharingOverview({
             label: t("sharing.withMe"),
             value: stats.peopleWithMe,
             detail: t("sharing.peopleChats", {
-              people: String(stats.peopleWithMe),
-              chats: String(stats.conversationsWithMe),
+              people: stats.peopleWithMe,
+              chats: stats.conversationsWithMe,
             }),
           },
           {
             label: t("sharing.byMe"),
             value: stats.peopleByMe,
             detail: t("sharing.peopleChats", {
-              people: String(stats.peopleByMe),
-              chats: String(stats.conversationsByMe),
+              people: stats.peopleByMe,
+              chats: stats.conversationsByMe,
             }),
           },
           { label: t("sharing.activeNow"), value: stats.activeNow },
@@ -140,7 +141,7 @@ export function SharingOverview({
                     </ItemTitle>
                   </ItemContent>
                   <ItemMeta>
-                    {t("sharing.sent", { n: String(p.turns), views: String(p.views) })} ·{" "}
+                    {t("sharing.sent", { n: p.turns, views: p.views })} ·{" "}
                     {p.online
                       ? t("share.active")
                       : p.last
@@ -156,7 +157,7 @@ export function SharingOverview({
   );
 }
 function GuestActivity({ days }: { days: ReturnType<typeof sharingStats>["days"] }) {
-  const data = days.map((d) => ({ ...d, date: date.format(d.day) }));
+  const data = days.map((d) => ({ ...d, date: date(d.day) }));
   const top = ceiling(Math.max(...days.map((d) => d.turns + d.views)));
   return (
     <ChartContainer
@@ -177,8 +178,21 @@ function GuestActivity({ days }: { days: ReturnType<typeof sharingStats>["days"]
           tickLine={false}
           domain={[0, top]}
           allowDecimals={false}
+          tickFormatter={formatNumber}
         />
-        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartTooltip
+          content={({ active, label, payload }) => (
+            <ChartTooltipContent
+              active={active}
+              label={label}
+              payload={payload.map((item) =>
+                typeof item.value === "number"
+                  ? { ...item, value: formatNumber(item.value) }
+                  : item,
+              )}
+            />
+          )}
+        />
         <ChartLegend content={<ChartLegendContent />} />
         <Bar dataKey="turns" stackId="activity" fill="var(--color-turns)" radius={[0, 0, 4, 4]} />
         <Bar dataKey="views" stackId="activity" fill="var(--color-views)" radius={[4, 4, 0, 0]} />

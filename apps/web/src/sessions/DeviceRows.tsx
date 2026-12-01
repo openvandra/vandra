@@ -34,16 +34,16 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import styles from "../shared/BrandMark.module.css";
 import { BrandMark } from "../shared/BrandMark.tsx";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { relative } from "./PastSessions.tsx";
 import { lapsing, timeLeft } from "./temporary.ts";
 
 const date = (ms: bigint) =>
-  new Date(Number(ms)).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  new Date(Number(ms)).toLocaleDateString(getMessageLocale(), { month: "short", day: "numeric" });
 
 const until = (ms: bigint) =>
-  new Date(Number(ms)).toLocaleString(undefined, {
+  new Date(Number(ms)).toLocaleString(getMessageLocale(), {
     month: "short",
     day: "numeric",
     hour: "numeric",

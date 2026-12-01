@@ -18,17 +18,16 @@ import {
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import type { Scheme } from "../shared/colorScheme.ts";
 import { enterSends } from "../shared/enterKey.ts";
-import { t } from "../shared/messages.ts";
 import { colorScheme } from "../shared/theme.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import { PhoneInviteDialog } from "./PhoneInvite.tsx";
 import { useEnterSends } from "./useEnterSends.ts";
 
 const schemes: Scheme[] = ["system", "light", "dark"];
 
-// RailMore holds, on touch screens, what Enter does, which a keyboard
-// needs no choice of. In the bar at a sidebar's foot, an item like the
-// areas, it holds the theme and, with invite, connecting a phone too.
+// RailMore keeps device preferences available while a conversation is open.
 export function RailMore({ invite, bar = false }: { invite?: Remote | undefined; bar?: boolean }) {
+  const t = useMessages();
   const scheme = useSyncExternalStore(colorScheme.subscribe, () => colorScheme.scheme);
   const sends = useEnterSends();
   const [phone, setPhone] = useState(false);

@@ -44,7 +44,7 @@ export function ProjectChildDefaults({
     fact.agent || t("childDefaults.sameAgent"),
     ...(fact.agent ? [fact.model || t("childDefaults.auto")] : []),
     ...(fact.effort ? [fact.effort] : []),
-    ...(fact.custom > 0 ? [t("childDefaults.custom", { n: String(fact.custom) })] : []),
+    ...(fact.custom > 0 ? [t("childDefaults.custom", { n: fact.custom })] : []),
   ].join(" · ");
   const save = async () => {
     setPending(true);

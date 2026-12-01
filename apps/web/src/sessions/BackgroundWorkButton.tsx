@@ -45,7 +45,7 @@ export function BackgroundWorkButton({
             variant="ghost"
             size="sm"
             className="relative touch-target"
-            aria-label={t("work.label", { n: String(n) })}
+            aria-label={t("work.label", { n })}
           />
         }
       >

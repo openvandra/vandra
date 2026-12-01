@@ -18,7 +18,7 @@ export function RelayServing({ client }: { client: Remote }) {
         relays === undefined && !error
           ? undefined
           : count
-            ? t("relay.links", { n: String(connected), m: String(count) })
+            ? t("relay.links", { n: connected, m: count })
             : t("relay.off")
       }
       tone={tone}

@@ -97,7 +97,7 @@ export const ownOffLabel = (node: OwnNode) => {
   const n = ownOffCount(node);
   return n === ownAgents(node.agents).length
     ? t("providers.ownOff")
-    : t("providers.ownOffSome", { n: String(n) });
+    : t("providers.ownOffSome", { n });
 };
 
 // ownOffCount says how many of a Node's agents' own configurations are off.

@@ -35,7 +35,7 @@ export function HandoffDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl" closeLabel={t("markdown.close")}>
         <DialogHeader>
           <DialogTitle>{t("handoff.action")}</DialogTitle>
         </DialogHeader>

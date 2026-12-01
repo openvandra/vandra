@@ -88,7 +88,7 @@ export function PhoneInviteDialog({
 )) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent closeLabel={t("markdown.close")}>
         <DialogHeader>
           <DialogTitle>{t("devices.connectPhone")}</DialogTitle>
         </DialogHeader>

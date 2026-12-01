@@ -10,7 +10,7 @@ export function Plan({ steps }: { steps: PlanStepNow[] }) {
       items={steps.map((s) => ({ id: s.key, title: s.text, status: s.status }))}
       labels={
         {
-          done: (done, items) => t("plan.done", { done: String(done), items: String(items) }),
+          done: (done, items) => t("plan.done", { done, items }),
           status: {
             pending: t("plan.pending"),
             running: t("plan.running"),

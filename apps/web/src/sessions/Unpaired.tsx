@@ -19,8 +19,8 @@ import { pageRelay } from "../node/pageRelay.ts";
 import { BrandWait } from "../shared/BrandWait.tsx";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, DrawnMark } from "../shared/Doodle.tsx";
-import { t } from "../shared/messages.ts";
 import { shellDiscovery, shellPairing } from "../shared/shell.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
 import { AppUpdate } from "./AppUpdateSettings.tsx";
@@ -56,6 +56,7 @@ export function Unpaired({
   pairedBy?: string | undefined;
   onKnock: Knock;
 }) {
+  const t = useMessages();
   const icon = useOwnIcon();
   const pair = shellPairing();
   const read = link === undefined ? undefined : readLink(link);

@@ -26,7 +26,9 @@ import { Attachment, AttachmentContent, AttachmentTitle } from "@/components/ui/
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Message, MessageContent } from "@/components/ui/message";
 import type { LinkLoss } from "../node/retries.ts";
+import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { type MessageKey, t } from "../shared/messages.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
 import { callState, type Tasks, TasksContext } from "./backgroundTasks.ts";
 import { useOpenCommand } from "./CommandPages.tsx";
@@ -56,13 +58,12 @@ import { outputPage } from "./viewers.tsx";
 
 type Tool = Entry & { kind: "tool" };
 
-const whole = new Intl.NumberFormat();
-const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "medium" });
+const fullDate = dateTimeFormat({ dateStyle: "full", timeStyle: "medium" });
 
 // Calls of kinds the turn does not word itself, counted for a run's line.
 const kinds = {
-  web: (n: number) => (n === 1 ? t("tool.webOnce") : t("tool.webCount", { n: String(n) })),
-  agent: (n: number) => (n === 1 ? t("tool.agentOne") : t("tool.agentCount", { n: String(n) })),
+  web: (n: number) => (n === 1 ? t("tool.webOnce") : t("tool.webCount", { n })),
+  agent: (n: number) => (n === 1 ? t("tool.agentOne") : t("tool.agentCount", { n })),
 };
 
 const own: Partial<Record<ToolKind, { kind: keyof typeof kinds; verb: "fetch" | "delegate" }>> = {
@@ -186,7 +187,7 @@ function taskFacts(news: TaskNews): string | undefined {
   const facts = [
     news.durationMs > 0 ? duration(news.durationMs) : "",
     news.toolUses > 0
-      ? t(news.toolUses === 1 ? "task.tool" : "task.tools", { n: String(news.toolUses) })
+      ? t(news.toolUses === 1 ? "task.tool" : "task.tools", { n: news.toolUses })
       : "",
     news.tokens > 0 ? t("task.tokens", { n: tokens(news.tokens) }) : "",
   ].filter(Boolean);
@@ -442,6 +443,7 @@ export const TurnView = memo(function TurnView({
   // onFork copies the conversation through the item at, the turn's last.
   onFork?: (at: string) => void;
 }) {
+  useMessages();
   const show = useShow();
   const openCommand = useOpenCommand();
   const tasks = useContext(TasksContext);
@@ -468,7 +470,7 @@ export const TurnView = memo(function TurnView({
   const read = running ? [] : sources(row.entries);
   const at = onFork && forkPoint(row);
   const time = ended !== undefined && (
-    <AgentTurnFact tooltip={fullDate.format(ended)}>
+    <AgentTurnFact tooltip={fullDate(ended)}>
       <time dateTime={new Date(ended).toISOString()}>{clock(ended)}</time>
     </AgentTurnFact>
   );
@@ -476,7 +478,7 @@ export const TurnView = memo(function TurnView({
     <Message>
       <MessageContent>
         <AgentTurn
-          labels={turnLabels}
+          labels={turnLabels()}
           id={row.id}
           status={row.state}
           parts={timedSteers(
@@ -545,9 +547,7 @@ export const TurnView = memo(function TurnView({
                 )}
                 {row.durationMs !== undefined &&
                   (row.startedMs !== undefined ? (
-                    <AgentTurnFact
-                      tooltip={`${t("turn.started")} ${fullDate.format(row.startedMs)}`}
-                    >
+                    <AgentTurnFact tooltip={`${t("turn.started")} ${fullDate(row.startedMs)}`}>
                       {duration(row.durationMs)}
                     </AgentTurnFact>
                   ) : (
@@ -586,7 +586,7 @@ function Sources({ sources }: { sources: Source[] }) {
   );
 }
 
-const seconds = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
+const seconds = dateTimeFormat({ timeStyle: "medium" });
 
 // TurnDetails are a turn's numbers, in its footer's card: which models
 // answered, when it started and how long it took; what its requests used
@@ -601,9 +601,7 @@ function TurnDetails({ row }: { row: Row & { kind: "turn" } }) {
           <AgentTurnDetail label={t("usage.model")}>{models.join(", ")}</AgentTurnDetail>
         )}
         {row.startedMs !== undefined && (
-          <AgentTurnDetail label={t("turn.started")}>
-            {seconds.format(row.startedMs)}
-          </AgentTurnDetail>
+          <AgentTurnDetail label={t("turn.started")}>{seconds(row.startedMs)}</AgentTurnDetail>
         )}
         {row.durationMs !== undefined && (
           <AgentTurnDetail label={t("turn.took")}>{duration(row.durationMs)}</AgentTurnDetail>
@@ -627,7 +625,7 @@ function TurnDetails({ row }: { row: Row & { kind: "turn" } }) {
               u.unpriced === u.requests
                 ? undefined
                 : u.unpriced > 0
-                  ? t("turn.partlyPriced", { n: whole.format(u.unpriced) })
+                  ? t("turn.partlyPriced", { n: formatNumber(u.unpriced) })
                   : t("turn.estimate")
             }
           >
@@ -657,7 +655,13 @@ export function PendingTurn({ since }: { since: number | undefined }) {
   return (
     <Message>
       <MessageContent>
-        <AgentTurn labels={turnLabels} id="pending" status="running" parts={[]} startedAt={since} />
+        <AgentTurn
+          labels={turnLabels()}
+          id="pending"
+          status="running"
+          parts={[]}
+          startedAt={since}
+        />
       </MessageContent>
     </Message>
   );

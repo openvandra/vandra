@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComposerAttachment, ComposerValue } from "@/components/composer";
 import type { MessageFile } from "../node/keptCommands.ts";
 import { withProgress } from "../node/uploadProgress.ts";
+import { numberFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { filesAt, textIndex } from "./said.ts";
 import type { Failed } from "./uploadFailure.ts";
@@ -283,14 +284,18 @@ export function placeFiles(
   return out;
 }
 
-// size words a file's size: "12 KB".
-export function fileSize(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB"];
+const whole = numberFormat({ maximumFractionDigits: 0 });
+const tenth = numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+// fileSize words a file's size. The files viewer counts in powers of 1024.
+export function fileSize(bytes: number, binary = false): string {
+  const base = binary ? 1024 : 1000;
+  const units = binary ? ["B", "KB", "MB", "GB", "TB"] : ["B", "KB", "MB", "GB"];
   let n = bytes;
   let i = 0;
-  while (n >= 1000 && i < units.length - 1) {
-    n /= 1000;
+  while (n >= base && i < units.length - 1) {
+    n /= base;
     i++;
   }
-  return `${i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)} ${units[i]}`;
+  return `${i > 0 && n < (binary ? 100 : 10) ? tenth(n) : whole(n)} ${units[i]}`;
 }

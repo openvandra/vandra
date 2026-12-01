@@ -16,11 +16,12 @@ import {
 } from "@/components/agent-app/agent-app-rail";
 import type { NodeClient } from "../node/nodes.ts";
 import { BrandMark } from "../shared/BrandMark.tsx";
-import { t } from "../shared/messages.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import type { Area } from "./area.ts";
 import { PageLink } from "./PageLink.tsx";
 import { PhoneInvite } from "./PhoneInvite.tsx";
 import { type Handoff, RailHandoff } from "./RailHandoff.tsx";
+import { RailLanguage } from "./RailLanguage.tsx";
 import { RailMore } from "./RailMore.tsx";
 import { RailUpdates } from "./RailUpdates.tsx";
 import type { Route } from "./route.ts";
@@ -45,6 +46,7 @@ export function WorkspaceRail({
   invite?: Remote;
   handoff?: Handoff | undefined;
 }) {
+  const t = useMessages();
   const layout = useAgentAppLayout();
   const bar = layout.phone || layout.railInSidebar;
   const setup: { to: Route; label: string; current: boolean; icon: typeof LaptopPhoneSyncIcon }[] =
@@ -111,6 +113,7 @@ export function WorkspaceRail({
         >
           {t("settings.title")}
         </PageLink>
+        <RailLanguage />
         {bar ? (
           <RailMore invite={invite} bar />
         ) : (

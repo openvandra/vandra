@@ -144,8 +144,8 @@ export function nodeToolStep(
   const count = view.tool === "sessions" ? view.sessions.length : view.results.length;
   const counted =
     view.tool === "sessions"
-      ? t(count === 1 ? "messages.sessionOne" : "messages.sessionCount", { n: String(count) })
-      : t(count === 1 ? "messages.replyOne" : "messages.replyCount", { n: String(count) });
+      ? t(count === 1 ? "messages.sessionOne" : "messages.sessionCount", { n: count })
+      : t(count === 1 ? "messages.replyOne" : "messages.replyCount", { n: count });
   const outcomeLabel =
     label ?? (e.result && (view.tool === "sessions" || view.tool === "wait") ? counted : undefined);
   // A call that failed is marked by the turn; a mark of its own would be a

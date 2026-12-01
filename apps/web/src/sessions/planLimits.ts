@@ -6,7 +6,8 @@ import {
   ProviderKind,
   type ProviderLimits,
 } from "@vandra/app";
-import { t } from "../shared/messages.ts";
+import { formatPercent } from "../shared/format.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 
 export type PlanLimits = ReadonlyMap<string, ProviderLimits>;
 export const noPlanLimits: PlanLimits = new Map();
@@ -76,16 +77,15 @@ export function tightestWindow(row: ProviderLimits | undefined): LimitWindow | u
   return best;
 }
 
-export const limitPercent = (fraction: number) =>
-  new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 }).format(fraction);
+export const limitPercent = formatPercent;
 
 export function limitFreshness(observedMs: bigint, now: number): string {
   if (observedMs === 0n) return t("limits.unknown");
   const minutes = Math.floor(Math.max(0, now - Number(observedMs)) / 60_000);
   if (minutes === 0) return t("limits.now");
-  if (minutes < 60) return t("limits.minutesAgo", { n: String(minutes) });
-  if (minutes < 24 * 60) return t("limits.hoursAgo", { n: String(Math.floor(minutes / 60)) });
-  return t("limits.daysAgo", { n: String(Math.floor(minutes / (24 * 60))) });
+  if (minutes < 60) return t("limits.minutesAgo", { n: minutes });
+  if (minutes < 24 * 60) return t("limits.hoursAgo", { n: Math.floor(minutes / 60) });
+  return t("limits.daysAgo", { n: Math.floor(minutes / (24 * 60)) });
 }
 
 // Observations older than this are shown with their age.
@@ -97,8 +97,7 @@ export const staleAfterMs = 15 * 60_000;
 export function limitResetIn(ms: bigint, now: number): string {
   const minutes = Math.ceil((Number(ms) - now) / 60_000);
   if (ms === 0n || minutes <= 0) return t("limits.unknown");
-  const unit = (key: "limits.minutes" | "limits.hours" | "limits.days", n: number) =>
-    t(key, { n: String(n) });
+  const unit = (key: "limits.minutes" | "limits.hours" | "limits.days", n: number) => t(key, { n });
   if (minutes < 60) return unit("limits.minutes", minutes);
   const [major, minor] =
     minutes < 24 * 60
@@ -115,7 +114,7 @@ export function limitResetIn(ms: bigint, now: number): string {
 
 // limitReset is when a window resets, in the browser's zone: the time
 // alone on the day it is seen, with the day otherwise.
-export function limitReset(ms: bigint, now: number, locale?: string): string {
+export function limitReset(ms: bigint, now: number, locale: string = getMessageLocale()): string {
   if (ms === 0n) return t("limits.unknown");
   const sameDay = new Date(Number(ms)).toDateString() === new Date(now).toDateString();
   return new Intl.DateTimeFormat(locale, {

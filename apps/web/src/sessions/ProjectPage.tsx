@@ -16,6 +16,7 @@ import { projectNames } from "@/components/agent-app/project-picker";
 import { Fact, FactList } from "@/components/stat";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { ConversationLines, conversationDays, conversationRows } from "./ConversationRows.tsx";
 import { byTitle } from "./latestSearch.ts";
@@ -24,8 +25,6 @@ import { PageSearch } from "./PageSearch.tsx";
 import { PastSessions } from "./PastSessions.tsx";
 import { inLists, type Project, projectDir, sessionTitle } from "./projects.ts";
 import { compact, money, type Spent, tokens } from "./usage.ts";
-
-const whole = new Intl.NumberFormat();
 
 // ProjectPage is what a project holds, over the composer that starts a
 // conversation in it: its place and recent spend, the conversations that
@@ -123,7 +122,7 @@ export function ProjectPage({
   if (synced)
     facts.push({
       label: t("project.count"),
-      value: <span className="tabular-nums">{whole.format(count)}</span>,
+      value: <span className="tabular-nums">{formatNumber(count)}</span>,
     });
   facts.push({ label: t("childDefaults.title"), value: startDefaults });
   return (

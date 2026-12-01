@@ -57,11 +57,11 @@ export function routeText(label: RouteLabel, machine: (key: string) => string): 
     case "none":
       return t("network.noRoute");
     case "relay":
-      return t("network.registered", { n: String(label.machines) });
+      return t("network.registered", { n: label.machines });
     case "mixed":
       return label.routes.map((r) => routeName(r, machine)).join(", ");
     case "route": {
-      const n = String(label.count);
+      const n = label.count;
       if (label.count < 2) return routeName(label.route, machine);
       return label.route.kind === "direct"
         ? t("network.directCount", { n })

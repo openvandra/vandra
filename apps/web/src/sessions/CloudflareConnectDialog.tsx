@@ -69,7 +69,7 @@ export function CloudflareConnectDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
+      <DialogContent closeLabel={t("markdown.close")}>
         {/* Mounted per opening, so that the token never outlives it. */}
         {open && <ConnectForm relays={relays} error={error} connect={connect} />}
       </DialogContent>

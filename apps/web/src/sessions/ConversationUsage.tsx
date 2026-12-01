@@ -24,6 +24,7 @@ import {
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCollection } from "../node/hooks.ts";
+import { dateTimeFormat, formatNumber, numberFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { Pending } from "../shared/Pending.tsx";
 import { SkeletonLine } from "../shared/Skeletons.tsx";
@@ -33,29 +34,20 @@ import { modelLabel } from "./modelLabel.ts";
 import { Stats } from "./Stats.tsx";
 import { compact, money, percent } from "./usage.ts";
 
-const whole = new Intl.NumberFormat();
-const signed = new Intl.NumberFormat(undefined, {
+const signed = numberFormat({
   notation: "compact",
   maximumFractionDigits: 1,
   signDisplay: "exceptZero",
 });
-const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
-const dated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-const config = {
-  cacheRead: { label: t("usage.cacheRead"), color: "var(--chart-1)" },
-  input: { label: t("usage.input"), color: "var(--chart-2)" },
-  cacheWrite: { label: t("usage.cacheWrite"), color: "var(--chart-3)" },
-  output: { label: t("usage.output"), color: "var(--chart-4)" },
-} satisfies ChartConfig;
-const parts = Object.keys(config) as (keyof typeof config)[];
+const clock = dateTimeFormat({ timeStyle: "medium" });
+const dated = dateTimeFormat({ dateStyle: "medium", timeStyle: "short" });
 
 // usagePage is the panel's page of what a conversation's requests to its
 // model used.
-export function usagePage(client: Remote, session: string): BrowserPage {
+export function usagePage(client: Remote, session: string, title: string): BrowserPage {
   return {
     id: `usage:${session}`,
-    title: t("usage.title"),
+    title,
     icon: <HugeiconsIcon icon={ChartUpIcon} strokeWidth={2} />,
     content: { type: "custom", element: <ConversationUsage client={client} session={session} /> },
   };
@@ -129,12 +121,12 @@ function Totals({ sum }: { sum: NonNullable<ReturnType<typeof callsOf>["sum"]> }
           label: t("usage.cost"),
           value: money(u?.cost ?? 0),
           ...(unpriced > 0 && {
-            detail: t("usage.unpricedCount", { n: whole.format(unpriced) }),
+            detail: t("usage.unpricedCount", { n: formatNumber(unpriced) }),
           }),
         },
         {
           label: t("usage.requests"),
-          value: whole.format(u?.requests ?? 0n),
+          value: formatNumber(u?.requests ?? 0n),
           ...(u?.models.length && { detail: u.models.map(modelLabel).join(", ") }),
         },
         {
@@ -159,6 +151,13 @@ function ContextChart({
   shown: Call | undefined;
   onPick: (n: number) => void;
 }) {
+  const config = {
+    cacheRead: { label: t("usage.cacheRead"), color: "var(--chart-1)" },
+    input: { label: t("usage.input"), color: "var(--chart-2)" },
+    cacheWrite: { label: t("usage.cacheWrite"), color: "var(--chart-3)" },
+    output: { label: t("usage.output"), color: "var(--chart-4)" },
+  } satisfies ChartConfig;
+  const parts = Object.keys(config) as (keyof typeof config)[];
   const top = ceiling(Math.max(...calls.map((c) => c.context + c.output)));
   const latest = calls.at(-1);
   const window = latest?.window ?? 0;
@@ -194,7 +193,14 @@ function ContextChart({
           }}
         >
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="n" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
+          <XAxis
+            dataKey="n"
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            minTickGap={24}
+            tickFormatter={formatNumber}
+          />
           <YAxis
             width="auto"
             domain={[0, top]}
@@ -209,7 +215,7 @@ function ContextChart({
                 labelFormatter={(_, payload) => {
                   const c = payload[0]?.payload as Call | undefined;
                   return c
-                    ? t("usage.requestLabel", { n: whole.format(c.n), when: time(c.at) })
+                    ? t("usage.requestLabel", { n: formatNumber(c.n), when: time(c.at) })
                     : "";
                 }}
                 formatter={(value, name) => (
@@ -218,7 +224,7 @@ function ContextChart({
                       {config[name as keyof typeof config]?.label}
                     </span>
                     <span className="ms-auto font-medium font-mono text-foreground tabular-nums">
-                      {whole.format(value as number)}
+                      {formatNumber(value as number)}
                     </span>
                   </>
                 )}
@@ -240,7 +246,7 @@ function ContextChart({
 function time(at: number): string {
   if (at <= 0) return "–";
   const d = new Date(at);
-  return d.toDateString() === new Date().toDateString() ? clock.format(d) : dated.format(d);
+  return d.toDateString() === new Date().toDateString() ? clock(d) : dated(d);
 }
 
 // Request is one request: which of them it is, with buttons to the one
@@ -268,13 +274,13 @@ function Request({
     [
       t("usage.context"),
       call.change === undefined
-        ? whole.format(call.context)
+        ? formatNumber(call.context)
         : t("usage.contextChange", {
-            context: whole.format(call.context),
-            change: signed.format(call.change),
+            context: formatNumber(call.context),
+            change: signed(call.change),
           }),
     ],
-    [t("usage.output"), whole.format(call.output)],
+    [t("usage.output"), formatNumber(call.output)],
   ];
   return (
     <AgentAppProjectSection
@@ -291,7 +297,7 @@ function Request({
             <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} />
           </Button>
           <ButtonGroupText className="tabular-nums">
-            {t("usage.requestOf", { n: whole.format(call.n), count: whole.format(count) })}
+            {t("usage.requestOf", { n: formatNumber(call.n), count: formatNumber(count) })}
           </ButtonGroupText>
           <Button
             variant="outline"

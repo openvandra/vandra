@@ -1,3 +1,4 @@
+import { formatNumber } from "../shared/format.ts";
 export function urlHost(value: string, port = false): string {
   const url = new URL(value);
   return port ? url.host : url.hostname;
@@ -38,10 +39,10 @@ export function sameRelay(a: string, b: string): boolean {
 
 export function relayDuration(sinceMs: bigint, now = Date.now()): string {
   const seconds = Math.max(0, Math.floor((now - Number(sinceMs)) / 1000));
-  if (seconds < 60) return `${seconds} s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`;
-  return `${Math.floor(seconds / 86400)} d`;
+  if (seconds < 60) return `${formatNumber(seconds)} s`;
+  if (seconds < 3600) return `${formatNumber(Math.floor(seconds / 60))} min`;
+  if (seconds < 86400) return `${formatNumber(Math.floor(seconds / 3600))} h`;
+  return `${formatNumber(Math.floor(seconds / 86400))} d`;
 }
 
 export function moveUp(urls: string[], index: number): string[] {

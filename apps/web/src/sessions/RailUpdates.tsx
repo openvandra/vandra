@@ -152,7 +152,7 @@ export function RailUpdates({
       <>
         {watch}
         <Dialog open={shown.open} onOpenChange={shown.onOpenChange}>
-          <DialogContent>
+          <DialogContent closeLabel={t("markdown.close")}>
             <DialogHeader>
               <DialogTitle>{t("update.title")}</DialogTitle>
             </DialogHeader>

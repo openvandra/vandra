@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/item";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { updateError } from "./update.ts";
@@ -226,8 +227,6 @@ function StartRows({ client }: { client: Remote }) {
   );
 }
 
-const whole = new Intl.NumberFormat();
-
 // Endpoints are where the machine listens: the first, and the rest one
 // per line when asked for.
 function Endpoints({ endpoints }: { endpoints: string[] }) {
@@ -259,7 +258,7 @@ function Endpoints({ endpoints }: { endpoints: string[] }) {
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            {open ? t("machine.fewer") : t("machine.all", { n: whole.format(endpoints.length) })}
+            {open ? t("machine.fewer") : t("machine.all", { n: formatNumber(endpoints.length) })}
           </Button>
         </ItemActions>
       )}

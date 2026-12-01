@@ -1,11 +1,12 @@
 import type { Row } from "@bowl42/keywire/state";
 import { type AgentProcess, decodeAgentProcess } from "@vandra/app";
+import { getMessageLocale } from "../shared/messages.ts";
 
 const mib = 2 ** 20;
 
 // memoryText words a process tree's resident memory: whole megabytes
 // below a gigabyte, then gigabytes to a tenth.
-export function memoryText(bytes: bigint, locale?: string): string {
+export function memoryText(bytes: bigint, locale: string = getMessageLocale()): string {
   const m = Number(bytes) / mib;
   if (m >= 1024) {
     return new Intl.NumberFormat(locale, {

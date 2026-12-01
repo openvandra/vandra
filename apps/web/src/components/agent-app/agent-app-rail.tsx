@@ -398,6 +398,7 @@ function AgentAppRailItem({
   label,
   current = false,
   pressed,
+  closeSidebarOnClick = true,
   href,
   onClick,
   className,
@@ -414,6 +415,7 @@ function AgentAppRailItem({
    * sun); no fill does.
    */
   pressed?: boolean
+  closeSidebarOnClick?: boolean
   href?: string
   onClick?: (event: React.MouseEvent<HTMLElement>) => void
 }) {
@@ -427,7 +429,7 @@ function AgentAppRailItem({
     )
       return
     onClick?.(event)
-    if (isMobile && !toggle) setOpenMobile(false)
+    if (isMobile && !toggle && closeSidebarOnClick) setOpenMobile(false)
   }
   const button = {
     isActive: current,

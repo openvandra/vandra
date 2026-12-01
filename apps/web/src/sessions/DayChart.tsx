@@ -5,11 +5,11 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
+import { dateTimeFormat, formatNumber, numberFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { money, type Spent } from "./usage.ts";
 
-const whole = new Intl.NumberFormat();
-const dayName = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const dayName = dateTimeFormat({ month: "short", day: "numeric" });
 
 // ceiling rounds a cost up to a clean axis top: 1, 2 or 5 times a power of
 // ten.
@@ -28,23 +28,23 @@ export function axisMoney(top: number): (n: number) => string {
   while (digits < 8 && Math.abs(Math.round(half * 10 ** digits) - half * 10 ** digits) > 1e-6)
     digits++;
   if (digits > 0) digits = Math.max(digits, 2);
-  const format = new Intl.NumberFormat(undefined, {
+  return numberFormat({
     style: "currency",
     currency: "USD",
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
-  return (n) => format.format(n);
 }
-
-const config = { cost: { label: t("usage.cost"), color: "var(--primary)" } } satisfies ChartConfig;
 
 // DayChart is what each of the last days cost, one bar a day, today's in
 // the accent and the rest in grey; a table says the same to a screen reader.
 export function DayChart({ days }: { days: { day: number; spent: Spent }[] }) {
+  const config = {
+    cost: { label: t("usage.cost"), color: "var(--primary)" },
+  } satisfies ChartConfig;
   const top = ceiling(Math.max(...days.map((d) => d.spent.cost)));
   const data = days.map((d, i) => ({
-    day: dayName.format(d.day),
+    day: dayName(d.day),
     cost: d.spent.cost,
     requests: d.spent.requests,
     today: i === days.length - 1,
@@ -75,7 +75,7 @@ export function DayChart({ days }: { days: { day: number; spent: Spent }[] }) {
                   const row = payload[0]?.payload as (typeof data)[number];
                   return t("usage.dayLabel", {
                     day: row.day,
-                    requests: whole.format(row.requests),
+                    requests: formatNumber(row.requests),
                   });
                 }}
                 formatter={(value) => (
@@ -112,7 +112,7 @@ export function DayChart({ days }: { days: { day: number; spent: Spent }[] }) {
                   {t("usage.dayTip", {
                     day: d.day,
                     cost: money(d.cost),
-                    requests: whole.format(d.requests),
+                    requests: formatNumber(d.requests),
                   })}
                 </td>
               </tr>

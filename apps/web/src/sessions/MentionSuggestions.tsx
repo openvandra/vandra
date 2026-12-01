@@ -175,7 +175,7 @@ function DirectorySuggestions({ client, where, conversations: offered, node }: P
         empty: files ? t("files.empty") : t("mentions.empty"),
         count: (n) =>
           t(answer?.partial ? "files.partial" : offered ? "mentions.count" : "files.count", {
-            n: String(n),
+            n,
           }),
       }}
     />

@@ -73,7 +73,7 @@ export function ShareSelectionBar({
     <AgentAppDock>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm tabular-nums" role="status">
-          {t("share.selected", { n: String(count) })}
+          {t("share.selected", { n: count })}
         </span>
         <ToggleGroup
           size="sm"

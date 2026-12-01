@@ -72,7 +72,7 @@ export function RelayAddButton(props: AddProps) {
         {t("relay.addRelay")}
       </Button>
       <Dialog open={open} onOpenChange={(next) => !next && close()}>
-        <DialogContent>
+        <DialogContent closeLabel={t("markdown.close")}>
           <DialogHeader>
             <DialogTitle>{t("relay.addRelay")}</DialogTitle>
           </DialogHeader>

@@ -11,6 +11,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empt
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCollection, useCollections } from "../node/hooks.ts";
+import { formatNumber, numberFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { Pending } from "../shared/Pending.tsx";
 import { SkeletonLine } from "../shared/Skeletons.tsx";
@@ -32,8 +33,7 @@ import {
   tokens,
 } from "./usage.ts";
 
-const whole = new Intl.NumberFormat();
-const change = new Intl.NumberFormat(undefined, {
+const change = numberFormat({
   style: "percent",
   maximumFractionDigits: 0,
   signDisplay: "exceptZero",
@@ -127,9 +127,7 @@ function UsageBody({
   const week = since(hours, daysBack(now, 6));
   const weekBefore = since(hours, daysBack(now, 13)).cost - week.cost;
   const vsWeek =
-    weekBefore > 0
-      ? t("usage.vsWeek", { change: change.format(week.cost / weekBefore - 1) })
-      : undefined;
+    weekBefore > 0 ? t("usage.vsWeek", { change: change(week.cost / weekBefore - 1) }) : undefined;
   const periods: [string, Spent, string | undefined][] = [
     [t("usage.today"), since(hours, dayOf(now)), undefined],
     [t("usage.week"), week, vsWeek],
@@ -199,7 +197,7 @@ function UsageBody({
                     <>
                       {t("usage.tokensRequests", {
                         tokens: compact(tokens(s)),
-                        requests: whole.format(s.requests),
+                        requests: formatNumber(s.requests),
                       })}
                       {note && <span className="block">{note}</span>}
                     </>
@@ -208,7 +206,7 @@ function UsageBody({
               />
               {unpriced > 0 && (
                 <p className="text-muted-foreground text-sm">
-                  {t("usage.unpriced", { n: whole.format(unpriced) })}
+                  {t("usage.unpriced", { n: formatNumber(unpriced) })}
                 </p>
               )}
             </div>
@@ -267,7 +265,7 @@ function Ranked({
               }),
               t("usage.tokensRequests", {
                 tokens: compact(tokens(r.spent)),
-                requests: whole.format(r.spent.requests),
+                requests: formatNumber(r.spent.requests),
               }),
             ]
               .filter(Boolean)
@@ -282,7 +280,7 @@ function Ranked({
       </ul>
       {visible.length < rows.length && (
         <Button variant="ghost" size="sm" className="self-start" onClick={() => setAll(true)}>
-          {t("usage.showAll", { n: whole.format(rows.length) })}
+          {t("usage.showAll", { n: formatNumber(rows.length) })}
         </Button>
       )}
     </AgentAppProjectSection>

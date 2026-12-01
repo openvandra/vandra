@@ -142,7 +142,7 @@ function MediaPrompt({
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onAnswer(undefined, undefined)}>
-      <DialogContent>
+      <DialogContent closeLabel={t("markdown.close")}>
         <DialogHeader>
           <DialogTitle>{t(title, { site })}</DialogTitle>
         </DialogHeader>

@@ -19,7 +19,8 @@ CI enforce this with `scripts/check-private.sh`.
 ## Language
 
 English throughout: code, identifiers, comments, UI text, logs, errors, tests,
-commit messages, pull requests.
+commit messages, pull requests. Localized UI text and language names may use
+their target language.
 
 ## Architecture rules
 

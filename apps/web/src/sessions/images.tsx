@@ -10,7 +10,7 @@ import {
   AttachmentTrigger,
 } from "@/components/ui/attachment";
 import { MessageMention, MessageMentionLabel } from "@/components/user-message";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { type ConversationImage, imageAlt } from "./conversationImages.ts";
 import { type ImageCache, SHOWN } from "./imageCache.ts";
 import { MediaActions } from "./MediaActions.tsx";
@@ -37,7 +37,7 @@ const near = "400px";
 export const failed = "data:,";
 
 const megabytes = (bytes: number) =>
-  new Intl.NumberFormat(undefined, {
+  new Intl.NumberFormat(getMessageLocale(), {
     style: "unit",
     unit: "megabyte",
     maximumFractionDigits: 1,
@@ -116,8 +116,8 @@ export function ToolImages({ images, tool }: { images: ToolImage[]; tool?: strin
           })}
           labels={
             {
-              more: (n) => t("image.more", { n: String(n) }),
-              position: (n, total) => t("image.position", { n: String(n), total: String(total) }),
+              more: (n) => t("image.more", { n }),
+              position: (n, total) => t("image.position", { n, total }),
               previous: t("image.previous"),
               next: t("image.next"),
               image: t("image.title"),
@@ -280,7 +280,7 @@ export function SentImageMention({ image, n, of }: { image: ToolImage; n: number
           <HugeiconsIcon icon={broken ? ImageNotFound01Icon : Image01Icon} strokeWidth={2} />
         )}
         <MessageMentionLabel>
-          {of > 1 ? t("image.numbered", { n: String(n) }) : t("image.title")}
+          {of > 1 ? t("image.numbered", { n }) : t("image.title")}
         </MessageMentionLabel>
       </MessageMention>
     </span>

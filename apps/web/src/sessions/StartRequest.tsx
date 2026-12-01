@@ -113,7 +113,7 @@ export function StartRequests({
   return (
     <AgentRequest icon={startIcon}>
       <AgentRequestTitle>
-        {several ? t("start.titleMany", { n: String(asked.length) }) : t("start.title")}
+        {several ? t("start.titleMany", { n: asked.length }) : t("start.title")}
       </AgentRequestTitle>
       <AgentRequestContent>
         {several ? <AgentLaunchList>{launches}</AgentLaunchList> : launches}

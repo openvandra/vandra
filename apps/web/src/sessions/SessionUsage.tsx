@@ -1,10 +1,9 @@
 import type { Agent, Session, SessionUsage as Usage } from "@vandra/app";
 import { UsageMeterBreakdown } from "@/components/usage-meter";
+import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { compactAction } from "./compact.ts";
 import { compact, money, percent, share, total } from "./usage.ts";
-
-const whole = new Intl.NumberFormat();
 
 // shown says whether a session has used anything to show.
 export const shown = (usage: Usage | undefined): usage is Usage =>
@@ -51,14 +50,14 @@ export function SessionUsage({
           value:
             usage.models.length === 1 ? usage.model : usage.models.map((m) => m.model).join(", "),
         },
-        { label: t("usage.input"), value: whole.format(spent.input), separator: true },
-        { label: t("usage.cacheRead"), value: whole.format(spent.cacheRead) },
-        { label: t("usage.cacheWrite"), value: whole.format(spent.cacheWrite) },
-        { label: t("usage.output"), value: whole.format(spent.output) },
-        { label: t("usage.requests"), value: whole.format(spent.requests) },
+        { label: t("usage.input"), value: formatNumber(spent.input), separator: true },
+        { label: t("usage.cacheRead"), value: formatNumber(spent.cacheRead) },
+        { label: t("usage.cacheWrite"), value: formatNumber(spent.cacheWrite) },
+        { label: t("usage.output"), value: formatNumber(spent.output) },
+        { label: t("usage.requests"), value: formatNumber(spent.requests) },
         { label: t("usage.cost"), value: money(spent.cost), separator: true },
         ...(spent.unpriced > 0
-          ? [{ label: t("usage.unpricedRow"), value: whole.format(spent.unpriced) }]
+          ? [{ label: t("usage.unpricedRow"), value: formatNumber(spent.unpriced) }]
           : []),
       ]}
       {...(action.visible

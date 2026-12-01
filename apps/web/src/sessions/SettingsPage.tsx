@@ -14,9 +14,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeClient } from "../node/nodes.ts";
 import type { Scheme } from "../shared/colorScheme.ts";
 import { enterSends } from "../shared/enterKey.ts";
-import { t } from "../shared/messages.ts";
+import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
 import { colorScheme } from "../shared/theme.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import {
   useChosenMicrophone,
   useMicrophoneOpen,
@@ -44,6 +45,7 @@ export function SettingsPage({
   entryKey: string;
 }) {
   // The Network's Nodes share the voice setting: set through this one.
+  const t = useMessages();
   const entry = nodes.find((n) => n.entry.key === entryKey);
   const choices = networkChoices(models.values());
   return (
@@ -62,6 +64,7 @@ export function SettingsPage({
 // DevicePreferences are this device's own: its theme and, on a touch
 // screen, what Enter does.
 function DevicePreferences() {
+  const t = useMessages();
   const scheme = useSyncExternalStore(colorScheme.subscribe, () => colorScheme.scheme);
   const sends = useEnterSends();
   return (
@@ -86,6 +89,7 @@ function DevicePreferences() {
             ))}
           </ToggleGroup>
         </Field>
+        <LanguageField />
         <MicrophoneField />
         <MicrophoneOpenField />
         <Field orientation="responsive" className="pointer-fine:hidden">
@@ -103,11 +107,41 @@ function DevicePreferences() {
   );
 }
 
+function LanguageField() {
+  const t = useMessages();
+  const preference = useSyncExternalStore(languagePreference.subscribe, languagePreference.get);
+  const items = [{ value: "system", label: t("language.system") }, ...languageOptions];
+  return (
+    <Field orientation="responsive">
+      <FieldLabel htmlFor="settings-language">{t("language.title")}</FieldLabel>
+      <Select
+        items={items}
+        value={preference}
+        onValueChange={(value) => {
+          if (isLanguagePreference(value)) languagePreference.set(value);
+        }}
+      >
+        <SelectTrigger id="settings-language" className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map(({ value, label }) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
+
 // The value of the system's default input, which a Select needs not empty.
 const systemDefault = "default";
 
 // MicrophoneField chooses the input dictation records from on this device.
 function MicrophoneField() {
+  const t = useMessages();
   const chosen = useChosenMicrophone();
   const { choices, refresh } = useMicrophones();
   const value = chosen || systemDefault;
@@ -141,6 +175,7 @@ function MicrophoneField() {
 // MicrophoneOpenField keeps the microphone open while Vandra is, so that
 // dictation starts at once; the system shows it in use all along.
 function MicrophoneOpenField() {
+  const t = useMessages();
   const on = useMicrophoneOpen();
   return (
     <Field orientation="responsive">

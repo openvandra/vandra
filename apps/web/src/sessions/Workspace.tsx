@@ -832,13 +832,11 @@ export function Workspace({
                   conversationMenu: (conversation) => t("chats.menu", { conversation }),
                   projectMenu: (project) => t("projects.menu", { name: project }),
                   newConversationIn: (project) => t("chats.newIn", { project }),
-                  showAll: (n) => t("chats.showAll", { n: String(n) }),
+                  showAll: (n) => t("chats.showAll", { n }),
                   showLess: t("chats.showLess"),
-                  childCount: (n) => t("chats.children", { n: String(n) }),
-                  hideChildren: (conversation, n) =>
-                    t("chats.hideChildren", { conversation, n: String(n) }),
-                  showChildren: (conversation, n) =>
-                    t("chats.showChildren", { conversation, n: String(n) }),
+                  childCount: (n) => t("chats.children", { n }),
+                  hideChildren: (conversation, n) => t("chats.hideChildren", { conversation, n }),
+                  showChildren: (conversation, n) => t("chats.showChildren", { conversation, n }),
                   hideProject: (project) => t("chats.hideProject", { project }),
                   showProject: (project) => t("chats.showProject", { project }),
                   unavailable: (reason) => t("chats.unavailableReason", { reason }),

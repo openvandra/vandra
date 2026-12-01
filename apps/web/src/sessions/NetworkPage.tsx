@@ -13,7 +13,7 @@ import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/age
 import { buttonVariants } from "@/components/ui/button";
 import { useCollection, useCollections } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { DeviceRows } from "./DeviceRows.tsx";
 import { byDevice } from "./devices.ts";
@@ -38,7 +38,7 @@ import { useRelays } from "./useRelays.ts";
 // tellText says what tells a device apart from those of its name.
 function tellText(d: Device, tell: Tell): string {
   if (tell === "key") return d.key.slice(0, 8);
-  const when = new Date(Number(d.pairedMs)).toLocaleString(undefined, {
+  const when = new Date(Number(d.pairedMs)).toLocaleString(getMessageLocale(), {
     month: "short",
     day: "numeric",
     ...(tell === "time" ? { hour: "numeric", minute: "2-digit" } : {}),
@@ -171,9 +171,9 @@ export function NetworkPage({
           deviceRows && (
             <span className="tabular-nums">
               {t("network.summary", {
-                machines: String(graph.machines.length),
-                devices: String(graph.devices.length + graph.temporary.length),
-                relays: String(graph.relays.length),
+                machines: graph.machines.length,
+                devices: graph.devices.length + graph.temporary.length,
+                relays: graph.relays.length,
               })}
             </span>
           )

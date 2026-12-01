@@ -18,8 +18,8 @@ export function CommandSuggestions({ commands }: { commands: Command[] }) {
       label={t("commands.label")}
       messages={{
         empty: t("commands.empty"),
-        count: (n) => t(n === 1 ? "commands.one" : "commands.count", { n: String(n) }),
-        of: (shown, n) => t("commands.of", { shown: String(shown), n: String(n) }),
+        count: (n) => t(n === 1 ? "commands.one" : "commands.count", { n }),
+        of: (shown, n) => t("commands.of", { shown, n }),
       }}
       hints={[
         { keys: ["↑", "↓"], label: t("commands.keys.move") },

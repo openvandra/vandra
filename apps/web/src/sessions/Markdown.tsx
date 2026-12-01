@@ -8,6 +8,7 @@ import {
 } from "react";
 import { type Components, defaultComponents, defaultRemarkPlugins } from "streamdown";
 import { Markdown as Rendered } from "@/components/markdown";
+import { useMessages } from "../shared/useMessages.ts";
 import { markdownProps } from "./markdownProps.ts";
 import { useShow, webPage } from "./preview.tsx";
 import {
@@ -77,6 +78,7 @@ export const Markdown = memo(function Markdown({
   text: string;
   streaming: boolean;
 }) {
+  useMessages();
   const show = useShow();
   // The nonce is this text's for as long as it shows, so a streaming text
   // keeps one parser.

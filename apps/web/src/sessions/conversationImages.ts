@@ -13,7 +13,7 @@ export type ConversationImage = { image: ToolImage; n: number; of: number; tool?
 export const imageAlt = ({ n, of, tool }: ConversationImage) => {
   const from = tool === undefined ? undefined : fileName(tool);
   return of > 1
-    ? t("image.alt", { n: String(n), tool: from ?? t("image.yours") })
+    ? t("image.alt", { n, tool: from ?? t("image.yours") })
     : (from ?? t("image.yourOwn"));
 };
 

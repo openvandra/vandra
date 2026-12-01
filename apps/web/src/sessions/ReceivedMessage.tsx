@@ -1,6 +1,6 @@
 import { Clamp } from "@/components/clamp";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { lengthLabels } from "./lengthLabels.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -39,9 +39,9 @@ export function ReceivedMessage({
             {timeMs !== undefined && (
               <time
                 dateTime={new Date(timeMs).toISOString()}
-                title={new Date(timeMs).toLocaleString()}
+                title={new Date(timeMs).toLocaleString(getMessageLocale())}
               >
-                {new Date(timeMs).toLocaleTimeString(undefined, {
+                {new Date(timeMs).toLocaleTimeString(getMessageLocale(), {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}

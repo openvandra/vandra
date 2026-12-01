@@ -80,7 +80,7 @@ export function useComposerState(
   // The draft lives outside React state, so a keystroke renders only the
   // boxes that show it, not the conversation that holds them.
   const [draft] = useState(() => newDraft(kept?.value));
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<Failed>();
   const failed = useCallback(
     (err: Failed) => uploadFailure(err, machine) ?? t("files.failed"),
     [machine],
@@ -111,7 +111,7 @@ export function useComposerState(
   // Each message waits for the one before to be accepted, so that the
   // Node queues them in the order they were sent.
   const sending = useRef<Promise<unknown>>(Promise.resolve());
-  return { draft, setDraft: draft.set, error, setError, files, sending, machine };
+  return { draft, setDraft: draft.set, failure, setFailure, files, sending, machine };
 }
 
 type Draft = ReturnType<typeof newDraft>;
@@ -230,7 +230,10 @@ function SessionComposerBox({
   // edit; onCancel is told when the edit is let go.
   editing?: { onCancel: () => void };
 }) {
-  const { setDraft, error, setError, files, sending, machine } = state;
+  const { setDraft, failure, setFailure, files, sending, machine } = state;
+  const error =
+    failure &&
+    (uploadFailure(failure, machine) ?? t("command.rejected", { message: failure.message }));
   const draft = useDraft(state.draft);
   const enterSends = useEnterSends();
   // The directory of a new conversation being picked to mention.
@@ -289,10 +292,10 @@ function SessionComposerBox({
       if (!out.accepted) {
         setDraft((current) => appendDraft(message, current));
         files.restore(taken);
-        setError(uploadFailure(out, machine) ?? t("command.rejected", { message: out.message }));
+        setFailure(out);
       } else {
         files.release(taken);
-        setError("");
+        setFailure(undefined);
       }
     });
   };
@@ -360,9 +363,42 @@ function SessionComposerBox({
               steer: t("composer.steer"),
               followUpHint: (mode, modifier) =>
                 t(mode === "queue" ? "composer.queueHint" : "composer.steerHint", { modifier }),
-              more: (n) => (n === 1 ? t("files.moreOne") : t("files.more", { n: String(n) })),
+              more: (n) => (n === 1 ? t("files.moreOne") : t("files.more", { n })),
               stop: t("session.stop"),
               attach: t("files.attach"),
+              quote: t("composer.quote"),
+              upload: t("composer.upload"),
+              draft: t("composer.draft"),
+              write: t("composer.write"),
+              preview: t("composer.preview"),
+              pasteAs: t("composer.pasteAs"),
+              pastePlain: t("composer.pastePlain"),
+              showAsUrl: t("composer.showAsUrl"),
+              fetched: (time) => t("composer.fetched", { time }),
+              removeItem: (name) => t("composer.removeItem", { name }),
+              retryItem: (name) => t("composer.retryItem", { name }),
+              selected: (chip) => t("composer.selected", { chip }),
+              drop: t("composer.drop"),
+              secret: t("composer.secret"),
+              secretDetail: t("composer.secretDetail"),
+              keepSecret: t("composer.keepSecret"),
+              saveSecret: (name) => t("composer.saveSecret", { variable: `$${name}` }),
+              history: (position, count) => t("composer.history", { position, count }),
+              add: t("agents.addButton"),
+              tools: t("composer.options"),
+              expand: t("preview.expand"),
+              collapse: t("preview.collapse"),
+              pasteLink: t("share.link"),
+              pastePreview: t("composer.preview"),
+              open: t("guest.open"),
+              retry: t("voice.retry"),
+              remove: t("queue.remove"),
+              update: t("dialog.save"),
+              updateQueued: t("link.update"),
+              cancel: t("dialog.cancel"),
+              uploading: (percent) =>
+                percent ? t("composer.uploadProgress", { percent }) : t("composer.uploading"),
+              words: (n) => (n === 1 ? t("message.word") : t("message.words", { n })),
               editing: t("message.editing"),
               editingDetail: t("message.editingDetail"),
             } satisfies Partial<ComposerLabels>

@@ -19,11 +19,9 @@ export function NetworkMark({
   const links = relayLinks(relays, Boolean(error));
   const reached = machines.filter((m) => m.reached).length;
   const label = [
-    t("network.tone", { reached: String(reached), machines: String(machines.length) }),
+    t("network.tone", { reached, machines: machines.length }),
     error ||
-      (links.count
-        ? t("relay.links", { n: String(links.connected), m: String(links.count) })
-        : t("relay.off")),
+      (links.count ? t("relay.links", { n: links.connected, m: links.count }) : t("relay.off")),
   ].join(" · ");
   return <StatusMark role="status" tone={networkTone(machines, links.tone)} label={label} />;
 }

@@ -11,6 +11,7 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
 } from "@/components/ui/attachment";
+import { formatPercent } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { fileSize } from "./attachments.ts";
 import type { DownloadState, FileDownloads } from "./fileDownloads.ts";
@@ -51,7 +52,9 @@ function ShownFileItem({ file }: { file: ShownFile }) {
   const description =
     progress.state === "preparing"
       ? t("file.preparing", {
-          percent: String(file.size ? Math.floor((progress.hashed / file.size) * 100) : 0),
+          percent: formatPercent(
+            file.size ? Math.floor((progress.hashed / file.size) * 100) / 100 : 0,
+          ),
         })
       : progress.state === "reading"
         ? t("file.progress", { read: fileSize(progress.read), total: fileSize(file.size) })

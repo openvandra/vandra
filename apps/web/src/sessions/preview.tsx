@@ -27,7 +27,9 @@ import {
 } from "@/components/browser";
 import { PictureInPicture } from "@/components/picture-in-picture";
 import { useTouchFirst } from "@/hooks/use-touch-first";
-import { t } from "../shared/messages.ts";
+import { formatNumber, formatPercent } from "../shared/format.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
+import { fileSize } from "./attachments.ts";
 import { relative } from "./PastSessions.tsx";
 import { pagesCallout } from "./pagesCallout.ts";
 import { kept, type Visit, visited } from "./panels.ts";
@@ -290,6 +292,30 @@ function PreviewBrowser({
           suggested: t("preview.places"),
           recentPages: t("preview.recent"),
           addressPlaceholder: t("preview.address"),
+          viewers: {
+            code: {
+              lines: (n) => t(n === 1 ? "markdown.line" : "markdown.lines", { n }),
+              files: (n) => t(n === 1 ? "turn.oneFile" : "turn.files", { n }),
+              changes: (added, removed) => `+${formatNumber(added)} −${formatNumber(removed)}`,
+              viewer: {
+                line: (n) => t("code.lineNumber", { n }),
+                lines: (n) => t(n === 1 ? "markdown.line" : "markdown.lines", { n }),
+                matches: (shown, n) => t("commands.of", { shown, n }),
+              },
+            },
+            files: {
+              time: (modified, now) => relative(modified, now, getMessageLocale(), "narrow"),
+              bytes: (size) => fileSize(size, true),
+              resultsOf: (shown, n) => t("commands.of", { shown, n }),
+            },
+            table: {
+              rows: (n) => t(n === 1 ? "markdown.row" : "markdown.rows", { n }),
+              columns: (n) => t(n === 1 ? "markdown.column" : "markdown.columns", { n }),
+            },
+            media: {
+              comparison: { position: (position) => formatPercent(position / 100) },
+            },
+          },
         } satisfies Partial<BrowserLabels>
       }
       {...props}
@@ -343,7 +369,7 @@ function AgentPages({ pip: now }: { pip: SmallWindow | undefined }) {
         restore: t("pip.restore"),
         follow: t("pip.follow"),
         untuck: t("pip.untuck"),
-        item: (n, count, title) => t("pip.item", { n: String(n), count: String(count), title }),
+        item: (n, count, title) => t("pip.item", { n, count, title }),
         keys: (many) => t(many ? "pip.keysMany" : "pip.keys"),
       }}
     />

@@ -227,7 +227,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
                 disabled={underway(plan) || sending}
                 onClick={() => void updateAll()}
               >
-                {t("machine.updateAll", { n: String(count) })}
+                {t("machine.updateAll", { n: count })}
               </Button>
             )}
           </div>

@@ -60,7 +60,7 @@ export function SubagentSteps({
   if (read === undefined)
     return (
       <AgentTurn
-        labels={turnLabels}
+        labels={turnLabels()}
         id={`subagent:${call}`}
         status={running ? "running" : "done"}
         parts={[]}
@@ -95,7 +95,7 @@ export function SubagentSteps({
         </Marker>
       )}
       <AgentTurn
-        labels={turnLabels}
+        labels={turnLabels()}
         id={`subagent:${call}`}
         status={running ? "running" : "done"}
         parts={parts}

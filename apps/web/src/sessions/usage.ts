@@ -1,4 +1,5 @@
 import type { HourUsage, ModelUsage } from "@vandra/app";
+import { formatPercent, numberFormat } from "../shared/format.ts";
 import { projectDir } from "./projects.ts";
 
 // Spent is what some requests used and cost.
@@ -118,18 +119,16 @@ export function share(context: bigint, window: bigint): number | undefined {
 
 // money shows dollars to the cent, every amount alike; a little under a
 // cent shows as under one rather than as nothing.
-const cents = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
+const cents = numberFormat({ style: "currency", currency: "USD" });
 export function money(dollars: number): string {
-  return dollars > 0 && dollars < 0.01 ? `<${cents.format(0.01)}` : cents.format(dollars);
+  return dollars > 0 && dollars < 0.01 ? `<${cents(0.01)}` : cents(dollars);
 }
 
-export const compact = (n: number) =>
-  new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+export const compact = numberFormat({ notation: "compact", maximumFractionDigits: 1 });
 
 // percent shows a share in whole percent, a little as under one.
 export function percent(f: number): string {
-  const format = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
-  return f > 0 && f < 0.01 ? `<${format.format(0.01)}` : format.format(f);
+  return f > 0 && f < 0.01 ? `<${formatPercent(0.01)}` : formatPercent(f);
 }
 
 // names gives each directory its shortest trailing path that no other one

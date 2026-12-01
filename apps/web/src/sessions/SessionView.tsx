@@ -56,8 +56,9 @@ import { noRows, useCollection, useLog } from "../node/hooks.ts";
 import type { KeptCommands, MessageFile, Unsent } from "../node/keptCommands.ts";
 import type { LinkLoss } from "../node/retries.ts";
 import { contentLang } from "../shared/contentLang.ts";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import { uploader } from "./attachments.ts";
 import { BackgroundWorkButton } from "./BackgroundWorkButton.tsx";
 import { TasksContext, useTasks } from "./backgroundTasks.ts";
@@ -218,17 +219,17 @@ export function SessionView({
   const composer = useRef<SessionComposerHandle>(null);
   // sends counts the messages this reader sent here.
   const [sends, setSends] = useState(0);
-  const [permissionError, setPermissionError] = useState("");
+  const [permissionError, setPermissionError] = useState<string>();
   const setPermission = async (level: string) => {
     const out = await commands.setPermission(session.id, level, session.permissionRevision);
-    setPermissionError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+    setPermissionError(out.accepted ? undefined : out.message);
   };
-  const [modelError, setModelError] = useState("");
+  const [modelError, setModelError] = useState<string>();
   const setModel = async (choice: ModelChoice) => {
     const out = await commands.setModel(session.id, choice);
-    setModelError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+    setModelError(out.accepted ? undefined : out.message);
   };
-  const [forkError, setForkError] = useState("");
+  const [forkError, setForkError] = useState<string>();
   // fork starts a copy of the conversation through the item at, with its
   // settings, and opens it.
   const forkNow = async (at: string) => {
@@ -240,10 +241,10 @@ export function SessionView({
       effort: session.effort,
     });
     if (!out.accepted) {
-      setForkError(t("command.rejected", { message: out.message }));
+      setForkError(out.message);
       return;
     }
-    setForkError("");
+    setForkError(undefined);
     navigate({ kind: "conversation", id, ...(routeNode ? { node: routeNode } : {}) });
   };
   // fork is forkNow as it stands, the same function across renders so
@@ -254,10 +255,10 @@ export function SessionView({
   // editing is the sent message being edited: where the conversation is
   // taken back to once the edit is sent.
   const [editing, setEditing] = useState<{ at: string; turn: string }>();
-  const [compactError, setCompactError] = useState("");
+  const [compactError, setCompactError] = useState<string>();
   const compact = async () => {
     const out = await commands.compact(session.id);
-    setCompactError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+    setCompactError(out.accepted ? undefined : out.message);
   };
   const applyError =
     session.applied?.error && session.applied.revision === session.permissionRevision
@@ -381,7 +382,11 @@ export function SessionView({
   const [aside, setAside] = useState("");
   const notice = turnNotice(session);
   const { page: changes, open: openChanges } = useChangesPage(client, session);
-  const usageView = useMemo(() => usagePage(client, session.id), [client, session.id]);
+  const usageTitle = t("usage.title");
+  const usageView = useMemo(
+    () => usagePage(client, session.id, usageTitle),
+    [client, session.id, usageTitle],
+  );
   usePanelPlaces(useMemo(() => [changes, usageView], [changes, usageView]));
   const show = useShow();
   const actions: Partial<Record<SessionAction, () => void>> = {
@@ -475,6 +480,7 @@ export function SessionView({
     machineName,
     nodeKey && `${nodeKey}/${session.id}`,
   );
+  const commandError = forkError ?? compactError ?? modelError ?? permissionError;
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
@@ -539,7 +545,9 @@ export function SessionView({
           context={{ usage, session, onCompact: () => void compact() }}
         />
       }
-      notice={forkError || compactError || modelError || permissionError || applyError}
+      notice={
+        commandError === undefined ? applyError : t("command.rejected", { message: commandError })
+      }
       {...(review
         ? {
             request: <ReviewRequest key={review.id} review={review} client={client} />,
@@ -799,10 +807,10 @@ export function SessionView({
                                       ),
                                       labels: {
                                         retryNow: t("retry.now"),
-                                        retryingIn: (s: number) => t("retry.in", { s: String(s) }),
+                                        retryingIn: (s: number) => t("retry.in", { s }),
                                         retrying: t("retry.retrying"),
                                         attempt: (n: number, of: number | undefined) =>
-                                          t("retry.attempt", { n: String(n), of: String(of ?? n) }),
+                                          t("retry.attempt", { n, of: of ?? n }),
                                       },
                                     }
                                   : {})}
@@ -913,7 +921,7 @@ const openingBytes = 256 << 10;
 
 // clock words a time of day, as the reader's locale does.
 const clock = (ms: number) =>
-  new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(ms);
+  new Intl.DateTimeFormat(getMessageLocale(), { hour: "numeric", minute: "2-digit" }).format(ms);
 
 // ConversationRow is one row of the conversation. It renders again only
 // when its own props change: a live update changes the live turn's row.
@@ -934,6 +942,7 @@ const ConversationRow = memo(function ConversationRow({
   onFork: ((at: string) => void) | undefined;
   onEdit: ((id: string) => void) | undefined;
 }) {
+  useMessages();
   const id = row.kind === "turn" ? row.id : row.entry.id;
   return (
     <MessageScrollerItem messageId={id}>

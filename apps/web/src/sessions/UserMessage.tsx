@@ -35,6 +35,7 @@ import {
 } from "@/components/user-message";
 import { useFold } from "@/hooks/use-fold";
 import { t } from "../shared/messages.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import { isCommand } from "./commands.ts";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { SentImageMention, SentImages } from "./images.tsx";
@@ -62,6 +63,7 @@ export const UserMessage = memo(function UserMessage({
   // before it once the edit is sent.
   onEdit?: (id: string) => void;
 }) {
+  useMessages();
   const [open, setOpen] = useFold(`${e.id}:clamp`, false);
   const envelope =
     e.text && !e.images?.length && !e.files?.length ? messageEnvelope(e.text) : undefined;
@@ -75,9 +77,7 @@ export const UserMessage = memo(function UserMessage({
           <MarkerIcon>
             <HugeiconsIcon icon={RepeatIcon} strokeWidth={2} />
           </MarkerIcon>
-          <MarkerContent>
-            {t("retry.label", { n: String(retry.attempt), of: String(retry.of) })}
-          </MarkerContent>
+          <MarkerContent>{t("retry.label", { n: retry.attempt, of: retry.of })}</MarkerContent>
         </Marker>
       </SelectionMessage>
     );
@@ -127,7 +127,14 @@ export const UserMessage = memo(function UserMessage({
               onOpenChange={setOpen}
               actions={
                 <>
-                  <CopyButton value={e.text} />
+                  <CopyButton
+                    value={e.text}
+                    labels={{
+                      copy: t("start.copy"),
+                      copied: t("turn.copied"),
+                      failed: t("copy.failed"),
+                    }}
+                  />
                   <ShareMessageMenu id={e.id} live={e.live} />
                 </>
               }

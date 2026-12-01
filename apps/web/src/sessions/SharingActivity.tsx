@@ -187,7 +187,7 @@ export function SharingActivity({
               </PaginationItem>
             )}
             <PaginationItem className="text-muted-foreground text-xs tabular-nums">
-              {t("sharing.page", { page: String(currentPage + 1), pages: String(pages) })}
+              {t("sharing.page", { page: currentPage + 1, pages })}
             </PaginationItem>
             {currentPage < pages - 1 && (
               <PaginationItem>

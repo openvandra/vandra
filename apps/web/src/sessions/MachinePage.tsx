@@ -31,6 +31,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { heaviestFirst, memoryText } from "./agentProcess.ts";
@@ -59,7 +60,6 @@ import { useSteadyOrder } from "./steadyOrder.ts";
 import { money } from "./usage.ts";
 import { useBranches } from "./useBranches.ts";
 
-const whole = new Intl.NumberFormat();
 // foundFirst is how many folders from the agents' history show at first.
 const foundFirst = 5;
 // projectColumns are a project row's after its name: branch, cost, when
@@ -304,7 +304,7 @@ export function MachinePage({
                   >
                     {allFound
                       ? t("machine.fewer")
-                      : t("machine.all", { n: whole.format(unlisted.length) })}
+                      : t("machine.all", { n: formatNumber(unlisted.length) })}
                   </Button>
                 )
               }
@@ -390,7 +390,7 @@ export function MachinePage({
                         {off ? (
                           <Badge variant="outline">{t("devices.offline")}</Badge>
                         ) : (
-                          <Badge variant="secondary">{whole.format(count)}</Badge>
+                          <Badge variant="secondary">{formatNumber(count)}</Badge>
                         )}
                       </TabsTrigger>
                     );

@@ -110,7 +110,7 @@ export function ProvidersPage({
         description={
           <span className="tabular-nums">
             {able.length > 0
-              ? `${listed.length === 1 ? t("providers.countOne") : t("providers.count", { n: String(listed.length) })} · ${t("providers.usedBy", { agents: agentNames(able) })}`
+              ? `${listed.length === 1 ? t("providers.countOne") : t("providers.count", { n: listed.length })} · ${t("providers.usedBy", { agents: agentNames(able) })}`
               : t("providers.noAgents")}
           </span>
         }

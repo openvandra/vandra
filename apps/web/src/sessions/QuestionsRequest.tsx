@@ -102,7 +102,7 @@ export function QuestionsRequest({
       <AgentRequest>
         <AgentRequestHeader icon={questionsIcon} note={<GuestAttribution guest={request.guest} />}>
           {questions.length > 1
-            ? t("request.questions", { n: String(questions.length) })
+            ? t("request.questions", { n: questions.length })
             : t("request.question")}
         </AgentRequestHeader>
         <AgentRequestContent>

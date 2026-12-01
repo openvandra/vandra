@@ -2,7 +2,7 @@ import type { Relays } from "@vandra/app";
 import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PopoverDescription, PopoverHeader, PopoverTitle } from "@/components/ui/popover";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { routeText } from "./NetworkRoute.tsx";
 import { removable } from "./NetworkRows.tsx";
 import { deviceRoute, isPhone, machineRoute, type NetworkGraph, relayRoute } from "./network.ts";
@@ -11,7 +11,7 @@ import { relative } from "./PastSessions.tsx";
 import { urlHost } from "./relays.ts";
 
 const date = (ms: bigint) =>
-  new Date(Number(ms)).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  new Date(Number(ms)).toLocaleDateString(getMessageLocale(), { month: "short", day: "numeric" });
 
 function Facts({ facts }: { facts: [string, ReactNode][] }) {
   return (

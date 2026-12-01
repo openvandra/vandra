@@ -129,7 +129,7 @@ function ProviderLink({
         {place.node
           ? ownOffCount(place.node) > 0 && ownOffLabel(place.node)
           : provider && modelCount(provider) > 0
-            ? t("providers.models.count", { n: String(modelCount(provider)) })
+            ? t("providers.models.count", { n: modelCount(provider) })
             : ""}
       </ItemMeta>
     </Item>

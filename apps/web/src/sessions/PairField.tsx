@@ -9,7 +9,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
-import { t } from "../shared/messages.ts";
+import { useMessages } from "../shared/useMessages.ts";
 import type { PairInputControl } from "./usePairInput.ts";
 
 // PairField takes anything to pair by, a link, a Node's code or an
@@ -28,6 +28,7 @@ export function PairField({
   // finding says the page is looking, as the person asked.
   finding?: boolean | undefined;
 }) {
+  const t = useMessages();
   const { typed, state, setTyped, submit } = input;
   const trying = state.kind === "trying" || state.kind === "permission";
   const find = typed.trim() ? undefined : onFind;

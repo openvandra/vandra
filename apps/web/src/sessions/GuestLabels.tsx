@@ -3,7 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { ShareLevel, ShareScope } from "@vandra/app";
 import { Chip } from "@/components/chip";
 import { Badge } from "@/components/ui/badge";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 
 export const guestLevel = (level: ShareLevel) =>
   t(
@@ -15,7 +15,7 @@ const guestExpiry = (ms: bigint) =>
   ms === 0n
     ? t("guest.never")
     : t("guest.until", {
-        date: new Date(Number(ms)).toLocaleDateString(undefined, {
+        date: new Date(Number(ms)).toLocaleDateString(getMessageLocale(), {
           month: "short",
           day: "numeric",
         }),

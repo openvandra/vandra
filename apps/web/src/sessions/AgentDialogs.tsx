@@ -38,7 +38,7 @@ export function CustomAgentDialog({
   const dialogFocus = useDialogFocus();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent {...dialogFocus}>
+      <DialogContent {...dialogFocus} closeLabel={t("markdown.close")}>
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>{acp ? t("agents.acpTitle") : t("agents.programTitle")}</DialogTitle>

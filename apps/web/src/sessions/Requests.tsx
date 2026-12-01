@@ -23,7 +23,7 @@ export function shownFirst(requests: Request[]): Request | undefined {
 // requestsStatus says what waits for the reader, over the request.
 export function requestsStatus(requests: Request[]): string {
   const permissions = requests.filter((r) => r.kind.case === "permission").length;
-  if (permissions > 1) return t("request.waitingCount", { n: String(permissions) });
+  if (permissions > 1) return t("request.waitingCount", { n: permissions });
   return permissions ? t("request.needsApproval") : t("request.forYou");
 }
 
@@ -57,7 +57,7 @@ export function RequestWaiting({ request }: { request: Request }) {
                 ? t("request.start", { title: k.value.choice?.title ?? "" })
                 : k.case === "questions"
                   ? k.value.questions.length > 1
-                    ? t("request.questions", { n: String(k.value.questions.length) })
+                    ? t("request.questions", { n: k.value.questions.length })
                     : t("request.question")
                   : t("request.unknown")}
           </span>

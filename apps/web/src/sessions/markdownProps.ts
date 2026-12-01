@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import type { Markdown, MarkdownLabels } from "@/components/markdown";
+import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 
 // markdownProps are what every rendered Markdown shares: a message and a
@@ -14,7 +15,7 @@ export const markdownProps = (): Pick<
     open: t("preview.open"),
     more: t("markdown.more"),
     less: t("markdown.less"),
-    lines: (n) => t(n === 1 ? "markdown.line" : "markdown.lines", { n: String(n) }),
+    lines: (n) => t(n === 1 ? "markdown.line" : "markdown.lines", { n }),
     collapse: t("markdown.collapse"),
     diagram: t("markdown.diagram"),
     formula: t("markdown.formula"),
@@ -23,8 +24,8 @@ export const markdownProps = (): Pick<
     table: t("markdown.table"),
     tableSize: (rows, columns) =>
       t("markdown.tableSize", {
-        rows: t(rows === 1 ? "markdown.row" : "markdown.rows", { n: String(rows) }),
-        columns: t(columns === 1 ? "markdown.column" : "markdown.columns", { n: String(columns) }),
+        rows: t(rows === 1 ? "markdown.row" : "markdown.rows", { n: rows }),
+        columns: t(columns === 1 ? "markdown.column" : "markdown.columns", { n: columns }),
       }),
     tableCopy: t("markdown.tableCopy"),
     tableCopied: t("markdown.tableCopied"),
@@ -32,7 +33,7 @@ export const markdownProps = (): Pick<
     tableFullScreen: t("markdown.tableFullScreen"),
     close: t("markdown.close"),
     longRunMore: (n) =>
-      n === 1 ? t("markdown.longRunMore1") : t("markdown.longRunMore", { n: n.toLocaleString() }),
+      n === 1 ? t("markdown.longRunMore1") : t("markdown.longRunMore", { n: formatNumber(n) }),
     longRunCopy: t("markdown.longRunCopy"),
   } satisfies MarkdownLabels,
 });

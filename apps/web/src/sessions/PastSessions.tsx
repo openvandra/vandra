@@ -23,7 +23,7 @@ import {
   ItemMeta,
   ItemTitle,
 } from "@/components/ui/item";
-import { t } from "../shared/messages.ts";
+import { getMessageLocale, t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { navigate } from "./route.ts";
 import { money, total } from "./usage.ts";
@@ -40,8 +40,13 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
 // relative words how long ago ms was, in the reader's language: "3 hours
 // ago". A time past now, from a page's now gone stale or another clock, is
 // now.
-export function relative(ms: number, now = Date.now(), locale?: string): string {
-  const ago = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+export function relative(
+  ms: number,
+  now = Date.now(),
+  locale: string = getMessageLocale(),
+  style: Intl.RelativeTimeFormatStyle = "long",
+): string {
+  const ago = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style });
   const sec = Math.min(ms - now, 0) / 1000;
   const [unit, size] = units.find(([, size]) => Math.abs(sec) >= size) ?? ["minute", 60];
   return ago.format(Math.round(sec / size), unit);

@@ -26,11 +26,13 @@ import { brandPalette } from "./shared/Doodle.tsx";
 import { t } from "./shared/messages.ts";
 import { reportView } from "./shared/shell.ts";
 import { useLetIn } from "./shared/useLetIn.ts";
+import { useMessages } from "./shared/useMessages.ts";
 import { useOwnIcon } from "./shared/useOwnIcon.ts";
 import { useWaitPhase } from "./shared/useWaitPhase.ts";
 import type { WaitPhase } from "./shared/waitPhase.ts";
 
 export function App() {
+  useMessages();
   const shareEntry = useShareEntry();
   const route = useRoute();
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });

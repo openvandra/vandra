@@ -43,7 +43,7 @@ function ConnectionMark({
       busy={state === "waiting" || state === "connecting"}
       label={
         state === "connected" && rtt > 0
-          ? t("connection.latency", { label, rtt: String(Math.max(1, Math.round(rtt))) })
+          ? t("connection.latency", { label, rtt: Math.max(1, Math.round(rtt)) })
           : label
       }
     />
@@ -82,8 +82,7 @@ export function NodePathLabel({ node, icon = false }: { node: NodeClient; icon?:
   if (entry.state !== "connected" || !entry.path) return null;
   let path = t(`nodes.${entry.path}`);
   if (entry.via) path = t("nodes.via", { path, via: entry.via });
-  const text =
-    rtt > 0 ? t("nodes.latency", { path, rtt: String(Math.max(1, Math.round(rtt))) }) : path;
+  const text = rtt > 0 ? t("nodes.latency", { path, rtt: Math.max(1, Math.round(rtt)) }) : path;
   return icon ? (
     <span className="inline-flex min-w-0 items-center gap-1">
       <HugeiconsIcon icon={carriers[entry.path]} strokeWidth={2} className="size-4 shrink-0" />
