@@ -88,6 +88,21 @@ describe("bridges", () => {
       "opus",
       "sonnet",
     ]);
+    // Named as this machine's same agent names them.
+    const known = create(AgentSchema, {
+      id: "claude",
+      models: [
+        create(ModelSchema, { name: "Default", standsFor: "Opus 5.5" }),
+        create(ModelSchema, { id: "opus", name: "Opus 5.5" }),
+        create(ModelSchema, { id: "sonnet", name: "Sonnet 4.6" }),
+      ],
+    });
+    sources = engineSources(engine, known);
+    expect(sources.agent.ownOff).toBe(true);
+    expect(modelsWith(sources.agent, sources.providers[0]).map((m) => m.name)).toEqual([
+      "Opus 5.5",
+      "Sonnet 4.6",
+    ]);
   });
 
   it("is a bridge's agent and provider, and no other provider's", () => {

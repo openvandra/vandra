@@ -42,13 +42,27 @@ export const bridgeName = (machine: string, engine: string, provider?: string) =
 
 // engineSources are an engine as the picker lists an agent: the agent
 // with its catalog and own-sign-in availability, and the providers it can
-// answer with. Older Nodes supply only models available through their sign-in.
-export function engineSources(engine: Engine): { agent: Agent; providers: Provider[] } {
+// answer with. An older Node gives no catalog and, its own sign-in off, no
+// models: their names are then those of `known`, this machine's same agent,
+// and a provider listing exactly that catalog's ids inherits it, as one
+// listing none does from a Node that gives it.
+export function engineSources(
+  engine: Engine,
+  known?: Agent,
+): { agent: Agent; providers: Provider[] } {
+  const catalog = engine.catalog?.length
+    ? engine.catalog
+    : engine.models.length
+      ? engine.models
+      : (known?.models ?? []);
+  const named = new Set(catalog.map((m) => m.id).filter(Boolean));
+  const inherited = (ids: string[]) =>
+    !engine.catalog?.length && ids.length === named.size && ids.every((id) => named.has(id));
   return {
     agent: create(AgentSchema, {
       id: engine.agent,
       name: engine.name,
-      models: engine.catalog?.length ? engine.catalog : engine.models,
+      models: catalog,
       ownOff: engine.models.length === 0,
     }),
     providers: engine.providers.map((p) =>
@@ -57,7 +71,11 @@ export function engineSources(engine: Engine): { agent: Agent; providers: Provid
         name: p.name,
         kind: p.kind,
         // Through whichever dialect: the answering agent speaks its own.
-        models: { [engine.agent]: { ids: p.models.toSorted((a, b) => a.localeCompare(b)) } },
+        models: {
+          [engine.agent]: {
+            ids: inherited(p.models) ? [] : p.models.toSorted((a, b) => a.localeCompare(b)),
+          },
+        },
       }),
     ),
   };

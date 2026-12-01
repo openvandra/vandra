@@ -206,10 +206,14 @@ export function agentGroups(
 export function bridgeGroups(
   machines: BridgeMachine[],
   current?: { bridge: Bridge; model: string },
+  known: Agent[] = [],
 ): ModelGroup[] {
   return machines.flatMap((m) =>
     m.engines.flatMap((engine) => {
-      const { agent, providers } = engineSources(engine);
+      const { agent, providers } = engineSources(
+        engine,
+        known.find((a) => a.id === engine.agent),
+      );
       const on = current && current.bridge.node === m.node && current.bridge.engine === agent.id;
       const value = on
         ? { provider: current.bridge.engineProvider, model: current.model, effort: "" }
@@ -334,7 +338,11 @@ export function ModelPicker({
   const marked = choosing.length > 1;
   const current = bridging && bridgeOf(bridging.providers, value.provider);
   const bridged = bridging
-    ? bridgeGroups(bridging.machines, current && { bridge: current, model: value.model })
+    ? bridgeGroups(
+        bridging.machines,
+        current && { bridge: current, model: value.model },
+        agents ?? [agent],
+      )
     : [];
   const currentValue = current && bridgeValue(current, value.model);
   const machine = current && bridging?.machines.find((m) => m.node === current.node);
