@@ -132,8 +132,6 @@ func (a *App) arrangeProjects(tx state.Tx, peer keywire.Peer, m *apppb.ArrangePr
 		if err := setProjectCount(tx, count); err != nil {
 			return err
 		}
-		// The worker reads persisted rows, waiting for this transaction to end.
-		a.pokeProjects()
 	}
 	return nil
 }

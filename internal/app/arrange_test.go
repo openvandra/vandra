@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -182,5 +185,84 @@ func TestRejectedProjectBatchDoesNotClaimAWorktree(t *testing.T) {
 	f.waitSession(sid, func(s *apppb.Session) bool { return s.GetCheckout() == "" })
 	if !f.app.ownProject(wt) || len(f.rows(projects)) != maxProjects {
 		t.Fatal("committed worktree was not claimed")
+	}
+}
+
+// SQLite readers can see the old committed snapshot while a write is open.
+type projectSnapshotStore struct {
+	state.Store
+	writing  atomic.Bool
+	snapshot state.Page
+	read     chan struct{}
+}
+
+func (s *projectSnapshotStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
+	s.writing.Store(true)
+	defer s.writing.Store(false)
+	return s.Store.Update(ctx, fn)
+}
+
+func (s *projectSnapshotStore) ReadRows(ctx context.Context, collection string, after uint64, limit, maxBytes int) (state.Page, error) {
+	if collection == projects && s.writing.Load() {
+		select {
+		case s.read <- struct{}{}:
+		default:
+		}
+		return s.snapshot, nil
+	}
+	return s.Store.ReadRows(ctx, collection, after, limit, maxBytes)
+}
+
+func TestProjectWorkerRefreshesAfterAConcurrentSnapshotRead(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	a := New()
+	store := &projectSnapshotStore{Store: memStore(), read: make(chan struct{}, 1)}
+	srv := openState(a, store)
+	var err error
+	store.snapshot, err = store.Store.ReadRows(ctx, projects, 0, sessionPage, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := realDir(t.TempDir())
+	main, wt := filepath.Join(root, "repo"), filepath.Join(root, "worktree")
+	if err := os.MkdirAll(filepath.Join(main, ".git", "worktrees", "other"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(wt, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+filepath.Join(main, ".git", "worktrees", "other")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	err = srv.Update(ctx, func(tx state.Tx) error {
+		if err := a.arrangeProjects(tx, keywire.Peer{Role: keywire.RoleMember}, &apppb.ArrangeProjects{Projects: []*apppb.ProjectPlace{{Path: wt, Rank: 1}}}); err != nil {
+			return err
+		}
+		// Start the worker while only the previous snapshot is readable.
+		go func() { defer close(done); a.projectsLoop(ctx) }()
+		select {
+		case <-store.read:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if a.ownProject(wt) {
+			t.Error("ownership published before commit")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); <-done }()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for !a.ownProject(wt) {
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatal("committed worktree was missed after the old snapshot was read")
+		}
 	}
 }

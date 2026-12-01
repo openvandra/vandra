@@ -38,16 +38,10 @@ func (a *App) removeProject(tx state.Tx, m *apppb.RemoveProject) error {
 	return a.changeProject(tx, m.GetPath(), true)
 }
 
-// changeProject writes the project and places its sessions again, as a
-// worktree may be a project of its own or no longer.
+// changeProject writes the project; the commit watcher places its sessions again.
 func (a *App) changeProject(tx state.Tx, path string, hidden bool) error {
-	key, err := writeProject(tx, path, hidden)
-	if err != nil {
-		return err
-	}
-	a.noteProject(key, hidden)
-	a.pokeProjects()
-	return nil
+	_, err := writeProject(tx, path, hidden)
+	return err
 }
 
 // writeProject writes the project at path, returning its row's key.

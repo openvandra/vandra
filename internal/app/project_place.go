@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"log/slog"
-	"maps"
 	"path/filepath"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -27,39 +26,12 @@ func (a *App) ownProject(dir string) bool {
 	return ok
 }
 
-// noteProject keeps whether path, a project added or removed, is a
-// worktree of its own.
-func (a *App) noteProject(path string, hidden bool) {
-	for {
-		old := a.ownProjects.Load()
-		next := map[string]struct{}{}
-		if old != nil {
-			maps.Copy(next, *old)
-		}
-		if !hidden && worktreeCheckout(path) != "" {
-			next[path] = struct{}{}
-		} else {
-			delete(next, path)
-		}
-		if a.ownProjects.CompareAndSwap(old, &next) {
-			return
-		}
-	}
-}
-
 // worktreeCheckout is the main checkout of the worktree dir, if it is one.
 func worktreeCheckout(dir string) string {
 	if c := checkoutOf(dir); c != "" {
 		return c
 	}
 	return agentCheckoutOf(dir)
-}
-
-func (a *App) pokeProjects() {
-	select {
-	case a.projectsPoke <- struct{}{}:
-	default:
-	}
 }
 
 // placeProjects learns which projects are worktrees of their own, then
@@ -82,11 +54,15 @@ func (a *App) placeProjects(ctx context.Context) error {
 // projectsLoop places the sessions again as projects are added or
 // removed, until ctx ends.
 func (a *App) projectsLoop(ctx context.Context) {
+	sub, err := a.srv.Watch(ctx, projects, nil)
+	if err != nil {
+		slog.Warn("projects not followed", "error", err)
+		return
+	}
+	defer func() { _ = sub.Close() }()
 	for {
-		select {
-		case <-ctx.Done():
+		if _, err := sub.Next(ctx); err != nil {
 			return
-		case <-a.projectsPoke:
 		}
 		if err := a.placeProjects(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("sessions not placed again", "error", err)

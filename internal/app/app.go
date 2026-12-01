@@ -552,10 +552,8 @@ type App struct {
 	searchPoke chan struct{}
 	// scanPoke asks the turn scan loop to look again now.
 	scanPoke chan struct{}
-	// projectsPoke asks the project place loop to read the projects again,
-	// and ownProjects are the worktrees added as projects of their own.
-	projectsPoke chan struct{}
-	ownProjects  atomic.Pointer[map[string]struct{}]
+	// ownProjects are the worktrees added as projects of their own.
+	ownProjects atomic.Pointer[map[string]struct{}]
 	// indexed is set once the index loop has read everything once.
 	indexed atomic.Bool
 	// refresh asks Run to read the agents' history again.
@@ -644,7 +642,6 @@ func New(offered ...Offered) *App {
 		ledgerPoke:           make(chan struct{}, 1),
 		searchPoke:           make(chan struct{}, 1),
 		scanPoke:             make(chan struct{}, 1),
-		projectsPoke:         make(chan struct{}, 1),
 		listed:               map[string]map[string]struct{}{},
 		models:               map[string][]*apppb.Model{},
 		agentCommands:        map[string][]*apppb.Command{},
