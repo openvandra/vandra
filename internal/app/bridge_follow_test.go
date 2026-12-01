@@ -64,14 +64,14 @@ func TestSessionsABridgedSessionStartsGoThroughItsBridge(t *testing.T) {
 	if s := f.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != "net-model" {
 		t.Fatalf("a model named alone runs through %q on %q, not the bridge", s.GetProvider(), s.GetModel())
 	}
-	// A provider explicitly named by the caller overrides inheritance.
-	got = f.call(sidA, "session_start", map[string]any{"prompt": "go", "provider": "Relay", "model": "net-model", "wait_seconds": 4})
-	p, err = uri.Parse(got["session"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := f.session(p.Session.String()); s.GetProvider() != pid {
-		t.Fatalf("explicit provider: %v", s)
+	// Named by the agent, a way off the bridge's Node is refused.
+	before := len(f.rows(sessions))
+	for _, provider := range []string{"own", "Relay"} {
+		f.send(sidA, `call session_start {"prompt":"go","provider":"`+provider+`","wait_seconds":0}`)
+		f.waitIdle(sidA)
+		if said := f.said(sidA); !strings.Contains(said, "refused (forbidden)") || len(f.rows(sessions)) != before {
+			t.Fatalf("with provider %s, A said %q", provider, said)
+		}
 	}
 }
 

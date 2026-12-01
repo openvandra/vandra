@@ -151,7 +151,8 @@ const ownProvider = "own"
 // run through c's provider, on c's model unless in names one. It takes
 // after c only where it is of c's agent and not a copy, which keeps its
 // original's; a bridge, whose engine answers any agent, also applies to
-// other agents and copies. An explicit provider or via takes precedence.
+// other agents and copies. A provider or via named takes precedence, but
+// followsBridge still keeps it on the bridge's Node.
 func inherit(in *startArgs, c starter) {
 	if c.provider == "" || in.Provider != "" || in.Via != nil || (in.From != "" && c.bridge == "") || (in.Agent != "" && in.Agent != c.agent && c.bridge == "") {
 		return
@@ -249,6 +250,9 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	}
 	s, err := loadSession(tx, id)
 	if err != nil {
+		return err
+	}
+	if err := a.followsBridge(tx, c, s); err != nil {
 		return err
 	}
 	// Unless a child, a started session still counts toward how deep its
