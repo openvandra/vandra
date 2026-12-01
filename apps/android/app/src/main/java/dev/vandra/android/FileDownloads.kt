@@ -30,7 +30,7 @@ class FileDownloads private constructor(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
     private var recovered = false
-    private val worker = FileWorker {
+    private val worker = FileWorker(onCancel = { discard(it) }) {
         discardAll()
         runCatching { recover() }
     }
@@ -69,8 +69,13 @@ class FileDownloads private constructor(private val context: Context) {
         if (message.optString("kind") != "file") return false
         val id = message.optString("id")
         if (!id.matches(Regex("[a-f0-9-]{36}"))) return true
+        if (message.opt("op") == "abort" && message.opt("id") is String && message.opt("data") is String) {
+            worker.cancel(id)
+            reply(JSONObject().put("kind", "file").put("id", id).toString())
+            return true
+        }
         val page = generation
-        if (!worker.submit {
+        if (!worker.submit(id) {
             val answer = process(message, id)
             main.post { if (page == generation) reply(answer) }
         }) {
@@ -104,6 +109,7 @@ class FileDownloads private constructor(private val context: Context) {
                     try {
                         val stream = resolver.openOutputStream(uri) ?: error("could not open file")
                         jobs[id] = Job(uri, stream)
+                        worker.keep(id)
                     } catch (e: Exception) {
                         resolver.delete(uri, null, null)
                         throw e
@@ -121,8 +127,8 @@ class FileDownloads private constructor(private val context: Context) {
                         put(MediaStore.Downloads.IS_PENDING, 0)
                     }, null, null) == 1) { "could not publish file" }
                     jobs.remove(id)
+                    worker.release(id)
                 }
-                "abort" -> discard(id)
                 else -> error("unknown file operation")
             }
         } catch (_: Exception) {
@@ -133,6 +139,7 @@ class FileDownloads private constructor(private val context: Context) {
     }
 
     private fun discard(id: String) {
+        worker.release(id)
         val job = jobs.remove(id) ?: return
         runCatching { job.stream.close() }
         runCatching { resolver.delete(job.uri, null, null) }

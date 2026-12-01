@@ -42,3 +42,35 @@ class FileWorkerTest {
         assertTrue(cleaned.await(5, TimeUnit.SECONDS))
     }
 }
+
+class FileWorkerCancellationTest {
+    @Test fun abortDiscardsALiveJobWhenTheWriteQueueIsFull() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val aborted = CountDownLatch(1)
+        val drained = CountDownLatch(15)
+        val worker = FileWorker(onCancel = { id ->
+            assertEquals("file", id)
+            aborted.countDown()
+        }) {}
+        worker.submit("file") {
+            worker.keep("file")
+            entered.countDown()
+            release.await(5, TimeUnit.SECONDS)
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        assertTrue(worker.submit("file") { fail("cancelled write ran") })
+        repeat(15) {
+            assertTrue(worker.submit("other") {
+                assertEquals(0L, aborted.count)
+                drained.countDown()
+            })
+        }
+        assertFalse(worker.submit { fail("overflow request ran") })
+        worker.cancel("file")
+        repeat(100) { worker.cancel("unknown-$it") }
+        release.countDown()
+        assertTrue(aborted.await(5, TimeUnit.SECONDS))
+        assertTrue(drained.await(5, TimeUnit.SECONDS))
+    }
+}
