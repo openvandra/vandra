@@ -45,10 +45,10 @@ const usage = `usage:
                                      sign-in or that Node's provider
   vandra providers [--dir DIR]        list this Node's providers
   vandra providers add [--dir DIR] [--catalog ID [--site S] [--region R] |
-                     --url URL [--mode M] [--base D=URL ...]] --dialects D,...
+                     --url URL [--mode M] [--base D=URL ...] [--no-key]] --dialects D,...
                      [--models M,...] [--account] <name>
                                      add a catalogued provider, a relay, or a Claude
-                                     account; the key or token is read from standard input
+                                     account; read the key or token from standard input unless --no-key
   vandra service install [flags]      run the Node at login, with the node flags
   vandra service uninstall|status`
 
