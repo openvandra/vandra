@@ -274,7 +274,8 @@ here=$(bridge_id linux-b a "$b_node" claude "$endpoint")
 answer "$b" claude "$here" "done provider via $b_ip on linux-b"
 
 echo "6. refuses what no engine answers and callers outside the Network"
-bridge_key=$(docker exec "$b" cat "/tmp/vandra/secrets/$to_codex")
+# A key is kept as <id>.<version>, the version its row names.
+bridge_key=$(docker exec "$b" sh -c 'cat /tmp/vandra/secrets/"$1".*' sh "$to_codex")
 engines=$(engines_of linux-b "$bridge_key" | said engines)
 case "$engines" in *"$to_codex"*) fail "linux-b lists its bridge as an engine's provider" ;; esac
 onward=$(bridge_id mac-a a "$b_node" claude "$to_codex")

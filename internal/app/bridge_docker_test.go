@@ -322,7 +322,12 @@ func TestBridgeAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := os.ReadFile(filepath.Join(dir, "secrets", id))
+	// A key is kept as <id>.<version>, the version its row names.
+	files, err := filepath.Glob(filepath.Join(dir, "secrets", id+".*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("bridge %s's key: %d files, %v", id, len(files), err)
+	}
+	key, err := os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}
