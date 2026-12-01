@@ -84,6 +84,7 @@ export const ja = {
   "share.wholeRequired": "このレベルには対話全体が必要です。",
   "share.selection": "メッセージを選択",
   "share.selected": "{n} 件選択済み",
+  "sidebar.running": "{n} 件実行中",
   "share.select": "メッセージを選択",
   "share.fromHere": "ここから先",
   "share.rangeStart": "開始",

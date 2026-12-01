@@ -82,6 +82,7 @@ export const zhHans = {
   "share.wholeRequired": "此级别需要整个对话内容。",
   "share.selection": "选择消息",
   "share.selected": "{n} 条已选",
+  "sidebar.running": "{n} 个运行中",
   "share.select": "选择消息",
   "share.fromHere": "从此处开始",
   "share.rangeStart": "从",

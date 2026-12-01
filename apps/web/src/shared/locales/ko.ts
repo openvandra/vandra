@@ -83,6 +83,7 @@ export const ko = {
   "share.wholeRequired": "이 레벨은 전체 대화 내용이 필요합니다.",
   "share.selection": "메시지 선택",
   "share.selected": "{n} 개 선택됨",
+  "sidebar.running": "{n}개 실행 중",
   "share.select": "메시지 선택",
   "share.fromHere": "이곳부터",
   "share.rangeStart": "에서",

@@ -21,11 +21,16 @@ export type Project = AppSidebarProject & { conversations: AppConversation[] };
 
 export function sessionStatus(s: Session, waiting: Set<string>): ConversationStatus | undefined {
   if (waiting.has(s.id)) return "waiting";
-  if (s.state === SessionState.RUNNING || s.state === SessionState.CANCELLING) return "running";
-  if (s.elsewhere?.busy) return "running";
+  if (sessionRunning(s)) return "running";
   if (s.lastTurn?.status === TurnStatus.FAILED) return "error";
   return undefined;
 }
+
+// sessionRunning is a session in a turn, here or in another client.
+export const sessionRunning = (s: Session) =>
+  s.state === SessionState.RUNNING ||
+  s.state === SessionState.CANCELLING ||
+  Boolean(s.elsewhere?.busy);
 
 export const sessionTitle = (s: Session) => s.title || t("session.untitled");
 

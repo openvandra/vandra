@@ -16,6 +16,7 @@ import {
   type AppTarget,
 } from "@/components/agent-app/agent-app-sidebar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Toaster } from "@/components/ui/toast";
@@ -76,6 +77,7 @@ import {
   pastAtHome,
   projectDir,
   projectsOf,
+  sessionRunning,
   unlistedOf,
   waitingSessions,
   withArchived,
@@ -425,10 +427,26 @@ export function Workspace({
   // open is what is shown whatever the Node's connection: also all the
   // Node's own pages once its mirrors hold something, as kept from before.
   const open = route.kind === "shared" || (unreachable && machinePage) || model.synced;
+  const running = views.sessions.filter((s) => sessionRunning(s.row)).length;
+  // The bar names the Network; a mark follows only while its Node is not
+  // reached, and at its end, how many conversations run across it.
   const sidebarHeader = (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex w-full min-w-0 items-center gap-2">
       <NetworkName name={networkName} client={entry.client} />
-      <NodeConnectionMark node={entry} state={connection} />
+      {connection !== "connected" && <NodeConnectionMark node={entry} state={connection} />}
+      {running > 0 && (
+        <Badge
+          variant="secondary"
+          className="ms-auto tabular-nums"
+          title={t("sidebar.running", { n: running })}
+        >
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-full bg-success motion-safe:animate-pulse"
+          />
+          {running}
+        </Badge>
+      )}
     </span>
   );
   const newConversation = () => {

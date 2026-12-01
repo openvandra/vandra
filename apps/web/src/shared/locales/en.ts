@@ -82,6 +82,7 @@ export const en = {
   "share.wholeRequired": "This level requires the whole conversation.",
   "share.selection": "Select messages",
   "share.selected": "{n} selected",
+  "sidebar.running": "{n} running",
   "share.select": "Select message",
   "share.fromHere": "From here on",
   "share.rangeStart": "From",
