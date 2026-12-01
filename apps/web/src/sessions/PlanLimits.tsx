@@ -54,9 +54,11 @@ export function LimitPercentage({ window }: { window: LimitWindow }) {
 }
 
 // Reset times describe the observation; only a new Node row changes status.
+// Not selectable, as the menu's items are not: WebKit paints a line
+// selected by a triple click across the padding under it, a bar.
 export function PlanLimitsHeader({ row }: { row: ProviderLimits }) {
   return (
-    <div className="flex flex-col gap-2 border-b pt-1 pb-2">
+    <div className="flex select-none flex-col gap-2 border-b pt-1 pb-2">
       <PlanLimitsList row={row} />
     </div>
   );
