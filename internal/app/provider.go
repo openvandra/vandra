@@ -298,7 +298,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return err
 	case old.GetKind() != m.GetKind() && secret == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider changing kind needs its new secret")
-	case old.GetNoKey() && !m.GetNoKey() && secret == "":
+	case old.GetNoKey() && !m.GetNoKey() && secret == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider taking a key needs it")
 	}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && (old == nil || old.GetKind() != m.GetKind()) {

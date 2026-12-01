@@ -46,3 +46,16 @@ func TestAccountsAndBridgesCannotBeKeyless(t *testing.T) {
 	f.reject("invalid", "provider.save", &apppb.SaveProvider{Id: pid, Name: "Account", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, NoKey: true})
 	f.reject("invalid", "provider.save", &apppb.SaveProvider{Id: pid, Name: "Bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: keywire.NodeID{7}.String(), Engine: "gate", NoKey: true})
 }
+
+func TestAKeylessEndpointCanBecomeABridgeWithoutSupplyingAKey(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", keyless())
+	keyed := keyless()
+	keyed.NoKey = false
+	f.reject("invalid", "provider.save", keyed)
+	f.must("provider.save", &apppb.SaveProvider{Id: pid, Name: "Bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: keywire.NodeID{7}.String(), Engine: "gate"})
+	row := f.providerRow()
+	if key := f.heldKey(pid); row.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE || row.GetNoKey() || key == "" || key == noKeySecret {
+		t.Fatalf("bridge did not receive its generated key: %v", row)
+	}
+}
