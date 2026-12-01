@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { Archive02Icon, PencilEdit02Icon, PinIcon, PinOffIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type Agent, mergePairings, ReachSchema, scopedId, usageId } from "@vandra/app";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   AgentApp,
   AgentAppHeader,
@@ -37,6 +37,7 @@ import { AreaSidebar } from "./AreaSidebar.tsx";
 import { areaOf } from "./area.ts";
 import { projectPage } from "./barProjects.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
+import { conversationShortcuts } from "./conversationShortcuts.ts";
 import { mentionConversations } from "./conversationSuggestions.ts";
 import { DevicesStep } from "./DevicesStep.tsx";
 import { FaviconsContext } from "./favicons.tsx";
@@ -438,6 +439,12 @@ export function Workspace({
     );
     navigate({ kind: "new", ...(key === entryKey ? {} : { node: key }) });
   };
+
+  const startConversation = useEffectEvent(newConversation);
+  useEffect(
+    () => conversationShortcuts(window, /Mac|iP/.test(navigator.platform), startConversation),
+    [],
+  );
 
   let main: React.ReactNode;
   // The app opens on a new conversation, ready for a message.

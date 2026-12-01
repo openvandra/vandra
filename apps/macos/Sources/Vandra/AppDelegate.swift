@@ -163,6 +163,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showWindow() { main.show() }
 
+    @objc private func newConversation() {
+        main.web.evaluateJavaScript("window.dispatchEvent(new Event('vandra:new-conversation'))")
+    }
+
     @objc private func reload() { main.web.reload() }
 
     @objc private func toggleLogin(_ item: NSMenuItem) {
@@ -222,6 +226,9 @@ extension AppDelegate {
             item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
             .separator(),
             item("Quit Vandra", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        submenu("File", [
+            item("New Conversation", #selector(newConversation), "n"),
         ])
         submenu("Edit", [
             item("Undo", Selector(("undo:")), "z"),

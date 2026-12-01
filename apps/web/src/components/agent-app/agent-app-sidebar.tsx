@@ -2191,6 +2191,7 @@ function SidebarShell({
                     // counts are: 2px past the bar's padding.
                     className="touch-target relative me-0.5 text-muted-foreground"
                     aria-label={labels.newConversation}
+                    aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}
                     onClick={() => {
                       onNewConversation()
                       setOpenMobile(false)
@@ -2200,7 +2201,9 @@ function SidebarShell({
               >
                 <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
               </TooltipTrigger>
-              <TooltipContent>{labels.newConversation}</TooltipContent>
+              <TooltipContent>
+                {labels.newConversation} {mac ? "⌘N" : "Ctrl N"}
+              </TooltipContent>
             </Tooltip>
           )}
         </div>
