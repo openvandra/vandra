@@ -107,8 +107,8 @@ type AppConversation = {
   /**
    * The conversations started from this one, under it, a level in, along
    * a line from its icon: those that want the reader (a status, theirs
-   * or one under them) and the current one; the others it folds, a chevron
-   * after its title, which opens them (kept by `use-fold`).
+   * or one under them) and the current one; the others it folds, opened
+   * by its leading icon (kept by `use-fold`).
    */
   children?: AppConversation[]
 }
@@ -685,52 +685,9 @@ function ConversationRow({
   const folded = fold.folded
   const status = conversation.status
   const two = conversation.detail !== undefined && conversation.detail !== null
-  // Folding it, after its title: a chevron, across while closed and down
-  // while open, how many it folds said to a screen reader and on hover. A
-  // pointer's, in the row's link, as is its icon: the keys have the
-  // fold's own button. On a touch screen it takes the row from the title
-  // to the status mark, as tall as the row and at least a finger wide,
-  // the title cut short for it: its target never over the title or the
-  // mark.
   const foldedSaid = folded > 0 && !open && (
     <span className="sr-only">{`, ${labels.childCount(folded)}`}</span>
   )
-  const count = folded > 0 && (
-    <span
-      data-slot="conversation-count"
-      aria-hidden="true"
-      title={open ? undefined : labels.childCount(folded)}
-      className="touch-target relative flex shrink-0 cursor-pointer items-center self-stretch rounded-sm px-1 text-subtle-foreground hover:text-sidebar-foreground pointer-coarse:min-w-11 pointer-coarse:flex-1 [&>svg]:size-3.5"
-    >
-      <HugeiconsIcon
-        icon={open ? ArrowDown01Icon : ArrowRight01Icon}
-        strokeWidth={2}
-        className="rtl:data-[open=false]:rotate-180"
-        data-open={open}
-      />
-    </span>
-  )
-  // A click on the chevron or the icon folds or opens, not the link's.
-  // Handled here, not on them: a handler of its own makes a touch
-  // screen's tap near the chevron, on the title's last letters, land on
-  // it.
-  const onFold = (event: React.MouseEvent) =>
-    folded > 0 &&
-    (event.target as Element).closest(
-      "[data-slot=conversation-count],[data-slot=conversation-icon]"
-    ) !== null
-  const onRowClick = (event: React.MouseEvent) => {
-    if (onFold(event)) {
-      event.preventDefault()
-      setOpen(!open)
-      return
-    }
-    go.onClick(event)
-  }
-  // Nor does a middle click on them open the conversation in a new tab.
-  const onRowAuxClick = (event: React.MouseEvent) => {
-    if (onFold(event)) event.preventDefault()
-  }
   return (
     <>
       <SidebarMenuItem
@@ -751,8 +708,7 @@ function ConversationRow({
         <SidebarMenuButton
           render={go.render}
           {...drag.described}
-          onClick={onRowClick}
-          onAuxClick={onRowAuxClick}
+          onClick={go.onClick}
           isActive={active}
           aria-current={active ? "page" : undefined}
           // Past the project's icon, under its name.
@@ -760,7 +716,7 @@ function ConversationRow({
             row,
             // With an icon, the icon is in the project's folder's place
             // and the title still under its name.
-            isNested && conversation.icon === undefined && nested,
+            isNested && conversation.icon === undefined && folded === 0 && nested,
             // Room for its button only while it shows: no gap at rest.
             metaRoom,
             stands(status) && running,
@@ -769,16 +725,16 @@ function ConversationRow({
             quiet && "text-muted-foreground"
           )}
         >
-          {conversation.icon !== undefined && (
+          {(conversation.icon !== undefined || folded > 0) && (
             <span
               data-slot="conversation-icon"
               aria-hidden="true"
               className={cn(
-                "shrink-0 text-muted-foreground *:size-4",
+                "w-4 shrink-0 text-muted-foreground *:size-4",
+                folded > 0 && "pointer-coarse:w-8",
                 two ? firstLine : "flex",
-                // Its fold's button in its place while the keys are on it.
                 folded > 0 &&
-                  "cursor-pointer group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0"
+                  "pointer-fine:group-hover/menu-item:opacity-0 group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0"
               )}
             >
               {conversation.icon}
@@ -791,7 +747,6 @@ function ConversationRow({
                   {conversation.title}
                   {foldedSaid}
                 </span>
-                {count}
               </span>
               <span
                 data-slot="conversation-detail"
@@ -799,14 +754,6 @@ function ConversationRow({
               >
                 {conversation.detail}
               </span>
-            </span>
-          ) : count ? (
-            <span className="flex min-w-0 flex-1 items-center gap-1">
-              <span className="truncate">
-                {conversation.title}
-                {foldedSaid}
-              </span>
-              {count}
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate">
@@ -854,9 +801,6 @@ function ConversationRow({
           </RowMenu>
         )}
         {folded > 0 && (
-          // The keys' way to its folded ones: over its icon (or where one
-          // would be), seen while it has their focus; a pointer has the
-          // count.
           <button
             type="button"
             data-slot="conversation-fold"
@@ -866,10 +810,13 @@ function ConversationRow({
                 ? labels.hideChildren(conversation.title, folded)
                 : labels.showChildren(conversation.title, folded)
             }
+            title={labels.childCount(folded)}
+            onKeyDown={(event) => event.stopPropagation()}
             onClick={() => setOpen(!open)}
             className={cn(
-              depth > 0 ? "start-0.5" : "start-1",
-              "pointer-events-none absolute top-1 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 ring-sidebar-ring outline-hidden focus-visible:opacity-100 focus-visible:ring-2 max-sm:top-2 pointer-coarse:top-2 [&>svg]:size-3.5"
+              "start-1",
+              "absolute top-1 flex size-6 items-center justify-center rounded-md text-muted-foreground ring-sidebar-ring outline-hidden focus-visible:ring-2 max-sm:top-2 pointer-coarse:top-2 pointer-coarse:before:absolute pointer-coarse:before:-start-1 pointer-coarse:before:w-11 pointer-coarse:before:h-11 pointer-coarse:before:top-1/2 pointer-coarse:before:-translate-y-1/2 [&>svg]:size-4",
+              "[&>svg]:opacity-0 pointer-fine:group-hover/menu-item:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100"
             )}
           >
             <HugeiconsIcon
@@ -1126,23 +1073,7 @@ function ProjectRow({
       ? () => onNewConversation(project.id)
       : undefined
 
-  // The row goes to its page; a click on its folder folds or opens it
-  // instead. Handled here, not on the folder, as a conversation's count.
   const go = useGo(navigation, { project: project.id })
-  const onFolder = (event: React.MouseEvent) =>
-    (event.target as Element).closest("[data-slot=project-fold-icon]") !==
-    null
-  const onRowClick = (event: React.MouseEvent) => {
-    if (onFolder(event)) {
-      event.preventDefault()
-      setOpen(!open)
-      return
-    }
-    go.onClick(event)
-  }
-  const onRowAuxClick = (event: React.MouseEvent) => {
-    if (onFolder(event)) event.preventDefault()
-  }
 
   return (
     // Its row and its conversations side by side, not one in the other:
@@ -1167,8 +1098,7 @@ function ProjectRow({
         <SidebarMenuButton
           render={go.render}
           {...drag.described}
-          onClick={onRowClick}
-          onAuxClick={onRowAuxClick}
+          onClick={go.onClick}
           isActive={page}
           aria-current={page ? "page" : undefined}
           className={cn(
@@ -1179,12 +1109,10 @@ function ProjectRow({
             !open && stands(status) && running
           )}
         >
-          {/* Open or closed, as its folder, which a pointer folds and
-              opens; the keys have the fold's own button over it. */}
           <span
             data-slot="project-fold-icon"
             aria-hidden="true"
-            className="touch-target relative flex shrink-0 cursor-pointer items-center self-stretch group-has-[[data-slot=project-fold]:focus-visible]/menu-item:opacity-0 [&>svg]:size-4"
+            className="relative flex shrink-0 items-center self-stretch pointer-coarse:w-8 pointer-fine:group-hover/menu-item:opacity-0 group-has-[[data-slot=project-fold]:focus-visible]/menu-item:opacity-0 [&>svg]:size-4"
           >
             <HugeiconsIcon
               icon={open ? FolderOpenIcon : Folder01Icon}
@@ -1216,18 +1144,19 @@ function ProjectRow({
             </span>
           )}
         </SidebarMenuButton>
-        {/* The keys' way to fold it: over its folder, seen while it has
-            their focus; a pointer has the folder. */}
         <CollapsibleTrigger
           data-slot="project-fold"
+          onKeyDown={(event) => event.stopPropagation()}
           aria-label={
             open ? labels.hideProject(label) : labels.showProject(label)
           }
-          className="pointer-events-none absolute inset-y-0 start-1 my-auto flex size-6 items-center justify-center rounded-md text-sidebar-foreground opacity-0 ring-sidebar-ring outline-hidden focus-visible:opacity-100 focus-visible:ring-2 [&>svg]:size-4"
+          className="absolute inset-y-0 start-1 my-auto flex size-6 items-center justify-center rounded-md text-sidebar-foreground ring-sidebar-ring outline-hidden focus-visible:ring-2 pointer-coarse:before:absolute pointer-coarse:before:-start-1 pointer-coarse:before:top-1/2 pointer-coarse:before:h-11 pointer-coarse:before:w-11 pointer-coarse:before:-translate-y-1/2 [&>svg]:size-4 [&>svg]:opacity-0 pointer-fine:group-hover/menu-item:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100"
         >
           <HugeiconsIcon
-            icon={open ? FolderOpenIcon : Folder01Icon}
+            icon={open ? ArrowDown01Icon : ArrowRight01Icon}
             strokeWidth={2}
+            className="rtl:data-[open=false]:rotate-180"
+            data-open={open}
           />
         </CollapsibleTrigger>
         {newHere && (
