@@ -7,13 +7,13 @@ import {
   KeyboardSensor,
   PointerSensor,
   TouchSensor,
-  useDroppable,
   useSensor,
   useSensors,
   type Announcements,
   type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
+  type Modifier,
 } from "@dnd-kit/core"
 import {
   SortableContext,
@@ -25,26 +25,25 @@ import { CSS } from "@dnd-kit/utilities"
 
 /**
  * Where a row of the sidebar was dropped, for the app to keep: a project
- * among the projects; a conversation in the pinned or in its own list.
- * Before or after a row of the list it was dropped in (by id), or at its
- * end with neither.
+ * among the projects, a conversation in its own list (the pinned, for one
+ * pinned). Before or after a row of that list, by id.
  */
 type AppSidebarMove =
   | { project: string; before?: string; after?: string }
-  | {
-      conversation: string
-      /** Dropped among the pinned, or out of them. */
-      pinned: boolean
-      before?: string
-      after?: string
-    }
+  | { conversation: string; before?: string; after?: string }
 
 /** The list a row is dragged in: "pinned", or the app's own name for it. */
 type RowData = {
-  kind: "project" | "conversation" | "list"
+  kind: "project" | "conversation"
   list: string
   id: string
   title: string
+  /**
+   * Shown under a list cut short, as the one the reader is at, though its
+   * place is among those hidden: it may move up among the rows shown, but
+   * none is dropped by it, so none goes among the hidden.
+   */
+  beyond?: boolean
 }
 
 /** The words the sidebar says to a screen reader while a row is dragged. */
@@ -65,32 +64,58 @@ const defaultSortLabels: SortLabels = {
 /** The pinned conversations' list. */
 const PINNED = "pinned"
 
-const Sorting = React.createContext<{
-  enabled: boolean
-  dragging: RowData | null
-}>({ enabled: false, dragging: null })
+/** Whether rows can be dragged. */
+const Sorting = React.createContext(false)
 
-/** Whether rows can be dragged, and which one is. */
-const useSorting = () => React.useContext(Sorting)
+/** The attribute that marks the rows of a list, by `listKey`. */
+const LIST = "data-sort-list"
+/** The attribute that marks a row shown beyond them. */
+const BEYOND = "data-sort-beyond"
+const listKey = (data: RowData) => `${data.kind}:${data.list}`
+
+/** How far what holds `node` is scrolled down, all told. */
+function scrolled(node: Element | null) {
+  let sum = 0
+  for (let e = node?.parentElement; e; e = e.parentElement) sum += e.scrollTop
+  return sum
+}
+
+type Reach = { row: Element | null; up: number; down: number; at: number }
+
+/**
+ * How far up and down the row taken hold of by `target` can move: from its
+ * list's first row to its last, as they are when it is taken, and where
+ * what holds it was scrolled then. Not past them, even to a "Show all"
+ * under them: none would take it there.
+ */
+function reach(target: EventTarget | null): Reach {
+  const row = target instanceof Element ? target.closest(`[${LIST}]`) : null
+  if (!row) return { row, up: 0, down: 0, at: 0 }
+  const key = row.getAttribute(LIST)
+  const own = row.getBoundingClientRect()
+  const rows = [...document.querySelectorAll(`[${LIST}]`)]
+    .filter((node) => node.getAttribute(LIST) === key)
+    .filter((node) => node === row || !node.hasAttribute(BEYOND))
+    .map((node) => node.getBoundingClientRect())
+  return {
+    row,
+    up: Math.min(...rows.map((r) => r.top)) - own.top,
+    down: Math.max(...rows.map((r) => r.bottom)) - own.bottom,
+    at: scrolled(row),
+  }
+}
 
 const dataOf = (data: unknown) => data as RowData | undefined
 
 /**
- * What a row may be dropped by: a project by the projects of its list; a
- * conversation by those of its own list or the pinned, or, one pinned, of
- * any list.
+ * What a row may be dropped by: the rows of its own list, none shown
+ * beyond them. Pinning is the menu's, not a drop's.
  */
-function fits(active: RowData, target: RowData | undefined) {
-  if (!target) return false
-  if (active.kind === "project")
-    return target.kind === "project" && target.list === active.list
-  if (target.kind === "project") return false
-  return (
-    target.list === active.list ||
-    target.list === PINNED ||
-    active.list === PINNED
-  )
-}
+const fits = (active: RowData, target: RowData | undefined) =>
+  target !== undefined &&
+  target.kind === active.kind &&
+  target.list === active.list &&
+  !target.beyond
 
 /**
  * Lets the sidebar's rows be dragged, with a pointer (once moved a few
@@ -108,7 +133,6 @@ function SidebarSort({
   children: React.ReactNode
 }) {
   const labels = { ...defaultSortLabels, ...labelsProp }
-  const [dragging, setDragging] = React.useState<RowData | null>(null)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, {
@@ -124,6 +148,21 @@ function SidebarSort({
       },
     })
   )
+  // A row moves only up and down, within its own list: one carried
+  // sideways would widen the sidebar past its edge, and the sidebar would
+  // scroll sideways after it; one carried past its list could be dropped
+  // by none. What the sidebar scrolls while it moves is added after this,
+  // so it comes off the bounds.
+  const bounds = React.useRef<Reach>({ row: null, up: 0, down: 0, at: 0 })
+  const withinList: Modifier = ({ transform }) => {
+    const { row, up, down, at } = bounds.current
+    const moved = scrolled(row) - at
+    const y = Math.max(up - moved, Math.min(transform.y, down - moved))
+    return { ...transform, x: 0, y }
+  }
+  const start = (event: DragStartEvent) => {
+    bounds.current = reach(event.activatorEvent.target)
+  }
   const collisions: CollisionDetection = (args) => {
     const active = dataOf(args.active.data.current)
     return closestCenter({
@@ -133,7 +172,6 @@ function SidebarSort({
       ),
     })
   }
-  const value = React.useMemo(() => ({ enabled: true, dragging }), [dragging])
   if (!onArrange) return children
 
   const titleOf = (data: unknown) => dataOf(data)?.title ?? ""
@@ -147,10 +185,7 @@ function SidebarSort({
     onDragCancel: ({ active }) =>
       labels.cancelled(titleOf(active.data.current)),
   }
-  const start = (event: DragStartEvent) =>
-    setDragging(dataOf(event.active.data.current) ?? null)
   const end = (event: DragEndEvent) => {
-    setDragging(null)
     // The click a drag ends with is not one.
     const swallow = (click: Event) => {
       click.preventDefault()
@@ -166,42 +201,37 @@ function SidebarSort({
     onArrange(
       active.kind === "project"
         ? { project: active.id, ...move }
-        : { conversation: active.id, pinned: over.list === PINNED, ...move }
+        : { conversation: active.id, ...move }
     )
   }
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={collisions}
+      modifiers={[withinList]}
+      autoScroll={{ threshold: { x: 0, y: 0.2 } }}
       accessibility={{ announcements }}
       onDragStart={start}
       onDragEnd={end}
-      onDragCancel={() => setDragging(null)}
     >
-      <Sorting.Provider value={value}>{children}</Sorting.Provider>
+      <Sorting.Provider value>{children}</Sorting.Provider>
     </DndContext>
   )
 }
 
 /**
- * Where active goes by over: after it, dragged down its own list; before
- * it otherwise; at the end of a list dropped on as a whole. None where it
- * is dropped on itself.
+ * Where active goes by over: after it, dragged down; before it, dragged
+ * up. None where it is dropped on itself.
  */
 function placed(
   event: DragEndEvent,
   active: RowData,
   over: RowData
 ): { before?: string; after?: string } | undefined {
-  if (over.kind === "list") return {}
   if (over.id === active.id) return undefined
   const from = event.active.data.current?.sortable?.index as number | undefined
   const to = event.over?.data.current?.sortable?.index as number | undefined
-  const down =
-    over.list === active.list &&
-    from !== undefined &&
-    to !== undefined &&
-    from < to
+  const down = from !== undefined && to !== undefined && from < to
   return down ? { after: over.id } : { before: over.id }
 }
 
@@ -226,7 +256,7 @@ function SortableList({
  * told apart by kind, a project's id and a conversation's never one.
  */
 function useSortableRow(data: RowData, fixed = false) {
-  const { enabled: sorting } = useSorting()
+  const sorting = React.useContext(Sorting)
   const enabled = sorting && !fixed
   const sortable = useSortable({
     id: `${data.kind}:${data.id}`,
@@ -236,6 +266,10 @@ function useSortableRow(data: RowData, fixed = false) {
   const moving = sortable.transform !== null
   return {
     ref: sortable.setNodeRef,
+    // On the element it moves, the rows of its list told by it.
+    list: enabled
+      ? { [LIST]: listKey(data), ...(data.beyond ? { [BEYOND]: "" } : {}) }
+      : {},
     style: {
       transform: CSS.Translate.toString(sortable.transform),
       // The theme's motion, none where the reader asks for less.
@@ -263,23 +297,11 @@ function useSortableRow(data: RowData, fixed = false) {
   }
 }
 
-/** A list dropped on as a whole: e.g. the pinned, while it has none. */
-function useDropList(list: string, title: string) {
-  const { enabled } = useSorting()
-  return useDroppable({
-    id: `list:${list}`,
-    data: { kind: "list", list, id: list, title } satisfies RowData,
-    disabled: !enabled,
-  })
-}
-
 export {
   PINNED,
   SidebarSort,
   SortableList,
-  useDropList,
   useSortableRow,
-  useSorting,
   type AppSidebarMove,
   type SortLabels,
 }

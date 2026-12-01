@@ -67,30 +67,27 @@ export type SidebarLists = {
   conversationsOf: { conversations: { id: string }[] }[];
 };
 
-// conversationPlaces are the places a conversation's move gives, by Node:
-// among the pinned, ranked as they now are; in its own list, the same.
-// One taken out of the pinned goes to the top of its own list, as one
-// never placed, wherever it was dropped: the pinned are in no other list.
+// conversationPlaces are the places a conversation's move in its own list
+// gives, by Node: the pinned for one pinned, its project's or those in no
+// project otherwise, ranked as they now are. Pinning is not a move's.
 export function conversationPlaces(
-  move: { conversation: string; pinned: boolean; before?: string; after?: string },
+  move: { conversation: string; before?: string; after?: string },
   lists: SidebarLists,
-): Map<string, { sessionId: string; pinned?: boolean; rank?: bigint }[]> {
+): Map<string, { sessionId: string; rank: bigint }[]> {
   const id = move.conversation;
-  const ids = (list: { id: string }[]) => list.map((c) => c.id);
-  if (move.pinned) {
-    const places: Map<string, { sessionId: string; pinned?: boolean; rank?: bigint }[]> =
-      sessionPlaces(movedBefore(ids(lists.pinned), id, move.before, move.after));
-    if (!lists.pinned.some((c) => c.id === id)) {
-      const moved = places.get(nodeOf(id))?.find((p) => p.sessionId === ownId(id));
-      if (moved) moved.pinned = true;
-    }
-    return places;
-  }
-  if (lists.pinned.some((c) => c.id === id)) return unpinnedPlace(id);
-  const own =
-    lists.conversationsOf.find((p) => p.conversations.some((c) => c.id === id))?.conversations ??
-    (lists.loose.some((c) => c.id === id) ? lists.loose : []);
+  const has = (list: { id: string }[]) => list.some((c) => c.id === id);
+  const own = has(lists.pinned)
+    ? lists.pinned
+    : (lists.conversationsOf.find((p) => has(p.conversations))?.conversations ??
+      (has(lists.loose) ? lists.loose : []));
   const place = move.before ?? move.after;
   if (place !== undefined && !own.some((c) => c.id === place)) return new Map();
-  return sessionPlaces(movedBefore(ids(own), id, move.before, move.after));
+  return sessionPlaces(
+    movedBefore(
+      own.map((c) => c.id),
+      id,
+      move.before,
+      move.after,
+    ),
+  );
 }

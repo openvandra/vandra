@@ -43,9 +43,7 @@ import {
   PINNED,
   SidebarSort,
   SortableList,
-  useDropList,
   useSortableRow,
-  useSorting,
   type AppSidebarMove,
   type SortLabels,
 } from "./sortable-rows"
@@ -545,16 +543,19 @@ function useShowAll(
 ) {
   const [all, setAll] = useFold(`${key}:all`, false)
   const expansion = listExpansion(conversations.length, total, shown)
-  const rows =
-    all && expansion === "toggle"
-      ? conversations
-      : listed(conversations, shown, navigation.current?.conversation)
+  const cut = !(all && expansion === "toggle")
+  const rows = cut
+    ? listed(conversations, shown, navigation.current?.conversation)
+    : conversations
   const footer = expansion === "page"
     ? { link: true as const }
     : expansion === "toggle"
       ? { all, toggle: () => setAll(!all) }
       : undefined
-  return { rows, footer, total }
+  // The one the reader is at, shown under the first `shown` though its
+  // place is among those hidden.
+  const beyond = cut ? rows[shown]?.id : undefined
+  return { rows, footer, total, beyond }
 }
 
 /** "Show all (12)" or "Show less" under a list, as `useShowAll` says. */
@@ -634,10 +635,13 @@ function ConversationRow({
   depth = 0,
   quiet = false,
   sort,
+  beyond = false,
 }: {
   conversation: AppConversation
   /** The list it is dragged in, if it can be: one at the top of its list. */
   sort?: string
+  /** Shown under its list cut short, its place among those hidden. */
+  beyond?: boolean
   /** How deep it is: 0 at the top. */
   depth?: number
   /** One its parent folds, opened: its title in a lighter grey. */
@@ -661,6 +665,7 @@ function ConversationRow({
       list: sort ?? "",
       id: conversation.id,
       title: conversation.title,
+      beyond,
     },
     sort === undefined
   )
@@ -731,6 +736,7 @@ function ConversationRow({
       <SidebarMenuItem
         ref={drag.ref}
         style={drag.style}
+        {...drag.list}
         {...drag.hold}
         data-slot="conversation"
         data-branch={branch}
@@ -1150,6 +1156,7 @@ function ProjectRow({
         <li
           ref={drag.ref}
           style={drag.style}
+          {...drag.list}
           data-slot="project"
           data-dragging={drag.dragging || undefined}
           className="not-first:mt-4 data-dragging:relative data-dragging:z-10 data-dragging:opacity-60"
@@ -1249,6 +1256,7 @@ function ProjectRow({
                 menu={conversationMenu}
                 navigation={navigation}
                 sort={`project:${project.id}`}
+                beyond={conversation.id === list.beyond}
               />
             )}
           </SortableConversations>
@@ -1355,9 +1363,8 @@ function SortableConversations({
 
 /**
  * The pinned conversations, as a group of their own above the projects,
- * while there are any: one is dropped on the group to go at its end. None
- * shows while there is none, not even as a row is dragged: what moves
- * under a drag as it starts would be dropped by.
+ * while there are any: they are dragged among themselves, and pinned and
+ * unpinned by the menu.
  */
 function PinnedRows({
   conversations,
@@ -1366,20 +1373,15 @@ function PinnedRows({
   conversations: AppConversation[]
   rows: Rows
 }) {
-  const { dragging } = useSorting()
   const labels = rows.navigation.labels
-  const drop = useDropList(PINNED, labels.pinned)
-  const offered = dragging?.kind === "conversation" && dragging.list !== PINNED
   if (conversations.length === 0) return null
   const timed = conversations.some(
     (conversation) => conversation.time !== undefined
   )
   return (
     <SidebarGroup
-      ref={drop.setNodeRef}
       data-slot="agent-app-pinned"
-      data-over={(offered && drop.isOver) || undefined}
-      className="rounded-md group-data-[variant=inset]:px-0 data-over:bg-sidebar-accent"
+      className="group-data-[variant=inset]:px-0"
     >
       <SidebarGroupLabel className={groupLabel}>{labels.pinned}</SidebarGroupLabel>
       <SidebarGroupContent>
@@ -1442,6 +1444,7 @@ function LooseRows({
             menu={conversationMenu}
             navigation={navigation}
             sort={sort}
+            beyond={conversation.id === list.beyond}
           />
         )}
       </SortableConversations>
