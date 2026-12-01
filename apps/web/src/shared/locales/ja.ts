@@ -284,7 +284,8 @@ export const ja = {
   "voice.releaseToSend": "リリースして送信",
   "voice.edit": "編集",
   "voice.releaseToEdit": "リリースして編集",
-  "voice.unavailable": "音声エンジンが無効です：設定 › Voice を確認してください",
+  "voice.unavailable":
+    "音声エンジンが利用できません：設定 › ネットワーク › 音声認識を確認してください",
   "voice.tooLong": "聞き取れませんでした（長すぎます）",
   "voice.timeout": "返事がありませんでした",
   "voice.behind": "接続速度が音声入力に遅すぎます",

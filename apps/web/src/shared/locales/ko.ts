@@ -281,7 +281,7 @@ export const ko = {
   "voice.releaseToSend": "보내려면 버튼을 놓으세요",
   "voice.edit": "편집",
   "voice.releaseToEdit": "편집하려면 버튼을 놓으세요",
-  "voice.unavailable": "음성 엔진이 사용 불가능합니다: 설정 › 음성 확인",
+  "voice.unavailable": "음성 엔진을 사용할 수 없습니다: 설정 › 네트워크 › 음성 인식을 확인하세요",
   "voice.tooLong": "인식하기 너무 길음",
   "voice.timeout": "말문이 돌아오지 않았습니다",
   "voice.behind": "연결 속도가 음성 전송에 너무 느립니다",

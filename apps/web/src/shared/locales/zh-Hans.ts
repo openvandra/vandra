@@ -279,7 +279,7 @@ export const zhHans = {
   "voice.releaseToSend": "松开以发送",
   "voice.edit": "编辑",
   "voice.releaseToEdit": "松开以编辑",
-  "voice.unavailable": "语音引擎不可用：请检查“设置 › 语音”",
+  "voice.unavailable": "语音引擎不可用：请检查“设置 › 网络 › 语音识别”",
   "voice.tooLong": "内容过长无法识别",
   "voice.timeout": "未收到任何词语",
   "voice.behind": "连接速度过慢，无法使用语音",

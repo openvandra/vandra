@@ -281,7 +281,7 @@ export const en = {
   "voice.releaseToSend": "Release to send",
   "voice.edit": "Edit",
   "voice.releaseToEdit": "Release to edit",
-  "voice.unavailable": "Voice engine unavailable: check Settings › Voice",
+  "voice.unavailable": "Voice engine unavailable: check Settings › Network › Speech recognition",
   "voice.tooLong": "Too long to make out",
   "voice.timeout": "No words came back",
   "voice.behind": "Connection too slow for voice",
