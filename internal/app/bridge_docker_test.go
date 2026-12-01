@@ -395,6 +395,9 @@ func requesterCodex(t *testing.T, base, key, prompt string) string {
 			last = e.Item.Text
 		}
 	}
+	if last == "" {
+		t.Fatalf("codex returned no answer:\n%s", out[max(0, len(out)-8000):])
+	}
 	return last
 }
 
