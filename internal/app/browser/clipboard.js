@@ -72,9 +72,6 @@
     paste: (value) => {
       let target = document.activeElement;
       while (target?.shadowRoot?.activeElement) target = target.shadowRoot.activeElement;
-      // The parent must never receive text intended for an embedded origin.
-      // Chromium's native insertion routes to the focused frame instead.
-      if (target instanceof HTMLIFrameElement || target instanceof HTMLFrameElement) return false;
       // A paste from a viewer is not a new copy to broadcast back.
       text = value;
       const data = new DataTransfer();
@@ -86,7 +83,6 @@
       });
       if ((target || document.body).dispatchEvent(event))
         document.execCommand("insertText", false, value);
-      return true;
     },
   };
 })();

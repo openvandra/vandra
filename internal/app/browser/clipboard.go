@@ -25,8 +25,8 @@ func (p *Page) Copy(ctx context.Context) (string, error) {
 	return text, err
 }
 
-// Paste updates the remote clipboard and offers a text paste to the page.
-// Its handler can consume it; otherwise the focused editor inserts it.
+// Paste offers text to the focused editor. Only a confirmed top-document
+// focus may update that document's virtual clipboard or receive its event.
 func (p *Page) Paste(ctx context.Context, text string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -34,13 +34,9 @@ func (p *Page) Paste(ctx context.Context, text string) error {
 	if len(text) > maxClipboard {
 		return errors.New("browser: clipboard text exceeds 1 MiB")
 	}
-	raw, _ := json.Marshal(text)
-	var pasted bool
-	if err := p.Evaluate(ctx, `window.__vandraClipboard.paste(`+string(raw)+`)`, &pasted); err != nil {
-		return err
-	}
-	if !pasted {
+	if !p.mainFrameFocused(ctx) {
 		return p.Insert(ctx, text)
 	}
-	return nil
+	raw, _ := json.Marshal(text)
+	return p.Evaluate(ctx, `window.__vandraClipboard.paste(`+string(raw)+`)`, nil)
 }

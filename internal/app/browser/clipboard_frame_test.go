@@ -2,10 +2,12 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,18 +26,27 @@ func TestPasteIntoCrossOriginFrameKeepsTheParentClipboardPrivate(t *testing.T) {
 			}
 			return
 		}
-		editor := `<input style="width:250px;height:40px" oninput="report(this.value)">`
+		editor := `<input style="width:250px;height:40px" oninput="report(this.value,event.isTrusted)">`
 		if r.URL.Path == "/editable" {
-			editor = `<div contenteditable style="width:250px;height:40px" oninput="report(this.textContent)"></div>`
+			editor = `<div contenteditable style="width:250px;height:40px" oninput="report(this.textContent,event.isTrusted)"></div>`
 		}
-		_, _ = fmt.Fprintf(w, `<body style="margin:0">%s<script>function report(text){fetch('/result',{method:'POST',body:text})}</script>`, editor)
+		_, _ = fmt.Fprintf(w, `<body style="margin:0">%s<script>function report(text,trusted){fetch('/result',{method:'POST',body:JSON.stringify({text,trusted})})}</script>`, editor)
 	}))
 	defer child.Close()
 	parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, `<body style="margin:0"><iframe style="border:0;width:300px;height:100px" src="%s%s"></iframe>`, child.URL, r.URL.Path)
+		childURL := child.URL
+		if r.URL.Path == "/closed-site" {
+			childURL = strings.Replace(childURL, "127.0.0.1", "localhost", 1)
+		}
+		frame := fmt.Sprintf(`<iframe style="border:0;width:300px;height:100px" src="%s%s"></iframe>`, childURL, r.URL.Path)
+		if strings.HasPrefix(r.URL.Path, "/closed") {
+			_, _ = fmt.Fprintf(w, `<body style="margin:0"><div id="host"></div><script>document.getElementById('host').attachShadow({mode:'closed'}).innerHTML=%q;</script>`, frame)
+		} else {
+			_, _ = fmt.Fprintf(w, `<body style="margin:0">%s`, frame)
+		}
 	}))
 	defer parent.Close()
-	for _, path := range []string{"/input", "/editable"} {
+	for _, path := range []string{"/input", "/editable", "/closed", "/closed-site"} {
 		t.Run(path, func(t *testing.T) {
 			p, err := b.NewPage(ctx, parent.URL+path, nil, nil)
 			if err != nil {
@@ -63,8 +74,15 @@ func TestPasteIntoCrossOriginFrameKeepsTheParentClipboardPrivate(t *testing.T) {
 			}
 			select {
 			case value := <-inserted:
-				if value != "private viewer paste" {
-					t.Fatalf("child got %q", value)
+				var input struct {
+					Text    string
+					Trusted bool
+				}
+				if err := json.Unmarshal([]byte(value), &input); err != nil {
+					t.Fatal(err)
+				}
+				if input.Text != "private viewer paste" || !input.Trusted {
+					t.Fatalf("child got %+v", input)
 				}
 			case <-ctx.Done():
 				t.Fatal("focused cross-origin editor did not receive paste")
