@@ -616,6 +616,8 @@ message Provider {
   string key_version = 23;
   // no_key says a relay or local server takes no key.
   bool no_key = 24;
+  // move_source identifies a duplicate left by an interrupted machine move.
+  ProviderMoveSource move_source = 25;
 }
 
 // Model is a model an agent can run turns with.
@@ -1413,6 +1415,9 @@ message SaveProvider {
   // no_key saves an endpoint at a manual target that takes no key, with
   // no secret; turned off, the endpoint needs its key again.
   bool no_key = 17;
+  // moved_from requests local session remapping from a usable existing copy.
+  string moved_from = 18;
+  ProviderMoveSource move_source = 19;
 }
 
 // Command "provider.delete" removes a provider and its secret. Sessions
@@ -1421,8 +1426,6 @@ message DeleteProvider {
   string id = 1;
   // expected is the version observed before deletion; stale deletes are refused.
   ProviderRevision expected = 2;
-  // publishing_shared clears this local source copy's superseded removal.
-  bool publishing_shared = 3;
 }
 
 // Query "provider.models" lists the models an endpoint serves for each
@@ -3337,4 +3340,16 @@ message ProviderRevision {
   int64 updated_ms = 1;
   // key_version also distinguishes removal and recreation within one clock tick.
   string key_version = 2;
+}
+
+// ProviderMoves are Node-local replacements for provider identities.
+message ProviderMoves {
+  map<string, string> destinations = 1;
+}
+
+// ProviderMoveSource is the exact source copy a machine move replaces.
+message ProviderMoveSource {
+  string node = 1;
+  string id = 2;
+  ProviderRevision revision = 3;
 }

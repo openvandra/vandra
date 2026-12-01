@@ -1,4 +1,10 @@
-import { type Provider, ProviderKind } from "@vandra/app";
+import { create } from "@bufbuild/protobuf";
+import {
+  type Provider,
+  ProviderKind,
+  type ProviderMoveSource,
+  ProviderMoveSourceSchema,
+} from "@vandra/app";
 
 // HomeNode is a machine of the Network as a provider can be kept on it.
 export type HomeNode = {
@@ -50,7 +56,7 @@ export const homeOf = (owners: ReadonlyMap<string, string>, id: string | undefin
 // SavePlan is how a provider is saved where it is to be kept:
 // - save: by the Node at via, local or shared;
 // - move: kept on one machine, to be kept on another, whose Node never
-//   receives the key from the first: saved under the same id on to
+//   receives the key from the first: saved under a new id on to
 //   with the key entered again, then deleted on from;
 // - unreachable: node, whose Node must save it, cannot be reached.
 export type SavePlan =
@@ -129,13 +135,16 @@ export type Outcome = { accepted: true } | { accepted: false; message: string };
 // SaveIO is how a save reaches the Nodes; reachable is asked when a
 // command is about to be sent, not when the save began.
 export type SaveIO = {
+  newId: () => string;
   reachable: (node: string) => boolean;
-  save: (node: string, p: { id: string; local: boolean }) => Promise<Outcome>;
+  save: (
+    node: string,
+    p: { id: string; local: boolean; movedFrom?: string; moveSource?: ProviderMoveSource },
+  ) => Promise<Outcome>;
   remove: (
     node: string,
     id: string,
     expected: Pick<Provider, "updatedMs" | "keyVersion">,
-    publishingShared: boolean,
   ) => Promise<Outcome>;
 };
 
@@ -145,33 +154,45 @@ export type Failure = { rejected: string } | { unreachable: string };
 
 export type SaveResult = { ok: true; id: string } | { ok: false; failure: Failure };
 
-// saveAs keeps a provider's identity when moving it. Local rows ignore
-// remote updates and removals; keeping the id lets destination sessions
-// resume with it. The key must still be entered again on the destination.
-// A partial move can be retried; only reachable Nodes receive deletes.
+// saveAs creates a distinct destination copy on a machine move. Its source
+// revision is kept so a later edit can finish interrupted cleanup.
 export async function saveAs(
   plan: SavePlan,
   id: string,
   nodes: HomeNode[],
   io: SaveIO,
+  source?: ProviderMoveSource,
 ): Promise<SaveResult> {
   if (plan.kind === "unreachable") return { ok: false, failure: { unreachable: plan.node } };
+  const to = plan.kind === "save" ? plan.via : plan.to;
+  const dest = plan.kind === "move" ? io.newId() : id;
+  const origin =
+    plan.kind === "move"
+      ? { node: plan.from, id, revision: nodes.find((n) => n.key === plan.from)?.locals.get(id) }
+      : source;
   const send = async (node: string, run: () => Promise<Outcome>): Promise<SaveResult> => {
     if (!io.reachable(node)) return { ok: false, failure: { unreachable: node } };
     const out = await run();
-    return out.accepted ? { ok: true, id } : { ok: false, failure: { rejected: out.message } };
+    return out.accepted
+      ? { ok: true, id: dest }
+      : { ok: false, failure: { rejected: out.message } };
   };
-  const to = plan.kind === "save" ? plan.via : plan.to;
-  const cleanup = nodes.filter((n) => n.key !== to && n.locals.has(id));
-  const shared = plan.kind === "save" && !plan.local;
-  // Remain local while stale local copies can still withdraw a shared row.
-  const staged = shared && cleanup.length > 0;
-  const saved = await send(to, () => io.save(to, { id, local: staged || !shared }));
+  const saved = await send(to, () =>
+    io.save(to, {
+      id: dest,
+      local: plan.kind === "move" || plan.local,
+      ...(origin ? { moveSource: create(ProviderMoveSourceSchema, origin) } : {}),
+      ...(plan.kind === "move" && nodes.find((n) => n.key === to)?.holds.has(id)
+        ? { movedFrom: id }
+        : {}),
+    }),
+  );
   if (!saved.ok) return saved;
-  for (const n of cleanup) {
-    const out = await send(n.key, () => io.remove(n.key, id, n.locals.get(id)!, shared));
-    if (!out.ok) return out;
+  if (origin?.revision && nodes.find((n) => n.key === origin.node)?.holds.has(origin.id)) {
+    const removed = await send(origin.node, () =>
+      io.remove(origin.node, origin.id, origin.revision!),
+    );
+    if (!removed.ok) return removed;
   }
-  if (staged) return send(to, () => io.save(to, { id, local: false }));
-  return { ok: true, id };
+  return { ok: true, id: dest };
 }

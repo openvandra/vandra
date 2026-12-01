@@ -102,6 +102,11 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 	if id == "" {
 		return nil, false, nil
 	}
+	id, err := movedProvider(tx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	s.Provider = id
 	p, err := loadProvider(tx, id)
 	if isNotFound(err) {
 		return nil, true, nil
@@ -206,6 +211,9 @@ func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
 // Node whose clock is ahead may have stamped them, and the Network's
 // Nodes keep the newest.
 func (a *App) saveProvider(tx state.Tx, m *apppb.SaveProvider) error {
+	if m.GetMovedFrom() != "" {
+		return a.moveProvider(tx, m)
+	}
 	at := time.Now().UnixMilli()
 	var newest int64
 	old, err := loadProvider(tx, m.GetId())
@@ -239,6 +247,11 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	}
 	if !validID(m.GetId()) {
 		return invalid("provider id must be 26 lowercase base32 characters")
+	}
+	if src := m.GetMoveSource(); src != nil {
+		if !validID(src.GetId()) || src.GetId() == m.GetId() || len(src.GetNode()) == 0 || len(src.GetNode()) > maxItemID || !printable(src.GetNode()) || src.GetRevision() == nil || !validProviderTime(src.GetRevision().GetUpdatedMs()) || len(src.GetRevision().GetKeyVersion()) > 64 {
+			return invalid("invalid provider move source")
+		}
 	}
 	name := strings.TrimSpace(m.GetName())
 	if name == "" || len(name) > maxProviderName || !printable(name) {
@@ -349,7 +362,10 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	}
 	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
 		KeyHint: hint, KeyVersion: version, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal(),
-		NoKey: m.GetNoKey()}
+		NoKey: m.GetNoKey(), MoveSource: m.GetMoveSource()}
+	if row.GetMoveSource() == nil {
+		row.MoveSource = old.GetMoveSource()
+	}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		a.keepListed(row, old, keyChanged)
 		a.setFamilies(row)
@@ -390,25 +406,13 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 		return &state.Rejection{Code: "conflict", Message: "the provider changed; refresh before removing it"}
 	}
 
-	if m.GetPublishingShared() && !p.GetLocal() {
-		return invalid("only a local source can be cleaned up for sharing")
-	}
-
 	if networkShared(p) {
 		if err := putRemoved(tx, m.GetId(), removedAt(p, time.Now().UnixMilli())); err != nil {
 			return err
 		}
 		signal(a.providersChanged)
 	}
-	if err := a.removeProvider(tx, m.GetId()); err != nil {
-		return err
-	}
-	if m.GetPublishingShared() {
-		// Once ownership is released, its old withdrawal must not defeat a
-		// shared publication, even if the caller never receives this outcome.
-		return tx.Delete(providerRemoved, m.GetId())
-	}
-	return nil
+	return a.removeProvider(tx, m.GetId())
 }
 
 // removedAt is when a shared provider p removed at at counts as removed:
@@ -418,6 +422,9 @@ func removedAt(p *apppb.Provider, at int64) int64 { return max(at, p.GetUpdatedM
 
 // removeProvider removes provider id, its secret and its limit.
 func (a *App) removeProvider(tx state.Tx, id string) error {
+	if err := forgetProviderMoves(tx, id); err != nil {
+		return err
+	}
 	if err := a.dropKeys(id); err != nil {
 		return err
 	}

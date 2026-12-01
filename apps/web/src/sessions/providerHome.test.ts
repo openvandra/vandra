@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ProviderKind, ProviderSchema } from "@vandra/app";
+import { ProviderKind, ProviderMoveSourceSchema, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import {
   everywhere,
@@ -101,6 +101,7 @@ function fakeNodes(remove: Outcome = { accepted: true }) {
   const sent: string[] = [];
   const down = new Set<string>();
   const io: SaveIO = {
+    newId: () => "bbbbbbbbbbbbbbbbbbbbbbbbba",
     reachable: (node) => !down.has(node),
     save: async (node, p) => {
       sent.push(`save ${p.id} on ${node}`);
@@ -118,9 +119,9 @@ describe("saveAs", () => {
   const p = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
   const nodes = [node("x", [p]), node("y")];
   const move = savePlan(p, { node: "x" }, { node: "y" }, "x", nodes);
-  const onY = p;
+  const onY = "bbbbbbbbbbbbbbbbbbbbbbbbba";
 
-  it("finishes a move left half done over the same copy, from nothing kept", async () => {
+  it("retries source cleanup with a distinct destination identity", async () => {
     const f = fakeNodes({ accepted: false, message: "busy" });
     expect(await saveAs(move, p, nodes, f.io)).toEqual({
       ok: false,
@@ -135,29 +136,6 @@ describe("saveAs", () => {
       `save ${onY} on y`,
       `delete ${p} on x`,
     ]);
-  });
-
-  it("deletes what a move half done left, moving elsewhere or saving back", async () => {
-    const f = fakeNodes({ accepted: false, message: "busy" });
-    await saveAs(move, p, nodes, f.io);
-    // As mirrored after: the copy on y, the provider still on x.
-    const after = [node("x", [p]), node("y", [onY]), node("z")];
-    const onZ = p;
-    const g = fakeNodes();
-    const toZ = savePlan(p, { node: "x" }, { node: "z" }, "x", after);
-    expect(await saveAs(toZ, p, after, g.io)).toEqual({ ok: true, id: onZ });
-    expect(g.sent).toEqual([`save ${onZ} on z`, `delete ${p} on x`, `delete ${onY} on y`]);
-    // Saved back where it was instead; y out of reach leaves it to a retry.
-    const h = fakeNodes();
-    h.down.add("y");
-    const back = savePlan(p, { node: "x" }, { node: "x" }, "x", after);
-    expect(await saveAs(back, p, after, h.io)).toEqual({
-      ok: false,
-      failure: { unreachable: "y" },
-    });
-    h.down.delete("y");
-    expect(await saveAs(back, p, after, h.io)).toEqual({ ok: true, id: p });
-    expect(h.sent).toEqual([`save ${p} on x`, `save ${p} on x`, `delete ${onY} on y`]);
   });
 
   it("lets the Node withdraw shared copies when a provider becomes local", async () => {
@@ -203,59 +181,37 @@ describe("fetchVia", () => {
   });
 });
 
-it("cleans stale local copies conditionally before publishing a partial move as shared", async () => {
-  const nodes = [node("x", ["p"]), node("y", ["p"])];
+it("publishes a distinct partial move and conditionally cleans its source", async () => {
   const f = fakeNodes();
-  const seen: unknown[] = [];
-  const save = f.io.save;
-  const remove = f.io.remove;
-  f.io.save = (n, p) => {
-    seen.push(["save", n, p.local]);
-    return save(n, p);
-  };
-  f.io.remove = (n, id, expected, shared) => {
-    seen.push(["delete", n, expected, shared]);
-    return remove(n, id, expected, shared);
-  };
-  const plan = savePlan("p", { node: "y" }, everywhere, "y", nodes);
-  expect(await saveAs(plan, "p", nodes, f.io)).toEqual({ ok: true, id: "p" });
-  expect(seen).toEqual([
-    ["save", "y", true],
-    ["delete", "x", { updatedMs: 1n, keyVersion: "synthetic-version" }, true],
-    ["save", "y", false],
-  ]);
+  const source = create(ProviderMoveSourceSchema, {
+    node: "x",
+    id: "old",
+    revision: { updatedMs: 1n, keyVersion: "synthetic-version" },
+  });
+  const nodes = [node("x", ["old"]), node("y", ["new"])];
+  const plan = savePlan("new", { node: "y" }, everywhere, "y", nodes);
+  expect(await saveAs(plan, "new", nodes, f.io, source)).toEqual({ ok: true, id: "new" });
+  expect(f.sent).toEqual(["save new on y", "delete old on x"]);
   const blocked = fakeNodes({ accepted: false, message: "provider changed" });
-  const local: boolean[] = [];
-  const write = blocked.io.save;
-  blocked.io.save = (n, p) => {
-    local.push(p.local);
-    return write(n, p);
-  };
-  expect(await saveAs(plan, "p", nodes, blocked.io)).toEqual({
+  expect(await saveAs(plan, "new", nodes, blocked.io, source)).toEqual({
     ok: false,
     failure: { rejected: "provider changed" },
   });
-  expect(local).toEqual([true]);
 });
 
-it("can publish later after disconnecting between cleanup and publication", async () => {
-  const nodes = [node("x", ["p"]), node("y", ["p"])];
+it("requests session mapping only for an old copy present on the destination", async () => {
   const f = fakeNodes();
-  const remove = f.io.remove;
-  f.io.remove = async (...args) => {
-    const out = await remove(...args);
-    f.down.add("y");
-    return out;
+  const sent: unknown[] = [];
+  f.io.save = async (_n, p) => {
+    sent.push(p);
+    return { accepted: true };
   };
-  const plan = savePlan("p", { node: "y" }, everywhere, "y", nodes);
-  expect(await saveAs(plan, "p", nodes, f.io)).toEqual({
-    ok: false,
-    failure: { unreachable: "y" },
+  const nodes = [node("x", ["old"]), node("y", ["old"])];
+  const plan = savePlan("old", { node: "x" }, { node: "y" }, "x", nodes);
+  await saveAs(plan, "old", nodes, f.io);
+  expect(sent[0]).toMatchObject({
+    id: "bbbbbbbbbbbbbbbbbbbbbbbbba",
+    movedFrom: "old",
+    local: true,
   });
-  f.down.clear();
-  expect(await saveAs(plan, "p", [node("x"), node("y", ["p"])], f.io)).toEqual({
-    ok: true,
-    id: "p",
-  });
-  expect(f.sent).toEqual(["save p on y", "delete p on x", "save p on y"]);
 });

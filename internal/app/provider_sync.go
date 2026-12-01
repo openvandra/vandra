@@ -362,7 +362,7 @@ func (a *App) takeProvider(tx state.Tx, sp *apppb.SharedProvider) error {
 		}
 	}
 	return a.saveProviderAt(tx, &apppb.SaveProvider{Id: p.GetId(), Name: p.GetName(), Kind: p.GetKind(),
-		Target: p.GetTarget(), Dialects: p.GetDialects(), Secret: sp.GetSecret(), Models: p.GetModels(), NoKey: p.GetNoKey()}, p.GetUpdatedMs())
+		Target: p.GetTarget(), Dialects: p.GetDialects(), Secret: sp.GetSecret(), Models: p.GetModels(), NoKey: p.GetNoKey(), MoveSource: p.GetMoveSource()}, p.GetUpdatedMs())
 }
 
 // takeRemoved removes this Node's copy of a shared provider another Node

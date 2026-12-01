@@ -88,6 +88,7 @@ import {
   ProviderLimitsSchema,
   type ProviderModelList,
   ProviderModelListSchema,
+  type ProviderMoveSource,
   type ProviderResolution,
   ProviderResolutionSchema,
   ProviderSchema,
@@ -586,6 +587,8 @@ export class AppCommands {
     local: boolean;
     // noKey saves a relay or local server that takes no key, secret empty.
     noKey: boolean;
+    movedFrom?: string;
+    moveSource?: ProviderMoveSource;
   }): Promise<CommandOutcome> {
     const models = Object.fromEntries(
       Object.entries(p.models).map(([d, ids]) => [d, create(ModelIdsSchema, { ids })]),
@@ -596,9 +599,8 @@ export class AppCommands {
   deleteProvider(
     id: string,
     expected: Pick<Provider, "updatedMs" | "keyVersion">,
-    publishingShared = false,
   ): Promise<CommandOutcome> {
-    return this.#send("provider.delete", DeleteProviderSchema, { id, expected, publishingShared });
+    return this.#send("provider.delete", DeleteProviderSchema, { id, expected });
   }
 
   // setOwnConfiguration turns an agent's own configuration on or off for

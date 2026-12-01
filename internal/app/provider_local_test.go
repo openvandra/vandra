@@ -233,59 +233,6 @@ func TestMovingALocalProviderKeepsDestinationSessionsAndIgnoresStaleRemoval(t *t
 	}
 }
 
-func TestAPartialMoveConvertedToSharedSurvivesSync(t *testing.T) {
-	one, two, oneNodes, twoNodes := newNodeFixtures(t, func(a *App) { a.Secrets = t.TempDir() })
-	oneNodes.setDown(true)
-	twoNodes.setDown(true)
-	one.must("provider.save", endpoint())
-	// The source previously withdrew its shared copy with a clock ahead.
-	future := time.Now().Add(time.Hour).UnixMilli()
-	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
-		if err := one.app.saveProviderAt(tx, localEndpoint(), future-1); err != nil {
-			return err
-		}
-		if err := putRemoved(tx, "bbbbbbbbbbbbbbbbbbbbbbbbbb", future); err != nil {
-			return err
-		}
-		return putRemoved(tx, pid, future)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	two.must("provider.save", localEndpoint())
-	// Cleanup commits, but its outcome and any client-side state may be lost.
-	one.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid), PublishingShared: true})
-	if _, kept := one.rows(providerRemoved)[pid]; kept || one.holds(pid) || len(one.rows(providerRemoved)) != 1 {
-		t.Fatal("cleanup kept the source or its withdrawal")
-	}
-	// Publication is a separate later intent while the destination is offline.
-	two.must("provider.save", endpoint())
-	oneNodes.setDown(false)
-	twoNodes.setDown(false)
-	one.app.pullAllProviders(one.ctx)
-	two.app.pullAllProviders(two.ctx)
-	one.eventually("shared copy arrives", func() bool { return one.holds(pid) })
-	one.app.pullAllProviders(one.ctx)
-	two.app.pullAllProviders(two.ctx)
-	if !one.holds(pid) || !two.holds(pid) || one.providerRow().GetLocal() || two.providerRow().GetLocal() {
-		t.Fatal("stale local ownership removed the shared provider")
-	}
-	if one.heldKey(pid) != secret || two.heldKey(pid) != secret {
-		t.Fatal("shared provider lost its key")
-	}
-}
-
-func TestProviderCleanupRefusesAStaleRevision(t *testing.T) {
-	f := newProvidedFixture(t)
-	f.must("provider.save", endpoint())
-	f.must("provider.save", localEndpoint())
-	stale := f.providerRevision(pid)
-	f.must("provider.save", localEndpoint())
-	f.reject("conflict", "provider.delete", &apppb.DeleteProvider{Id: pid, Expected: stale, PublishingShared: true})
-	if len(f.rows(providerRemoved)) != 1 || f.heldKey(pid) != secret || !f.holds(pid) {
-		t.Fatal("stale cleanup changed the provider, its key, or its withdrawal")
-	}
-}
-
 func TestProviderRevisionsUseOnlyNodeState(t *testing.T) {
 	f := newProvidedFixture(t)
 	future := time.Now().Add(time.Hour).UnixMilli()

@@ -107,6 +107,7 @@ export function ProviderForm({
 }) {
   const Heading = page ? "h1" : "h2";
   const [id] = useState(() => provider?.id ?? newId());
+  const [destinationId] = useState(newId);
   const kind = provider?.kind ?? preset?.kind ?? ProviderKind.ENDPOINT;
   const endpoint = kind === ProviderKind.ENDPOINT;
   const [name, setName] = useState(provider?.name ?? preset?.name ?? "");
@@ -158,23 +159,29 @@ export function ProviderForm({
     if (!ready || busy) return;
     setBusy(true);
     setError("");
-    const out = await saveAs(plan, id, machines, {
-      reachable,
-      save: (to, saved) =>
-        machine(to)!.commands.saveProvider({
-          ...saved,
-          name: name.trim(),
-          kind,
-          ...(endpoint ? { target } : {}),
-          dialects: endpoint ? dialects : [],
-          secret: keyless ? "" : secret.trim(),
-          noKey: keyless,
-          // Models of a dialect no longer used go with it.
-          models: endpoint ? chosenFor(models, dialects) : {},
-        }),
-      remove: (on, id, expected, shared) =>
-        machine(on)!.commands.deleteProvider(id, expected, shared),
-    });
+    const out = await saveAs(
+      plan,
+      id,
+      machines,
+      {
+        reachable,
+        newId: () => destinationId,
+        save: (to, saved) =>
+          machine(to)!.commands.saveProvider({
+            ...saved,
+            name: name.trim(),
+            kind,
+            ...(endpoint ? { target } : {}),
+            dialects: endpoint ? dialects : [],
+            secret: keyless ? "" : secret.trim(),
+            noKey: keyless,
+            // Models of a dialect no longer used go with it.
+            models: endpoint ? chosenFor(models, dialects) : {},
+          }),
+        remove: (on, id, expected) => machine(on)!.commands.deleteProvider(id, expected),
+      },
+      provider?.moveSource,
+    );
     setBusy(false);
     if (!out.ok) return setError(failureText(out.failure));
     if (out.id !== provider?.id) navigate({ ...route, selection: { id: out.id } });
