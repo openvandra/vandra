@@ -1,7 +1,8 @@
-import { useSyncExternalStore } from "react";
-import { AgentAppHeader } from "@/components/agent-app/agent-app";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { AgentAppHeader, useAgentAppLayout } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { ItemGroup } from "@/components/ui/item";
 import {
   Select,
   SelectContent,
@@ -9,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeClient } from "../node/nodes.ts";
@@ -16,6 +18,7 @@ import type { Scheme } from "../shared/colorScheme.ts";
 import { enterSends } from "../shared/enterKey.ts";
 import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
+import { shellApp } from "../shared/shell.ts";
 import { colorScheme } from "../shared/theme.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import {
@@ -23,87 +26,119 @@ import {
   useMicrophoneOpen,
   useMicrophones,
 } from "../shared/useMicrophones.ts";
-import { AppUpdateSettings } from "./AppUpdateSettings.tsx";
+import { AppUpdate } from "./AppUpdateSettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import type { NodeModel } from "./nodeModels.ts";
-import { settingsSection } from "./settingsSections.ts";
+import { type SettingsSubpage, settingsLabels, settingsPageOf } from "./settingsPages.ts";
 import { useEnterSends } from "./useEnterSends.ts";
 import { VoiceSettings } from "./VoiceSettings.tsx";
 
 const schemes: Scheme[] = ["system", "light", "dark"];
 
-// SettingsPage is what this client runs with: dictation, the app's own
-// version and this device's preferences. Each machine's are on its page.
 export function SettingsPage({
   nodes,
   models,
   entryKey,
+  page,
 }: {
   nodes: NodeClient[];
   models: Map<string, NodeModel>;
   entryKey: string;
+  page: SettingsSubpage | undefined;
 }) {
-  // The Network's Nodes share the voice setting: set through this one.
   const t = useMessages();
+  const current = settingsPageOf(page, Boolean(shellApp()));
   const entry = nodes.find((n) => n.entry.key === entryKey);
-  const choices = networkChoices(models.values());
+  const { phone, shellBar } = useAgentAppLayout();
+  const scroll = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Each category starts at the top of the shared scroller.
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [current]);
+
   return (
     <>
-      <AgentAppHeader />
-      <AgentAppPage title={t("settings.title")}>
-        {entry && <VoiceSettings client={entry.client} nodes={nodes} />}
-        {entry && <ChildDefaultsSettings client={entry.client} {...choices} />}
-        <AppUpdateSettings />
-        <DevicePreferences />
+      <AgentAppHeader labels={{ toggleSidebar: t("app.toggleSidebar") }} />
+      <AgentAppPage
+        ref={scroll}
+        title={t(settingsLabels[current])}
+        description={
+          current === "agent-sessions" ? t("settings.agentSessionDefaultsDescription") : undefined
+        }
+        actions={
+          phone && shellBar ? (
+            <SidebarTrigger label={t("app.toggleSidebar")} size="icon-lg" aria-haspopup="dialog" />
+          ) : undefined
+        }
+      >
+        {current === "general" && <DevicePreferences />}
+        {current === "voice" && (
+          <AgentAppProjectSection title={t("settings.device")}>
+            <FieldGroup>
+              <MicrophoneField />
+              <MicrophoneOpenField />
+            </FieldGroup>
+          </AgentAppProjectSection>
+        )}
+        {/* Keep form drafts and pending save feedback when switching categories. */}
+        {entry && (
+          <div hidden={current !== "voice"}>
+            <VoiceSettings client={entry.client} nodes={nodes} />
+          </div>
+        )}
+        {entry && (
+          <div hidden={current !== "agent-sessions"}>
+            <ChildDefaultsSettings client={entry.client} {...networkChoices(models.values())} />
+          </div>
+        )}
+        {current === "updates" && (
+          <ItemGroup>
+            <AppUpdate />
+          </ItemGroup>
+        )}
       </AgentAppPage>
     </>
   );
 }
 
-// DevicePreferences are this device's own: its theme and, on a touch
-// screen, what Enter does.
 function DevicePreferences() {
   const t = useMessages();
   const scheme = useSyncExternalStore(colorScheme.subscribe, () => colorScheme.scheme);
   const sends = useEnterSends();
   return (
-    <AgentAppProjectSection id={settingsSection.device} title={t("settings.device")}>
-      <FieldGroup>
-        <Field orientation="responsive">
-          <FieldLabel>{t("scheme.title")}</FieldLabel>
-          <ToggleGroup
-            size="sm"
-            variant="outline"
-            spacing={0}
-            aria-label={t("scheme.title")}
-            value={[scheme]}
-            onValueChange={(v: string[]) => {
-              if (v[0]) colorScheme.set(v[0] as Scheme);
-            }}
-          >
-            {schemes.map((s) => (
-              <ToggleGroupItem key={s} value={s}>
-                {t(`scheme.option.${s}`)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </Field>
-        <LanguageField />
-        <MicrophoneField />
-        <MicrophoneOpenField />
-        <Field orientation="responsive" className="pointer-fine:hidden">
-          <FieldLabel htmlFor="settings-enter">{t("enter.sends")}</FieldLabel>
-          <div className="flex">
-            <Switch
-              id="settings-enter"
-              checked={sends}
-              onCheckedChange={(on) => enterSends.set(on)}
-            />
-          </div>
-        </Field>
-      </FieldGroup>
-    </AgentAppProjectSection>
+    <FieldGroup>
+      <Field orientation="responsive">
+        <FieldTitle id="settings-theme">{t("scheme.title")}</FieldTitle>
+        <ToggleGroup
+          size="sm"
+          variant="outline"
+          spacing={0}
+          aria-labelledby="settings-theme"
+          value={[scheme]}
+          onValueChange={(v: string[]) => {
+            if (v[0]) colorScheme.set(v[0] as Scheme);
+          }}
+        >
+          {schemes.map((s) => (
+            <ToggleGroupItem key={s} value={s}>
+              {t(`scheme.option.${s}`)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </Field>
+      <LanguageField />
+      <Field orientation="responsive" className="pointer-fine:hidden">
+        <FieldLabel htmlFor="settings-enter">{t("enter.sends")}</FieldLabel>
+        <div className="flex">
+          <Switch
+            id="settings-enter"
+            checked={sends}
+            onCheckedChange={(on) => enterSends.set(on)}
+          />
+        </div>
+      </Field>
+    </FieldGroup>
   );
 }
 
@@ -113,7 +148,9 @@ function LanguageField() {
   const items = [{ value: "system", label: t("language.system") }, ...languageOptions];
   return (
     <Field orientation="responsive">
-      <FieldLabel htmlFor="settings-language">{t("language.title")}</FieldLabel>
+      <FieldLabel id="settings-language-label" htmlFor="settings-language">
+        {t("language.title")}
+      </FieldLabel>
       <Select
         items={items}
         value={preference}
@@ -121,7 +158,11 @@ function LanguageField() {
           if (isLanguagePreference(value)) languagePreference.set(value);
         }}
       >
-        <SelectTrigger id="settings-language" className="w-full">
+        <SelectTrigger
+          id="settings-language"
+          aria-labelledby="settings-language-label"
+          className="w-full"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -148,7 +189,9 @@ function MicrophoneField() {
   const items = choices.map((c) => ({ value: c.id || systemDefault, label: c.label }));
   return (
     <Field orientation="responsive">
-      <FieldLabel>{t("microphone.title")}</FieldLabel>
+      <FieldLabel id="settings-microphone-label" htmlFor="settings-microphone">
+        {t("microphone.title")}
+      </FieldLabel>
       <Select
         items={items}
         value={value}
@@ -157,7 +200,11 @@ function MicrophoneField() {
           if (typeof v === "string") chosenMicrophone.set(v === systemDefault ? "" : v);
         }}
       >
-        <SelectTrigger className="w-full" aria-label={t("microphone.title")}>
+        <SelectTrigger
+          id="settings-microphone"
+          aria-labelledby="settings-microphone-label"
+          className="w-full"
+        >
           <SelectValue>{items.find((i) => i.value === value)?.label}</SelectValue>
         </SelectTrigger>
         <SelectContent>

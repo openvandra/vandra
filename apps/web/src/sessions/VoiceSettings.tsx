@@ -9,7 +9,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeClient } from "../node/nodes.ts";
 import { type MessageKey, t } from "../shared/messages.ts";
 import { useVoice } from "./ComposerDictation.tsx";
-import { settingsSection } from "./settingsSections.ts";
 import { VoiceAddresses, VoiceMachines } from "./VoiceAddresses.tsx";
 import {
   engineOf,
@@ -78,7 +77,10 @@ function VoiceSettingsForm({
   };
 
   return (
-    <AgentAppProjectSection id={settingsSection.voice} title={t("voice.title")}>
+    <AgentAppProjectSection
+      title={t("settings.speechRecognition")}
+      description={t("settings.speechRecognitionDescription")}
+    >
       <form onSubmit={submit}>
         <FieldGroup>
           <Field orientation="responsive">

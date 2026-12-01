@@ -38,6 +38,16 @@ describe("routes", () => {
     expect(parseRoute("#/devices")).toEqual({ kind: "devices" });
   });
 
+  it("opens settings and its categories at distinct addresses", () => {
+    expect(routeHref({ kind: "settings" })).toBe("#/settings");
+    expect(parseRoute("#/settings")).toEqual({ kind: "settings" });
+    for (const page of ["voice", "agent-sessions", "updates"] as const) {
+      expect(routeHref({ kind: "settings", page })).toBe(`#/settings/${page}`);
+      expect(parseRoute(`#/settings/${page}`)).toEqual({ kind: "settings", page });
+    }
+    expect(parseRoute("#/settings/unknown")).toEqual({ kind: "settings" });
+  });
+
   it("opens the Network sub-pages and rejects unknown ones", () => {
     for (const page of ["pair", "https", "lan"] as const) {
       expect(routeHref({ kind: "devices", page })).toBe(`#/devices/${page}`);

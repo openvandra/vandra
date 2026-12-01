@@ -475,7 +475,7 @@ export function Workspace({
       />
     );
   } else if (route.kind === "settings") {
-    main = <SettingsPage nodes={nodes} models={models} entryKey={entryKey} />;
+    main = <SettingsPage nodes={nodes} models={models} entryKey={entryKey} page={route.page} />;
   } else if (route.kind === "new" || route.kind === "home") {
     main =
       draftProject === null ? (

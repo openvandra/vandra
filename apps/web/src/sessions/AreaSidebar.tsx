@@ -1,6 +1,14 @@
-import { GlobeIcon, Layers01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import {
+  GlobeIcon,
+  Layers01Icon,
+  Mic01Icon,
+  PlusSignIcon,
+  RefreshIcon,
+  Robot01Icon,
+  SlidersHorizontalIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   AgentAppAreaSidebar,
   type AgentAppAreaSidebarLabels,
@@ -30,8 +38,15 @@ import {
 import { everyAgent, providerReach, spokenDialects } from "./providers.ts";
 import { type Route, routeHref, sharingViews } from "./route.ts";
 import { sharingLabels } from "./SharingPage.tsx";
-import { settingsSection } from "./settingsSections.ts";
+import { type SettingsPageId, settingsLabels, settingsPageOf } from "./settingsPages.ts";
 import { useProviderCatalog } from "./useProviderCatalog.ts";
+
+const settingsIcons = {
+  general: SlidersHorizontalIcon,
+  voice: Mic01Icon,
+  "agent-sessions": Robot01Icon,
+  updates: RefreshIcon,
+};
 
 // AreaSidebar is the sidebar of an area other than the projects: the
 // places in it, the one shown lit.
@@ -87,26 +102,39 @@ export function AreaSidebar({
   });
   let sections: AppAreaSection[];
   if (area === "settings") {
-    // The page's sections, each scrolled to.
-    const to = (id: string) => ({
-      id,
-      href: href({ kind: "settings" }),
-      onSelect: (e: MouseEvent) => {
-        e.preventDefault();
-        document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      },
+    const hasUpdates = Boolean(shellApp());
+    const current = settingsPageOf(route.kind === "settings" ? route.page : undefined, hasUpdates);
+    const to = (page: SettingsPageId) => ({
+      id: page,
+      label: t(settingsLabels[page]),
+      icon: <HugeiconsIcon icon={settingsIcons[page]} strokeWidth={2} aria-hidden />,
+      current: page === current,
+      href: href(page === "general" ? { kind: "settings" } : { kind: "settings", page }),
     });
-    sections = [
-      {
-        id: "settings",
-        items: [
-          { ...to(settingsSection.voice), label: t("voice.title") },
-          { ...to(settingsSection.childDefaults), label: t("childDefaults.title") },
-          ...(shellApp() ? [{ ...to(settingsSection.app), label: t("appUpdate.title") }] : []),
-          { ...to(settingsSection.device), label: t("settings.device") },
-        ],
-      },
-    ];
+    return (
+      <AgentAppAreaSidebar
+        header={t("settings.title")}
+        labels={{
+          ...labels,
+          navigation: t("settings.title"),
+          search: t("settings.searchWorkspace"),
+        }}
+        onSearch={onSearch}
+        onNewConversation={onNewConversation}
+        sections={[
+          {
+            id: "app",
+            label: t("settings.app"),
+            items: [to("general"), to("voice"), ...(hasUpdates ? [to("updates")] : [])],
+          },
+          {
+            id: "network",
+            label: t("network.title"),
+            items: [to("agent-sessions")],
+          },
+        ]}
+      />
+    );
   } else if (area === "usage") {
     sections = [
       ...(nodes.length > 1

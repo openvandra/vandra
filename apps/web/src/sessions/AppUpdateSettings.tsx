@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -7,13 +6,11 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemGroup,
   ItemLink,
   ItemTitle,
 } from "@/components/ui/item";
 import { t } from "../shared/messages.ts";
 import { type ShellAppUpdate, shellApp } from "../shared/shell.ts";
-import { settingsSection } from "./settingsSections.ts";
 
 // status words the shell's state and the tone of its mark.
 function status(update: ShellAppUpdate | null) {
@@ -49,22 +46,6 @@ export function useAppUpdate() {
     return stop;
   }, [app]);
   return { app, update };
-}
-
-// AppUpdateSettings is the Vandra app's own version on this phone and,
-// where the shell installs its updates, whether a newer one is out and a
-// way to install it. It checks once when shown. Nothing where the shell
-// installs none: a browser, a desktop app, or an older Android shell.
-export function AppUpdateSettings() {
-  const { app } = useAppUpdate();
-  if (!app) return null;
-  return (
-    <AgentAppProjectSection id={settingsSection.app} title={t("appUpdate.title")}>
-      <ItemGroup>
-        <AppUpdate />
-      </ItemGroup>
-    </AgentAppProjectSection>
-  );
 }
 
 // AppUpdate is the app's version, whether a newer one is out, and the way

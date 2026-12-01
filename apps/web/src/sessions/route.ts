@@ -1,5 +1,6 @@
 import { formatRelay, hashLink, parseLink, scheme } from "@vandra/app";
 import { useMemo, useSyncExternalStore } from "react";
+import { type SettingsSubpage, settingsSubpages } from "./settingsPages.ts";
 
 // Route is what the main area shows. It lives in the address's fragment,
 // as a link's https twin does, so that any server can serve the app.
@@ -32,7 +33,7 @@ type PageRoute =
   // add: how to add another machine to the Network; all: every machine's
   // versions together.
   | { kind: "nodes"; add?: true; all?: true }
-  | { kind: "settings" }
+  | { kind: "settings"; page?: SettingsSubpage }
   | { kind: "search"; text: string }
   | { kind: "new"; project?: string | null };
 
@@ -159,8 +160,10 @@ function parsePageRoute(hash: string): PageRoute {
         : arg === "all"
           ? { kind: "nodes", all: true }
           : { kind: "nodes" };
-    case "settings":
-      return { kind: "settings" };
+    case "settings": {
+      const page = settingsSubpages.find((p) => p === arg);
+      return page ? { kind: "settings", page } : { kind: "settings" };
+    }
     case "providers": {
       if (!rest) return { kind: "providers" };
       if (rest === "own") return { kind: "providers", selection: { own: true } };
@@ -216,7 +219,7 @@ function pageHref(r: PageRoute): string {
     case "nodes":
       return r.add ? "#/nodes/add" : r.all ? "#/nodes/all" : "#/nodes";
     case "settings":
-      return "#/settings";
+      return r.page ? `#/settings/${r.page}` : "#/settings";
     case "providers":
       return !r.selection
         ? "#/providers"
