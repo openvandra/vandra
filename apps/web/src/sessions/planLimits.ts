@@ -91,22 +91,35 @@ export function limitFreshness(observedMs: bigint, now: number): string {
 // Observations older than this are shown with their age.
 export const staleAfterMs = 15 * 60_000;
 
-// limitResetIn says how long until a window resets, "—" once it is due:
-// a passed reset says nothing about the window until it is observed again.
+// limitResetIn says how long until a window resets, in its two largest
+// units, "—" once it is due: a passed reset says nothing about the window
+// until it is observed again.
 export function limitResetIn(ms: bigint, now: number): string {
   const minutes = Math.ceil((Number(ms) - now) / 60_000);
   if (ms === 0n || minutes <= 0) return t("limits.unknown");
-  if (minutes < 60) return t("limits.minutes", { n: String(minutes) });
-  if (minutes < 48 * 60) return t("limits.hours", { n: String(Math.floor(minutes / 60)) });
-  return t("limits.days", { n: String(Math.floor(minutes / (24 * 60))) });
+  const unit = (key: "limits.minutes" | "limits.hours" | "limits.days", n: number) =>
+    t(key, { n: String(n) });
+  if (minutes < 60) return unit("limits.minutes", minutes);
+  const [major, minor] =
+    minutes < 24 * 60
+      ? [
+          unit("limits.hours", Math.floor(minutes / 60)),
+          minutes % 60 && unit("limits.minutes", minutes % 60),
+        ]
+      : [
+          unit("limits.days", Math.floor(minutes / (24 * 60))),
+          Math.floor(minutes / 60) % 24 && unit("limits.hours", Math.floor(minutes / 60) % 24),
+        ];
+  return minor ? `${major} ${minor}` : major;
 }
 
-export function limitReset(ms: bigint, locale?: string): string {
+// limitReset is when a window resets, in the browser's zone: the time
+// alone on the day it is seen, with the day otherwise.
+export function limitReset(ms: bigint, now: number, locale?: string): string {
   if (ms === 0n) return t("limits.unknown");
+  const sameDay = new Date(Number(ms)).toDateString() === new Date(now).toDateString();
   return new Intl.DateTimeFormat(locale, {
-    month: "numeric",
-    day: "numeric",
-    weekday: "short",
+    ...(sameDay ? {} : { month: "numeric", day: "numeric", weekday: "short" }),
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",

@@ -72,10 +72,10 @@ it("formats freshness without implying that an observation recovered", () => {
 it("formats resets in the browser's local zone, leaving unknown times unknown", () => {
   vi.stubEnv("TZ", "America/Los_Angeles");
   try {
-    expect(limitReset(BigInt(Date.parse("2026-11-19T16:00:00Z")), "en-GB")).toBe(
-      "Thu 19/11, 08:00",
-    );
-    expect(limitReset(0n, "en-GB")).toBe("—");
+    const reset = BigInt(Date.parse("2026-11-19T16:00:00Z"));
+    expect(limitReset(reset, Date.parse("2026-11-17T16:00:00Z"), "en-GB")).toBe("Thu 19/11, 08:00");
+    expect(limitReset(reset, Date.parse("2026-11-19T09:00:00Z"), "en-GB")).toBe("08:00");
+    expect(limitReset(0n, 0, "en-GB")).toBe("—");
   } finally {
     vi.unstubAllEnvs();
   }
@@ -85,9 +85,10 @@ it("counts down to a reset and stops claiming one once it is due", () => {
   const now = 1_800_000_000_000;
   const at = (minutes: number) => BigInt(now + minutes * 60_000);
   expect(limitResetIn(at(45), now)).toBe("45m");
-  expect(limitResetIn(at(150), now)).toBe("2h");
-  expect(limitResetIn(at(47 * 60), now)).toBe("47h");
-  expect(limitResetIn(at(5 * 24 * 60), now)).toBe("5d");
+  expect(limitResetIn(at(150), now)).toBe("2h 30m");
+  expect(limitResetIn(at(180), now)).toBe("3h");
+  expect(limitResetIn(at(47 * 60), now)).toBe("1d 23h");
+  expect(limitResetIn(at(5 * 24 * 60 + 30), now)).toBe("5d");
   expect(limitResetIn(at(-1), now)).toBe("—");
   expect(limitResetIn(0n, now)).toBe("—");
 });

@@ -57,14 +57,14 @@ export function LimitPercentage({ window }: { window: LimitWindow }) {
 export function PlanLimitsHeader({ row }: { row: ProviderLimits }) {
   return (
     <div className="flex flex-col gap-2 border-b pt-1 pb-2">
-      <PlanLimitsList row={row} dated />
+      <PlanLimitsList row={row} />
     </div>
   );
 }
 
 // PlanLimitsList shows each of a plan's windows: how much is used, and when
-// it resets, as a time too where dated.
-export function PlanLimitsList({ row, dated = false }: { row: ProviderLimits; dated?: boolean }) {
+// it resets, both how soon and at what time.
+export function PlanLimitsList({ row }: { row: ProviderLimits }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -85,20 +85,15 @@ export function PlanLimitsList({ row, dated = false }: { row: ProviderLimits; da
               : [limitPercent(window.usedFraction), statusText(window)].filter(Boolean).join(" · "),
           detail:
             window.resetsAtMs === 0n ? undefined : (
-              <time
-                dateTime={new Date(Number(window.resetsAtMs)).toISOString()}
-                title={t("limits.resets", { time: limitReset(window.resetsAtMs) })}
-              >
-                {dated
-                  ? `${limitResetIn(window.resetsAtMs, now)} · ${t("limits.resets", { time: limitReset(window.resetsAtMs) })}`
-                  : limitResetIn(window.resetsAtMs, now)}
+              <time dateTime={new Date(Number(window.resetsAtMs)).toISOString()}>
+                {`${limitResetIn(window.resetsAtMs, now)} · ${t("limits.resets", { time: limitReset(window.resetsAtMs, now) })}`}
               </time>
             ),
         }))}
       />
       {observed > 0 && now - observed > staleAfterMs && (
         <p className="text-muted-foreground text-xs">
-          {`${limitFreshness(BigInt(observed), now)} · ${limitReset(BigInt(observed))}`}
+          {`${limitFreshness(BigInt(observed), now)} · ${limitReset(BigInt(observed), now)}`}
         </p>
       )}
     </>

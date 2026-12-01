@@ -204,7 +204,7 @@ export function ProviderForm({
       </div>
       {usage && usage.windows.length > 0 && (
         <AgentAppProjectSection title={t("providers.usage")}>
-          <PlanLimitsList row={usage} dated />
+          <PlanLimitsList row={usage} />
         </AgentAppProjectSection>
       )}
       <FieldGroup>
