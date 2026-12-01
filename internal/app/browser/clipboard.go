@@ -35,5 +35,12 @@ func (p *Page) Paste(ctx context.Context, text string) error {
 		return errors.New("browser: clipboard text exceeds 1 MiB")
 	}
 	raw, _ := json.Marshal(text)
-	return p.Evaluate(ctx, `window.__vandraClipboard.paste(`+string(raw)+`)`, nil)
+	var pasted bool
+	if err := p.Evaluate(ctx, `window.__vandraClipboard.paste(`+string(raw)+`)`, &pasted); err != nil {
+		return err
+	}
+	if !pasted {
+		return p.Insert(ctx, text)
+	}
+	return nil
 }
