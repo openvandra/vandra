@@ -28,6 +28,7 @@ import { dateTimeFormat, formatNumber, numberFormat } from "../shared/format.ts"
 import { t } from "../shared/messages.ts";
 import { Pending } from "../shared/Pending.tsx";
 import { SkeletonLine } from "../shared/Skeletons.tsx";
+import { useMessages } from "../shared/useMessages.ts";
 import { ceiling } from "./DayChart.tsx";
 import { type Call, cacheShare, callsOf, peak } from "./modelCalls.ts";
 import { modelLabel } from "./modelLabel.ts";
@@ -57,6 +58,7 @@ export function usagePage(client: Remote, session: string, title: string): Brows
 // how its context grew request by request, and each request, one at a
 // time.
 function ConversationUsage({ client, session }: { client: Remote; session: string }) {
+  useMessages();
   const rows = useCollection(client, modelCallsCollection(session));
   const { sum, calls } = useMemo(() => callsOf(rows ?? []), [rows]);
   // The request shown: the latest, until the reader picks another.

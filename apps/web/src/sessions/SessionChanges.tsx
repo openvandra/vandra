@@ -8,6 +8,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "../shared/messages.ts";
 import { LinesSkeleton } from "../shared/Skeletons.tsx";
+import { useMessageLocale } from "../shared/useMessages.ts";
 import { useOpenPages, useShow, useUpdatePage } from "./preview.tsx";
 
 // While a turn runs, the changes are looked at this often, if shown.
@@ -182,6 +183,8 @@ export function useChangesPage(
   const [scope, setScope] = useState(ChangeScope.UNCOMMITTED);
   const shown = useOpenPages().has(`changes:${session.id}`);
   const { changes, error } = useChanges(client, session, scope, shown);
+  const locale = useMessageLocale();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Page elements capture the selected catalog.
   const page = useMemo(
     () =>
       changesPage(
@@ -190,7 +193,7 @@ export function useChangesPage(
         scope,
         setScope,
       ),
-    [session.id, changes, error, scope],
+    [session.id, changes, error, scope, locale],
   );
   useEffect(() => {
     if (shown) update?.(page);

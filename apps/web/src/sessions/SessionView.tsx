@@ -92,7 +92,7 @@ import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
 import type { PlanLimits } from "./planLimits.ts";
-import { usePanelPlaces, useShow } from "./preview.tsx";
+import { useOpenPages, usePanelPlaces, useShow, useUpdatePage } from "./preview.tsx";
 import { sessionTitle } from "./projects.ts";
 import { QuestionsRequest } from "./QuestionsRequest.tsx";
 import { QueuedMessages } from "./QueuedMessages.tsx";
@@ -387,6 +387,11 @@ export function SessionView({
     () => usagePage(client, session.id, usageTitle),
     [client, session.id, usageTitle],
   );
+  const usageShown = useOpenPages().has(usageView.id);
+  const updatePage = useUpdatePage();
+  useEffect(() => {
+    if (usageShown) updatePage?.(usageView);
+  }, [usageShown, usageView, updatePage]);
   usePanelPlaces(useMemo(() => [changes, usageView], [changes, usageView]));
   const show = useShow();
   const actions: Partial<Record<SessionAction, () => void>> = {

@@ -29,6 +29,7 @@ import { PictureInPicture } from "@/components/picture-in-picture";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { formatNumber, formatPercent } from "../shared/format.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
+import { useMessageLocale } from "../shared/useMessages.ts";
 import { fileSize } from "./attachments.ts";
 import { relative } from "./PastSessions.tsx";
 import { pagesCallout } from "./pagesCallout.ts";
@@ -147,6 +148,7 @@ export function PreviewPanels({
       })),
   });
   const [places, setPlaces] = useState<BrowserPage[]>();
+  const locale = useMessageLocale();
   // While the panel is closed, no page shows.
   const openIds = useMemo(
     () => new Set(here.open ? here.state.tabs.map((tab) => tab.pages[tab.index]?.id ?? "") : []),
@@ -161,10 +163,10 @@ export function PreviewPanels({
         .map((v) => ({
           page: v.page,
           ...(v.page.location ? { description: v.page.location } : {}),
-          time: relative(v.at),
+          time: relative(v.at, Date.now(), locale),
         })),
     };
-  }, [places, here.visits, openIds]);
+  }, [places, here.visits, openIds, locale]);
   const open = here.open;
   const setOpen = useCallback((open: boolean) => keep((p) => ({ ...p, open })), [keep]);
   const everywhere = useMemo(

@@ -30,6 +30,7 @@ import { t } from "../shared/messages.ts";
 import { SidebarEdge } from "../shared/SidebarEdge.tsx";
 import { desktopWindow, firstLaunch, moveWindowByTitlebar } from "../shared/shell.ts";
 import { useBarEdge } from "../shared/shellBar.ts";
+import { useMessageLocale } from "../shared/useMessages.ts";
 import { AddMachinePage } from "./AddMachinePage.tsx";
 import { AllMachinesPage } from "./AllMachinesPage.tsx";
 import { AreaSidebar } from "./AreaSidebar.tsx";
@@ -186,9 +187,11 @@ export function Workspace({
   const connection = entry.entry.state;
   // Submit sidebar moves to their Nodes.
   const { arrange, pin } = useArrangement(models);
+  const locale = useMessageLocale();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Conversation fallbacks are catalog text.
   const views = useMemo(
     () => nodeProjects(nodes, models, { here: entryKey }),
-    [nodes, models, entryKey],
+    [nodes, models, entryKey, locale],
   );
   const mentionable = useMemo(
     () =>
@@ -233,7 +236,8 @@ export function Workspace({
     [views.pinned, shownId],
   );
   // Usage is not shown on a new conversation, so no hours are needed.
-  const draftRows = useMemo(() => projectsList(nodes, models, new Map()), [nodes, models]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Project conversations include translated fallbacks.
+  const draftRows = useMemo(() => projectsList(nodes, models, new Map()), [nodes, models, locale]);
   const [draftKey, setDraftKey] = useState(0);
   // Bumped when the devices step ends, to show the machine page.
   const [, setMetCount] = useState(0);
@@ -342,9 +346,10 @@ export function Workspace({
   const startAdding = (node?: string) =>
     setAdding(node && models.has(node) ? node : selected.entry.key);
   const waiting = useMemo(() => waitingSessions(requests), [requests]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Project rows include translated conversation titles.
   const projects = useMemo(
     () => projectsOf(sessions, waiting, model.projects, history),
-    [sessions, waiting, model.projects, history],
+    [sessions, waiting, model.projects, history, locale],
   );
   const draftProject = route.kind === "new" ? (route.project ?? null) : null;
   // What a new conversation needs but its project, here or on a project's page.
