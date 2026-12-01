@@ -441,7 +441,10 @@ export function Workspace({
   };
 
   const shortcutState = useEffectEvent(() => ({
-    modal: document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null,
+    modal:
+      document.querySelector(
+        '[role="dialog"], [role="alertdialog"], dialog[open], [data-phone-sheet][data-open]',
+      ) !== null,
     draft: route.kind === "new" || route.kind === "home",
   }));
   const startConversation = useEffectEvent(newConversation);
