@@ -58,6 +58,8 @@ type viewer struct {
 	mu      sync.Mutex
 	pending map[string]*apppb.BrowserScreen
 	wake    chan struct{}
+	// viewing gates clipboard delivery, independently of media and video.
+	viewing bool
 	// console says it follows the page's console, and video that it takes
 	// the page as video, not frames; under the tab's mu.
 	console bool
@@ -77,6 +79,10 @@ func newViewer() *viewer {
 
 func (v *viewer) put(kind string, s *apppb.BrowserScreen) {
 	v.mu.Lock()
+	if kind == "clipboard" && !v.viewing {
+		v.mu.Unlock()
+		return
+	}
 	// Once its video goes, frames are of the past.
 	if kind == "frame" && v.keyed {
 		v.mu.Unlock()
@@ -88,6 +94,22 @@ func (v *viewer) put(kind string, s *apppb.BrowserScreen) {
 	case v.wake <- struct{}{}:
 	default:
 	}
+}
+
+// setViewing drops pending clipboard data as soon as the viewer leaves.
+func (v *viewer) setViewing(viewing bool) {
+	v.mu.Lock()
+	v.viewing = viewing
+	if !viewing {
+		delete(v.pending, "clipboard")
+	}
+	v.mu.Unlock()
+}
+
+func (v *viewer) isViewing() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.viewing
 }
 
 // take returns pending control state and one video piece. The rest stays

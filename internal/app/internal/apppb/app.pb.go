@@ -18563,6 +18563,7 @@ type BrowserInput struct {
 	//	*BrowserInput_MediaFile
 	//	*BrowserInput_Keyframe
 	//	*BrowserInput_Clipboard
+	//	*BrowserInput_Viewing
 	Kind          isBrowserInput_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -18731,6 +18732,15 @@ func (x *BrowserInput) GetClipboard() string {
 	return ""
 }
 
+func (x *BrowserInput) GetViewing() bool {
+	if x != nil {
+		if x, ok := x.Kind.(*BrowserInput_Viewing); ok {
+			return x.Viewing
+		}
+	}
+	return false
+}
+
 type isBrowserInput_Kind interface {
 	isBrowserInput_Kind()
 }
@@ -18799,6 +18809,12 @@ type BrowserInput_Clipboard struct {
 	Clipboard string `protobuf:"bytes,14,opt,name=clipboard,proto3,oneof"`
 }
 
+type BrowserInput_Viewing struct {
+	// viewing is true only while this viewer is visible and focused.
+	// Clipboard events are delivered only while viewing; false by default.
+	Viewing bool `protobuf:"varint,15,opt,name=viewing,proto3,oneof"`
+}
+
 func (*BrowserInput_Pointer) isBrowserInput_Kind() {}
 
 func (*BrowserInput_Wheel) isBrowserInput_Kind() {}
@@ -18826,6 +18842,8 @@ func (*BrowserInput_MediaFile) isBrowserInput_Kind() {}
 func (*BrowserInput_Keyframe) isBrowserInput_Kind() {}
 
 func (*BrowserInput_Clipboard) isBrowserInput_Kind() {}
+
+func (*BrowserInput_Viewing) isBrowserInput_Kind() {}
 
 // BrowserMedia is a page's microphone and camera as one viewer has them.
 // A page of this machine or its network may ask for them; others never
@@ -21100,7 +21118,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\rBrowserDialog\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12!\n" +
-	"\fdefault_text\x18\x03 \x01(\tR\vdefaultText\"\xef\x05\n" +
+	"\fdefault_text\x18\x03 \x01(\tR\vdefaultText\"\x8b\x06\n" +
 	"\fBrowserInput\x129\n" +
 	"\apointer\x18\x01 \x01(\v2\x1d.vandra.app.v1.BrowserPointerH\x00R\apointer\x123\n" +
 	"\x05wheel\x18\x02 \x01(\v2\x1b.vandra.app.v1.BrowserWheelH\x00R\x05wheel\x12-\n" +
@@ -21118,7 +21136,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"media_file\x18\f \x01(\v2\x1f.vandra.app.v1.BrowserMediaFileH\x00R\tmediaFile\x12\x1c\n" +
 	"\bkeyframe\x18\r \x01(\bH\x00R\bkeyframe\x12\x1e\n" +
-	"\tclipboard\x18\x0e \x01(\tH\x00R\tclipboardB\x06\n" +
+	"\tclipboard\x18\x0e \x01(\tH\x00R\tclipboard\x12\x1a\n" +
+	"\aviewing\x18\x0f \x01(\bH\x00R\aviewingB\x06\n" +
 	"\x04kind\"\x98\x01\n" +
 	"\fBrowserMedia\x12\x10\n" +
 	"\x03ask\x18\x01 \x01(\tR\x03ask\x12\x1b\n" +
@@ -21952,6 +21971,7 @@ func file_vandra_app_v1_app_proto_init() {
 		(*BrowserInput_MediaFile)(nil),
 		(*BrowserInput_Keyframe)(nil),
 		(*BrowserInput_Clipboard)(nil),
+		(*BrowserInput_Viewing)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

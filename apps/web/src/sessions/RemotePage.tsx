@@ -13,6 +13,7 @@ import {
 } from "@vandra/app";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrowserAgent, BrowserConsoleMessage, BrowserRemote } from "@/components/browser";
+import { watchBrowserViewing } from "./browserViewing.ts";
 import { MediaBridge } from "./MediaBridge.tsx";
 import { RemoteVideo, videoCodecs } from "./remoteVideo.ts";
 
@@ -144,12 +145,17 @@ function useNodePage(
 // connection is lost.
 function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visible: boolean) {
   const active = useRef(visible);
-  active.current = visible;
+  const reportViewing = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    active.current = visible;
+    reportViewing.current?.();
+  }, [visible]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: feed is stable by contract
   useEffect(() => {
     if (!tab) return;
     let alive = true;
     let view: PageView | undefined;
+    let stopViewing: (() => void) | undefined;
     const urls: string[] = [];
     const remote: BrowserRemote = {};
     // The console is there to open, its messages followed once it is.
@@ -177,6 +183,19 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
           if (!alive) break;
           feed.input(answer);
           const current = view;
+          const activity = watchBrowserViewing(
+            () => active.current,
+            (viewing) => {
+              void current
+                .send(create(BrowserInputSchema, { kind: { case: "viewing", value: viewing } }))
+                .catch(() => {});
+            },
+          );
+          reportViewing.current = activity.refresh;
+          stopViewing = () => {
+            activity.close();
+            if (reportViewing.current === activity.refresh) reportViewing.current = undefined;
+          };
           for (;;) {
             const s = await view.next();
             if (!s || !alive) break;
@@ -221,7 +240,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
               while (urls.length > 2) URL.revokeObjectURL(urls.shift()!);
               remote.frame = { src, width: f.width, height: f.height };
             } else if (s.kind.case === "clipboard") {
-              if (active.current && document.hasFocus())
+              if (active.current && document.visibilityState === "visible" && document.hasFocus())
                 void navigator.clipboard?.writeText(s.kind.value).catch(() => {});
               continue;
             } else if (s.kind.case === "cursor") {
@@ -288,6 +307,8 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
           // The page closed on the Node: nothing to look at again.
           if (e instanceof Failure && (e.code === "not_found" || e.code === "forbidden")) break;
         } finally {
+          stopViewing?.();
+          stopViewing = undefined;
           feed.input(undefined);
           feed.media(undefined);
           view?.end();
@@ -300,6 +321,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
     })();
     return () => {
       alive = false;
+      stopViewing?.();
       view?.end();
       video?.close();
       for (const src of urls) URL.revokeObjectURL(src);

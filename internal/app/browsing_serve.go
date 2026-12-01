@@ -215,6 +215,9 @@ func (bs *browsing) viewBrowser(ctx context.Context, peer keywire.Peer, payload 
 			return nil
 		}
 		for _, out := range v.take() {
+			if _, clipboard := out.GetKind().(*apppb.BrowserScreen_Clipboard); clipboard && !v.isViewing() {
+				continue
+			}
 			b, err := proto.Marshal(out)
 			if err != nil {
 				return err
@@ -233,6 +236,9 @@ var pointerTypes = map[string]string{"move": "mouseMoved", "down": "mousePressed
 
 func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) error {
 	switch k := in.GetKind().(type) {
+	case *apppb.BrowserInput_Viewing:
+		v.setViewing(k.Viewing)
+		return nil
 	case *apppb.BrowserInput_Pointer:
 		p := k.Pointer
 		typ := pointerTypes[p.GetType()]

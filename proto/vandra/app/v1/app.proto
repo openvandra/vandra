@@ -3229,6 +3229,9 @@ message BrowserInput {
     bool keyframe = 13;
     // clipboard pastes plain text from the viewer, bounded to 1 MiB.
     string clipboard = 14;
+    // viewing is true only while this viewer is visible and focused.
+    // Clipboard events are delivered only while viewing; false by default.
+    bool viewing = 15;
   }
 }
 
