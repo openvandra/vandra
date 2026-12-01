@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"time"
 )
@@ -16,7 +17,7 @@ const world = "vandra"
 // at most, for the Node to ask with __vandraNext, which waits for more
 // if none has: the page's scripts cannot see the asking, as they could
 // a binding the helper called.
-const helper = `(() => {
+var helper = `(() => {
   if (window.top !== window || window.__vandraNext) return;
   const told = [];
   let wake = null;
@@ -27,7 +28,10 @@ const helper = `(() => {
   };
   // The media script's asking, from the page's own world.
   document.addEventListener("` + mediaEvent + `", (e) => {
-    try { tell(JSON.parse(e.detail)); } catch {}
+    try {
+      const m = JSON.parse(e.detail);
+      if (m.t === "media" || m.t === "media-end") tell(m);
+    } catch {}
   });
   window.__vandraNext = () => told.length ? told.splice(0) : new Promise((resolve) => {
     const done = () => { wake = null; clearTimeout(timer); resolve(told.splice(0)); };
@@ -37,16 +41,7 @@ const helper = `(() => {
   const editable = (el) => el && (el.isContentEditable ||
     (el.tagName === "TEXTAREA") ||
     (el.tagName === "INPUT" && !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test(el.type)));
-  let cursor = "";
-  addEventListener("mousemove", (e) => {
-    let c = "default";
-    const el = e.target instanceof Element ? e.target : null;
-    if (el) {
-      c = getComputedStyle(el).cursor;
-      if (c === "auto") c = editable(el) ? "text" : el.closest("a[href]") ? "pointer" : "default";
-    }
-    if (c !== cursor) { cursor = c; tell({ t: "cursor", c }); }
-  }, true);
+` + cursorHelper + `
   let caret = "";
   const where = () => {
     const el = document.activeElement;
@@ -85,6 +80,9 @@ const helper = `(() => {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
 })();`
+
+//go:embed cursor.js
+var cursorHelper string
 
 // Seen is what the helper saw.
 type Seen struct {
