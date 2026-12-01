@@ -69,6 +69,9 @@ export function ConversationLines({
       quiet
       density="compact"
       metaAlign={[...(place ? ["start" as const] : []), "start", "end", "end"]}
+      // Narrowing, the branch goes first, then the place, then the cost:
+      // the title and when keep their room.
+      metaHideBelow={[...(place ? ["2xl" as const] : []), "3xl", "xl", undefined]}
       conversations={rows.map((row) => ({
         id: row.session.id,
         title: sessionTitle(row.session),

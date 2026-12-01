@@ -40,6 +40,7 @@ import {
   ItemGroup,
   ItemLink,
   ItemMeta,
+  type ItemHideBelow,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
@@ -314,6 +315,7 @@ function AgentAppConversationList({
   quiet = false,
   density = "default",
   metaAlign,
+  metaHideBelow,
   labels: labelsProp,
 }: {
   /** Newest first: the ones loaded so far. */
@@ -346,6 +348,11 @@ function AgentAppConversationList({
    * a place, a branch; the default) or its end (numbers: a cost).
    */
   metaAlign?: readonly ("start" | "end")[] | undefined
+  /**
+   * Where the list is narrower than this, a column of `meta` goes, so
+   * the titles keep their room: e.g. a branch, then a cost.
+   */
+  metaHideBelow?: readonly (ItemHideBelow | undefined)[] | undefined
   labels?: Partial<AgentAppProjectLabels>
 } & RowActions) {
   const labels = { ...defaultLabels, ...labelsProp }
@@ -397,6 +404,7 @@ function AgentAppConversationList({
               key={conversation.id}
               facts={facts}
               metaAlign={metaAlign}
+              metaHideBelow={metaHideBelow}
               density={density}
               conversation={conversation}
               href={href?.({ conversation: conversation.id })}
@@ -621,6 +629,7 @@ function ConversationItem({
   conversation,
   facts,
   metaAlign,
+  metaHideBelow,
   density,
   href,
   onSelect,
@@ -632,6 +641,7 @@ function ConversationItem({
   /** The list's columns of facts. */
   facts: number
   metaAlign: readonly ("start" | "end")[] | undefined
+  metaHideBelow?: readonly (ItemHideBelow | undefined)[] | undefined
   density: "default" | "compact"
   href: string | undefined
   onSelect: ((target: AppTarget, event: React.MouseEvent) => void) | undefined
@@ -711,6 +721,7 @@ function ConversationItem({
         <ItemMeta
           key={index}
           align={metaAlign?.[index] ?? "start"}
+          hideBelow={metaHideBelow?.[index]}
           className="max-sm:hidden"
         >
           {conversation.meta?.[index]}
