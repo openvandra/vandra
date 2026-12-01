@@ -171,8 +171,6 @@ export function ComposerDictation({ client, className }: { client: Remote; class
       ref={button}
       className={className}
       onStart={start}
-      // A pointer coming to it opens the microphone ahead of the press.
-      onPointerEnter={(e) => e.pointerType === "mouse" && warmMicrophone(input)}
       onFinish={finish}
       onCancel={cancel}
       levels={levels}
