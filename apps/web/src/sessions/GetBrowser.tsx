@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { useCollection } from "../node/hooks.ts";
-import { t } from "../shared/messages.ts";
+import { useMessages } from "../shared/useMessages.ts";
 
 // GetBrowser offers, for a page to open on a Node with no browser, to
 // fetch one, to show it here anyway, or in a tab of its own. ready runs
@@ -33,6 +33,7 @@ export function GetBrowser({
   ready: () => void;
   frame: () => void;
 }) {
+  const t = useMessages();
   const row = useCollection(client, browserCollection)?.[0];
   const browser = row && decodeBrowser(row.data);
   const [error, setError] = useState("");

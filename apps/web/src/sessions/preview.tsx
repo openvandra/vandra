@@ -28,13 +28,15 @@ import {
 import { PictureInPicture } from "@/components/picture-in-picture";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { formatNumber, formatPercent } from "../shared/format.ts";
-import { getMessageLocale, t } from "../shared/messages.ts";
+import { t } from "../shared/messages.ts";
 import { useMessageLocale } from "../shared/useMessages.ts";
-import { fileSize } from "./attachments.ts";
+import { browserLabels } from "./browserLabels.ts";
+import { fileViewerLabels, tableViewerLabels } from "./fileViewerLabels.ts";
 import { relative } from "./PastSessions.tsx";
 import { pagesCallout } from "./pagesCallout.ts";
 import { kept, type Visit, visited } from "./panels.ts";
 import { type SmallWindow, useRemotePages } from "./useRemotePages.tsx";
+import { codeViewerLabels, viewerLabels } from "./viewerLabels.ts";
 
 // show opens a page in the panel beside the conversation, and the panel.
 type Show = (page: BrowserPage) => void;
@@ -290,30 +292,18 @@ function PreviewBrowser({
       }
       labels={
         {
-          newTab: t("preview.newTab"),
-          suggested: t("preview.places"),
-          recentPages: t("preview.recent"),
-          addressPlaceholder: t("preview.address"),
+          ...browserLabels(),
           viewers: {
+            ...viewerLabels(),
             code: {
+              wrap: t("markdown.wrap"),
               lines: (n) => t(n === 1 ? "markdown.line" : "markdown.lines", { n }),
               files: (n) => t(n === 1 ? "turn.oneFile" : "turn.files", { n }),
               changes: (added, removed) => `+${formatNumber(added)} −${formatNumber(removed)}`,
-              viewer: {
-                line: (n) => t("code.lineNumber", { n }),
-                lines: (n) => t(n === 1 ? "markdown.line" : "markdown.lines", { n }),
-                matches: (shown, n) => t("commands.of", { shown, n }),
-              },
+              viewer: codeViewerLabels(),
             },
-            files: {
-              time: (modified, now) => relative(modified, now, getMessageLocale(), "narrow"),
-              bytes: (size) => fileSize(size, true),
-              resultsOf: (shown, n) => t("commands.of", { shown, n }),
-            },
-            table: {
-              rows: (n) => t(n === 1 ? "markdown.row" : "markdown.rows", { n }),
-              columns: (n) => t(n === 1 ? "markdown.column" : "markdown.columns", { n }),
-            },
+            files: fileViewerLabels(),
+            table: tableViewerLabels(),
             media: {
               comparison: { position: (position) => formatPercent(position / 100) },
             },

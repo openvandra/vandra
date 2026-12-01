@@ -1,9 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { t } from "../shared/messages.ts";
+import { useMessages } from "../shared/useMessages.ts";
 
 // NotFramed stands for a page whose site does not let it show here.
 export function NotFramed({ url }: { url: string }) {
+  const t = useMessages();
   return (
     <Empty>
       <EmptyHeader>
