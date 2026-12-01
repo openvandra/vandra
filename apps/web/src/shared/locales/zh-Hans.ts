@@ -218,10 +218,7 @@ export const zhHans = {
   "settings.general": "通用",
   "settings.searchWorkspace": "搜索工作区",
   "settings.agentSessionDefaults": "代理启动的会话",
-  "settings.agentSessionDefaultsDescription":
-    "为此网络中由代理启动的会话设置默认代理、模型和算力。",
   "settings.speechRecognition": "语音识别",
-  "settings.speechRecognitionDescription": "此网络中的所有机器共用同一个语音识别引擎。",
   "settings.noUpdates": "通过其他方式自行更新",
   "voice.title": "语音",
   "childDefaults.title": "代理启动会话",

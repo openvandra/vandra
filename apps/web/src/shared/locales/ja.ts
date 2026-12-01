@@ -223,11 +223,7 @@ export const ja = {
   "settings.general": "一般",
   "settings.searchWorkspace": "ワークスペースを検索",
   "settings.agentSessionDefaults": "エージェントが開始するセッション",
-  "settings.agentSessionDefaultsDescription":
-    "このネットワークでエージェントが開始するセッションに使う、既定のエージェント、モデル、努力度です。",
   "settings.speechRecognition": "音声認識",
-  "settings.speechRecognitionDescription":
-    "音声認識エンジンは、このネットワーク内のすべてのマシンで共有されます。",
   "settings.noUpdates": "他の方法で自身を更新します",
   "voice.title": "音声",
   "childDefaults.title": "セッション開始時のエージェント",

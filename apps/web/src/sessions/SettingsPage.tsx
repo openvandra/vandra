@@ -63,9 +63,6 @@ export function SettingsPage({
       <AgentAppPage
         ref={scroll}
         title={t(settingsLabels[current])}
-        description={
-          current === "agent-sessions" ? t("settings.agentSessionDefaultsDescription") : undefined
-        }
         actions={
           phone && shellBar ? (
             <SidebarTrigger label={t("app.toggleSidebar")} size="icon-lg" aria-haspopup="dialog" />
@@ -83,7 +80,7 @@ export function SettingsPage({
         )}
         {/* Keep form drafts and pending save feedback when switching categories. */}
         {entry && (
-          <div hidden={current !== "voice"}>
+          <div hidden={current !== "speech-recognition"}>
             <VoiceSettings client={entry.client} nodes={nodes} />
           </div>
         )}

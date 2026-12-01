@@ -220,11 +220,7 @@ export const ko = {
   "settings.general": "일반",
   "settings.searchWorkspace": "작업 공간 검색",
   "settings.agentSessionDefaults": "에이전트가 시작하는 세션",
-  "settings.agentSessionDefaultsDescription":
-    "이 네트워크에서 에이전트가 시작하는 세션에 사용할 기본 에이전트, 모델 및 노력도를 설정합니다.",
   "settings.speechRecognition": "음성 인식",
-  "settings.speechRecognitionDescription":
-    "이 네트워크의 모든 머신에서 음성 인식 엔진을 공유합니다.",
   "settings.noUpdates": "다른 방법으로 자체 업데이트",
   "voice.title": "음성",
   "childDefaults.title": "시작되는 세션의 에이전트",

@@ -77,10 +77,7 @@ function VoiceSettingsForm({
   };
 
   return (
-    <AgentAppProjectSection
-      title={t("settings.speechRecognition")}
-      description={t("settings.speechRecognitionDescription")}
-    >
+    <AgentAppProjectSection title={t("settings.speechRecognition")}>
       <form onSubmit={submit}>
         <FieldGroup>
           <Field orientation="responsive">

@@ -41,7 +41,7 @@ describe("routes", () => {
   it("opens settings and its categories at distinct addresses", () => {
     expect(routeHref({ kind: "settings" })).toBe("#/settings");
     expect(parseRoute("#/settings")).toEqual({ kind: "settings" });
-    for (const page of ["voice", "agent-sessions", "updates"] as const) {
+    for (const page of ["voice", "speech-recognition", "agent-sessions", "updates"] as const) {
       expect(routeHref({ kind: "settings", page })).toBe(`#/settings/${page}`);
       expect(parseRoute(`#/settings/${page}`)).toEqual({ kind: "settings", page });
     }

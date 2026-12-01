@@ -220,11 +220,7 @@ export const en = {
   "settings.general": "General",
   "settings.searchWorkspace": "Search workspace",
   "settings.agentSessionDefaults": "Agent-started sessions",
-  "settings.agentSessionDefaultsDescription":
-    "Default agent, model, and effort for sessions started by agents across this Network.",
   "settings.speechRecognition": "Speech recognition",
-  "settings.speechRecognitionDescription":
-    "The speech recognition engine is shared by all machines in this Network.",
   "settings.noUpdates": "Updates itself by other means",
   "voice.title": "Voice",
   "childDefaults.title": "Sessions agents start",
