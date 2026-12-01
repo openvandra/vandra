@@ -1030,6 +1030,7 @@ const en = {
   "providers.resolvesAs": "Resolves",
   "providers.readAs": "Read as {mode}",
   "providers.noKey": "Takes no key",
+  "providers.loopbackEverywhere": "Each machine reaches its own {host}",
   "providers.key": "API key",
   "providers.token": "Token",
   "providers.keepSecret": "Saved {hint}",

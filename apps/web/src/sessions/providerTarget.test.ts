@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { CatalogProviderSchema, ProviderProblemSchema } from "@vandra/app";
 import { expect, it } from "vitest";
-import { choicesOf, dialectsOf, draftOf, targetOf } from "./providerTarget.ts";
+import { choicesOf, dialectsOf, draftOf, loopbackHost, targetOf } from "./providerTarget.ts";
 
 const problem = (p: Parameters<typeof create<typeof ProviderProblemSchema>>[1]) =>
   create(ProviderProblemSchema, p);
@@ -78,4 +78,15 @@ it("sends no empty endpoint or variable", () => {
     endpoints: {},
     variables: { workspace_id: "ws-1" },
   });
+});
+
+it("finds a relay's URL that names the machine it is used on", () => {
+  const manual = (baseUrl: string) => ({ ...draftOf(undefined), baseUrl });
+  expect(loopbackHost(manual("http://127.0.0.1:3425"))).toBe("127.0.0.1");
+  expect(loopbackHost(manual("http://localhost:11434/v1"))).toBe("localhost");
+  expect(loopbackHost(manual("http://[::1]:8080"))).toBe("[::1]");
+  expect(loopbackHost(manual("https://relay.example/v1"))).toBeUndefined();
+  expect(loopbackHost(manual("http://127.0.0.1.example"))).toBeUndefined();
+  expect(loopbackHost(manual("not a url"))).toBeUndefined();
+  expect(loopbackHost(draftOf(undefined, "deepseek"))).toBeUndefined();
 });

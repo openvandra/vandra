@@ -181,3 +181,28 @@ export function choicesOf(problems: ProviderProblem[]): Choice[] {
   }
   return out;
 }
+
+// loopbackHost is the host of a relay's URL, or of a base of its own, that
+// names the machine it is used on, such as 127.0.0.1: kept on every
+// machine, each reaches its own. Undefined for a catalogued provider or
+// none.
+export function loopbackHost(draft: TargetDraft): string | undefined {
+  if (draft.kind !== "manual") return undefined;
+  const urls = [draft.baseUrl, ...Object.values(draft.bases ?? {}).map((b) => b.baseUrl)];
+  for (const raw of urls) {
+    let host: string;
+    try {
+      host = new URL(raw.trim()).hostname;
+    } catch {
+      continue;
+    }
+    if (
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host === "[::1]" ||
+      /^127(\.\d{1,3}){3}$/.test(host)
+    )
+      return host;
+  }
+  return undefined;
+}

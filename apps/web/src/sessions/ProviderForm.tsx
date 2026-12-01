@@ -60,7 +60,7 @@ import {
   spokenDialects,
   usersOf,
 } from "./providers.ts";
-import { dialectsOf, draftOf, type TargetDraft, targetOf } from "./providerTarget.ts";
+import { dialectsOf, draftOf, loopbackHost, type TargetDraft, targetOf } from "./providerTarget.ts";
 import { navigate, type Route, routeHref } from "./route.ts";
 
 // ProviderMachine is a machine of the Network a provider can be kept on,
@@ -144,6 +144,10 @@ export function ProviderForm({
     plan.kind !== "unreachable" &&
     (!needsKey || secret.trim() !== "");
   const keptOn = "node" in keep ? machine(keep.node) : undefined;
+  // Kept on every machine, a URL naming the machine it is used on reaches
+  // each one's own server.
+  const ownHost =
+    endpoint && !("node" in keep) && machines.length > 1 ? loopbackHost(draft) : undefined;
   const users = usersOf({ kind, dialects }, agents);
   const address = providerAddress({ kind, target });
   const catalogName = (id: string) => catalogs.find((c) => c.id === id)?.name || id;
@@ -300,6 +304,11 @@ export function ProviderForm({
               ))}
             </SelectContent>
           </Select>
+          {ownHost && (
+            <FieldDescription>
+              {t("providers.loopbackEverywhere", { host: ownHost })}
+            </FieldDescription>
+          )}
           {plan.kind === "unreachable" && (
             <FieldError>
               {t("providers.unreachable", { node: machine(plan.node)?.name ?? plan.node })}
