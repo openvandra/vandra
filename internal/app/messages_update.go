@@ -111,6 +111,9 @@ func (a *App) updateFor(tx state.Tx, c starter, id string, in updateArgs) (*appp
 		if err := mayRunOwn(tx, s.GetAgent(), provider); err != nil {
 			return nil, err
 		}
+		if err := a.staysBridged(tx, s, provider); err != nil {
+			return nil, err
+		}
 		if err := a.chooseModel(tx, s, provider, model, effort); err != nil {
 			return nil, err
 		}
