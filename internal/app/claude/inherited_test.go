@@ -2,6 +2,7 @@ package claude
 
 import (
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,82 @@ func aliveProc(a *Agent, id string) bool {
 	defer a.mu.Unlock()
 	cur := a.procs[id]
 	return cur != nil && cur.proc != nil && cur.proc.alive()
+}
+
+// An idle holder can be found by a message using a replacement model even
+// before the Node knows its task state. Once that state is known, it retires
+// without needing another turn on the old provider.
+func TestAnIdleInheritedProcessAllowsAReplacementModel(t *testing.T) {
+	retireAt(t, 5*time.Millisecond, 30*time.Millisecond)
+	h := heldHarness(t)
+	h.agent.PruneAround(known(true))
+	if _, err := h.turn(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.Detach()
+	next := h.nextNode()
+	var read atomic.Bool
+	next.PruneAround(func(string) (bool, bool) { return false, read.Load() })
+	other := h.ref
+	other.Model = "another"
+	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
+		t.Fatalf("before tasks are known: %v", err)
+	}
+	next.mu.Lock()
+	cur := next.procs[sid]
+	idle := cur.doneSince.IsZero() && cur.proc.caughtUpNow() && !cur.proc.isAwake() && !cur.proc.isOutstanding()
+	next.mu.Unlock()
+	if !idle {
+		t.Fatal("idle replay did not catch up with task state still unknown")
+	}
+	read.Store(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for aliveProc(next, sid) {
+		if time.Now().After(deadline) {
+			t.Fatal("idle process never retired after its tasks were known done")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.launches(); n != 2 {
+		t.Fatalf("launched %d times", n)
+	}
+}
+
+// Stopping explicitly ends carried work without needing the old provider,
+// including when its background tasks cannot be confirmed done.
+func TestAnInheritedProcessCanBeStoppedToReplaceAnUnavailableProvider(t *testing.T) {
+	retireAt(t, time.Hour, time.Hour)
+	h := heldHarness(t)
+	h.agent.PruneAround(known(true))
+	if _, err := h.turn(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.mu.Lock()
+	p := h.agent.procs[sid].proc
+	p.provider = "removed"
+	p.keep()
+	h.agent.mu.Unlock()
+	h.agent.Detach()
+	next := h.nextNode()
+	next.PruneAround(func(string) (bool, bool) { return false, false })
+	if err := next.Turn(ctx(t), h.ref, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
+		t.Fatalf("with another provider: %v", err)
+	}
+	if err := next.StopSession(ctx(t), h.ref); err != nil {
+		t.Fatal(err)
+	}
+	if h.held() {
+		t.Fatal("stopped process still held")
+	}
+	if err := next.Turn(ctx(t), h.ref, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.launches(); n != 2 {
+		t.Fatalf("launched %d times", n)
+	}
 }
 
 // A turn that finds an earlier Node's Claude Code itself, with no Node

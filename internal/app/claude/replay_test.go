@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
 )
 
 // stubHolder serves a session's socket as a holder does, by hand, so that
@@ -262,5 +264,25 @@ func TestAReplayThatDoesNotCompleteFailsTheTurnAndKeepsTheProcess(t *testing.T) 
 	case k := <-stub.ended:
 		t.Fatalf("ended the process (%c)", k)
 	default:
+	}
+	// Stop does not wait for replay to catch up, and a replacement can
+	// start without reading the missing bytes from the old process.
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.agent.StopSession(ctx(t), h.ref) }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop waited for the missing replay")
+	}
+	other := h.ref
+	other.Model = "another"
+	if err := h.agent.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.launches(); n != 1 {
+		t.Fatalf("launched %d replacements", n)
 	}
 }
