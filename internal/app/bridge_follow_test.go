@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ func newBridgedFixture(t *testing.T) (*fixture, string) {
 	f := waitModels(t, newFixtureWith(t, func(g *gate) Agent {
 		return modeledCaller{&caller{gate: g, hold: make(chan struct{})}}
 	}, func(a *App) {
+		g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
+		a.gens.register(Offered{ID: "other", Name: "Other", Agent: modeledCaller{&caller{gate: g, hold: make(chan struct{})}}}, "")
 		dir := t.TempDir()
 		a.Secrets, a.BridgesAddr = filepath.Join(dir, "secrets"), filepath.Join(dir, "bridges.addr")
 	}))
@@ -61,12 +64,14 @@ func TestSessionsABridgedSessionStartsGoThroughItsBridge(t *testing.T) {
 	if s := f.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != "net-model" {
 		t.Fatalf("a model named alone runs through %q on %q, not the bridge", s.GetProvider(), s.GetModel())
 	}
-	// Named by the agent, a way off the bridge's Node is refused.
-	before := len(f.rows(sessions))
-	f.send(sidA, `call session_start {"prompt":"go","provider":"own","wait_seconds":0}`)
-	f.waitIdle(sidA)
-	if said := f.said(sidA); !strings.Contains(said, "refused (forbidden)") || len(f.rows(sessions)) != before {
-		t.Fatalf("A said %q", said)
+	// A provider explicitly named by the caller overrides inheritance.
+	got = f.call(sidA, "session_start", map[string]any{"prompt": "go", "provider": "Relay", "model": "net-model", "wait_seconds": 4})
+	p, err = uri.Parse(got["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := f.session(p.Session.String()); s.GetProvider() != pid {
+		t.Fatalf("explicit provider: %v", s)
 	}
 }
 
@@ -76,5 +81,74 @@ func TestAnAgentKeepsABridgedSessionOnItsBridge(t *testing.T) {
 	f.waitIdle(sidA)
 	if said := f.said(sidA); !strings.Contains(said, "forbidden") || f.session(sidA).GetProvider() != bridge {
 		t.Fatalf("A said %q and runs through %q", said, f.session(sidA).GetProvider())
+	}
+}
+
+func TestBridgedStartsInheritAcrossAgentsAndCopies(t *testing.T) {
+	f, bridge := newBridgedFixture(t)
+	f.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "other", Provider: pid, Model: "net-model"}}})
+	f.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "other"}})
+	got := f.call(sidA, "session_start", map[string]any{"prompt": "go", "wait_seconds": 4})
+	p, err := uri.Parse(got["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := f.session(p.Session.String()); s.GetAgent() != "other" || s.GetProvider() != bridge || s.GetModel() != "there-model" {
+		t.Fatalf("cross-agent child: %v", s)
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, p.Session.String())
+		if err != nil {
+			return err
+		}
+		s.Native = "synthetic-transcript"
+		return saveSession(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got = f.call(sidA, "session_start", map[string]any{"prompt": "go", "from": got["session"], "wait_seconds": 4})
+	p, err = uri.Parse(got["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := f.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != "there-model" || s.GetForkFrom() == "" {
+		t.Fatalf("copied child: %v", s)
+	}
+}
+
+func TestBridgedStartsRespectViaAndRejectUnavailableRoutes(t *testing.T) {
+	one, _, _, twoNodes := bridgeNodes(t)
+	bridge, _ := bridgeTo(t, one, twoNodes.self, "gate", "")
+	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sidA)
+		if err != nil {
+			return err
+		}
+		s.Provider, s.Model = bridge, "m-1"
+		return saveSession(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := one.call(sidA, "session_start", map[string]any{"prompt": "go", "via": map[string]any{"node": "two", "agent": "gate", "provider": "Relay"}, "wait_seconds": 4})
+	p, err := uri.Parse(got["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	explicit, _ := bridgeTo(t, one, twoNodes.self, "gate", relay)
+	if s := one.session(p.Session.String()); s.GetProvider() != explicit {
+		t.Fatalf("explicit via: %v", s)
+	}
+	before := len(one.rows(sessions))
+	for _, tc := range []struct{ args, want string }{
+		{`"via":{"node":"three","agent":"gate"}`, "no Node three"},
+		{`"via":{"node":"two","agent":"gate","provider":"Account"}`, "no provider Account"},
+		{`"permission":"full"`, "refused (forbidden)"},
+		{`"provider":"missing"`, "no provider missing"},
+	} {
+		one.send(sidA, fmt.Sprintf(`call session_start {"prompt":"go",%s}`, tc.args))
+		one.waitIdle(sidA)
+		if said := one.said(sidA); !strings.Contains(said, tc.want) || len(one.rows(sessions)) != before {
+			t.Fatalf("%s: %s", tc.args, said)
+		}
 	}
 }
