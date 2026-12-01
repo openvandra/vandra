@@ -188,7 +188,7 @@ func TestARemovalOutrunsARowFromAClockAhead(t *testing.T) {
 	one, two, _ := newSharingNodes(t)
 	two.saveAt(endpoint(), time.Now().Add(time.Hour))
 	one.eventually("one takes it", func() bool { return one.heldKey(pid) == secret })
-	two.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	two.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: two.providerRevision(pid)})
 	one.app.pullAllProviders(one.ctx)
 	two.app.pullAllProviders(two.ctx)
 	if one.holds(pid) || two.holds(pid) {
@@ -202,12 +202,12 @@ func TestMovingALocalProviderKeepsDestinationSessionsAndIgnoresStaleRemoval(t *t
 	// The destination session used this provider before it was kept elsewhere.
 	two.must("provider.save", localEndpoint())
 	two.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Cwd: t.TempDir(), Provider: pid, Model: "synthetic-model"})
-	two.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	two.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: two.providerRevision(pid)})
 	// Moving enters a new key on the destination, retaining the provider id.
 	moved := localEndpoint()
 	moved.Secret = "synthetic-destination-key"
 	two.must("provider.save", moved)
-	one.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	one.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid)})
 	if err := two.app.srv.Update(two.ctx, func(tx state.Tx) error { return two.app.takeRemoved(tx, pid, time.Now().UnixMilli()+1000) }); err != nil {
 		t.Fatal(err)
 	}
@@ -229,5 +229,22 @@ func TestMovingALocalProviderKeepsDestinationSessionsAndIgnoresStaleRemoval(t *t
 	}
 	if !two.holds(pid) || one.holds(pid) {
 		t.Fatal("provider did not move")
+	}
+}
+
+func TestAPartialMoveConvertedToSharedSurvivesSync(t *testing.T) {
+	one, two, _ := newSharingNodes(t)
+	one.must("provider.save", localEndpoint())
+	two.must("provider.save", localEndpoint())
+	// Conversion keeps the destination local until source cleanup commits.
+	one.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid)})
+	two.must("provider.save", endpoint())
+	one.app.pullAllProviders(one.ctx)
+	two.app.pullAllProviders(two.ctx)
+	one.eventually("shared copy arrives", func() bool { return one.holds(pid) })
+	one.app.pullAllProviders(one.ctx)
+	two.app.pullAllProviders(two.ctx)
+	if !one.holds(pid) || !two.holds(pid) || one.providerRow().GetLocal() || two.providerRow().GetLocal() {
+		t.Fatal("stale local ownership removed the shared provider")
 	}
 }

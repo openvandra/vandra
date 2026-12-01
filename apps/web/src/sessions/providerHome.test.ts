@@ -17,7 +17,7 @@ const node = (key: string, holds: string[] = [], reachable = true): HomeNode => 
   name: key.toUpperCase(),
   reachable,
   holds: new Set(holds),
-  locals: new Set(holds),
+  locals: new Map(holds.map((id) => [id, { updatedMs: 1n, keyVersion: "synthetic-version" }])),
 });
 
 describe("savePlan", () => {
@@ -163,7 +163,7 @@ describe("saveAs", () => {
   it("lets the Node withdraw shared copies when a provider becomes local", async () => {
     const shared = [node("x", [p]), node("y", [p])].map((n) => ({
       ...n,
-      locals: new Set<string>(),
+      locals: new Map(),
     }));
     const f = fakeNodes();
     const plan = savePlan(p, everywhere, { node: "y" }, "x", shared);
@@ -201,4 +201,39 @@ describe("fetchVia", () => {
       holds: true,
     });
   });
+});
+
+it("cleans stale local copies conditionally before publishing a partial move as shared", async () => {
+  const nodes = [node("x", ["p"]), node("y", ["p"])];
+  const f = fakeNodes();
+  const seen: unknown[] = [];
+  const save = f.io.save;
+  const remove = f.io.remove;
+  f.io.save = (n, p) => {
+    seen.push(["save", n, p.local]);
+    return save(n, p);
+  };
+  f.io.remove = (n, id, expected) => {
+    seen.push(["delete", n, expected]);
+    return remove(n, id, expected);
+  };
+  const plan = savePlan("p", { node: "y" }, everywhere, "y", nodes);
+  expect(await saveAs(plan, "p", nodes, f.io)).toEqual({ ok: true, id: "p" });
+  expect(seen).toEqual([
+    ["save", "y", true],
+    ["delete", "x", { updatedMs: 1n, keyVersion: "synthetic-version" }],
+    ["save", "y", false],
+  ]);
+  const blocked = fakeNodes({ accepted: false, message: "provider changed" });
+  const local: boolean[] = [];
+  const write = blocked.io.save;
+  blocked.io.save = (n, p) => {
+    local.push(p.local);
+    return write(n, p);
+  };
+  expect(await saveAs(plan, "p", nodes, blocked.io)).toEqual({
+    ok: false,
+    failure: { rejected: "provider changed" },
+  });
+  expect(local).toEqual([true]);
 });

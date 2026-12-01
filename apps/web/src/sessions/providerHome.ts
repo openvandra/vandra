@@ -7,7 +7,7 @@ export type HomeNode = {
   reachable: boolean;
   // holds are the ids of the providers its Node has.
   holds: ReadonlySet<string>;
-  locals: ReadonlySet<string>;
+  locals: ReadonlyMap<string, Pick<Provider, "updatedMs" | "keyVersion">>;
 };
 
 // Home is where a provider is kept: on every machine, or on one alone.
@@ -131,7 +131,11 @@ export type Outcome = { accepted: true } | { accepted: false; message: string };
 export type SaveIO = {
   reachable: (node: string) => boolean;
   save: (node: string, p: { id: string; local: boolean }) => Promise<Outcome>;
-  remove: (node: string, id: string) => Promise<Outcome>;
+  remove: (
+    node: string,
+    id: string,
+    expected: Pick<Provider, "updatedMs" | "keyVersion">,
+  ) => Promise<Outcome>;
 };
 
 // Failure is why a save did not happen: its Node rejected it or could not
@@ -157,16 +161,16 @@ export async function saveAs(
     return out.accepted ? { ok: true, id } : { ok: false, failure: { rejected: out.message } };
   };
   const to = plan.kind === "save" ? plan.via : plan.to;
-  const saved =
-    plan.kind === "save"
-      ? await send(to, () => io.save(to, { id, local: plan.local }))
-      : await send(to, () => io.save(to, { id, local: true }));
+  const cleanup = nodes.filter((n) => n.key !== to && n.locals.has(id));
+  const shared = plan.kind === "save" && !plan.local;
+  // Remain local while stale local copies can still withdraw a shared row.
+  const staged = shared && cleanup.length > 0;
+  const saved = await send(to, () => io.save(to, { id, local: staged || !shared }));
   if (!saved.ok) return saved;
-  for (const n of nodes) {
-    if (n.key === to || (plan.kind === "save" && !plan.local)) continue;
-    if (!n.locals.has(id)) continue;
-    const out = await send(n.key, () => io.remove(n.key, id));
+  for (const n of cleanup) {
+    const out = await send(n.key, () => io.remove(n.key, id, n.locals.get(id)!));
     if (!out.ok) return out;
   }
+  if (staged) return send(to, () => io.save(to, { id, local: false }));
   return { ok: true, id };
 }

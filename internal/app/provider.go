@@ -377,6 +377,11 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 	if err != nil {
 		return err
 	}
+	expected := m.GetExpected()
+	if expected == nil || expected.GetUpdatedMs() != p.GetUpdatedMs() || expected.GetKeyVersion() != p.GetKeyVersion() {
+		return &state.Rejection{Code: "conflict", Message: "the provider changed; refresh before removing it"}
+	}
+
 	if networkShared(p) {
 		if err := putRemoved(tx, m.GetId(), removedAt(p, time.Now().UnixMilli())); err != nil {
 			return err

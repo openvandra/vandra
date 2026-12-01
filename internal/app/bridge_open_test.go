@@ -103,7 +103,7 @@ func TestBridgesRefuseWhatNoEngineAnswers(t *testing.T) {
 	}
 	// A provider deleted answers no more.
 	id, key = bridgeTo(t, one, twoNodes.self, "gate", relay)
-	two.must("provider.delete", &apppb.DeleteProvider{Id: relay})
+	two.must("provider.delete", &apppb.DeleteProvider{Id: relay, Expected: two.providerRevision(relay)})
 	if status, _ := one.ask(id, key, "again"); status != http.StatusForbidden {
 		t.Fatalf("deleted provider: %d", status)
 	}
@@ -244,7 +244,7 @@ func TestEnginesOfferNoOwnSignInThatCannotAnswer(t *testing.T) {
 	}
 
 	// With nothing left to answer with, it is not offered at all.
-	two.must("provider.delete", &apppb.DeleteProvider{Id: relay})
+	two.must("provider.delete", &apppb.DeleteProvider{Id: relay, Expected: two.providerRevision(relay)})
 	if e := gate(); e != nil {
 		t.Fatalf("signed out, no provider: %v", e)
 	}

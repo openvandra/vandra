@@ -593,8 +593,11 @@ export class AppCommands {
     return this.#send("provider.save", SaveProviderSchema, { ...p, models });
   }
 
-  deleteProvider(id: string): Promise<CommandOutcome> {
-    return this.#send("provider.delete", DeleteProviderSchema, { id });
+  deleteProvider(
+    id: string,
+    expected: Pick<Provider, "updatedMs" | "keyVersion">,
+  ): Promise<CommandOutcome> {
+    return this.#send("provider.delete", DeleteProviderSchema, { id, expected });
   }
 
   // setOwnConfiguration turns an agent's own configuration on or off for

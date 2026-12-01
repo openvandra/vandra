@@ -78,7 +78,7 @@ func TestLimitsUseTurnProviderAndExcludeEndpoints(t *testing.T) {
 	if len(f.rows(limits)) != 1 || f.rows(limits)[pid] == nil {
 		t.Fatal("observation was not attributed to the turn's provider")
 	}
-	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
 	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("late")}))
 	if len(f.rows(limits)) != 0 {
 		t.Fatal("deleted provider's row returned")

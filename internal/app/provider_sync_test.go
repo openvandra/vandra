@@ -73,7 +73,7 @@ func TestARemovedProviderIsNotGivenBack(t *testing.T) {
 	one, two, _ := newSharingNodes(t)
 	two.must("provider.save", endpoint())
 	one.eventually("one takes it", func() bool { return one.heldKey(pid) != "" })
-	one.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	one.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid)})
 	two.eventually("two removes it", func() bool { _, ok := two.rows(providers)[pid]; return !ok && two.heldKey(pid) == "" })
 	// Both ask each other again: the removal stands.
 	one.app.pullAllProviders(one.ctx)

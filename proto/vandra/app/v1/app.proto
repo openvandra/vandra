@@ -1419,6 +1419,8 @@ message SaveProvider {
 // using it fail their next turn until given another.
 message DeleteProvider {
   string id = 1;
+  // expected is the version observed before deletion; stale deletes are refused.
+  ProviderRevision expected = 2;
 }
 
 // Query "provider.models" lists the models an endpoint serves for each
@@ -3326,4 +3328,11 @@ message BrowserResize {
 message BrowserDialogAnswer {
   bool accept = 1;
   string text = 2;
+}
+
+// ProviderRevision identifies the saved copy a conditional deletion may remove.
+message ProviderRevision {
+  int64 updated_ms = 1;
+  // key_version also distinguishes removal and recreation within one clock tick.
+  string key_version = 2;
 }

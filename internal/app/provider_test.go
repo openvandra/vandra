@@ -197,7 +197,7 @@ func TestRemovedProviderFailsTheNextTurn(t *testing.T) {
 	f := newProvidedFixture(t)
 	f.must("provider.save", endpoint())
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Provider: pid})
-	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
 	if left := f.keysKept(); len(left) != 0 {
 		t.Fatalf("secret left behind: %v", left)
 	}
@@ -240,7 +240,7 @@ func TestAnAgentKeepsTheKeyItsTargetWasSavedWith(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	equal(t, f.agent.providers, pid+":https://relay.example/v1:"+secret, pid+":https://moved.example/v1:"+moved.Secret)
-	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
 	if left := f.keysKept(); len(left) != 0 {
 		t.Fatalf("left behind %v", left)
 	}
@@ -337,7 +337,7 @@ func TestInvalidProvidersAreRefused(t *testing.T) {
 	f.reject("invalid", "provider.save", account)
 	account.Secret = "sk-ant-oat-0000000000000000"
 	f.must("provider.save", account)
-	f.must("provider.delete", &apppb.DeleteProvider{Id: pid})
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
 	// Nor can a session pick a provider that is not there.
 	create(f)
 	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
@@ -435,5 +435,37 @@ func TestAnEndpointTakingNoKeyIsSavedWithoutOne(t *testing.T) {
 	f.must("provider.save", taking)
 	if f.providerRow().GetNoKey() || f.heldKey(pid) != secret {
 		t.Fatalf("provider %v, key %q", f.providerRow(), f.heldKey(pid))
+	}
+}
+
+func (f *fixture) providerRevision(id string) *apppb.ProviderRevision {
+	p := f.storedProvider(id)
+	if p == nil {
+		f.t.Fatalf("missing provider %s", id)
+	}
+	return &apppb.ProviderRevision{UpdatedMs: p.GetUpdatedMs(), KeyVersion: p.GetKeyVersion()}
+}
+
+func TestStaleProviderCleanupPreservesTheNewCopyAndItsKey(t *testing.T) {
+	f := newProvidedFixture(t)
+	f.must("provider.save", localEndpoint())
+	old := f.providerRevision(pid)
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: old})
+	restored := localEndpoint()
+	restored.Secret = "synthetic-reverse-move-key"
+	f.must("provider.save", restored)
+	current := f.storedProvider(pid)
+	key := f.keyPath(pid)
+	f.reject("conflict", "provider.delete", &apppb.DeleteProvider{Id: pid, Expected: old})
+	if !proto.Equal(current, f.storedProvider(pid)) {
+		t.Fatal("stale cleanup changed the provider")
+	}
+	if b, err := os.ReadFile(key); err != nil || string(b) != restored.Secret {
+		t.Fatalf("stale cleanup damaged the new key: %v", err)
+	}
+	f.reject("conflict", "provider.delete", &apppb.DeleteProvider{Id: pid})
+	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
+	if f.storedProvider(pid) != nil {
+		t.Fatal("matching cleanup kept the provider")
 	}
 }

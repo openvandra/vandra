@@ -172,7 +172,7 @@ export function ProviderForm({
           // Models of a dialect no longer used go with it.
           models: endpoint ? chosenFor(models, dialects) : {},
         }),
-      remove: (on, id) => machine(on)!.commands.deleteProvider(id),
+      remove: (on, id, expected) => machine(on)!.commands.deleteProvider(id, expected),
     });
     setBusy(false);
     if (!out.ok) return setError(failureText(out.failure));
@@ -189,7 +189,7 @@ export function ProviderForm({
     if (!reachable(removeVia.via)) return setError(failureText({ unreachable: removeVia.via }));
     setBusy(true);
     setError("");
-    const out = await machine(removeVia.via)!.commands.deleteProvider(provider.id);
+    const out = await machine(removeVia.via)!.commands.deleteProvider(provider.id, provider);
     setBusy(false);
     if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
     navigate({ kind: "providers", ...(route.node ? { node: route.node } : {}) });
