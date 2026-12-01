@@ -90,7 +90,8 @@ func (v *viewer) put(kind string, s *apppb.BrowserScreen) {
 	}
 }
 
-// take returns what waits to be sent, emptying it.
+// take returns pending control state and one video piece. The rest stays
+// queued so a slow send cannot hide it from backpressure or cursor updates.
 func (v *viewer) take() []*apppb.BrowserScreen {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -101,9 +102,19 @@ func (v *viewer) take() []*apppb.BrowserScreen {
 		}
 	}
 	clear(v.pending)
-	// The video's pieces after the rest, in order.
-	out = append(out, v.pieces...)
-	v.pieces, v.piecesSize = nil, 0
+	if len(v.pieces) > 0 {
+		piece := v.pieces[0]
+		out = append(out, piece)
+		v.pieces[0] = nil
+		v.pieces = v.pieces[1:]
+		v.piecesSize -= len(piece.GetVideo().GetData())
+		if len(v.pieces) > 0 {
+			select {
+			case v.wake <- struct{}{}:
+			default:
+			}
+		}
+	}
 	return out
 }
 

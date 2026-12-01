@@ -14,7 +14,7 @@ import (
 const (
 	// maxPieces and maxPiecesSize bound the video a viewer has not taken:
 	// past them it is behind, and waits for a key piece.
-	maxPieces     = 90
+	maxPieces     = 6
 	maxPiecesSize = 4 << 20
 	// streamFloor is the least bits a second a stream is cut to while
 	// viewers fall behind.
@@ -209,7 +209,7 @@ func (t *tab) piece(p browser.Piece, err error) {
 	}
 	now := time.Now()
 	key, rate := false, 0
-	if behind && now.Sub(st.keyed) > streamCut {
+	if behind {
 		key, st.keyed = true, now
 	}
 	switch {

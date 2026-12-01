@@ -53,10 +53,19 @@ export class RemoteVideo {
   constructor(
     private readonly drawn: () => void,
     private readonly failed: () => void,
+    private readonly keyframe: () => void,
   ) {}
 
   piece(v: BrowserVideo): void {
     if (this.#closed) return;
+    // Decoding stale video indefinitely makes input feel disconnected.
+    // Delta pieces cannot be skipped independently: reset and ask the
+    // source for a fresh key frame while keeping the last picture.
+    if ((this.#decoder?.decodeQueueSize ?? 0) >= 6) {
+      this.#decoder?.reset();
+      this.#configured = undefined;
+      this.keyframe();
+    }
     const next = videoStep(this.#configured, v);
     if (next.step === "drop") return;
     try {

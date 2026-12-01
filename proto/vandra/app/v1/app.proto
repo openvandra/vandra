@@ -3223,6 +3223,8 @@ message BrowserInput {
     BrowserMediaAnswer media_answer = 10;
     BrowserMediaChunk media_chunk = 11;
     BrowserMediaFile media_file = 12;
+    // keyframe requests a fresh independent video frame after loss or backlog.
+    bool keyframe = 13;
   }
 }
 

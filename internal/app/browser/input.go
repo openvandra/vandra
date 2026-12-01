@@ -57,7 +57,7 @@ func (p *Page) Mouse(ctx context.Context, m Mouse) error {
 	}
 	p.mu.Unlock()
 	if drag == nil {
-		return p.Call(ctx, "Input.dispatchMouseEvent", m, nil)
+		return p.dispatchMouse(ctx, m)
 	}
 	// What the page lets be dragged is carried here, as the browser's
 	// own window would: it has none to carry it.
@@ -80,6 +80,18 @@ func (p *Page) Mouse(ctx context.Context, m Mouse) error {
 	default:
 		over["type"] = "dragCancel"
 		_ = p.Call(ctx, "Input.dispatchDragEvent", over, nil)
+	}
+	return p.dispatchMouse(ctx, m)
+}
+
+func (p *Page) dispatchMouse(ctx context.Context, m Mouse) error {
+	if m.Type == "mouseWheel" {
+		// CDP requires both deltas, including a zero on the other axis.
+		return p.Call(ctx, "Input.dispatchMouseEvent", struct {
+			Mouse
+			DeltaX float64 `json:"deltaX"`
+			DeltaY float64 `json:"deltaY"`
+		}{m, m.DeltaX, m.DeltaY}, nil)
 	}
 	return p.Call(ctx, "Input.dispatchMouseEvent", m, nil)
 }

@@ -229,29 +229,6 @@ func (bs *browsing) viewBrowser(ctx context.Context, peer keywire.Peer, payload 
 	}
 }
 
-// take passes viewer v's input to the page, in order, until it ends.
-func (t *tab) take(ctx context.Context, v *viewer, ch state.Channel) error {
-	for {
-		data, err := ch.Recv(ctx)
-		if err != nil {
-			return err
-		}
-		var in apppb.BrowserInput
-		if err := proto.Unmarshal(data, &in); err != nil {
-			return invalid("malformed browser input")
-		}
-		cctx, cancel := context.WithTimeout(ctx, browserCall)
-		err = t.input(cctx, v, &in)
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			var refused *browser.Error
-			if !errors.As(err, &refused) {
-				return err
-			}
-		}
-	}
-}
-
 var pointerTypes = map[string]string{"move": "mouseMoved", "down": "mousePressed", "up": "mouseReleased"}
 
 func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) error {
@@ -283,6 +260,9 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 	case *apppb.BrowserInput_Composition:
 		c := k.Composition
 		return t.page.Compose(ctx, c.GetText(), int(c.GetSelectionStart()), int(c.GetSelectionEnd()))
+	case *apppb.BrowserInput_Keyframe:
+		t.streamKey(ctx)
+		return nil
 	case *apppb.BrowserInput_Text:
 		return t.page.Insert(ctx, k.Text)
 	case *apppb.BrowserInput_Resize:

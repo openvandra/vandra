@@ -148,7 +148,12 @@ func TestFramesShowThePageAndInputReachesIt(t *testing.T) {
 	if value != "hi 你" {
 		t.Fatalf("input holds %q", value)
 	}
-
+	// Either wheel axis can be zero; the page must receive both.
+	for _, m := range []Mouse{{Type: "mouseWheel", X: 100, Y: 100, DeltaY: 10}, {Type: "mouseWheel", X: 100, Y: 100, DeltaX: 10}} {
+		if err := p.Mouse(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := p.Unwatch(ctx); err != nil {
 		t.Fatal(err)
 	}

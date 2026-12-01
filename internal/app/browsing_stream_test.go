@@ -173,8 +173,11 @@ func TestAViewerBehindWaitsForAKeyPiece(t *testing.T) {
 	}
 	v.piece(piece(true, 10), true)
 	v.piece(piece(false, 10), false)
-	if got := v.take(); len(got) != 2 || !got[0].GetVideo().GetKey() {
+	if got := v.take(); len(got) != 1 || !got[0].GetVideo().GetKey() {
 		t.Fatalf("after a key piece, %d pieces wait", len(got))
+	}
+	if got := v.take(); len(got) != 1 || got[0].GetVideo().GetKey() {
+		t.Fatal("the next delta was lost")
 	}
 	// Frames are of the past once its video goes.
 	v.put("frame", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Frame{Frame: &apppb.BrowserFrame{}}})
@@ -200,5 +203,30 @@ func TestViewersAreStreamedInACodecTheyAllDecode(t *testing.T) {
 	tb.viewers[vp9] = struct{}{}
 	if got := tb.codecsLocked(); !slices.Equal(got, []string{browser.VP9}) {
 		t.Fatalf("with one that decodes VP9 only, in %v", got)
+	}
+}
+
+// Control state can overtake unsent video even when a transport is slow.
+func TestCursorOvertakesVideoBacklog(t *testing.T) {
+	v := newViewer()
+	piece := func(key bool) *apppb.BrowserScreen {
+		return &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Video{Video: &apppb.BrowserVideo{Key: key, Data: []byte{1}}}}
+	}
+	v.piece(piece(true), true)
+	v.piece(piece(false), false)
+	v.piece(piece(false), false)
+	first := v.take()
+	if len(first) != 1 || !first[0].GetVideo().GetKey() {
+		t.Fatal("no initial key piece")
+	}
+	v.put("cursor", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Cursor{Cursor: "grab"}})
+	next := v.take()
+	if len(next) != 2 || next[0].GetCursor() != "grab" || next[1].GetVideo() == nil {
+		t.Fatal("cursor did not overtake video")
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.pieces) != 1 || v.piecesSize != 1 {
+		t.Fatal("unsent video escaped queue accounting")
 	}
 }

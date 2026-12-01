@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import {
   actOnBrowserPage,
   type BrowserInput,
+  BrowserInputSchema,
   type BrowserMedia,
   type BrowserTab,
   BrowserTabSchema,
@@ -188,6 +189,15 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed) {
                   },
                   // It cannot go on: looking again starts from a key piece.
                   () => current.end(),
+                  () => {
+                    void current
+                      .send(
+                        create(BrowserInputSchema, {
+                          kind: { case: "keyframe", value: true },
+                        }),
+                      )
+                      .catch(() => {});
+                  },
                 );
                 video = drawing;
               }
