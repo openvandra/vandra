@@ -205,24 +205,24 @@ describe("fetchVia", () => {
 
 it("cleans stale local copies conditionally before publishing a partial move as shared", async () => {
   const nodes = [node("x", ["p"]), node("y", ["p"])];
-  const f = fakeNodes({ accepted: true, floorMs: 9000n });
+  const f = fakeNodes();
   const seen: unknown[] = [];
   const save = f.io.save;
   const remove = f.io.remove;
   f.io.save = (n, p) => {
-    seen.push(["save", n, p.local, p.floorMs]);
+    seen.push(["save", n, p.local]);
     return save(n, p);
   };
-  f.io.remove = (n, id, expected) => {
-    seen.push(["delete", n, expected]);
-    return remove(n, id, expected);
+  f.io.remove = (n, id, expected, shared) => {
+    seen.push(["delete", n, expected, shared]);
+    return remove(n, id, expected, shared);
   };
   const plan = savePlan("p", { node: "y" }, everywhere, "y", nodes);
   expect(await saveAs(plan, "p", nodes, f.io)).toEqual({ ok: true, id: "p" });
   expect(seen).toEqual([
-    ["save", "y", true, undefined],
-    ["delete", "x", { updatedMs: 1n, keyVersion: "synthetic-version" }],
-    ["save", "y", false, 9000n],
+    ["save", "y", true],
+    ["delete", "x", { updatedMs: 1n, keyVersion: "synthetic-version" }, true],
+    ["save", "y", false],
   ]);
   const blocked = fakeNodes({ accepted: false, message: "provider changed" });
   const local: boolean[] = [];
@@ -236,4 +236,26 @@ it("cleans stale local copies conditionally before publishing a partial move as 
     failure: { rejected: "provider changed" },
   });
   expect(local).toEqual([true]);
+});
+
+it("can publish later after disconnecting between cleanup and publication", async () => {
+  const nodes = [node("x", ["p"]), node("y", ["p"])];
+  const f = fakeNodes();
+  const remove = f.io.remove;
+  f.io.remove = async (...args) => {
+    const out = await remove(...args);
+    f.down.add("y");
+    return out;
+  };
+  const plan = savePlan("p", { node: "y" }, everywhere, "y", nodes);
+  expect(await saveAs(plan, "p", nodes, f.io)).toEqual({
+    ok: false,
+    failure: { unreachable: "y" },
+  });
+  f.down.clear();
+  expect(await saveAs(plan, "p", [node("x"), node("y", ["p"])], f.io)).toEqual({
+    ok: true,
+    id: "p",
+  });
+  expect(f.sent).toEqual(["save p on y", "delete p on x", "save p on y"]);
 });

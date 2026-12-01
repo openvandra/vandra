@@ -9,7 +9,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"google.golang.org/protobuf/proto"
+	"math"
 )
 
 func localEndpoint() *apppb.SaveProvider {
@@ -234,7 +234,9 @@ func TestMovingALocalProviderKeepsDestinationSessionsAndIgnoresStaleRemoval(t *t
 }
 
 func TestAPartialMoveConvertedToSharedSurvivesSync(t *testing.T) {
-	one, two, _ := newSharingNodes(t)
+	one, two, oneNodes, twoNodes := newNodeFixtures(t, func(a *App) { a.Secrets = t.TempDir() })
+	oneNodes.setDown(true)
+	twoNodes.setDown(true)
 	one.must("provider.save", endpoint())
 	// The source previously withdrew its shared copy with a clock ahead.
 	future := time.Now().Add(time.Hour).UnixMilli()
@@ -242,32 +244,23 @@ func TestAPartialMoveConvertedToSharedSurvivesSync(t *testing.T) {
 		if err := one.app.saveProviderAt(tx, localEndpoint(), future-1); err != nil {
 			return err
 		}
+		if err := putRemoved(tx, "bbbbbbbbbbbbbbbbbbbbbbbbbb", future); err != nil {
+			return err
+		}
 		return putRemoved(tx, pid, future)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	two.must("provider.save", localEndpoint())
-	args, err := proto.Marshal(&apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid)})
-	if err != nil {
-		t.Fatal(err)
+	// Cleanup commits, but its outcome and any client-side state may be lost.
+	one.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: one.providerRevision(pid), PublishingShared: true})
+	if _, kept := one.rows(providerRemoved)[pid]; kept || one.holds(pid) || len(one.rows(providerRemoved)) != 1 {
+		t.Fatal("cleanup kept the source or its withdrawal")
 	}
-	b, err := (providerCleaner{one.app}).Query(one.ctx, keywire.Peer{}, args)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := new(apppb.ProviderCleanup)
-	if err := proto.Unmarshal(b, out); err != nil {
-		t.Fatal(err)
-	}
-	if !out.GetAccepted() || out.GetFloorMs() < future {
-		t.Fatalf("cleanup lost the source revision: %v", out)
-	}
-	shared := endpoint()
-	shared.FloorMs = out.GetFloorMs()
-	two.must("provider.save", shared)
-	if two.providerRow().GetUpdatedMs() <= future {
-		t.Fatal("publication did not supersede source tombstone")
-	}
+	// Publication is a separate later intent while the destination is offline.
+	two.must("provider.save", endpoint())
+	oneNodes.setDown(false)
+	twoNodes.setDown(false)
 	one.app.pullAllProviders(one.ctx)
 	two.app.pullAllProviders(two.ctx)
 	one.eventually("shared copy arrives", func() bool { return one.holds(pid) })
@@ -283,22 +276,40 @@ func TestAPartialMoveConvertedToSharedSurvivesSync(t *testing.T) {
 
 func TestProviderCleanupRefusesAStaleRevision(t *testing.T) {
 	f := newProvidedFixture(t)
+	f.must("provider.save", endpoint())
 	f.must("provider.save", localEndpoint())
 	stale := f.providerRevision(pid)
 	f.must("provider.save", localEndpoint())
-	args, err := proto.Marshal(&apppb.DeleteProvider{Id: pid, Expected: stale})
-	if err != nil {
+	f.reject("conflict", "provider.delete", &apppb.DeleteProvider{Id: pid, Expected: stale, PublishingShared: true})
+	if len(f.rows(providerRemoved)) != 1 || f.heldKey(pid) != secret || !f.holds(pid) {
+		t.Fatal("stale cleanup changed the provider, its key, or its withdrawal")
+	}
+}
+
+func TestProviderRevisionsUseOnlyNodeState(t *testing.T) {
+	f := newProvidedFixture(t)
+	future := time.Now().Add(time.Hour).UnixMilli()
+	f.saveAt(endpoint(), time.UnixMilli(future))
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return putRemoved(tx, pid, future+1) }); err != nil {
 		t.Fatal(err)
 	}
-	b, err := (providerCleaner{f.app}).Query(f.ctx, keywire.Peer{}, args)
-	if err != nil {
-		t.Fatal(err)
+	f.must("provider.save", endpoint())
+	if f.providerRow().GetUpdatedMs() != future+2 {
+		t.Fatal("publication did not supersede the Node's row and removal")
 	}
-	out := new(apppb.ProviderCleanup)
-	if err := proto.Unmarshal(b, out); err != nil {
-		t.Fatal(err)
+	for _, at := range []int64{-1, math.MaxInt64} {
+		err := f.srv.Update(f.ctx, func(tx state.Tx) error { return f.app.takeRemoved(tx, pid, at) })
+		if err == nil || f.heldKey(pid) != secret {
+			t.Fatal("invalid removal damaged the provider")
+		}
+		incoming := &apppb.SharedProvider{Provider: f.providerRow(), Secret: secret}
+		incoming.Provider.UpdatedMs = at
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return f.app.takeProvider(tx, incoming) }); err == nil {
+			t.Fatal("invalid shared revision was accepted")
+		}
 	}
-	if out.GetAccepted() || out.GetMessage() == "" || f.heldKey(pid) != secret || !f.holds(pid) {
-		t.Fatal("stale cleanup removed the current provider or its key")
+	f.must("provider.save", endpoint())
+	if f.providerRow().GetUpdatedMs() != future+3 {
+		t.Fatal("invalid sync revision changed Node stamping")
 	}
 }

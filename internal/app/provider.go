@@ -206,14 +206,12 @@ func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
 // Node whose clock is ahead may have stamped them, and the Network's
 // Nodes keep the newest.
 func (a *App) saveProvider(tx state.Tx, m *apppb.SaveProvider) error {
-	if m.GetFloorMs() < 0 || m.GetFloorMs() == math.MaxInt64 {
-		return invalid("invalid provider revision floor")
-	}
-	at := max(time.Now().UnixMilli(), m.GetFloorMs()+1)
+	at := time.Now().UnixMilli()
+	var newest int64
 	old, err := loadProvider(tx, m.GetId())
 	switch {
 	case err == nil:
-		at = max(at, old.GetUpdatedMs()+1)
+		newest = old.GetUpdatedMs()
 	case !isNotFound(err):
 		return err
 	}
@@ -222,14 +220,20 @@ func (a *App) saveProvider(tx state.Tx, m *apppb.SaveProvider) error {
 		return err
 	}
 	if r != nil {
-		at = max(at, r.GetAtMs()+1)
+		newest = max(newest, r.GetAtMs())
 	}
-	return a.saveProviderAt(tx, m, at)
+	if newest == math.MaxInt64 {
+		return invalid("provider revision is out of range")
+	}
+	return a.saveProviderAt(tx, m, max(at, newest+1))
 }
 
 // saveProviderAt saves m as changed at at: now for a device's change, the
 // time it changed on its Node for a shared provider taken from another.
 func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error {
+	if !validProviderTime(at) {
+		return invalid("provider revision is out of range")
+	}
 	if a.Secrets == "" {
 		return invalid("this Node keeps no providers")
 	}
@@ -386,13 +390,25 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 		return &state.Rejection{Code: "conflict", Message: "the provider changed; refresh before removing it"}
 	}
 
+	if m.GetPublishingShared() && !p.GetLocal() {
+		return invalid("only a local source can be cleaned up for sharing")
+	}
+
 	if networkShared(p) {
 		if err := putRemoved(tx, m.GetId(), removedAt(p, time.Now().UnixMilli())); err != nil {
 			return err
 		}
 		signal(a.providersChanged)
 	}
-	return a.removeProvider(tx, m.GetId())
+	if err := a.removeProvider(tx, m.GetId()); err != nil {
+		return err
+	}
+	if m.GetPublishingShared() {
+		// Once ownership is released, its old withdrawal must not defeat a
+		// shared publication, even if the caller never receives this outcome.
+		return tx.Delete(providerRemoved, m.GetId())
+	}
+	return nil
 }
 
 // removedAt is when a shared provider p removed at at counts as removed:

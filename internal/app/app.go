@@ -757,7 +757,6 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(openQuery, opener{a}, state.Members))
 	add(srv.HandleQuery(releaseQuery, releaser{a}, state.Members|state.Nodes))
-	add(srv.HandleQuery("provider.cleanup", providerCleaner{a}, state.Members))
 	add(srv.HandleQuery(providerModelsQuery, providerModelLister{a}, state.Members))
 	add(srv.HandleQuery(providerCatalogQuery, providerCatalogLister{a}, state.Members))
 	add(srv.HandleQuery(providerResolveQuery, providerResolver{}, state.Members))

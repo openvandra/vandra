@@ -8485,9 +8485,7 @@ type SaveProvider struct {
 	Local bool `protobuf:"varint,16,opt,name=local,proto3" json:"local,omitempty"`
 	// no_key saves an endpoint at a manual target that takes no key, with
 	// no secret; turned off, the endpoint needs its key again.
-	NoKey bool `protobuf:"varint,17,opt,name=no_key,json=noKey,proto3" json:"no_key,omitempty"`
-	// floor_ms is the newest revision superseded by cleanup on other Nodes.
-	FloorMs       int64 `protobuf:"varint,18,opt,name=floor_ms,json=floorMs,proto3" json:"floor_ms,omitempty"`
+	NoKey         bool `protobuf:"varint,17,opt,name=no_key,json=noKey,proto3" json:"no_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8606,22 +8604,17 @@ func (x *SaveProvider) GetNoKey() bool {
 	return false
 }
 
-func (x *SaveProvider) GetFloorMs() int64 {
-	if x != nil {
-		return x.FloorMs
-	}
-	return 0
-}
-
 // Command "provider.delete" removes a provider and its secret. Sessions
 // using it fail their next turn until given another.
 type DeleteProvider struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// expected is the version observed before deletion; stale deletes are refused.
-	Expected      *ProviderRevision `protobuf:"bytes,2,opt,name=expected,proto3" json:"expected,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Expected *ProviderRevision `protobuf:"bytes,2,opt,name=expected,proto3" json:"expected,omitempty"`
+	// publishing_shared clears this local source copy's superseded removal.
+	PublishingShared bool `protobuf:"varint,3,opt,name=publishing_shared,json=publishingShared,proto3" json:"publishing_shared,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DeleteProvider) Reset() {
@@ -8666,6 +8659,13 @@ func (x *DeleteProvider) GetExpected() *ProviderRevision {
 		return x.Expected
 	}
 	return nil
+}
+
+func (x *DeleteProvider) GetPublishingShared() bool {
+	if x != nil {
+		return x.PublishingShared
+	}
+	return false
 }
 
 // Query "provider.models" lists the models an endpoint serves for each
@@ -19582,67 +19582,6 @@ func (x *ProviderRevision) GetKeyVersion() string {
 	return ""
 }
 
-// ProviderCleanup reports a conditional deletion and the revision it supersedes.
-type ProviderCleanup struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	FloorMs       int64                  `protobuf:"varint,3,opt,name=floor_ms,json=floorMs,proto3" json:"floor_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ProviderCleanup) Reset() {
-	*x = ProviderCleanup{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[228]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ProviderCleanup) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ProviderCleanup) ProtoMessage() {}
-
-func (x *ProviderCleanup) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[228]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ProviderCleanup.ProtoReflect.Descriptor instead.
-func (*ProviderCleanup) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{228}
-}
-
-func (x *ProviderCleanup) GetAccepted() bool {
-	if x != nil {
-		return x.Accepted
-	}
-	return false
-}
-
-func (x *ProviderCleanup) GetMessage() string {
-	if x != nil {
-		return x.Message
-	}
-	return ""
-}
-
-func (x *ProviderCleanup) GetFloorMs() int64 {
-	if x != nil {
-		return x.FloorMs
-	}
-	return 0
-}
-
 var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
@@ -20243,7 +20182,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"/\n" +
 	"\x0eArchiveSession\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\x9e\x04\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x83\x04\n" +
 	"\fSaveProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -20257,14 +20196,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0fengine_provider\x18\n" +
 	" \x01(\tR\x0eengineProvider\x12\x14\n" +
 	"\x05local\x18\x10 \x01(\bR\x05local\x12\x15\n" +
-	"\x06no_key\x18\x11 \x01(\bR\x05noKey\x12\x19\n" +
-	"\bfloor_ms\x18\x12 \x01(\x03R\afloorMs\x1aR\n" +
+	"\x06no_key\x18\x11 \x01(\bR\x05noKey\x1aR\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
-	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\a\x10\b\"]\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\a\x10\b\"\x8a\x01\n" +
 	"\x0eDeleteProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
-	"\bexpected\x18\x02 \x01(\v2\x1f.vandra.app.v1.ProviderRevisionR\bexpected\"\xb2\x01\n" +
+	"\bexpected\x18\x02 \x01(\v2\x1f.vandra.app.v1.ProviderRevisionR\bexpected\x12+\n" +
+	"\x11publishing_shared\x18\x03 \x01(\bR\x10publishingShared\"\xb2\x01\n" +
 	"\x12ListProviderModels\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x125\n" +
 	"\x06target\x18\x05 \x01(\v2\x1d.vandra.app.v1.ProviderTargetR\x06target\x12\x1a\n" +
@@ -21062,11 +21001,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"updated_ms\x18\x01 \x01(\x03R\tupdatedMs\x12\x1f\n" +
 	"\vkey_version\x18\x02 \x01(\tR\n" +
-	"keyVersion\"b\n" +
-	"\x0fProviderCleanup\x12\x1a\n" +
-	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\x12\x19\n" +
-	"\bfloor_ms\x18\x03 \x01(\x03R\afloorMs*\x9b\x01\n" +
+	"keyVersion*\x9b\x01\n" +
 	"\rSubagentState\x12\x1e\n" +
 	"\x1aSUBAGENT_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SUBAGENT_STATE_RUNNING\x10\x01\x12\x17\n" +
@@ -21253,7 +21188,7 @@ func file_vandra_app_v1_app_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_app_proto_enumTypes = make([]protoimpl.EnumInfo, 27)
-var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 238)
+var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 237)
 var file_vandra_app_v1_app_proto_goTypes = []any{
 	(SubagentState)(0),            // 0: vandra.app.v1.SubagentState
 	(AgentState)(0),               // 1: vandra.app.v1.AgentState
@@ -21510,18 +21445,17 @@ var file_vandra_app_v1_app_proto_goTypes = []any{
 	(*BrowserResize)(nil),         // 252: vandra.app.v1.BrowserResize
 	(*BrowserDialogAnswer)(nil),   // 253: vandra.app.v1.BrowserDialogAnswer
 	(*ProviderRevision)(nil),      // 254: vandra.app.v1.ProviderRevision
-	(*ProviderCleanup)(nil),       // 255: vandra.app.v1.ProviderCleanup
-	nil,                           // 256: vandra.app.v1.CatalogTarget.EndpointsEntry
-	nil,                           // 257: vandra.app.v1.CatalogTarget.VariablesEntry
-	nil,                           // 258: vandra.app.v1.ManualTarget.BasesEntry
-	nil,                           // 259: vandra.app.v1.Provider.ModelsEntry
-	nil,                           // 260: vandra.app.v1.Provider.ListedEntry
-	nil,                           // 261: vandra.app.v1.Provider.FamiliesEntry
-	nil,                           // 262: vandra.app.v1.SaveProvider.ModelsEntry
-	nil,                           // 263: vandra.app.v1.ProviderModelList.ListedEntry
-	nil,                           // 264: vandra.app.v1.ProviderModelList.ErrorsEntry
-	(*AgentRestrictions)(nil),     // 265: vandra.app.v1.AgentRestrictions
-	(*RelaySource)(nil),           // 266: vandra.app.v1.RelaySource
+	nil,                           // 255: vandra.app.v1.CatalogTarget.EndpointsEntry
+	nil,                           // 256: vandra.app.v1.CatalogTarget.VariablesEntry
+	nil,                           // 257: vandra.app.v1.ManualTarget.BasesEntry
+	nil,                           // 258: vandra.app.v1.Provider.ModelsEntry
+	nil,                           // 259: vandra.app.v1.Provider.ListedEntry
+	nil,                           // 260: vandra.app.v1.Provider.FamiliesEntry
+	nil,                           // 261: vandra.app.v1.SaveProvider.ModelsEntry
+	nil,                           // 262: vandra.app.v1.ProviderModelList.ListedEntry
+	nil,                           // 263: vandra.app.v1.ProviderModelList.ErrorsEntry
+	(*AgentRestrictions)(nil),     // 264: vandra.app.v1.AgentRestrictions
+	(*RelaySource)(nil),           // 265: vandra.app.v1.RelaySource
 }
 var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	5,   // 0: vandra.app.v1.Session.state:type_name -> vandra.app.v1.SessionState
@@ -21551,20 +21485,20 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	46,  // 24: vandra.app.v1.Agent.commands:type_name -> vandra.app.v1.Command
 	45,  // 25: vandra.app.v1.Agent.account:type_name -> vandra.app.v1.AgentAccount
 	1,   // 26: vandra.app.v1.Agent.state:type_name -> vandra.app.v1.AgentState
-	265, // 27: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	264, // 27: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	46,  // 28: vandra.app.v1.SessionCommands.commands:type_name -> vandra.app.v1.Command
 	49,  // 29: vandra.app.v1.ProviderTarget.catalog:type_name -> vandra.app.v1.CatalogTarget
 	50,  // 30: vandra.app.v1.ProviderTarget.manual:type_name -> vandra.app.v1.ManualTarget
-	256, // 31: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
-	257, // 32: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
+	255, // 31: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
+	256, // 32: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
 	3,   // 33: vandra.app.v1.ManualTarget.mode:type_name -> vandra.app.v1.BaseMode
-	258, // 34: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
+	257, // 34: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
 	3,   // 35: vandra.app.v1.DialectBase.mode:type_name -> vandra.app.v1.BaseMode
 	2,   // 36: vandra.app.v1.Provider.kind:type_name -> vandra.app.v1.ProviderKind
 	48,  // 37: vandra.app.v1.Provider.target:type_name -> vandra.app.v1.ProviderTarget
-	259, // 38: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
-	260, // 39: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
-	261, // 40: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
+	258, // 38: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
+	259, // 39: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
+	260, // 40: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
 	55,  // 41: vandra.app.v1.Model.efforts:type_name -> vandra.app.v1.Effort
 	4,   // 42: vandra.app.v1.PermissionLevel.risk:type_name -> vandra.app.v1.PermissionRisk
 	58,  // 43: vandra.app.v1.SessionUsage.models:type_name -> vandra.app.v1.ModelUsage
@@ -21616,11 +21550,11 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	89,  // 89: vandra.app.v1.Answer.start:type_name -> vandra.app.v1.StartChoice
 	2,   // 90: vandra.app.v1.SaveProvider.kind:type_name -> vandra.app.v1.ProviderKind
 	48,  // 91: vandra.app.v1.SaveProvider.target:type_name -> vandra.app.v1.ProviderTarget
-	262, // 92: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
+	261, // 92: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
 	254, // 93: vandra.app.v1.DeleteProvider.expected:type_name -> vandra.app.v1.ProviderRevision
 	48,  // 94: vandra.app.v1.ListProviderModels.target:type_name -> vandra.app.v1.ProviderTarget
-	263, // 95: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
-	264, // 96: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
+	262, // 95: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
+	263, // 96: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
 	107, // 97: vandra.app.v1.ProviderCatalog.providers:type_name -> vandra.app.v1.CatalogProvider
 	108, // 98: vandra.app.v1.CatalogProvider.sites:type_name -> vandra.app.v1.CatalogSite
 	109, // 99: vandra.app.v1.CatalogSite.endpoints:type_name -> vandra.app.v1.CatalogEndpoint
@@ -21642,7 +21576,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	144, // 115: vandra.app.v1.FoundFiles.files:type_name -> vandra.app.v1.FoundFile
 	12,  // 116: vandra.app.v1.Connection.path:type_name -> vandra.app.v1.ConnectionPath
 	169, // 117: vandra.app.v1.Relays.states:type_name -> vandra.app.v1.RelayState
-	266, // 118: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
+	265, // 118: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
 	162, // 119: vandra.app.v1.Relays.cloudflare:type_name -> vandra.app.v1.CloudflareRelay
 	14,  // 120: vandra.app.v1.CloudflareRelay.state:type_name -> vandra.app.v1.CloudflareState
 	15,  // 121: vandra.app.v1.CloudflareRelay.problem:type_name -> vandra.app.v1.CloudflareProblem
@@ -21823,7 +21757,7 @@ func file_vandra_app_v1_app_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_app_proto_rawDesc), len(file_vandra_app_v1_app_proto_rawDesc)),
 			NumEnums:      27,
-			NumMessages:   238,
+			NumMessages:   237,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

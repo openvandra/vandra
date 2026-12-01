@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"math"
 	"os"
 	"slices"
 	"sync"
@@ -52,7 +53,13 @@ func sharedKind(k apppb.ProviderKind) bool {
 // networkShared tells whether p is shared with the Network's other Nodes.
 func networkShared(p *apppb.Provider) bool { return sharedKind(p.GetKind()) && !p.GetLocal() }
 
+// A revision must leave room for a subsequent Node-owned change.
+func validProviderTime(at int64) bool { return at > 0 && at < math.MaxInt64 }
+
 func putRemoved(tx state.Tx, id string, at int64) error {
+	if !validProviderTime(at) {
+		return invalid("provider revision is out of range")
+	}
 	b, err := proto.Marshal(&apppb.ProviderRemoved{Id: id, AtMs: at})
 	if err != nil {
 		return err
@@ -288,7 +295,7 @@ func (a *App) pullProviders(ctx context.Context, cl *state.Client) error {
 	var want []string
 	wanted := map[string]*apppb.ProviderStamp{}
 	for _, t := range theirs.GetStamps() {
-		if !validID(t.GetId()) {
+		if !validID(t.GetId()) || !validProviderTime(t.GetAtMs()) {
 			continue
 		}
 		o := ours[t.GetId()]
@@ -331,6 +338,9 @@ func (a *App) pullProviders(ctx context.Context, cl *state.Client) error {
 // Node's, if it is newer.
 func (a *App) takeProvider(tx state.Tx, sp *apppb.SharedProvider) error {
 	p := sp.GetProvider()
+	if !validProviderTime(p.GetUpdatedMs()) {
+		return invalid("provider revision is out of range")
+	}
 	if !networkShared(p) {
 		return invalid("only endpoints and accounts are shared")
 	}
@@ -358,6 +368,9 @@ func (a *App) takeProvider(tx state.Tx, sp *apppb.SharedProvider) error {
 // takeRemoved removes this Node's copy of a shared provider another Node
 // removed at at, unless it changed since, and keeps the removal.
 func (a *App) takeRemoved(tx state.Tx, id string, at int64) error {
+	if !validProviderTime(at) {
+		return invalid("provider revision is out of range")
+	}
 	old, err := loadProvider(tx, id)
 	switch {
 	case isNotFound(err):
