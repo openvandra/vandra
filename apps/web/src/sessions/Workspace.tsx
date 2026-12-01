@@ -440,9 +440,21 @@ export function Workspace({
     navigate({ kind: "new", ...(key === entryKey ? {} : { node: key }) });
   };
 
+  const shortcutState = useEffectEvent(() => ({
+    modal: document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null,
+    draft: route.kind === "new" || route.kind === "home",
+  }));
   const startConversation = useEffectEvent(newConversation);
+  const focusComposer = useEffectEvent(() => {
+    document.querySelector<HTMLElement>('[data-slot="composer"] [contenteditable="true"]')?.focus();
+  });
   useEffect(
-    () => conversationShortcuts(window, /Mac|iP/.test(navigator.platform), startConversation),
+    () =>
+      conversationShortcuts(window, /Mac|iP/.test(navigator.platform), {
+        state: shortcutState,
+        start: startConversation,
+        focus: focusComposer,
+      }),
     [],
   );
 
