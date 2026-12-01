@@ -256,6 +256,10 @@ export function ProviderForm({
             <Input
               id="provider-secret"
               type="password"
+              required={needsKey}
+              aria-invalid={
+                (provider !== undefined && needsKey && secret.trim() === "") || undefined
+              }
               value={secret}
               autoComplete="off"
               spellCheck={false}
