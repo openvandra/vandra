@@ -34,6 +34,12 @@ their target language.
 - Connect agents through their native interfaces. Never run another model
   loop or rewrite agent transcripts. Agent credentials may be read, to say
   how an agent signs in; never write, copy, log or send them.
+- Keep Claude Code's use of its account as a person's own would be: drive
+  it only through its documented flags and the control requests its public
+  SDK types declare, and have it make no requests of its own a person
+  would not have it make. A feature that would need an internal request,
+  or another model call on the account, reads what Claude Code already
+  writes instead, or is left out.
 - Agents are plugins. Each runs in a process of its own and speaks the
   agent plugin protocol with the Node, the agents Vandra ships included;
   the Node knows an agent only by what that protocol says, a capability
