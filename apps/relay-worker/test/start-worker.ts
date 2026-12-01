@@ -1,6 +1,7 @@
+import { fileURLToPath } from "node:url";
 import { createTestHarness } from "wrangler";
 
-const app = new URL("..", import.meta.url).pathname;
+const app = fileURLToPath(new URL("..", import.meta.url));
 
 // startWorker runs the Worker in local workerd, with vars over its
 // configuration and storage of its own, and returns its ws:// URL.
