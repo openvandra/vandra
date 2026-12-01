@@ -1,14 +1,10 @@
 import { create } from "@bufbuild/protobuf";
-import {
-  type Provider,
-  ProviderKind,
-  type ProviderMoveSource,
-  ProviderMoveSourceSchema,
-} from "@vandra/app";
+import { type Provider, ProviderKind, ProviderMoveSourceSchema } from "@vandra/app";
 
 // HomeNode is a machine of the Network as a provider can be kept on it.
 export type HomeNode = {
   key: string;
+  node?: string | undefined;
   name: string;
   reachable: boolean;
   // holds are the ids of the providers its Node has.
@@ -139,12 +135,12 @@ export type SaveIO = {
   reachable: (node: string) => boolean;
   save: (
     node: string,
-    p: { id: string; local: boolean; movedFrom?: string; moveSource?: ProviderMoveSource },
-  ) => Promise<Outcome>;
-  remove: (
-    node: string,
-    id: string,
-    expected: Pick<Provider, "updatedMs" | "keyVersion">,
+    p: {
+      id: string;
+      local: boolean;
+      movedFrom?: string;
+      moveSource?: NonNullable<Provider["moveSource"]>;
+    },
   ) => Promise<Outcome>;
 };
 
@@ -155,21 +151,20 @@ export type Failure = { rejected: string } | { unreachable: string };
 export type SaveResult = { ok: true; id: string } | { ok: false; failure: Failure };
 
 // saveAs creates a distinct destination copy on a machine move. Its source
-// revision is kept so a later edit can finish interrupted cleanup.
+// revision is kept for the destination Node to finish cleanup.
 export async function saveAs(
   plan: SavePlan,
   id: string,
   nodes: HomeNode[],
   io: SaveIO,
-  source?: ProviderMoveSource,
 ): Promise<SaveResult> {
   if (plan.kind === "unreachable") return { ok: false, failure: { unreachable: plan.node } };
   const to = plan.kind === "save" ? plan.via : plan.to;
   const dest = plan.kind === "move" ? io.newId() : id;
-  const origin =
-    plan.kind === "move"
-      ? { node: plan.from, id, revision: nodes.find((n) => n.key === plan.from)?.locals.get(id) }
-      : source;
+  const source = plan.kind === "move" ? nodes.find((n) => n.key === plan.from) : undefined;
+  const origin = source
+    ? { node: source.node ?? "", id, revision: source.locals.get(id) }
+    : undefined;
   const send = async (node: string, run: () => Promise<Outcome>): Promise<SaveResult> => {
     if (!io.reachable(node)) return { ok: false, failure: { unreachable: node } };
     const out = await run();
@@ -188,11 +183,5 @@ export async function saveAs(
     }),
   );
   if (!saved.ok) return saved;
-  if (origin?.revision && nodes.find((n) => n.key === origin.node)?.holds.has(origin.id)) {
-    const removed = await send(origin.node, () =>
-      io.remove(origin.node, origin.id, origin.revision!),
-    );
-    if (!removed.ok) return removed;
-  }
   return { ok: true, id: dest };
 }

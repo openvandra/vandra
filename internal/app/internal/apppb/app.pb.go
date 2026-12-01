@@ -4140,7 +4140,7 @@ type Provider struct {
 	KeyVersion string `protobuf:"bytes,23,opt,name=key_version,json=keyVersion,proto3" json:"key_version,omitempty"`
 	// no_key says a relay or local server takes no key.
 	NoKey bool `protobuf:"varint,24,opt,name=no_key,json=noKey,proto3" json:"no_key,omitempty"`
-	// move_source identifies a duplicate left by an interrupted machine move.
+	// move_source is this Node's pending cleanup, never shared with other Nodes.
 	MoveSource    *ProviderMoveSource `protobuf:"bytes,25,opt,name=move_source,json=moveSource,proto3" json:"move_source,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

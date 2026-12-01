@@ -616,7 +616,7 @@ message Provider {
   string key_version = 23;
   // no_key says a relay or local server takes no key.
   bool no_key = 24;
-  // move_source identifies a duplicate left by an interrupted machine move.
+  // move_source is this Node's pending cleanup, never shared with other Nodes.
   ProviderMoveSource move_source = 25;
 }
 

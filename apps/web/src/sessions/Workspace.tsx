@@ -687,6 +687,7 @@ export function Workspace({
           return [
             {
               key: n.entry.key,
+              node: n.entry.node,
               name: n.entry.name,
               ...(n.entry.os ? { os: n.entry.os } : {}),
               reachable: n.entry.state === "connected",

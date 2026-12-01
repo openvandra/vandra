@@ -81,7 +81,7 @@ func loadRemoved(tx state.Tx, id string) (*apppb.ProviderRemoved, error) {
 func providerSum(p *apppb.Provider, secret []byte) []byte {
 	// What each Node lists for itself is not shared.
 	p = proto.CloneOf(p)
-	p.Listed, p.ListedMs, p.Families, p.KeyVersion = nil, 0, nil, ""
+	p.Listed, p.ListedMs, p.Families, p.KeyVersion, p.MoveSource = nil, 0, nil, "", nil
 	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(p)
 	h := sha256.New()
 	h.Write(b)
@@ -126,7 +126,7 @@ func (a *App) sharedProviders(ctx context.Context) (map[string]*apppb.SharedProv
 			}
 			if secret, err := os.ReadFile(a.keyFile(p)); err == nil {
 				// Which file keeps it is this Node's own.
-				p.KeyVersion = ""
+				p.KeyVersion, p.MoveSource = "", nil
 				held[id] = &apppb.SharedProvider{Provider: p, Secret: string(secret)}
 			}
 		}
@@ -362,7 +362,7 @@ func (a *App) takeProvider(tx state.Tx, sp *apppb.SharedProvider) error {
 		}
 	}
 	return a.saveProviderAt(tx, &apppb.SaveProvider{Id: p.GetId(), Name: p.GetName(), Kind: p.GetKind(),
-		Target: p.GetTarget(), Dialects: p.GetDialects(), Secret: sp.GetSecret(), Models: p.GetModels(), NoKey: p.GetNoKey(), MoveSource: p.GetMoveSource()}, p.GetUpdatedMs())
+		Target: p.GetTarget(), Dialects: p.GetDialects(), Secret: sp.GetSecret(), Models: p.GetModels(), NoKey: p.GetNoKey()}, p.GetUpdatedMs())
 }
 
 // takeRemoved removes this Node's copy of a shared provider another Node

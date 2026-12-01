@@ -104,7 +104,7 @@ func TestDistinctMovedCopiesSurviveThirdNodeSync(t *testing.T) {
 			}
 			moved := localEndpoint()
 			moved.Id = movedPID
-			moved.MoveSource = &apppb.ProviderMoveSource{Node: "synthetic-node-a", Id: pid, Revision: a.providerRevision(pid)}
+			moved.MoveSource = &apppb.ProviderMoveSource{Node: "00000000000000000000000000000001", Id: pid, Revision: a.providerRevision(pid)}
 			b.must("provider.save", moved)
 			// A partial move becomes shared on B before source cleanup completes.
 			shared := endpoint()

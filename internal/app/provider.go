@@ -249,7 +249,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return invalid("provider id must be 26 lowercase base32 characters")
 	}
 	if src := m.GetMoveSource(); src != nil {
-		if !validID(src.GetId()) || src.GetId() == m.GetId() || len(src.GetNode()) == 0 || len(src.GetNode()) > maxItemID || !printable(src.GetNode()) || src.GetRevision() == nil || !validProviderTime(src.GetRevision().GetUpdatedMs()) || len(src.GetRevision().GetKeyVersion()) > 64 {
+		if !validID(src.GetId()) || src.GetId() == m.GetId() || !validNodeID(src.GetNode()) || src.GetRevision() == nil || !validProviderTime(src.GetRevision().GetUpdatedMs()) || len(src.GetRevision().GetKeyVersion()) > 64 {
 			return invalid("invalid provider move source")
 		}
 	}
@@ -392,6 +392,9 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 			return err
 		}
 		signal(a.providersChanged)
+	}
+	if row.GetMoveSource() != nil {
+		signal(a.providerCleanup)
 	}
 	return tx.Put(providers, m.GetId(), b)
 }

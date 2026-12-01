@@ -1680,7 +1680,7 @@ export type Provider = Message$1<"vandra.app.v1.Provider"> & {
   noKey: boolean;
 
   /**
-   * move_source identifies a duplicate left by an interrupted machine move.
+   * move_source is this Node's pending cleanup, never shared with other Nodes.
    *
    * @generated from field: vandra.app.v1.ProviderMoveSource move_source = 25;
    */

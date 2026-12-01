@@ -409,6 +409,7 @@ type App struct {
 	// providersChanged says this Node's shared providers changed, to tell
 	// the other Nodes; providersPull, that another Node's did.
 	providersChanged, providersPull chan struct{}
+	providerCleanup                 chan struct{}
 	// childDefaultsChanged says this Node's setting of what started
 	// sessions run changed; childDefaultsPull, that another Node's did.
 	childDefaultsChanged, childDefaultsPull chan struct{}
@@ -631,6 +632,7 @@ func New(offered ...Offered) *App {
 		outboxPoke:           make(chan struct{}, 1),
 		providersChanged:     make(chan struct{}, 1),
 		providersPull:        make(chan struct{}, 1),
+		providerCleanup:      make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
 		providersListed:      make(chan struct{}, 1),
@@ -760,6 +762,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(providerModelsQuery, providerModelLister{a}, state.Members))
 	add(srv.HandleQuery(providerCatalogQuery, providerCatalogLister{a}, state.Members))
 	add(srv.HandleQuery(providerResolveQuery, providerResolver{}, state.Members))
+	add(srv.HandleQuery("provider.cleanup", providerCleaner{a}, state.Nodes))
 	add(srv.HandleQuery(stampsQuery, providerStamper{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(pullQuery, providerPuller{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(changedQuery, providersTold{a}, state.Members|state.Nodes))
@@ -887,6 +890,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.turns.Go(func() { a.keysLoop(ctx) })
 	a.turns.Go(func() { a.providerSyncLoop(ctx) })
+	a.turns.Go(func() { a.providerCleanupLoop(ctx) })
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })
 	}
