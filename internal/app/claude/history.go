@@ -157,20 +157,34 @@ func (a *Agent) summarize(path string, size int64) (app.Past, bool) {
 		}
 	}
 	for _, line := range slices.Backward(lines) {
-		var e struct {
-			Type   string `json:"type"`
-			Custom string `json:"customTitle"`
-			AI     string `json:"aiTitle"`
-		}
-		if !bytes.Contains(line, []byte("-title")) || json.Unmarshal(line, &e) != nil {
-			continue
-		}
-		if t := e.Custom + e.AI; (e.Type == "custom-title" || e.Type == "ai-title") && t != "" {
+		if t := lineTitle(line); t != "" {
 			p.Title = t
 			break
 		}
 	}
 	return p, p.Cwd != ""
+}
+
+// LineTitle is the title line names its session with: one Claude Code
+// gave it, or a person gave it there.
+func (*Agent) LineTitle(line []byte) string { return lineTitle(line) }
+
+func lineTitle(line []byte) string {
+	var e struct {
+		Type   string `json:"type"`
+		Custom string `json:"customTitle"`
+		AI     string `json:"aiTitle"`
+	}
+	if !bytes.Contains(line, []byte("-title")) || json.Unmarshal(line, &e) != nil {
+		return ""
+	}
+	switch e.Type {
+	case "custom-title":
+		return e.Custom
+	case "ai-title":
+		return e.AI
+	}
+	return ""
 }
 
 // wholeLines splits b into lines, dropping a partial last line and, when

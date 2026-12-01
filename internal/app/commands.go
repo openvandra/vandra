@@ -250,7 +250,9 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 	}
 	s.Agent, s.Cwd, s.ForkFrom = o.GetAgent(), o.GetCwd(), o.GetNative()
 	if s.GetTitle() == "" {
-		s.Title = o.GetTitle()
+		// The titles its copy of the transcript names it with are the
+		// original's, which a person's name for it outranks.
+		s.Title, s.Named = o.GetTitle(), o.GetNamed()
 	}
 	return nil
 }

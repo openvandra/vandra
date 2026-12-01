@@ -338,11 +338,14 @@ message PluginLinesRead {
 
 // PluginLineRead is one line read: the bytes it took, newline included,
 // its items, none for a line the plugin cannot project, and what its
-// requests used.
+// requests used. title, given when projecting, is what the line names the
+// session, where the agent records a title in its transcript: one it gave
+// or one a person gave it there; the last line naming one has its title.
 message PluginLineRead {
   int64 size = 1;
   repeated Item items = 2;
   repeated PluginUsage usage = 3;
+  string title = 4;
 }
 
 message PluginHistoryRequest {

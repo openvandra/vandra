@@ -38,6 +38,13 @@ func (readingAgent) Project(line []byte) ([]*apppb.Item, error) {
 	return []*apppb.Item{{Id: string(line)}}, nil
 }
 
+func (readingAgent) LineTitle(line []byte) string {
+	if t, ok := strings.CutPrefix(string(line), "title "); ok {
+		return t
+	}
+	return ""
+}
+
 func (readingAgent) Ledger(context.Context) ([]app.LedgerFile, error) { return nil, nil }
 func (readingAgent) Meter() app.Meter                                 { return &countMeter{} }
 
@@ -172,6 +179,24 @@ func TestThePluginReadsImagesOnlyWhenAsked(t *testing.T) {
 	}
 	if ims := got[0].Items[0].GetUser().GetImages(); !bytes.Equal(ims[0].GetData(), gif) {
 		t.Fatalf("asked for, read as %v", ims)
+	}
+}
+
+// The title a line names its session with reaches the Node, as the agent
+// read it, only where the lines are projected.
+func TestThePluginTellsTheTitlesLinesGive(t *testing.T) {
+	p := startAs(t, "reading")
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(path, []byte("a\ntitle Fix login\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := app.LineRange{Path: path, To: 18}
+	got, err := p.ReadLines(r, true, nil)
+	if err != nil || len(got) != 2 || got[0].Title != "" || got[1].Title != "Fix login" {
+		t.Fatalf("projected %+v, %v", got, err)
+	}
+	if got, err = p.ReadLines(r, false, nil); err != nil || got[1].Title != "" {
+		t.Fatalf("not projected %+v, %v", got, err)
 	}
 }
 

@@ -75,6 +75,13 @@ func readRange(agent Agent, r LineRange, project bool, m Meter) ([]LineRead, err
 	for i, items := range <-projected {
 		out[i] = LineRead{Size: sizes[i], Items: items, Used: used[i]}
 	}
+	if t, ok := as[Titled](agent); ok && project {
+		for i, l := range lines {
+			if l != nil {
+				out[i].Title = t.LineTitle(l)
+			}
+		}
+	}
 	return capItems(out), nil
 }
 

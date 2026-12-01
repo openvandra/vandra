@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
@@ -123,6 +124,19 @@ func textOf(bs []block) (string, []*apppb.Image) {
 		}
 	}
 	return strings.Join(texts, "\n"), images
+}
+
+// LineTitle is the name a session entry gives its session, as pi's /name
+// does.
+func (*Agent) LineTitle(line []byte) string {
+	var e struct {
+		Type string `json:"type"`
+		Name string `json:"name"`
+	}
+	if !bytes.Contains(line, []byte(`"session_info"`)) || json.Unmarshal(line, &e) != nil || e.Type != "session_info" {
+		return ""
+	}
+	return e.Name
 }
 
 // Project maps one session entry to items: the user's prompts, the

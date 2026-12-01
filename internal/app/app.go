@@ -236,6 +236,13 @@ type Linewise interface {
 	MetersLinewise()
 }
 
+// Titled is an Agent that records in its transcript the titles of its
+// sessions: those it gives, or a person gives them there.
+type Titled interface {
+	// LineTitle is the title line names its session with, "" if none.
+	LineTitle(line []byte) string
+}
+
 // LedgerFile is a file of an agent's records: those of session Native's
 // own conversation if Main, else of one of its subagents.
 type LedgerFile struct {
@@ -283,12 +290,14 @@ type LineRange struct {
 	Images   bool
 }
 
-// LineRead is a line read: the bytes it took, newline included, its items
-// and what its requests used.
+// LineRead is a line read: the bytes it took, newline included, its items,
+// what its requests used and, for a Titled agent, the title it names its
+// session with, if projected.
 type LineRead struct {
 	Size  int64
 	Items []*apppb.Item
 	Used  []Usage
+	Title string
 }
 
 // Usage is what one request to a model used.

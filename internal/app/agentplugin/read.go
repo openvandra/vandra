@@ -124,7 +124,7 @@ func linesIn(b []byte) ([]app.LineRead, error) {
 	}
 	out := make([]app.LineRead, len(read.GetLines()))
 	for i, l := range read.GetLines() {
-		out[i] = app.LineRead{Size: l.GetSize(), Items: l.GetItems()}
+		out[i] = app.LineRead{Size: l.GetSize(), Items: l.GetItems(), Title: l.GetTitle()}
 		for _, u := range l.GetUsage() {
 			out[i].Used = append(out[i].Used, usageIn(u))
 		}
@@ -286,6 +286,9 @@ func projectLines(a app.Agent, in *apppb.PluginRead, lines [][]byte, sizes []int
 				}
 				if !in.GetProject() {
 					continue
+				}
+				if t, ok := a.(app.Titled); ok {
+					read[i].Title = t.LineTitle(lines[i])
 				}
 				if items, err := a.Project(lines[i]); err == nil {
 					if !in.GetImages() {

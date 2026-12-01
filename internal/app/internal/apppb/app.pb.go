@@ -1610,8 +1610,13 @@ type Session struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is 26 lowercase base32 characters chosen by the client that
 	// creates it.
-	Id        string       `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title     string       `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// title is what the session is called: as it was created, as its
+	// agent's transcript names it since, or as a person renamed it.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// named marks a title a person gave, which the agent's no longer
+	// replaces.
+	Named     bool         `protobuf:"varint,46,opt,name=named,proto3" json:"named,omitempty"`
 	State     SessionState `protobuf:"varint,3,opt,name=state,proto3,enum=vandra.app.v1.SessionState" json:"state,omitempty"`
 	CreatedMs int64        `protobuf:"varint,5,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
 	// last_turn is how the latest turn ended, as far as the Node knows.
@@ -1776,6 +1781,13 @@ func (x *Session) GetTitle() string {
 		return x.Title
 	}
 	return ""
+}
+
+func (x *Session) GetNamed() bool {
+	if x != nil {
+		return x.Named
+	}
+	return false
 }
 
 func (x *Session) GetState() SessionState {
@@ -8305,7 +8317,8 @@ func (x *SetModel) GetProvider() string {
 	return ""
 }
 
-// Command "session.rename" gives a session another title.
+// Command "session.rename" gives a session another title, which its
+// agent's titles no longer replace.
 type RenameSession struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -19464,10 +19477,11 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xc2\t\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xd8\t\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x121\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
+	"\x05named\x18. \x01(\bR\x05named\x121\n" +
 	"\x05state\x18\x03 \x01(\x0e2\x1b.vandra.app.v1.SessionStateR\x05state\x12\x1d\n" +
 	"\n" +
 	"created_ms\x18\x05 \x01(\x03R\tcreatedMs\x127\n" +

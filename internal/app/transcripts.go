@@ -71,7 +71,7 @@ type transcripts struct {
 	// follower watches the agent's file of each transcript indexed.
 	follower *follower
 	// tasksChanged, if set, hears that a transcript's background tasks
-	// changed; it must not block.
+	// changed, or that it named its session anew; it must not block.
 	tasksChanged func()
 	// loadStarted, if set, hears that a refresh has lines to read; it must
 	// not block.
@@ -143,10 +143,16 @@ type index struct {
 	// is what it last had running, read without the index's lock.
 	tasks      taskTracker
 	background atomic.Pointer[[]*apppb.BackgroundTask]
+	// titled marks a title indexed since takeTasks last told of news.
+	titled bool
 	// subagents is what it last had of the subagents, for an agent that
 	// is Delegating, read without the index's lock.
 	subagents atomic.Pointer[[]*apppb.Subagent]
-	notify    func()
+	// title is the latest title the agent named the session with, as
+	// lines were indexed, not yet taken by the session; read without the
+	// index's lock.
+	title  atomic.Pointer[string]
+	notify func()
 	// reading is how far the refresh running has read, nil between
 	// refreshes, read without the index's lock.
 	reading atomic.Pointer[loadProgress]
@@ -753,9 +759,14 @@ func (t *transcripts) userSince(session string, epoch []byte, start uint64) bool
 }
 
 // takeTasks keeps what the tracker has running for readers, if it
-// changed, and tells of it.
+// changed, and tells of it, as of a title newly indexed.
 func (x *index) takeTasks() {
+	titled := x.titled
+	x.titled = false
 	if !x.tasks.changed {
+		if titled && x.notify != nil {
+			x.notify()
+		}
 		return
 	}
 	x.tasks.changed = false
@@ -767,6 +778,31 @@ func (x *index) takeTasks() {
 	}
 	if x.notify != nil {
 		x.notify()
+	}
+}
+
+// titles is the titles the agents named sessions with in their
+// transcripts, as last indexed, that the sessions have not taken.
+func (t *transcripts) titles() map[string]*string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := map[string]*string{}
+	for s, x := range t.indexes {
+		if p := x.title.Load(); p != nil {
+			out[s] = p
+		}
+	}
+	return out
+}
+
+// tookTitle marks title p as taken by session, unless a later one was
+// indexed since.
+func (t *transcripts) tookTitle(session string, p *string) {
+	t.mu.Lock()
+	x := t.indexes[session]
+	t.mu.Unlock()
+	if x != nil {
+		x.title.CompareAndSwap(p, nil)
 	}
 }
 
@@ -918,6 +954,10 @@ func (x *index) indexLines(i int, got []LineRead) error {
 	}
 	for _, line := range got {
 		x.indexLine(i, shown(line.Items, nil), line.Used)
+		if t := pastTitle(line.Title); t != "" {
+			x.title.Store(&t)
+			x.titled = true
+		}
 		s.size += line.Size
 		x.unsaved += line.Size
 		x.dirty = true

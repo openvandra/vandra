@@ -147,3 +147,15 @@ func TestAccountTellsSignInsFromKeys(t *testing.T) {
 		t.Errorf("label %q", got)
 	}
 }
+
+// A session_info entry names the session, as pi's /name writes it; other
+// entries name none.
+func TestSessionInfoNamesTheSession(t *testing.T) {
+	a := &Agent{}
+	if got := a.LineTitle([]byte(`{"type":"session_info","id":"i1","name":"Fix login"}`)); got != "Fix login" {
+		t.Fatalf("named %q", got)
+	}
+	if got := a.LineTitle([]byte(`{"type":"message","name":"session_info"}`)); got != "" {
+		t.Fatalf("a message named %q", got)
+	}
+}

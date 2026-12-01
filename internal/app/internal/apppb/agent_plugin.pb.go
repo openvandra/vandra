@@ -1442,12 +1442,15 @@ func (x *PluginLinesRead) GetLines() []*PluginLineRead {
 
 // PluginLineRead is one line read: the bytes it took, newline included,
 // its items, none for a line the plugin cannot project, and what its
-// requests used.
+// requests used. title, given when projecting, is what the line names the
+// session, where the agent records a title in its transcript: one it gave
+// or one a person gave it there; the last line naming one has its title.
 type PluginLineRead struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Size          int64                  `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`
 	Items         []*Item                `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
 	Usage         []*PluginUsage         `protobuf:"bytes,3,rep,name=usage,proto3" json:"usage,omitempty"`
+	Title         string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1501,6 +1504,13 @@ func (x *PluginLineRead) GetUsage() []*PluginUsage {
 		return x.Usage
 	}
 	return nil
+}
+
+func (x *PluginLineRead) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
 }
 
 type PluginHistoryRequest struct {
@@ -4387,11 +4397,12 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x06stream\x18\x01 \x01(\x03R\x06stream\x12\x16\n" +
 	"\x06chunks\x18\x02 \x01(\rR\x06chunks\"F\n" +
 	"\x0fPluginLinesRead\x123\n" +
-	"\x05lines\x18\x01 \x03(\v2\x1d.vandra.app.v1.PluginLineReadR\x05lines\"\x81\x01\n" +
+	"\x05lines\x18\x01 \x03(\v2\x1d.vandra.app.v1.PluginLineReadR\x05lines\"\x97\x01\n" +
 	"\x0ePluginLineRead\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x03R\x04size\x12)\n" +
 	"\x05items\x18\x02 \x03(\v2\x13.vandra.app.v1.ItemR\x05items\x120\n" +
-	"\x05usage\x18\x03 \x03(\v2\x1a.vandra.app.v1.PluginUsageR\x05usage\",\n" +
+	"\x05usage\x18\x03 \x03(\v2\x1a.vandra.app.v1.PluginUsageR\x05usage\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\",\n" +
 	"\x14PluginHistoryRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\rR\x05limit\"\x83\x01\n" +
 	"\n" +

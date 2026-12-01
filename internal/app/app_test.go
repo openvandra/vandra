@@ -756,3 +756,48 @@ func TestAgentBindsItsOwnSessionID(t *testing.T) {
 	equal(t, f.agent.natives, "", "n1")
 	equal(t, f.items(sid), "user:one", "agent:hi", "user:two", "agent:hi")
 }
+
+// titled is the gate as an agent that names its sessions in its
+// transcript, on lines of role "title".
+type titled struct{ *gate }
+
+func (titled) LineTitle(line []byte) string {
+	if f := strings.SplitN(string(line), "\t", 3); len(f) == 3 && f[0] == "title" {
+		return f[2]
+	}
+	return ""
+}
+
+// titleTurn runs a turn in which the agent names the session title.
+func titleTurn(f *fixture, prompt, title string) {
+	f.t.Helper()
+	f.must("session.send", send(prompt))
+	f.started(prompt)
+	if err := f.agent.write(SessionRef{ID: sid}, "title", "t-"+prompt, title); err != nil {
+		f.t.Fatal(err)
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	for len(f.app.transcripts.titles()) > 0 {
+		if f.ctx.Err() != nil {
+			f.t.Fatal("the agent's title was never taken")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// The agent's title replaces the one the session was created with, but
+// not one a person gave it.
+func TestAgentTitlesOnlyUnnamedSessions(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return titled{g} })
+	create(f)
+	titleTurn(f, "hello", "Fix login")
+	if got := f.session(sid).GetTitle(); got != "Fix login" {
+		t.Fatalf("title %q, want the agent's", got)
+	}
+	f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+	titleTurn(f, "again", "Other")
+	if got := f.session(sid).GetTitle(); got != "Mine" {
+		t.Fatalf("title %q, want the person's", got)
+	}
+}

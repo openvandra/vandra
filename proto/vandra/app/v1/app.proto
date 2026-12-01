@@ -12,7 +12,12 @@ message Session {
   // id is 26 lowercase base32 characters chosen by the client that
   // creates it.
   string id = 1;
+  // title is what the session is called: as it was created, as its
+  // agent's transcript names it since, or as a person renamed it.
   string title = 2;
+  // named marks a title a person gave, which the agent's no longer
+  // replaces.
+  bool named = 46;
   SessionState state = 3;
   int64 created_ms = 5;
   // last_turn is how the latest turn ended, as far as the Node knows.
@@ -1353,7 +1358,8 @@ message SetModel {
   string provider = 4;
 }
 
-// Command "session.rename" gives a session another title.
+// Command "session.rename" gives a session another title, which its
+// agent's titles no longer replace.
 message RenameSession {
   string session_id = 1;
   // title is 1 to 200 bytes on one line, without spaces at either end.

@@ -17,7 +17,8 @@ import (
 const startSlack = time.Second
 
 // backgroundLoop keeps Session.background as the sessions' transcripts and
-// the processes running them have it, until ctx ends: a task runs from
+// the processes running them have it, and Session.title as their agents
+// name them there, until ctx ends: a task runs from
 // the result that started it until news of its end, or until the process
 // that runs it is gone.
 func (a *App) backgroundLoop(ctx context.Context) {
@@ -35,6 +36,9 @@ func (a *App) backgroundLoop(ctx context.Context) {
 	t := time.NewTicker(elsewhereEvery)
 	defer t.Stop()
 	for {
+		if err := a.publishTitles(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("agents' titles not given", "error", err)
+		}
 		if err := a.publishBackground(ctx, shown, seen); err != nil && ctx.Err() == nil {
 			slog.Warn("background tasks not shown", "error", err)
 		}

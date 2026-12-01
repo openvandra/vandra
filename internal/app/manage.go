@@ -18,7 +18,7 @@ func (a *App) rename(tx state.Tx, m *apppb.RenameSession) error {
 	if err != nil {
 		return err
 	}
-	s.Title = title
+	s.Title, s.Named = title, true
 	return saveSession(tx, s)
 }
 
