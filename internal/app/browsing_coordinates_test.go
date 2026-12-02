@@ -174,6 +174,16 @@ func TestBrowserVideoCoordinates(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 	}
+	// The view starts capture asynchronously. Wait for its first decoded frame
+	// before requesting a keyframe; a fixed delay races extension startup.
+	select {
+	case <-pixels:
+	case err := <-failures:
+		t.Fatalf("view ended before its first frame: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
 	// Lossy codecs vary in color conversion; distinguish the calibration
 	// colors without requiring exact RGB values after YUV encoding.
 	expected := []int{0, 255, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255}
