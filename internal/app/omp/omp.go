@@ -1,0 +1,71 @@
+// Package omp runs Oh My Pi as a Vandra agent, through its Agent Client
+// Protocol server, "omp acp".
+package omp
+
+import (
+	"context"
+	"path/filepath"
+
+	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+const (
+	modelOption  = "model"
+	effortOption = "thought_level"
+	// keptFile holds, in the plugin's directory, the models and thinking
+	// levels omp's sessions last offered, for before a session offers
+	// them again.
+	keptFile = "omp.json"
+)
+
+// Config says how to run omp.
+type Config struct {
+	// Path is omp's program; empty looks for "omp".
+	Path string
+	// Dir is the plugin's own directory.
+	Dir string
+	// Version is Vandra's.
+	Version string
+	// Env is omp's environment; nil is the plugin's.
+	Env []string
+}
+
+// Agent is omp as an app.Agent.
+type Agent struct {
+	*acpagent.Agent
+	*acpagent.KeptModels
+}
+
+// The levels omp runs sessions at, each one of its ACP modes by the same id.
+var levels = []*apppb.PermissionLevel{
+	{Id: "default", Label: "Default", Description: "Asks before edits and commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
+	{Id: "plan", Label: "Plan", Description: "Read-only planning mode", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+}
+
+// New starts omp, so that one that cannot run fails here.
+func New(ctx context.Context, cfg Config) (*Agent, error) {
+	if cfg.Path == "" {
+		cfg.Path = "omp"
+	}
+	kept := acpagent.NewKeptModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption)
+	inner, err := acpagent.New(ctx, acpagent.Config{
+		Name:    "Oh My Pi",
+		Command: acp.Command{Path: cfg.Path, Args: []string{"acp"}, Dir: cfg.Dir, Env: cfg.Env},
+		Dir:     cfg.Dir,
+		Version: cfg.Version,
+	})
+	if err != nil {
+		return nil, err
+	}
+	inner.Levels = levels
+	inner.Modes = map[string]string{}
+	for _, l := range levels {
+		inner.Modes[l.GetId()] = l.GetId()
+	}
+	inner.ModelOption = modelOption
+	inner.EffortOption = effortOption
+	inner.Setup = kept.Keep
+	return &Agent{Agent: inner, KeptModels: kept}, nil
+}

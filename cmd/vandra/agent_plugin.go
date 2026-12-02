@@ -17,6 +17,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/claude"
 	"github.com/Bowl42/vandra/internal/app/codex"
 	"github.com/Bowl42/vandra/internal/app/fakeagent"
+	"github.com/Bowl42/vandra/internal/app/omp"
 	"github.com/Bowl42/vandra/internal/app/pi"
 	"github.com/Bowl42/vandra/internal/node"
 )
@@ -28,6 +29,7 @@ const pluginCommand = "agent-plugin"
 // shipped are the agents Vandra ships as plugins, by id.
 var shipped = map[string]agentplugin.Open{
 	"agy": agy.Open("", buildVersion()),
+	"omp": omp.Open("", buildVersion()),
 	"pi": func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
 		dir := init.Dir
 		cmd, err := init.Command("pi")
@@ -188,7 +190,7 @@ func agentManagement(names string, plugins, acps []string, dir string) (*app.Age
 	if names != "auto" {
 		for _, name := range strings.Split(names, ",") {
 			switch name {
-			case "claude", "codex", "pi", "agy":
+			case "claude", "codex", "pi", "agy", "omp":
 				m.Given = append(m.Given, app.GivenAgent{ID: name, Recipe: name})
 			case "fake":
 				m.Given = append(m.Given, app.GivenAgent{ID: name, Name: "Fake agent", Argv: []string{exe, pluginCommand, name}})

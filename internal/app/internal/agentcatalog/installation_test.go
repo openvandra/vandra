@@ -9,7 +9,9 @@ import (
 func TestUpdatableOnlyFromTheMethodsOwnPackage(t *testing.T) {
 	pi, _ := Lookup("linux", "pi")
 	claude, _ := Lookup("darwin", "claude")
+	omp, _ := Lookup("linux", "omp")
 	brew := claude.Methods[len(claude.Methods)-1]
+	ompBunMethod := omp.Methods[len(omp.Methods)-1]
 	for _, c := range []struct {
 		m      Method
 		target string
@@ -19,12 +21,28 @@ func TestUpdatableOnlyFromTheMethodsOwnPackage(t *testing.T) {
 		{pi.Methods[0], "/home/u/.local/lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js", false},
 		{pi.Methods[0], `C:\Users\u\AppData\Roaming\npm\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js`, true},
 		{pi.Methods[0], "/home/u/.local/bin/pi", false},
+		{ompBunMethod, "/home/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js", true},
+		{ompBunMethod, "/home/u/.bun/install/global/node_modules/@other/pi-coding-agent/dist/cli.js", false},
+		{omp.Methods[0], "/home/u/.local/bin/omp", true},
 		{brew, "/opt/homebrew/Caskroom/claude-code/2.1.326/claude", true},
 		{brew, "/opt/homebrew/Caskroom/claude-code@latest/2.1.332/claude", false},
 		{claude.Methods[0], "/home/u/.local/share/claude/versions/2.1.332", true},
 	} {
 		if err := c.m.Updatable(c.target); (err == nil) != c.ok {
 			t.Errorf("%v %s: %v", c.m.Method, c.target, err)
+		}
+	}
+}
+
+func TestOmpMethodsByPlatform(t *testing.T) {
+	win, ok := Lookup("windows", "omp")
+	if !ok || len(win.Methods) != 1 || win.Methods[0].Method != native {
+		t.Fatalf("windows omp methods = %+v", win.Methods)
+	}
+	for _, goos := range []string{"linux", "darwin"} {
+		r, ok := Lookup(goos, "omp")
+		if !ok || len(r.Methods) != 2 || r.Methods[0].Method != native || r.Methods[1].Method != bun {
+			t.Fatalf("%s omp methods = %+v", goos, r.Methods)
 		}
 	}
 }

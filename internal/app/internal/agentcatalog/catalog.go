@@ -109,6 +109,31 @@ var recipes = []Recipe{
 			},
 		},
 	},
+	{
+		ID: "omp", Name: "Oh My Pi", Plugin: "omp", Automatic: true,
+		Homepage: "https://github.com/can1357/oh-my-pi",
+		Names:    []string{"omp"},
+		Version:  []string{"--version"},
+		Methods: []Method{
+			// The native installer downloads a pinned prebuilt binary into
+			// ~/.local/bin (or %LOCALAPPDATA%\omp on Windows) and atomically
+			// replaces any existing binary, so the same command installs and
+			// updates it.
+			{
+				Method: native, Platforms: unix,
+				Script: "https://omp.sh/install", ScriptHosts: ompHosts,
+				Install: ompUnixNative, Update: ompUnixNative,
+				Latest: ompLatest,
+			},
+			{
+				Method: native, Platforms: windows,
+				Script: "https://omp.sh/install.ps1", ScriptHosts: ompHosts,
+				Install: ompWinNative, Update: ompWinNative,
+				Latest: ompLatest,
+			},
+			bunMethod("@oh-my-pi/pi-coding-agent", ompBun),
+		},
+	},
 }
 
 var (
@@ -116,6 +141,7 @@ var (
 	// The packages' "engines".
 	codexNode = Requirement{Program: "node", Min: "16.0.0"}
 	piNode    = Requirement{Program: "node", Min: "22.19.0"}
+	ompBun    = Requirement{Program: "bun", Min: "1.3.14"}
 
 	claudeHosts = []string{"claude.ai", "downloads.claude.ai"}
 	// The version file claude.ai/install.sh reads at line 149 (its base
@@ -144,6 +170,13 @@ var (
 			"windows/amd64": "windows_amd64", "windows/arm64": "windows_arm64",
 		},
 	}
+
+	// https://omp.sh/install and https://omp.sh/install.ps1 both redirect
+	// (302) to raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/.
+	ompHosts      = []string{"omp.sh", "raw.githubusercontent.com"}
+	ompUnixNative = with(shScript, "--binary", "--ref", "v{version}")
+	ompWinNative  = with(psScript, "-Binary", "-Ref", "v{version}")
+	ompLatest     = Source{Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/@oh-my-pi/pi-coding-agent/dist-tags", Channel: "latest"}
 )
 
 // npmMethod installs a package globally with npm. On Windows npm's global

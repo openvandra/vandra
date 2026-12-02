@@ -73,7 +73,9 @@ their target language.
   `internal/app/pi`, run `scripts/test-pi.sh`, which does the same for pi.
   After changing `internal/app/acp`, `internal/app/acpagent` or
   `internal/app/agy`, run `scripts/test-agy.sh`, which does the same for
-  agy against a fake Gemini API.
+  agy against a fake Gemini API. After changing `internal/app/acp`,
+  `internal/app/acpagent` or `internal/app/omp`, run `scripts/test-omp.sh`,
+  which does the same for omp against a fake model.
 
 ## Web UI
 

@@ -99,4 +99,18 @@ func TestInstallArgvAddsPrefixArgsOnlyForAPrefix(t *testing.T) {
 	if _, err := bm.InstallArgv(Vars{Package: bm.Package, Version: "1.2.3", Prefix: "/p"}); err == nil {
 		t.Fatal("bun installed under a prefix it has none for")
 	}
+	ompUnix, _ := Lookup("linux", "omp")
+	got, err = ompUnix.Methods[0].InstallArgv(Vars{Version: "1.2.3", Script: "/tmp/install"})
+	if err != nil || strings.Join(got, " ") != "bash /tmp/install --binary --ref v1.2.3" {
+		t.Fatalf("omp unix install: %q, %v", got, err)
+	}
+	got, err = ompUnix.Methods[0].UpdateArgv(Vars{Version: "1.2.4", Script: "/tmp/install"})
+	if err != nil || strings.Join(got, " ") != "bash /tmp/install --binary --ref v1.2.4" {
+		t.Fatalf("omp unix update: %q, %v", got, err)
+	}
+	ompWin, _ := Lookup("windows", "omp")
+	got, err = ompWin.Methods[0].UpdateArgv(Vars{Version: "1.2.4", Script: `C:\tmp\install.ps1`})
+	if err != nil || strings.Join(got, " ") != `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\tmp\install.ps1 -Binary -Ref v1.2.4` {
+		t.Fatalf("omp win update: %q, %v", got, err)
+	}
 }
