@@ -104,6 +104,9 @@ type capturer struct {
 type captureStream struct {
 	id    int64
 	piece func(Piece, error)
+	// at is when its last piece came, and width by height its size then.
+	at            time.Time
+	width, height int
 }
 
 // sessions returns the extension's worker's and page's sessions.
@@ -373,6 +376,9 @@ func (b *Browser) captured(e Event) {
 	ok = ok && s.id == m.Stream
 	if ok && m.Ended {
 		delete(c.streams, m.Tab)
+	} else if ok {
+		s.at, s.width, s.height = time.Now(), m.Width, m.Height
+		c.streams[m.Tab] = s
 	}
 	c.mu.Unlock()
 	if !ok {

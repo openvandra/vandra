@@ -16,6 +16,11 @@ const (
 	// freshEvery bounds the requests during drags and typing bursts: one
 	// costs up to ~230ms of the browser's time at 3840x2160.
 	freshEvery = 250 * time.Millisecond
+	// freshPixels is the largest picture, in device pixels, one is asked
+	// for: past it, the screenshot costs the renderer more than it saves.
+	freshPixels = 1920 * 1080
+	// freshFlowing says pieces come: one within two frames' time.
+	freshFlowing = 2 * time.Second / streamFPS
 )
 
 // freshShot is the cheapest screenshot that does it. From the surface, the
@@ -81,7 +86,7 @@ func (p *Page) requestFresh() {
 		p.mu.Lock()
 		p.fresh.first, p.fresh.shot = time.Time{}, time.Now()
 		p.mu.Unlock()
-		if !p.streamed() {
+		if !p.needsFresh() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(p.life, ackTimeout)
@@ -90,11 +95,14 @@ func (p *Page) requestFresh() {
 	}
 }
 
-// streamed says the page's video goes.
-func (p *Page) streamed() bool {
+// needsFresh says a fresh frame is to be asked for: not while the stream's
+// pieces come, nor at a size where one costs more than the stall it ends.
+// A piece since the input alone does not say: the frame of the animation
+// stopping comes at once, the paint after it is the one withheld.
+func (p *Page) needsFresh() bool {
 	c := &p.b.capture
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, ok := c.streams[p.Target]
-	return ok
+	s, ok := c.streams[p.Target]
+	return ok && s.width*s.height <= freshPixels && time.Since(s.at) > freshFlowing
 }
