@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
@@ -182,9 +183,12 @@ func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Ou
 			return "", err
 		}
 		if !fits(t.ModelProvider, want) {
-			// A disconnected client may have left a turn running. End it
-			// before forking, so it cannot keep retrying the old provider.
+			// Only a provider defined by Vandra identifies a running turn
+			// as ours to interrupt. Another client may own any other turn.
 			if t.Thread.Status.Type == "active" {
+				if !strings.HasPrefix(t.ModelProvider, providerPrefix) {
+					return "", fmt.Errorf("codex: the thread runs with provider %q: another client may have it open", t.ModelProvider)
+				}
 				if err := findActive(ctx, r, s.Native); err != nil {
 					return "", err
 				}
