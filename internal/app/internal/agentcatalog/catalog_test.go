@@ -40,7 +40,7 @@ func TestRecipesRunNothingThroughAShellOrElevated(t *testing.T) {
 				if (m.UserPrefix == "") != (len(m.PrefixArgs) == 0) {
 					t.Errorf("%s %v: a user prefix needs its args, and only it", r.ID, m.Method)
 				}
-				for _, argv := range [][]string{m.Install, m.Update, m.PrefixArgs} {
+				for _, argv := range [][]string{m.Install, m.Update, m.PrefixArgs, m.VersionArgs} {
 					for i, arg := range argv {
 						if strings.ContainsAny(arg, "|&;<>()$`\\\"'*?[]#~!\n") || (i == 0 && elevating[strings.ToLower(arg)]) {
 							t.Errorf("%s %v: argv %q", r.ID, m.Method, argv)
@@ -108,9 +108,25 @@ func TestInstallArgvAddsPrefixArgsOnlyForAPrefix(t *testing.T) {
 	if err != nil || strings.Join(got, " ") != "bash /tmp/install --binary --ref v1.2.4" {
 		t.Fatalf("omp unix update: %q, %v", got, err)
 	}
+	// Channel fallbacks ("latest" or empty) omit --ref rather than
+	// producing an invalid git ref like "vlatest".
+	for _, ver := range []string{"latest", ""} {
+		got, err = ompUnix.Methods[0].InstallArgv(Vars{Version: ver, Script: "/tmp/install"})
+		if err != nil || strings.Join(got, " ") != "bash /tmp/install --binary" {
+			t.Fatalf("omp unix install (%q): %q, %v", ver, got, err)
+		}
+		got, err = ompUnix.Methods[0].UpdateArgv(Vars{Version: ver, Script: "/tmp/install"})
+		if err != nil || strings.Join(got, " ") != "bash /tmp/install --binary" {
+			t.Fatalf("omp unix update (%q): %q, %v", ver, got, err)
+		}
+	}
 	ompWin, _ := Lookup("windows", "omp")
 	got, err = ompWin.Methods[0].UpdateArgv(Vars{Version: "1.2.4", Script: `C:\tmp\install.ps1`})
 	if err != nil || strings.Join(got, " ") != `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\tmp\install.ps1 -Binary -Ref v1.2.4` {
 		t.Fatalf("omp win update: %q, %v", got, err)
+	}
+	got, err = ompWin.Methods[0].UpdateArgv(Vars{Version: "latest", Script: `C:\tmp\install.ps1`})
+	if err != nil || strings.Join(got, " ") != `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\tmp\install.ps1 -Binary` {
+		t.Fatalf("omp win update (latest): %q, %v", got, err)
 	}
 }

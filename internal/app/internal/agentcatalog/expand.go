@@ -18,9 +18,15 @@ type Vars struct {
 }
 
 // InstallArgv is the argv that installs m's agent: Install, followed by
-// PrefixArgs when v names a prefix.
+// VersionArgs when v.Version is a concrete release number and PrefixArgs
+// when v names a prefix.
 func (m Method) InstallArgv(v Vars) ([]string, error) {
 	argv := m.Install
+	if len(m.VersionArgs) > 0 {
+		if _, ok := ParseVersionString(v.Version); ok {
+			argv = with(argv, m.VersionArgs...)
+		}
+	}
 	if v.Prefix != "" {
 		if len(m.PrefixArgs) == 0 {
 			return nil, fmt.Errorf("agentcatalog: %v installs under no other prefix", m.Method)
@@ -36,7 +42,13 @@ func (m Method) UpdateArgv(v Vars) ([]string, error) {
 	if len(m.Update) == 0 {
 		return nil, nil
 	}
-	return Expand(m.Update, v)
+	argv := m.Update
+	if len(m.VersionArgs) > 0 {
+		if _, ok := ParseVersionString(v.Version); ok {
+			argv = with(argv, m.VersionArgs...)
+		}
+	}
+	return Expand(argv, v)
 }
 
 // Expand fills argv's variables from v, in one pass, so a value is never

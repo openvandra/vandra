@@ -54,6 +54,10 @@ type Method struct {
 	// PrefixArgs follow Install for an install under UserPrefix, such as
 	// ["--prefix", "{prefix}"].
 	PrefixArgs []string
+	// VersionArgs follow Install and Update when Vars.Version is a
+	// concrete release number rather than a channel name such as "latest",
+	// such as ["--ref", "v{version}"].
+	VersionArgs []string
 	// Latest is where its newest release is published, for an
 	// installation following no channel named in Channels.
 	Latest Source

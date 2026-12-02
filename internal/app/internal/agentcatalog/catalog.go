@@ -123,13 +123,15 @@ var recipes = []Recipe{
 				Method: native, Platforms: unix,
 				Script: "https://omp.sh/install", ScriptHosts: ompHosts,
 				Install: ompUnixNative, Update: ompUnixNative,
-				Latest: ompLatest,
+				VersionArgs: ompUnixVersion,
+				Latest:      ompLatest,
 			},
 			{
 				Method: native, Platforms: windows,
 				Script: "https://omp.sh/install.ps1", ScriptHosts: ompHosts,
 				Install: ompWinNative, Update: ompWinNative,
-				Latest: ompLatest,
+				VersionArgs: ompWinVersion,
+				Latest:      ompLatest,
 			},
 			bunMethod("@oh-my-pi/pi-coding-agent", ompBun),
 		},
@@ -173,10 +175,12 @@ var (
 
 	// https://omp.sh/install and https://omp.sh/install.ps1 both redirect
 	// (302) to raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/.
-	ompHosts      = []string{"omp.sh", "raw.githubusercontent.com"}
-	ompUnixNative = with(shScript, "--binary", "--ref", "v{version}")
-	ompWinNative  = with(psScript, "-Binary", "-Ref", "v{version}")
-	ompLatest     = Source{Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/@oh-my-pi/pi-coding-agent/dist-tags", Channel: "latest"}
+	ompHosts       = []string{"omp.sh", "raw.githubusercontent.com"}
+	ompUnixNative  = with(shScript, "--binary")
+	ompUnixVersion = []string{"--ref", "v{version}"}
+	ompWinNative   = with(psScript, "-Binary")
+	ompWinVersion  = []string{"-Ref", "v{version}"}
+	ompLatest      = Source{Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/@oh-my-pi/pi-coding-agent/dist-tags", Channel: "latest"}
 )
 
 // npmMethod installs a package globally with npm. On Windows npm's global
