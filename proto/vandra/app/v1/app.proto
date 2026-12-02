@@ -3070,7 +3070,9 @@ message BrowserSelection {
 }
 
 message BrowserSelected {
-  BrowserClipboard clipboard = 1;
+  // 1 was plain text, before formats.
+  reserved 1;
+  BrowserClipboard clipboard = 2;
 }
 
 // BrowserClipboard is what a viewer's copy put on the page's clipboard:
@@ -3143,6 +3145,8 @@ message BrowserView {
 
 // BrowserScreen is what a page looks like now.
 message BrowserScreen {
+  // 10 was copied plain text, before formats: a peer of then drops this.
+  reserved 10;
   oneof kind {
     BrowserFrame frame = 1;
     // dialog is a page's alert, confirm, prompt or leaving question, open
@@ -3167,7 +3171,7 @@ message BrowserScreen {
     // from a key piece on.
     BrowserVideo video = 9;
     // clipboard is what this viewer newly copied.
-    BrowserClipboard clipboard = 10;
+    BrowserClipboard clipboard = 11;
   }
 }
 
@@ -3245,6 +3249,8 @@ message BrowserDialog {
 
 // BrowserInput is a person's use of the page, at points in its CSS pixels.
 message BrowserInput {
+  // 14 was pasted plain text, before formats: a peer of then drops this.
+  reserved 14;
   oneof kind {
     BrowserPointer pointer = 1;
     BrowserWheel wheel = 2;
@@ -3267,7 +3273,7 @@ message BrowserInput {
     // keyframe requests a fresh independent video frame after loss or backlog.
     bool keyframe = 13;
     // clipboard is part of what the viewer pastes.
-    BrowserClipboardPart clipboard = 14;
+    BrowserClipboardPart clipboard = 16;
     // viewing is true only while this viewer is visible and focused.
     // Clipboard events are delivered only while viewing; false by default.
     bool viewing = 15;

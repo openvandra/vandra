@@ -17460,7 +17460,7 @@ func (x *BrowserSelection) GetTab() string {
 
 type BrowserSelected struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Clipboard     *BrowserClipboard      `protobuf:"bytes,1,opt,name=clipboard,proto3" json:"clipboard,omitempty"`
+	Clipboard     *BrowserClipboard      `protobuf:"bytes,2,opt,name=clipboard,proto3" json:"clipboard,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -18190,7 +18190,7 @@ type BrowserScreen_Video struct {
 
 type BrowserScreen_Clipboard struct {
 	// clipboard is what this viewer newly copied.
-	Clipboard *BrowserClipboard `protobuf:"bytes,10,opt,name=clipboard,proto3,oneof"`
+	Clipboard *BrowserClipboard `protobuf:"bytes,11,opt,name=clipboard,proto3,oneof"`
 }
 
 func (*BrowserScreen_Frame) isBrowserScreen_Kind() {}
@@ -19068,7 +19068,7 @@ type BrowserInput_Keyframe struct {
 
 type BrowserInput_Clipboard struct {
 	// clipboard is part of what the viewer pastes.
-	Clipboard *BrowserClipboardPart `protobuf:"bytes,14,opt,name=clipboard,proto3,oneof"`
+	Clipboard *BrowserClipboardPart `protobuf:"bytes,16,opt,name=clipboard,proto3,oneof"`
 }
 
 type BrowserInput_Viewing struct {
@@ -21313,9 +21313,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04dark\x18\x06 \x01(\bH\x00R\x04darkB\x06\n" +
 	"\x04kind\"$\n" +
 	"\x10BrowserSelection\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\"P\n" +
+	"\x03tab\x18\x01 \x01(\tR\x03tab\"V\n" +
 	"\x0fBrowserSelected\x12=\n" +
-	"\tclipboard\x18\x01 \x01(\v2\x1f.vandra.app.v1.BrowserClipboardR\tclipboard\"n\n" +
+	"\tclipboard\x18\x02 \x01(\v2\x1f.vandra.app.v1.BrowserClipboardR\tclipboardJ\x04\b\x01\x10\x02\"n\n" +
 	"\x10BrowserClipboard\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x04R\x02id\x12\x1b\n" +
@@ -21341,7 +21341,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0fBrowserDownload\"7\n" +
 	"\vBrowserView\x12\x10\n" +
 	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x16\n" +
-	"\x06codecs\x18\x02 \x03(\tR\x06codecs\"\xa7\x04\n" +
+	"\x06codecs\x18\x02 \x03(\tR\x06codecs\"\xad\x04\n" +
 	"\rBrowserScreen\x123\n" +
 	"\x05frame\x18\x01 \x01(\v2\x1b.vandra.app.v1.BrowserFrameH\x00R\x05frame\x126\n" +
 	"\x06dialog\x18\x02 \x01(\v2\x1c.vandra.app.v1.BrowserDialogH\x00R\x06dialog\x12\x18\n" +
@@ -21352,9 +21352,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\aconsole\x18\a \x01(\v2\x1d.vandra.app.v1.BrowserConsoleH\x00R\aconsole\x123\n" +
 	"\x05media\x18\b \x01(\v2\x1b.vandra.app.v1.BrowserMediaH\x00R\x05media\x123\n" +
 	"\x05video\x18\t \x01(\v2\x1b.vandra.app.v1.BrowserVideoH\x00R\x05video\x12?\n" +
-	"\tclipboard\x18\n" +
-	" \x01(\v2\x1f.vandra.app.v1.BrowserClipboardH\x00R\tclipboardB\x06\n" +
-	"\x04kind\"\\\n" +
+	"\tclipboard\x18\v \x01(\v2\x1f.vandra.app.v1.BrowserClipboardH\x00R\tclipboardB\x06\n" +
+	"\x04kindJ\x04\b\n" +
+	"\x10\v\"\\\n" +
 	"\x0fBrowserAgentAct\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x121\n" +
 	"\x06target\x18\x02 \x01(\v2\x19.vandra.app.v1.BrowserBoxR\x06target\"R\n" +
@@ -21397,7 +21397,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\rBrowserDialog\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12!\n" +
-	"\fdefault_text\x18\x03 \x01(\tR\vdefaultText\"\xb0\x06\n" +
+	"\fdefault_text\x18\x03 \x01(\tR\vdefaultText\"\xb6\x06\n" +
 	"\fBrowserInput\x129\n" +
 	"\apointer\x18\x01 \x01(\v2\x1d.vandra.app.v1.BrowserPointerH\x00R\apointer\x123\n" +
 	"\x05wheel\x18\x02 \x01(\v2\x1b.vandra.app.v1.BrowserWheelH\x00R\x05wheel\x12-\n" +
@@ -21415,9 +21415,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"media_file\x18\f \x01(\v2\x1f.vandra.app.v1.BrowserMediaFileH\x00R\tmediaFile\x12\x1c\n" +
 	"\bkeyframe\x18\r \x01(\bH\x00R\bkeyframe\x12C\n" +
-	"\tclipboard\x18\x0e \x01(\v2#.vandra.app.v1.BrowserClipboardPartH\x00R\tclipboard\x12\x1a\n" +
+	"\tclipboard\x18\x10 \x01(\v2#.vandra.app.v1.BrowserClipboardPartH\x00R\tclipboard\x12\x1a\n" +
 	"\aviewing\x18\x0f \x01(\bH\x00R\aviewingB\x06\n" +
-	"\x04kind\"\x98\x01\n" +
+	"\x04kindJ\x04\b\x0e\x10\x0f\"\x98\x01\n" +
 	"\fBrowserMedia\x12\x10\n" +
 	"\x03ask\x18\x01 \x01(\tR\x03ask\x12\x1b\n" +
 	"\task_audio\x18\x02 \x01(\bR\baskAudio\x12\x1b\n" +

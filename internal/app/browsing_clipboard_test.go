@@ -9,6 +9,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -161,5 +162,18 @@ func TestBrowserPasteIsBoundedPerFormat(t *testing.T) {
 	refusedAs(t, "invalid", err2)
 	if v.pasting != nil {
 		t.Fatal("kept a paste past its limit")
+	}
+}
+
+// A client of before clipboard formats pastes plain text in field 14: it
+// is dropped, and its view goes on.
+func TestBrowserInputOfAnEarlierClientIsDropped(t *testing.T) {
+	old := protowire.AppendString(protowire.AppendTag(nil, 14, protowire.BytesType), "pasted\x80")
+	var in apppb.BrowserInput
+	if err := proto.Unmarshal(old, &in); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&tab{}).input(context.Background(), newViewer(), &in); err != nil {
+		t.Fatalf("an earlier client's paste ended its view: %v", err)
 	}
 }

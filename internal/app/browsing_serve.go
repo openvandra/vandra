@@ -335,6 +335,10 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 		return t.page.Choose(ctx, k.Select.GetValues())
 	case *apppb.BrowserInput_Dialog:
 		return t.page.Call(ctx, "Page.handleJavaScriptDialog", map[string]any{"accept": k.Dialog.GetAccept(), "promptText": k.Dialog.GetText()}, nil)
+	case nil:
+		// A kind of another version, as a client's of before a field
+		// moved: dropped, not the view with it.
+		return nil
 	}
 	return invalid("unknown browser input")
 }

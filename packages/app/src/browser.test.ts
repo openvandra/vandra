@@ -1,11 +1,13 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { expect, test } from "vitest";
 import { clipboardLimits, pasteInputs, readClipboard } from "./browser.ts";
 import {
   BrowserClipboardDataSchema,
   BrowserClipboardReadSchema,
   BrowserClipboardSchema,
+  BrowserScreenSchema,
 } from "./gen/vandra/app/v1/app_pb.ts";
 
 test("a paste goes in bounded parts of one id, the last pasting it", () => {
@@ -47,4 +49,9 @@ test("a copy's richer formats are read whole, or it is its text alone", async ()
   const huge = create(BrowserClipboardSchema, { text: "t", id: 4n, pngSize: (8 << 20) + 1 });
   refuse = false;
   expect(await readClipboard(client, "tab", huge)).toEqual({ text: "t" });
+});
+
+test("a Node of before clipboard formats sends text this client drops", () => {
+  const old = new BinaryWriter().tag(10, WireType.LengthDelimited).string("copied").finish();
+  expect(fromBinary(BrowserScreenSchema, old).kind.case).toBeUndefined();
 });
