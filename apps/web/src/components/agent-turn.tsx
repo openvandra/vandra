@@ -1842,7 +1842,10 @@ function FileRow({ row }: { row: Extract<Row, { type: "file" }> }) {
       failed={false}
       findText={() => (row.kind === "edit" ? partsText(row.calls) : "")}
     >
-      {row.kind === "edit" ? detailsOf(row.calls) : undefined}
+      {row.kind === "edit"
+        ? detailsOf(row.calls)
+        : // A file read again: what its last read gave back, if it says.
+          row.calls.findLast((call) => call.details !== undefined)?.details}
     </Step>
   )
 }

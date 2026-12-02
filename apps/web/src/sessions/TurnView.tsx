@@ -47,10 +47,10 @@ import { ReceivedMessage } from "./ReceivedMessage.tsx";
 import { SelectionMessage } from "./ShareSelection.tsx";
 import { ShownFiles } from "./ShownFiles.tsx";
 import { SubagentSteps } from "./Subagent.tsx";
-import { shownFiles } from "./shownFiles.ts";
 import { type Source, sources } from "./sources.ts";
 import { timedSteers } from "./steerTimes.ts";
 import { TurnFailure } from "./TurnFailure.tsx";
+import { toolMedia } from "./toolMedia.ts";
 import { turnLabels } from "./turnLabels.ts";
 import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
 import { keyedFiles, ShareMessageMenu } from "./UserMessage.tsx";
@@ -359,16 +359,25 @@ export function parts(
       case "tool": {
         const status = callStatus(e, running, ended, asking.has(e.callId));
         const steps = calls(e, status, running, tasks);
-        const shown = e.result ? shownFiles(e.tool, e.result.output) : undefined;
-        const media = e.result ? [...e.result.images, ...(shown?.media ?? [])] : [];
-        const files = shown?.files ?? [];
-        if (media.length || files.length) {
+        const { shown, folded, files } = toolMedia(e);
+        if (shown.length || files.length) {
           steps[0] = {
             ...steps[0]!,
             media: (
               <>
-                {media.length > 0 && <ToolImages images={media} tool={e.title || e.tool} />}
+                {shown.length > 0 && <ToolImages images={shown} tool={e.title || e.tool} />}
                 {files.length > 0 && <ShownFiles files={files} />}
+              </>
+            ),
+          };
+        }
+        if (folded.length) {
+          steps[0] = {
+            ...steps[0]!,
+            details: (
+              <>
+                {steps[0]!.details}
+                <ToolImages images={folded} tool={e.title || e.tool} />
               </>
             ),
           };
