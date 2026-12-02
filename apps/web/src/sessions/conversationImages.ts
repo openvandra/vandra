@@ -1,5 +1,6 @@
 import { t } from "../shared/messages.ts";
 import type { ToolImage } from "./model.ts";
+import { shownFiles } from "./shownFiles.ts";
 import type { Row } from "./turns.ts";
 
 // ConversationImage is a picture the conversation shows: n is its place
@@ -29,7 +30,8 @@ const fileName = (title: string) =>
     : title;
 
 // conversationImages lists the pictures the conversation shows, in its
-// order: the user's and those tools gave back, once the Node holds them.
+// order: the user's, those tools gave back and those agents showed by
+// show_files, once the Node holds them.
 // One shown twice is listed where it is first.
 export function conversationImages(rows: readonly Row[]): ConversationImage[] {
   const out: ConversationImage[] = [];
@@ -45,7 +47,10 @@ export function conversationImages(rows: readonly Row[]): ConversationImage[] {
     if (row.kind !== "turn") continue;
     for (const e of row.entries) {
       if (e.kind === "message" && e.role === "user") add(e.images);
-      if (e.kind === "tool") add(e.result?.images, e.title || e.tool);
+      if (e.kind === "tool" && e.result) {
+        add(e.result.images, e.title || e.tool);
+        add(shownFiles(e.tool, e.result.output).media, e.title || e.tool);
+      }
     }
   }
   return out;

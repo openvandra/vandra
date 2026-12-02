@@ -78,6 +78,32 @@ test("names an image an agent showed by its own name, not the tool's", () => {
   expect(imageAlt({ image: image("a"), n: 1, of: 1, tool: "show_files" })).toBe("show_files");
 });
 
+test("lists the pictures an agent showed, by their names, after its read ones", () => {
+  const shown = JSON.stringify({
+    shown: [{ name: "order-list.png", type: "image/png", size: 3, blob: "image/s/shown/t/0" }],
+  });
+  const rows: Row[] = [
+    {
+      kind: "turn",
+      id: "t1",
+      state: "done",
+      entries: [
+        { ...tool("c1", "/tmp/order-list.png", [image("r")]), toolKind: ToolKind.READ } as Entry,
+        {
+          ...tool("c2", "", []),
+          tool: "mcp__vandra__show_files",
+          result: { error: false, output: shown, truncated: false, images: [] },
+        } as Entry,
+      ],
+    },
+  ];
+  expect(conversationImages(rows).map(imageAlt)).toEqual(["order-list.png", "order-list.png"]);
+  expect(conversationImages(rows).map(({ image }) => image.blob)).toEqual([
+    "r",
+    "image/s/shown/t/0",
+  ]);
+});
+
 test("leaves out images the Node does not hold yet and lists a repeated one once", () => {
   const rows: Row[] = [user("u1", [image(""), image("a")]), user("u2", [image("a")])];
   expect(conversationImages(rows).map(({ image, n }) => [image.blob, n])).toEqual([["a", 2]]);
