@@ -85,15 +85,17 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 		return nil, err
 	}
 	t.mu.Lock()
-	viewing := false
+	var viewing *viewer
+	var generation uint64
 	for v := range t.viewers {
-		if v.device == peer.Key && v.isViewing() {
-			viewing = true
+		active, version := v.viewingVersion()
+		if v.device == peer.Key && active {
+			viewing, generation = v, version
 			break
 		}
 	}
 	t.mu.Unlock()
-	if !viewing {
+	if viewing == nil {
 		return nil, &state.Rejection{Code: "forbidden", Message: "only an active viewer may copy this page"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, browserCall)
@@ -101,6 +103,13 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 	text, err := t.page.Copy(ctx)
 	if err != nil {
 		return nil, err
+	}
+	t.mu.Lock()
+	_, connected := t.viewers[viewing]
+	active, version := viewing.viewingVersion()
+	t.mu.Unlock()
+	if !connected || !active || version != generation {
+		text = ""
 	}
 	return proto.Marshal(&apppb.BrowserSelected{Text: text})
 }

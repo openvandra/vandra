@@ -61,7 +61,8 @@ type viewer struct {
 	pending map[string]*apppb.BrowserScreen
 	wake    chan struct{}
 	// viewing gates clipboard delivery, independently of media and video.
-	viewing bool
+	viewing           bool
+	viewingGeneration uint64
 	// console says it follows the page's console, and video that it takes
 	// the page as video, not frames; under the tab's mu.
 	console bool
@@ -101,11 +102,20 @@ func (v *viewer) put(kind string, s *apppb.BrowserScreen) {
 // setViewing drops pending clipboard data as soon as the viewer leaves.
 func (v *viewer) setViewing(viewing bool) {
 	v.mu.Lock()
+	if v.viewing != viewing {
+		v.viewingGeneration++
+	}
 	v.viewing = viewing
 	if !viewing {
 		delete(v.pending, "clipboard")
 	}
 	v.mu.Unlock()
+}
+
+func (v *viewer) viewingVersion() (bool, uint64) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.viewing, v.viewingGeneration
 }
 
 func (v *viewer) isViewing() bool {

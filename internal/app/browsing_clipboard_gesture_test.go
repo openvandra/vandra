@@ -26,9 +26,19 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 		t.Skip("no Chromium-based browser")
 	}
 	startsBrowsers(t)
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	copyStarted, resumeCopy := make(chan struct{}, 1), make(chan struct{})
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hold-copy" {
+			copyStarted <- struct{}{}
+			select {
+			case <-resumeCopy:
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
+			return
+		}
 		_, _ = w.Write([]byte(`<body><input id=i value="viewer selection"><script>
- window.slow=false;document.addEventListener('copy',e=>{if(slow){const end=performance.now()+1200;while(performance.now()<end){}}e.preventDefault();e.clipboardData.setData('text/plain','gesture copy')});
+ window.slow=false;document.addEventListener('copy',e=>{if(window.pause){const request=new XMLHttpRequest();request.open('GET','/hold-copy',false);request.send()}if(slow){const end=performance.now()+1200;while(performance.now()<end){}}e.preventDefault();e.clipboardData.setData('text/plain','gesture copy')});
  window.forge=async()=>{
   document.dispatchEvent(new CustomEvent('vandraClipboard',{detail:JSON.stringify({t:'clipboard',text:'forged event'})}));
   document.getElementById('i').dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()}));
@@ -124,6 +134,53 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 	}
 	if got := clipboard(requester); len(got) != 0 {
 		t.Fatalf("expired gesture published %v", got)
+	}
+
+	if err := tab.page.Evaluate(ctx, `slow=false;window.pause=true`, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, disconnect := range []bool{false, true} {
+		done := make(chan []byte, 1)
+		go func() {
+			data, err := query.Query(ctx, member, selection)
+			if err != nil {
+				done <- nil
+				return
+			}
+			done <- data
+		}()
+		select {
+		case <-copyStarted:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if disconnect {
+			tab.mu.Lock()
+			delete(tab.viewers, requester)
+			tab.mu.Unlock()
+		} else {
+			requester.setViewing(false)
+			requester.setViewing(true)
+		}
+		resumeCopy <- struct{}{}
+		select {
+		case data := <-done:
+			if data == nil {
+				t.Fatal("menu copy failed")
+			}
+			var selected apppb.BrowserSelected
+			if err := proto.Unmarshal(data, &selected); err != nil {
+				t.Fatal(err)
+			}
+			if selected.GetText() != "" {
+				t.Fatalf("departed viewer received %q", selected.GetText())
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		tab.mu.Lock()
+		tab.viewers[requester] = struct{}{}
+		tab.mu.Unlock()
 	}
 
 }
