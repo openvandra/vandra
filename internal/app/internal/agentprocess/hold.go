@@ -80,6 +80,9 @@ type hello struct {
 	// earlier holder says nothing of it.
 	Output *int            `json:"out"`
 	Tag    json.RawMessage `json:"tag,omitempty"`
+	// Parts says it commits input sent in parts only once the last
+	// arrives; an earlier holder does not, and is written to as before.
+	Parts bool `json:"parts,omitempty"`
 }
 
 // Exit is how a held agent ended.
@@ -415,7 +418,7 @@ func (h *holder) attach(c net.Conn) {
 		h.dropLocked(h.node)
 	}
 	out := len(h.out)
-	b, _ := json.Marshal(hello{Version: holdVersion, Pid: h.cmd.Process.Pid, Lost: h.lost, Input: len(h.in), Output: &out, Tag: h.tag})
+	b, _ := json.Marshal(hello{Version: holdVersion, Pid: h.cmd.Process.Pid, Lost: h.lost, Input: len(h.in), Output: &out, Tag: h.tag, Parts: true})
 	h.node, h.conn = c, c
 	h.send(frameHello, b)
 	if len(h.in) > 0 && h.conn == c {

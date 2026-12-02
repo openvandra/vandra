@@ -38,6 +38,9 @@ type Held struct {
 	// earlier one does not, and when that ends is not known.
 	Replay int
 
+	// parts: the holder commits input sent in parts only when it is whole.
+	parts bool
+
 	out     *outBuffer
 	writeMu sync.Mutex
 	done    chan struct{}
@@ -136,7 +139,7 @@ func greet(c net.Conn) (*Held, error) {
 	if hi.Version != holdVersion {
 		return nil, fmt.Errorf("hold: holder speaks version %d, not %d", hi.Version, holdVersion)
 	}
-	h := &Held{conn: c, Pid: hi.Pid, Tag: hi.Tag, Lost: hi.Lost, Replay: -1, done: make(chan struct{})}
+	h := &Held{conn: c, Pid: hi.Pid, Tag: hi.Tag, Lost: hi.Lost, Replay: -1, parts: hi.Parts, done: make(chan struct{})}
 	if hi.Output != nil {
 		h.Replay = *hi.Output
 	}
@@ -265,7 +268,11 @@ func (h *Held) WriteContext(ctx context.Context, b []byte) error {
 			<-canceled
 		}
 	}()
-	err := writeInput(h.conn, b)
+	write := writeInput
+	if !h.parts {
+		write = func(w io.Writer, b []byte) error { return writeChunks(w, frameWrite, b) }
+	}
+	err := write(h.conn, b)
 	if err != nil {
 		_ = h.conn.Close()
 	}

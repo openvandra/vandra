@@ -31,7 +31,7 @@ const (
 
 // holdVersion changes whenever frames change meaning; a Node attaches only
 // to holders of its own version.
-const holdVersion = 2
+const holdVersion = 1
 
 // maxChunk bounds one frame's bytes.
 const maxChunk = 1 << 20
