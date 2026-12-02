@@ -124,6 +124,13 @@ func (w heldInput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (w heldInput) WriteContext(ctx context.Context, p []byte) (int, error) {
+	if err := w.h.WriteContext(ctx, p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 // Keep leaves b with the browser's holder, for the next Node to find.
 func (b *Browser) Keep(tag []byte) error {
 	if b.held == nil {

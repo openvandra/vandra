@@ -57,7 +57,7 @@ func launchPort(ctx context.Context, path, profile, agent string) (*Browser, err
 		_, data, err := ws.Read(life)
 		return data, err
 	}
-	send := func(msg []byte) error { return ws.Write(life, websocket.MessageText, msg) }
+	send := func(ctx context.Context, msg []byte) error { return ws.Write(ctx, websocket.MessageText, msg) }
 	b.c = newConn(next, send, b.dispatch)
 	return b, nil
 }

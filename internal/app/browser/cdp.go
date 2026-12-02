@@ -10,6 +10,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"sync"
+	"time"
 )
 
 const (
@@ -55,7 +56,8 @@ type reply struct {
 // conn speaks the DevTools protocol, over the browser's pipe or its
 // WebSocket.
 type conn struct {
-	send   func([]byte) error
+	send   func(context.Context, []byte) error
+	writes chan cdpWrite
 	wmu    sync.Mutex
 	mu     sync.Mutex
 	next   int64
@@ -63,6 +65,31 @@ type conn struct {
 	done   chan struct{}
 	err    error
 	events func(Event)
+}
+
+type cdpWrite struct {
+	ctx  context.Context
+	data []byte
+	done chan error
+}
+
+// One writer per connection bounds even a transport that stops making progress.
+// Callers can leave both the send queue and an in-progress write on cancellation.
+func (c *conn) write() {
+	for {
+		select {
+		case <-c.done:
+			return
+		case w := <-c.writes:
+			err := w.ctx.Err()
+			if err == nil {
+				c.wmu.Lock()
+				err = c.send(w.ctx, w.data)
+				c.wmu.Unlock()
+			}
+			w.done <- err
+		}
+	}
 }
 
 // pipeConn speaks over the browser's pipe, where each message ends in a
@@ -88,8 +115,42 @@ func pipeConn(r io.Reader, w io.Writer, events func(Event)) *conn {
 		}
 		return nil, ErrClosed
 	}
-	send := func(msg []byte) error {
-		_, err := w.Write(append(msg, 0))
+	send := func(ctx context.Context, msg []byte) error {
+		if cw, ok := w.(interface {
+			WriteContext(context.Context, []byte) (int, error)
+		}); ok {
+			_, err := cw.WriteContext(ctx, append(msg, 0))
+			return err
+		}
+		dw, ok := w.(interface{ SetWriteDeadline(time.Time) error })
+		if !ok {
+			return errors.New("browser: pipe writer has no deadline")
+		}
+		deadline, _ := ctx.Deadline()
+		if err := dw.SetWriteDeadline(deadline); err != nil {
+			return err
+		}
+		canceled := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() { _ = dw.SetWriteDeadline(time.Now()); close(canceled) })
+		defer func() {
+			if !stop() {
+				<-canceled
+			}
+			_ = dw.SetWriteDeadline(time.Time{})
+		}()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := w.Write(append(msg, 0))
+		if err != nil && n > 0 {
+			// A partial JSON message cannot be followed by another command.
+			if closer, ok := w.(io.Closer); ok {
+				_ = closer.Close()
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return err
 	}
 	return newConn(next, send, events)
@@ -97,12 +158,13 @@ func pipeConn(r io.Reader, w io.Writer, events func(Event)) *conn {
 
 // newConn reads messages from next until it fails, passing events to
 // events, which must not block, and sends calls with send.
-func newConn(next func() ([]byte, error), send func([]byte) error, events func(Event)) *conn {
+func newConn(next func() ([]byte, error), send func(context.Context, []byte) error, events func(Event)) *conn {
 	// Its calls are numbered from anywhere a browser takes, within 32
 	// bits: a held browser's replies to a Node before are not taken for
 	// this one's.
-	c := &conn{send: send, next: rand.Int64N(1 << 30), calls: map[int64]chan reply{}, done: make(chan struct{}), events: events}
+	c := &conn{send: send, writes: make(chan cdpWrite), next: rand.Int64N(1 << 30), calls: map[int64]chan reply{}, done: make(chan struct{}), events: events}
 	go c.read(next)
+	go c.write()
 	return c
 }
 
@@ -174,12 +236,30 @@ func (c *conn) call(ctx context.Context, session, method string, params, out any
 	c.mu.Unlock()
 	msg, err := json.Marshal(message{ID: id, Method: method, Session: session, Params: raw})
 	if err == nil {
-		c.wmu.Lock()
-		err = c.send(msg)
-		c.wmu.Unlock()
+		w := cdpWrite{ctx: ctx, data: msg, done: make(chan error, 1)}
+		select {
+		case c.writes <- w:
+			select {
+			case err = <-w.done:
+			case <-ctx.Done():
+				err = ctx.Err()
+			case <-c.done:
+				err = ErrClosed
+			}
+		case <-ctx.Done():
+			err = ctx.Err()
+		case <-c.done:
+			err = ErrClosed
+		}
 	}
 	if err != nil {
 		c.forget(id)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+			return context.DeadlineExceeded
+		}
 		return err
 	}
 	select {

@@ -35,3 +35,8 @@ For an initially focused iframe, the Node resolves focus again immediately
 before native insertion and drops the paste if the frame owner changed.
 There remains a race between that check and Input.insertText: navigation or
 focus changes can redirect native input, as with a local keyboard paste.
+Copy's one-second window includes waiting for the per-page clipboard lock;
+canceled waiters leave immediately. CDP send waits are cancellable and have
+one bounded writer per connection; transports use the request's write deadline.
+Menu-copy results also require the original viewer to remain registered and
+active in the same viewing generation when the result returns.

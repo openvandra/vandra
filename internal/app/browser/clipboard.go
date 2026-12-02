@@ -15,11 +15,29 @@ const maxClipboard = 1 << 20
 //go:embed clipboard.js
 var clipboard string
 
+func (p *Page) lockClipboard(ctx context.Context) error {
+	p.clipboardOnce.Do(func() { p.clipboardGate = make(chan struct{}, 1) })
+	select {
+	case p.clipboardGate <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			p.unlockClipboard()
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *Page) unlockClipboard() { <-p.clipboardGate }
+
 // Paste offers text to the focused editor. Only a confirmed top-document
 // focus may update that document's virtual clipboard or receive its event.
 func (p *Page) Paste(ctx context.Context, text string) error {
-	p.clipboardMu.Lock()
-	defer p.clipboardMu.Unlock()
+	if err := p.lockClipboard(ctx); err != nil {
+		return err
+	}
+	defer p.unlockClipboard()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

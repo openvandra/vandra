@@ -38,13 +38,13 @@ func TestPasteDoesNotSurviveItsAuthorizedFocusOrDocument(t *testing.T) {
 			b.c.wmu.Lock()
 			send := b.c.send
 			holding := true
-			b.c.send = func(data []byte) error {
+			b.c.send = func(ctx context.Context, data []byte) error {
 				if holding && bytes.Contains(data, []byte(secret)) {
 					holding = false
 					held <- bytes.Clone(data)
 					return nil
 				}
-				return send(data)
+				return send(ctx, data)
 			}
 			b.c.wmu.Unlock()
 			defer func() { b.c.wmu.Lock(); b.c.send = send; b.c.wmu.Unlock() }()
@@ -69,7 +69,7 @@ func TestPasteDoesNotSurviveItsAuthorizedFocusOrDocument(t *testing.T) {
 				}
 			}
 			b.c.wmu.Lock()
-			err = send(delivery)
+			err = send(ctx, delivery)
 			b.c.wmu.Unlock()
 			if err != nil {
 				t.Fatal(err)

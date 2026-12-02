@@ -18,14 +18,16 @@ func (p *Page) Copy(ctx context.Context) (string, error) {
 // ClipboardKey is called only for a viewer's copy/cut intent, never by Key.
 // The Node pulls at most one result, within one bounded gesture window.
 func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied bool, err error) {
-	p.clipboardMu.Lock()
-	defer p.clipboardMu.Unlock()
 	command := strings.ToLower(k.Key)
 	if command != "c" && command != "x" {
 		return "", false, errors.New("browser: not a clipboard key")
 	}
 	gesture, cancel := context.WithTimeout(ctx, clipboardGestureWindow)
 	defer cancel()
+	if err := p.lockClipboard(gesture); err != nil {
+		return "", false, ctx.Err()
+	}
+	defer p.unlockClipboard()
 	if p.Call(gesture, "Page.bringToFront", nil, nil) != nil {
 		return "", false, ctx.Err()
 	}

@@ -21,7 +21,7 @@ func TestInputDoesNotWaitForOrQueueCaptureWakeups(t *testing.T) {
 			return nil, ErrClosed
 		}
 		return data, nil
-	}, func(data []byte) error {
+	}, func(_ context.Context, data []byte) error {
 		var request message
 		if err := json.Unmarshal(data, &request); err != nil {
 			return err

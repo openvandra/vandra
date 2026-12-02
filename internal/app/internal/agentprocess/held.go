@@ -244,6 +244,37 @@ func (h *Held) Release() {
 	_ = h.out.Close()
 }
 
+// WriteContext sends browser input within the caller's deadline.
+func (h *Held) WriteContext(ctx context.Context, b []byte) error {
+	h.writeMu.Lock()
+	defer h.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(sendTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := h.conn.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
+	canceled := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = h.conn.SetWriteDeadline(time.Now()); close(canceled) })
+	defer func() {
+		if !stop() {
+			<-canceled
+		}
+	}()
+	err := writeChunks(h.conn, frameWrite, b)
+	if err != nil {
+		_ = h.conn.Close()
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
 func (h *Held) frame(kind byte, b []byte) error {
 	h.writeMu.Lock()
 	defer h.writeMu.Unlock()
