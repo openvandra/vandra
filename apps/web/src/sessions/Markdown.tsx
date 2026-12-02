@@ -1,14 +1,18 @@
 import {
   type ComponentProps,
+  createContext,
   isValidElement,
   memo,
   type ReactNode,
+  useContext,
   useEffect,
   useMemo,
 } from "react";
 import { type Components, defaultComponents, defaultRemarkPlugins } from "streamdown";
 import { Markdown as Rendered } from "@/components/markdown";
 import { useMessages } from "../shared/useMessages.ts";
+import { LocalPathLink } from "./LocalPathLink.tsx";
+import { localLinkPath } from "./localLinkPath.ts";
 import { markdownProps } from "./markdownProps.ts";
 import { useShow, webPage } from "./preview.tsx";
 import {
@@ -24,17 +28,31 @@ import { codePage } from "./viewers.tsx";
 
 const Link = defaultComponents.a;
 
+// LocalPathOpening is whether a local path's app or folder may open on a press:
+// in a conversation of this Mac's own Node, given by the workspace, and
+// then only in the Markdown that asks for it, its agent's answer.
+export const LocalPathOpening = createContext(false);
+
 // PreviewLink opens a web link beside the conversation; a click with a
 // modifier, or a link the panel may not show, does what the browser does.
 // A link to a conversation or an agent is its chip, as in a sent message.
 function PreviewLink(props: ComponentProps<typeof Link>) {
   const show = useShow();
+  const canOpen = useContext(LocalPathOpening);
   if (typeof props.href === "string" && props.href.startsWith(`${refLinkProtocol}:`)) {
     const span = refLink(props.href);
     return span ? <SentMention id={span.source} /> : <>{props.children}</>;
   }
   if (typeof props.href === "string" && props.href.startsWith("vandra://")) {
     return <SentMention id={props.href} label={linkText(props.children)} />;
+  }
+  const path = typeof props.href === "string" ? localLinkPath(props.href) : undefined;
+  if (path) {
+    return (
+      <LocalPathLink path={path} open={canOpen}>
+        {props.children}
+      </LocalPathLink>
+    );
   }
   return (
     <span
@@ -74,11 +92,15 @@ const noLinkCheck = { enabled: false };
 export const Markdown = memo(function Markdown({
   text,
   streaming,
+  openPaths = false,
 }: {
   text: string;
   streaming: boolean;
+  /** Its local app and folder links open, where the workspace allows. */
+  openPaths?: boolean;
 }) {
   useMessages();
+  const local = useContext(LocalPathOpening);
   const show = useShow();
   // The nonce is this text's for as long as it shows, so a streaming text
   // keeps one parser.
@@ -95,19 +117,21 @@ export const Markdown = memo(function Markdown({
     [nonce],
   );
   return (
-    <Rendered
-      mode={streaming ? "streaming" : "static"}
-      isAnimating={streaming}
-      components={components}
-      linkSafety={noLinkCheck}
-      linkProtocols={appLinks}
-      {...(masked.spans.length ? { remarkPlugins } : {})}
-      {...markdownProps()}
-      {...(show
-        ? { onOpenCode: ({ code, language, title }) => show(codePage(code, language, title)) }
-        : {})}
-    >
-      {masked.text}
-    </Rendered>
+    <LocalPathOpening.Provider value={local && openPaths}>
+      <Rendered
+        mode={streaming ? "streaming" : "static"}
+        isAnimating={streaming}
+        components={components}
+        linkSafety={noLinkCheck}
+        linkProtocols={appLinks}
+        {...(masked.spans.length ? { remarkPlugins } : {})}
+        {...markdownProps()}
+        {...(show
+          ? { onOpenCode: ({ code, language, title }) => show(codePage(code, language, title)) }
+          : {})}
+      >
+        {masked.text}
+      </Rendered>
+    </LocalPathOpening.Provider>
   );
 });

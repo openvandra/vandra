@@ -582,6 +582,7 @@ export const en = {
   "session.resume": "Copy the command to go on in {agent} in a terminal",
   "session.resumeCopied": "Copied: paste it in a terminal",
   "session.menu": "More",
+  "session.openPathFailed": "Could not open it",
   "session.copyPath": "Copy path",
   "session.copyId": "Copy session ID",
   "process.running": "Agent process · {memory} · started {since}",

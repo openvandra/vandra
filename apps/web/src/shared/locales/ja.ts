@@ -594,6 +594,7 @@ export const ja = {
   "session.resume": "ターミナルで続行するためのコマンドをコピー：{agent}",
   "session.resumeCopied": "コピー済み：ターミナルに貼り付けてください",
   "session.menu": "その他",
+  "session.openPathFailed": "開けませんでした",
   "session.copyPath": "パスをコピー",
   "session.copyId": "セッション ID をコピー",
   "process.running": "エージェントプロセス · {memory} · 開始時刻 {since}",

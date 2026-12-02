@@ -22,7 +22,7 @@ export const Answer = memo(function Answer({ text, live }: { text: string; live:
   return (
     <>
       <MessageOutline onOpen={() => setReading(true)} labels={labels}>
-        <Markdown text={text} streaming={live} />
+        <Markdown text={text} streaming={live} openPaths />
       </MessageOutline>
       <MessageReader
         open={reading}
@@ -48,7 +48,7 @@ export const Answer = memo(function Answer({ text, live }: { text: string; live:
           } satisfies MessageReaderLabels
         }
       >
-        <Markdown text={text} streaming={false} />
+        <Markdown text={text} streaming={false} openPaths />
       </MessageReader>
     </>
   );
