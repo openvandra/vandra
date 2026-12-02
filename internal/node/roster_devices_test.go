@@ -133,8 +133,7 @@ func TestNodePublishesDirectRosterGrant(t *testing.T) {
 	eventually(t, func() bool { list := published.paired(); return len(list) == 1 && list[0].Name == "Direct grant" })
 }
 
-// The desktop app of another Node shows under that Node, the one whose
-// record let it in.
+// Renewing another Node's app must preserve its machine attribution.
 func TestAppDevicesShowTheirNode(t *testing.T) {
 	d, err := loadTestDevices(t, t.TempDir())
 	if err != nil {
@@ -145,10 +144,37 @@ func TestAppDevicesShowTheirNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := keywire.Key{9}
-	if err := d.roster.Grant(other, keywire.Grant{Kind: keywire.GrantMember, Noise: app, Name: appDeviceName, Expires: time.Now().Add(time.Hour)}); err != nil {
+	if err := d.roster.Grant(other, keywire.Grant{Kind: keywire.GrantMember, Noise: app, Name: appDeviceName, Meta: appMeta(keywire.Key{8}), Expires: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if dev := deviceByKey(d, app); !dev.App || dev.Node != "Other node" {
+	if err := d.seen(app); err != nil {
+		t.Fatal(err)
+	}
+	if d.roster.Members()[0].Signer != d.signer.Public() {
+		t.Fatal("app was not renewed by this Node")
+	}
+	if dev := deviceByKey(d, app); !dev.App || dev.Node != "Other node" || dev.NodeKey != (keywire.Key{8}).String() {
 		t.Fatalf("app device %+v", dev)
+	}
+}
+
+func TestStartupStatesExistingAppsNode(t *testing.T) {
+	dir := t.TempDir()
+	d, id, err := loadTestDevicesID(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kp := appKeyForTest(t, d)
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: kp.Public, Name: appDeviceName, Expires: d.now().Add(30 * 24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	id.Roster = d.roster
+	again, err := loadDevices(dir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := deviceByKey(again, kp.Public)
+	if dev.NodeKey != id.Keypair.Public.String() || dev.OS != nodeOS() {
+		t.Fatalf("app after startup: %+v", dev)
 	}
 }

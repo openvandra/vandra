@@ -116,16 +116,14 @@ func TestRenameDeviceKeepsItsStanding(t *testing.T) {
 	}
 }
 
-// A desktop app is named for the Node that granted it, and keeps the name
+// A desktop app is named for the Node in its metadata, and keeps the name
 // that marks it as an app.
 func TestDesktopAppIsNamedByItsNode(t *testing.T) {
 	d, _, _ := temporaryDevice(t)
 	app := keywire.Key{7}
-	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: app, Name: appDeviceName, Meta: osMeta("macos"), Expires: d.now().Add(nodekit.DefaultMemberLifetime)}); err != nil {
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: app, Name: appDeviceName, Meta: appMeta(d.nodeKey), Expires: d.now().Add(nodekit.DefaultMemberLifetime)}); err != nil {
 		t.Fatal(err)
 	}
-	// A member record no longer names the owner that signed it, so the Node
-	// attributes only its own app device, the one it holds the key for.
 	d.mu.Lock()
 	d.app = app
 	d.mu.Unlock()

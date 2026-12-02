@@ -26,6 +26,7 @@ const maxDevicesFile = 64 << 10
 type devices struct {
 	path         string
 	appPath      string
+	nodeKey      keywire.Key
 	appMu        sync.Mutex
 	now          func() time.Time
 	seenInterval time.Duration
@@ -56,8 +57,7 @@ type Device struct {
 	LastSeenMs int64  `json:"last_seen_ms,omitempty"`
 	App        bool   `json:"app,omitempty"`
 	Temporary  bool   `json:"temporary,omitempty"`
-	// Node names, for a desktop app, the Node whose app it is: the owner
-	// that granted its record, as each Node grants its own app's.
+	// Node names the Node stated in a desktop app's membership metadata.
 	Node string `json:"node,omitempty"`
 	// NodeKey is that Node's static key, in hex.
 	NodeKey string `json:"node_key,omitempty"`
@@ -65,7 +65,7 @@ type Device struct {
 
 func loadDevices(dir string, id identity) (*devices, error) {
 	d := &devices{path: filepath.Join(dir, "seen.json"), appPath: filepath.Join(dir, "app-device.json"), now: time.Now, seenInterval: time.Hour,
-		roster: id.Roster, signer: id.Signer, seenKeys: map[keywire.Key]seenTime{}, live: map[keywire.Key]map[*keywire.Conn]struct{}{}}
+		nodeKey: id.Keypair.Public, roster: id.Roster, signer: id.Signer, seenKeys: map[keywire.Key]seenTime{}, live: map[keywire.Key]map[*keywire.Conn]struct{}{}}
 	d.renewal = nodekit.Renewal{Roster: d.roster, Signer: d.signer, Now: func() time.Time { return d.now() }}
 	if _, err := os.Stat(d.appPath); err == nil {
 		kp, err := loadAppKey(d.appPath)
@@ -73,6 +73,14 @@ func loadDevices(dir string, id identity) (*devices, error) {
 			return nil, err
 		}
 		d.app = kp.Public
+		for _, member := range d.roster.Members() {
+			if member.Key == d.app {
+				if _, err := d.grantMember(d.app, appDeviceName, appMeta(d.nodeKey)); err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -117,20 +125,16 @@ func (d *devices) list() []Device {
 // sorted and save are called with mu held.
 func (d *devices) sorted() []Device {
 	members := d.roster.Members()
-	owners := map[[32]byte]keywire.Owner{}
+	owners := map[string]keywire.Owner{}
 	for _, o := range d.roster.Owners() {
-		owners[o.SigningKey] = o
+		owners[o.NoiseKey.String()] = o
 	}
 	list := make([]Device, 0, len(members))
 	for _, m := range members {
 		os := metaOS(m.Meta)
-		// This Node's app paired before members stated their OS runs here.
-		if m.Key == d.app && os == "" {
-			os = nodeOS()
-		}
 		dev := Device{Key: m.Key.String(), Name: m.Name, OS: os, PairedMs: int64(m.Seq), ExpiresMs: int64(m.ExpiresMs), LastSeenMs: d.seenKeys[m.Key].current, App: m.Key == d.app || m.Name == appDeviceName, Temporary: m.Temporary}
 		if dev.App {
-			if o, ok := owners[m.Signer]; ok {
+			if o, ok := owners[decodeDeviceMeta(m.Meta).Node]; ok {
 				dev.Node, dev.NodeKey = o.Name, o.NoiseKey.String()
 			}
 		}

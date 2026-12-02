@@ -98,7 +98,7 @@ func (d *devices) appKey(id identity, url string, log *slog.Logger) (string, err
 	previous := d.app
 	recorded := previous == kp.Public
 	d.mu.Unlock()
-	changed, err = d.grantMember(kp.Public, appDeviceName, osMeta(nodeOS()))
+	changed, err = d.grantMember(kp.Public, appDeviceName, appMeta(d.nodeKey))
 	if err != nil {
 		return "", err
 	}

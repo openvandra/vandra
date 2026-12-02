@@ -1,18 +1,42 @@
 package node
 
-import "runtime"
+import (
+	"encoding/json"
+	"runtime"
 
-// osMeta encodes a device's OS into the Meta bytes a member or node record
-// carries for the application, and metaOS reads it back. Meta holds only
-// the OS for now; this is the one place that changes if it holds more.
+	"github.com/Bowl42/keywire/go"
+)
+
+type deviceMetadata struct {
+	OS   string `json:"os,omitempty"`
+	Node string `json:"node,omitempty"`
+}
+
 func osMeta(os string) []byte {
 	if os == "" {
 		return nil
 	}
-	return []byte(os)
+	return encodeDeviceMeta(deviceMetadata{OS: os})
 }
 
-func metaOS(meta []byte) string { return string(meta) }
+func appMeta(node keywire.Key) []byte {
+	return encodeDeviceMeta(deviceMetadata{OS: nodeOS(), Node: node.String()})
+}
+
+func encodeDeviceMeta(meta deviceMetadata) []byte {
+	b, _ := json.Marshal(meta)
+	return b
+}
+
+func decodeDeviceMeta(meta []byte) deviceMetadata {
+	var value deviceMetadata
+	if json.Unmarshal(meta, &value) != nil {
+		return deviceMetadata{}
+	}
+	return value
+}
+
+func metaOS(meta []byte) string { return decodeDeviceMeta(meta).OS }
 
 func nodeOS() string {
 	switch runtime.GOOS {
