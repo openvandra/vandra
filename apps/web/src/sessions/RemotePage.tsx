@@ -15,7 +15,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrowserAgent, BrowserConsoleMessage, BrowserRemote } from "@/components/browser";
 import { watchBrowserViewing } from "./browserViewing.ts";
-import { writeDeviceClipboard } from "./deviceClipboard.ts";
+import { copyToDevice } from "./deviceClipboard.ts";
 import { MediaBridge } from "./MediaBridge.tsx";
 import { RemoteVideo, videoCodecs } from "./remoteVideo.ts";
 
@@ -242,8 +242,17 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
               while (urls.length > 2) URL.revokeObjectURL(urls.shift()!);
               remote.frame = { src, width: f.width, height: f.height };
             } else if (s.kind.case === "clipboard") {
-              if (active.current && document.visibilityState === "visible" && document.hasFocus())
-                void readClipboard(client, tab, s.kind.value).then(writeDeviceClipboard);
+              const focused =
+                active.current && document.visibilityState === "visible" && document.hasFocus();
+              // A copy the page emptied empties this one too.
+              if (focused && !s.kind.value.text)
+                void navigator.clipboard?.writeText("").catch(() => {});
+              else if (focused)
+                void copyToDevice(Promise.resolve(s.kind.value), (c) =>
+                  readClipboard(client, tab, c),
+                ).then((text) => {
+                  if (text) void navigator.clipboard?.writeText(text).catch(() => {});
+                });
               continue;
             } else if (s.kind.case === "cursor") {
               remote.cursor = s.kind.value;

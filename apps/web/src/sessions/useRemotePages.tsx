@@ -22,7 +22,7 @@ import {
   type useBrowser,
 } from "@/components/browser";
 import { useCollection } from "../node/hooks.ts";
-import { type RichPaste, richPaste, writeDeviceClipboard } from "./deviceClipboard.ts";
+import { copyToDevice, type RichPaste, richPaste } from "./deviceClipboard.ts";
 import { GetBrowser } from "./GetBrowser.tsx";
 import { NotFramed } from "./NotFramed.tsx";
 import { type RemoteFeed, RemotePage } from "./RemotePage.tsx";
@@ -338,15 +338,16 @@ export function useRemotePages(
         r.dark = view.dark;
         void actOnBrowserPage(client, r.tab, { case: "dark", value: view.dark }).catch(() => {});
       },
-      // A copy with richer formats is put on the clipboard here, in them:
-      // the panel would put its text alone.
-      copyRemoteSelection: async (page: BrowserPage) => {
+      // A copy goes on the clipboard here, its text within the gesture and
+      // its richer formats after; the panel writes only text answered.
+      copyRemoteSelection: (page: BrowserPage) => {
         const tab = pages.current.get(page.id)?.tab;
-        if (!tab) return undefined;
-        const copied = await copySelection(client, tab).catch(() => undefined);
-        if (!copied?.id) return copied?.text;
-        await writeDeviceClipboard(await readClipboard(client, tab, copied));
-        return undefined;
+        if (!tab) return Promise.resolve(undefined);
+        // Written within the gesture that asked: no await before.
+        return copyToDevice(
+          copySelection(client, tab).catch(() => undefined),
+          (c) => readClipboard(client, tab, c),
+        );
       },
       onReload: (page: BrowserPage) => {
         const tab = pages.current.get(page.id)?.tab;
