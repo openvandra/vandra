@@ -72,6 +72,12 @@ test("names an image read from a file by the file's name", () => {
   expect(alt("open /tmp/a.png")).toBe("open /tmp/a.png");
 });
 
+test("names an image an agent showed by its own name, not the tool's", () => {
+  const shown = { ...image("a"), name: "order-list.png" };
+  expect(imageAlt({ image: shown, n: 2, of: 3, tool: "show_files" })).toBe("order-list.png");
+  expect(imageAlt({ image: image("a"), n: 1, of: 1, tool: "show_files" })).toBe("show_files");
+});
+
 test("leaves out images the Node does not hold yet and lists a repeated one once", () => {
   const rows: Row[] = [user("u1", [image(""), image("a")]), user("u2", [image("a")])];
   expect(conversationImages(rows).map(({ image, n }) => [image.blob, n])).toEqual([["a", 2]]);

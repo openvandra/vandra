@@ -7,10 +7,12 @@ import type { Row } from "./turns.ts";
 // the call that gave it back, none for the user's own.
 export type ConversationImage = { image: ToolImage; n: number; of: number; tool?: string };
 
-// imageAlt names an image by where it is from, and by its place there
-// only where there are several. A tool that read a file is named by the
-// file's name: images read from one folder share all of its path but that.
-export const imageAlt = ({ n, of, tool }: ConversationImage) => {
+// imageAlt names an image by its own name, one an agent showed has, else
+// by where it is from, and by its place there only where there are
+// several. A tool that read a file is named by the file's name: images
+// read from one folder share all of its path but that.
+export const imageAlt = ({ image, n, of, tool }: ConversationImage) => {
+  if (image.name) return image.name;
   const from = tool === undefined ? undefined : fileName(tool);
   return of > 1
     ? t("image.alt", { n, tool: from ?? t("image.yours") })
