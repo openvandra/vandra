@@ -232,6 +232,27 @@ export function bridgeGroups(
   );
 }
 
+// chosenBridgeGroup is the bridge a session is on, as the picker shows it
+// before its machine says what it offers: named, as bridgeGroups names
+// an older Node's models, by this machine's same agent.
+export function chosenBridgeGroup(
+  bridge: Bridge,
+  model: string,
+  name: string | undefined,
+  known: Agent[],
+): ModelGroup {
+  const id = bridgeValue(bridge, model);
+  const named = model
+    ? known.find((a) => a.id === bridge.engine)?.models.find((m) => m.id === model)
+    : undefined;
+  return {
+    id,
+    label: name || t("model.unknownProvider"),
+    icon: agentIcon(bridge.engine),
+    models: [{ id, label: named?.name || model || t("model.default") }],
+  };
+}
+
 // bridgeValue is a bridged choice's id among bridgeGroups.
 export const bridgeValue = (bridge: Bridge, model: string) =>
   bridgePick(bridge.node, `${bridge.engine}${AGENT}${pickId(bridge.engineProvider, model)}`);
@@ -351,14 +372,14 @@ export function ModelPicker({
   );
   // The bridge chosen, on its page while its machine has not said yet.
   const onBridge: ModelGroup[] =
-    current && currentValue && !bridged.some((g) => g.models.some((m) => m.id === currentValue))
+    current && !bridged.some((g) => g.models.some((m) => m.id === currentValue))
       ? [
-          {
-            id: currentValue,
-            label:
-              providers.find((p) => p.id === value.provider)?.name || t("model.unknownProvider"),
-            models: [{ id: currentValue, label: value.model || t("model.default") }],
-          },
+          chosenBridgeGroup(
+            current,
+            value.model,
+            providers.find((p) => p.id === value.provider)?.name,
+            agents ?? [agent],
+          ),
         ]
       : [];
   const bridgePage = [...bridged, ...onBridge];

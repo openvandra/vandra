@@ -14,6 +14,7 @@ import {
   BRIDGE_PAGE,
   bridgeGroups,
   bridgeValue,
+  chosenBridgeGroup,
   customTarget,
   fromBridgeValue,
 } from "./ModelPicker.tsx";
@@ -160,6 +161,19 @@ describe("bridges", () => {
     // The bridge chosen, before its machine has listed it.
     const bridge = { node: "n3", engine: "claude", engineProvider: "p" };
     expect(customTarget({ ...on, group: bridgeValue(bridge, "x") }, here)).toEqual({ bridge });
+  });
+
+  it("names the bridge chosen by this machine's agent before its machine answers", () => {
+    const claude = create(AgentSchema, {
+      id: "claude",
+      models: [create(ModelSchema, { id: "opus", name: "Opus 5.5" })],
+    });
+    const on = { node: "n2", engine: "claude", engineProvider: "acct" };
+    const group = chosenBridgeGroup(on, "opus", "Tower · Claude Code", [claude]);
+    expect(group.label).toBe("Tower · Claude Code");
+    expect(group.models).toEqual([{ id: bridgeValue(on, "opus"), label: "Opus 5.5" }]);
+    // A model this machine does not know keeps its id.
+    expect(chosenBridgeGroup(on, "opus-x", "Tower", [claude]).models[0]?.label).toBe("opus-x");
   });
 
   it("keeps bridges off the agent's own sources", () => {
