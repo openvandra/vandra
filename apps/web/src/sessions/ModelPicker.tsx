@@ -296,14 +296,16 @@ export type CustomTarget = { agent: string; provider: string } | { bridge: Bridg
 
 // customTarget is where a model id typed into the picker goes: the source
 // of the group it was typed under; under none, the current choice's
-// source if it is on the machine shown (`here`, where current is).
+// source if it is on the machine shown: a bridge's machine, else this
+// one (`here`).
 export function customTarget(
   place: ModelCustomPlace,
   current: CustomTarget,
   here?: string,
 ): CustomTarget | undefined {
+  const at = "bridge" in current ? current.bridge.node : here;
   if (place.group === undefined)
-    return place.place === undefined || place.place === here ? current : undefined;
+    return place.place === undefined || place.place === at ? current : undefined;
   const group = fromScoped(place.group).id;
   const bridged = fromBridgePick(group);
   const [agent = "", pick = ""] = (bridged?.rest ?? group).split(AGENT);
@@ -315,6 +317,20 @@ export function customTarget(
   return bridged
     ? { bridge: { node: bridged.node, engine: agent, engineProvider: provider } }
     : { agent, provider };
+}
+
+// typedTarget is where a model id typed in scope `at.scope` goes: as
+// customTarget has it, the current choice standing for the conversation's
+// own agent, another agent's own sign-in on this machine (`here`) for
+// that agent.
+export function typedTarget(
+  at: ModelCustomPlace,
+  agent: string,
+  current: CustomTarget,
+  here: string,
+): CustomTarget | undefined {
+  const runner = at.scope ?? agent;
+  return customTarget(at, runner === agent ? current : { agent: runner, provider: "" }, here);
 }
 
 // A typed model id the picker could not place: the dialog asks to confirm
@@ -588,11 +604,7 @@ export function ModelPicker({
   const onCustomModel = (id: string, at: ModelCustomPlace) => {
     if (!modelId.test(id)) return;
     const runner = at.scope ?? agent.id;
-    const target = customTarget(
-      at,
-      runner === agent.id ? currentTarget : { agent: runner, provider: "" },
-      viaNode,
-    );
+    const target = typedTarget(at, agent.id, currentTarget, here);
     if (target) return chooseModel(target, id, runner);
     const first = groups.find(
       (g) => (!scopes || g.scope === runner) && (at.place === undefined || g.place === at.place),

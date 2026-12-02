@@ -2,7 +2,14 @@ import { create } from "@bufbuild/protobuf";
 import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { choiceLabel } from "./choiceLabel.ts";
-import { agentGroups, customTarget, effortFor, pickedId, pickerGroups } from "./ModelPicker.tsx";
+import {
+  agentGroups,
+  customTarget,
+  effortFor,
+  pickedId,
+  pickerGroups,
+  typedTarget,
+} from "./ModelPicker.tsx";
 
 const agent = create(AgentSchema, {
   id: "a",
@@ -207,5 +214,13 @@ describe("typed model ids", () => {
     expect(customTarget({}, here)).toEqual(here);
     expect(customTarget({ place: "n" }, bridged, "n")).toEqual(bridged);
     expect(customTarget({ place: "m" }, bridged, "n")).toBe(undefined);
+    // Typed in another agent's scope: its own sign-in, on this machine,
+    // not on the machine the current choice bridges to.
+    expect(typedTarget({ scope: "b", place: "n" }, "a", bridged, "here")).toBe(undefined);
+    expect(typedTarget({ scope: "b", place: "here" }, "a", bridged, "here")).toEqual({
+      agent: "b",
+      provider: "",
+    });
+    expect(typedTarget({ place: "n" }, "a", bridged, "here")).toEqual(bridged);
   });
 });
