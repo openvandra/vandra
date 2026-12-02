@@ -3141,6 +3141,8 @@ message BrowserView {
   // them: the page is streamed to it as video in one of them, if the Node
   // can, else in frames.
   repeated string codecs = 2;
+  // quality is the picture the client asks for, as BrowserInput's.
+  BrowserQuality quality = 3;
 }
 
 // BrowserScreen is what a page looks like now.
@@ -3274,10 +3276,29 @@ message BrowserInput {
     bool keyframe = 13;
     // clipboard is part of what the viewer pastes.
     BrowserClipboardPart clipboard = 16;
+    // quality is the picture this viewer's device asks for; AUTO until
+    // said. A page's one stream goes at the most frugal its viewing
+    // viewers ask for.
+    BrowserQuality quality = 17;
     // viewing is true only while this viewer is visible and focused.
     // Clipboard events are delivered only while viewing; false by default.
     bool viewing = 15;
   }
+}
+
+// BrowserQuality is the picture a viewer asks a page's stream for.
+enum BrowserQuality {
+  // UNSPECIFIED is AUTO: what a viewer that says none takes.
+  BROWSER_QUALITY_UNSPECIFIED = 0;
+  // AUTO goes at the device's pixels and 60 frames a second while the
+  // viewer keeps up; falling behind, at 30 frames, then at CSS pixels,
+  // then at fewer bits.
+  BROWSER_QUALITY_AUTO = 1;
+  // SAVE_DATA goes at CSS pixels, 15 frames a second and few bits.
+  BROWSER_QUALITY_SAVE_DATA = 2;
+  // SHARP goes at the device's pixels, 60 frames a second, with more
+  // bits; falling behind, at fewer bits only.
+  BROWSER_QUALITY_SHARP = 3;
 }
 
 // BrowserMedia is a page's microphone and camera as one viewer has them.

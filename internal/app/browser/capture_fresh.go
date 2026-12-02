@@ -19,8 +19,6 @@ const (
 	// freshPixels is the largest picture, in device pixels, one is asked
 	// for: past it, the screenshot costs the renderer more than it saves.
 	freshPixels = 1920 * 1080
-	// freshFlowing says pieces come: one within two frames' time.
-	freshFlowing = 2 * time.Second / streamFPS
 )
 
 // freshShot is the cheapest screenshot that does it. From the surface, the
@@ -96,7 +94,7 @@ func (p *Page) requestFresh() {
 }
 
 // needsFresh says a fresh frame is to be asked for: not while the stream's
-// pieces come, nor at a size where one costs more than the stall it ends.
+// pieces come, one within two of its frames' time, nor at a size where one costs more than the stall it ends.
 // A piece since the input alone does not say: the frame of the animation
 // stopping comes at once, the paint after it is the one withheld.
 func (p *Page) needsFresh() bool {
@@ -104,5 +102,5 @@ func (p *Page) needsFresh() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, ok := c.streams[p.Target]
-	return ok && s.width*s.height <= freshPixels && time.Since(s.at) > freshFlowing
+	return ok && s.width*s.height <= freshPixels && time.Since(s.at) > 2*time.Second/time.Duration(max(s.fps, 1))
 }

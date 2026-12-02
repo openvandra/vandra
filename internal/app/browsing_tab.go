@@ -81,6 +81,8 @@ type viewer struct {
 	// pasting; under mu, both dropped once it stops viewing.
 	copied  *copiedClip
 	pasting *pastingClip
+	// quality is the picture it asks for, under the tab's mu.
+	quality apppb.BrowserQuality
 }
 
 func newViewer() *viewer {

@@ -13,6 +13,7 @@ import {
   type BrowserInput,
   BrowserInputSchema,
   BrowserOpenSchema,
+  BrowserQuality,
   BrowserSchema,
   type BrowserScreen,
   BrowserScreenSchema,
@@ -167,10 +168,12 @@ export async function viewBrowserPage(
   // codecs are the video codecs this client decodes: the page streams to
   // it as video in one, if the Node can, else in frames.
   codecs: string[] = [],
+  // quality is the picture it asks for; the Node decides.
+  quality: BrowserQuality = BrowserQuality.UNSPECIFIED,
 ): Promise<PageView> {
   const ch: Channel = await client.openChannel(
     "browser.view",
-    toBinary(BrowserViewSchema, create(BrowserViewSchema, { tab, codecs })),
+    toBinary(BrowserViewSchema, create(BrowserViewSchema, { tab, codecs, quality })),
   );
   return {
     async next() {

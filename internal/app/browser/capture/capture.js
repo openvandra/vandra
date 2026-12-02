@@ -70,6 +70,8 @@ globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs
   const c = {
     track,
     bitrate,
+    // fps is what it encodes at most; the tab is captured at the stream's
+    // rate whatever it is, as fewer frames captured hold back fresh ones.
     fps,
     key: true,
     width: 0,
@@ -122,7 +124,9 @@ globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs
       }
       // Encoded only while the encoder keeps up: the latest goes next.
       const now = performance.now();
-      const due = c.key || now < c.until || now - c.sent >= idle;
+      // A frame's time, less a little, as frames come not quite evenly.
+      const spaced = now - c.sent >= 1000 / c.fps - 4;
+      const due = spaced && (c.key || now < c.until || now - c.sent >= idle);
       if (due && c.encoder.encodeQueueSize < 2) {
         c.sent = now;
         if (frame.codedWidth !== c.width || frame.codedHeight !== c.height) {
@@ -156,6 +160,14 @@ globalThis.rate = (tab, bitrate) => {
   const c = captures.get(tab);
   if (!c || c.bitrate === bitrate) return;
   c.bitrate = bitrate;
+  c.configure();
+};
+
+// fps sets the frames a second a stream encodes at most.
+globalThis.fps = (tab, n) => {
+  const c = captures.get(tab);
+  if (!c || c.fps === n) return;
+  c.fps = n;
   c.configure();
 };
 

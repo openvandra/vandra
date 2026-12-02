@@ -18,6 +18,7 @@ import type { Scheme } from "../shared/colorScheme.ts";
 import { enterSends } from "../shared/enterKey.ts";
 import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
+import { pictureQuality, type Quality, qualities } from "../shared/pictureQuality.ts";
 import { shellApp } from "../shared/shell.ts";
 import { colorScheme } from "../shared/theme.ts";
 import { useMessages } from "../shared/useMessages.ts";
@@ -125,6 +126,7 @@ function DevicePreferences() {
         </ToggleGroup>
       </Field>
       <LanguageField />
+      <QualityField />
       <Field orientation="responsive" className="pointer-fine:hidden">
         <FieldLabel htmlFor="settings-enter">{t("enter.sends")}</FieldLabel>
         <div className="flex">
@@ -231,6 +233,33 @@ function MicrophoneOpenField() {
           onCheckedChange={(next) => keepMicrophoneOpen.set(next)}
         />
       </div>
+    </Field>
+  );
+}
+
+// QualityField is the picture this device asks of remote pages.
+function QualityField() {
+  const t = useMessages();
+  const quality = useSyncExternalStore(pictureQuality.subscribe, () => pictureQuality.quality);
+  return (
+    <Field orientation="responsive">
+      <FieldTitle id="settings-quality">{t("quality.title")}</FieldTitle>
+      <ToggleGroup
+        size="sm"
+        variant="outline"
+        spacing={0}
+        aria-labelledby="settings-quality"
+        value={[quality]}
+        onValueChange={(v: string[]) => {
+          if (v[0]) pictureQuality.set(v[0] as Quality);
+        }}
+      >
+        {qualities.map((q) => (
+          <ToggleGroupItem key={q} value={q}>
+            {t(`quality.option.${q}`)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
     </Field>
   );
 }

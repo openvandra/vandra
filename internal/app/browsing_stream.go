@@ -43,6 +43,11 @@ type tabStream struct {
 	codecs string
 	// bitrate is what it aims at now, target at most.
 	bitrate, target int
+	// quality is the picture it goes at, stepped down step times, at fps
+	// frames a second.
+	quality apppb.BrowserQuality
+	step    int
+	fps     int
 	// changed is when its bitrate last changed, keyed when a key piece
 	// was last asked for.
 	changed, keyed time.Time
@@ -118,7 +123,8 @@ func (t *tab) stream(ctx context.Context, again bool) bool {
 	}
 	codecs := t.codecsLocked()
 	key := strings.Join(codecs, " ")
-	if t.ended || !wanted || (t.streaming.on && !again && t.streaming.codecs == key) {
+	quality := t.qualityLocked()
+	if t.ended || !wanted || (t.streaming.on && !again && t.streaming.codecs == key && t.streaming.quality == quality) {
 		t.mu.Unlock()
 		return false
 	}
@@ -126,17 +132,24 @@ func (t *tab) stream(ctx context.Context, again bool) bool {
 	if vp.Width == 0 {
 		vp = browser.DefaultViewport
 	}
-	w, h := int(float64(vp.Width)*vp.Scale), int(float64(vp.Height)*vp.Scale)
-	rate := streamRate(w, h)
+	// Started again at the same quality, as on a resize, it keeps its step.
+	step := 0
+	if t.streaming.on && t.streaming.quality == quality {
+		step = t.streaming.step
+	}
+	p := plan(quality, step, vp)
 	now := time.Now()
 	if t.streaming.settle != nil {
 		t.streaming.settle.Stop()
 	}
-	t.streaming = tabStream{on: true, codecs: key, width: float64(vp.Width), height: float64(vp.Height), bitrate: rate, target: rate, changed: now, keyed: now}
+	t.streaming = tabStream{on: true, codecs: key, width: float64(vp.Width), height: float64(vp.Height), bitrate: p.rate, target: p.rate, changed: now, keyed: now, quality: quality, step: step, fps: p.fps}
 	t.mu.Unlock()
-	if err := t.page.Stream(ctx, w, h, rate, codecs, t.piece); err != nil {
+	if err := t.page.Stream(ctx, p.width, p.height, p.rate, codecs, t.piece); err != nil {
 		t.streamEnded(ctx, err)
 		return false
+	}
+	if p.fps < 60 {
+		_ = t.page.StreamFPS(ctx, p.fps)
 	}
 	return true
 }
@@ -201,38 +214,96 @@ func (t *tab) piece(p browser.Piece, err error) {
 		CodedWidth: int32(p.Width), CodedHeight: int32(p.Height),
 		Width: st.width, Height: st.height, Data: p.Data,
 	}}}
-	behind := false
+	behind, pressed := false, false
 	for v := range t.viewers {
-		if v.video && v.piece(s, p.Key) {
+		if !v.video {
+			continue
+		}
+		if v.piece(s, p.Key) {
 			behind = true
 		}
+		pressed = pressed || v.queued() >= maxPieces/2
 	}
 	now := time.Now()
-	key, rate := false, 0
-	if behind {
-		key, st.keyed = true, now
+	key := behind
+	if key {
+		st.keyed = now
 	}
-	switch {
-	case behind && now.Sub(st.changed) > streamCut && st.bitrate > streamFloor:
-		st.bitrate, st.changed = max(streamFloor, st.bitrate/2), now
-		rate = st.bitrate
-	case !behind && st.bitrate < st.target && now.Sub(st.changed) > streamRaise:
-		st.bitrate, st.changed = min(st.target, st.bitrate*5/4), now
-		rate = st.bitrate
-	}
+	change := st.adapt(behind, pressed, t.viewport, now)
 	t.mu.Unlock()
-	if key || rate > 0 {
+	if key || change != (streamChange{}) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), browserCall)
 			defer cancel()
-			if rate > 0 {
-				_ = t.page.StreamRate(ctx, rate)
+			if change.restream {
+				t.stream(ctx, true)
+				return
+			}
+			if change.fps > 0 {
+				_ = t.page.StreamFPS(ctx, change.fps)
+			}
+			if change.rate > 0 {
+				_ = t.page.StreamRate(ctx, change.rate)
 			}
 			if key {
 				_ = t.page.StreamKey(ctx)
 			}
 		}()
 	}
+}
+
+// streamChange is what adapting a stream asks of it: to go at fps or at
+// rate, or to start again at its picture's size.
+type streamChange struct {
+	fps, rate int
+	restream  bool
+}
+
+// adapt has the stream follow how its viewers keep up: one behind, or
+// with half its queue full, steps Auto down or cuts the bits; nobody so
+// for a while, the bits go up first, then the steps.
+func (st *tabStream) adapt(behind, pressed bool, vp browser.Viewport, now time.Time) streamChange {
+	if vp.Width == 0 {
+		vp = browser.DefaultViewport
+	}
+	switch {
+	case (behind || pressed) && now.Sub(st.changed) > streamCut:
+		if st.quality == auto && st.step < steps(vp) {
+			return st.stepTo(st.step+1, vp, now)
+		}
+		if behind && st.bitrate > streamFloor {
+			st.bitrate, st.changed = max(streamFloor, st.bitrate/2), now
+			return streamChange{rate: st.bitrate}
+		}
+	case !behind && !pressed && now.Sub(st.changed) > streamRaise:
+		if st.bitrate < st.target {
+			st.bitrate, st.changed = min(st.target, st.bitrate*5/4), now
+			return streamChange{rate: st.bitrate}
+		}
+		if st.step > 0 {
+			return st.stepTo(st.step-1, vp, now)
+		}
+	}
+	return streamChange{}
+}
+
+// stepTo steps Auto to step: its frames a second change in place, its
+// size by starting again.
+func (st *tabStream) stepTo(step int, vp browser.Viewport, now time.Time) streamChange {
+	was, next := plan(st.quality, st.step, vp), plan(st.quality, step, vp)
+	st.step, st.changed = step, now
+	if next.width != was.width || next.height != was.height {
+		return streamChange{restream: true}
+	}
+	st.fps, st.target, st.bitrate = next.fps, next.rate, min(st.bitrate, next.rate)
+	return streamChange{fps: next.fps, rate: st.bitrate}
+}
+
+// queued is how many pieces wait for the viewer.
+func (v *viewer) queued() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return len(v.pieces)
 }
 
 // streamKey has the stream send a key piece, for a viewer joining it.

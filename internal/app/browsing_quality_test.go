@@ -1,0 +1,96 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/browser"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+func TestBrowserQualityIsTheMostFrugalOfThoseLooking(t *testing.T) {
+	looking := func(q apppb.BrowserQuality, viewing bool) *viewer {
+		v := newViewer()
+		v.video, v.quality = true, q
+		v.setViewing(viewing)
+		return v
+	}
+	for _, c := range []struct {
+		name    string
+		viewers []*viewer
+		want    apppb.BrowserQuality
+	}{
+		{"none said", []*viewer{looking(apppb.BrowserQuality_BROWSER_QUALITY_UNSPECIFIED, true)}, auto},
+		{"saving data wins", []*viewer{looking(sharp, true), looking(saveData, true), looking(auto, true)}, saveData},
+		{"one not looking does not count", []*viewer{looking(sharp, true), looking(saveData, false)}, sharp},
+		{"with none looking, all count", []*viewer{looking(sharp, false), looking(auto, false)}, auto},
+	} {
+		tab := &tab{viewers: map[*viewer]struct{}{}}
+		for _, v := range c.viewers {
+			tab.viewers[v] = struct{}{}
+		}
+		if got := tab.qualityLocked(); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestBrowserQualityPlans(t *testing.T) {
+	retina := browser.Viewport{Width: 1920, Height: 1080, Scale: 2}
+	for _, c := range []struct {
+		q    apppb.BrowserQuality
+		step int
+		want streamPlan
+	}{
+		{auto, 0, streamPlan{3840, 2160, 60, 6_000_000}},
+		{auto, stepHalfRate, streamPlan{3840, 2160, 30, 3_000_000}},
+		{auto, stepCSS, streamPlan{1920, 1080, 30, 2_073_600}},
+		{saveData, 0, streamPlan{1920, 1080, 15, 1_000_000}},
+		{sharp, 0, streamPlan{3840, 2160, 60, 12_000_000}},
+	} {
+		if got := plan(c.q, c.step, retina); got != c.want {
+			t.Errorf("%v step %d: %+v, want %+v", c.q, c.step, got, c.want)
+		}
+	}
+}
+
+// Auto steps down to fewer frames, then CSS pixels, before it cuts bits,
+// and comes back the other way; the fixed qualities only cut bits.
+func TestBrowserQualityAutoStepsBeforeBlurring(t *testing.T) {
+	retina := browser.Viewport{Width: 1920, Height: 1080, Scale: 2}
+	p := plan(auto, 0, retina)
+	st := &tabStream{quality: auto, bitrate: p.rate, target: p.rate, fps: p.fps}
+	now := time.Now()
+	later := func(d time.Duration) time.Time { now = now.Add(d); return now }
+	if c := st.adapt(false, true, retina, later(2*streamCut)); c.fps != 30 || st.bitrate != p.rate/2 {
+		t.Fatalf("first step %+v at %d bits", c, st.bitrate)
+	}
+	if c := st.adapt(false, true, retina, later(streamCut/2)); c != (streamChange{}) {
+		t.Fatalf("stepped again within %v: %+v", streamCut, c)
+	}
+	if c := st.adapt(true, true, retina, later(2*streamCut)); !c.restream || st.step != stepCSS {
+		t.Fatalf("second step %+v at %d", c, st.step)
+	}
+	// Started again at CSS pixels, as stream does.
+	small := plan(auto, stepCSS, retina)
+	st.bitrate, st.target, st.fps = small.rate, small.rate, small.fps
+	if c := st.adapt(false, true, retina, later(2*streamCut)); c != (streamChange{}) {
+		t.Fatalf("a full queue alone cut bits: %+v", c)
+	}
+	if c := st.adapt(true, true, retina, later(2*streamCut)); c.rate != small.rate/2 {
+		t.Fatalf("then bits %+v", c)
+	}
+	if c := st.adapt(false, false, retina, later(2*streamRaise)); c.rate != small.rate/2*5/4 {
+		t.Fatalf("bits first back up %+v", c)
+	}
+	st.bitrate = st.target
+	if c := st.adapt(false, false, retina, later(2*streamRaise)); !c.restream || st.step != stepHalfRate {
+		t.Fatalf("then the size %+v at %d", c, st.step)
+	}
+
+	sharpPlan := plan(sharp, 0, retina)
+	fixed := &tabStream{quality: sharp, bitrate: sharpPlan.rate, target: sharpPlan.rate, fps: 60}
+	if c := fixed.adapt(true, true, retina, later(2*streamCut)); c.rate != sharpPlan.rate/2 || c.fps != 0 || c.restream {
+		t.Fatalf("sharp behind %+v", c)
+	}
+}

@@ -196,6 +196,7 @@ func (bs *browsing) viewBrowser(ctx context.Context, peer keywire.Peer, payload 
 	v := newViewer()
 	v.device = peer.Key
 	v.codecs = streamable(q.GetCodecs())
+	v.quality = q.GetQuality()
 	v.video = len(v.codecs) > 0
 	if err := t.watch(ctx, v); err != nil {
 		t.unwatch(context.WithoutCancel(ctx), v)
@@ -261,6 +262,14 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 	switch k := in.GetKind().(type) {
 	case *apppb.BrowserInput_Viewing:
 		v.setViewing(k.Viewing)
+		// Who looks decides the picture.
+		t.stream(ctx, false)
+		return nil
+	case *apppb.BrowserInput_Quality:
+		t.mu.Lock()
+		v.quality = k.Quality
+		t.mu.Unlock()
+		t.stream(ctx, false)
 		return nil
 	case *apppb.BrowserInput_Pointer:
 		p := k.Pointer

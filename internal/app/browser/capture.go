@@ -107,6 +107,8 @@ type captureStream struct {
 	// at is when its last piece came, and width by height its size then.
 	at            time.Time
 	width, height int
+	// fps is the frames a second it is encoded at, at most.
+	fps int
 }
 
 // sessions returns the extension's worker's and page's sessions.
@@ -149,7 +151,7 @@ func (p *Page) Stream(ctx context.Context, width, height, bitrate int, codecs []
 		return err
 	}
 	c.mu.Lock()
-	c.streams[p.Target] = captureStream{id: id, piece: piece}
+	c.streams[p.Target] = captureStream{id: id, piece: piece, fps: streamFPS}
 	c.mu.Unlock()
 	opts, _ := json.Marshal(map[string]any{"id": id, "width": width, "height": height, "fps": streamFPS, "bitrate": bitrate, "codecs": codecs})
 	if err := b.evaluate(ctx, page, fmt.Sprintf("start(%q, %q, %s)", p.Target, stream, opts), nil); err != nil {
@@ -189,6 +191,21 @@ func (p *Page) Unstream(ctx context.Context) error {
 func (p *Page) StreamKey(ctx context.Context) error {
 	_, page := p.b.capture.sessions()
 	return p.b.evaluate(ctx, page, fmt.Sprintf("key(%q)", p.Target), nil)
+}
+
+// StreamFPS sets the frames a second the stream is encoded at, at most
+// streamFPS: the page is captured at that rate all the same.
+func (p *Page) StreamFPS(ctx context.Context, fps int) error {
+	fps = min(max(fps, 1), streamFPS)
+	c := &p.b.capture
+	c.mu.Lock()
+	if s, ok := c.streams[p.Target]; ok {
+		s.fps = fps
+		c.streams[p.Target] = s
+	}
+	page := c.page
+	c.mu.Unlock()
+	return p.b.evaluate(ctx, page, fmt.Sprintf("fps(%q, %d)", p.Target, fps), nil)
 }
 
 // StreamRate sets the bits a second the stream aims at.

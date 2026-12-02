@@ -1,5 +1,6 @@
+import { BrowserQuality } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { browserInput } from "./remoteInput.ts";
+import { browserInput, browserQuality } from "./remoteInput.ts";
 
 const none = { alt: false, ctrl: false, meta: false, shift: false };
 
@@ -47,5 +48,13 @@ describe("browserInput", () => {
       modifiers: none,
     })?.kind;
     expect(k).toMatchObject({ case: "wheel", value: { deltaY: 120 } });
+  });
+});
+
+describe("browserQuality", () => {
+  it("asks the Node for each picture by its own value, none left unsaid", () => {
+    const values = (["auto", "save-data", "sharp"] as const).map(browserQuality);
+    expect(new Set(values).size).toBe(3);
+    expect(values).not.toContain(BrowserQuality.UNSPECIFIED);
   });
 });

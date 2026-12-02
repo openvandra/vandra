@@ -1,6 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { type BrowserInput, BrowserInputSchema, type BrowserMediaSource } from "@vandra/app";
+import {
+  type BrowserInput,
+  BrowserInputSchema,
+  type BrowserMediaSource,
+  BrowserQuality,
+} from "@vandra/app";
 import type { BrowserModifiers, BrowserRemoteInput } from "@/components/browser";
+import type { Quality } from "../shared/pictureQuality.ts";
 
 const buttons = ["left", "middle", "right"];
 
@@ -140,3 +146,13 @@ export function mediaFile(
     kind: { case: "mediaFile", value: { video, type, data, last } },
   });
 }
+
+const qualityValues: Record<Quality, BrowserQuality> = {
+  auto: BrowserQuality.AUTO,
+  "save-data": BrowserQuality.SAVE_DATA,
+  sharp: BrowserQuality.SHARP,
+};
+
+// browserQuality is the picture this browser asks of a page, as the Node
+// takes it.
+export const browserQuality = (q: Quality): BrowserQuality => qualityValues[q];

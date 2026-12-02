@@ -14,9 +14,11 @@ import {
 } from "@vandra/app";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrowserAgent, BrowserConsoleMessage, BrowserRemote } from "@/components/browser";
+import { pictureQuality } from "../shared/pictureQuality.ts";
 import { watchBrowserViewing } from "./browserViewing.ts";
 import { copyToDevice } from "./deviceClipboard.ts";
 import { MediaBridge } from "./MediaBridge.tsx";
+import { browserQuality } from "./remoteInput.ts";
 import { RemoteVideo, videoCodecs } from "./remoteVideo.ts";
 
 // reviewDelay is how long a lost view waits before looking again.
@@ -181,10 +183,17 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
       const codecs = await videoCodecs();
       while (alive) {
         try {
-          view = await viewBrowserPage(client, tab, codecs);
+          view = await viewBrowserPage(client, tab, codecs, browserQuality(pictureQuality.quality));
           if (!alive) break;
           feed.input(answer);
           const current = view;
+          // A picture chosen while it is looked at goes at once.
+          const asked = pictureQuality.subscribe(() => {
+            const value = browserQuality(pictureQuality.quality);
+            void current
+              .send(create(BrowserInputSchema, { kind: { case: "quality", value } }))
+              .catch(() => {});
+          });
           const activity = watchBrowserViewing(
             () => active.current,
             (viewing) => {
@@ -195,6 +204,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
           );
           reportViewing.current = activity.refresh;
           stopViewing = () => {
+            asked();
             activity.close();
             if (reportViewing.current === activity.refresh) reportViewing.current = undefined;
           };
