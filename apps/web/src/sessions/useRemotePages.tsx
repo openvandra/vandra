@@ -22,7 +22,7 @@ import {
   type useBrowser,
 } from "@/components/browser";
 import { useCollection } from "../node/hooks.ts";
-import { copyToDevice, type RichPaste, richPaste } from "./deviceClipboard.ts";
+import { copyToDevice, pageOf, type RichPaste, richPaste } from "./deviceClipboard.ts";
 import { GetBrowser } from "./GetBrowser.tsx";
 import { NotFramed } from "./NotFramed.tsx";
 import { type RemoteFeed, RemotePage } from "./RemotePage.tsx";
@@ -283,28 +283,28 @@ export function useRemotePages(
   ));
 
   // A paste's formats beyond its text, which the page's panel does not
-  // read: taken from the event before the panel sends its text in it.
-  const rich = useRef<RichPaste>(undefined);
-  const shownNow = useRef(shown);
-  shownNow.current = shown;
+  // read: taken from the event, for the page whose panel it is in, before
+  // that panel sends its text in it.
+  const rich = useRef<{ page: Remote; extra: RichPaste }>(undefined);
   useEffect(() => {
     const capture = (event: ClipboardEvent) => {
       const target = event.target;
       if (!(target instanceof Element) || !event.clipboardData) return;
       if (!target.closest('[data-slot="browser-remote-input"]')) return;
-      const extra = richPaste(event.clipboardData);
-      if (!extra) return;
+      // Another hook's pages are its own.
+      const page = pageOf(target, pages.current.values(), (r) =>
+        r.page.content.type === "web" ? r.page.content.remote?.frame : undefined,
+      );
+      const extra = page && richPaste(event.clipboardData);
+      if (!page || !extra) return;
       const text = event.clipboardData.getData("text/plain");
-      rich.current = extra;
-      // An image alone the panel does not send: it goes to the page shown.
+      const stash = { page, extra };
+      rich.current = stash;
+      // An image alone the panel does not send: it goes from here.
       setTimeout(() => {
-        if (rich.current !== extra) return;
+        if (rich.current !== stash) return;
         rich.current = undefined;
-        const [only, ...more] = [...shownNow.current].flatMap((id) => {
-          const r = id ? pages.current.get(id) : undefined;
-          return r ? [r] : [];
-        });
-        if (!text && only && !more.length) void paste(only, { text: "" }, extra);
+        if (!text) void paste(page, { text: "" }, extra);
       });
     };
     window.addEventListener("paste", capture, true);
@@ -318,8 +318,9 @@ export function useRemotePages(
         if (!r) return;
         for (const each of r.touch.take(input)) {
           if (each.type === "paste") {
-            void paste(r, { text: each.text }, rich.current);
+            const stash = rich.current;
             rich.current = undefined;
+            void paste(r, { text: each.text }, stash?.page === r ? stash.extra : undefined);
             continue;
           }
           const m = browserInput(each);

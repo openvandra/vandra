@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { BrowserClipboardSchema } from "@vandra/app";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { copyToDevice } from "./deviceClipboard.ts";
+import { copyToDevice, pageOf } from "./deviceClipboard.ts";
 
 // A device clipboard that records each write's formats, refusing late
 // ones as a device that needs the gesture does.
@@ -55,3 +55,33 @@ describe("copyToDevice", () => {
   });
 });
 
+describe("pageOf", () => {
+  // A panel holding the given picture elements, and a target in it.
+  const panel = (holds: object[], images: string[] = []) => {
+    const element = {
+      contains: (node: object) => holds.includes(node),
+      querySelectorAll: () => images.map((src) => ({ getAttribute: () => src })),
+    };
+    return {
+      closest: (selector: string) => (selector.includes("browser-remote") ? element : null),
+    };
+  };
+  const canvas = {};
+  const pages = [
+    { id: "a", picture: { canvas: {} } },
+    { id: "b", picture: { canvas } },
+    { id: "c", picture: { src: "blob:c" } },
+  ];
+  const picture = (p: (typeof pages)[number]) => p.picture as never;
+
+  it("is the page whose picture the target's panel shows", () => {
+    expect(pageOf(panel([canvas]) as unknown as Element, pages, picture)?.id).toBe("b");
+    expect(pageOf(panel([], ["blob:c"]) as unknown as Element, pages, picture)?.id).toBe("c");
+  });
+
+  it("is none for a panel of pages not these", () => {
+    expect(pageOf(panel([{}], ["blob:x"]) as unknown as Element, pages, picture)).toBeUndefined();
+    const outside = { closest: () => null } as unknown as Element;
+    expect(pageOf(outside, pages, picture)).toBeUndefined();
+  });
+});

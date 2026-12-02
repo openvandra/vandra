@@ -67,3 +67,24 @@ export function richPaste(data: DataTransfer): RichPaste | undefined {
   return rich.html || rich.png ? rich : undefined;
 }
 
+// A picture of a page, as its panel shows it: the app's own canvas, or
+// an image of the frame's address.
+export type PagePicture = { canvas?: Element; src?: string } | undefined;
+
+// pageOf is the page, of pages, whose panel target is in: the one whose
+// picture the panel shows. Undefined for a target in no page's panel.
+export function pageOf<P>(
+  target: Element,
+  pages: Iterable<P>,
+  picture: (page: P) => PagePicture,
+): P | undefined {
+  const panel = target.closest('[data-slot="browser-remote"]');
+  if (!panel) return undefined;
+  for (const page of pages) {
+    const p = picture(page);
+    if (p?.canvas && panel.contains(p.canvas)) return page;
+    if (p?.src && [...panel.querySelectorAll("img")].some((i) => i.getAttribute("src") === p.src))
+      return page;
+  }
+  return undefined;
+}
