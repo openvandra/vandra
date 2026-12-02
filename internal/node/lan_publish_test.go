@@ -56,7 +56,7 @@ func TestLANInvitesFollowRuntimeChanges(t *testing.T) {
 		t.Fatalf("URLs did not use main listener port: %v", info.URLs)
 	}
 	links, _, _, err := devices.Invite()
-	if err != nil || len(links) != 3 || !strings.HasPrefix(links[0], plain+"#/networks/") ||
+	if err != nil || len(links) != 4 || !strings.HasPrefix(links[0], plain+"#/networks/") ||
 		!strings.HasPrefix(links[1], wantNameURL+"#/networks/") || !strings.HasPrefix(links[2], wantURL+"#/networks/") {
 		t.Fatalf("LAN invite links: %v, %v", links, err)
 	}
@@ -83,7 +83,7 @@ func TestLANInvitesFollowRuntimeChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	links, _, _, err = devices.Invite()
-	if err != nil || len(links) != 1 {
+	if err != nil || len(links) != 2 {
 		t.Fatalf("off invite links: %v, %v", links, err)
 	}
 	if _, err := lan.SetLAN(true); err != nil {

@@ -98,30 +98,24 @@ export function lanUrls(urls: string[]) {
   );
 }
 
-function localOnly(host: string): boolean {
-  host = host.replace(/\.$/, "");
+function loopback(link: string): boolean {
+  const host = parseLink(link)?.hostname.replace(/\.$/, "");
   return (
+    host === undefined ||
     host === "localhost" ||
     host.endsWith(".localhost") ||
-    host === "0.0.0.0" ||
-    host === "[::]" ||
     host === "[::1]" ||
     /^127(?:\.\d+){3}$/.test(host) ||
-    /^\[::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]+|0:0)\]$/.test(host)
+    /^\[::ffff:7f[0-9a-f]{2}:/.test(host)
   );
 }
 
 function usableByPhone(link: string): boolean {
-  const url = parseLink(link);
-  if (!url || (url.protocol !== "https:" && url.protocol !== "http:") || localOnly(url.hostname))
-    return false;
+  if (loopback(link)) return false;
   try {
     const { link: read } = parseTwin(link);
-    if (read.kind !== "invite") return true;
-    const target = read.invite.at ?? read.invite.via;
-    if (!target) return true;
-    const endpoint = parseLink(target);
-    return !!endpoint && !localOnly(endpoint.hostname);
+    const target = read.kind === "invite" ? (read.invite.via ?? read.invite.at) : undefined;
+    return !target || !loopback(target);
   } catch {
     return true;
   }

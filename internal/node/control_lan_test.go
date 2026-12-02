@@ -3,6 +3,8 @@ package node
 import (
 	"strings"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/app"
 )
 
 func TestControlPairIncludesLANLinks(t *testing.T) {
@@ -22,7 +24,7 @@ func TestControlPairIncludesLANLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := strings.Fields(answer)
-	if len(links) != 4 {
+	if len(links) != 5 {
 		t.Fatalf("invite links: %q", answer)
 	}
 	inv := readInvite(t, links[0])
@@ -32,6 +34,8 @@ func TestControlPairIncludesLANLinks(t *testing.T) {
 		inv.At = "http://" + host + port
 		want = append(want, inv.Twin(inv.At))
 	}
+	inv.At = "http://127.0.0.1" + port
+	want = append(want, inv.Twin(app.WebApp))
 	if answer != strings.Join(want, " ") {
 		t.Fatalf("invite answer: %q, want %q", answer, strings.Join(want, " "))
 	}

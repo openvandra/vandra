@@ -27,7 +27,7 @@ func TestAppDevicesAnswerInviteAndRevoke(t *testing.T) {
 	}
 	before := time.Now()
 	links, reach, expires, err := manager.Invite()
-	if err != nil || len(links) != 1 || !strings.HasPrefix(links[0], "http://127.0.0.1:") {
+	if err != nil || len(links) != 2 || !strings.HasPrefix(links[0], "http://127.0.0.1:") {
 		t.Fatalf("invite: %v, %v", links, err)
 	}
 	if reach != "" {

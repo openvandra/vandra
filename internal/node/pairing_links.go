@@ -1,7 +1,6 @@
 package node
 
 import (
-	"net/netip"
 	"net/url"
 	"strings"
 
@@ -18,8 +17,8 @@ func inviteLink(id identity, inv keywire.Invite, open string) app.InviteLink {
 
 // pairingLinks are an invite's https twins: on each of the Node's own
 // pages, saying where it is, then on each Relay page, by its relay; with
-// no Relay page, on the official web app if the Node has a non-loopback
-// HTTPS address. Their links sit in the fragment,
+// no Relay page, on the official web app, saying where the Node is, at an
+// https address of its own if it has one. Their links sit in the fragment,
 // which never reaches a server log. A page no link can name is left out.
 func pairingLinks(bases []string, id identity, inv keywire.Invite, open string, pages ...discovery.RelayPage) []string {
 	var links []string
@@ -43,23 +42,16 @@ func pairingLinks(bases []string, id identity, inv keywire.Invite, open string, 
 			add(origin(p.Page), l)
 		}
 	}
-	if len(links) == relayed {
+	if len(links) == relayed && len(bases) > 0 {
 		l := inviteLink(id, inv, open)
+		l.At = origin(bases[0])
 		for _, base := range bases {
-			u, err := url.Parse(base)
-			if err != nil || u.Scheme != "https" || u.Hostname() == "" {
-				continue
+			if strings.HasPrefix(base, "https://") {
+				l.At = origin(base)
+				break
 			}
-			host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-			ip, _ := netip.ParseAddr(host)
-			if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
-				ip.Unmap().IsLoopback() || ip.Unmap().IsUnspecified() {
-				continue
-			}
-			l.At = origin(base)
-			add(app.WebApp, l)
-			break
 		}
+		add(app.WebApp, l)
 	}
 	return links
 }
