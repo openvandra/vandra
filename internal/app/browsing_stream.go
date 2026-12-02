@@ -125,6 +125,8 @@ func (v *viewer) piece(s *apppb.BrowserScreen, key bool) (behind bool) {
 // already in a codec they all decode, or again, at the page's size now.
 // Those fall back to frames if it cannot. It says whether it started one.
 func (t *tab) stream(ctx context.Context, again bool) bool {
+	t.starting.Lock()
+	defer t.starting.Unlock()
 	t.mu.Lock()
 	wanted := false
 	for v := range t.viewers {
@@ -190,6 +192,8 @@ func (t *tab) restream() {
 
 // unstream stops the stream once no viewer takes video.
 func (t *tab) unstream(ctx context.Context) {
+	t.starting.Lock()
+	defer t.starting.Unlock()
 	t.mu.Lock()
 	wanted := false
 	for v := range t.viewers {

@@ -34,6 +34,10 @@ type tab struct {
 	viewport browser.Viewport
 	// streamGen counts the streams started, to tell them apart.
 	streamGen uint64
+	// starting has the page's stream start and stop one at a time, the
+	// browser's part included: a start decided first could otherwise
+	// replace, in the browser, one decided since.
+	starting sync.Mutex
 	// shown is the latest of each kind of what the page looks like, for a
 	// viewer joining: its frame, dialog, cursor, caret and select list.
 	shown map[string]*apppb.BrowserScreen
