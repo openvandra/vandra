@@ -582,6 +582,8 @@ export const zhHans = {
   "process.none": "无 Agent 进程",
   "session.renameTitle": "重命名对话",
   "session.renameLabel": "标题",
+  "session.stopArchiveTitle": "停止并归档？",
+  "session.stopArchive": "停止并归档",
   "session.archive": "归档",
   "session.stopProcess": "停止",
   "session.startProcess": "启动",

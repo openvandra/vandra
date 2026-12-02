@@ -134,8 +134,9 @@ export const inLists = (s: Session) => !s.unlisted;
 export const unlistedOf = (sessions: Session[]) =>
   new Set(sessions.filter((s) => s.unlisted).map((s) => s.id));
 
-// archivable says whether session s can be archived: idle.
-export const archivable = (s?: Session) => s?.state === SessionState.IDLE;
+// Running sessions need confirmation before stopping and archiving.
+export const archivable = (s?: Session) =>
+  !!s && (s.state === SessionState.IDLE || sessionRunning(s));
 
 // withArchived is past with the sessions archived that no past entry
 // stands for, the agent having no record of them, each as one: they are

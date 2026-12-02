@@ -590,6 +590,8 @@ export const ko = {
   "process.none": "에이전트 프로세스 없음",
   "session.renameTitle": "대화 이름 변경",
   "session.renameLabel": "제목",
+  "session.stopArchiveTitle": "중지하고 보관할까요?",
+  "session.stopArchive": "중지하고 보관",
   "session.archive": "보관",
   "session.stopProcess": "정지",
   "session.startProcess": "시작",

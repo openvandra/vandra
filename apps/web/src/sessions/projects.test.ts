@@ -91,13 +91,14 @@ describe("projects", () => {
     expect(looseOf(all, new Set()).map((c) => c.id)).toEqual(["c"]);
   });
 
-  it("close only idle sessions the agent has a record of", () => {
+  it("offer archive for idle sessions and running sessions needing confirmation", () => {
     const idle = { state: SessionState.IDLE };
     expect(archivable(session("a", "/w", 1, { ...idle, native: "n" }))).toBe(true);
     expect(archivable(session("b", "/w", 1, idle))).toBe(true);
     expect(archivable(session("c", "/w", 1, { native: "n", state: SessionState.RUNNING }))).toBe(
-      false,
+      true,
     );
+    expect(archivable(session("d", "/w", 1, { state: SessionState.CANCELLING }))).toBe(true);
     expect(archivable(undefined)).toBe(false);
   });
 

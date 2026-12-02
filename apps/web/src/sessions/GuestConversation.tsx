@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, fromBinary } from "@bufbuild/protobuf";
 import {
   Archive02Icon,
   ArrowShrink02Icon,
@@ -42,6 +42,8 @@ import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { contentLang } from "../shared/contentLang.ts";
 import { t } from "../shared/messages.ts";
+import { ArchiveDialog } from "./ArchiveDialog.tsx";
+import { observeStopped, stopAndArchive } from "./archive.ts";
 import { uploader } from "./attachments.ts";
 import { noAsksSent, TasksContext, useTasks } from "./backgroundTasks.ts";
 import { Compaction } from "./Compaction.tsx";
@@ -220,6 +222,45 @@ function GuestContent({
   );
   const taskIndex = useTasks(shown, view.backgroundCalls, view.session?.asks ?? noAsksSent);
   const [notice, setNotice] = useState("");
+  const archiveLifetime = useRef(new AbortController());
+  useEffect(() => {
+    const lifetime = new AbortController();
+    archiveLifetime.current = lifetime;
+    return () => lifetime.abort();
+  }, []);
+  const [archiving, setArchiving] = useState(false);
+  const archiveBusy = useRef(false);
+  const archive = async (confirmed = false) => {
+    if (archiveBusy.current) return;
+    if (view.running && !confirmed) {
+      setArchiving(true);
+      return;
+    }
+    archiveBusy.current = true;
+    try {
+      await act(
+        stopAndArchive(
+          {
+            cancel: () => commands.cancel(session.id),
+            archive: () => commands.archive(session.id),
+          },
+          view.running
+            ? () =>
+                observeStopped(
+                  client,
+                  namespace,
+                  "session",
+                  (data) => !fromBinary(SharedSessionSchema, data).running,
+                  archiveLifetime.current.signal,
+                )
+            : undefined,
+          archiveLifetime.current.signal,
+        ),
+      );
+    } finally {
+      archiveBusy.current = false;
+    }
+  };
   const [renaming, setRenaming] = useState(false);
   const [aside, setAside] = useState("");
   const composer = useRef<SessionComposerHandle>(null);
@@ -333,10 +374,7 @@ function GuestContent({
                       <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />
                       {t("usage.compact")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={view.running}
-                      onClick={() => void act(commands.archive(session.id))}
-                    >
+                    <DropdownMenuItem onClick={() => void archive()}>
                       <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
                       {t("session.archive")}
                     </DropdownMenuItem>
@@ -455,6 +493,14 @@ function GuestContent({
             {!actions.send && notice && <FieldError>{notice}</FieldError>}
           </div>
         </ImageOverlay>
+        <ArchiveDialog
+          open={archiving}
+          onClose={() => setArchiving(false)}
+          onConfirm={() => {
+            setArchiving(false);
+            void archive(true);
+          }}
+        />
         <RenameDialog
           session={renaming ? session : undefined}
           commands={commands}

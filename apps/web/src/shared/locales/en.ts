@@ -588,6 +588,8 @@ export const en = {
   "process.none": "No agent process",
   "session.renameTitle": "Rename conversation",
   "session.renameLabel": "Title",
+  "session.stopArchiveTitle": "Stop and archive?",
+  "session.stopArchive": "Stop and archive",
   "session.archive": "Archive",
   "session.stopProcess": "Stop",
   "session.startProcess": "Start",

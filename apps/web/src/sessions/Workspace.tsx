@@ -1,7 +1,16 @@
 import { create } from "@bufbuild/protobuf";
 import { Archive02Icon, PencilEdit02Icon, PinIcon, PinOffIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type Agent, mergePairings, ReachSchema, scopedId, usageId } from "@vandra/app";
+import {
+  type Agent,
+  decodeSession,
+  mergePairings,
+  ReachSchema,
+  SESSIONS,
+  SessionState,
+  scopedId,
+  usageId,
+} from "@vandra/app";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   AgentApp,
@@ -19,7 +28,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
-import { Toaster } from "@/components/ui/toast";
+import { Toaster, toast } from "@/components/ui/toast";
 import { FoldProvider } from "@/hooks/use-fold";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { NodeClient } from "../node/nodes.ts";
@@ -34,7 +43,9 @@ import { useBarEdge } from "../shared/shellBar.ts";
 import { useMessageLocale } from "../shared/useMessages.ts";
 import { AddMachinePage } from "./AddMachinePage.tsx";
 import { AllMachinesPage } from "./AllMachinesPage.tsx";
+import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { AreaSidebar } from "./AreaSidebar.tsx";
+import { observeStopped, stopAndArchive } from "./archive.ts";
 import { areaOf } from "./area.ts";
 import { projectPage } from "./barProjects.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
@@ -275,14 +286,52 @@ export function Workspace({
     Date.now(),
   );
   const [renaming, setRenaming] = useState<string>();
-  // Archiving waits for the running turn and needs the agent's record, so
-  // the menu offers it only to an idle session that has one; one that
-  // started meanwhile is refused and stays listed.
-  const archive = async (id: string) => {
-    const source = views.sessions.find((s) => s.id === id)!;
-    const out = await models.get(source.node.key)!.commands.archive(source.row.id);
-    if (out.accepted && location.hash === sidebarHref({ conversation: id }))
-      navigate({ kind: "home" });
+  const archiveLifetime = useRef(new AbortController());
+  useEffect(() => {
+    const lifetime = new AbortController();
+    archiveLifetime.current = lifetime;
+    return () => lifetime.abort();
+  }, []);
+  const [archiving, setArchiving] = useState<string>();
+  const archiveBusy = useRef(new Set<string>());
+  const archive = async (id: string, confirmed = false) => {
+    const source = views.sessions.find((s) => s.id === id);
+    if (!source || archiveBusy.current.has(id)) return;
+    const running = sessionRunning(source.row);
+    if (running && !confirmed) {
+      setArchiving(id);
+      return;
+    }
+    const model = models.get(source.node.key)!;
+    archiveBusy.current.add(id);
+    try {
+      const out = await stopAndArchive(
+        {
+          cancel: () => model.commands.cancel(source.row.id),
+          archive: () => model.commands.archive(source.row.id),
+        },
+        running
+          ? () =>
+              observeStopped(
+                model.client,
+                SESSIONS,
+                source.row.id,
+                (data) => {
+                  const row = decodeSession(data);
+                  return row.state === SessionState.IDLE && !sessionRunning(row);
+                },
+                archiveLifetime.current.signal,
+              )
+          : undefined,
+        archiveLifetime.current.signal,
+      );
+      if (!out.accepted) toast.add({ title: out.message });
+      else if (location.hash === sidebarHref({ conversation: id })) navigate({ kind: "home" });
+    } catch {
+      toast.add({ title: t("guest.unreachable") });
+    } finally {
+      archiveBusy.current.delete(id);
+    }
   };
   // renameArchive is the end of a conversation's menu, in the sidebar and
   // its header alike.
@@ -1059,6 +1108,15 @@ export function Workspace({
           navigate({ kind: "project", path, ...(addingOn === entryKey ? {} : { node: addingOn }) });
         }}
         onOpenPath={(path) => addAndOpen(path, addingOn)}
+      />
+      <ArchiveDialog
+        open={archiving !== undefined}
+        onClose={() => setArchiving(undefined)}
+        onConfirm={() => {
+          const id = archiving!;
+          setArchiving(undefined);
+          void archive(id, true);
+        }}
       />
       <RenameDialog
         session={views.sessions.find((s) => s.id === renaming)?.row}

@@ -600,6 +600,8 @@ export const ja = {
   "process.none": "エージェントプロセスなし",
   "session.renameTitle": "会話の名前を変更",
   "session.renameLabel": "タイトル",
+  "session.stopArchiveTitle": "停止してアーカイブしますか？",
+  "session.stopArchive": "停止してアーカイブ",
   "session.archive": "アーカイブ",
   "session.stopProcess": "停止",
   "session.startProcess": "開始",
