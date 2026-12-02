@@ -8,7 +8,12 @@ import { agentMark } from "./agentIcon.tsx";
 export type Mood = "looking" | "happy" | "sad" | "asleep";
 
 // Each agent's cap colour; the mark on it is drawn in --cap-mark.
-const caps: Record<string, string> = { claude: "#D97757", codex: "var(--ink)", pi: "var(--ink)" };
+const caps: Record<string, string> = {
+  claude: "#D97757",
+  codex: "var(--ink)",
+  pi: "var(--ink)",
+  omp: "var(--ink)",
+};
 
 // Critter is an agent drawn as a little creature in a cap of its colour,
 // the agent's mark on the front. One asleep is not there: a dashed outline.

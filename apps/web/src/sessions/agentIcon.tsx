@@ -36,6 +36,7 @@ const marks: Record<string, typeof BotIcon> = {
   claude: ClaudeIcon,
   codex: ChatGptIcon,
   pi: PiMark,
+  omp: PiMark,
   agy: Rocket01Icon,
 };
 
