@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
@@ -55,6 +56,7 @@ type tab struct {
 // viewer is one client looking at the page: it holds what it has not
 // sent yet, only the latest of each kind.
 type viewer struct {
+	device  keywire.Key
 	mu      sync.Mutex
 	pending map[string]*apppb.BrowserScreen
 	wake    chan struct{}

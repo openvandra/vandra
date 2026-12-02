@@ -84,6 +84,18 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 	if err != nil {
 		return nil, err
 	}
+	t.mu.Lock()
+	viewing := false
+	for v := range t.viewers {
+		if v.device == peer.Key && v.isViewing() {
+			viewing = true
+			break
+		}
+	}
+	t.mu.Unlock()
+	if !viewing {
+		return nil, &state.Rejection{Code: "forbidden", Message: "only an active viewer may copy this page"}
+	}
 	ctx, cancel := context.WithTimeout(ctx, browserCall)
 	defer cancel()
 	text, err := t.page.Copy(ctx)
@@ -173,6 +185,7 @@ func (bs *browsing) viewBrowser(ctx context.Context, peer keywire.Peer, payload 
 		return err
 	}
 	v := newViewer()
+	v.device = peer.Key
 	v.codecs = streamable(q.GetCodecs())
 	v.video = len(v.codecs) > 0
 	if err := t.watch(ctx, v); err != nil {

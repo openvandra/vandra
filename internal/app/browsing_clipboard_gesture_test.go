@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T) {
@@ -57,6 +59,20 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 	tab.viewers[requester] = struct{}{}
 	tab.viewers[other] = struct{}{}
 	tab.mu.Unlock()
+	selection, _ := proto.Marshal(&apppb.BrowserSelection{Tab: row.GetId()})
+	query := browserSelection{f.app.browse}
+	// An active viewer belonging to another device does not authorize this one.
+	requester.device = keywire.Key{99}
+	_, err = query.Query(ctx, member, selection)
+	refusedAs(t, "forbidden", err)
+	requester.device = member.Key
+	requester.setViewing(false)
+	_, err = query.Query(ctx, member, selection)
+	refusedAs(t, "forbidden", err)
+	requester.setViewing(true)
+	if _, err := query.Query(ctx, member, selection); err != nil {
+		t.Fatal(err)
+	}
 	clipboard := func(v *viewer) []string {
 		var texts []string
 		for _, s := range v.take() {
