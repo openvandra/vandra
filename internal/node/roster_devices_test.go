@@ -178,3 +178,21 @@ func TestStartupStatesExistingAppsNode(t *testing.T) {
 		t.Fatalf("app after startup: %+v", dev)
 	}
 }
+
+func TestDevicesPreserveRawOSMetadata(t *testing.T) {
+	d, err := loadTestDevices(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := osMeta("ios")
+	if string(meta) != "ios" {
+		t.Fatalf("OS-only metadata = %q, want raw ios", meta)
+	}
+	key := keywire.Key{5}
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: key, Name: "Phone", Meta: meta, Expires: d.now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if dev := deviceByKey(d, key); dev.OS != "ios" {
+		t.Fatalf("device OS = %q, want ios", dev.OS)
+	}
+}

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"encoding/json"
 	"runtime"
 
@@ -16,7 +17,7 @@ func osMeta(os string) []byte {
 	if os == "" {
 		return nil
 	}
-	return encodeDeviceMeta(deviceMetadata{OS: os})
+	return []byte(os)
 }
 
 func appMeta(node keywire.Key) []byte {
@@ -30,8 +31,8 @@ func encodeDeviceMeta(meta deviceMetadata) []byte {
 
 func decodeDeviceMeta(meta []byte) deviceMetadata {
 	var value deviceMetadata
-	if json.Unmarshal(meta, &value) != nil {
-		return deviceMetadata{}
+	if trimmed := bytes.TrimSpace(meta); len(trimmed) == 0 || trimmed[0] != '{' || json.Unmarshal(trimmed, &value) != nil {
+		return deviceMetadata{OS: string(meta)}
 	}
 	return value
 }
