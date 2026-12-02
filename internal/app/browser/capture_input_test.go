@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,7 +34,9 @@ func TestInputDoesNotWaitForOrQueueCaptureWakeups(t *testing.T) {
 			default:
 			}
 		} else {
-			applied.Add(1)
+			if strings.HasPrefix(request.Method, "Input.") {
+				applied.Add(1)
+			}
 			reply, _ := json.Marshal(message{ID: request.ID, Result: json.RawMessage(`{}`)})
 			replies <- reply
 		}

@@ -21,6 +21,7 @@ func (p *Page) wakeInput() {
 	if !streamed {
 		return
 	}
+	p.freshen()
 	p.mu.Lock()
 	if p.inputWaking || time.Since(p.inputActive) < changeEvery {
 		p.mu.Unlock()
