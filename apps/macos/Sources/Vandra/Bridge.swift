@@ -52,6 +52,21 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let error = body["error"] as? String else { return replyHandler(nil, "malformed error") }
             log?.write(error)
             replyHandler(nil, nil)
+        case "openPath":
+            guard let path = body["path"] as? String, let target = localTarget(path) else {
+                return replyHandler(nil, "invalid path")
+            }
+            switch target {
+            case .application(let url):
+                NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
+                    DispatchQueue.main.async { replyHandler(nil, error?.localizedDescription) }
+                }
+            case .folder(let url):
+                replyHandler(nil, NSWorkspace.shared.open(url) ? nil : "could not open the folder")
+            case .reveal(let url):
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+                replyHandler(nil, nil)
+            }
         case "copyFile", "saveFile":
             guard let link = body["url"] as? String, let url = pageBlob(link, of: origin),
                 let name = body["name"] as? String, (1...255).contains(name.utf8.count)
