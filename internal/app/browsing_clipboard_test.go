@@ -268,3 +268,20 @@ func TestBrowserClipboardGoesWithItsViewer(t *testing.T) {
 		t.Fatal("its copy's expiry still holds it")
 	}
 }
+
+// A copy that finishes after its viewer went, its query let through just
+// before, is not kept for it.
+func TestBrowserClipboardIsNotKeptForAViewerGone(t *testing.T) {
+	v := newViewer()
+	v.setViewing(true)
+	_, generation := v.viewingVersion()
+	v.leave()
+	if offered := v.offer(browser.Clip{Text: "t", HTML: "<b>t</b>"}, generation); offered.GetId() != 0 {
+		t.Fatal("offered a copy to a viewer gone")
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.copied != nil {
+		t.Fatal("kept a copy for a viewer gone")
+	}
+}
