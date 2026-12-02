@@ -63,6 +63,15 @@ func (v *viewer) offer(clip browser.Clip, generation uint64) *apppb.BrowserClipb
 	return out
 }
 
+// leave forgets what the viewer copied and was pasting, as it goes: its
+// copy's expiry would otherwise keep both, and the viewer, for a minute.
+func (v *viewer) leave() {
+	v.mu.Lock()
+	v.dropCopied()
+	v.pasting = nil
+	v.mu.Unlock()
+}
+
 // dropCopied forgets what the viewer copied; under its mu.
 func (v *viewer) dropCopied() {
 	if v.copied != nil {

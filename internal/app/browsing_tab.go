@@ -495,6 +495,7 @@ func (t *tab) unwatch(ctx context.Context, v *viewer) {
 	t.mu.Lock()
 	delete(t.viewers, v)
 	t.mu.Unlock()
+	v.leave()
 	_ = t.cast(ctx)
 	t.unstream(ctx)
 	// Without it, the others may all decode a codec preferred.

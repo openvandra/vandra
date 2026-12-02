@@ -3,6 +3,10 @@ package app
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -212,5 +216,55 @@ func TestBrowserPasteKeysAreDropped(t *testing.T) {
 		if err := page.input(context.Background(), newViewer(), &apppb.BrowserInput{Kind: &apppb.BrowserInput_Key{Key: key}}); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A viewer that goes leaves nothing behind: not its copy, its copy's
+// expiry, nor a paste under way.
+func TestBrowserClipboardGoesWithItsViewer(t *testing.T) {
+	dir := t.TempDir()
+	if from := os.Getenv("VANDRA_TEST_BROWSER_DIR"); from != "" {
+		if err := os.Symlink(filepath.Join(from, "chrome"), filepath.Join(dir, "chrome")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := browser.Find(dir); !ok {
+		t.Skip("no Chromium-based browser")
+	}
+	startsBrowsers(t)
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	site := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer site.Close()
+	row, err := f.app.browse.open(ctx, site.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := f.app.browse.tab(row.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := newViewer()
+	v.setViewing(true)
+	page.mu.Lock()
+	page.viewers[v] = struct{}{}
+	page.mu.Unlock()
+	_, generation := v.viewingVersion()
+	v.offer(browser.Clip{Text: "t", PNG: make([]byte, 1<<20)}, generation)
+	if _, _, err := v.pastePart(&apppb.BrowserClipboardPart{Id: 1, Type: "image/png", Data: make([]byte, clipboardPart)}); err != nil {
+		t.Fatal(err)
+	}
+	v.mu.Lock()
+	copied := v.copied
+	v.mu.Unlock()
+	page.unwatch(ctx, v)
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.copied != nil || v.pasting != nil {
+		t.Fatal("a viewer that went kept its clipboard")
+	}
+	if copied.expiry.Stop() {
+		t.Fatal("its copy's expiry still holds it")
 	}
 }
