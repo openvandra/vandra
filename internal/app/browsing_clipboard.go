@@ -24,11 +24,11 @@ const (
 var clipboardIDs atomic.Uint64
 
 // copiedClip is what a viewer copied with richer formats than its text,
-// for it alone to read while it views as it did then.
+// for it alone to read while it views as it did then, for copiedLife.
 type copiedClip struct {
 	id, generation uint64
-	clip           browser.Clip
-	at             time.Time
+	html, png      []byte
+	expiry         *time.Timer
 }
 
 // pastingClip is the paste a viewer is sending, part by part.
@@ -49,9 +49,26 @@ func (v *viewer) offer(clip browser.Clip, generation uint64) *apppb.BrowserClipb
 	if !v.viewing || v.viewingGeneration != generation {
 		return out
 	}
-	v.copied = &copiedClip{id: clipboardIDs.Add(1), generation: generation, clip: clip, at: time.Now()}
-	out.Id, out.HtmlSize, out.PngSize = v.copied.id, uint32(len(clip.HTML)), uint32(len(clip.PNG))
+	v.dropCopied()
+	c := &copiedClip{id: clipboardIDs.Add(1), generation: generation, html: []byte(clip.HTML), png: clip.PNG}
+	c.expiry = time.AfterFunc(copiedLife, func() {
+		v.mu.Lock()
+		if v.copied == c {
+			v.copied = nil
+		}
+		v.mu.Unlock()
+	})
+	v.copied = c
+	out.Id, out.HtmlSize, out.PngSize = c.id, uint32(len(c.html)), uint32(len(c.png))
 	return out
+}
+
+// dropCopied forgets what the viewer copied; under its mu.
+func (v *viewer) dropCopied() {
+	if v.copied != nil {
+		v.copied.expiry.Stop()
+		v.copied = nil
+	}
 }
 
 // copiedPart is part of a format of the viewer's copy id, if it may still
@@ -63,30 +80,26 @@ func (v *viewer) copiedPart(id uint64, typ string, offset uint32) ([]byte, bool)
 	if c == nil || c.id != id || !v.viewing || v.viewingGeneration != c.generation {
 		return nil, false
 	}
-	if time.Since(c.at) > copiedLife {
-		v.copied = nil
-		return nil, false
-	}
-	var data []byte
-	switch typ {
-	case "text/html":
-		data = []byte(c.clip.HTML)
-	case "image/png":
-		data = c.clip.PNG
+	data := c.png
+	if typ == "text/html" {
+		data = c.html
 	}
 	start := min(int(offset), len(data))
 	return data[start:min(start+clipboardPart, len(data))], true
 }
 
-// pastePart takes a part of the paste the viewer sends, on its input
-// goroutine; with the last, the paste is done.
+// pastePart takes a part of the paste the viewer sends; with the last,
+// the paste is done. A part of another paste than the one under way, or
+// past a limit, ends that paste.
 func (v *viewer) pastePart(p *apppb.BrowserClipboardPart) (browser.Clip, bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	limit, ok := browser.ClipboardLimits[p.GetType()]
-	if !ok || len(p.GetData()) > clipboardPart {
+	if !ok || len(p.GetData()) > clipboardPart || (v.pasting != nil && v.pasting.id != p.GetId()) {
 		v.pasting = nil
 		return browser.Clip{}, false, invalid("malformed clipboard part")
 	}
-	if v.pasting == nil || v.pasting.id != p.GetId() {
+	if v.pasting == nil {
 		v.pasting = &pastingClip{id: p.GetId(), formats: map[string][]byte{}}
 	}
 	f := v.pasting.formats

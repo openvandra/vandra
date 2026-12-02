@@ -55,6 +55,9 @@ type tab struct {
 
 // viewer is one client looking at the page: it holds what it has not
 // sent yet, only the latest of each kind.
+// maxTabViewers bounds the viewers of a page at once.
+const maxTabViewers = 16
+
 type viewer struct {
 	device  keywire.Key
 	mu      sync.Mutex
@@ -74,9 +77,9 @@ type viewer struct {
 	pieces     []*apppb.BrowserScreen
 	piecesSize int
 	keyed      bool
-	// copied is what it copied, for it to read; under mu.
-	copied *copiedClip
-	// pasting is what it is pasting, on its input goroutine.
+	// copied is what it copied, for it to read, and pasting what it is
+	// pasting; under mu, both dropped once it stops viewing.
+	copied  *copiedClip
 	pasting *pastingClip
 }
 
@@ -112,7 +115,8 @@ func (v *viewer) setViewing(viewing bool) {
 	v.viewing = viewing
 	if !viewing {
 		delete(v.pending, "clipboard")
-		v.copied = nil
+		v.dropCopied()
+		v.pasting = nil
 	}
 	v.mu.Unlock()
 }
@@ -407,6 +411,11 @@ func (t *tab) watched() bool {
 // that take it, else in frames.
 func (t *tab) watch(ctx context.Context, v *viewer) error {
 	t.mu.Lock()
+	// Each viewer may hold a copy and a paste of up to 13 MiB each.
+	if len(t.viewers) >= maxTabViewers {
+		t.mu.Unlock()
+		return &state.Rejection{Code: "limit", Message: "too many viewers of this page"}
+	}
 	t.viewers[v] = struct{}{}
 	for kind, s := range t.shown {
 		v.put(kind, s)

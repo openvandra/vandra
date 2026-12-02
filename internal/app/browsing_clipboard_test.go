@@ -109,8 +109,20 @@ func TestBrowserClipboardIsReadOnlyByTheViewerThatCopied(t *testing.T) {
 	_, err = read(keywire.Peer{Role: keywire.RoleGuest, Key: member.Key, Guest: &keywire.GuestPeer{}}, offered.GetId(), "text/html", 0)
 	refusedAs(t, "forbidden", err)
 	copier.mu.Lock()
-	copier.copied.at = time.Now().Add(-copiedLife - time.Second)
+	expired := copier.copied
 	copier.mu.Unlock()
+	expired.expiry.Reset(0)
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		copier.mu.Lock()
+		gone := copier.copied == nil
+		copier.mu.Unlock()
+		if gone {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an expired copy stayed")
+		}
+	}
 	_, err = read(member, offered.GetId(), "text/html", 0)
 	refusedAs(t, "forbidden", err)
 	// Once it stops viewing, even looking again does not give it back.
@@ -140,10 +152,20 @@ func TestBrowserPasteIsBoundedPerFormat(t *testing.T) {
 	if err != nil || !done || clip.Text != "xxx" || clip.HTML != "xx" || len(clip.PNG) != 1 {
 		t.Fatalf("pasted %+v %v: %v", clip, done, err)
 	}
-	// A new paste starts over.
+	// A part of another paste than the one under way ends it.
 	_, _, _ = part(2, "text/plain", 5, false)
+	if _, _, err := part(3, "text/plain", 1, true); err == nil {
+		t.Fatal("took a part of another paste")
+	}
 	if clip, _, _ := part(3, "text/plain", 1, true); clip.Text != "x" {
 		t.Fatalf("pasted %q", clip.Text)
+	}
+	// Nor does one under way survive the viewer's looking away.
+	v.setViewing(true)
+	_, _, _ = part(6, "text/plain", 5, false)
+	v.setViewing(false)
+	if v.pasting != nil {
+		t.Fatal("kept a paste once not viewing")
 	}
 	for _, bad := range []struct {
 		typ  string
