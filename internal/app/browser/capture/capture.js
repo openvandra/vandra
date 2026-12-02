@@ -41,7 +41,7 @@ const encoding = (codec, width, height, bitrate, fps) => ({
 // start streams a tab by a stream the worker gave for it, at width by
 // height device pixels, in the first of codecs this browser encodes so:
 // a tab's stream is that size, whatever its page's.
-globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs }) => {
+globalThis.start = async (tab, stream, { id, width, height, fps, encode, bitrate, codecs }) => {
   let codec;
   for (const c of codecs) {
     try {
@@ -71,11 +71,12 @@ globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs
   });
   const track = media.getVideoTracks()[0];
   const c = {
+    id,
     track,
     bitrate,
     // fps is what it encodes at most; the tab is captured at the stream's
     // rate whatever it is, as fewer frames captured hold back fresh ones.
-    fps,
+    fps: encode ?? fps,
     key: true,
     width: 0,
     height: 0,
@@ -169,17 +170,19 @@ globalThis.key = (tab) => {
 };
 
 // rate sets the bits a second a stream aims at.
-globalThis.rate = (tab, bitrate) => {
+// rate and fps are of the stream the Node started as id: one started since
+// is not changed for one before it.
+globalThis.rate = (tab, id, bitrate) => {
   const c = captures.get(tab);
-  if (!c || c.bitrate === bitrate) return;
+  if (!c || c.id !== id || c.bitrate === bitrate) return;
   c.bitrate = bitrate;
   c.configure();
 };
 
 // fps sets the frames a second a stream encodes at most.
-globalThis.fps = (tab, n) => {
+globalThis.fps = (tab, id, n) => {
   const c = captures.get(tab);
-  if (!c || c.fps === n) return;
+  if (!c || c.id !== id || c.fps === n) return;
   c.fps = n;
   c.configure();
 };

@@ -53,6 +53,10 @@ type tabStream struct {
 	fps     int
 	// hold is how long it stays stepped down after its encoder was slow.
 	hold time.Duration
+	// gen tells it from the streams before it; id is the browser's, once
+	// started: its changes name it, so none reaches a stream started since.
+	gen uint64
+	id  int64
 	// changed is when its bitrate last changed, keyed when a key piece
 	// was last asked for.
 	changed, keyed time.Time
@@ -148,15 +152,22 @@ func (t *tab) stream(ctx context.Context, again bool) bool {
 	if t.streaming.settle != nil {
 		t.streaming.settle.Stop()
 	}
-	t.streaming = tabStream{on: true, codecs: key, width: float64(vp.Width), height: float64(vp.Height), bitrate: p.rate, target: p.rate, changed: now, keyed: now, quality: quality, step: step, fps: p.fps, hold: hold}
+	t.streamGen++
+	gen := t.streamGen
+	t.streaming = tabStream{on: true, codecs: key, width: float64(vp.Width), height: float64(vp.Height), bitrate: p.rate, target: p.rate, changed: now, keyed: now, quality: quality, step: step, fps: p.fps, hold: hold, gen: gen}
 	t.mu.Unlock()
-	if err := t.page.Stream(ctx, p.width, p.height, p.rate, codecs, t.piece); err != nil {
+	// Its frames a second go with its start: a change made apart could
+	// come after a stream started since.
+	id, err := t.page.Stream(ctx, p.width, p.height, p.fps, p.rate, codecs, t.piece)
+	if err != nil {
 		t.streamEnded(ctx, err)
 		return false
 	}
-	if p.fps < 60 {
-		_ = t.page.StreamFPS(ctx, p.fps)
+	t.mu.Lock()
+	if t.streaming.gen == gen {
+		t.streaming.id = id
 	}
+	t.mu.Unlock()
 	return true
 }
 
@@ -216,9 +227,13 @@ func (t *tab) piece(p browser.Piece, err error) {
 		return
 	}
 	if p.Slow {
-		change := st.adapt(streamSignal{slow: true}, t.viewport, time.Now())
+		var change streamChange
+		if st.id != 0 {
+			change = st.adapt(streamSignal{slow: true}, t.viewport, time.Now())
+		}
+		id := st.id
 		t.mu.Unlock()
-		t.change(change, false)
+		t.change(id, change, false)
 		return
 	}
 	s := &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Video{Video: &apppb.BrowserVideo{
@@ -241,14 +256,20 @@ func (t *tab) piece(p browser.Piece, err error) {
 	if key {
 		st.keyed = now
 	}
-	change := st.adapt(streamSignal{behind: behind, pressed: pressed}, t.viewport, now)
+	// Until its start is known, it is not adapted: a change could not name
+	// it.
+	var change streamChange
+	if st.id != 0 {
+		change = st.adapt(streamSignal{behind: behind, pressed: pressed}, t.viewport, now)
+	}
+	id := st.id
 	t.mu.Unlock()
-	t.change(change, key)
+	t.change(id, change, key)
 }
 
-// change does what adapting the stream asked, and sends a key piece if
+// change does what adapting stream id asked, and sends a key piece if
 // key, off the browser's reading goroutine.
-func (t *tab) change(change streamChange, key bool) {
+func (t *tab) change(id int64, change streamChange, key bool) {
 	if key || change != (streamChange{}) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), browserCall)
@@ -258,10 +279,10 @@ func (t *tab) change(change streamChange, key bool) {
 				return
 			}
 			if change.fps > 0 {
-				_ = t.page.StreamFPS(ctx, change.fps)
+				_ = t.page.StreamFPS(ctx, id, change.fps)
 			}
 			if change.rate > 0 {
-				_ = t.page.StreamRate(ctx, change.rate)
+				_ = t.page.StreamRate(ctx, id, change.rate)
 			}
 			if key {
 				_ = t.page.StreamKey(ctx)

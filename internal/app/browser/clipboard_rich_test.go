@@ -32,7 +32,7 @@ func TestClipboardCarriesRichFormatsOnlyFromTheGesture(t *testing.T) {
 	p.Settle(ctx, time.Second)
 	// The browser's clipboard is reached through the capture extension's
 	// page, which a stream opens.
-	if err := p.Stream(ctx, 400, 300, 1_000_000, StreamCodecs, func(Piece, error) {}); err != nil {
+	if _, err := p.Stream(ctx, 400, 300, streamFPS, 1_000_000, StreamCodecs, func(Piece, error) {}); err != nil {
 		t.Skip("pages cannot be streamed here:", err)
 	}
 	defer func() { _ = p.Unstream(ctx) }()

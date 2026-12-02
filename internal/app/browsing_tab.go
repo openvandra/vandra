@@ -32,6 +32,8 @@ type tab struct {
 	row      *apppb.BrowserTab
 	viewers  map[*viewer]struct{}
 	viewport browser.Viewport
+	// streamGen counts the streams started, to tell them apart.
+	streamGen uint64
 	// shown is the latest of each kind of what the page looks like, for a
 	// viewer joining: its frame, dialog, cursor, caret and select list.
 	shown map[string]*apppb.BrowserScreen

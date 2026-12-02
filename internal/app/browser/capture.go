@@ -122,18 +122,20 @@ func (c *capturer) sessions() (worker, page string) {
 	return c.worker, c.page
 }
 
-// Stream streams the page's video at width by height device pixels, in
-// the first of codecs the browser encodes, passing each piece to piece,
-// which must not block, until Unstream or the stream ends, when it is
-// passed an error.
-func (p *Page) Stream(ctx context.Context, width, height, bitrate int, codecs []string, piece func(Piece, error)) error {
+// Stream streams the page's video at width by height device pixels,
+// encoded at fps frames a second at most, in the first of codecs the
+// browser encodes, passing each piece to piece, which must not block,
+// until Unstream or the stream ends, when it is passed an error. It
+// returns the stream's id, which its changes name.
+func (p *Page) Stream(ctx context.Context, width, height, fps, bitrate int, codecs []string, piece func(Piece, error)) (int64, error) {
+	fps = min(max(fps, 1), streamFPS)
 	b := p.b
 	c := &b.capture
 	c.order.Lock()
 	defer c.order.Unlock()
 	worker, err := b.loadCapture(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// A tab's stream is stopped before the worker gives another, and
 	// what the one before says once stopped goes to nobody.
@@ -148,30 +150,30 @@ func (p *Page) Stream(ctx context.Context, width, height, bitrate int, codecs []
 	}
 	var stream string
 	if err := b.evaluate(ctx, worker, fmt.Sprintf("streamOf(%q)", p.Target), &stream); err != nil {
-		return fmt.Errorf("%w: %w", ErrNoStream, err)
+		return 0, fmt.Errorf("%w: %w", ErrNoStream, err)
 	}
 	page, err = b.capturePage(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	c.mu.Lock()
-	c.streams[p.Target] = captureStream{id: id, piece: piece, fps: streamFPS}
+	c.streams[p.Target] = captureStream{id: id, piece: piece, fps: fps}
 	c.mu.Unlock()
-	opts, _ := json.Marshal(map[string]any{"id": id, "width": width, "height": height, "fps": streamFPS, "bitrate": bitrate, "codecs": codecs})
+	opts, _ := json.Marshal(map[string]any{"id": id, "width": width, "height": height, "fps": streamFPS, "encode": fps, "bitrate": bitrate, "codecs": codecs})
 	if err := b.evaluate(ctx, page, fmt.Sprintf("start(%q, %q, %s)", p.Target, stream, opts), nil); err != nil {
 		c.mu.Lock()
 		delete(c.streams, p.Target)
 		c.mu.Unlock()
-		return fmt.Errorf("%w: %w", ErrNoStream, err)
+		return 0, fmt.Errorf("%w: %w", ErrNoStream, err)
 	}
 	if err := p.watchChanges(ctx); err != nil {
 		c.mu.Lock()
 		delete(c.streams, p.Target)
 		c.mu.Unlock()
 		_ = b.evaluate(ctx, page, fmt.Sprintf("stop(%q)", p.Target), nil)
-		return fmt.Errorf("%w: %w", ErrNoStream, err)
+		return 0, fmt.Errorf("%w: %w", ErrNoStream, err)
 	}
-	return nil
+	return id, nil
 }
 
 // Unstream stops the page's stream, if one goes.
@@ -197,25 +199,27 @@ func (p *Page) StreamKey(ctx context.Context) error {
 	return p.b.evaluate(ctx, page, fmt.Sprintf("key(%q)", p.Target), nil)
 }
 
-// StreamFPS sets the frames a second the stream is encoded at, at most
-// streamFPS: the page is captured at that rate all the same.
-func (p *Page) StreamFPS(ctx context.Context, fps int) error {
+// StreamFPS sets the frames a second stream id is encoded at, at most
+// streamFPS: the page is captured at that rate all the same. A stream
+// started since is left as it is.
+func (p *Page) StreamFPS(ctx context.Context, id int64, fps int) error {
 	fps = min(max(fps, 1), streamFPS)
 	c := &p.b.capture
 	c.mu.Lock()
-	if s, ok := c.streams[p.Target]; ok {
+	if s, ok := c.streams[p.Target]; ok && s.id == id {
 		s.fps = fps
 		c.streams[p.Target] = s
 	}
 	page := c.page
 	c.mu.Unlock()
-	return p.b.evaluate(ctx, page, fmt.Sprintf("fps(%q, %d)", p.Target, fps), nil)
+	return p.b.evaluate(ctx, page, fmt.Sprintf("fps(%q, %d, %d)", p.Target, id, fps), nil)
 }
 
-// StreamRate sets the bits a second the stream aims at.
-func (p *Page) StreamRate(ctx context.Context, bitrate int) error {
+// StreamRate sets the bits a second stream id aims at; a stream started
+// since is left as it is.
+func (p *Page) StreamRate(ctx context.Context, id int64, bitrate int) error {
 	_, page := p.b.capture.sessions()
-	return p.b.evaluate(ctx, page, fmt.Sprintf("rate(%q, %d)", p.Target, bitrate), nil)
+	return p.b.evaluate(ctx, page, fmt.Sprintf("rate(%q, %d, %d)", p.Target, id, bitrate), nil)
 }
 
 // loadCapture loads the extension, once, and returns its worker's

@@ -67,7 +67,7 @@ func TestStreamRates(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := p.Stream(ctx, w, h, rate, codecs, func(piece Piece, err error) {
+			if _, err := p.Stream(ctx, w, h, fps, rate, codecs, func(piece Piece, err error) {
 				if err != nil {
 					return
 				}
@@ -81,11 +81,6 @@ func TestStreamRates(t *testing.T) {
 				mu.Unlock()
 			}); err != nil {
 				t.Fatal(err)
-			}
-			if fps < streamFPS {
-				if err := p.StreamFPS(ctx, fps); err != nil {
-					t.Fatal(err)
-				}
 			}
 			time.Sleep(time.Second)
 			mu.Lock()

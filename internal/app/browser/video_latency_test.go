@@ -35,7 +35,7 @@ func TestVideoLatency(t *testing.T) {
 	if err := p.SetViewport(ctx, Viewport{Width: 400, Height: 300, Scale: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Stream(ctx, 400, 300, 1_000_000, StreamCodecs, func(Piece, error) {}); err != nil {
+	if _, err := p.Stream(ctx, 400, 300, streamFPS, 1_000_000, StreamCodecs, func(Piece, error) {}); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = p.Unstream(ctx) }()
@@ -231,7 +231,7 @@ func TestStoppedAnimationLatency(t *testing.T) {
 	if err := p.SetViewport(ctx, Viewport{Width: 400, Height: 300, Scale: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Stream(ctx, 400, 300, 1_000_000, StreamCodecs, func(Piece, error) {}); err != nil {
+	if _, err := p.Stream(ctx, 400, 300, streamFPS, 1_000_000, StreamCodecs, func(Piece, error) {}); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = p.Unstream(ctx) }()
