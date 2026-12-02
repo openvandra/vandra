@@ -3,7 +3,6 @@ package node
 import (
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,15 +29,8 @@ func TestDiscoveryPublishesToEveryRelayAndWithdrawsOnStop(t *testing.T) {
 	}
 	pages(t, len(relays))
 	links, code, _, err := published.manager.Invite()
-	if err != nil || len(links) != 3 || !discovery.ValidReach(code) {
+	if err != nil || len(links) != 0 || !discovery.ValidReach(code) {
 		t.Fatalf("invite: %v, %q, %v", links, code, err)
-	}
-	slices.Sort(urls)
-	for i, relayURL := range urls {
-		inv := readInvite(t, links[i+1])
-		if inv.Via != relayURL || inv.Relay == [16]byte{} || inv.At != "" {
-			t.Fatalf("relay link: %s", links[i+1])
-		}
 	}
 	for _, relay := range relays {
 		relay.until(t, func() bool {
@@ -159,7 +151,7 @@ func TestDiscoveryTellsThePasswordWithoutDroppingTheReachCode(t *testing.T) {
 	client := &discovery.Client{}
 	pages(t, 1)
 	links, code, _, err := published.manager.Invite()
-	if err != nil || len(links) != 2 || !discovery.ValidReach(code) {
+	if err != nil || len(links) != 0 || !discovery.ValidReach(code) {
 		t.Fatalf("invite: %v, %q, %v", links, code, err)
 	}
 	mu.Lock()

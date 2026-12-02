@@ -62,7 +62,7 @@ func TestHTTPSReloadPublishesCurrentInfo(t *testing.T) {
 func TestHTTPSInvitesFollowRuntimeChanges(t *testing.T) {
 	ready := make(chan app.HTTPS, 1)
 	var devices app.Devices
-	n := start(t, shortDir(t), func(c *Config) {
+	start(t, shortDir(t), func(c *Config) {
 		c.hooks = &nodeHooks{
 			ready:      func(d app.Devices) { devices = d },
 			httpsReady: func(h app.HTTPS) { ready <- h },
@@ -72,17 +72,14 @@ func TestHTTPSInvitesFollowRuntimeChanges(t *testing.T) {
 	assertLinks := func(wantURL string) {
 		t.Helper()
 		links, _, _, err := devices.Invite()
-		wantCount := 2
+		wantCount := 0
 		if wantURL != "" {
-			wantCount = 3
+			wantCount = 2
 		}
 		if err != nil || len(links) != wantCount {
 			t.Fatalf("invite links: %v, %v", links, err)
 		}
-		if !strings.HasPrefix(links[0], strings.TrimSuffix(strings.Replace(n.url, "ws://", "http://", 1), "ws")+"#/networks/") {
-			t.Fatalf("plain invite changed: %v", links)
-		}
-		if wantURL != "" && !strings.HasPrefix(links[1], wantURL+"#/networks/") {
+		if wantURL != "" && !strings.HasPrefix(links[0], wantURL+"#/networks/") {
 			t.Fatalf("HTTPS invite: %v, want %s", links, wantURL)
 		}
 	}

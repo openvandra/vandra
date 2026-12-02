@@ -431,24 +431,28 @@ func Run(ctx context.Context, cfg Config) error {
 		return inviteBases(ln.Addr(), https.Info().URL, endpoints, lan.Info().URLs)
 	}
 
-	manager := &appDevices{devs: devs, pairings: waiting, invite: func() ([]string, string, time.Time, error) {
+	openPairing := func(local bool) ([]string, string, time.Time, error) {
 		inv, expires, err := hub.open(inviteTTL)
 		if err != nil {
 			return nil, "", time.Time{}, err
 		}
 		reach := ""
-		if len(publisher.Pages()) > 0 {
+		pages := publisher.Pages()
+		if len(pages) > 0 {
 			if reach, err = listing.reach(inviteTTL); err != nil {
 				return nil, "", time.Time{}, err
 			}
 		}
-		return pairingLinks(bases(), id, inv, "", publisher.Pages()...), reach, expires, nil
+		return pairingLinks(bases(), id, inv, "", local, network.RelayStatus(), pages...), reach, expires, nil
+	}
+	manager := &appDevices{devs: devs, pairings: waiting, invite: func() ([]string, string, time.Time, error) {
+		return openPairing(false)
 	}, handoff: func(session string) (string, []string, time.Time, error) {
 		inv, handoffID, expires, err := hub.openHandoff()
 		if err != nil {
 			return "", nil, time.Time{}, err
 		}
-		return handoffID, pairingLinks(bases(), id, inv, session, publisher.Pages()...), expires, nil
+		return handoffID, pairingLinks(bases(), id, inv, session, false, network.RelayStatus(), publisher.Pages()...), expires, nil
 	}}
 	application.Devices = manager
 	var updates *updateManager
@@ -473,7 +477,7 @@ func Run(ctx context.Context, cfg Config) error {
 		cfg.hooks.lanReady(lan)
 	}
 	printOut("Vandra is serving on %s\nPair a browser within %v by opening:\n  %s\n",
-		servingAddresses(bases()), inviteTTL, pairingLinks(bases(), id, startupInvite, "", publisher.Pages()...)[0])
+		servingAddresses(bases()), inviteTTL, pairingLinks(bases(), id, startupInvite, "", true, nil)[0])
 
 	var wg sync.WaitGroup
 	wg.Go(func() { endpoints.run(ctx) })
@@ -490,7 +494,7 @@ func Run(ctx context.Context, cfg Config) error {
 	errs := make(chan error, 4)
 	wg.Go(func() {
 		serveControl(ctx, control, func() string {
-			links, reach, _, _ := manager.Invite()
+			links, reach, _, _ := openPairing(true)
 			if reach != "" {
 				links = append(links, "code:"+reach)
 			}

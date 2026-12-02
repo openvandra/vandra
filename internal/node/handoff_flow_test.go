@@ -8,8 +8,10 @@ import (
 )
 
 func TestHandoffLetsOnePhoneInAsTemporary(t *testing.T) {
+	cfg := testHTTPSConfig(t)
+	writeCertificate(t, cfg, 1, "node.test")
 	published := &publications{}
-	n := startWith(t, shortDir(t), Config{hooks: published.hooks()})
+	n := startWith(t, shortDir(t), Config{HTTPS: cfg, hooks: published.hooks()})
 	session := strings.Repeat("a", 26)
 	id, links, _, err := published.manager.Handoff(session)
 	if err != nil || len(links) == 0 {

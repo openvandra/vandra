@@ -10,8 +10,10 @@ import (
 )
 
 func TestAppDevicesAnswerInviteAndRevoke(t *testing.T) {
+	cfg := testHTTPSConfig(t)
+	writeCertificate(t, cfg, 1, "node.test")
 	published := &publications{}
-	n := startWith(t, shortDir(t), Config{hooks: published.hooks()})
+	n := startWith(t, shortDir(t), Config{HTTPS: cfg, hooks: published.hooks()})
 	manager := published.manager
 	if manager == nil {
 		t.Fatal("application devices not set")
@@ -27,7 +29,7 @@ func TestAppDevicesAnswerInviteAndRevoke(t *testing.T) {
 	}
 	before := time.Now()
 	links, reach, expires, err := manager.Invite()
-	if err != nil || len(links) != 2 || !strings.HasPrefix(links[0], "http://127.0.0.1:") {
+	if err != nil || len(links) != 2 || !strings.HasPrefix(links[0], "https://node.test:") {
 		t.Fatalf("invite: %v, %v", links, err)
 	}
 	if reach != "" {
@@ -150,16 +152,13 @@ func TestAppDevicesInviteLinksEveryAddress(t *testing.T) {
 	published := &publications{}
 	start(t, shortDir(t), func(c *Config) { c.HTTPS, c.hooks = cfg, published.hooks() })
 	links, _, _, err := published.manager.Invite()
-	if err != nil || len(links) != 3 || !strings.HasPrefix(links[0], "http://127.0.0.1:") || !strings.HasPrefix(links[1], "https://node.test:") {
+	if err != nil || len(links) != 2 || !strings.HasPrefix(links[0], "https://node.test:") {
 		t.Fatalf("invite: %v, %v", links, err)
 	}
 	// With no Relay page, the official web app opens it, at the Node's
 	// HTTPS address, which its page may dial.
-	if web := readInvite(t, links[2]); !strings.HasPrefix(links[2], app.WebApp+"/#/") || web.At != readInvite(t, links[1]).At {
-		t.Fatalf("web app link: %s", links[2])
-	}
-	plain, secure := readInvite(t, links[0]), readInvite(t, links[1])
-	if plain.ID != secure.ID || plain.At == secure.At {
-		t.Fatalf("links carry different invites: %v", links)
+	direct, web := readInvite(t, links[0]), readInvite(t, links[1])
+	if !strings.HasPrefix(links[1], app.WebApp+"/#/") || web.At != direct.At || web.ID != direct.ID {
+		t.Fatalf("web app link does not target the same invite")
 	}
 }

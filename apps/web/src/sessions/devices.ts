@@ -99,34 +99,21 @@ export function lanUrls(urls: string[]) {
 }
 
 function loopback(link: string): boolean {
-  const host = parseLink(link)?.hostname.replace(/\.$/, "");
+  const host = parseLink(link)?.hostname;
   return (
     host === undefined ||
     host === "localhost" ||
-    host.endsWith(".localhost") ||
     host === "[::1]" ||
-    /^127(?:\.\d+){3}$/.test(host) ||
-    /^\[::ffff:7f[0-9a-f]{2}:/.test(host)
+    /^127\.\d+\.\d+\.\d+$/.test(host)
   );
-}
-
-function usableByPhone(link: string): boolean {
-  if (loopback(link)) return false;
-  try {
-    const { link: read } = parseTwin(link);
-    const target = read.kind === "invite" ? (read.invite.via ?? read.invite.at) : undefined;
-    return !target || !loopback(target);
-  } catch {
-    return true;
-  }
 }
 
 // phoneLinks are an invite's links another device could open, the one
 // scannable picks first: HTTPS, public names, .local and network addresses.
 export function phoneLinks(links: string[]): string[] {
-  const usable = links.filter(usableByPhone);
-  const first = scannable(usable);
-  return first ? [first, ...usable.filter((link) => link !== first)] : usable;
+  const first = scannable(links);
+  const rest = links.filter((link) => link !== first && !loopback(link));
+  return first ? [first, ...rest] : rest;
 }
 
 // sameOrigin is the phone link on the page's own origin, when this page

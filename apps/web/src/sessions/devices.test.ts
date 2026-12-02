@@ -153,28 +153,6 @@ describe("lanUrls", () => {
 });
 
 describe("phoneLinks", () => {
-  it("excludes hosted invites that send the phone back to itself", () => {
-    const bytes = (b: number, n = 32) => encode(new Uint8Array(n).fill(b));
-    const invite = (at: string) =>
-      formatInvite({
-        network: bytes(1),
-        id: bytes(3, 16),
-        key: bytes(2),
-        at,
-      });
-    const lan = twinLink("http://192.168.1.20:7878", invite("http://192.168.1.20:7878"));
-    const web = (at: string) => twinLink("https://app.example", invite(at));
-    expect(
-      phoneLinks([
-        web("http://127.0.1.2:7878"),
-        web("https://[::ffff:127.0.0.1]"),
-        "https://[::1]/#/networks/a",
-        lan,
-        web("https://node.example"),
-      ]),
-    ).toEqual([web("https://node.example"), lan]);
-  });
-
   it("offers every link another device could open, the scannable one first", () => {
     const links = [
       "http://127.0.0.1:7878/#/networks/a",

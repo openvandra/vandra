@@ -1,6 +1,7 @@
 package node
 
 import (
+	"net/netip"
 	"net/url"
 	"strings"
 
@@ -15,12 +16,9 @@ func inviteLink(id identity, inv keywire.Invite, open string) app.InviteLink {
 	return app.InviteLink{Network: id.Network, ID: inv.ID, Key: id.Keypair.Public, Secret: inv.Secret[:], Open: open}
 }
 
-// pairingLinks are an invite's https twins: on each of the Node's own
-// pages, saying where it is, then on each Relay page, by its relay; with
-// no Relay page, on the official web app, saying where the Node is, at an
-// https address of its own if it has one. Their links sit in the fragment,
-// which never reaches a server log. A page no link can name is left out.
-func pairingLinks(bases []string, id identity, inv keywire.Invite, open string, pages ...discovery.RelayPage) []string {
+// pairingLinks puts each invite on a page that can dial its Node. Only
+// the local command can offer a link to the Node's loopback listener.
+func pairingLinks(bases []string, id identity, inv keywire.Invite, open string, local bool, relays []keywire.RelayState, pages ...discovery.RelayPage) []string {
 	var links []string
 	add := func(page string, l app.InviteLink) {
 		twin := l.Twin(page)
@@ -28,32 +26,62 @@ func pairingLinks(bases []string, id identity, inv keywire.Invite, open string, 
 			links = append(links, twin)
 		}
 	}
+	https := ""
 	for _, base := range bases {
+		u, err := url.Parse(base)
+		if err != nil || u.Hostname() == "" {
+			continue
+		}
+		here := localPairingHost(u.Hostname())
+		if here && !local {
+			continue
+		}
 		page := origin(base)
 		l := inviteLink(id, inv, open)
 		l.At = page
 		add(page, l)
+		if !here && https == "" && u.Scheme == "https" {
+			https = page
+		}
 	}
-	relayed := len(links)
+	direct := len(links)
 	if node, ok := id.Roster.NodeOf(id.Keypair.Public); ok {
+		l := inviteLink(id, inv, open)
+		l.Relay = [16]byte(node)
 		for _, p := range pages {
-			l := inviteLink(id, inv, open)
-			l.Via, l.Relay = p.Relay, [16]byte(node)
+			page, pageErr := url.Parse(p.Page)
+			relay, relayErr := url.Parse(p.Relay)
+			if pageErr != nil || relayErr != nil || !local &&
+				(localPairingHost(page.Hostname()) || localPairingHost(relay.Hostname())) {
+				continue
+			}
+			l.Via = p.Relay
 			add(origin(p.Page), l)
 		}
-	}
-	if len(links) == relayed && len(bases) > 0 {
-		l := inviteLink(id, inv, open)
-		l.At = origin(bases[0])
-		for _, base := range bases {
-			if strings.HasPrefix(base, "https://") {
-				l.At = origin(base)
-				break
+		if len(links) == direct {
+			for _, relay := range relays {
+				u, err := url.Parse(relay.URL)
+				if relay.Connected && err == nil && u.Scheme == "wss" && !localPairingHost(u.Hostname()) {
+					l.Via = relay.URL
+					add(app.WebApp, l)
+					break
+				}
 			}
 		}
+	}
+	if len(links) == direct && https != "" {
+		l := inviteLink(id, inv, open)
+		l.At = https
 		add(app.WebApp, l)
 	}
 	return links
+}
+
+func localPairingHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	ip, _ := netip.ParseAddr(host)
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		ip.Unmap().IsLoopback() || ip.Unmap().IsUnspecified()
 }
 
 // origin is base's scheme and host, in lower case as links write them.
