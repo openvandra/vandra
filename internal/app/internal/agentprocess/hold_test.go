@@ -18,6 +18,7 @@ import (
 // stops when its input ends.
 func echo() {
 	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(make([]byte, 4096), maxAtomicInput+1)
 	for in.Scan() {
 		if in.Text() == "hang" {
 			time.Sleep(time.Hour)
@@ -388,5 +389,56 @@ func TestANodeBusyForAWhileKeepsItsHolder(t *testing.T) {
 	b, _ := io.ReadAll(h.Output())
 	if n := bytes.Count(b, []byte("echo a")); n != 10000 {
 		t.Fatalf("%d lines came through", n)
+	}
+}
+
+func TestIncompleteInputDoesNotReachTheAgentAfterReattachment(t *testing.T) {
+	h, spec := holdEcho(t, nil)
+	// One complete continuation frame followed by a truncated final frame:
+	// the same wire prefix left by a write deadline on a large command.
+	if err := writeFrame(h.conn, frameWritePart, bytes.Repeat([]byte("x"), maxChunk)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.conn.Write([]byte{frameWrite, 0, 0, 0, 32}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.conn.Write([]byte("partial")); err != nil {
+		t.Fatal(err)
+	}
+	h.Release()
+	again, err := Attach(context.Background(), spec.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { again.Kill(); again.Forget() })
+	if len(again.Input) != 0 {
+		t.Fatalf("incomplete input was logged: %d bytes", len(again.Input))
+	}
+	out := bufio.NewReader(again.Output())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := again.WriteContext(ctx, []byte("normal command\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLine(t, out); got != "echo normal command\n" {
+		t.Fatalf("reattached input was misframed: %d bytes", len(got))
+	}
+	// A complete multi-frame command still arrives as one intact input.
+	large := strings.Repeat("y", maxChunk+32) + "\n"
+	if err := again.WriteContext(ctx, []byte(large)); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLine(t, out); got != "echo "+large {
+		t.Fatalf("complete input was not preserved: %d bytes", len(got))
+	}
+}
+
+func TestAtomicInputRejectsAnOversizedMessageBeforeWriting(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeInput(&out, make([]byte, maxAtomicInput+1)); err == nil {
+		t.Fatal("oversized input accepted")
+	}
+	if out.Len() != 0 {
+		t.Fatal("oversized input sent a prefix")
 	}
 }

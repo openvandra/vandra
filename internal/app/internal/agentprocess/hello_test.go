@@ -13,9 +13,9 @@ func TestReplayLengthIsKnownOnlyWhereTheHolderSaysIt(t *testing.T) {
 		hello string
 		want  int
 	}{
-		{`{"v":1,"pid":1,"in":0,"out":12}`, 12},
-		{`{"v":1,"pid":1,"in":0,"out":0}`, 0},
-		{`{"v":1,"pid":1,"in":0}`, -1},
+		{`{"v":2,"pid":1,"in":0,"out":12}`, 12},
+		{`{"v":2,"pid":1,"in":0,"out":0}`, 0},
+		{`{"v":2,"pid":1,"in":0}`, -1},
 	} {
 		node, holder := net.Pipe()
 		go func() { _ = writeFrame(holder, frameHello, []byte(tc.hello)) }()

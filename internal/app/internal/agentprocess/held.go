@@ -265,7 +265,7 @@ func (h *Held) WriteContext(ctx context.Context, b []byte) error {
 			<-canceled
 		}
 	}()
-	err := writeChunks(h.conn, frameWrite, b)
+	err := writeInput(h.conn, b)
 	if err != nil {
 		_ = h.conn.Close()
 	}

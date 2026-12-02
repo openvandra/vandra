@@ -440,6 +440,7 @@ func (h *holder) serve(c net.Conn, served chan struct{}) {
 		h.dropLocked(c)
 		h.mu.Unlock()
 	}()
+	var pending []byte
 	for {
 		kind, b, err := readFrame(c)
 		if err != nil {
@@ -451,8 +452,26 @@ func (h *holder) serve(c net.Conn, served chan struct{}) {
 		if !current {
 			return
 		}
+		if len(pending) > 0 && kind != frameWrite && kind != frameWritePart {
+			return
+		}
+
 		switch kind {
+		case frameWritePart:
+			if len(pending)+len(b) > maxAtomicInput {
+				return
+			}
+			pending = append(pending, b...)
+
 		case frameWrite:
+			if len(pending) > 0 {
+				if len(pending)+len(b) > maxAtomicInput {
+					return
+				}
+				b = append(pending, b...)
+				pending = nil
+			}
+
 			h.mu.Lock()
 			h.keepIn(b)
 			h.mu.Unlock()

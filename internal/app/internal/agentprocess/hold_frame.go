@@ -11,15 +11,16 @@ import (
 // and that many bytes.
 const (
 	// From the Node.
-	frameWrite = 'w' // bytes for the agent's input
-	frameMark  = 'm' // the logs start again here, as a turn starts
-	frameTag   = 'g' // replaces what the Node keeps with the agent
-	frameClose = 'c' // closes the agent's input
-	frameTerm  = 't' // asks the agent's tree to stop
-	frameKill  = 'k' // kills the agent's tree
-	frameQuit  = 'q' // the Node has seen the exit: the holder may go
-	framePin   = 'p' // a key, a zero byte and output to keep until unpinned
-	frameUnpin = 'u' // the key of output no longer to keep
+	frameWritePart = 'a' // buffered input, committed by the following frameWrite
+	frameWrite     = 'w' // bytes for the agent's input
+	frameMark      = 'm' // the logs start again here, as a turn starts
+	frameTag       = 'g' // replaces what the Node keeps with the agent
+	frameClose     = 'c' // closes the agent's input
+	frameTerm      = 't' // asks the agent's tree to stop
+	frameKill      = 'k' // kills the agent's tree
+	frameQuit      = 'q' // the Node has seen the exit: the holder may go
+	framePin       = 'p' // a key, a zero byte and output to keep until unpinned
+	frameUnpin     = 'u' // the key of output no longer to keep
 
 	// From the holder.
 	frameHello  = 'h' // what it holds, as JSON
@@ -30,10 +31,13 @@ const (
 
 // holdVersion changes whenever frames change meaning; a Node attaches only
 // to holders of its own version.
-const holdVersion = 1
+const holdVersion = 2
 
 // maxChunk bounds one frame's bytes.
 const maxChunk = 1 << 20
+
+// maxAtomicInput bounds an input message assembled before forwarding.
+const maxAtomicInput = 64 << 20
 
 func writeFrame(w io.Writer, kind byte, b []byte) error {
 	if len(b) > maxChunk {
@@ -61,6 +65,20 @@ func writeChunks(w io.Writer, kind byte, b []byte) error {
 			return nil
 		}
 	}
+}
+
+// writeInput commits one whole input message only after its last frame arrives.
+func writeInput(w io.Writer, b []byte) error {
+	if len(b) > maxAtomicInput {
+		return errors.New("hold: input message too long")
+	}
+	for len(b) > maxChunk {
+		if err := writeFrame(w, frameWritePart, b[:maxChunk]); err != nil {
+			return err
+		}
+		b = b[maxChunk:]
+	}
+	return writeFrame(w, frameWrite, b)
 }
 
 var errFrame = errors.New("hold: frame too long")
