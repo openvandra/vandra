@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestPasteFallsBackToNativeInsertionWhenFrameFocusIsUnknown(t *testing.T) {
+func TestPasteDropsWhenInitialFocusDocumentChanged(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	replies := make(chan []byte, 1)
@@ -42,7 +42,7 @@ func TestPasteFallsBackToNativeInsertionWhenFrameFocusIsUnknown(t *testing.T) {
 	if err := p.Paste(ctx, "synthetic private text"); err != nil {
 		t.Fatal(err)
 	}
-	if !inserted {
-		t.Fatal("uncertain frame focus did not fall back to native insertion")
+	if inserted {
+		t.Fatal("changed initial focus received native insertion")
 	}
 }

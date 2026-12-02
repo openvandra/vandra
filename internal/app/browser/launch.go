@@ -298,6 +298,7 @@ type Page struct {
 	life context.Context
 	end  context.CancelFunc
 
+	clipboardMu sync.Mutex
 	mu          sync.Mutex
 	frame       func(Frame)
 	inputActive time.Time

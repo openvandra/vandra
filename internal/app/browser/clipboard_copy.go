@@ -18,6 +18,8 @@ func (p *Page) Copy(ctx context.Context) (string, error) {
 // ClipboardKey is called only for a viewer's copy/cut intent, never by Key.
 // The Node pulls at most one result, within one bounded gesture window.
 func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied bool, err error) {
+	p.clipboardMu.Lock()
+	defer p.clipboardMu.Unlock()
 	command := strings.ToLower(k.Key)
 	if command != "c" && command != "x" {
 		return "", false, errors.New("browser: not a clipboard key")
@@ -43,7 +45,7 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied boo
 			ID string `json:"objectId"`
 		} `json:"object"`
 	}
-	if target.page.Call(gesture, "DOM.resolveNode", map[string]any{"backendNodeId": target.backend, "objectGroup": clipboardObjects}, &main) != nil || main.Object.ID == "" {
+	if target.page.Call(gesture, "DOM.resolveNode", map[string]any{"backendNodeId": target.backend, "objectGroup": target.group}, &main) != nil || main.Object.ID == "" {
 		return "", false, nil
 	}
 	call := func(function string, args []map[string]any, out any) error {
@@ -78,13 +80,13 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied boo
 		return "", false, nil
 	}
 	var result *struct {
-		Text string `json:"text"`
+		Text *string `json:"text"`
 	}
-	if call("function(id){return window.__vandraClipboard.take(id)}", []map[string]any{{"value": token}}, &result) != nil || result == nil {
+	if call("function(id){return window.__vandraClipboard.take(id)}", []map[string]any{{"value": token}}, &result) != nil || result == nil || result.Text == nil {
 		return "", false, nil
 	}
-	if len(result.Text) > maxClipboard {
+	if len(*result.Text) > maxClipboard {
 		return "", false, errors.New("browser: clipboard text exceeds 1 MiB")
 	}
-	return result.Text, true, nil
+	return *result.Text, true, nil
 }

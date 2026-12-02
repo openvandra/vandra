@@ -18,6 +18,8 @@ var clipboard string
 // Paste offers text to the focused editor. Only a confirmed top-document
 // focus may update that document's virtual clipboard or receive its event.
 func (p *Page) Paste(ctx context.Context, text string) error {
+	p.clipboardMu.Lock()
+	defer p.clipboardMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -27,6 +29,9 @@ func (p *Page) Paste(ctx context.Context, text string) error {
 	target, cleanup := p.clipboardTarget(ctx, false)
 	defer cleanup()
 	if target == nil {
+		return nil
+	}
+	if target.native {
 		return p.Insert(ctx, text)
 	}
 	var result struct {

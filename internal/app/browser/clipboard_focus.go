@@ -2,20 +2,25 @@ package browser
 
 import (
 	"context"
+	"fmt"
+	"sync/atomic"
 	"time"
 )
 
-const clipboardObjects = "vandraClipboardFocus"
+var clipboardTransaction atomic.Uint64
 
 type clipboardDocument struct {
 	page    *Page
 	node    string
 	backend int
+	group   string
+	native  bool
 }
 
 // Resolve closed shadow roots and iframe owners through CDP, not page hooks.
 // Every returned object belongs to its document; navigation invalidates it.
 func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocument, func()) {
+	group := fmt.Sprintf("vandraClipboard-%d", clipboardTransaction.Add(1))
 	pages := []*Page{p}
 	var attached []string
 	cleanup := func() {
@@ -24,7 +29,7 @@ func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocu
 		released := map[string]bool{}
 		for _, page := range pages {
 			if !released[page.session] {
-				_ = page.Call(cctx, "Runtime.releaseObjectGroup", map[string]any{"objectGroup": clipboardObjects}, nil)
+				_ = page.Call(cctx, "Runtime.releaseObjectGroup", map[string]any{"objectGroup": group}, nil)
 				released[page.session] = true
 			}
 		}
@@ -50,7 +55,7 @@ func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocu
 			return false
 		}
 		active.Result = object{}
-		return page.Call(ctx, "Runtime.evaluate", map[string]any{"contextId": id, "expression": "document.activeElement", "objectGroup": clipboardObjects}, &active) == nil
+		return page.Call(ctx, "Runtime.evaluate", map[string]any{"contextId": id, "expression": "document.activeElement", "objectGroup": group}, &active) == nil
 	}
 	if !load() {
 		return nil, cleanup
@@ -78,7 +83,10 @@ func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocu
 			return nil, cleanup
 		}
 		if node.Name == "iframe" || node.Name == "frame" {
-			if !frames || node.Frame == "" {
+			if !frames {
+				return &clipboardDocument{native: true}, cleanup
+			}
+			if node.Frame == "" {
 				return nil, cleanup
 			}
 			child := &Page{b: p.b, session: page.session, frameID: node.Frame, life: p.life}
@@ -107,7 +115,7 @@ func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocu
 			}
 			continue
 		}
-		result := &clipboardDocument{page: page, node: active.Result.ID, backend: node.ID}
+		result := &clipboardDocument{page: page, node: active.Result.ID, backend: node.ID, group: group}
 		if len(node.Roots) == 0 {
 			return result, cleanup
 		}
@@ -117,11 +125,11 @@ func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocu
 		var root struct {
 			Object object `json:"object"`
 		}
-		if page.Call(ctx, "DOM.resolveNode", map[string]any{"backendNodeId": node.Roots[0].ID, "executionContextId": id, "objectGroup": clipboardObjects}, &root) != nil || root.Object.ID == "" {
+		if page.Call(ctx, "DOM.resolveNode", map[string]any{"backendNodeId": node.Roots[0].ID, "executionContextId": id, "objectGroup": group}, &root) != nil || root.Object.ID == "" {
 			return nil, cleanup
 		}
 		active.Result = object{}
-		if page.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": root.Object.ID, "functionDeclaration": "function(){return this.activeElement}", "objectGroup": clipboardObjects}, &active) != nil {
+		if page.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": root.Object.ID, "functionDeclaration": "function(){return this.activeElement}", "objectGroup": group}, &active) != nil {
 			return nil, cleanup
 		}
 		if active.Result.Subtype == "null" {

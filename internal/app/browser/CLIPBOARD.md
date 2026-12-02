@@ -12,7 +12,7 @@ Focused iframe documents, including out-of-process frames and closed-shadow
 iframe owners, are resolved through CDP. Paste validates the authorized
 isolated-world DOM object and delivers in the same evaluation. Navigation
 invalidates the object; delivery is dropped rather than retried in a new
-document. Unknown focus uses native text insertion.
+document. Unresolved focus drops the paste; confirmed frame focus uses native text insertion.
 
 Custom copy/cut handlers are observed through document-local DataTransfer
 hooks. A handler can bypass those hooks with methods from another realm.
@@ -21,3 +21,12 @@ nonempty; otherwise there is no result. This can return the selection rather
 than the handler's custom text, but does not accidentally clear the viewer's
 clipboard. An observed explicit empty write or clear remains supported.
 Images and rich clipboard formats are not synchronized.
+
+The main-world clipboard hook is writable by its page. A page can replace
+its begin/take methods and choose the text returned during the next viewer
+gesture, just as a copy handler can choose custom text. This does not grant
+a publication window or access to another origin: the Node pulls once from
+the targeted document object, rejects missing or malformed text, and enforces
+the 1 MiB limit. Copy and paste transactions are serialized per page and use
+separate CDP object groups. A paste whose authorized focus changes is dropped;
+native insertion is used only when frame focus was identified before delivery.
