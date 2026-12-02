@@ -98,22 +98,41 @@ export function lanUrls(urls: string[]) {
   );
 }
 
-function loopback(link: string): boolean {
-  const host = parseLink(link)?.hostname;
+function localOnly(host: string): boolean {
+  host = host.replace(/\.$/, "");
   return (
-    host === undefined ||
     host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "0.0.0.0" ||
+    host === "[::]" ||
     host === "[::1]" ||
-    /^127\.\d+\.\d+\.\d+$/.test(host)
+    /^127(?:\.\d+){3}$/.test(host) ||
+    /^\[::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]+|0:0)\]$/.test(host)
   );
+}
+
+function usableByPhone(link: string): boolean {
+  const url = parseLink(link);
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:") || localOnly(url.hostname))
+    return false;
+  try {
+    const { link: read } = parseTwin(link);
+    if (read.kind !== "invite") return true;
+    const target = read.invite.at ?? read.invite.via;
+    if (!target) return true;
+    const endpoint = parseLink(target);
+    return !!endpoint && !localOnly(endpoint.hostname);
+  } catch {
+    return true;
+  }
 }
 
 // phoneLinks are an invite's links another device could open, the one
 // scannable picks first: HTTPS, public names, .local and network addresses.
 export function phoneLinks(links: string[]): string[] {
-  const first = scannable(links);
-  const rest = links.filter((link) => link !== first && !loopback(link));
-  return first ? [first, ...rest] : rest;
+  const usable = links.filter(usableByPhone);
+  const first = scannable(usable);
+  return first ? [first, ...usable.filter((link) => link !== first)] : usable;
 }
 
 // sameOrigin is the phone link on the page's own origin, when this page

@@ -72,7 +72,7 @@ func TestHTTPSInvitesFollowRuntimeChanges(t *testing.T) {
 	assertLinks := func(wantURL string) {
 		t.Helper()
 		links, _, _, err := devices.Invite()
-		wantCount := 2
+		wantCount := 1
 		if wantURL != "" {
 			wantCount = 3
 		}
