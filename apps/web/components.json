@@ -23,7 +23,7 @@
   "menuAccent": "subtle",
   "registries": {
     "@bowl42": {
-      "url": "https://raw.githubusercontent.com/Bowl42/agentui/f7c14c08025d339115e19666bde773ca40251e4b/public/r/{name}.json"
+      "url": "https://raw.githubusercontent.com/Bowl42/agentui/bb8bcd286e6a1c5db2520acf0f1d5e79a57dac66/public/r/{name}.json"
     }
   }
 }

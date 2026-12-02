@@ -3063,10 +3063,11 @@ message BrowserAct {
   }
 }
 
-// Query "browser.selection" copies what is selected in page tab, for an
-// active viewer of it, and answers with what was copied.
+// Query "browser.selection" copies what is selected in page tab, or cuts
+// it, for an active viewer of it, and answers with what was copied.
 message BrowserSelection {
   string tab = 1;
+  bool cut = 2;
 }
 
 message BrowserSelected {

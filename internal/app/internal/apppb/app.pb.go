@@ -17472,11 +17472,12 @@ func (*BrowserAct_Close) isBrowserAct_Kind() {}
 
 func (*BrowserAct_Dark) isBrowserAct_Kind() {}
 
-// Query "browser.selection" copies what is selected in page tab, for an
-// active viewer of it, and answers with what was copied.
+// Query "browser.selection" copies what is selected in page tab, or cuts
+// it, for an active viewer of it, and answers with what was copied.
 type BrowserSelection struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Tab           string                 `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
+	Cut           bool                   `protobuf:"varint,2,opt,name=cut,proto3" json:"cut,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -17516,6 +17517,13 @@ func (x *BrowserSelection) GetTab() string {
 		return x.Tab
 	}
 	return ""
+}
+
+func (x *BrowserSelection) GetCut() bool {
+	if x != nil {
+		return x.Cut
+	}
+	return false
 }
 
 type BrowserSelected struct {
@@ -21399,9 +21407,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06reload\x18\x04 \x01(\bH\x00R\x06reload\x12\x16\n" +
 	"\x05close\x18\x05 \x01(\bH\x00R\x05close\x12\x14\n" +
 	"\x04dark\x18\x06 \x01(\bH\x00R\x04darkB\x06\n" +
-	"\x04kind\"$\n" +
+	"\x04kind\"6\n" +
 	"\x10BrowserSelection\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\"V\n" +
+	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x10\n" +
+	"\x03cut\x18\x02 \x01(\bR\x03cut\"V\n" +
 	"\x0fBrowserSelected\x12=\n" +
 	"\tclipboard\x18\x02 \x01(\v2\x1f.vandra.app.v1.BrowserClipboardR\tclipboardJ\x04\b\x01\x10\x02\"n\n" +
 	"\x10BrowserClipboard\x12\x12\n" +

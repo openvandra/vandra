@@ -183,4 +183,21 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 		tab.mu.Unlock()
 	}
 
+	// A cut from the menu answers with the selection and takes it out.
+	if err := tab.page.Evaluate(ctx, `window.pause=false;const i=document.getElementById('i');i.value='cut text';i.focus();i.select()`, nil); err != nil {
+		t.Fatal(err)
+	}
+	cut, _ := proto.Marshal(&apppb.BrowserSelection{Tab: row.GetId(), Cut: true})
+	data, err := query.Query(ctx, member, cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected apppb.BrowserSelected
+	if err := proto.Unmarshal(data, &selected); err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := tab.page.Evaluate(ctx, `document.getElementById('i').value`, &left); err != nil || selected.GetClipboard().GetText() != "cut text" || left != "" {
+		t.Fatalf("cut gave %q and left %q: %v", selected.GetClipboard().GetText(), left, err)
+	}
 }

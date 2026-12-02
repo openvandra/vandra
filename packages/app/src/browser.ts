@@ -47,9 +47,14 @@ export async function actOnBrowserPage(
   await client.query("browser.act", toBinary(ActSchema, create(ActSchema, { tab, kind })));
 }
 
-// copySelection copies what is selected in page tab, for this viewer.
-export async function copySelection(client: Remote, tab: string): Promise<BrowserClipboard> {
-  const args = toBinary(BrowserSelectionSchema, create(BrowserSelectionSchema, { tab }));
+// copySelection copies what is selected in page tab, or cuts it, for
+// this viewer.
+export async function copySelection(
+  client: Remote,
+  tab: string,
+  cut = false,
+): Promise<BrowserClipboard> {
+  const args = toBinary(BrowserSelectionSchema, create(BrowserSelectionSchema, { tab, cut }));
   const selected = fromBinary(BrowserSelectedSchema, await client.query("browser.selection", args));
   return selected.clipboard ?? create(BrowserClipboardSchema);
 }

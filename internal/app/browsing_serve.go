@@ -100,7 +100,11 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 	}
 	ctx, cancel := context.WithTimeout(ctx, browserCall)
 	defer cancel()
-	clip, err := t.page.Copy(ctx)
+	letter := "c"
+	if q.GetCut() {
+		letter = "x"
+	}
+	clip, _, err := t.page.ClipboardKey(ctx, browser.Key{Type: "rawKeyDown", Key: letter, Code: "Key" + strings.ToUpper(letter), KeyCode: int(strings.ToUpper(letter)[0])})
 	if err != nil {
 		return nil, err
 	}
