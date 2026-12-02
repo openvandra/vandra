@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -24,12 +25,14 @@ func loadTestDevicesID(t testing.TB, dir string) (*devices, identity, error) {
 	if err != nil {
 		return nil, identity{}, err
 	}
-	d, err := loadDevices(dir, id)
+	d, err := loadDevices(dir, id, newEndpointPublisher(dir, id, slog.Default()))
 	if err != nil {
 		return nil, identity{}, err
 	}
 	d.roster, err = keywire.OpenRoster(id.Network, &rosterFile{path: filepath.Join(dir, "roster.json")}, func() time.Time { return d.now() }, app.Domain)
 	d.renewal.Roster = d.roster
+	d.endpoints.id.Roster = d.roster
+	d.endpoints.id.Kit.Roster = d.roster
 	return d, id, err
 }
 
@@ -69,5 +72,12 @@ func failRosterWrites(t testing.TB, d *devices) func() {
 		t.Fatal(err)
 	}
 	d.renewal.Roster = d.roster
-	return func() { d.roster = before; d.renewal.Roster = before }
+	d.endpoints.id.Roster = d.roster
+	d.endpoints.id.Kit.Roster = d.roster
+	return func() {
+		d.roster = before
+		d.renewal.Roster = before
+		d.endpoints.id.Roster = before
+		d.endpoints.id.Kit.Roster = before
+	}
 }

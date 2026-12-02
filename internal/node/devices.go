@@ -26,7 +26,7 @@ const maxDevicesFile = 64 << 10
 type devices struct {
 	path         string
 	appPath      string
-	nodeKey      keywire.Key
+	endpoints    *endpointPublisher
 	appMu        sync.Mutex
 	now          func() time.Time
 	seenInterval time.Duration
@@ -57,15 +57,15 @@ type Device struct {
 	LastSeenMs int64  `json:"last_seen_ms,omitempty"`
 	App        bool   `json:"app,omitempty"`
 	Temporary  bool   `json:"temporary,omitempty"`
-	// Node names the Node stated in a desktop app's membership metadata.
+	// Node names the owner whose record identifies this app.
 	Node string `json:"node,omitempty"`
 	// NodeKey is that Node's static key, in hex.
 	NodeKey string `json:"node_key,omitempty"`
 }
 
-func loadDevices(dir string, id identity) (*devices, error) {
+func loadDevices(dir string, id identity, endpoints *endpointPublisher) (*devices, error) {
 	d := &devices{path: filepath.Join(dir, "seen.json"), appPath: filepath.Join(dir, "app-device.json"), now: time.Now, seenInterval: time.Hour,
-		nodeKey: id.Keypair.Public, roster: id.Roster, signer: id.Signer, seenKeys: map[keywire.Key]seenTime{}, live: map[keywire.Key]map[*keywire.Conn]struct{}{}}
+		endpoints: endpoints, roster: id.Roster, signer: id.Signer, seenKeys: map[keywire.Key]seenTime{}, live: map[keywire.Key]map[*keywire.Conn]struct{}{}}
 	d.renewal = nodekit.Renewal{Roster: d.roster, Signer: d.signer, Now: func() time.Time { return d.now() }}
 	if _, err := os.Stat(d.appPath); err == nil {
 		kp, err := loadAppKey(d.appPath)
@@ -75,13 +75,16 @@ func loadDevices(dir string, id identity) (*devices, error) {
 		d.app = kp.Public
 		for _, member := range d.roster.Members() {
 			if member.Key == d.app {
-				if _, err := d.grantMember(d.app, appDeviceName, appMeta(d.nodeKey)); err != nil {
+				if _, err := d.grantMember(d.app, appDeviceName, osMeta(nodeOS())); err != nil {
 					return nil, err
 				}
 				break
 			}
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if err := d.endpoints.setApp(d.app); err != nil {
 		return nil, err
 	}
 	f, err := os.Open(d.path)
@@ -127,16 +130,17 @@ func (d *devices) sorted() []Device {
 	members := d.roster.Members()
 	owners := map[string]keywire.Owner{}
 	for _, o := range d.roster.Owners() {
-		owners[o.NoiseKey.String()] = o
+		if app := decodeDeviceMeta(o.Meta).App; app != "" {
+			owners[app] = o
+		}
 	}
 	list := make([]Device, 0, len(members))
 	for _, m := range members {
 		os := metaOS(m.Meta)
 		dev := Device{Key: m.Key.String(), Name: m.Name, OS: os, PairedMs: int64(m.Seq), ExpiresMs: int64(m.ExpiresMs), LastSeenMs: d.seenKeys[m.Key].current, App: m.Key == d.app || m.Name == appDeviceName, Temporary: m.Temporary}
-		if dev.App {
-			if o, ok := owners[decodeDeviceMeta(m.Meta).Node]; ok {
-				dev.Node, dev.NodeKey = o.Name, o.NoiseKey.String()
-			}
+		if o, ok := owners[m.Key.String()]; ok {
+			dev.App = true
+			dev.Node, dev.NodeKey = o.Name, o.NoiseKey.String()
 		}
 		list = append(list, dev)
 	}

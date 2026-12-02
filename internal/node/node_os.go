@@ -9,8 +9,8 @@ import (
 )
 
 type deviceMetadata struct {
-	OS   string `json:"os,omitempty"`
-	Node string `json:"node,omitempty"`
+	OS  string `json:"os,omitempty"`
+	App string `json:"app,omitempty"`
 }
 
 func osMeta(os string) []byte {
@@ -20,8 +20,12 @@ func osMeta(os string) []byte {
 	return encodeDeviceMeta(deviceMetadata{OS: os})
 }
 
-func appMeta(node keywire.Key) []byte {
-	return encodeDeviceMeta(deviceMetadata{OS: nodeOS(), Node: node.String()})
+func nodeMeta(app keywire.Key) []byte {
+	meta := deviceMetadata{OS: nodeOS()}
+	if app != (keywire.Key{}) {
+		meta.App = app.String()
+	}
+	return encodeDeviceMeta(meta)
 }
 
 func encodeDeviceMeta(meta deviceMetadata) []byte {

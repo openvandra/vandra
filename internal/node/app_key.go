@@ -98,7 +98,7 @@ func (d *devices) appKey(id identity, url string, log *slog.Logger) (string, err
 	previous := d.app
 	recorded := previous == kp.Public
 	d.mu.Unlock()
-	changed, err = d.grantMember(kp.Public, appDeviceName, appMeta(d.nodeKey))
+	changed, err = d.grantMember(kp.Public, appDeviceName, osMeta(nodeOS()))
 	if err != nil {
 		return "", err
 	}
@@ -112,6 +112,9 @@ func (d *devices) appKey(id identity, url string, log *slog.Logger) (string, err
 		if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantRevoke, Noise: previous}); err != nil {
 			return "", err
 		}
+	}
+	if err := d.endpoints.setApp(kp.Public); err != nil {
+		return "", err
 	}
 	d.mu.Lock()
 	d.app = kp.Public

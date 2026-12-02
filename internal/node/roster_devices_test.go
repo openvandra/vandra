@@ -2,6 +2,7 @@ package node
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -145,7 +146,10 @@ func TestAppDevicesShowTheirNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := keywire.Key{9}
-	if err := d.roster.Grant(other, keywire.Grant{Kind: keywire.GrantMember, Noise: app, Name: appDeviceName, Meta: appMeta(keywire.Key{8}), Expires: time.Now().Add(time.Hour)}); err != nil {
+	if err := d.roster.Grant(other, keywire.Grant{Kind: keywire.GrantNode, Name: "Other node", Meta: nodeMeta(app)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.roster.Grant(other, keywire.Grant{Kind: keywire.GrantMember, Noise: app, Name: appDeviceName, Meta: osMeta(nodeOS()), Expires: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.seen(app); err != nil {
@@ -169,8 +173,11 @@ func TestStartupStatesExistingAppsNode(t *testing.T) {
 	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: kp.Public, Name: appDeviceName, Expires: d.now().Add(30 * 24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantNode, Name: id.name(), Meta: []byte("linux")}); err != nil {
+		t.Fatal(err)
+	}
 	id.Roster = d.roster
-	again, err := loadDevices(dir, id)
+	again, err := loadDevices(dir, id, newEndpointPublisher(dir, id, slog.Default()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,5 +209,65 @@ func TestOSMetadataUsesJSON(t *testing.T) {
 	}
 	if meta.OS != "ios" {
 		t.Fatalf("JSON OS = %q, want ios", meta.OS)
+	}
+}
+
+func TestMemberCannotClaimNode(t *testing.T) {
+	d, err := loadTestDevices(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := keywire.Key{17}
+	owner := d.roster.Owners()[0]
+	meta := []byte(`{"os":"macos","node":"` + owner.NoiseKey.String() + `","app":"` + key.String() + `"}`)
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: key, Name: appDeviceName, Meta: meta, Expires: d.now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if dev := deviceByKey(d, key); dev.Node != "" || dev.NodeKey != "" {
+		t.Fatalf("forged attribution: %+v", dev)
+	}
+}
+
+func TestAppOwnerDeclarationFollowsKeyLifecycle(t *testing.T) {
+	d, err := loadTestDevices(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := appKeyForTest(t, d)
+	if err := os.Remove(d.appPath); err != nil {
+		t.Fatal(err)
+	}
+	second := appKeyForTest(t, d)
+	if first.Public == second.Public {
+		t.Fatal("key did not change")
+	}
+	if err := d.endpoints.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeDeviceMeta(d.roster.Owners()[0].Meta).App; got != second.Public.String() {
+		t.Fatalf("owner app = %q", got)
+	}
+	if _, err := d.revoke(second.Public.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.endpoints.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeDeviceMeta(d.roster.Owners()[0].Meta).App; got != "" {
+		t.Fatalf("revoked app still declared: %q", got)
+	}
+}
+
+func TestRawOwnerOSMetadata(t *testing.T) {
+	d, err := loadTestDevices(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantNode, Name: "Legacy node", Meta: []byte("linux")}); err != nil {
+		t.Fatal(err)
+	}
+	owner := d.roster.Owners()[0]
+	if got := metaOS(owner.Meta); got != "linux" {
+		t.Fatalf("owner OS = %q", got)
 	}
 }

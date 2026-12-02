@@ -65,6 +65,9 @@ func (d *devices) revoke(prefix string) (string, error) {
 	changed = true
 	if isApp {
 		d.app = keywire.Key{}
+		if err := d.endpoints.setApp(keywire.Key{}); err != nil {
+			return "", err
+		}
 	}
 	delete(d.seenKeys, key)
 	if backup != "" {

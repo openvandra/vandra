@@ -132,7 +132,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	endpoints.setRelays(relays.URLs())
-	devs, err := loadDevices(cfg.Dir, id)
+	devs, err := loadDevices(cfg.Dir, id, endpoints)
 	if err != nil {
 		return err
 	}

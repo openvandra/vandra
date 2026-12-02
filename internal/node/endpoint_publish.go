@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/nodekit"
 	"github.com/Bowl42/vandra/internal/app"
 )
@@ -19,6 +20,7 @@ type endpointPublisher struct {
 	https     app.HTTPSInfo
 	lan       app.LANInfo
 	relays    []string
+	app       keywire.Key
 }
 
 func newEndpointPublisher(dir string, id identity, log *slog.Logger) *endpointPublisher {
@@ -60,12 +62,26 @@ func (p *endpointPublisher) setRelays(urls []string) {
 func (p *endpointPublisher) refresh() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.refreshLocked()
+}
+
+func (p *endpointPublisher) setApp(key keywire.Key) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.app = key
+	if err := p.refreshLocked(); err != nil {
+		return err
+	}
+	return p.publisher.Flush()
+}
+
+func (p *endpointPublisher) refreshLocked() error {
 	user, err := Endpoints(p.dir)
 	if err != nil {
 		return err
 	}
 	return p.publisher.Set(nodekit.Record{
-		Self:      nodekit.Self{Name: p.id.name(), Meta: osMeta(nodeOS())},
+		Self:      nodekit.Self{Name: p.id.name(), Meta: nodeMeta(p.app)},
 		Endpoints: nodeEndpoints(user, p.https, p.lan),
 		Relays:    p.relays,
 	})
