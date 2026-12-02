@@ -248,3 +248,29 @@ func TestRefreshLooksOnlyAtAgentsTheNodeHas(t *testing.T) {
 		t.Fatalf("refresh keeps %d entries", n)
 	}
 }
+
+func TestManagerPassesNativePatternsToFinder(t *testing.T) {
+	f, machine := newManagedWith(t, func(m *manager, _ *fakeMachine) {
+		m.native = func(r agentcatalog.Recipe) []string {
+			return []string{"/home/u/.local/bin/" + r.ID}
+		}
+	})
+	f.app.mgr.reconcile(f.ctx)
+	machine.mu.Lock()
+	autoQueries := append([]agentfind.Query(nil), machine.queries...)
+	machine.queries = nil
+	machine.mu.Unlock()
+	if len(autoQueries) == 0 || len(autoQueries[len(autoQueries)-1].Native) != 1 || autoQueries[len(autoQueries)-1].Native[0] != "/home/u/.local/bin/alpha" {
+		t.Fatalf("automatic query native = %+v", autoQueries)
+	}
+	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.app.mgr.reconcile(f.ctx)
+	machine.mu.Lock()
+	cfgQueries := append([]agentfind.Query(nil), machine.queries...)
+	machine.mu.Unlock()
+	if len(cfgQueries) == 0 || len(cfgQueries[len(cfgQueries)-1].Native) != 1 || cfgQueries[len(cfgQueries)-1].Native[0] != "/home/u/.local/bin/alpha" {
+		t.Fatalf("configured query native = %+v", cfgQueries)
+	}
+}

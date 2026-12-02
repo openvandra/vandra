@@ -47,6 +47,28 @@ func TestOmpMethodsByPlatform(t *testing.T) {
 	}
 }
 
+func TestRecipeNativePatterns(t *testing.T) {
+	none := func(string) string { return "" }
+	ompLinux, _ := Lookup("linux", "omp")
+	if got := ompLinux.Native("linux", "/home/u", none); len(got) != 1 || got[0] != filepath.Join("/home/u", ".local", "bin", "omp") {
+		t.Fatalf("linux omp native = %q", got)
+	}
+	ompWin, _ := Lookup("windows", "omp")
+	env := func(k string) string {
+		if k == "LOCALAPPDATA" {
+			return `/localappdata`
+		}
+		return ""
+	}
+	if got := ompWin.Native("windows", "/home/u", env); len(got) != 1 || got[0] != filepath.Join("/localappdata", "omp", "omp.exe") {
+		t.Fatalf("windows omp native = %q", got)
+	}
+	codex, _ := Lookup("linux", "codex")
+	if got := codex.Native("linux", "/home/u", none); len(got) != 0 {
+		t.Fatalf("codex has no native method, got %q", got)
+	}
+}
+
 func TestRequirementMinimum(t *testing.T) {
 	q := Requirement{Program: "node", Min: "22.19.0"}
 	for out, ok := range map[string]bool{"v22.19.0\n": true, "v24.1.0": true, "v22.18.1": false, "v20.6.0": false, "": false} {

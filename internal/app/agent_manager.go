@@ -82,6 +82,7 @@ type manager struct {
 	// published for this Node; nil for none and Method.Latest.
 	automatic bool
 	dirs      func(agentcatalog.Recipe) []string
+	native    func(agentcatalog.Recipe) []string
 	source    func(agentcatalog.Recipe, agentcatalog.Method) agentcatalog.Source
 	// plan plans installers; runPoke wakes the runner, and logs hold what
 	// installers print; tasks counts an agent's sessions with background

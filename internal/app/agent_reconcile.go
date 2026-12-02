@@ -102,7 +102,7 @@ func (m *manager) look(ctx context.Context, configs []*apppb.AgentConfig) map[st
 	}
 	for _, r := range m.catalog {
 		if m.automatic && r.Automatic && !has[r.ID] {
-			queries[r.ID] = agentfind.Query{Agent: r.ID, Names: r.Names, Dirs: m.recipeDirs(r)}
+			queries[r.ID] = agentfind.Query{Agent: r.ID, Names: r.Names, Dirs: m.recipeDirs(r), Native: m.recipeNative(r)}
 		}
 	}
 	found := map[string][]agentfind.Observation{}
@@ -146,7 +146,7 @@ func (m *manager) query(c *apppb.AgentConfig) agentfind.Query {
 			q.Names = []string{custom.GetExecutable()}
 		}
 	} else if r, ok := m.recipe(c.GetRecipe()); ok {
-		q.Names, q.Dirs = r.Names, m.recipeDirs(r)
+		q.Names, q.Dirs, q.Native = r.Names, m.recipeDirs(r), m.recipeNative(r)
 	}
 	if c.GetPath() != "" {
 		// The person's path alone, which nothing replaces.
@@ -206,6 +206,15 @@ func (m *manager) recipeDirs(r agentcatalog.Recipe) []string {
 		return nil
 	}
 	return m.dirs(r)
+}
+
+// recipeNative are the file patterns r's native installer puts its
+// programs at.
+func (m *manager) recipeNative(r agentcatalog.Recipe) []string {
+	if m.native == nil {
+		return nil
+	}
+	return m.native(r)
 }
 
 // addFound adds the agents given and the automatic catalog agents found

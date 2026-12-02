@@ -107,6 +107,7 @@ func (a *App) ownManager(c *AgentManagement) *manager {
 	m.check = fetcher.Check
 	m.newer = agentcatalog.Newer
 	m.dirs = func(r agentcatalog.Recipe) []string { return r.Dirs(goos, home, os.Getenv) }
+	m.native = func(r agentcatalog.Recipe) []string { return r.Native(goos, home, os.Getenv) }
 	m.source = func(r agentcatalog.Recipe, method agentcatalog.Method) agentcatalog.Source {
 		return method.LatestFor(r.Channel(home, os.Getenv))
 	}

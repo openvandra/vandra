@@ -57,6 +57,40 @@ func (r Recipe) Dirs(goos, home string, getenv func(string) string) []string {
 	return out
 }
 
+// Native are the file patterns r's native installer on goos puts its
+// programs at, for recognizing a native installation.
+func (r Recipe) Native(goos, home string, getenv func(string) string) []string {
+	hasNative := false
+	for _, m := range r.Methods {
+		if m.Method == native && m.On(goos) {
+			hasNative = true
+			break
+		}
+	}
+	if !hasNative {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, d := range nativeDirs[r.ID][goos] {
+		dir := expandDir(d, home, getenv)
+		if dir == "" {
+			continue
+		}
+		for _, name := range r.Names {
+			if goos == "windows" && filepath.Ext(name) == "" {
+				name += ".exe"
+			}
+			p := filepath.Join(dir, name)
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 func expandDir(d, home string, getenv func(string) string) string {
 	switch {
 	case strings.HasPrefix(d, "~/"):
