@@ -145,6 +145,13 @@ describe("bridges", () => {
     expect(fromBridgeValue("claude\u0002\u0000opus")).toBeUndefined();
   });
 
+  it("names an agent's own sign-in as its machine does, else by the agent", () => {
+    const signedIn = create(AgentSchema, { id: "codex", account: { label: "ChatGPT Plus" } });
+    const machine = { node: "n2", name: "Tower", engines: [codex], limits: new Map() };
+    expect(bridgeGroups([{ ...machine, agents: [signedIn] }])[0]?.label).toBe("ChatGPT Plus");
+    expect(bridgeGroups([machine])[0]?.label).toBe("Codex");
+  });
+
   it("takes a typed model id for the machine's agent and provider it was typed under", () => {
     const [own, viaOr] = bridgeGroups([
       { node: "n2", name: "Tower", engines: [codex], limits: new Map() },

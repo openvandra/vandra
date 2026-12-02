@@ -1,5 +1,5 @@
 import type { Remote } from "@bowl42/keywire/state";
-import { type Engine, listEngines, type Provider } from "@vandra/app";
+import { type Agent, type Engine, listEngines, type Provider } from "@vandra/app";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -19,6 +19,9 @@ export interface BridgeMachine {
   name: string;
   os?: string | undefined;
   engines: Engine[];
+  // agents are its agents as its own Node lists them, where this device
+  // mirrors it: how each is signed in.
+  agents?: Agent[];
   limits: PlanLimits;
 }
 
@@ -106,6 +109,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       name: entry.name,
       os: entry.os,
       engines: engines.get(entry.key) ?? [],
+      agents: models.get(entry.key)?.agents ?? [],
       limits: models.get(entry.key)?.limits ?? new Map(),
     }));
   return {

@@ -223,6 +223,10 @@ export function bridgeGroups(
           engine,
           known.find((a) => a.id === engine.agent),
         );
+        // Its own sign-in named as its machine names it, as this machine's
+        // agents are.
+        const account = m.agents?.find((a) => a.id === engine.agent)?.account;
+        if (account) agent.account = account;
         const on = current && current.bridge.node === m.node && current.bridge.engine === agent.id;
         const value = on
           ? { provider: current.bridge.engineProvider, model: current.model, effort: "" }
