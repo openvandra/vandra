@@ -5,25 +5,21 @@ import (
 	"time"
 )
 
-// mainFrameFocused authorizes exposing pasted text to the top document.
+// clipboardTarget resolves the focused element in a document-bound isolated world.
 // CDP resolves closed shadow roots that page scripts cannot inspect. Walking
 // that focus path also finds out-of-process iframe owners, which the main
 // session's Page.getFrameTree can omit. Unknown focus uses native insertion.
-func (p *Page) mainFrameFocused(ctx context.Context) bool {
+func (p *Page) clipboardTarget(ctx context.Context) (int, string) {
 	id, err := p.helperContext(ctx)
 	if err != nil || id == 0 {
-		return false
+		return 0, ""
 	}
 	var focused bool
 	if p.evaluate(ctx, id, "document.hasFocus()", &focused) != nil || !focused {
-		return false
+		return 0, ""
 	}
 	const group = "vandraPasteFocus"
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancel()
-		_ = p.Call(cleanup, "Runtime.releaseObjectGroup", map[string]any{"objectGroup": group}, nil)
-	}()
+
 	type object struct {
 		ID      string `json:"objectId"`
 		Subtype string `json:"subtype"`
@@ -32,12 +28,12 @@ func (p *Page) mainFrameFocused(ctx context.Context) bool {
 		Result object `json:"result"`
 	}
 	if p.Call(ctx, "Runtime.evaluate", map[string]any{"contextId": id, "expression": "document.activeElement", "objectGroup": group}, &active) != nil {
-		return false
+		return 0, ""
 	}
 	// Bound protocol work even for a page nesting many shadow roots.
 	for range 32 {
 		if active.Result.ID == "" {
-			return false
+			return 0, ""
 		}
 		var described struct {
 			Node struct {
@@ -48,30 +44,38 @@ func (p *Page) mainFrameFocused(ctx context.Context) bool {
 			} `json:"node"`
 		}
 		if p.Call(ctx, "DOM.describeNode", map[string]any{"objectId": active.Result.ID, "depth": 1, "pierce": true}, &described) != nil {
-			return false
+			return 0, ""
 		}
 		node := described.Node
 		if node.Name == "" || node.Name == "iframe" || node.Name == "frame" {
-			return false
+			return 0, ""
 		}
 		if len(node.Roots) == 0 {
-			return true
+			return id, active.Result.ID
 		}
 		if len(node.Roots) != 1 || node.Roots[0].ID == 0 {
-			return false
+			return 0, ""
 		}
 		var root struct {
 			Object object `json:"object"`
 		}
 		if p.Call(ctx, "DOM.resolveNode", map[string]any{"backendNodeId": node.Roots[0].ID, "executionContextId": id, "objectGroup": group}, &root) != nil || root.Object.ID == "" {
-			return false
+			return 0, ""
 		}
+		host := active.Result.ID
+		active.Result = object{}
 		if p.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": root.Object.ID, "functionDeclaration": "function(){return this.activeElement}", "objectGroup": group}, &active) != nil {
-			return false
+			return 0, ""
 		}
 		if active.Result.Subtype == "null" {
-			return true
+			return id, host
 		}
 	}
-	return false
+	return 0, ""
+}
+
+func (p *Page) releaseClipboardObjects(ctx context.Context) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	_ = p.Call(cleanup, "Runtime.releaseObjectGroup", map[string]any{"objectGroup": "vandraPasteFocus"}, nil)
 }

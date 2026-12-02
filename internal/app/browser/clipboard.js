@@ -79,6 +79,15 @@
     return pending;
   };
   for (const type of ["copy", "cut"]) window.addEventListener(type, capture, true);
+  window.addEventListener(
+    "paste",
+    (event) => {
+      const value = event.clipboardData?.getData("text/plain");
+      if (typeof value === "string" && new TextEncoder().encode(value).length <= limit)
+        text = value;
+    },
+    true,
+  );
   const api = navigator.clipboard;
   if (api) {
     api.writeText = async (value) => set(String(value));
@@ -105,21 +114,6 @@
       await pending.done;
       if (pending.error) throw pending.error;
       return text;
-    },
-    paste: (value) => {
-      let target = document.activeElement;
-      while (target?.shadowRoot?.activeElement) target = target.shadowRoot.activeElement;
-      // A paste from a viewer is not a new copy to broadcast back.
-      text = value;
-      const data = new DataTransfer();
-      data.setData("text/plain", value);
-      const event = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: data,
-      });
-      if ((target || document.body).dispatchEvent(event))
-        document.execCommand("insertText", false, value);
     },
   };
 })();

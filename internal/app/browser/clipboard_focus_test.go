@@ -28,6 +28,7 @@ func TestPasteFallsBackToNativeInsertionWhenFrameFocusIsUnknown(t *testing.T) {
 		switch request.Method {
 		case "Page.createIsolatedWorld":
 			reply.Error = &Error{Code: -32000, Message: "document changed"}
+		case "Runtime.releaseObjectGroup":
 		case "Input.insertText":
 			inserted = true
 		default:
