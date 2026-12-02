@@ -3,7 +3,7 @@ import { type Agent, type Engine, listEngines, type Provider } from "@vandra/app
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
-import type { PlanLimits } from "./planLimits.ts";
+import { networkLimits, type PlanLimits } from "./planLimits.ts";
 
 // BridgeNodes are the Network's machines a conversation can bridge to, or
 // start another on, and the Network's id.
@@ -110,7 +110,11 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       os: entry.os,
       engines: engines.get(entry.key) ?? [],
       agents: models.get(entry.key)?.agents ?? [],
-      limits: models.get(entry.key)?.limits ?? new Map(),
+      // An account is one plan wherever it ran; the sign-in stays this machine's.
+      limits: networkLimits(
+        models.get(entry.key)?.limits ?? new Map(),
+        [...models].flatMap(([k, m]) => (k === entry.key ? [] : [m.limits])),
+      ),
     }));
   return {
     node: here.entry.node ?? "",

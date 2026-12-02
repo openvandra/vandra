@@ -212,7 +212,16 @@ function Launch({
                 agent={agent}
                 agents={copy && agent ? [agent] : agents}
                 providers={providers}
-                {...(model ? { limits: networkLimits(model.limits, []) } : {})}
+                {...(model && machine
+                  ? {
+                      limits: networkLimits(
+                        model.limits,
+                        [...models].flatMap(([k, m]) =>
+                          k === machine.entry.key ? [] : [m.limits],
+                        ),
+                      ),
+                    }
+                  : {})}
                 value={{ provider: choice.provider, model: choice.model, effort: choice.effort }}
                 onAgentChange={(agentId) =>
                   onChange(
