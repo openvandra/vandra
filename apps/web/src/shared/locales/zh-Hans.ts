@@ -665,6 +665,7 @@ export const zhHans = {
   "machine.available": "{version} 可用",
   "machine.allTitle": "所有设备",
   "machine.versions": "版本",
+  "machine.checkAll": "检查所有机器的更新",
   "machine.updateAll": "更新全部 · {n}",
   "machine.vandraColumn": "Vandra",
   "machine.upToDate": "已是最新",

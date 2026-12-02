@@ -683,6 +683,7 @@ export const ja = {
   "machine.available": "{version} が利用可能",
   "machine.allTitle": "すべてのマシン",
   "machine.versions": "バージョン",
+  "machine.checkAll": "すべてのマシンの更新を確認",
   "machine.updateAll": "すべてを更新 · {n}",
   "machine.vandraColumn": "Vandra",
   "machine.upToDate": "最新",

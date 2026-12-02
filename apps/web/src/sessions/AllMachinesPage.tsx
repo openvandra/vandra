@@ -37,6 +37,7 @@ import type { NodeClient } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
+import { bulkCheck } from "./bulkCheck.ts";
 import {
   advance,
   answered,
@@ -64,6 +65,19 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
   const agents = useCollections(clients, AGENTS);
   const updates = useCollections(clients, UPDATE);
   const [sending, setSending] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
+  const checkAll = async () => {
+    setChecking(true);
+    setCheckErrors({});
+    try {
+      await bulkCheck(nodes, (key, answer) => {
+        if ("error" in answer) setCheckErrors((errors) => ({ ...errors, [key]: answer.error }));
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
   // refused are agents' updates the Node would not take, by machine and
   // agent; plan, the machines' own updates of the last "Update all".
   const [refused, setRefused] = useState<Record<string, string>>({});
@@ -144,6 +158,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
   );
   const count = vandra.length + agentUpdates.length;
   const updateAll = async () => {
+    setCheckErrors({});
     setSending(true);
     setRefused({});
     const asked: Record<string, string[]> = {};
@@ -219,17 +234,19 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
         <section className="flex flex-col gap-2">
           <div className="flex min-h-8 items-center gap-2 px-3">
             <h2 className="font-medium text-muted-foreground text-xs">{t("machine.versions")}</h2>
-            {count > 0 && (
-              <Button
-                size="xs"
-                variant="outline"
-                className="ms-auto"
-                disabled={underway(plan) || sending}
-                onClick={() => void updateAll()}
-              >
-                {t("machine.updateAll", { n: count })}
-              </Button>
-            )}
+            <Button
+              size="xs"
+              variant="outline"
+              className="ms-auto"
+              disabled={underway(plan) || sending || checking}
+              onClick={() => void (count > 0 ? updateAll() : checkAll())}
+            >
+              {checking
+                ? t("update.checking")
+                : count > 0
+                  ? t("machine.updateAll", { n: count })
+                  : t("machine.checkAll")}
+            </Button>
           </div>
           {/* A section each machine, its agents under it: a table of a
               column each agent scrolled sideways, on a phone and wider. */}
@@ -253,7 +270,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
                     <VandraCell
                       update={node.entry.state === "connected" ? update : undefined}
                       waiting={underway(plan, node.entry.key)}
-                      error={plan[node.entry.key]?.error}
+                      error={checkErrors[node.entry.key] ?? plan[node.entry.key]?.error}
                     />
                   </ItemMeta>
                 </Item>
@@ -289,7 +306,15 @@ function VandraCell({
   waiting: boolean;
   error: string | undefined;
 }) {
-  if (!update) return <span className="text-muted-foreground">—</span>;
+  if (!update)
+    return error ? (
+      <span className="inline-flex items-center gap-2">
+        <StatusMark tone="destructive" label={error} />
+        <span className="text-destructive">{t("agents.failed")}</span>
+      </span>
+    ) : (
+      <span className="text-muted-foreground">—</span>
+    );
   const status = updateStatus(update, (ms) => relative(ms));
   return (
     <span className="inline-flex items-center gap-2">

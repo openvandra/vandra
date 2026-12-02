@@ -673,6 +673,7 @@ export const ko = {
   "machine.available": "{version} 사용 가능",
   "machine.allTitle": "모든 기기",
   "machine.versions": "버전",
+  "machine.checkAll": "모든 기기 업데이트 확인",
   "machine.updateAll": "모두 업데이트 · {n}",
   "machine.vandraColumn": "Vandra",
   "machine.upToDate": "최신 버전",

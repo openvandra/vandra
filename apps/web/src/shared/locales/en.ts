@@ -671,6 +671,7 @@ export const en = {
   "machine.available": "{version} available",
   "machine.allTitle": "All machines",
   "machine.versions": "Versions",
+  "machine.checkAll": "Check all for updates",
   "machine.updateAll": "Update all · {n}",
   "machine.vandraColumn": "Vandra",
   "machine.upToDate": "Up to date",
