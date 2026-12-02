@@ -27,15 +27,16 @@ import (
 var capture embed.FS
 
 // The codecs pages are streamed in, as WebCodecs names them: H.264,
-// where the machine encodes it, else VP9.
+// where the machine encodes it, else VP9; AV1, to save data.
 const (
 	H264 = "avc1.640034"
 	VP9  = "vp09.00.10.08"
+	AV1  = "av01.0.08M.08"
 )
 
 // StreamCodecs are the codecs pages are streamed in, the one preferred
 // first.
-var StreamCodecs = []string{H264, VP9}
+var StreamCodecs = []string{H264, VP9, AV1}
 
 const (
 	// streamFPS is the frames a second a stream goes at, at most.

@@ -188,7 +188,7 @@ func TestAViewerBehindWaitsForAKeyPiece(t *testing.T) {
 
 func TestViewersAreStreamedInACodecTheyAllDecode(t *testing.T) {
 	both, vp9, frames := newViewer(), newViewer(), newViewer()
-	both.codecs = streamable([]string{browser.VP9, "av01.0.08M.08", browser.H264})
+	both.codecs = streamable([]string{browser.VP9, "hev1.1.6.L93.B0", browser.H264})
 	vp9.codecs = streamable([]string{browser.VP9})
 	for _, v := range []*viewer{both, vp9} {
 		v.video = true

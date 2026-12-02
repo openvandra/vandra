@@ -121,9 +121,9 @@ func (t *tab) stream(ctx context.Context, again bool) bool {
 	for v := range t.viewers {
 		wanted = wanted || v.video
 	}
-	codecs := t.codecsLocked()
-	key := strings.Join(codecs, " ")
 	quality := t.qualityLocked()
+	codecs := codecsFor(quality, t.codecsLocked())
+	key := strings.Join(codecs, " ")
 	if t.ended || !wanted || (t.streaming.on && !again && t.streaming.codecs == key && t.streaming.quality == quality) {
 		t.mu.Unlock()
 		return false

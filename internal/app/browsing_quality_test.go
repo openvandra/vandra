@@ -94,3 +94,17 @@ func TestBrowserQualityAutoStepsBeforeBlurring(t *testing.T) {
 		t.Fatalf("sharp behind %+v", c)
 	}
 }
+
+func TestBrowserQualityCodecs(t *testing.T) {
+	all := []string{browser.H264, browser.VP9, browser.AV1}
+	if got := codecsFor(saveData, all); got[0] != browser.AV1 || len(got) != 3 {
+		t.Fatalf("saving data: %v", got)
+	}
+	if got := codecsFor(auto, all); got[0] != browser.H264 {
+		t.Fatalf("auto: %v", got)
+	}
+	// Without every viewer's AV1, saving data takes what they decode.
+	if got := codecsFor(saveData, []string{browser.H264}); len(got) != 1 || got[0] != browser.H264 {
+		t.Fatalf("saving data without AV1: %v", got)
+	}
+}

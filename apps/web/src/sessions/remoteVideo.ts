@@ -3,7 +3,7 @@ import type { BrowserVideo } from "@vandra/app";
 // STREAM_CODECS are the codecs the Node streams pages in: H.264, where
 // its machine encodes it, else VP9. H.264 comes in Annex B, needing no
 // description.
-const STREAM_CODECS = ["avc1.640034", "vp09.00.10.08"];
+const STREAM_CODECS = ["avc1.640034", "vp09.00.10.08", "av01.0.08M.08"];
 
 let decodable: Promise<string[]> | undefined;
 

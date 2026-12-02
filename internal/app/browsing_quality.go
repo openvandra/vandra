@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
@@ -97,4 +99,16 @@ func plan(q apppb.BrowserQuality, step int, vp browser.Viewport) streamPlan {
 		rate = streamRate(w, h) * fps / 60
 	}
 	return streamPlan{width: w, height: h, fps: fps, rate: rate}
+}
+
+// codecsFor are codecs ordered for quality q. Saving data, AV1 goes first
+// where every viewer decodes it: it took about half the bits for text and
+// kept its frames where H.264 dropped them, for more of the Node's
+// processor, as the browser encodes it in software. Otherwise H.264,
+// which the machine encodes, stays first and AV1 last.
+func codecsFor(q apppb.BrowserQuality, codecs []string) []string {
+	if q != saveData || !slices.Contains(codecs, browser.AV1) {
+		return codecs
+	}
+	return append([]string{browser.AV1}, slices.DeleteFunc(slices.Clone(codecs), func(c string) bool { return c == browser.AV1 })...)
 }
