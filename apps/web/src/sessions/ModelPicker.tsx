@@ -666,6 +666,9 @@ export function ModelPicker({
                 icon: agentIcon(a.id),
               })),
               scope: scope.id,
+              ...(machineOf(here)
+                ? { scopesSubtitle: t("model.installedOn", { machine: machineOf(here)!.name }) }
+                : {}),
               onScopeChange: (id: string) => {
                 setScopeShown({ over: agent.id, id });
                 setPlaceShown(undefined);

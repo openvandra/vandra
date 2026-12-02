@@ -806,6 +806,7 @@ export const en = {
   "model.otherUse": "Use",
   "model.machines": "Machines",
   "model.on": "On {machine}",
+  "model.installedOn": "Installed on {machine}",
   "model.providersOne": "1 provider",
   "model.providers": "{count} providers",
   "model.bridgeFailed": "Could not bridge to that agent",

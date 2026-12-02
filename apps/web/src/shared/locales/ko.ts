@@ -808,6 +808,7 @@ export const ko = {
   "model.otherUse": "사용",
   "model.machines": "머신",
   "model.on": "{machine}에서",
+  "model.installedOn": "{machine}에 설치됨",
   "model.providersOne": "제공업체 1개",
   "model.providers": "제공업체 {count}개",
   "model.bridgeFailed": "Could not bridge to that agent",

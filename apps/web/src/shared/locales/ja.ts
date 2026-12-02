@@ -819,6 +819,7 @@ export const ja = {
   "model.otherUse": "使用",
   "model.machines": "マシン",
   "model.on": "{machine} 上",
+  "model.installedOn": "{machine} にインストール済み",
   "model.providersOne": "プロバイダー 1 件",
   "model.providers": "プロバイダー {count} 件",
   "model.bridgeFailed": "そのエージェントへのブリッジに失敗しました",

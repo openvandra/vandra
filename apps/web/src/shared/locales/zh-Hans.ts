@@ -796,6 +796,7 @@ export const zhHans = {
   "model.otherUse": "使用",
   "model.machines": "机器",
   "model.on": "在 {machine} 上",
+  "model.installedOn": "已安装在 {machine}",
   "model.providersOne": "1 个提供商",
   "model.providers": "{count} 个提供商",
   "model.bridgeFailed": "无法桥接到该代理",
