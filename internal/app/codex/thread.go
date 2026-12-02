@@ -119,15 +119,16 @@ func (t threadReply) check(s app.SessionRef, resumed bool) error {
 
 // thread starts s's Codex thread, or forks the one it copies, binding the
 // new thread to the session before using it; or it resumes s's thread on
-// this connection, with s's provider. It returns the thread's id.
-func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Output) (string, error) {
+// this connection, with s's provider. When following an existing turn, it
+// keeps that thread and its provider. It returns the thread's id.
+func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Output, following bool) (string, error) {
 	want := providerID(s.Provider)
 	if s.Native != "" {
 		a.mu.Lock()
 		applied, loaded := a.loaded[s.Native]
 		loaded = loaded && a.rpc == r
 		a.mu.Unlock()
-		if loaded && fits(applied, want) {
+		if loaded && (following || fits(applied, want)) {
 			return s.Native, nil
 		}
 		if loaded {
@@ -140,7 +141,9 @@ func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Ou
 		return "", err
 	}
 	params := threadPolicy(s)
-	withProvider(params, s.Provider)
+	if !following {
+		withProvider(params, s.Provider)
+	}
 	method := "thread/start"
 	switch {
 	case s.Native != "":
@@ -160,7 +163,7 @@ func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Ou
 	if method == "thread/start" && len(s.Tools) > 0 {
 		params["dynamicTools"] = dynamicTools(s.Tools)
 	}
-	if want == "" && method != "thread/start" {
+	if !following && want == "" && method != "thread/start" {
 		// Named, or Codex takes the provider the thread last ran with,
 		// which may be one Vandra defined for it alone.
 		c, err := readConfig(ctx, r, s.Cwd)
@@ -173,7 +176,7 @@ func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Ou
 	if err := r.call(ctx, method, params, &t); err != nil {
 		return "", err
 	}
-	if method == "thread/resume" && !fits(t.ModelProvider, want) {
+	if !following && method == "thread/resume" && !fits(t.ModelProvider, want) {
 		// Loaded since before, as a connection that has gone left it, it
 		// kept the provider it had: let it go and resume it again.
 		if err := a.unload(ctx, r, s.Native); err != nil {
@@ -208,7 +211,7 @@ func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Ou
 			}
 		}
 	}
-	if !fits(t.ModelProvider, want) {
+	if !following && !fits(t.ModelProvider, want) {
 		return "", fmt.Errorf("codex: the thread runs with provider %q: another client may have it open", t.ModelProvider)
 	}
 	if err := t.check(s, method == "thread/resume"); err != nil {

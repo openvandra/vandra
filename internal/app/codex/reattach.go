@@ -25,7 +25,7 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	msgs, stop := r.subscribe(s.Native, provider)
 	defer stop()
-	thread, err := a.thread(ctx, r, s, out)
+	thread, err := a.thread(ctx, r, s, out, true)
 	if err != nil {
 		return err
 	}

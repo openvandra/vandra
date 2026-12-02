@@ -15,7 +15,7 @@ func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) e
 	if err != nil {
 		return err
 	}
-	thread, err := a.thread(ctx, r, s, out)
+	thread, err := a.thread(ctx, r, s, out, false)
 	if err != nil {
 		return err
 	}

@@ -30,7 +30,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if err != nil {
 		return err
 	}
-	thread, err := a.thread(ctx, r, s, out)
+	thread, err := a.thread(ctx, r, s, out, false)
 	if err != nil {
 		return err
 	}

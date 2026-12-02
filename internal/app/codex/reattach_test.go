@@ -13,7 +13,7 @@ import (
 
 // detachDuring starts prompt as a turn and stops the Node for a while once
 // the turn shows something; it returns the session as bound.
-func detachDuring(t *testing.T, a *Agent, prompt string) app.SessionRef {
+func detachDuring(t *testing.T, a *Agent, s app.SessionRef, prompt string) app.SessionRef {
 	t.Helper()
 	began := make(chan struct{}, 1)
 	r := &recorder{onLive: func() {
@@ -24,7 +24,6 @@ func detachDuring(t *testing.T, a *Agent, prompt string) app.SessionRef {
 	}}
 	c, stop := context.WithCancelCause(ctx(t))
 	errc := make(chan error, 1)
-	s := session
 	s.Turn = "synthetic-session/1"
 	go func() { errc <- a.Turn(c, s, app.Prompt{Text: prompt}, r) }()
 	<-began
@@ -52,7 +51,7 @@ func (s *server) activeTurn() string {
 
 func TestADetachedTurnCarriesOnAndIsFollowedAgain(t *testing.T) {
 	a, s := newServer(t)
-	bound := detachDuring(t, a, "stubborn")
+	bound := detachDuring(t, a, session, "stubborn")
 	s.mu.Lock()
 	interrupts := len(s.interrupts)
 	s.mu.Unlock()
@@ -78,7 +77,7 @@ func TestADetachedTurnCarriesOnAndIsFollowedAgain(t *testing.T) {
 
 func TestATurnThatEndedMeanwhileEndsAsItDid(t *testing.T) {
 	a, s := newServer(t)
-	bound := detachDuring(t, a, "stubborn")
+	bound := detachDuring(t, a, session, "stubborn")
 	s.done(s.activeTurn(), "failed", "model unavailable")
 	err := nextNode(t, a).Reattach(ctx(t), bound, &recorder{})
 	if err == nil || !strings.Contains(err.Error(), "model unavailable") {
@@ -107,5 +106,51 @@ func TestATurnNeverStartedIsNotTakenForTheOneBefore(t *testing.T) {
 	next.Native, next.Turn = r.bound[0], "synthetic-session/2"
 	if err := nextNode(t, a).Reattach(ctx(t), next, &recorder{}); !errors.Is(err, app.ErrNoTurn) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// A provider selected for the next turn must not replace or end the turn
+// that survived the Node, which still runs with its original provider.
+func TestReattachKeepsATurnRunningOnItsEarlierProvider(t *testing.T) {
+	a, server := newServer(t)
+	original := session
+	original.Provider = &app.Provider{ID: "a", BaseURL: "https://example.invalid/a", SecretFile: "/synthetic/a"}
+	bound := detachDuring(t, a, original, "stubborn")
+	server.held = providerID(original.Provider)
+	bound.Provider = &app.Provider{ID: "b", BaseURL: "https://example.invalid/b", SecretFile: "/synthetic/b"}
+	turn := server.activeTurn()
+	n := nextNode(t, a)
+	from := len(methodsAfter(server, 0))
+	errc := make(chan error, 1)
+	go func() { errc <- n.Reattach(ctx(t), bound, &recorder{}) }()
+	// Reattach reads both the active id and the latest turn's prompt id
+	// before following notifications.
+	waitFor(t, func() bool {
+		methods := methodsAfter(server, from)
+		count := 0
+		for _, method := range methods {
+			if method == "thread/turns/list" {
+				count++
+			}
+		}
+		return count >= 2
+	})
+	select {
+	case err := <-errc:
+		t.Fatalf("reattach ended before the turn: %v", err)
+	default:
+	}
+	methods := methodsAfter(server, from)
+	for _, method := range []string{"turn/interrupt", "thread/unsubscribe", "thread/fork", "turn/start"} {
+		if slices.Contains(methods, method) {
+			t.Fatalf("sent %s while reattaching: %v", method, methods)
+		}
+	}
+	if server.activeTurn() != turn {
+		t.Fatal("the running turn was replaced")
+	}
+	server.done(turn, "completed", "")
+	if err := <-errc; err != nil {
+		t.Fatal(err)
 	}
 }
