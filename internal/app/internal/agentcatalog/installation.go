@@ -62,7 +62,7 @@ func (r Recipe) Channel(home string, getenv func(string) string) string {
 func (m Method) Updatable(target string) error {
 	var got string
 	switch m.Method {
-	case npm:
+	case npm, bun:
 		got = npmPackage(target)
 	case homebrew:
 		got = caskOf(target)

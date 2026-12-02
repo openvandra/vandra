@@ -22,6 +22,7 @@ var (
 		"darwin": {"/opt/homebrew/bin", "/usr/local/bin"},
 		"linux":  {"/home/linuxbrew/.linuxbrew/bin", "~/.linuxbrew/bin"},
 	}
+	bunDirs = []string{"$BUN_INSTALL/bin", "~/.bun/bin"}
 )
 
 // Dirs are the directories r's methods on goos put its programs in, for
@@ -42,6 +43,8 @@ func (r Recipe) Dirs(goos, home string, getenv func(string) string) []string {
 			dirs = npmDirs[goos]
 		case homebrew:
 			dirs = brewDirs[goos]
+		case bun:
+			dirs = bunDirs
 		}
 		for _, d := range dirs {
 			if d = expandDir(d, home, getenv); d != "" && !seen[d] {

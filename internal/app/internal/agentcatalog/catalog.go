@@ -6,6 +6,7 @@ const (
 	native   = apppb.InstallMethod_INSTALL_METHOD_NATIVE
 	npm      = apppb.InstallMethod_INSTALL_METHOD_NPM
 	homebrew = apppb.InstallMethod_INSTALL_METHOD_HOMEBREW
+	bun      = apppb.InstallMethod_INSTALL_METHOD_BUN
 )
 
 var (
@@ -21,6 +22,7 @@ var (
 	npmInstall  = []string{"npm", "install", "--global", "{package}@{version}"}
 	npmUpdate   = []string{"npm", "install", "--global", "--prefix", "{prefix}", "{package}@{version}"}
 	npmPrefix   = []string{"--prefix", "{prefix}"}
+	bunInstall  = []string{"bun", "install", "--global", "{package}@{version}"}
 	brewInstall = []string{"brew", "install", "--cask", "{package}"}
 	brewUpdate  = []string{"brew", "upgrade", "--cask", "{package}"}
 	// The vendors' shell installers, downloaded over https and run as
@@ -186,6 +188,17 @@ func brewMethod(cask string) Method {
 		Method: homebrew, Platforms: unix, Package: cask, Requires: []Requirement{{Program: "brew"}},
 		Install: brewInstall, Update: brewUpdate,
 		Latest: Source{Kind: SourceHomebrew, URL: "https://formulae.brew.sh/api/cask/" + cask + ".json"},
+	}
+}
+
+// bunMethod installs a package globally with bun on Unix. On Windows,
+// bun writes standalone .exe shims whose package cannot be resolved from
+// the binary path, so Windows uses the native installer instead.
+func bunMethod(pkg string, requires ...Requirement) Method {
+	return Method{
+		Method: bun, Platforms: unix, Package: pkg, Requires: requires,
+		Install: bunInstall, Update: bunInstall,
+		Latest: Source{Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/" + pkg + "/dist-tags", Channel: "latest"},
 	}
 }
 

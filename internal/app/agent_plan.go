@@ -15,7 +15,7 @@ import (
 
 // installerEnv are the variables an installer is given of the Node's:
 // where things are and how to speak, never a credential.
-var installerEnv = []string{"HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP",
+var installerEnv = []string{"HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP", "BUN_INSTALL",
 	"SystemRoot", "SYSTEMDRIVE", "WINDIR", "ComSpec", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)"}
 
 // catalogPlanner plans installers from the catalog's recipes on goos,

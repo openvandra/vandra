@@ -87,4 +87,16 @@ func TestInstallArgvAddsPrefixArgsOnlyForAPrefix(t *testing.T) {
 	if _, err := brewMethod("agent").InstallArgv(Vars{Package: "agent", Prefix: "/p"}); err == nil {
 		t.Fatal("installed under a prefix the method has none for")
 	}
+	bm := bunMethod("@scope/agent", Requirement{Program: "bun"})
+	got, err := bm.InstallArgv(Vars{Package: bm.Package, Version: "1.2.3"})
+	if err != nil || strings.Join(got, " ") != "bun install --global @scope/agent@1.2.3" {
+		t.Fatalf("bun install: %q, %v", got, err)
+	}
+	got, err = bm.UpdateArgv(Vars{Package: bm.Package, Version: "1.2.4"})
+	if err != nil || strings.Join(got, " ") != "bun install --global @scope/agent@1.2.4" {
+		t.Fatalf("bun update: %q, %v", got, err)
+	}
+	if _, err := bm.InstallArgv(Vars{Package: bm.Package, Version: "1.2.3", Prefix: "/p"}); err == nil {
+		t.Fatal("bun installed under a prefix it has none for")
+	}
 }
