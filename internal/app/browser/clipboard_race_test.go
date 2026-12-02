@@ -90,6 +90,31 @@ func TestPasteDoesNotSurviveItsAuthorizedFocusOrDocument(t *testing.T) {
 			if navigation {
 				want = ""
 			}
+			var inserted string
+			expression := `document.getElementById('i').value`
+			if !navigation {
+				target, cleanup := p.clipboardTarget(ctx, true)
+				if target == nil {
+					t.Fatal("missing focused frame")
+				}
+				var result struct {
+					Result struct {
+						Value string `json:"value"`
+					} `json:"result"`
+				}
+				err := target.page.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": target.node, "functionDeclaration": "function(){return this.value}", "returnByValue": true}, &result)
+				cleanup()
+				if err != nil {
+					t.Fatal(err)
+				}
+				inserted = result.Result.Value
+			} else if err := p.Evaluate(ctx, expression, &inserted); err != nil {
+				t.Fatal(err)
+			}
+			if inserted != "" {
+				t.Fatalf("new focus received %q", inserted)
+			}
+
 			if text != want {
 				t.Fatalf("unauthorized document read %q, want %q", text, want)
 			}

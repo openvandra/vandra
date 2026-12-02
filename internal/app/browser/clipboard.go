@@ -44,9 +44,6 @@ func (p *Page) Paste(ctx context.Context, text string) error {
 		}
 		return nil
 	}
-	if !result.Result.Value {
-		return p.Insert(ctx, text)
-	}
 	return nil
 }
 
