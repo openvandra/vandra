@@ -800,6 +800,7 @@ func TestRealTurnsUseTheProviderChosen(t *testing.T) {
 	a := realAgent(t)
 	var mu sync.Mutex
 	var keys []string
+	requested := make(chan struct{}, 1)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -808,6 +809,10 @@ func TestRealTurnsUseTheProviderChosen(t *testing.T) {
 		mu.Lock()
 		keys = append(keys, r.Header.Get("Authorization"))
 		mu.Unlock()
+		select {
+		case requested <- struct{}{}:
+		default:
+		}
 		fakeModel(w, r)
 	})}
 	go func() { _ = srv.Serve(ln) }()
@@ -841,6 +846,20 @@ func TestRealTurnsUseTheProviderChosen(t *testing.T) {
 	}
 	if got := seen(); !slices.Equal(got, []string{"Bearer key-a", "Bearer key-b"}) {
 		t.Fatalf("keys %v", got)
+	}
+	// Leave a provider turn running without a Vandra turn following it.
+	<-requested
+	left := &recorder{}
+	c, detach := context.WithCancelCause(realCtx(t))
+	ended := make(chan error, 1)
+	go func() { ended <- a.Turn(c, s, app.Prompt{Text: "hang"}, left) }()
+	<-requested
+	detach(app.ErrDetached)
+	if err := <-ended; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detached turn: %v", err)
+	}
+	if got := seen(); !slices.Equal(got, []string{"Bearer key-b"}) {
+		t.Fatalf("leftover turn keys %v", got)
 	}
 	// Back to Codex's own, on a new connection, as after the Node
 	// restarts: the daemon still has the thread with provider b.

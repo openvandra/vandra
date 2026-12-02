@@ -181,7 +181,17 @@ func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Ou
 		if err := r.call(ctx, method, params, &t); err != nil {
 			return "", err
 		}
-		if !fits(t.ModelProvider, want) && t.Thread.Status.Type != "active" {
+		if !fits(t.ModelProvider, want) {
+			// A disconnected client may have left a turn running. End it
+			// before forking, so it cannot keep retrying the old provider.
+			if t.Thread.Status.Type == "active" {
+				if err := findActive(ctx, r, s.Native); err != nil {
+					return "", err
+				}
+				if err := settle(ctx, r, s.Native); err != nil {
+					return "", err
+				}
+			}
 			// Codex may keep a thread loaded, with its provider, though no
 			// client holds it: go on in a fork of it, which takes s's. The
 			// fork's transcript runs on from the thread's.
