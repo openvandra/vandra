@@ -17,7 +17,7 @@ func osMeta(os string) []byte {
 	if os == "" {
 		return nil
 	}
-	return []byte(os)
+	return encodeDeviceMeta(deviceMetadata{OS: os})
 }
 
 func appMeta(node keywire.Key) []byte {

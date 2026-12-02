@@ -1,6 +1,7 @@
 package node
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -153,7 +154,7 @@ func TestAppDevicesShowTheirNode(t *testing.T) {
 	if d.roster.Members()[0].Signer != d.signer.Public() {
 		t.Fatal("app was not renewed by this Node")
 	}
-	if dev := deviceByKey(d, app); !dev.App || dev.Node != "Other node" || dev.NodeKey != (keywire.Key{8}).String() {
+	if dev := deviceByKey(d, app); !dev.App || dev.OS != nodeOS() || dev.Node != "Other node" || dev.NodeKey != (keywire.Key{8}).String() {
 		t.Fatalf("app device %+v", dev)
 	}
 }
@@ -184,15 +185,22 @@ func TestDevicesPreserveRawOSMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := osMeta("ios")
-	if string(meta) != "ios" {
-		t.Fatalf("OS-only metadata = %q, want raw ios", meta)
-	}
+	meta := []byte("ios")
 	key := keywire.Key{5}
 	if err := d.roster.Grant(d.signer, keywire.Grant{Kind: keywire.GrantMember, Noise: key, Name: "Phone", Meta: meta, Expires: d.now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if dev := deviceByKey(d, key); dev.OS != "ios" {
 		t.Fatalf("device OS = %q, want ios", dev.OS)
+	}
+}
+
+func TestOSMetadataUsesJSON(t *testing.T) {
+	var meta deviceMetadata
+	if err := json.Unmarshal(osMeta("ios"), &meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta.OS != "ios" {
+		t.Fatalf("JSON OS = %q, want ios", meta.OS)
 	}
 }
