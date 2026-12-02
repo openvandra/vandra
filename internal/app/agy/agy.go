@@ -45,25 +45,14 @@ type Config struct {
 // Agent is agy as an app.Agent.
 type Agent struct {
 	*acpagent.Agent
-	dir      string
+	*acpagent.KeptModels
 	settings string
 	keySet   bool
 
-	mu   sync.Mutex
-	kept kept
+	mu sync.Mutex
 	// tier is what the last session of this run said of agy's tier;
 	// zero before one has, or when it said none.
 	tier Tier
-}
-
-type kept struct {
-	Models []*keptModel      `json:"models,omitempty"`
-	Effort []acp.ConfigValue `json:"effort,omitempty"`
-}
-
-type keptModel struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
 }
 
 // The levels agy runs sessions at, each one of its modes by the same id.
@@ -90,9 +79,10 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	if env == nil {
 		env = os.Environ()
 	}
-	a := &Agent{dir: cfg.Dir, settings: filepath.Join(cfg.Home, "settings.json"), keySet: hasKey(env)}
-	if b, err := os.ReadFile(filepath.Join(cfg.Dir, keptFile)); err == nil {
-		_ = json.Unmarshal(b, &a.kept)
+	a := &Agent{
+		KeptModels: acpagent.NewKeptModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption),
+		settings:   filepath.Join(cfg.Home, "settings.json"),
+		keySet:     hasKey(env),
 	}
 	inner, err := acpagent.New(ctx, acpagent.Config{
 		Name:    "Antigravity",
@@ -139,7 +129,6 @@ func (a *Agent) setup(s acp.SessionSetup) {
 		} `json:"antigravity"`
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	// A session that says no tier leaves it unknown, not as before: the
 	// account may have changed since.
 	a.tier = Tier{}
@@ -149,20 +138,8 @@ func (a *Agent) setup(s acp.SessionSetup) {
 			a.tier = t
 		}
 	}
-	for _, o := range s.ConfigOptions {
-		switch o.ID {
-		case modelOption:
-			a.kept.Models = a.kept.Models[:0]
-			for _, v := range o.Options {
-				a.kept.Models = append(a.kept.Models, &keptModel{ID: v.Value, Name: v.Name})
-			}
-		case effortOption:
-			a.kept.Effort = o.Options
-		}
-	}
-	if b, err := json.Marshal(a.kept); err == nil {
-		_ = os.WriteFile(filepath.Join(a.dir, keptFile), b, 0o600)
-	}
+	a.mu.Unlock()
+	a.Keep(s)
 }
 
 // Kind is how agy signs in now, as far as Vandra can tell.
@@ -187,21 +164,3 @@ func (a *Agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestr
 
 // RestrictsUses: a Google account permits only a person's turns.
 func (a *Agent) RestrictsUses() {}
-
-// Models are agy's own default and the models its sessions last offered,
-// each with the thinking levels they offered.
-func (a *Agent) Models(context.Context) ([]*apppb.Model, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var efforts []*apppb.Effort
-	for _, e := range a.kept.Effort {
-		if e.Value != "" {
-			efforts = append(efforts, &apppb.Effort{Id: e.Value, Name: e.Name, Description: e.Description})
-		}
-	}
-	out := []*apppb.Model{{Name: "Default", Efforts: efforts}}
-	for _, m := range a.kept.Models {
-		out = append(out, &apppb.Model{Id: m.ID, Name: m.Name, Efforts: efforts})
-	}
-	return out, nil
-}
