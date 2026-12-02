@@ -87,7 +87,7 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 		var texts []string
 		for _, s := range v.take() {
 			if value, ok := s.Kind.(*apppb.BrowserScreen_Clipboard); ok {
-				texts = append(texts, value.Clipboard)
+				texts = append(texts, value.Clipboard.GetText())
 			}
 		}
 		return texts
@@ -172,8 +172,8 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 			if err := proto.Unmarshal(data, &selected); err != nil {
 				t.Fatal(err)
 			}
-			if selected.GetText() != "" {
-				t.Fatalf("departed viewer received %q", selected.GetText())
+			if selected.GetClipboard().GetText() != "" {
+				t.Fatalf("departed viewer received %q", selected.GetClipboard().GetText())
 			}
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())

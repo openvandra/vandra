@@ -265,6 +265,10 @@ func (b *Browser) capturePage(ctx context.Context) (string, error) {
 	if err := b.c.call(ctx, page, "Runtime.enable", nil, nil); err != nil {
 		return "", err
 	}
+	// Focused, its page may read and write the browser's clipboard.
+	if err := b.c.call(ctx, page, "Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}, nil); err != nil {
+		return "", err
+	}
 	c.mu.Lock()
 	c.page = page
 	c.mu.Unlock()

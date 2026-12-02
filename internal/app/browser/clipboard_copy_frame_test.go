@@ -50,7 +50,8 @@ func TestClipboardCopyReadsTheFocusedCrossOriginFrame(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = other.Close(ctx) }()
-			text, err := p.Copy(ctx)
+			clip, err := p.Copy(ctx)
+			text := clip.Text
 			want := "embedded selection"
 			if path == "/custom" {
 				want = "embedded custom"

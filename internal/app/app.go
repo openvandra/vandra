@@ -747,6 +747,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(browserActQuery, browserActor{a.browse}, state.Members))
 	add(srv.HandleQuery(browserDownloadQuery, browserDownloader{a.browse}, state.Members))
 	add(srv.HandleQuery(browserSelectedQuery, browserSelection{a.browse}, state.Members))
+	add(srv.HandleQuery(browserClipboardQuery, browserClipboardReader{a.browse}, state.Members))
 	add(srv.HandleQuery(browserCheckQuery, browserChecker{a.browse}, state.Members))
 	add(srv.HandleQuery(browserFrameableQuery, browserFrameable{}, state.Members))
 	add(srv.HandleChannel(browserViewChannel, a.browse.viewBrowser, state.Members))

@@ -161,3 +161,26 @@ globalThis.rate = (tab, bitrate) => {
 
 // stop ends a stream: a tab's is stopped before the worker gives another.
 globalThis.stop = (tab) => captures.get(tab)?.end();
+
+// The browser's clipboard, which a viewer's copy alone reaches: the Node
+// marks it with a nonce, then takes what replaced it, each format within
+// limits[type] bytes, null if nothing did. It is cleared either way.
+globalThis.clipboardMark = (nonce) => navigator.clipboard.writeText(nonce);
+
+globalThis.clipboardTake = async (nonce, limits) => {
+  const formats = {};
+  try {
+    const [item] = await navigator.clipboard.read();
+    for (const type of item ? Object.keys(limits) : []) {
+      if (!item.types.includes(type)) continue;
+      const blob = await item.getType(type);
+      if (blob.size > limits[type]) continue;
+      formats[type] = type.startsWith("text/")
+        ? await blob.text()
+        : base64(new Uint8Array(await blob.arrayBuffer()));
+    }
+  } finally {
+    await navigator.clipboard.writeText("");
+  }
+  return formats["text/plain"] === nonce ? null : formats;
+};

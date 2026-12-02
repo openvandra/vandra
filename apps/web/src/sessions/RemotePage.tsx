@@ -9,11 +9,13 @@ import {
   BrowserTabSchema,
   openBrowserPage,
   type PageView,
+  readClipboard,
   viewBrowserPage,
 } from "@vandra/app";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrowserAgent, BrowserConsoleMessage, BrowserRemote } from "@/components/browser";
 import { watchBrowserViewing } from "./browserViewing.ts";
+import { writeDeviceClipboard } from "./deviceClipboard.ts";
 import { MediaBridge } from "./MediaBridge.tsx";
 import { RemoteVideo, videoCodecs } from "./remoteVideo.ts";
 
@@ -241,7 +243,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
               remote.frame = { src, width: f.width, height: f.height };
             } else if (s.kind.case === "clipboard") {
               if (active.current && document.visibilityState === "visible" && document.hasFocus())
-                void navigator.clipboard?.writeText(s.kind.value).catch(() => {});
+                void readClipboard(client, tab, s.kind.value).then(writeDeviceClipboard);
               continue;
             } else if (s.kind.case === "cursor") {
               remote.cursor = s.kind.value;

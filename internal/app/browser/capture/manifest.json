@@ -3,7 +3,7 @@
   "name": "Vandra capture",
   "version": "1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyzv7nuLKHcG4KpW6ttcvp2SC2PqkWTJEHQ9R4bHA819evRRQvIfGYz/niQzQAY9EeOU60xdjMcyMe6DQ7eWWaGL1/pM4PeaFj32CNbkrs+UIo7U9N2mHIGKRsPVYGd3KF3nv4kJ0wM+7ciJJa5NZGs/HQ1lPwND3JV+3GLdRv/f3SMYWEPIZIdN8UWVYQN4uE7KcTAE0SRb3CM1jzhJMli9qmzhDm+GzkkLX4IvXFhNbYfriSguSEe+8vS7bHK4lLt/9amAVMHDnT45t5bpNBadkF7pAl43LPOZBxU1F2N4XjjscEU+y6yvWOTsJQq2VbRZD+r5ULnqegUVpCTISgQIDAQAB",
-  "permissions": ["tabCapture", "offscreen", "debugger"],
+  "permissions": ["tabCapture", "offscreen", "debugger", "clipboardRead", "clipboardWrite"],
   "background": {
     "service_worker": "worker.js"
   }

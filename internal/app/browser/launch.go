@@ -42,6 +42,9 @@ type Browser struct {
 	// dir is where the extension it streams pages with is written.
 	dir     string
 	capture capturer
+	// clipboardGate holds the browser's own clipboard for one copy.
+	clipboardOnce sync.Once
+	clipboardGate chan struct{}
 }
 
 // Target is a page the browser opened or closed of itself.

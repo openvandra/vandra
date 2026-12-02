@@ -41,14 +41,14 @@ func TestClipboardConcurrentCopiesKeepTheirOwnResult(t *testing.T) {
 		err  error
 	}
 	first, second := make(chan result, 1), make(chan result, 1)
-	go func() { s, e := p.Copy(ctx); first <- result{s, e} }()
+	go func() { s, e := p.Copy(ctx); first <- result{s.Text, e} }()
 	var delivery []byte
 	select {
 	case delivery = <-held:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	go func() { s, e := p.Copy(ctx); second <- result{s, e} }()
+	go func() { s, e := p.Copy(ctx); second <- result{s.Text, e} }()
 	// Give a competing transaction time to replace the first one's armed slot.
 	time.Sleep(100 * time.Millisecond)
 	b.c.wmu.Lock()

@@ -73,17 +73,18 @@ func TestNativeClipboardWaitsForPageHandlers(t *testing.T) {
 				t.Fatal(err)
 			}
 			copied := false
-			var text string
+			var clip Clip
 			if trial.menu {
-				text, err = p.Copy(ctx)
+				clip, err = p.Copy(ctx)
 				copied = err == nil
 			} else {
 				letter, code, keyCode := "c", "KeyC", 67
 				if trial.kind == "cut" {
 					letter, code, keyCode = "x", "KeyX", 88
 				}
-				text, copied, err = p.ClipboardKey(ctx, Key{Type: "rawKeyDown", Key: letter, Code: code, KeyCode: keyCode})
+				clip, copied, err = p.ClipboardKey(ctx, Key{Type: "rawKeyDown", Key: letter, Code: code, KeyCode: keyCode})
 			}
+			text := clip.Text
 			wantResult := trial.hash != "#slow"
 			if err != nil || copied != wantResult || text != trial.want {
 				t.Fatalf("%s result %q copied=%v: %v", name, text, copied, err)

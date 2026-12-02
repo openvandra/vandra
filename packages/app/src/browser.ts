@@ -4,6 +4,10 @@ import {
   BrowserActSchema as ActSchema,
   type Browser,
   type BrowserActSchema,
+  type BrowserClipboard,
+  BrowserClipboardDataSchema,
+  BrowserClipboardReadSchema,
+  BrowserClipboardSchema,
   BrowserFrameabilitySchema,
   BrowserFrameableSchema,
   type BrowserInput,
@@ -42,10 +46,91 @@ export async function actOnBrowserPage(
   await client.query("browser.act", toBinary(ActSchema, create(ActSchema, { tab, kind })));
 }
 
-// selectedText is the text selected in page tab.
-export async function selectedText(client: Remote, tab: string): Promise<string> {
+// copySelection copies what is selected in page tab, for this viewer.
+export async function copySelection(client: Remote, tab: string): Promise<BrowserClipboard> {
   const args = toBinary(BrowserSelectionSchema, create(BrowserSelectionSchema, { tab }));
-  return fromBinary(BrowserSelectedSchema, await client.query("browser.selection", args)).text;
+  const selected = fromBinary(BrowserSelectedSchema, await client.query("browser.selection", args));
+  return selected.clipboard ?? create(BrowserClipboardSchema);
+}
+
+// Each format a clipboard carries is bounded, as the Node bounds it.
+export const clipboardLimits = {
+  "text/plain": 1 << 20,
+  "text/html": 4 << 20,
+  "image/png": 8 << 20,
+} as const;
+const clipboardPart = 256 << 10;
+
+// Clip is what a clipboard holds, in the formats a page's carries.
+export interface Clip {
+  text: string;
+  html?: string;
+  png?: Uint8Array;
+}
+
+// readClipboard is what this viewer copied from page tab: with its richer
+// formats, read part by part, while the Node lets it; else its text.
+export async function readClipboard(
+  client: Remote,
+  tab: string,
+  copied: BrowserClipboard,
+): Promise<Clip> {
+  const text = { text: copied.text };
+  if (!copied.id) return text;
+  const read = async (type: keyof typeof clipboardLimits, size: number) => {
+    if (size > clipboardLimits[type]) throw new Error(`${type} is too large`);
+    const out = new Uint8Array(size);
+    for (let at = 0; at < size; ) {
+      const args = toBinary(
+        BrowserClipboardReadSchema,
+        create(BrowserClipboardReadSchema, { tab, id: copied.id, type, offset: at }),
+      );
+      const { data } = fromBinary(
+        BrowserClipboardDataSchema,
+        await client.query("browser.clipboard", args),
+      );
+      if (!data.length || at + data.length > size) throw new Error(`${type} changed`);
+      out.set(data, at);
+      at += data.length;
+    }
+    return out;
+  };
+  try {
+    const clip: Clip = { ...text };
+    if (copied.htmlSize)
+      clip.html = new TextDecoder().decode(await read("text/html", copied.htmlSize));
+    if (copied.pngSize) clip.png = await read("image/png", copied.pngSize);
+    return clip;
+  } catch {
+    return text;
+  }
+}
+
+// pasteInputs paste clip into a page, each part within a message; a
+// format past its limit is left out.
+export function pasteInputs(clip: Clip): BrowserInput[] {
+  const id = BigInt(Math.floor(Math.random() * 2 ** 53)) + 1n;
+  const formats = (
+    [
+      ["text/plain", new TextEncoder().encode(clip.text)],
+      ["text/html", new TextEncoder().encode(clip.html ?? "")],
+      ["image/png", clip.png ?? new Uint8Array()],
+    ] as const
+  ).filter(([type, data]) => data.length > 0 && data.length <= clipboardLimits[type]);
+  const inputs: BrowserInput[] = [];
+  for (const [type, data] of formats)
+    for (let at = 0; at < data.length; at += clipboardPart)
+      inputs.push(
+        create(BrowserInputSchema, {
+          kind: {
+            case: "clipboard",
+            value: { id, type, data: data.subarray(at, at + clipboardPart) },
+          },
+        }),
+      );
+  const last = inputs.at(-1)?.kind;
+  if (last?.case === "clipboard") last.value.last = true;
+  return inputs;
 }
 
 // frameable says whether url lets a page of another site frame it, as

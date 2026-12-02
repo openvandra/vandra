@@ -5,10 +5,13 @@ import {
   BrowserState,
   browserCollection,
   browserTabsCollection,
+  type Clip,
+  copySelection,
   decodeBrowser,
   decodeBrowserTab,
   frameable,
-  selectedText,
+  pasteInputs,
+  readClipboard,
 } from "@vandra/app";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -19,6 +22,7 @@ import {
   type useBrowser,
 } from "@/components/browser";
 import { useCollection } from "../node/hooks.ts";
+import { type RichPaste, richPaste, writeDeviceClipboard } from "./deviceClipboard.ts";
 import { GetBrowser } from "./GetBrowser.tsx";
 import { NotFramed } from "./NotFramed.tsx";
 import { type RemoteFeed, RemotePage } from "./RemotePage.tsx";
@@ -278,12 +282,46 @@ export function useRemotePages(
     />
   ));
 
+  // A paste's formats beyond its text, which the page's panel does not
+  // read: taken from the event before the panel sends its text in it.
+  const rich = useRef<RichPaste>(undefined);
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
+  useEffect(() => {
+    const capture = (event: ClipboardEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !event.clipboardData) return;
+      if (!target.closest('[data-slot="browser-remote-input"]')) return;
+      const extra = richPaste(event.clipboardData);
+      if (!extra) return;
+      const text = event.clipboardData.getData("text/plain");
+      rich.current = extra;
+      // An image alone the panel does not send: it goes to the page shown.
+      setTimeout(() => {
+        if (rich.current !== extra) return;
+        rich.current = undefined;
+        const [only, ...more] = [...shownNow.current].flatMap((id) => {
+          const r = id ? pages.current.get(id) : undefined;
+          return r ? [r] : [];
+        });
+        if (!text && only && !more.length) void paste(only, { text: "" }, extra);
+      });
+    };
+    window.addEventListener("paste", capture, true);
+    return () => window.removeEventListener("paste", capture, true);
+  }, []);
+
   const handlers = useMemo(
     () => ({
       onRemoteInput: (page: BrowserPage, input: BrowserRemoteInput) => {
         const r = pages.current.get(page.id);
         if (!r) return;
         for (const each of r.touch.take(input)) {
+          if (each.type === "paste") {
+            void paste(r, { text: each.text }, rich.current);
+            rich.current = undefined;
+            continue;
+          }
           const m = browserInput(each);
           if (m?.kind.case === "resize") r.size = m;
           if (m) r.send?.(m);
@@ -300,9 +338,15 @@ export function useRemotePages(
         r.dark = view.dark;
         void actOnBrowserPage(client, r.tab, { case: "dark", value: view.dark }).catch(() => {});
       },
+      // A copy with richer formats is put on the clipboard here, in them:
+      // the panel would put its text alone.
       copyRemoteSelection: async (page: BrowserPage) => {
         const tab = pages.current.get(page.id)?.tab;
-        return tab ? selectedText(client, tab).catch(() => undefined) : undefined;
+        if (!tab) return undefined;
+        const copied = await copySelection(client, tab).catch(() => undefined);
+        if (!copied?.id) return copied?.text;
+        await writeDeviceClipboard(await readClipboard(client, tab, copied));
+        return undefined;
       },
       onReload: (page: BrowserPage) => {
         const tab = pages.current.get(page.id)?.tab;
@@ -337,3 +381,18 @@ export type SmallWindow = {
   onExpand: (id: string) => void;
   onClose: () => void;
 };
+
+// paste sends clip, with what else the paste carried, to the page of r.
+async function paste(
+  r: { send?: ((input: BrowserInput) => void) | undefined },
+  clip: Clip,
+  extra?: RichPaste,
+) {
+  const png = extra?.png ? new Uint8Array(await extra.png.arrayBuffer()) : undefined;
+  for (const m of pasteInputs({
+    ...clip,
+    ...(extra?.html ? { html: extra.html } : {}),
+    ...(png ? { png } : {}),
+  }))
+    r.send?.(m);
+}

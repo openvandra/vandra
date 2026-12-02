@@ -39,7 +39,7 @@ func TestPasteDropsWhenInitialFocusDocumentChanged(t *testing.T) {
 		return nil
 	}, nil)
 	p := &Page{b: &Browser{c: conn}, session: "page", frameID: "main", life: ctx}
-	if err := p.Paste(ctx, "synthetic private text"); err != nil {
+	if err := p.Paste(ctx, Clip{Text: "synthetic private text"}); err != nil {
 		t.Fatal(err)
 	}
 	if inserted {

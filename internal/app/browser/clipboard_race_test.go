@@ -49,7 +49,7 @@ func TestPasteDoesNotSurviveItsAuthorizedFocusOrDocument(t *testing.T) {
 			b.c.wmu.Unlock()
 			defer func() { b.c.wmu.Lock(); b.c.send = send; b.c.wmu.Unlock() }()
 			done := make(chan error, 1)
-			go func() { done <- p.Paste(ctx, secret) }()
+			go func() { done <- p.Paste(ctx, Clip{Text: secret}) }()
 			var delivery []byte
 			select {
 			case delivery = <-held:

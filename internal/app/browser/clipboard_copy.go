@@ -10,37 +10,39 @@ import (
 
 const clipboardGestureWindow = time.Second
 
-func (p *Page) Copy(ctx context.Context) (string, error) {
-	text, _, err := p.ClipboardKey(ctx, Key{Type: "rawKeyDown", Key: "c", Code: "KeyC", KeyCode: 67})
-	return text, err
+func (p *Page) Copy(ctx context.Context) (Clip, error) {
+	clip, _, err := p.ClipboardKey(ctx, Key{Type: "rawKeyDown", Key: "c", Code: "KeyC", KeyCode: 67})
+	return clip, err
 }
 
 // ClipboardKey is called only for a viewer's copy/cut intent, never by Key.
 // The Node pulls at most one result, within one bounded gesture window.
-func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied bool, err error) {
+// Its richer formats come from the browser's clipboard, and only with
+// the very text the focused document's gesture gave.
+func (p *Page) ClipboardKey(ctx context.Context, k Key) (clip Clip, copied bool, err error) {
 	command := strings.ToLower(k.Key)
 	if command != "c" && command != "x" {
-		return "", false, errors.New("browser: not a clipboard key")
+		return Clip{}, false, errors.New("browser: not a clipboard key")
 	}
 	gesture, cancel := context.WithTimeout(ctx, clipboardGestureWindow)
 	defer cancel()
 	if err := p.lockClipboard(gesture); err != nil {
-		return "", false, ctx.Err()
+		return Clip{}, false, ctx.Err()
 	}
 	defer p.unlockClipboard()
 	if p.Call(gesture, "Page.bringToFront", nil, nil) != nil {
-		return "", false, ctx.Err()
+		return Clip{}, false, ctx.Err()
 	}
 	target, cleanup := p.clipboardTarget(gesture, true)
 	defer func() {
 		cleanup()
 		if gesture.Err() != nil {
-			text, copied = "", false
+			clip, copied = Clip{}, false
 			err = ctx.Err()
 		}
 	}()
 	if target == nil {
-		return "", false, nil
+		return Clip{}, false, nil
 	}
 	var main struct {
 		Object struct {
@@ -48,7 +50,7 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied boo
 		} `json:"object"`
 	}
 	if target.page.Call(gesture, "DOM.resolveNode", map[string]any{"backendNodeId": target.backend, "objectGroup": target.group}, &main) != nil || main.Object.ID == "" {
-		return "", false, nil
+		return Clip{}, false, nil
 	}
 	call := func(function string, args []map[string]any, out any) error {
 		var r struct {
@@ -71,7 +73,11 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied boo
 	}
 	var token int64
 	if call("function(){"+clipboard+";return window.__vandraClipboard.begin()}", nil, &token) != nil {
-		return "", false, nil
+		return Clip{}, false, nil
+	}
+	rich := p.b.markClipboard(gesture)
+	if rich != nil {
+		defer rich.release()
 	}
 	if command == "x" {
 		k.Commands = []string{"cut"}
@@ -79,16 +85,24 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (text string, copied boo
 		k.Commands = []string{"copy"}
 	}
 	if p.Key(gesture, k) != nil {
-		return "", false, nil
+		return Clip{}, false, nil
 	}
 	var result *struct {
 		Text *string `json:"text"`
 	}
 	if call("function(id){return window.__vandraClipboard.take(id)}", []map[string]any{{"value": token}}, &result) != nil || result == nil || result.Text == nil {
-		return "", false, nil
+		return Clip{}, false, nil
 	}
 	if len(*result.Text) > maxClipboard {
-		return "", false, errors.New("browser: clipboard text exceeds 1 MiB")
+		return Clip{}, false, errors.New("browser: clipboard text exceeds 1 MiB")
 	}
-	return *result.Text, true, nil
+	clip = Clip{Text: *result.Text}
+	if rich != nil {
+		// Another text says the browser's clipboard holds what the gesture
+		// did not give, or that the page chose its own: plain text only.
+		if held, ok := rich.take(gesture); ok && held.Text == clip.Text {
+			clip.HTML, clip.PNG = held.HTML, held.PNG
+		}
+	}
+	return clip, true, nil
 }

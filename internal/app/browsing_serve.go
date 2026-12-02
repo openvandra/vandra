@@ -100,7 +100,7 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 	}
 	ctx, cancel := context.WithTimeout(ctx, browserCall)
 	defer cancel()
-	text, err := t.page.Copy(ctx)
+	clip, err := t.page.Copy(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -109,9 +109,9 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 	active, version := viewing.viewingVersion()
 	t.mu.Unlock()
 	if !connected || !active || version != generation {
-		text = ""
+		return proto.Marshal(&apppb.BrowserSelected{Clipboard: &apppb.BrowserClipboard{}})
 	}
-	return proto.Marshal(&apppb.BrowserSelected{Text: text})
+	return proto.Marshal(&apppb.BrowserSelected{Clipboard: viewing.offer(clip, generation)})
 }
 
 type browserActor struct{ bs *browsing }
@@ -288,12 +288,13 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 		event := browser.Key{Type: typ, Key: key.GetKey(), Code: key.GetCode(), KeyCode: int(key.GetKeyCode()), Modifiers: int(key.GetModifiers()), Text: key.GetText(), Repeat: key.GetRepeat()}
 		letter := strings.ToLower(key.GetKey())
 		if key.GetType() == "down" && !key.GetRepeat() && key.GetModifiers()&(browser.Ctrl|browser.Meta) != 0 && key.GetModifiers()&(browser.Alt|browser.Shift) == 0 && (letter == "c" || letter == "x") {
-			text, copied, err := t.page.ClipboardKey(ctx, event)
+			clip, copied, err := t.page.ClipboardKey(ctx, event)
 			if err != nil {
 				return err
 			}
 			if copied {
-				v.put("clipboard", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Clipboard{Clipboard: text}})
+				_, generation := v.viewingVersion()
+				v.put("clipboard", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Clipboard{Clipboard: v.offer(clip, generation)}})
 			}
 			return nil
 		}
@@ -305,10 +306,11 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 		t.streamKey(ctx)
 		return nil
 	case *apppb.BrowserInput_Clipboard:
-		if len(k.Clipboard) > 1<<20 {
-			return invalid("clipboard text exceeds 1 MiB")
+		clip, done, err := v.pastePart(k.Clipboard)
+		if err != nil || !done {
+			return err
 		}
-		return t.page.Paste(ctx, k.Clipboard)
+		return t.page.Paste(ctx, clip)
 	case *apppb.BrowserInput_Text:
 		return t.page.Insert(ctx, k.Text)
 	case *apppb.BrowserInput_Resize:

@@ -3063,13 +3063,52 @@ message BrowserAct {
   }
 }
 
-// Query "browser.selection" answers with the text selected in page tab.
+// Query "browser.selection" copies what is selected in page tab, for an
+// active viewer of it, and answers with what was copied.
 message BrowserSelection {
   string tab = 1;
 }
 
 message BrowserSelected {
+  BrowserClipboard clipboard = 1;
+}
+
+// BrowserClipboard is what a viewer's copy put on the page's clipboard:
+// its plain text, bounded to 1 MiB, and with id, richer formats the same
+// viewer reads by "browser.clipboard" while it stays viewing. A zero id
+// says there are none.
+message BrowserClipboard {
   string text = 1;
+  uint64 id = 2;
+  // html_size and png_size are the bytes of its text/html, at most 4 MiB,
+  // and of its image/png, at most 8 MiB; zero, none.
+  uint32 html_size = 3;
+  uint32 png_size = 4;
+}
+
+// Query "browser.clipboard" answers with part of a format of the
+// BrowserClipboard id the asking viewer copied from page tab: at most
+// 256 KiB of type, "text/html" or "image/png", from offset on.
+message BrowserClipboardRead {
+  string tab = 1;
+  uint64 id = 2;
+  string type = 3;
+  uint32 offset = 4;
+}
+
+message BrowserClipboardData {
+  bytes data = 1;
+}
+
+// BrowserClipboardPart is part of what a viewer pastes, in order: the
+// parts of one paste share its id, each adds data to a format, type
+// "text/plain", "text/html" or "image/png", and the last pastes it. A
+// format is bounded as in BrowserClipboard; a part, to 256 KiB.
+message BrowserClipboardPart {
+  uint64 id = 1;
+  string type = 2;
+  bytes data = 3;
+  bool last = 4;
 }
 
 // Query "browser.check" has the Node look for a browser now, as one
@@ -3127,8 +3166,8 @@ message BrowserScreen {
     // video is a piece of the page's video, in order; a client decodes
     // from a key piece on.
     BrowserVideo video = 9;
-    // clipboard is newly copied plain text, bounded to 1 MiB.
-    string clipboard = 10;
+    // clipboard is what this viewer newly copied.
+    BrowserClipboard clipboard = 10;
   }
 }
 
@@ -3227,8 +3266,8 @@ message BrowserInput {
     BrowserMediaFile media_file = 12;
     // keyframe requests a fresh independent video frame after loss or backlog.
     bool keyframe = 13;
-    // clipboard pastes plain text from the viewer, bounded to 1 MiB.
-    string clipboard = 14;
+    // clipboard is part of what the viewer pastes.
+    BrowserClipboardPart clipboard = 14;
     // viewing is true only while this viewer is visible and focused.
     // Clipboard events are delivered only while viewing; false by default.
     bool viewing = 15;

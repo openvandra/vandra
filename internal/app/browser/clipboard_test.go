@@ -38,14 +38,15 @@ func TestClipboardRoundTrips(t *testing.T) {
 	if err := p.Evaluate(ctx, `navigator.clipboard.readText()`, &local); err != nil || local != "script copy" {
 		t.Fatalf("virtual clipboard %q: %v", local, err)
 	}
-	text, err := p.Copy(ctx)
+	clip, err := p.Copy(ctx)
+	text := clip.Text
 	if err != nil || text != "custom copy" {
 		t.Fatalf("copy %q: %v", text, err)
 	}
 	if err := p.Evaluate(ctx, `document.getElementById("i").focus()`, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Paste(ctx, "viewer paste"); err != nil {
+	if err := p.Paste(ctx, Clip{Text: "viewer paste"}); err != nil {
 		t.Fatal(err)
 	}
 	var value struct{ Input, Pasted, Read string }
@@ -55,7 +56,7 @@ func TestClipboardRoundTrips(t *testing.T) {
 	if value.Input != "viewer paste" || value.Pasted != value.Input || value.Read != value.Input {
 		t.Fatalf("paste %+v", value)
 	}
-	if err := p.Paste(ctx, strings.Repeat("x", maxClipboard+1)); err == nil {
+	if err := p.Paste(ctx, Clip{Text: strings.Repeat("x", maxClipboard+1)}); err == nil {
 		t.Fatal("oversized clipboard accepted")
 	}
 	var rejected bool
@@ -65,7 +66,7 @@ func TestClipboardRoundTrips(t *testing.T) {
 	if err := p.Evaluate(ctx, `document.addEventListener("paste", e => e.preventDefault()); document.getElementById("i").value="kept"`, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Paste(ctx, "cancelled paste"); err != nil {
+	if err := p.Paste(ctx, Clip{Text: "cancelled paste"}); err != nil {
 		t.Fatal(err)
 	}
 	var kept string
@@ -74,7 +75,7 @@ func TestClipboardRoundTrips(t *testing.T) {
 	}
 	stopped, stop := context.WithCancel(ctx)
 	stop()
-	if err := p.Paste(stopped, "cancelled"); err != context.Canceled {
+	if err := p.Paste(stopped, Clip{Text: "cancelled"}); err != context.Canceled {
 		t.Fatalf("cancelled paste: %v", err)
 	}
 	for len(seen) > 0 {

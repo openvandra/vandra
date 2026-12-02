@@ -20,7 +20,25 @@ When a cancelled event has no observed write, the selected text is used if
 nonempty; otherwise there is no result. This can return the selection rather
 than the handler's custom text, but does not accidentally clear the viewer's
 clipboard. An observed explicit empty write or clear remains supported.
-Images and rich clipboard formats are not synchronized.
+
+Rich formats (text/html, image/png) come from the browser's own clipboard,
+which headless Chrome keeps in memory, apart from the machine's. The capture
+extension's page, focused by CDP emulation, reads it. A copy holds it for the
+whole browser, marks it with a nonce before the key, and after the gesture
+reads it once, each format within its limit (text 1 MiB, HTML 4 MiB, PNG
+8 MiB), and clears it. Its formats go with the result only if its plain text
+is exactly the text the document gave; otherwise the result is plain text.
+Without a streamed page, where the extension page is not open, copies are
+plain text. The Node keeps one copy's formats per viewer for a minute; only
+that viewer's device reads them, by "browser.clipboard", while it stays
+viewing in the same generation.
+
+A paste carries the same formats, in bounded parts the Node assembles per
+viewer. The authorized document receives them in its paste event's
+DataTransfer, the image as a File. Without cancellation, an editable element
+gets the HTML only as the Sanitizer API leaves it; otherwise, or where that
+API is missing, it gets the plain text. A focused frame of another process
+gets the plain text natively. Files other than PNG images are not carried.
 
 The main-world clipboard hook is writable by its page. A page can replace
 its begin/take methods and choose the text returned during the next viewer

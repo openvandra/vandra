@@ -62,7 +62,7 @@ func TestPasteIntoCrossOriginFrameKeepsTheParentClipboardPrivate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := p.Paste(ctx, "private viewer paste"); err != nil {
+			if err := p.Paste(ctx, Clip{Text: "private viewer paste"}); err != nil {
 				t.Fatal(err)
 			}
 			var clipboard string

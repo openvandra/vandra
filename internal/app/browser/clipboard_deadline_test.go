@@ -18,7 +18,7 @@ func TestClipboardWaitersRespectCancellationAndGestureTime(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start := time.Now()
-	if err := p.Paste(ctx, "private"); !errors.Is(err, context.Canceled) {
+	if err := p.Paste(ctx, Clip{Text: "private"}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if time.Since(start) > 200*time.Millisecond {
@@ -76,7 +76,7 @@ func TestCDPBlockedPipeDoesNotHoldClipboardWaiters(t *testing.T) {
 	waiter, stop := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer stop()
 	start = time.Now()
-	if err := p.Paste(waiter, "private"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := p.Paste(waiter, Clip{Text: "private"}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("paste waiter: %v", err)
 	}
 	if time.Since(start) > 300*time.Millisecond {

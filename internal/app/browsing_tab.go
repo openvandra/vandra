@@ -74,6 +74,10 @@ type viewer struct {
 	pieces     []*apppb.BrowserScreen
 	piecesSize int
 	keyed      bool
+	// copied is what it copied, for it to read; under mu.
+	copied *copiedClip
+	// pasting is what it is pasting, on its input goroutine.
+	pasting *pastingClip
 }
 
 func newViewer() *viewer {
@@ -108,6 +112,7 @@ func (v *viewer) setViewing(viewing bool) {
 	v.viewing = viewing
 	if !viewing {
 		delete(v.pending, "clipboard")
+		v.copied = nil
 	}
 	v.mu.Unlock()
 }
