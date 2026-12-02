@@ -33,6 +33,7 @@ import { familyHeading } from "./modelFamily.ts";
 import { agentFolds, viaLabel } from "./modelVia.ts";
 import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
 import { LimitBar, LimitPercentage, PlanLimitsHeader } from "./PlanLimits.tsx";
+import { settle, type Told } from "./pickerDone.ts";
 import {
   limitPercent,
   limitsFor,
@@ -425,7 +426,6 @@ export function ModelPicker({
       setFolded({});
     }
   }, [isOpen, ask, forget]);
-  const agentId = agent?.id;
   // A bridge just made, chosen once the Node's providers show it.
   const [pending, setPending] = useState<{ choice: ModelChoice; agent: string }>();
   useEffect(() => {
@@ -434,15 +434,36 @@ export function ModelPicker({
       onValueChange(pending.choice, pending.agent);
     }
   }, [pending, bridging?.providers, onValueChange]);
-  // What was last said, this render's choice until the next: a touch
-  // page's Done says the place, the model and the thinking at once.
-  const said = useRef({ choice: value, agent: agentId ?? "" });
-  said.current = { choice: value, agent: agentId ?? "" };
+  // What a gesture told, said as one choice once it is done: a touch
+  // page's Done tells the agent, the model and the thinking at once, in
+  // its own order.
+  const told = useRef<Told>({});
   if (!agent) return null;
-  const say = (choice: ModelChoice, to: string) => {
-    said.current = { choice, agent: to };
-    onValueChange(choice, to);
+  const tell = (part: Told) => {
+    const first = Object.keys(told.current).length === 0;
+    told.current = { ...told.current, ...part };
+    if (first) queueMicrotask(sayTold);
   };
+  const sayTold = () => {
+    const now = told.current;
+    told.current = {};
+    // Another agent starts from its own model; where no model is chosen
+    // yet, none still is.
+    const fresh =
+      value.provider === noChoice.provider ? noChoice : { provider: "", model: "", effort: "" };
+    const out = settle({ agent: agent.id, choice: value }, now, fresh, (said, effort) => {
+      const runner = choosing.find((a) => a.id === said.agent) ?? agent;
+      const m = modelsWith(
+        runner,
+        providers.find((p) => p.id === said.choice.provider),
+      ).find((m) => m.id === said.choice.model);
+      return effortFor(m, effort);
+    });
+    if (!out) return;
+    if ("said" in out) onValueChange(out.said.choice, out.said.agent);
+    else onAgentChange?.(out.agent);
+  };
+  const say = (choice: ModelChoice, to: string) => tell({ pick: { choice, agent: to } });
   const setOpen = (next: boolean) => {
     if (open === undefined) setOpened(next);
     onOpenChange?.(next);
@@ -648,7 +669,7 @@ export function ModelPicker({
               onScopeChange: (id: string) => {
                 setScopeShown({ over: agent.id, id });
                 setPlaceShown(undefined);
-                onAgentChange?.(id);
+                tell({ agent: id });
               },
             }
           : {})}
@@ -688,15 +709,7 @@ export function ModelPicker({
           ? {}
           : {
               effort: value.effort || null,
-              onEffortChange: (next: string) => {
-                const { choice, agent: to } = said.current;
-                const runner = choosing.find((a) => a.id === to) ?? agent;
-                const m = modelsWith(
-                  runner,
-                  providers.find((p) => p.id === choice.provider),
-                ).find((m) => m.id === choice.model);
-                say({ ...choice, effort: effortFor(m, next) }, to);
-              },
+              onEffortChange: (next: string) => tell({ effort: next }),
             })}
         {...(canProvide ? { onManage: () => navigate({ kind: "providers" }) } : {})}
         open={isOpen}
