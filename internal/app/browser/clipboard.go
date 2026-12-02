@@ -15,15 +15,6 @@ const maxClipboard = 1 << 20
 //go:embed clipboard.js
 var clipboard string
 
-func (p *Page) Copy(ctx context.Context) (string, error) {
-	var text string
-	err := p.Evaluate(ctx, "window.__vandraClipboard.copy()", &text)
-	if len(text) > maxClipboard {
-		return "", errors.New("browser: clipboard text exceeds 1 MiB")
-	}
-	return text, err
-}
-
 // Paste offers text to the focused editor. Only a confirmed top-document
 // focus may update that document's virtual clipboard or receive its event.
 func (p *Page) Paste(ctx context.Context, text string) error {
@@ -33,9 +24,9 @@ func (p *Page) Paste(ctx context.Context, text string) error {
 	if len(text) > maxClipboard {
 		return errors.New("browser: clipboard text exceeds 1 MiB")
 	}
-	defer p.releaseClipboardObjects(ctx)
-	_, target := p.clipboardTarget(ctx)
-	if target == "" {
+	target, cleanup := p.clipboardTarget(ctx, false)
+	defer cleanup()
+	if target == nil {
 		return p.Insert(ctx, text)
 	}
 	var result struct {
@@ -44,7 +35,7 @@ func (p *Page) Paste(ctx context.Context, text string) error {
 		} `json:"result"`
 	}
 	err := p.Call(ctx, "Runtime.callFunctionOn", map[string]any{
-		"objectId": target, "functionDeclaration": pasteClipboard, "arguments": []map[string]any{{"value": text}}, "returnByValue": true,
+		"objectId": target.node, "functionDeclaration": pasteClipboard, "arguments": []map[string]any{{"value": text}}, "returnByValue": true,
 	}, &result)
 	// A stale object belongs to the old document: never retry in the new one.
 	if err != nil {

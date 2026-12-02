@@ -1,0 +1,113 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/browser"
+	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+)
+
+func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T) {
+	dir := t.TempDir()
+	if from := os.Getenv("VANDRA_TEST_BROWSER_DIR"); from != "" {
+		if err := os.Symlink(filepath.Join(from, "chrome"), filepath.Join(dir, "chrome")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := browser.Find(dir); !ok {
+		t.Skip("no Chromium-based browser")
+	}
+	startsBrowsers(t)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<body><input id=i value="viewer selection"><script>
+ window.slow=false;document.addEventListener('copy',e=>{if(slow){const end=performance.now()+1200;while(performance.now()<end){}}e.preventDefault();e.clipboardData.setData('text/plain','gesture copy')});
+ window.forge=async()=>{
+  document.dispatchEvent(new CustomEvent('vandraClipboard',{detail:JSON.stringify({t:'clipboard',text:'forged event'})}));
+  document.getElementById('i').dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()}));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  window.__vandraClipboard.begin?.();
+  await navigator.clipboard.writeText('private script');
+  return navigator.clipboard.readText();
+ };
+ </script>`))
+	}))
+	defer site.Close()
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	row, err := f.app.browse.open(ctx, site.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab, err := f.app.browse.tab(row.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab.page.Settle(ctx, time.Second)
+	requester, other := newViewer(), newViewer()
+	requester.setViewing(true)
+	other.setViewing(true)
+	tab.mu.Lock()
+	tab.viewers[requester] = struct{}{}
+	tab.viewers[other] = struct{}{}
+	tab.mu.Unlock()
+	clipboard := func(v *viewer) []string {
+		var texts []string
+		for _, s := range v.take() {
+			if value, ok := s.Kind.(*apppb.BrowserScreen_Clipboard); ok {
+				texts = append(texts, value.Clipboard)
+			}
+		}
+		return texts
+	}
+	forge := func() {
+		t.Helper()
+		var text string
+		if err := tab.page.Evaluate(ctx, `forge()`, &text); err != nil || text != "private script" {
+			t.Fatalf("page's virtual clipboard %q: %v", text, err)
+		}
+		time.Sleep(80 * time.Millisecond)
+		if got := clipboard(requester); len(got) != 0 {
+			t.Fatalf("script published without a viewer gesture: %v", got)
+		}
+		if got := clipboard(other); len(got) != 0 {
+			t.Fatalf("script published to another viewer: %v", got)
+		}
+	}
+	forge()
+	for _, letter := range []string{"c", "x"} {
+		if err := tab.page.Evaluate(ctx, `document.getElementById('i').focus();document.getElementById('i').select()`, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := tab.input(ctx, requester, &apppb.BrowserInput{Kind: &apppb.BrowserInput_Key{Key: &apppb.BrowserKey{Type: "down", Key: letter, Modifiers: browser.Ctrl}}}); err != nil {
+			t.Fatal(err)
+		}
+		want := "gesture copy"
+		if letter == "x" {
+			want = "viewer selection"
+		}
+		if got := clipboard(requester); len(got) != 1 || got[0] != want {
+			t.Fatalf("gesture %s published %v, want one %q", letter, got, want)
+		}
+		if got := clipboard(other); len(got) != 0 {
+			t.Fatalf("gesture published to a viewer that did not request it: %v", got)
+		}
+		forge()
+	}
+	if err := tab.page.Evaluate(ctx, `slow=true;document.getElementById('i').value='late selection';document.getElementById('i').select()`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.input(ctx, requester, &apppb.BrowserInput{Kind: &apppb.BrowserInput_Key{Key: &apppb.BrowserKey{Type: "down", Key: "c", Modifiers: browser.Ctrl}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := clipboard(requester); len(got) != 0 {
+		t.Fatalf("expired gesture published %v", got)
+	}
+
+}

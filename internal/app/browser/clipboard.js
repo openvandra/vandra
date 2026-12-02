@@ -1,16 +1,14 @@
 (() => {
-  if (window.top !== window || window.__vandraClipboard) return;
+  if (window.__vandraClipboard) return;
   const limit = 1 << 20;
   let text = "";
-  const set = (value) => {
+  let armed = null;
+  let sequence = 0;
+  const set = (value, publish = true) => {
     if (new TextEncoder().encode(value).length > limit)
       throw new DOMException("Clipboard text exceeds 1 MiB", "QuotaExceededError");
     text = value;
-    document.dispatchEvent(
-      new CustomEvent("vandraClipboard", {
-        detail: JSON.stringify({ t: "clipboard", text }),
-      }),
-    );
+    if (publish && armed) armed.result = { text };
   };
   const selected = () => {
     const el = document.activeElement;
@@ -42,7 +40,6 @@
   const capture = (event) => {
     const existing = events.get(event);
     if (existing) return existing;
-    let complete;
     const pending = {
       event,
       data: event.clipboardData,
@@ -50,33 +47,33 @@
       fallback: selected(),
       copied: "",
       written: false,
-      error: undefined,
-      done: new Promise((resolve) => {
-        complete = resolve;
-      }),
+      gesture: event.isTrusted ? armed : null,
+      finished: false,
     };
     events.set(event, pending);
     if (pending.data) {
       writes.set(pending.data, pending);
       writes.set(pending.items, pending);
     }
-    // A microtask can run between native event listeners. One task owns the
-    // final outcome for both native events and our synthetic copy request.
-    setTimeout(() => {
-      if (pending.data) {
-        writes.delete(pending.data);
-        writes.delete(pending.items);
-      }
-      try {
-        if (!event.defaultPrevented) set(pending.fallback);
-        else if (pending.written) set(pending.copied);
-        // Cancellation without a recorded write leaves the clipboard alone.
-      } catch (error) {
-        pending.error = error;
-      }
-      complete();
-    });
+    if (pending.gesture) pending.gesture.event = pending;
+    setTimeout(() => finish(pending));
     return pending;
+  };
+  const finish = (pending) => {
+    if (pending.finished || pending.event.eventPhase !== 0) return;
+    pending.finished = true;
+    if (pending.data) {
+      writes.delete(pending.data);
+      writes.delete(pending.items);
+    }
+    const publish = pending.gesture !== null && pending.gesture === armed;
+    try {
+      if (pending.event.defaultPrevented && pending.written) set(pending.copied, publish);
+      // A page can borrow native DataTransfer methods from another realm.
+      // Without an observed write, keep the selection instead of clearing it.
+      else if (pending.fallback && !(pending.event.defaultPrevented && publish && armed.result))
+        set(pending.fallback, publish);
+    } catch {}
   };
   for (const type of ["copy", "cut"]) window.addEventListener(type, capture, true);
   window.addEventListener(
@@ -102,18 +99,16 @@
     ];
   }
   window.__vandraClipboard = {
-    copy: async () => {
-      const data = new DataTransfer();
-      const event = new ClipboardEvent("copy", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: data,
-      });
-      const pending = capture(event);
-      (document.activeElement || document.body).dispatchEvent(event);
-      await pending.done;
-      if (pending.error) throw pending.error;
-      return text;
+    begin: () => {
+      armed = { id: ++sequence, result: null, event: null };
+      return armed.id;
+    },
+    take: (id) => {
+      if (!armed || armed.id !== id) return null;
+      if (armed.event) finish(armed.event);
+      const result = armed.result;
+      armed = null;
+      return result;
     },
   };
 })();

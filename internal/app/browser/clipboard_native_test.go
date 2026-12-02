@@ -19,7 +19,12 @@ func TestNativeClipboardWaitsForPageHandlers(t *testing.T) {
   trusted=e.isTrusted;
   if(location.hash!=='#default'){
    e.preventDefault();
-   if(location.hash!=='#cancel')e.clipboardData.setData('text/plain','custom '+kind);
+   if(location.hash==='#bypass'){
+    const iframe=document.createElement('iframe');document.body.append(iframe);
+    iframe.contentWindow.DataTransfer.prototype.setData.call(e.clipboardData,'text/plain','bypassed custom');
+   } else if(location.hash==='#script')navigator.clipboard.writeText('script '+kind);
+   else if(location.hash!=='#cancel')e.clipboardData.setData('text/plain','custom '+kind);
+   if(location.hash==='#slow'){const end=performance.now()+1200;while(performance.now()<end){}}
    if(location.hash==='#clear')e.clipboardData.clearData();
    if(location.hash==='#replace'){e.clipboardData.clearData('text/plain');e.clipboardData.setData('text/plain','final '+kind)}
    if(location.hash==='#stopped')e.stopPropagation();
@@ -30,7 +35,7 @@ func TestNativeClipboardWaitsForPageHandlers(t *testing.T) {
 	defer site.Close()
 	for _, trial := range []struct {
 		kind, hash, want string
-		synthetic        bool
+		menu             bool
 	}{
 		{"copy", "", "custom copy", false},
 		{"cut", "", "custom cut", false},
@@ -40,18 +45,21 @@ func TestNativeClipboardWaitsForPageHandlers(t *testing.T) {
 		{"copy", "#stopped", "custom copy", true},
 		{"cut", "#clear", "", false},
 		{"cut", "#replace", "final cut", false},
-		{"cut", "#cancel", "", false},
+		{"cut", "#cancel", "original selection", false},
+		{"copy", "#bypass", "original selection", false},
+		{"copy", "#script", "script copy", false},
+		{"copy", "#slow", "", false},
 	} {
 		name := trial.kind + trial.hash
-		if trial.synthetic {
-			name += "/synthetic"
+		if trial.menu {
+			name += "/menu"
 		}
 		t.Run(name, func(t *testing.T) {
 			seen := make(chan string, 8)
 			p, err := b.NewPage(ctx, site.URL+trial.hash, nil, func(s Seen) {
 				if s.Kind == "clipboard" {
 					select {
-					case seen <- s.Text:
+					case seen <- "unexpected clipboard publication":
 					default:
 					}
 				}
@@ -64,27 +72,25 @@ func TestNativeClipboardWaitsForPageHandlers(t *testing.T) {
 			if err := p.Evaluate(ctx, `document.getElementById('i').focus();document.getElementById('i').select()`, nil); err != nil {
 				t.Fatal(err)
 			}
-			if trial.synthetic {
-				text, err := p.Copy(ctx)
-				if err != nil || text != trial.want {
-					t.Fatalf("copy returned %q: %v", text, err)
+			copied := false
+			var text string
+			if trial.menu {
+				text, err = p.Copy(ctx)
+				copied = err == nil
+			} else {
+				letter, code, keyCode := "c", "KeyC", 67
+				if trial.kind == "cut" {
+					letter, code, keyCode = "x", "KeyX", 88
 				}
-			} else if err := p.Key(ctx, Key{Type: "rawKeyDown", Key: "x", Code: "KeyX", KeyCode: 88, Commands: []string{trial.kind}}); err != nil {
-				t.Fatal(err)
+				text, copied, err = p.ClipboardKey(ctx, Key{Type: "rawKeyDown", Key: letter, Code: code, KeyCode: keyCode})
 			}
-			if trial.hash != "#cancel" {
-				select {
-				case value := <-seen:
-					if value != trial.want {
-						t.Fatalf("%s broadcast %q, want %q", name, value, trial.want)
-					}
-				case <-ctx.Done():
-					t.Fatal("no clipboard event")
-				}
+			wantResult := trial.hash != "#slow"
+			if err != nil || copied != wantResult || text != trial.want {
+				t.Fatalf("%s result %q copied=%v: %v", name, text, copied, err)
 			}
 			select {
 			case value := <-seen:
-				t.Fatalf("%s broadcast unexpected additional clipboard %q", name, value)
+				t.Fatalf("browser pushed clipboard text %q instead of a gesture response", value)
 			case <-time.After(80 * time.Millisecond):
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
@@ -96,8 +102,8 @@ func TestNativeClipboardWaitsForPageHandlers(t *testing.T) {
 			if err := p.Evaluate(ctx, `({trusted,value:document.getElementById('i').value})`, &result); err != nil {
 				t.Fatal(err)
 			}
-			if result.Trusted == trial.synthetic {
-				t.Fatalf("synthetic=%v, event trusted=%v", trial.synthetic, result.Trusted)
+			if !result.Trusted {
+				t.Fatalf("menu=%v, event trusted=%v", trial.menu, result.Trusted)
 			}
 			want := "original selection"
 			if trial.hash == "#default" {

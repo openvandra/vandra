@@ -31,23 +31,13 @@ func TestClipboardRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Settle(ctx, time.Second)
-	wait := func(kind, value string) {
-		t.Helper()
-		for {
-			select {
-			case s := <-seen:
-				if s.Kind == kind && (s.Cursor == value || kind == "clipboard" && s.Text == value) {
-					return
-				}
-			case <-ctx.Done():
-				t.Fatalf("no %s %q", kind, value)
-			}
-		}
-	}
 	if err := p.Evaluate(ctx, `navigator.clipboard.writeText("script copy")`, nil); err != nil {
 		t.Fatal(err)
 	}
-	wait("clipboard", "script copy")
+	var local string
+	if err := p.Evaluate(ctx, `navigator.clipboard.readText()`, &local); err != nil || local != "script copy" {
+		t.Fatalf("virtual clipboard %q: %v", local, err)
+	}
 	text, err := p.Copy(ctx)
 	if err != nil || text != "custom copy" {
 		t.Fatalf("copy %q: %v", text, err)
@@ -87,4 +77,10 @@ func TestClipboardRoundTrips(t *testing.T) {
 	if err := p.Paste(stopped, "cancelled"); err != context.Canceled {
 		t.Fatalf("cancelled paste: %v", err)
 	}
+	for len(seen) > 0 {
+		if s := <-seen; s.Kind == "clipboard" {
+			t.Fatal("browser pushed unsolicited clipboard text")
+		}
+	}
+
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -262,7 +263,19 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 				typ = "keyDown"
 			}
 		}
-		return t.page.Key(ctx, browser.Key{Type: typ, Key: key.GetKey(), Code: key.GetCode(), KeyCode: int(key.GetKeyCode()), Modifiers: int(key.GetModifiers()), Text: key.GetText(), Repeat: key.GetRepeat()})
+		event := browser.Key{Type: typ, Key: key.GetKey(), Code: key.GetCode(), KeyCode: int(key.GetKeyCode()), Modifiers: int(key.GetModifiers()), Text: key.GetText(), Repeat: key.GetRepeat()}
+		letter := strings.ToLower(key.GetKey())
+		if key.GetType() == "down" && !key.GetRepeat() && key.GetModifiers()&(browser.Ctrl|browser.Meta) != 0 && key.GetModifiers()&(browser.Alt|browser.Shift) == 0 && (letter == "c" || letter == "x") {
+			text, copied, err := t.page.ClipboardKey(ctx, event)
+			if err != nil {
+				return err
+			}
+			if copied {
+				v.put("clipboard", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Clipboard{Clipboard: text}})
+			}
+			return nil
+		}
+		return t.page.Key(ctx, event)
 	case *apppb.BrowserInput_Composition:
 		c := k.Composition
 		return t.page.Compose(ctx, c.GetText(), int(c.GetSelectionStart()), int(c.GetSelectionEnd()))

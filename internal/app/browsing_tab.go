@@ -162,16 +162,6 @@ func (t *tab) seen(s browser.Seen) {
 		return &apppb.BrowserBox{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
 	}
 	switch s.Kind {
-	case "clipboard":
-		if len(s.Text) > 1<<20 {
-			return
-		}
-		// Clipboard changes are events, never replayed to a joining viewer.
-		t.mu.Lock()
-		for v := range t.viewers {
-			v.put("clipboard", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Clipboard{Clipboard: s.Text}})
-		}
-		t.mu.Unlock()
 	case "cursor":
 		t.show("cursor", &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Cursor{Cursor: s.Cursor}})
 	case "caret":
