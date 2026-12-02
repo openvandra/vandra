@@ -755,6 +755,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(passwordQuery, passwordSetter{a}, state.Members))
 	add(srv.HandleQuery(dirsQuery, dirLister{a}, state.Members))
 	add(srv.HandleQuery(worktreesQuery, worktreeLister{}, state.Members))
+	add(srv.HandleQuery(branchQuery, branchReader{}, state.Members))
 	add(srv.HandleQuery(changesQuery, changeLister{a}, state.Members))
 	add(srv.HandleQuery(addWorktreeQuery, worktreeAdder{a}, state.Members))
 	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes))

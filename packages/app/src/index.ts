@@ -18,6 +18,7 @@ import {
   ArchiveSessionSchema,
   ArrangeProjectsSchema,
   ArrangeSessionsSchema,
+  BranchSchema,
   CancelCloudflareSchema,
   CancelTurnSchema,
   type ChangeScope,
@@ -93,6 +94,7 @@ import {
   ProviderResolutionSchema,
   ProviderSchema,
   type ProviderTarget,
+  ReadBranchSchema,
   RefreshHistorySchema,
   type Relays,
   RelaysSchema,
@@ -320,6 +322,13 @@ export async function listDirectories(
 export async function listWorktrees(client: Remote, path: string): Promise<Worktrees> {
   const args = toBinary(ListWorktreesSchema, create(ListWorktreesSchema, { path }));
   return fromBinary(WorktreesSchema, await client.query("worktrees", args));
+}
+
+// readBranch asks which branch the checkout whose own directory is path is
+// on: empty for none or a detached HEAD. It fails with the Node's Failure.
+export async function readBranch(client: Pick<Remote, "query">, path: string): Promise<string> {
+  const args = toBinary(ReadBranchSchema, create(ReadBranchSchema, { path }));
+  return fromBinary(BranchSchema, await client.query("branch", args)).name;
 }
 
 // listChanges asks what a session's directory changed in git, in scope;

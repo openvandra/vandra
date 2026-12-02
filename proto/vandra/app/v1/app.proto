@@ -2336,6 +2336,19 @@ message ListWorktrees {
   string path = 1;
 }
 
+// Query "branch" answers with the branch checked out in a directory that
+// is itself a checkout, read from its HEAD without listing the repository.
+// A directory that is no checkout's own, or whose HEAD is detached, has an
+// empty one. It fails as "invalid" for a path that is not absolute and
+// clean, and "not_found" for one that is not an existing directory.
+message ReadBranch {
+  string path = 1;
+}
+
+message Branch {
+  string name = 1;
+}
+
 // Query "worktree.add" adds a linked worktree of the git repository a
 // directory is in, on a new branch from that directory's HEAD, in a
 // directory of the Node's own, and answers with its Checkout. It is a
