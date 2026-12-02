@@ -636,7 +636,7 @@ export function ModelPicker({
 
   // The trigger's start, never cut short: the agent a conversation not
   // yet started runs on, and the machine its requests leave from when not
-  // its own; the rest follows after a dot.
+  // its own.
   const leadLabel = [scopes ? agent.name || agent.id : "", label.machine ?? ""]
     .filter(Boolean)
     .join(" · ");
@@ -647,7 +647,7 @@ export function ModelPicker({
         ) : (
           <HugeiconsIcon icon={ArrowDataTransferHorizontalIcon} strokeWidth={2} />
         ),
-        label: `${leadLabel} ·`,
+        label: leadLabel,
       }
     : undefined;
 
