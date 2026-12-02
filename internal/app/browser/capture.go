@@ -82,6 +82,9 @@ type Piece struct {
 	// Width and Height are the picture's, in device pixels.
 	Width, Height int
 	Data          []byte
+	// Slow, in a piece of no data, says the encoder put out fewer than
+	// half the frames it was to for a second while the page changed.
+	Slow bool
 }
 
 // ErrNoStream says the browser cannot stream pages.
@@ -385,6 +388,7 @@ func (b *Browser) captured(e Event) {
 		Data      string `json:"data"`
 		Ended     bool   `json:"ended"`
 		Error     string `json:"error"`
+		Slow      bool   `json:"slow"`
 	}
 	if json.Unmarshal([]byte(call.Payload), &m) != nil {
 		return
@@ -394,12 +398,16 @@ func (b *Browser) captured(e Event) {
 	ok = ok && s.id == m.Stream
 	if ok && m.Ended {
 		delete(c.streams, m.Tab)
-	} else if ok {
+	} else if ok && !m.Slow {
 		s.at, s.width, s.height = time.Now(), m.Width, m.Height
 		c.streams[m.Tab] = s
 	}
 	c.mu.Unlock()
 	if !ok {
+		return
+	}
+	if m.Slow {
+		s.piece(Piece{Slow: true}, nil)
 		return
 	}
 	if m.Ended {

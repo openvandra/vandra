@@ -1,7 +1,10 @@
 // Encodes the pages the Node streams, and passes each piece to it by the
 // binding it adds, "vandraCapture", as JSON:
 // {tab, stream, codec, key, timestamp, width, height, data} for a piece,
-// data in base64; {tab, stream, ended: true, error} once a stream ends.
+// data in base64; {tab, stream, ended: true, error} once a stream ends;
+// {tab, stream, slow: true} after a second of the page changing in which
+// fewer than half its frames came out of the encoder, as an encoder
+// dropping frames to keep within its bits does.
 // stream is the id the Node started it with.
 // A page is encoded while it changes, as the Node tells, for live
 // milliseconds after; while it does not, once every idle.
@@ -79,6 +82,8 @@ globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs
     ended: false,
     until: performance.now() + live,
     sent: 0,
+    // window counts the pieces out while the page changes throughout.
+    window: { start: 0, changing: false, out: 0 },
   };
   const end = (error) => {
     if (c.ended) return;
@@ -91,6 +96,7 @@ globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs
   c.end = end;
   c.encoder = new VideoEncoder({
     output: (chunk) => {
+      c.window.out++;
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
       tell({
@@ -124,6 +130,13 @@ globalThis.start = async (tab, stream, { id, width, height, fps, bitrate, codecs
       }
       // Encoded only while the encoder keeps up: the latest goes next.
       const now = performance.now();
+      const w = c.window;
+      if (now >= c.until) w.changing = false;
+      if (now - w.start >= 1000) {
+        if (w.changing && w.out < (c.fps * (now - w.start)) / 2000)
+          tell({ tab, stream: id, slow: true });
+        c.window = { start: now, changing: now < c.until, out: 0 };
+      }
       // A frame's time, less a little, as frames come not quite evenly.
       const spaced = now - c.sent >= 1000 / c.fps - 4;
       const due = spaced && (c.key || now < c.until || now - c.sent >= idle);

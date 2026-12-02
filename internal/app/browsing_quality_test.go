@@ -62,35 +62,35 @@ func TestBrowserQualityAutoStepsBeforeBlurring(t *testing.T) {
 	st := &tabStream{quality: auto, bitrate: p.rate, target: p.rate, fps: p.fps}
 	now := time.Now()
 	later := func(d time.Duration) time.Time { now = now.Add(d); return now }
-	if c := st.adapt(false, true, retina, later(2*streamCut)); c.fps != 30 || st.bitrate != p.rate/2 {
+	if c := st.adapt(streamSignal{pressed: true}, retina, later(2*streamCut)); c.fps != 30 || st.bitrate != p.rate/2 {
 		t.Fatalf("first step %+v at %d bits", c, st.bitrate)
 	}
-	if c := st.adapt(false, true, retina, later(streamCut/2)); c != (streamChange{}) {
+	if c := st.adapt(streamSignal{pressed: true}, retina, later(streamCut/2)); c != (streamChange{}) {
 		t.Fatalf("stepped again within %v: %+v", streamCut, c)
 	}
-	if c := st.adapt(true, true, retina, later(2*streamCut)); !c.restream || st.step != stepCSS {
+	if c := st.adapt(streamSignal{behind: true, pressed: true}, retina, later(2*streamCut)); !c.restream || st.step != stepCSS {
 		t.Fatalf("second step %+v at %d", c, st.step)
 	}
 	// Started again at CSS pixels, as stream does.
 	small := plan(auto, stepCSS, retina)
 	st.bitrate, st.target, st.fps = small.rate, small.rate, small.fps
-	if c := st.adapt(false, true, retina, later(2*streamCut)); c != (streamChange{}) {
+	if c := st.adapt(streamSignal{pressed: true}, retina, later(2*streamCut)); c != (streamChange{}) {
 		t.Fatalf("a full queue alone cut bits: %+v", c)
 	}
-	if c := st.adapt(true, true, retina, later(2*streamCut)); c.rate != small.rate/2 {
+	if c := st.adapt(streamSignal{behind: true, pressed: true}, retina, later(2*streamCut)); c.rate != small.rate/2 {
 		t.Fatalf("then bits %+v", c)
 	}
-	if c := st.adapt(false, false, retina, later(2*streamRaise)); c.rate != small.rate/2*5/4 {
+	if c := st.adapt(streamSignal{}, retina, later(2*streamRaise)); c.rate != small.rate/2*5/4 {
 		t.Fatalf("bits first back up %+v", c)
 	}
 	st.bitrate = st.target
-	if c := st.adapt(false, false, retina, later(2*streamRaise)); !c.restream || st.step != stepHalfRate {
+	if c := st.adapt(streamSignal{}, retina, later(2*streamRaise)); !c.restream || st.step != stepHalfRate {
 		t.Fatalf("then the size %+v at %d", c, st.step)
 	}
 
 	sharpPlan := plan(sharp, 0, retina)
 	fixed := &tabStream{quality: sharp, bitrate: sharpPlan.rate, target: sharpPlan.rate, fps: 60}
-	if c := fixed.adapt(true, true, retina, later(2*streamCut)); c.rate != sharpPlan.rate/2 || c.fps != 0 || c.restream {
+	if c := fixed.adapt(streamSignal{behind: true, pressed: true}, retina, later(2*streamCut)); c.rate != sharpPlan.rate/2 || c.fps != 0 || c.restream {
 		t.Fatalf("sharp behind %+v", c)
 	}
 }
@@ -106,5 +106,43 @@ func TestBrowserQualityCodecs(t *testing.T) {
 	// Without every viewer's AV1, saving data takes what they decode.
 	if got := codecsFor(saveData, []string{browser.H264}); len(got) != 1 || got[0] != browser.H264 {
 		t.Fatalf("saving data without AV1: %v", got)
+	}
+}
+
+// An encoder slow at a screen's pixels has Auto go at CSS pixels at once,
+// and back only after a hold that doubles each time.
+func TestBrowserQualityAutoFollowsASlowEncoder(t *testing.T) {
+	retina := browser.Viewport{Width: 1920, Height: 1080, Scale: 2}
+	p := plan(auto, 0, retina)
+	st := &tabStream{quality: auto, bitrate: p.rate, target: p.rate, fps: p.fps}
+	now := time.Now()
+	later := func(d time.Duration) time.Time { now = now.Add(d); return now }
+	if c := st.adapt(streamSignal{slow: true}, retina, later(2*streamCut)); !c.restream || st.step != stepCSS || st.hold != streamRaise {
+		t.Fatalf("slow encoder %+v at %d, hold %v", c, st.step, st.hold)
+	}
+	small := plan(auto, stepCSS, retina)
+	st.bitrate, st.target = small.rate, small.rate
+	if c := st.adapt(streamSignal{}, retina, later(streamRaise-time.Second)); c != (streamChange{}) {
+		t.Fatalf("stepped back within its hold: %+v", c)
+	}
+	if c := st.adapt(streamSignal{}, retina, later(2*time.Second)); !c.restream || st.step != stepHalfRate {
+		t.Fatalf("after its hold %+v at %d", c, st.step)
+	}
+	if c := st.adapt(streamSignal{slow: true}, retina, later(2*streamCut)); !c.restream || st.hold != 2*streamRaise {
+		t.Fatalf("slow again %+v, hold %v", c, st.hold)
+	}
+	st.bitrate, st.target = small.rate, small.rate
+	if c := st.adapt(streamSignal{}, retina, later(streamRaise+time.Second)); c != (streamChange{}) {
+		t.Fatalf("stepped back within its doubled hold: %+v", c)
+	}
+	// Sharp, Save data and a screen of CSS pixels do not step for it.
+	for _, other := range []*tabStream{{quality: sharp}, {quality: saveData}} {
+		if c := other.adapt(streamSignal{slow: true}, retina, later(2*streamCut)); c != (streamChange{}) {
+			t.Fatalf("%v stepped for a slow encoder: %+v", other.quality, c)
+		}
+	}
+	flat := &tabStream{quality: auto}
+	if c := flat.adapt(streamSignal{slow: true}, browser.Viewport{Width: 1920, Height: 1080, Scale: 1}, later(2*streamCut)); c != (streamChange{}) {
+		t.Fatalf("stepped at CSS pixels for a slow encoder: %+v", c)
 	}
 }

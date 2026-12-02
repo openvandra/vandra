@@ -26,6 +26,9 @@ const (
 	// streamSettle is how long a page's size holds before its stream is
 	// started again at it, as a panel being dragged resizes it often.
 	streamSettle = 300 * time.Millisecond
+	// maxHold bounds how long a stream stays stepped down after its
+	// encoder was slow.
+	maxHold = 2 * time.Minute
 )
 
 // streamRate is the bits a second a stream of w by h device pixels aims
@@ -48,6 +51,8 @@ type tabStream struct {
 	quality apppb.BrowserQuality
 	step    int
 	fps     int
+	// hold is how long it stays stepped down after its encoder was slow.
+	hold time.Duration
 	// changed is when its bitrate last changed, keyed when a key piece
 	// was last asked for.
 	changed, keyed time.Time
@@ -132,17 +137,18 @@ func (t *tab) stream(ctx context.Context, again bool) bool {
 	if vp.Width == 0 {
 		vp = browser.DefaultViewport
 	}
-	// Started again at the same quality, as on a resize, it keeps its step.
-	step := 0
+	// Started again at the same quality, as on a resize, it keeps its step
+	// and hold.
+	step, hold := 0, time.Duration(0)
 	if t.streaming.on && t.streaming.quality == quality {
-		step = t.streaming.step
+		step, hold = t.streaming.step, t.streaming.hold
 	}
 	p := plan(quality, step, vp)
 	now := time.Now()
 	if t.streaming.settle != nil {
 		t.streaming.settle.Stop()
 	}
-	t.streaming = tabStream{on: true, codecs: key, width: float64(vp.Width), height: float64(vp.Height), bitrate: p.rate, target: p.rate, changed: now, keyed: now, quality: quality, step: step, fps: p.fps}
+	t.streaming = tabStream{on: true, codecs: key, width: float64(vp.Width), height: float64(vp.Height), bitrate: p.rate, target: p.rate, changed: now, keyed: now, quality: quality, step: step, fps: p.fps, hold: hold}
 	t.mu.Unlock()
 	if err := t.page.Stream(ctx, p.width, p.height, p.rate, codecs, t.piece); err != nil {
 		t.streamEnded(ctx, err)
@@ -209,6 +215,12 @@ func (t *tab) piece(p browser.Piece, err error) {
 		t.mu.Unlock()
 		return
 	}
+	if p.Slow {
+		change := st.adapt(streamSignal{slow: true}, t.viewport, time.Now())
+		t.mu.Unlock()
+		t.change(change, false)
+		return
+	}
 	s := &apppb.BrowserScreen{Kind: &apppb.BrowserScreen_Video{Video: &apppb.BrowserVideo{
 		Codec: p.Codec, Key: p.Key, Timestamp: p.Timestamp,
 		CodedWidth: int32(p.Width), CodedHeight: int32(p.Height),
@@ -229,8 +241,14 @@ func (t *tab) piece(p browser.Piece, err error) {
 	if key {
 		st.keyed = now
 	}
-	change := st.adapt(behind, pressed, t.viewport, now)
+	change := st.adapt(streamSignal{behind: behind, pressed: pressed}, t.viewport, now)
 	t.mu.Unlock()
+	t.change(change, key)
+}
+
+// change does what adapting the stream asked, and sends a key piece if
+// key, off the browser's reading goroutine.
+func (t *tab) change(change streamChange, key bool) {
 	if key || change != (streamChange{}) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), browserCall)
@@ -259,14 +277,32 @@ type streamChange struct {
 	restream  bool
 }
 
-// adapt has the stream follow how its viewers keep up: one behind, or
-// with half its queue full, steps Auto down or cuts the bits; nobody so
-// for a while, the bits go up first, then the steps.
-func (st *tabStream) adapt(behind, pressed bool, vp browser.Viewport, now time.Time) streamChange {
+// streamSignal is how a stream keeps up: a viewer behind, or with half
+// its queue full; or its encoder slow, putting out fewer than half its
+// frames for a second while the page changed.
+type streamSignal struct {
+	behind, pressed, slow bool
+}
+
+// adapt has the stream follow how its viewers and its encoder keep up.
+// An encoder slow at a screen's pixels, as a machine's H.264 dropping
+// frames to stay within its bits at 4K, has Auto go at CSS pixels at
+// once. A viewer behind, or with half its queue full, steps Auto down or
+// cuts the bits. Nobody so for a while, the bits go up first, then the
+// steps; after the encoder's step, only once a hold that doubles each
+// time is over, as the screen's pixels may well slow it again.
+func (st *tabStream) adapt(sig streamSignal, vp browser.Viewport, now time.Time) streamChange {
 	if vp.Width == 0 {
 		vp = browser.DefaultViewport
 	}
+	behind, pressed := sig.behind, sig.pressed
 	switch {
+	case sig.slow:
+		if st.quality != auto || st.step >= stepCSS || steps(vp) < stepCSS || now.Sub(st.changed) <= streamCut {
+			return streamChange{}
+		}
+		st.hold = min(max(2*st.hold, streamRaise), maxHold)
+		return st.stepTo(stepCSS, vp, now)
 	case (behind || pressed) && now.Sub(st.changed) > streamCut:
 		if st.quality == auto && st.step < steps(vp) {
 			return st.stepTo(st.step+1, vp, now)
@@ -280,7 +316,7 @@ func (st *tabStream) adapt(behind, pressed bool, vp browser.Viewport, now time.T
 			st.bitrate, st.changed = min(st.target, st.bitrate*5/4), now
 			return streamChange{rate: st.bitrate}
 		}
-		if st.step > 0 {
+		if st.step > 0 && now.Sub(st.changed) > st.hold {
 			return st.stepTo(st.step-1, vp, now)
 		}
 	}
