@@ -287,6 +287,11 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 		}
 		event := browser.Key{Type: typ, Key: key.GetKey(), Code: key.GetCode(), KeyCode: int(key.GetKeyCode()), Modifiers: int(key.GetModifiers()), Text: key.GetText(), Repeat: key.GetRepeat()}
 		letter := strings.ToLower(key.GetKey())
+		// A paste comes as a clipboard input only: a paste key would paste
+		// the browser's own clipboard, which a copy may have left.
+		if pasteKey(letter, key.GetCode(), key.GetModifiers()) {
+			return nil
+		}
 		if key.GetType() == "down" && !key.GetRepeat() && key.GetModifiers()&(browser.Ctrl|browser.Meta) != 0 && key.GetModifiers()&(browser.Alt|browser.Shift) == 0 && (letter == "c" || letter == "x") {
 			clip, copied, err := t.page.ClipboardKey(ctx, event)
 			if err != nil {
@@ -341,4 +346,16 @@ func (t *tab) input(ctx context.Context, v *viewer, in *apppb.BrowserInput) erro
 		return nil
 	}
 	return invalid("unknown browser input")
+}
+
+// pasteKey says a key is a paste shortcut: Ctrl or Meta with V, whatever
+// else is held, or Shift with Insert.
+func pasteKey(letter, code string, modifiers int32) bool {
+	switch {
+	case modifiers&(browser.Ctrl|browser.Meta) != 0 && (letter == "v" || code == "KeyV"):
+		return true
+	case modifiers&browser.Shift != 0 && (letter == "insert" || code == "Insert"):
+		return true
+	}
+	return false
 }

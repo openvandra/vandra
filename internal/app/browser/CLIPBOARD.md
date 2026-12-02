@@ -26,7 +26,9 @@ which headless Chrome keeps in memory, apart from the machine's. The capture
 extension's page, focused by CDP emulation, reads it. A copy holds it for the
 whole browser, marks it with a nonce before the key, and after the gesture
 reads it once, each format within its limit (text 1 MiB, HTML 4 MiB, PNG
-8 MiB), and clears it. Its formats go with the result only if its plain text
+8 MiB). It clears it as it lets it go, whatever the copy came to; a page's
+later write is replaced by the next copy's mark. Paste shortcuts never reach
+the browser: a paste is a clipboard input only. Its formats go with the result only if its plain text
 is exactly the text the document gave; otherwise the result is plain text.
 Without a streamed page, where the extension page is not open, copies are
 plain text. The Node keeps one copy's formats per viewer for a minute; only

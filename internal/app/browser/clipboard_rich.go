@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 	"unicode/utf8"
 )
 
@@ -14,6 +15,8 @@ import (
 const (
 	maxClipboardHTML = 4 << 20
 	maxClipboardPNG  = 8 << 20
+	// clearWait bounds clearing the browser's clipboard after a copy.
+	clearWait = 250 * time.Millisecond
 )
 
 // ClipboardLimits are the formats a clipboard carries, with the bytes each
@@ -103,4 +106,12 @@ func (r *richCopy) take(ctx context.Context) (Clip, bool) {
 	return clip, true
 }
 
-func (r *richCopy) release() { <-r.b.clipboardGate }
+// release clears the browser's clipboard, whatever the copy came to, and
+// lets it go. A write made after this, by a page's own script, is cleared
+// by the next copy's mark.
+func (r *richCopy) release() {
+	ctx, cancel := context.WithTimeout(context.Background(), clearWait)
+	_ = r.b.evaluate(ctx, r.session, `navigator.clipboard.writeText("")`, nil)
+	cancel()
+	<-r.b.clipboardGate
+}

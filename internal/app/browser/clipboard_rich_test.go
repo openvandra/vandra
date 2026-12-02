@@ -62,6 +62,20 @@ func TestClipboardCarriesRichFormatsOnlyFromTheGesture(t *testing.T) {
 		t.Fatalf("page's own copy %v %+v: %v", copied, clip, err)
 	}
 
+	// A copy that comes to nothing still leaves the clipboard empty.
+	if err := b.evaluate(ctx, session, `navigator.clipboard.writeText('left over')`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Evaluate(ctx, `own=false`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, copied, err = p.ClipboardKey(ctx, copyKey); err != nil || copied {
+		t.Fatalf("an empty copy copied %v: %v", copied, err)
+	}
+	if err := b.evaluate(ctx, session, `navigator.clipboard.readText()`, &left); err != nil || left != "" {
+		t.Fatalf("the browser's clipboard kept %q: %v", left, err)
+	}
+
 	var picture bytes.Buffer
 	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)

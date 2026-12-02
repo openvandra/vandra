@@ -177,3 +177,18 @@ func TestBrowserInputOfAnEarlierClientIsDropped(t *testing.T) {
 		t.Fatalf("an earlier client's paste ended its view: %v", err)
 	}
 }
+
+// Paste shortcuts never reach the page: they would paste the browser's
+// own clipboard. A viewer's paste comes as a clipboard input.
+func TestBrowserPasteKeysAreDropped(t *testing.T) {
+	page := &tab{} // with no page: a key that reached it would panic
+	for _, key := range []*apppb.BrowserKey{
+		{Type: "down", Key: "v", Code: "KeyV", Modifiers: browser.Ctrl},
+		{Type: "up", Key: "V", Code: "KeyV", Modifiers: browser.Meta | browser.Shift},
+		{Type: "down", Key: "Insert", Code: "Insert", Modifiers: browser.Shift},
+	} {
+		if err := page.input(context.Background(), newViewer(), &apppb.BrowserInput{Kind: &apppb.BrowserInput_Key{Key: key}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
