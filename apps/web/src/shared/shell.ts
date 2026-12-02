@@ -360,9 +360,10 @@ export const computer = () => (window.chrome?.webview ? "PC" : "Mac");
 // leaves its title bar to the page. The Windows app keeps its own.
 export const desktopWindow = () => macBridge() !== undefined;
 
-// openLocalPath has the macOS app open an app, or show a folder in Finder.
-export async function openLocalPath(path: string): Promise<void> {
-  await macBridge()?.postMessage({ kind: "openPath", path });
+// showLocalPath has the macOS app show a path in Finder: a folder in its
+// own window, anything else selected. It never opens what is there.
+export async function showLocalPath(path: string): Promise<void> {
+  await macBridge()?.postMessage({ kind: "showPath", path });
 }
 
 // copyFileLimit is the largest file the macOS app copies, in bytes.

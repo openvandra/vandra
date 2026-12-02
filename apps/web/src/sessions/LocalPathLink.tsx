@@ -6,21 +6,20 @@ import { toast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MessageMention, MessageMentionLabel } from "@/components/user-message";
 import { t } from "../shared/messages.ts";
-import { openLocalPath } from "../shared/shell.ts";
+import { showLocalPath } from "../shared/shell.ts";
 import { fileGlyph } from "./fileGlyph.ts";
 import { localPathKind } from "./localLinkPath.ts";
 
 // LocalPathLink is a path on the agent's machine, as a chip with the
 // file's icon, so it never passes for a web link, and a button to copy the
-// path. On a press of its chip, where `open`, the Mac app opens an app or
-// a folder and shows any other file in Finder.
+// path. Where `show`, a press of the chip shows the path in Finder.
 export function LocalPathLink({
   path,
-  open,
+  show,
   children,
 }: {
   path: string;
-  open: boolean;
+  show: boolean;
   children: ReactNode;
 }) {
   const kind = localPathKind(path);
@@ -36,13 +35,13 @@ export function LocalPathLink({
       <MessageMentionLabel>{children}</MessageMentionLabel>
     </>
   );
-  const chip = open ? (
+  const chip = show ? (
     <MessageMention
       className="max-w-full"
       onClick={() => {
-        openLocalPath(path).catch((e: unknown) =>
+        showLocalPath(path).catch((e: unknown) =>
           toast.add({
-            title: t("session.openPathFailed"),
+            title: t("session.showPathFailed"),
             description: e instanceof Error ? e.message : String(e),
           }),
         );

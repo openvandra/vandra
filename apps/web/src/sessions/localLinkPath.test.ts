@@ -8,6 +8,8 @@ it("copies a bundle path as a filesystem path, including escaped characters", ()
 it("copies the path a line link names, not its line", () => {
   expect(localLinkPath("/work/src/main.ts#L42")).toBe("/work/src/main.ts");
   expect(localLinkPath("/work/src/main.ts?plain=1")).toBe("/work/src/main.ts");
+  expect(localLinkPath("/work/src/main.ts:42")).toBe("/work/src/main.ts");
+  expect(localLinkPath("/work/src/main.ts:42:7")).toBe("/work/src/main.ts");
 });
 
 it("leaves web addresses and in-page links alone", () => {

@@ -60,7 +60,7 @@ import { HttpsPage } from "./HttpsPage.tsx";
 import { ImagesContext } from "./images.tsx";
 import { LanPage } from "./LanPage.tsx";
 import { MachinePage, showNoProject } from "./MachinePage.tsx";
-import { LocalPathOpening } from "./Markdown.tsx";
+import { LocalPathShowing } from "./Markdown.tsx";
 import { MentionConversations } from "./MentionSuggestions.tsx";
 import { MessageParties } from "./MessageParties.tsx";
 import { NetworkName } from "./NetworkName.tsx";
@@ -1048,7 +1048,7 @@ export function Workspace({
                   >
                     <MentionConversations value={mentions}>
                       <BridgeNodes value={bridgeNodes}>
-                        <LocalPathOpening.Provider
+                        <LocalPathShowing.Provider
                           value={
                             desktopWindow() &&
                             route.kind === "conversation" &&
@@ -1056,7 +1056,7 @@ export function Workspace({
                           }
                         >
                           {main}
-                        </LocalPathOpening.Provider>
+                        </LocalPathShowing.Provider>
                       </BridgeNodes>
                     </MentionConversations>
                   </ConnectionGate>

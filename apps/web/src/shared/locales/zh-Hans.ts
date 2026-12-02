@@ -576,7 +576,7 @@ export const zhHans = {
   "session.resume": "复制命令到终端以在 {agent} 中继续",
   "session.resumeCopied": "已复制：粘贴到终端",
   "session.menu": "更多",
-  "session.openPathFailed": "无法打开",
+  "session.showPathFailed": "无法在访达中显示",
   "session.copyPath": "复制路径",
   "session.copyId": "复制会话 ID",
   "process.running": "Agent 进程 · {memory} · 启动于 {since}",

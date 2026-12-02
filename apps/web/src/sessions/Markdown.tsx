@@ -28,17 +28,17 @@ import { codePage } from "./viewers.tsx";
 
 const Link = defaultComponents.a;
 
-// LocalPathOpening is whether a local path's app or folder may open on a press:
+// LocalPathShowing is whether a press on a local path shows it in Finder:
 // in a conversation of this Mac's own Node, given by the workspace, and
 // then only in the Markdown that asks for it, its agent's answer.
-export const LocalPathOpening = createContext(false);
+export const LocalPathShowing = createContext(false);
 
 // PreviewLink opens a web link beside the conversation; a click with a
 // modifier, or a link the panel may not show, does what the browser does.
 // A link to a conversation or an agent is its chip, as in a sent message.
 function PreviewLink(props: ComponentProps<typeof Link>) {
   const show = useShow();
-  const canOpen = useContext(LocalPathOpening);
+  const canShow = useContext(LocalPathShowing);
   if (typeof props.href === "string" && props.href.startsWith(`${refLinkProtocol}:`)) {
     const span = refLink(props.href);
     return span ? <SentMention id={span.source} /> : <>{props.children}</>;
@@ -49,7 +49,7 @@ function PreviewLink(props: ComponentProps<typeof Link>) {
   const path = typeof props.href === "string" ? localLinkPath(props.href) : undefined;
   if (path) {
     return (
-      <LocalPathLink path={path} open={canOpen}>
+      <LocalPathLink path={path} show={canShow}>
         {props.children}
       </LocalPathLink>
     );
@@ -92,15 +92,15 @@ const noLinkCheck = { enabled: false };
 export const Markdown = memo(function Markdown({
   text,
   streaming,
-  openPaths = false,
+  showPaths = false,
 }: {
   text: string;
   streaming: boolean;
-  /** Its local app and folder links open, where the workspace allows. */
-  openPaths?: boolean;
+  /** Its local paths show in Finder on a press, where the workspace allows. */
+  showPaths?: boolean;
 }) {
   useMessages();
-  const local = useContext(LocalPathOpening);
+  const local = useContext(LocalPathShowing);
   const show = useShow();
   // The nonce is this text's for as long as it shows, so a streaming text
   // keeps one parser.
@@ -117,7 +117,7 @@ export const Markdown = memo(function Markdown({
     [nonce],
   );
   return (
-    <LocalPathOpening.Provider value={local && openPaths}>
+    <LocalPathShowing.Provider value={local && showPaths}>
       <Rendered
         mode={streaming ? "streaming" : "static"}
         isAnimating={streaming}
@@ -132,6 +132,6 @@ export const Markdown = memo(function Markdown({
       >
         {masked.text}
       </Rendered>
-    </LocalPathOpening.Provider>
+    </LocalPathShowing.Provider>
   );
 });

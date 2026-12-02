@@ -584,7 +584,7 @@ export const ko = {
   "session.resume": "터미널에서 {agent}를 계속 실행할 명령을 복사하세요.",
   "session.resumeCopied": "복사됨: 터미널에 붙여넣으세요.",
   "session.menu": "더 보기",
-  "session.openPathFailed": "열 수 없습니다",
+  "session.showPathFailed": "Finder에서 표시할 수 없습니다",
   "session.copyPath": "경로 복사",
   "session.copyId": "세션 ID 복사",
   "process.running": "에이전트 프로세스 · {memory} · 시작 시간 {since}",

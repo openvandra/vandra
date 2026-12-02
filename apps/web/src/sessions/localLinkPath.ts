@@ -1,9 +1,10 @@
 // In agent replies a single leading slash denotes a path on the agent's
 // machine. Two slashes are reserved for protocol-relative web addresses.
-// A query or fragment, such as a line ("#L42"), is not part of the path.
+// A query, a fragment or a trailing line, such as "#L42" or ":42:7", is
+// not part of the path.
 export function localLinkPath(href: string): string | undefined {
   if (!href.startsWith("/") || href.length === 1 || /^\/[/\\]/.test(href)) return undefined;
-  const raw = href.replace(/[?#].*$/, "");
+  const raw = href.replace(/[?#].*$/, "").replace(/:\d+(:\d+)?$/, "");
   try {
     return decodeURIComponent(raw);
   } catch {
