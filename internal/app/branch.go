@@ -91,14 +91,14 @@ func gitDir(path string) (string, bool) {
 
 // readPointer reads the first line of a small regular file.
 func readPointer(name string) (string, bool) {
-	f, err := os.Open(name)
+	if st, err := os.Stat(name); err != nil || !st.Mode().IsRegular() {
+		return "", false
+	}
+	f, _, err := openRegular(name)
 	if err != nil {
 		return "", false
 	}
 	defer func() { _ = f.Close() }()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
-		return "", false
-	}
 	b, err := io.ReadAll(io.LimitReader(f, maxGitPointer+1))
 	if err != nil || len(b) > maxGitPointer {
 		return "", false
