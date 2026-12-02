@@ -313,6 +313,7 @@ export function NewConversation({
                 providers={providers}
                 limits={limits}
                 value={{ provider: choices.provider, model: choices.model, effort: choices.effort }}
+                onAgentChange={(id) => choose("agent", id)}
                 onValueChange={(c, id) =>
                   chooseAll([
                     ...(id === agent.id ? [] : [["agent", id] as const]),

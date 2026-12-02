@@ -23,8 +23,9 @@ export interface BridgeMachine {
 }
 
 export interface Bridging {
-  // client and providers are the Node the conversation is on: where its
-  // bridges are kept.
+  // node, client and providers are the Node the conversation is on: its
+  // id as bridges name it, and where its bridges are kept.
+  node: string;
   client: Pick<Remote, "query">;
   providers: Provider[];
   // machines are the Network's, this one first.
@@ -107,5 +108,13 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       engines: engines.get(entry.key) ?? [],
       limits: models.get(entry.key)?.limits ?? new Map(),
     }));
-  return { client: here.client, providers: model.providers, machines, loading, ask, forget };
+  return {
+    node: here.entry.node ?? "",
+    client: here.client,
+    providers: model.providers,
+    machines,
+    loading,
+    ask,
+    forget,
+  };
 }

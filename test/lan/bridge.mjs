@@ -6,7 +6,7 @@ import { pastFirstLook } from "./firstLook.mjs";
 
 // Pairs with mac-a, bridges a new conversation of its Codex to linux-b's
 // Claude Code, and prints the answer for the shell to check where it came
-// from. The bridge page's screenshot goes to /shots.
+// from. The picker's screenshot on linux-b goes to /shots.
 const [link] = process.argv.slice(2);
 assert.ok(link, "missing invite link");
 let browser;
@@ -65,15 +65,23 @@ try {
   await pastFirstLook(page, page.locator("[data-slot=machine-page]"));
 
   await page.getByRole("button", { name: /^Model: / }).click();
-  await page.getByRole("button", { name: "Bridge to another agent", exact: true }).click();
-  const tab = page.getByRole("tab", { name: "linux-b · Claude Code", exact: true });
+  await page
+    .getByRole("group", { name: "Machines", exact: true })
+    .getByRole("button", { name: /^linux-b/ })
+    .click();
+  // Another agent's section is folded to a row; the conversation's own
+  // agent's, open.
+  const section = page.locator("[data-slot=model-picker-section]", { hasText: "Claude Code" });
+  await section.waitFor();
+  if ((await section.getAttribute("aria-expanded")) === "false") await section.click();
+  const tab = page.getByRole("tab", { name: /^Claude Code · /, exact: false }).first();
   await tab.click();
   await page.screenshot({ path: "/shots/bridge-page.png" });
   const models = page.getByRole("tabpanel").getByRole("option");
   await models.first().waitFor();
   await models.first().click();
   await page
-    .getByRole("button", { name: "Model: linux-b · claude · Opus 5.5", exact: true })
+    .getByRole("button", { name: "Model: linux-b · Claude Code · Opus 5.5", exact: true })
     .waitFor();
   console.log("bridge: the conversation is bridged to linux-b's Claude Code");
 

@@ -2,14 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { choiceLabel } from "./choiceLabel.ts";
-import {
-  agentGroups,
-  BRIDGE_PAGE,
-  customTarget,
-  effortFor,
-  pickedId,
-  pickerGroups,
-} from "./ModelPicker.tsx";
+import { agentGroups, customTarget, effortFor, pickedId, pickerGroups } from "./ModelPicker.tsx";
 
 const agent = create(AgentSchema, {
   id: "a",
@@ -209,11 +202,10 @@ describe("typed model ids", () => {
     expect(customTarget({ group: viaRelay!.id }, here)).toEqual({ agent: "a", provider: "r" });
   });
 
-  it("go to the current choice's source under no group only on its own page", () => {
+  it("go to the current choice's source under no group only on its machine", () => {
     const bridged = { bridge: { node: "n", engine: "c", engineProvider: "" } };
     expect(customTarget({}, here)).toEqual(here);
-    expect(customTarget({ page: BRIDGE_PAGE }, bridged)).toEqual(bridged);
-    expect(customTarget({}, bridged)).toBe(undefined);
-    expect(customTarget({ page: BRIDGE_PAGE }, here)).toBe(undefined);
+    expect(customTarget({ place: "n" }, bridged, "n")).toEqual(bridged);
+    expect(customTarget({ place: "m" }, bridged, "n")).toBe(undefined);
   });
 });

@@ -8,12 +8,13 @@ import {
   type Provider,
   ProviderKind,
 } from "@vandra/app";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type ModelCustomPlace,
   type ModelGroup,
   type ModelOption,
   type ModelPickerLabels,
+  type ModelPlace,
   ModelPicker as Picker,
 } from "@/components/model-picker";
 import { toast } from "@/components/ui/toast";
@@ -28,10 +29,8 @@ import {
   engineSources,
   fromBridgePick,
 } from "./bridge.ts";
-import { choiceLabel } from "./choiceLabel.ts";
-
 import { familyHeading } from "./modelFamily.ts";
-import { NodeName } from "./NodeLabel.tsx";
+import { agentFolds, viaLabel } from "./modelVia.ts";
 import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
 import { LimitBar, LimitPercentage, PlanLimitsHeader } from "./PlanLimits.tsx";
 import {
@@ -192,43 +191,53 @@ export function agentGroups(
         id: `${agent.id}${AGENT}${g.id}`,
         ...(window ? { labelEnd: <LimitPercentage window={window} /> } : {}),
         ...(row ? { header: <PlanLimitsHeader row={row} /> } : {}),
-        ...(marked ? { icon: agentIcon(agent.id), section: agent.name || agent.id } : {}),
+        ...(marked
+          ? {
+              icon: agentIcon(agent.id),
+              section: agent.name || agent.id,
+              sectionIcon: agentIcon(agent.id),
+            }
+          : {}),
         models: g.models.map((m) => ({ ...m, id: `${agent.id}${AGENT}${m.id}` })),
       };
     });
 }
 
 // bridgeGroups are the picker's groups of the agents a session can bridge
-// to, under their machines: as the first page lists an agent, each agent's
-// own sign-in, then each provider it can use. Current is the bridge the
-// session is on, with its model. Effort is the session's agent's to set,
-// not the bridged one's: their models offer none.
+// to, each under its machine (`place`) and its agent (`section`): as an
+// agent's own, its own sign-in, then each provider it can use; first is
+// the agent first given. Current is the bridge the session is on, with
+// its model. Effort is the session's agent's to set, not the bridged
+// one's: their models offer none.
 export function bridgeGroups(
   machines: BridgeMachine[],
   current?: { bridge: Bridge; model: string },
   known: Agent[] = [],
+  first = "",
 ): ModelGroup[] {
   return machines.flatMap((m) =>
-    m.engines.flatMap((engine) => {
-      const { agent, providers } = engineSources(
-        engine,
-        known.find((a) => a.id === engine.agent),
-      );
-      const on = current && current.bridge.node === m.node && current.bridge.engine === agent.id;
-      const value = on
-        ? { provider: current.bridge.engineProvider, model: current.model, effort: "" }
-        : noChoice;
-      return agentGroups(agent, providers, value, true, m.limits, providers).map((g) => ({
-        ...g,
-        id: bridgePick(m.node, g.id),
-        section: m.name,
-        sectionIcon: <NodeIcon os={m.os} />,
-        models: g.models.map(({ efforts: _, defaultEffort: __, ...model }) => ({
-          ...model,
-          id: bridgePick(m.node, model.id),
-        })),
-      }));
-    }),
+    m.engines
+      .toSorted((a, b) => Number(b.agent === first) - Number(a.agent === first))
+      .flatMap((engine) => {
+        const { agent, providers } = engineSources(
+          engine,
+          known.find((a) => a.id === engine.agent),
+        );
+        const on = current && current.bridge.node === m.node && current.bridge.engine === agent.id;
+        const value = on
+          ? { provider: current.bridge.engineProvider, model: current.model, effort: "" }
+          : noChoice;
+        return agentGroups(agent, providers, value, true, m.limits, providers).map((g) => ({
+          ...g,
+          id: bridgePick(m.node, g.id),
+          place: m.node,
+          subtitle: t("model.on", { machine: m.name }),
+          models: g.models.map(({ efforts: _, defaultEffort: __, ...model }) => ({
+            ...model,
+            id: bridgePick(m.node, model.id),
+          })),
+        }));
+      }),
   );
 }
 
@@ -242,13 +251,15 @@ export function chosenBridgeGroup(
   known: Agent[],
 ): ModelGroup {
   const id = bridgeValue(bridge, model);
-  const named = model
-    ? known.find((a) => a.id === bridge.engine)?.models.find((m) => m.id === model)
-    : undefined;
+  const agent = known.find((a) => a.id === bridge.engine);
+  const named = model ? agent?.models.find((m) => m.id === model) : undefined;
   return {
     id,
     label: name || t("model.unknownProvider"),
     icon: agentIcon(bridge.engine),
+    section: agent?.name || bridge.engine,
+    sectionIcon: agentIcon(bridge.engine),
+    place: bridge.node,
     models: [{ id, label: named?.name || model || t("model.default") }],
   };
 }
@@ -266,44 +277,79 @@ export function fromBridgeValue(id: string): { bridge: Bridge; model: string } |
   return { bridge: { node: at.node, engine, engineProvider: provider }, model };
 }
 
-// The picker's page of the Network's agents to bridge to.
-export const BRIDGE_PAGE = "bridge";
+// With several agents to start one on, each is a scope of the picker,
+// whose groups' and models' ids start with it.
+const SCOPE = "\u0004";
+const scoped = (scope: string, id: string) => `${scope}${SCOPE}${id}`;
+function fromScoped(id: string): { scope?: string; id: string } {
+  const at = id.indexOf(SCOPE);
+  return at < 0 ? { id } : { scope: id.slice(0, at), id: id.slice(at + 1) };
+}
 
 // A source a typed model id goes to: an agent's provider or own sign-in,
 // or a machine's agent to bridge to.
 export type CustomTarget = { agent: string; provider: string } | { bridge: Bridge };
 
 // customTarget is where a model id typed into the picker goes: the source
-// of the group it was typed under; under none, the current choice's source
-// if that is on the page it was typed on.
+// of the group it was typed under; under none, the current choice's
+// source if it is on the machine shown (`here`, where current is).
 export function customTarget(
   place: ModelCustomPlace,
   current: CustomTarget,
+  here?: string,
 ): CustomTarget | undefined {
-  const bridging = place.page === BRIDGE_PAGE;
-  if (place.group === undefined) return "bridge" in current === bridging ? current : undefined;
-  const at = bridging ? fromBridgePick(place.group) : { node: "", rest: place.group };
-  if (!at) return undefined;
-  const [agent = "", pick = ""] = at.rest.split(AGENT);
+  if (place.group === undefined)
+    return place.place === undefined || place.place === here ? current : undefined;
+  const group = fromScoped(place.group).id;
+  const bridged = fromBridgePick(group);
+  const [agent = "", pick = ""] = (bridged?.rest ?? group).split(AGENT);
   // A group's id ends with its source; the bridge chosen's, before its
   // machine has said, is its model's.
   const source = fromPickId(pick).provider;
   const provider = source === "own" ? "" : source;
   if (!agent) return undefined;
-  return bridging
-    ? { bridge: { node: at.node, engine: agent, engineProvider: provider } }
+  return bridged
+    ? { bridge: { node: bridged.node, engine: agent, engineProvider: provider } }
     : { agent, provider };
 }
 
 // A typed model id the picker could not place: the dialog asks to confirm
-// it for a source, the page's first.
-type Other = { target: CustomTarget; name: string; id: string };
+// it for a source, the machine's first.
+type Other = { target: CustomTarget; agent: string; name: string; id: string };
 
-// ModelPicker picks where an agent's session runs its model, among its
-// providers, which model, and how hard it thinks. Given several agents, it
-// picks the agent too, as whose models are picked. On node, a Node of the
-// Network by its key, it also picks another agent of the Network to answer
-// for it, on a page of its own.
+// sectionsOpen says which agents' sections of the groups shown are open:
+// as agentFolds has them, then as the reader folded or opened them.
+function sectionsOpen(
+  shown: ModelGroup[],
+  agentOf: ReadonlyMap<string, string>,
+  own: string,
+  chosen: string | undefined,
+  folded: Record<string, boolean>,
+): Record<string, boolean> {
+  const sections = [...new Set(shown.flatMap((g) => (g.section ? [g.section] : [])))];
+  const folds = agentFolds(
+    sections.map((name) => ({
+      id: agentOf.get(name) ?? name,
+      name,
+      sources: shown.filter((g) => g.section === name).map((g) => ({ id: g.id, name: g.label })),
+    })),
+    own,
+    chosen,
+    new Set(),
+  );
+  return {
+    ...Object.fromEntries(folds.map((f) => [f.agent.name, f.open])),
+    ...folded,
+  };
+}
+
+// ModelPicker picks a conversation's model in two layers. It runs on its
+// machine's agent: given several agents (a conversation not yet started),
+// it picks the agent too, a rail of them. Its model requests leave through
+// a machine's agent's provider: the conversation's own by default, any
+// other a bridge. On node, a Node of the Network by its key, the
+// Network's machines are a row over the lists, their agents' providers
+// grouped by agent.
 export function ModelPicker({
   agent,
   agents,
@@ -311,6 +357,7 @@ export function ModelPicker({
   limits = noPlanLimits,
   value,
   onValueChange,
+  onAgentChange,
   open,
   onOpenChange,
   node,
@@ -323,6 +370,9 @@ export function ModelPicker({
   limits?: PlanLimits;
   value: ModelChoice;
   onValueChange: (choice: ModelChoice, agent: string) => void;
+  // onAgentChange, given, starts the conversation on another of agents,
+  // with its own model.
+  onAgentChange?: (agent: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   node?: string | undefined;
@@ -336,12 +386,26 @@ export function ModelPicker({
   const [other, setOther] = useState<Other>();
   const [opened, setOpened] = useState(false);
   const isOpen = open ?? opened;
-  // Which of the Network's agents answer bridges is asked as the bridge
-  // page opens, and kept while the picker stays open.
+  // The machine shown and the sections folded or opened by hand, while
+  // the picker stays open.
+  const [placeShown, setPlaceShown] = useState<string>();
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  // The agent shown where the app keeps its own (agent stays), while
+  // agent is the one it was chosen over.
+  const [scopeShown, setScopeShown] = useState<{ over: string; id: string }>();
+  // Which of the Network's agents answer bridges is asked as the picker
+  // opens, and kept while it stays open.
+  const ask = bridging?.ask;
   const forget = bridging?.forget;
   useEffect(() => {
-    if (!isOpen) forget?.();
-  }, [isOpen, forget]);
+    if (isOpen) ask?.();
+    else {
+      forget?.();
+      setPlaceShown(undefined);
+      setFolded({});
+    }
+  }, [isOpen, ask, forget]);
+  const agentId = agent?.id;
   // A bridge just made, chosen once the Node's providers show it.
   const [pending, setPending] = useState<{ choice: ModelChoice; agent: string }>();
   useEffect(() => {
@@ -350,59 +414,152 @@ export function ModelPicker({
       onValueChange(pending.choice, pending.agent);
     }
   }, [pending, bridging?.providers, onValueChange]);
+  // What was last said, this render's choice until the next: a touch
+  // page's Done says the place, the model and the thinking at once.
+  const said = useRef({ choice: value, agent: agentId ?? "" });
+  said.current = { choice: value, agent: agentId ?? "" };
   if (!agent) return null;
+  const say = (choice: ModelChoice, to: string) => {
+    said.current = { choice, agent: to };
+    onValueChange(choice, to);
+  };
   const setOpen = (next: boolean) => {
     if (open === undefined) setOpened(next);
     onOpenChange?.(next);
   };
   const choosing = agents && agents.length > 1 ? agents : [agent];
-  const marked = choosing.length > 1;
+  const scopes = choosing.length > 1;
+  const scope =
+    (scopeShown?.over === agent.id && choosing.find((a) => a.id === scopeShown.id)) || agent;
+  const marked = scopes || !!bridging;
+  const here = bridging?.node ?? "";
   const current = bridging && bridgeOf(bridging.providers, value.provider);
-  const bridged = bridging
-    ? bridgeGroups(
-        bridging.machines,
-        current && { bridge: current, model: value.model },
-        agents ?? [agent],
-      )
-    : [];
-  const currentValue = current && bridgeValue(current, value.model);
-  const machine = current && bridging?.machines.find((m) => m.node === current.node);
-  const local = choosing.flatMap((a) =>
-    agentGroups(a, providers, a.id === agent.id && !current ? value : noChoice, marked, limits),
-  );
-  // The bridge chosen, on its page while its machine has not said yet.
-  const onBridge: ModelGroup[] =
-    current && !bridged.some((g) => g.models.some((m) => m.id === currentValue))
-      ? [
-          chosenBridgeGroup(
-            current,
-            value.model,
-            providers.find((p) => p.id === value.provider)?.name,
-            agents ?? [agent],
-          ),
-        ]
-      : [];
-  const bridgePage = [...bridged, ...onBridge];
+  const machineOf = (node: string) => bridging?.machines.find((m) => m.node === node);
+  const known = agents ?? [agent];
+  // Each agent's sections by name, to fold them by agent.
+  const agentOf = new Map<string, string>();
+  const groupsOf = (runner: Agent): ModelGroup[] => {
+    const mine = runner.id === agent.id;
+    const local = agentGroups(
+      runner,
+      providers,
+      mine && !current ? value : noChoice,
+      marked,
+      limits,
+    ).map((g) => ({
+      ...g,
+      ...(bridging ? { place: here } : {}),
+      ...(machineOf(here) ? { subtitle: t("model.on", { machine: machineOf(here)!.name }) } : {}),
+    }));
+    const on = mine && current ? { bridge: current, model: value.model } : undefined;
+    // Its own agent on its own machine is no bridge.
+    const machines = (bridging?.machines ?? []).map((m) =>
+      m.node === here ? { ...m, engines: m.engines.filter((e) => e.agent !== runner.id) } : m,
+    );
+    const bridged = bridgeGroups(machines, on, known, runner.id);
+    const shown =
+      on && bridged.some((g) => g.models.some((m) => m.id === bridgeValue(on.bridge, on.model)));
+    // The bridge chosen, while its machine has not said yet.
+    const waiting =
+      on && !shown
+        ? [
+            chosenBridgeGroup(
+              on.bridge,
+              on.model,
+              providers.find((p) => p.id === value.provider)?.name,
+              known,
+            ),
+          ]
+        : [];
+    for (const a of [runner, ...known]) agentOf.set(a.name || a.id, a.id);
+    for (const m of machines) for (const e of m.engines) agentOf.set(e.name || e.agent, e.agent);
+    // The runner's own groups go unmarked: its section's heading says
+    // whose they are, and a mark on the composer's button only another's.
+    const all = [...local, ...bridged, ...waiting].map((g) => {
+      const id = fromScoped(g.id).id;
+      const source = fromBridgePick(id)?.rest ?? id;
+      if (!source.startsWith(`${runner.id}${AGENT}`)) return g;
+      const { icon: _, ...rest } = g;
+      return rest;
+    });
+    return scopes
+      ? all.map((g) => ({
+          ...g,
+          id: scoped(runner.id, g.id),
+          scope: runner.id,
+          models: g.models.map((m) => ({ ...m, id: scoped(runner.id, m.id) })),
+        }))
+      : all;
+  };
+  const groups = choosing.flatMap(groupsOf);
   const canProvide = choosing.some(usesProviders);
-  if (local.length === 0 && !canProvide && !bridging) return null;
+  if (groups.length === 0 && !canProvide && !bridging) return null;
+
+  const viaNode = current?.node ?? here;
+  const place = placeShown ?? viaNode;
+  const inScope = (g: ModelGroup) => !scopes || g.scope === scope.id;
+  const places: ModelPlace[] | undefined = bridging?.machines.map((m) => ({
+    id: m.node,
+    label: m.name,
+    icon: <NodeIcon os={m.os} />,
+    ...(m.node === here ? { dot: true } : {}),
+    ...(bridging.loading && !groups.some((g) => g.place === m.node && inScope(g))
+      ? { loading: true }
+      : {}),
+  }));
+  const sectionOpen = sectionsOpen(
+    groups.filter((g) => inScope(g) && (!places || g.place === place)),
+    agentOf,
+    scope.id,
+    place === viaNode ? (current?.engine ?? agent.id) : undefined,
+    folded,
+  );
+
   const models = modelsWith(
     agent,
     providers.find((p) => p.id === value.provider),
   );
   const row = limitsFor(limits, { provider: value.provider, agent: agent.id }, providers);
   const window = current ? undefined : tightestWindow(row);
+  const localValue = `${agent.id}${AGENT}${pickedId(agent, providers, value)}`;
+  const pickerValue = unset?.chosen
+    ? null
+    : ((s: string) => (scopes ? scoped(agent.id, s) : s))(
+        current ? bridgeValue(current, value.model) : localValue,
+      );
+  const chosenGroup = groups.find((g) => g.models.some((m) => m.id === pickerValue));
+  const chosenModel = chosenGroup?.models.find((m) => m.id === pickerValue);
+  const model = models.find((m) => m.id === value.model);
+  const effort = current ? undefined : model?.efforts.find((e) => e.id === value.effort);
+  const machine = current && machineOf(current.node);
+  const label = viaLabel({
+    runsOn: { node: here, agent: agent.id },
+    via: current
+      ? { node: current.node, agent: current.engine, provider: current.engineProvider }
+      : { node: here, agent: agent.id, provider: value.provider },
+    machine: machine?.name ?? "",
+    source:
+      chosenGroup?.label ||
+      providers.find((p) => p.id === value.provider)?.name ||
+      t("model.unknownProvider"),
+    agentName: chosenGroup?.label || agent.name || agent.id,
+    model: chosenModel?.label || value.model || t("model.default"),
+    effort: effort && { id: effort.id, name: effort.name || effort.id },
+    defaultEffort: model?.defaultEffort,
+  });
+  const chosenLabel = unset?.chosen ? unset.label : label.full;
 
   const bridgeLabel = (bridge: Bridge) => {
-    const m = bridging?.machines.find((m) => m.node === bridge.node);
+    const m = machineOf(bridge.node);
     const engine = m?.engines.find((e) => e.agent === bridge.engine);
     const provider = engine?.providers.find((p) => p.id === bridge.engineProvider);
     return bridgeName(m?.name ?? "", engine?.name || bridge.engine, provider?.name);
   };
-  const bridgeTo = async (bridge: Bridge, model: string) => {
+  const bridgeTo = async (bridge: Bridge, model: string, runner: string) => {
     if (!bridging) return;
     try {
       const id = await openBridge(bridging.client, { ...bridge, name: bridgeLabel(bridge) });
-      setPending({ choice: { provider: id, model, effort: "" }, agent: agent.id });
+      setPending({ choice: { provider: id, model, effort: "" }, agent: runner });
     } catch (error) {
       // The Node keeps the session's choice as it was: say so.
       toast.add({
@@ -411,9 +568,9 @@ export function ModelPicker({
       });
     }
   };
-  const chooseModel = (target: CustomTarget, id: string) => {
-    if ("bridge" in target) return void bridgeTo(target.bridge, id);
-    onValueChange({ provider: target.provider, model: id, effort: "" }, target.agent);
+  const chooseModel = (target: CustomTarget, id: string, runner: string) => {
+    if ("bridge" in target) return void bridgeTo(target.bridge, id, runner);
+    say({ provider: target.provider, model: id, effort: "" }, target.agent);
   };
   const targetName = (target: CustomTarget) => {
     if ("bridge" in target) return bridgeLabel(target.bridge);
@@ -421,87 +578,93 @@ export function ModelPicker({
     const provider = providers.find((p) => p.id === target.provider);
     return [to?.name || target.agent, provider?.name].filter(Boolean).join(" · ");
   };
-  const here: CustomTarget = current
+  const currentTarget: CustomTarget = current
     ? { bridge: current }
     : { agent: agent.id, provider: value.provider };
-  const onCustomModel = (id: string, place: ModelCustomPlace) => {
+  const onCustomModel = (id: string, at: ModelCustomPlace) => {
     if (!modelId.test(id)) return;
-    const target = customTarget(place, here);
-    if (target) return chooseModel(target, id);
-    const first = (place.page === BRIDGE_PAGE ? bridgePage : local)[0];
-    const guess = first && customTarget({ ...place, group: first.id }, here);
-    if (guess) setOther({ target: guess, name: targetName(guess), id });
+    const runner = at.scope ?? agent.id;
+    const target = customTarget(
+      at,
+      runner === agent.id ? currentTarget : { agent: runner, provider: "" },
+      viaNode,
+    );
+    if (target) return chooseModel(target, id, runner);
+    const first = groups.find(
+      (g) => (!scopes || g.scope === runner) && (at.place === undefined || g.place === at.place),
+    );
+    const guess = first && customTarget({ group: first.id }, currentTarget);
+    if (guess) setOther({ target: guess, agent: runner, name: targetName(guess), id });
   };
 
-  const chosenLabel = [
-    ...(marked ? [agent.name || agent.id] : []),
-    current
-      ? `${providers.find((p) => p.id === value.provider)?.name || t("model.unknownProvider")} · ${
-          bridgePage.flatMap((g) => g.models).find((m) => m.id === currentValue)?.label ||
-          value.model ||
-          t("model.default")
-        }`
-      : unset?.chosen
-        ? unset.label
-        : choiceLabel(agent, providers, value),
-  ].join(" · ");
+  // The trigger's start, never cut short: the agent a conversation not
+  // yet started runs on, and the machine its requests leave from when not
+  // its own; the rest follows after a dot.
+  const leadLabel = [scopes ? agent.name || agent.id : "", label.machine ?? ""]
+    .filter(Boolean)
+    .join(" · ");
+  const lead = leadLabel
+    ? {
+        icon: scopes ? (
+          agentIcon(agent.id)
+        ) : (
+          <HugeiconsIcon icon={ArrowDataTransferHorizontalIcon} strokeWidth={2} />
+        ),
+        label: `${leadLabel} ·`,
+      }
+    : undefined;
 
   return (
     <>
       <Picker
-        groups={local}
-        valueLabel={chosenLabel}
+        groups={groups}
+        valueLabel={chosenModel?.label ?? (value.model || t("model.default"))}
         {...(unset ? { unset: { label: unset.label, onSelect: unset.choose } } : {})}
         field={field}
-        {...(bridging
+        {...(scopes
           ? {
-              pages: [
-                {
-                  id: BRIDGE_PAGE,
-                  label: t("model.bridge"),
-                  icon: <HugeiconsIcon icon={ArrowDataTransferHorizontalIcon} strokeWidth={2} />,
-                  ...(machine ? { detail: machine.name } : {}),
-                  ...(bridging.loading ? { groups: [], loading: true } : { groups: bridgePage }),
-                },
-              ],
-              onPageChange: (page: string | null) => {
-                if (page === BRIDGE_PAGE) bridging.ask();
+              scopes: choosing.map((a) => ({
+                id: a.id,
+                label: a.name || a.id,
+                icon: agentIcon(a.id),
+              })),
+              scope: scope.id,
+              onScopeChange: (id: string) => {
+                setScopeShown({ over: agent.id, id });
+                setPlaceShown(undefined);
+                onAgentChange?.(id);
               },
             }
           : {})}
-        triggerEnd={
-          // A bridge says the machine that answers, this one too: its
-          // choices are named as this machine's are.
-          machine ? (
-            <NodeName node={{ key: machine.node, name: machine.name, os: machine.os }} />
-          ) : (
-            window && <LimitBar window={window} />
-          )
-        }
+        {...(places ? { places, place, onPlaceChange: (id: string) => setPlaceShown(id) } : {})}
+        sectionOpen={sectionOpen}
+        onSectionOpenChange={(section, next) => setFolded((now) => ({ ...now, [section]: next }))}
+        {...(lead ? { triggerLead: lead } : {})}
+        triggerEnd={window && <LimitBar window={window} />}
         // Providers are tabs, each with its own plan usage, however few models.
-        {...(local.length > 1 || bridging ? { searchFrom: 0 } : {})}
+        {...(groups.length > 1 || bridging ? { searchFrom: 0 } : {})}
         // A field takes its row. Otherwise the first to give way on a
         // narrow toolbar, its name before its plan's bar: the send
         // button's group gave way with it, and ran past the composer.
-        className={field ? "min-w-0 flex-1" : machine ? "shrink-0" : "shrink-999"}
-        showGroupIcon={marked || !!current}
-        // Among several providers, which one the model is from.
-        showGroup={local.length > 1}
-        value={
-          unset?.chosen
-            ? null
-            : (currentValue ?? `${agent.id}${AGENT}${pickedId(agent, providers, value)}`)
-        }
-        onValueChange={(id) => {
+        className={field ? "min-w-0 flex-1" : "shrink-999"}
+        // Another agent's provider is said by the agent's mark.
+        showGroupIcon={label.agent !== undefined}
+        // The provider, but for the agent's own sign-in.
+        showGroup={label.text !== (chosenModel?.label ?? "") || label.agent !== undefined}
+        // Thinking, where it is not the model's default.
+        showEffort={!!effort && effort.id !== (model?.defaultEffort ?? "")}
+        value={pickerValue}
+        onValueChange={(picked) => {
+          const { scope: runner = agent.id, id } = fromScoped(picked);
           const bridge = fromBridgeValue(id);
-          if (bridge) return void bridgeTo(bridge.bridge, bridge.model);
+          if (bridge) return void bridgeTo(bridge.bridge, bridge.model, runner);
           const [agentId, pick = ""] = id.split(AGENT);
           const to = choosing.find((a) => a.id === agentId) ?? agent;
           const { provider, model } = fromPickId(pick);
           // Another agent's or provider's models start from their own effort.
           const same = to === agent && provider === value.provider;
           const next = (same ? models : []).find((m) => m.id === model);
-          onValueChange({ provider, model, effort: effortFor(next, value.effort) }, to.id);
+          say({ provider, model, effort: effortFor(next, value.effort) }, to.id);
         }}
         customInput
         onCustomModel={onCustomModel}
@@ -509,7 +672,15 @@ export function ModelPicker({
           ? {}
           : {
               effort: value.effort || null,
-              onEffortChange: (effort: string) => onValueChange({ ...value, effort }, agent.id),
+              onEffortChange: (next: string) => {
+                const { choice, agent: to } = said.current;
+                const runner = choosing.find((a) => a.id === to) ?? agent;
+                const m = modelsWith(
+                  runner,
+                  providers.find((p) => p.id === choice.provider),
+                ).find((m) => m.id === choice.model);
+                say({ ...choice, effort: effortFor(m, next) }, to);
+              },
             })}
         {...(canProvide ? { onManage: () => navigate({ kind: "providers" }) } : {})}
         open={isOpen}
@@ -519,11 +690,16 @@ export function ModelPicker({
             title: t("model.label"),
             trigger: () =>
               t("model.button", {
-                choice: chosenLabel,
+                choice: scopes ? `${agent.name || agent.id} · ${chosenLabel}` : chosenLabel,
               }) +
               (window
                 ? `, ${t("limits.used", { percent: limitPercent(window.usedFraction!) })}`
                 : ""),
+            scope: t("agent.label"),
+            places: t("model.machines"),
+            sectionGroups: (count) =>
+              count === 1 ? t("model.providersOne") : t("model.providers", { count }),
+            cancel: t("dialog.cancel"),
             manage: t("model.manage"),
             effort: t("model.effort"),
             back: t("app.back"),
@@ -563,7 +739,7 @@ export function ModelPicker({
         onOpenChange={(open) => !open && setOther(undefined)}
         agent={other?.name ?? ""}
         value={other?.id ?? ""}
-        onChoose={(id) => other && chooseModel(other.target, id)}
+        onChoose={(id) => other && chooseModel(other.target, id, other.agent)}
       />
     </>
   );

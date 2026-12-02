@@ -11,7 +11,6 @@ import { describe, expect, it } from "vitest";
 import { bridgeOf, engineSources } from "./bridge.ts";
 import {
   agentGroups,
-  BRIDGE_PAGE,
   bridgeGroups,
   bridgeValue,
   chosenBridgeGroup,
@@ -121,9 +120,9 @@ describe("bridges", () => {
       [{ node: "n2", name: "Tower", engines: [codex], limits: new Map() }],
       { bridge: { node: "n2", engine: "codex", engineProvider: "or" }, model: "x/typed" },
     );
-    expect(groups.map((g) => [g.section, g.label, g.models.map((m) => m.label)])).toEqual([
-      ["Tower", "Codex", ["Default", "mini", "gpt", "other"]],
-      ["Tower", "OpenRouter", ["x/typed", "a/c", "z/b"]],
+    expect(groups.map((g) => [g.place, g.section, g.label, g.models.map((m) => m.label)])).toEqual([
+      ["n2", "Codex", "Codex", ["Default", "mini", "gpt", "other"]],
+      ["n2", "Codex", "OpenRouter", ["x/typed", "a/c", "z/b"]],
     ]);
     // Models under their families, the default first and those of none last.
     expect(groups[0]!.models.map((m) => m.section)).toEqual([
@@ -151,16 +150,15 @@ describe("bridges", () => {
       { node: "n2", name: "Tower", engines: [codex], limits: new Map() },
     ]);
     const here = { agent: "claude", provider: "" };
-    const on = { page: BRIDGE_PAGE };
-    expect(customTarget({ ...on, group: own!.id }, here)).toEqual({
+    expect(customTarget({ group: own!.id }, here)).toEqual({
       bridge: { node: "n2", engine: "codex", engineProvider: "" },
     });
-    expect(customTarget({ ...on, group: viaOr!.id }, here)).toEqual({
+    expect(customTarget({ group: viaOr!.id }, here)).toEqual({
       bridge: { node: "n2", engine: "codex", engineProvider: "or" },
     });
     // The bridge chosen, before its machine has listed it.
     const bridge = { node: "n3", engine: "claude", engineProvider: "p" };
-    expect(customTarget({ ...on, group: bridgeValue(bridge, "x") }, here)).toEqual({ bridge });
+    expect(customTarget({ group: bridgeValue(bridge, "x") }, here)).toEqual({ bridge });
   });
 
   it("names the bridge chosen by this machine's agent before its machine answers", () => {

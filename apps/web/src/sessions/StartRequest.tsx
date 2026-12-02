@@ -214,6 +214,15 @@ function Launch({
                 providers={providers}
                 {...(model ? { limits: networkLimits(model.limits, []) } : {})}
                 value={{ provider: choice.provider, model: choice.model, effort: choice.effort }}
+                onAgentChange={(agentId) =>
+                  onChange(
+                    fitChoice(
+                      { ...choice, agent: agentId, provider: "", model: "", effort: "" },
+                      agents,
+                      providers,
+                    ),
+                  )
+                }
                 onValueChange={(c, agentId) =>
                   onChange(
                     fitChoice(

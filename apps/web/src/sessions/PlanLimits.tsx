@@ -59,14 +59,21 @@ export function LimitPercentage({ window }: { window: LimitWindow }) {
 export function PlanLimitsHeader({ row }: { row: ProviderLimits }) {
   return (
     <div className="flex select-none flex-col gap-2 border-b pt-1 pb-2">
-      <PlanLimitsList row={row} />
+      <PlanLimitsList row={row} compact />
     </div>
   );
 }
 
 // PlanLimitsList shows each of a plan's windows: how much is used, and when
-// it resets, both how soon and at what time.
-export function PlanLimitsList({ row }: { row: ProviderLimits }) {
+// it resets, both how soon and at what time; compact, one row each,
+// saying only when.
+export function PlanLimitsList({
+  row,
+  compact = false,
+}: {
+  row: ProviderLimits;
+  compact?: boolean;
+}) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -76,6 +83,7 @@ export function PlanLimitsList({ row }: { row: ProviderLimits }) {
   return (
     <>
       <UsageMeterList
+        variant={compact ? "compact" : "default"}
         meters={row.windows.map((window) => ({
           key: window.id,
           label: window.label || window.id,
@@ -88,7 +96,9 @@ export function PlanLimitsList({ row }: { row: ProviderLimits }) {
           detail:
             window.resetsAtMs === 0n ? undefined : (
               <time dateTime={new Date(Number(window.resetsAtMs)).toISOString()}>
-                {`${limitResetIn(window.resetsAtMs, now)} · ${t("limits.resets", { time: limitReset(window.resetsAtMs, now) })}`}
+                {compact
+                  ? limitReset(window.resetsAtMs, now)
+                  : `${limitResetIn(window.resetsAtMs, now)} · ${t("limits.resets", { time: limitReset(window.resetsAtMs, now) })}`}
               </time>
             ),
         }))}
