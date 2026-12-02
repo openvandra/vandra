@@ -58,8 +58,9 @@ type Agent struct {
 	// asking as the agent decides.
 	Levels []*apppb.PermissionLevel
 	Modes  map[string]string
-	// ModelOption and EffortOption name the select config options a
-	// session's model and effort set; empty, they cannot be chosen.
+	// ModelOption and EffortOption name the select config option IDs or
+	// categories a session's model and effort set; empty, they cannot be
+	// chosen.
 	ModelOption, EffortOption string
 	// Setup, if set, is told what each session the agent opens says of
 	// itself.

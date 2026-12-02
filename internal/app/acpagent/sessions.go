@@ -14,10 +14,11 @@ const maxCommands = 256
 
 // openSession is a session open on the agent's program, as it last said.
 type openSession struct {
-	mode    string
-	config  map[string]string
-	used    uint64
-	stopped time.Time
+	mode       string
+	config     map[string]string
+	categories map[string]string
+	used       uint64
+	stopped    time.Time
 }
 
 // openSessions are those open on one program, the least recently used
@@ -48,7 +49,7 @@ func (o *openSessions) add(id string, setup acp.SessionSetup) (*openSession, str
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.clock++
-	s := &openSession{config: map[string]string{}, used: o.clock}
+	s := &openSession{config: map[string]string{}, categories: map[string]string{}, used: o.clock}
 	if was := o.m[id]; was != nil {
 		s.stopped = was.stopped
 	}
@@ -57,6 +58,9 @@ func (o *openSessions) add(id string, setup acp.SessionSetup) (*openSession, str
 	}
 	for _, c := range setup.ConfigOptions {
 		s.config[c.ID] = c.Current()
+		if c.Category != "" {
+			s.categories[c.Category] = c.ID
+		}
 	}
 	o.m[id] = s
 	return s, o.evict(id)
@@ -73,7 +77,7 @@ func (o *openSessions) reserve(id string) string {
 		s.used = o.clock
 		return ""
 	}
-	o.m[id] = &openSession{config: map[string]string{}, used: o.clock}
+	o.m[id] = &openSession{config: map[string]string{}, categories: map[string]string{}, used: o.clock}
 	return o.evict(id)
 }
 
@@ -131,8 +135,29 @@ func (o *openSessions) setConfig(id string, opts []acp.ConfigOption) {
 	if s := o.m[id]; s != nil {
 		for _, c := range opts {
 			s.config[c.ID] = c.Current()
+			if c.Category != "" {
+				s.categories[c.Category] = c.ID
+			}
 		}
 	}
+}
+
+// optionID resolves name (an option ID or category) to the session's
+// config ID and its current value.
+func (o *openSessions) optionID(id, name string) (string, string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	s := o.m[id]
+	if s == nil {
+		return name, ""
+	}
+	if cur, ok := s.config[name]; ok {
+		return name, cur
+	}
+	if cid, ok := s.categories[name]; ok {
+		return cid, s.config[cid]
+	}
+	return name, ""
 }
 
 // closeLater closes a session pushed out of those open, if the agent can.

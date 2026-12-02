@@ -43,7 +43,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		}
 		defer a.sinks.drop(s.Native, rec)
 	}
-	id, open, err := a.open(ctx, p, s, out, rec)
+	id, err := a.open(ctx, p, s, out, rec)
 	if err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 			return err
 		}
 	}
-	if err := a.apply(ctx, p, id, open, s, out); err != nil {
+	if err := a.apply(ctx, p, id, s, out); err != nil {
 		return err
 	}
 	blocks, user := a.blocks(p, prompt)
@@ -91,28 +91,30 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 
 // open is the agent's session for s: a new one, bound to s, or the one s
 // is bound to, resumed or loaded where this program has not opened it.
-func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Output, held sink) (string, *openSession, error) {
+func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Output, held sink) (string, error) {
 	if s.Native == "" {
 		setup, err := p.p.NewSession(ctx, s.Cwd)
 		if err != nil {
-			return "", nil, err
+			return "", err
 		}
 		if setup.SessionID == "" {
-			return "", nil, fmt.Errorf("%s: session/new gave no session", a.cfg.Name)
+			return "", fmt.Errorf("%s: session/new gave no session", a.cfg.Name)
 		}
 		if err := out.Bind(setup.SessionID); err != nil {
-			return "", nil, err
+			return "", err
 		}
-		return setup.SessionID, a.opened(p, setup.SessionID, setup), nil
+		a.opened(p, setup.SessionID, setup)
+		return setup.SessionID, nil
 	}
-	if o := p.open.get(s.Native); o != nil {
-		return s.Native, o, nil
+	if p.open.get(s.Native) != nil {
+		return s.Native, nil
 	}
 	setup, err := a.reopen(ctx, p, s, held)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
-	return s.Native, a.opened(p, s.Native, setup), nil
+	a.opened(p, s.Native, setup)
+	return s.Native, nil
 }
 
 // reopen opens a session this program has not: resumed where the agent
@@ -129,17 +131,16 @@ func (a *Agent) reopen(ctx context.Context, p *proc, s app.SessionRef, held sink
 	return acp.SessionSetup{}, ErrCannotContinue
 }
 
-func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup) *openSession {
+func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup) {
 	if a.Setup != nil {
 		a.Setup(setup)
 	}
-	o, pushed := p.open.add(id, setup)
+	_, pushed := p.open.add(id, setup)
 	p.closeLater(pushed)
-	return o
 }
 
 // apply puts the session's level, model and effort in force.
-func (a *Agent) apply(ctx context.Context, p *proc, id string, o *openSession, s app.SessionRef, out app.Output) error {
+func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef, out app.Output) error {
 	if len(a.Levels) > 0 {
 		level := s.Permission
 		if level == "" {
@@ -171,10 +172,11 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, o *openSession, s
 		if set.option == "" {
 			return fmt.Errorf("%s offers no choice of %s", a.cfg.Name, set.what)
 		}
-		if o.config[set.option] == set.value {
+		configID, cur := p.open.optionID(id, set.option)
+		if cur == set.value {
 			continue
 		}
-		opts, err := p.p.SetConfigOption(ctx, id, set.option, set.value)
+		opts, err := p.p.SetConfigOption(ctx, id, configID, set.value)
 		if err != nil {
 			return err
 		}

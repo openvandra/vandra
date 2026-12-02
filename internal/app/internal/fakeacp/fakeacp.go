@@ -35,6 +35,9 @@ type Options struct {
 	Modes []string
 	// Models, if set, are offered as the "model" config option.
 	Models []string
+	// EffortID overrides the config option ID for the "thought_level"
+	// category (defaulting to "thought_level").
+	EffortID string
 	// Dir, if set, keeps the sessions it ran for the next program.
 	Dir string
 	// NoResume declares session/load but not session/resume.
@@ -56,11 +59,12 @@ type message struct {
 }
 
 type session struct {
-	Cwd   string
-	Title string
-	mode  string
-	model string
-	Turns [][2]string // prompt, reply
+	Cwd    string
+	Title  string
+	mode   string
+	model  string
+	effort string
+	Turns  [][2]string // prompt, reply
 	// Stopped says its last turn was cancelled.
 	Stopped bool
 	cancel  chan struct{}
@@ -204,6 +208,7 @@ func (a *agent) handle(m message) {
 		}
 		if len(a.o.Models) > 0 {
 			s.model = a.o.Models[0]
+			s.effort = "high"
 		}
 		a.sessions[sid] = s
 		a.order = append(a.order, sid)
@@ -250,10 +255,20 @@ func (a *agent) handle(m message) {
 		a.mu.Unlock()
 		a.reply(m.ID, map[string]any{})
 	case "session/set_config_option":
+		effortID := a.effortID()
 		a.mu.Lock()
 		s := a.sessions[p.SessionID]
-		if s != nil && p.ConfigID == "model" {
-			s.model = p.Value
+		if s != nil {
+			switch p.ConfigID {
+			case "model":
+				s.model = p.Value
+			case effortID:
+				s.effort = p.Value
+			default:
+				a.mu.Unlock()
+				a.fail(m.ID, "unknown config option "+p.ConfigID)
+				return
+			}
 		}
 		a.mu.Unlock()
 		if s == nil {
@@ -277,6 +292,13 @@ func (a *agent) handle(m message) {
 	}
 }
 
+func (a *agent) effortID() string {
+	if a.o.EffortID != "" {
+		return a.o.EffortID
+	}
+	return "thought_level"
+}
+
 func (a *agent) setup(s *session) map[string]any {
 	res := map[string]any{}
 	if len(a.o.Modes) > 0 {
@@ -293,7 +315,7 @@ func (a *agent) setup(s *session) map[string]any {
 		}
 		res["configOptions"] = []any{
 			map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": s.model, "options": opts},
-			map[string]any{"id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": "high",
+			map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
 				"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}},
 		}
 	}

@@ -40,3 +40,23 @@ func TestALevelIsSetAgainAfterTheAgentMovesMode(t *testing.T) {
 		t.Fatalf("transcript %s", got)
 	}
 }
+
+// A config option whose ID differs from its category (such as id "thinking"
+// with category "thought_level") is resolved by category when setting it.
+func TestConfigOptionResolvesByCategory(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:   []string{"claude-sonnet"},
+		EffortID: "thinking",
+	})
+	a.ModelOption = "model"
+	a.EffortOption = "thought_level"
+	out := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Effort: "low"}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatal(err)
+	}
+	s.Native = out.bound
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "again"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+}
