@@ -101,6 +101,22 @@ func TestClipboardCarriesRichFormatsOnlyFromTheGesture(t *testing.T) {
 	if !strings.Contains(got.Shown, "<b>bold</b>") || strings.Contains(got.Shown, "onerror") || got.Ran {
 		t.Fatalf("pasted HTML became %q, ran %v", got.Shown, got.Ran)
 	}
+	// Without the Sanitizer API, the plain text goes in instead.
+	var editor struct {
+		Result struct {
+			ID string `json:"objectId"`
+		} `json:"result"`
+	}
+	if err := p.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `delete Element.prototype.setHTML;const e=document.getElementById('e');e.textContent='';e.focus();e`}, &editor); err != nil || editor.Result.ID == "" {
+		t.Fatalf("editor %+v: %v", editor, err)
+	}
+	if err := p.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": editor.Result.ID, "functionDeclaration": pasteClipboard,
+		"arguments": []map[string]any{{"value": "plain"}, {"value": "<b>bold</b>"}, {"value": ""}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Evaluate(ctx, `document.getElementById('e').innerHTML`, &got.Shown); err != nil || got.Shown != "plain" {
+		t.Fatalf("without the Sanitizer API the editor holds %q: %v", got.Shown, err)
+	}
 	for _, over := range []Clip{
 		{Text: "x", HTML: strings.Repeat("x", maxClipboardHTML+1)},
 		{Text: "x", PNG: make([]byte, maxClipboardPNG+1)},

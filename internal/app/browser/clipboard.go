@@ -81,8 +81,9 @@ func (p *Page) Paste(ctx context.Context, clip Clip) error {
 }
 
 // Focus validation and delivery are one task in the authorized isolated world.
-// HTML is inserted only as the Sanitizer API leaves it, safe by default, and
-// only into an editable element; elsewhere, or without it, the plain text.
+// HTML goes only into an editable element holding the selection, as the
+// nodes the Sanitizer API leaves, safe by default, never parsed again as
+// markup; elsewhere, or without that API, the plain text goes.
 const pasteClipboard = `function(value, html, png) {
  const doc=this.ownerDocument;
  if(!this.isConnected || !doc.hasFocus())return false;
@@ -97,9 +98,18 @@ const pasteClipboard = `function(value, html, png) {
    if(png)data.items.add(new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],'image.png',{type:'image/png'}));
    const event=new ClipboardEvent('paste',{bubbles:true,composed:true,cancelable:true,clipboardData:data});
    if(!this.dispatchEvent(event))return true;
-   const safe=html&&this.isContentEditable&&doc.implementation.createHTMLDocument('').createElement('div');
-   if(safe&&typeof safe.setHTML==='function'){safe.setHTML(html);doc.execCommand('insertHTML',false,safe.innerHTML)}
-   else if(value)doc.execCommand('insertText',false,value);
+   const holder=html&&this.isContentEditable&&doc.implementation.createHTMLDocument('').createElement('div');
+   const selection=doc.getSelection();
+   const range=selection&&selection.rangeCount?selection.getRangeAt(0):null;
+   if(holder&&typeof holder.setHTML==='function'&&range&&this.contains(range.commonAncestorContainer)){
+    holder.setHTML(html);
+    const nodes=doc.createDocumentFragment();
+    while(holder.firstChild)nodes.appendChild(doc.adoptNode(holder.firstChild));
+    const last=nodes.lastChild;
+    range.deleteContents();
+    if(last){range.insertNode(nodes);range.setStartAfter(last);range.collapse(true);selection.removeAllRanges();selection.addRange(range)}
+    this.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,inputType:'insertFromPaste'}));
+   }else if(value)doc.execCommand('insertText',false,value);
    return true;
   }
   if(!(root instanceof ShadowRoot))return false;

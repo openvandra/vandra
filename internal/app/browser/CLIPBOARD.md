@@ -38,8 +38,9 @@ viewing in the same generation.
 A paste carries the same formats, in bounded parts the Node assembles per
 viewer. The authorized document receives them in its paste event's
 DataTransfer, the image as a File. Without cancellation, an editable element
-gets the HTML only as the Sanitizer API leaves it; otherwise, or where that
-API is missing, it gets the plain text. A focused frame of another process
+holding the selection gets the nodes the Sanitizer API leaves of the HTML,
+inserted at the selection, never parsed again as markup; otherwise, or where
+that API is missing, it gets the plain text. A focused frame of another process
 gets the plain text natively. Files other than PNG images are not carried.
 
 The main-world clipboard hook is writable by its page. A page can replace
