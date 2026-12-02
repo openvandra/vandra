@@ -1,6 +1,6 @@
-import type { CommandOutcome } from "@bowl42/keywire/state";
+import type { CommandOutcome, Mirror, Remote } from "@bowl42/keywire/state";
 import { describe, expect, it, vi } from "vitest";
-import { stopAndArchive } from "./archive.ts";
+import { observeStopped, stopAndArchive } from "./archive.ts";
 
 const accepted: CommandOutcome = { accepted: true };
 const refused: CommandOutcome = {
@@ -71,4 +71,52 @@ describe("stop and archive", () => {
     expect(s.commands.archive).not.toHaveBeenCalled();
     expect(s.close).toHaveBeenCalledOnce();
   });
+});
+
+it("gives up and closes observation when the Node never reports idle", async () => {
+  vi.useFakeTimers();
+  try {
+    const s = setup();
+    const result = stopAndArchive(s.commands, s.observe);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await result).toMatchObject({ accepted: false, code: "timeout" });
+    expect(s.commands.archive).not.toHaveBeenCalled();
+    expect(s.close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("settles when a session disappears from a synced mirror", async () => {
+  let changed!: () => void;
+  const mirror = { synced: false, get: vi.fn(() => undefined), close: vi.fn() };
+  const client = {
+    mirror: (_collection: string, callback: () => void) => {
+      changed = callback;
+      return mirror as unknown as Mirror;
+    },
+  } as unknown as Remote;
+  const stopped = vi.fn(() => false);
+  const observation = observeStopped(
+    client,
+    "sessions",
+    "gone",
+    stopped,
+    new AbortController().signal,
+  );
+  let settled = false;
+  void observation.ready.then(() => {
+    settled = true;
+  });
+  changed();
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  mirror.synced = true;
+  changed();
+  await observation.ready;
+  expect(settled).toBe(true);
+  expect(stopped).not.toHaveBeenCalled();
+  observation.close();
+  expect(mirror.close).toHaveBeenCalledOnce();
 });

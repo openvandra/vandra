@@ -16,7 +16,7 @@ export function observeStopped(
   mirror = client.mirror(collection, () => {
     if (!mirror.synced) return;
     const row = mirror.get(id);
-    if (row && stopped(row.data)) resolve();
+    if (!row || stopped(row.data)) resolve();
   });
   let closed = false;
   const close = () => {
@@ -40,15 +40,29 @@ export async function stopAndArchive(
   signal?: AbortSignal,
 ): Promise<CommandOutcome> {
   const waiting = observe?.();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     if (waiting) {
       const out = await commands.cancel();
       if (!out.accepted) return out;
-      await waiting.ready;
+      const expired = new Promise<CommandOutcome>((resolve) => {
+        timeout = setTimeout(
+          () =>
+            resolve({
+              accepted: false,
+              code: "timeout",
+              message: "Timed out waiting for the session to stop. Try archiving again.",
+            }),
+          30_000,
+        );
+      });
+      const outcome = await Promise.race([waiting.ready, expired]);
+      if (outcome) return outcome;
     }
     signal?.throwIfAborted();
     return await commands.archive();
   } finally {
+    clearTimeout(timeout);
     waiting?.close();
   }
 }
