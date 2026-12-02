@@ -84,7 +84,7 @@ func (p *Page) clipboardTarget(ctx context.Context, frames bool) (*clipboardDocu
 		}
 		if node.Name == "iframe" || node.Name == "frame" {
 			if !frames {
-				return &clipboardDocument{native: true}, cleanup
+				return &clipboardDocument{native: true, page: page, node: active.Result.ID, backend: node.ID, group: group}, cleanup
 			}
 			if node.Frame == "" {
 				return nil, cleanup

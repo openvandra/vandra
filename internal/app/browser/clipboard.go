@@ -32,6 +32,14 @@ func (p *Page) Paste(ctx context.Context, text string) error {
 		return nil
 	}
 	if target.native {
+		// Resolve focus again immediately before native insertion. The native command
+		// still has the same final focus race as a local keyboard paste.
+		check, release := p.clipboardTarget(ctx, false)
+		defer release()
+		focused := check != nil && check.native && check.backend == target.backend
+		if !focused {
+			return nil
+		}
 		return p.Insert(ctx, text)
 	}
 	var result struct {

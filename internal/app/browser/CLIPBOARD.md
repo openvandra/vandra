@@ -30,3 +30,8 @@ the targeted document object, rejects missing or malformed text, and enforces
 the 1 MiB limit. Copy and paste transactions are serialized per page and use
 separate CDP object groups. A paste whose authorized focus changes is dropped;
 native insertion is used only when frame focus was identified before delivery.
+
+For an initially focused iframe, the Node resolves focus again immediately
+before native insertion and drops the paste if the frame owner changed.
+There remains a race between that check and Input.insertText: navigation or
+focus changes can redirect native input, as with a local keyboard paste.
