@@ -10,6 +10,14 @@ import "./shared/theme.ts";
 import { followUpdates } from "./shared/update.ts";
 import "./app.css";
 
+// A wheel or trackpad past an end would otherwise rubber-band the whole
+// page in WebKit, frame and title bar controls with it. Set on every
+// screen, not only the app's; a screen taller than the window still
+// scrolls, it only stops bouncing.
+for (const el of [document.documentElement, document.body]) {
+  el.style.overscrollBehavior = "none";
+}
+
 followUpdates();
 addEventListener("error", (e) => reportError(describeError(e.error ?? e.message)));
 addEventListener("unhandledrejection", (e) => reportError(describeError(e.reason)));
