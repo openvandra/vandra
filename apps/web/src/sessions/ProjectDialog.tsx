@@ -1,11 +1,15 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import { GitBranchIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import { ProjectPicker } from "@/components/agent-app/project-picker";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDialogFocus } from "../shared/focusOnOpen.ts";
 import { t } from "../shared/messages.ts";
+import { relative } from "./PastSessions.tsx";
 import { ProjectFolders } from "./ProjectFolders.tsx";
 import { type ProjectRow, visibleProjects } from "./projectsList.ts";
+import { useBranches } from "./useBranches.ts";
 
 export function ProjectDialog({
   client,
@@ -60,6 +64,10 @@ function ProjectDialogBody({
   const [text, setText] = useState("");
   const [browse, setBrowse] = useState<string | null>(null);
   const matches = visibleProjects(rows, text, nodeKey, "recent");
+  const branches = useBranches(
+    client,
+    matches.slice(0, 20).map((row) => row.path),
+  );
   const selected = rows.find((row) => row.node.key === nodeKey && row.path === project);
   const dialogFocus = useDialogFocus();
   return (
@@ -67,6 +75,7 @@ function ProjectDialogBody({
       {browse === null && (
         <DialogContent
           {...dialogFocus}
+          size="wide"
           data-slot="project-dialog"
           closeLabel={t("folders.close")}
           aria-describedby={undefined}
@@ -76,8 +85,8 @@ function ProjectDialogBody({
           </DialogHeader>
           <ProjectPicker
             variant="outline"
-            projects={matches.map(pickerProject)}
-            selected={selected ? pickerProject(selected) : undefined}
+            projects={matches.map((row) => pickerProject(row, branches?.get(row.path)))}
+            selected={selected ? pickerProject(selected, branches?.get(selected.path)) : undefined}
             value={selected?.id ?? null}
             onQueryChange={setText}
             onValueChange={(id) => {
@@ -121,11 +130,22 @@ function ProjectDialogBody({
   );
 }
 
-function pickerProject(row: ProjectRow) {
+function pickerProject(row: ProjectRow, branch: string | undefined) {
   return {
     id: row.id,
     path: row.path,
     name: row.name,
+    detail: (
+      <span className="flex items-center gap-3">
+        {branch && (
+          <span className="hidden min-w-0 items-center gap-1 sm:flex">
+            <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-3 shrink-0" />
+            <span className="truncate">{branch}</span>
+          </span>
+        )}
+        {row.active > 0 && <span className="shrink-0">{relative(row.active)}</span>}
+      </span>
+    ),
     ...(row.hint ? { hint: row.hint } : {}),
     ...(row.unavailable ? { unavailable: row.unavailable } : {}),
   };
