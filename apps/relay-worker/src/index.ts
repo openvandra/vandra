@@ -12,6 +12,7 @@ export default {
     const res = await relay.fetch(req, env);
     if (!res.ok || req.method !== "GET" || new URL(req.url).pathname !== "/healthz") return res;
     const health: object = await res.json();
-    return Response.json({ ...health, deployment: env.DEPLOYMENT ?? "" }, { headers: res.headers });
+    // Its own headers: the relay's would describe the body it replaces.
+    return Response.json({ ...health, deployment: env.DEPLOYMENT ?? "" });
   },
 } satisfies ExportedHandler<DeployedEnv>;
