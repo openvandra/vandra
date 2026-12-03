@@ -23,6 +23,7 @@ import "vandra/app/v1/bridge.proto";
 //   stream          PluginStream, PluginEmpty, streamed as PluginChunk
 //   history         PluginHistoryRequest, PluginHistory
 //   models          PluginEmpty, PluginModels            capability "models"
+//                     with own_providers where declared
 //   commands        PluginEmpty, PluginCommands          capability "commands"
 //   account         PluginEmpty, PluginAccount           capability "account"
 //   steer           PluginSteer, PluginEmpty             capability "steer"
@@ -371,6 +372,7 @@ message PluginHistory {
 
 message PluginModels {
   repeated Model models = 1;
+  repeated AgentOwnProvider own_providers = 2;
 }
 
 message PluginCommands {

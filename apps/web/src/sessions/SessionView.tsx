@@ -41,6 +41,7 @@ import {
 import type { AppProject } from "@/components/agent-app/project-picker";
 import { MessageDivider } from "@/components/message-divider";
 import { MessageScrollerLoadEarlier } from "@/components/message-scroller-load-earlier";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -238,10 +239,13 @@ export function SessionView({
   };
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
-  const setModel = async (choice: ModelChoice) => {
-    const out = await commands.setModel(session.id, choice);
-    setModelError(out.accepted ? undefined : out.message);
-  };
+  const setModel = useCallback(
+    async (choice: ModelChoice) => {
+      const out = await commands.setModel(session.id, choice);
+      setModelError(out.accepted ? undefined : out.message);
+    },
+    [commands, session.id],
+  );
   const [forkError, setForkError] = useState<string>();
   // fork starts a copy of the conversation through the item at, with its
   // settings, and opens it.
@@ -499,6 +503,8 @@ export function SessionView({
     machineName,
     nodeKey && `${nodeKey}/${session.id}`,
   );
+  const ownModelUnavailable =
+    !!agent?.ownOff && session.provider === "" && !session.elsewhere && !session.removed;
   const commandError = forkError ?? compactError ?? modelError ?? permissionError;
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
@@ -520,7 +526,9 @@ export function SessionView({
         </>
       }
       status={composerStatus(session)}
-      canSend={(text, files) => canSend(session, queue.entries.length, text, files)}
+      canSend={(text, files) =>
+        !ownModelUnavailable && canSend(session, queue.entries.length, text, files)
+      }
       onSend={async (text, attachments, steer) => {
         const refused = await rewound();
         if (refused) return refused;
@@ -543,6 +551,20 @@ export function SessionView({
       {...(session.removed
         ? {
             above: <Badge variant="outline">{t("removed.title")}</Badge>,
+          }
+        : {})}
+      {...(ownModelUnavailable
+        ? {
+            above: (
+              <Alert variant="warning">
+                <AlertDescription>{t("session.ownModelOff")}</AlertDescription>
+                <AlertAction>
+                  <Button size="sm" variant="outline" onClick={() => setModelOpen(true)}>
+                    {t("model.chooseAnother")}
+                  </Button>
+                </AlertAction>
+              </Alert>
+            ),
           }
         : {})}
       {...(session.elsewhere

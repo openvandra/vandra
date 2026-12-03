@@ -30,6 +30,7 @@ import {
   engineSources,
   fromBridgePick,
 } from "./bridge.ts";
+import type { ModelChoice } from "./modelChoice.ts";
 import { familyHeading } from "./modelFamily.ts";
 import { agentFolds, viaLabel } from "./modelVia.ts";
 import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
@@ -55,11 +56,7 @@ const fromPickId = (id: string) => {
   return { provider, model };
 };
 
-export interface ModelChoice {
-  provider: string;
-  model: string;
-  effort: string;
-}
+export type { ModelChoice } from "./modelChoice.ts";
 
 // noChoice is the value of an agent the picker is not on.
 export const noChoice: ModelChoice = { provider: AGENT, model: "", effort: "" };
@@ -165,6 +162,15 @@ export function pickerGroups(
   });
 }
 
+// accountName is a label that reads as the agent's name, such as
+// "Claude Max". A provider's sign-in, alone or in a list, is the
+// account's detail, not a name: using it would hide the agent behind it.
+function accountName(agent: Agent): string | undefined {
+  const label = agent.account?.label;
+  if (!label || label.includes(", ") || /\s+\((API key|sign-in)\)$/.test(label)) return undefined;
+  return label;
+}
+
 // agentGroups are an agent's groups in the picker, its ids in their
 // models'. Among other agents' (marked), its groups are under its name,
 // its own models are too, and each group shows its mark. Its sources are the providers it can use
@@ -177,7 +183,7 @@ export function agentGroups(
   limits: PlanLimits = noPlanLimits,
   sources = providersFor(providers, agent).filter((p) => p.kind !== ProviderKind.BRIDGE),
 ): ModelGroup[] {
-  const own = agent.account?.label || (marked ? agent.name || agent.id : undefined);
+  const own = accountName(agent) ?? (marked ? agent.name || agent.id : undefined);
   // A provider listing no models is still a tab, where one can be named.
   return pickerGroups(agent, sources, value, own)
     .filter((g) => g.models.length > 0 || g.id !== "own")

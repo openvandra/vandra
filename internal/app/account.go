@@ -37,24 +37,78 @@ var ErrSignedOut = errors.New("agent not signed in")
 // so that signing in or out outside Vandra shows.
 const accountsEvery = 5 * time.Minute
 
-// accountsLoop asks the agents how they sign in now and then, until ctx
-// ends.
+// accountsLoop asks the agents how they sign in now and then, and when
+// woken, until ctx ends.
 func (a *App) accountsLoop(ctx context.Context) {
 	t := time.NewTicker(accountsEvery)
 	defer t.Stop()
+	a.queueAccountProbe("")
 	for {
-		a.probeAccounts(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			a.queueAccountProbe("")
+		case <-a.accountsPoke:
+			for _, id := range a.takeAccountProbes() {
+				if ctx.Err() != nil {
+					return
+				}
+				a.probeAccountsOf(ctx, id)
+			}
 		}
 	}
 }
 
+// queueAccountProbe coalesces requests by agent. An empty id requests every
+// current agent; the signal never blocks a command or the periodic loop.
+func (a *App) queueAccountProbe(id string) {
+	ids := []string{id}
+	if id == "" {
+		ids = nil
+		for _, gen := range a.gens.all() {
+			ids = append(ids, gen.ID)
+		}
+	}
+	a.accountsMu.Lock()
+	for _, id := range ids {
+		if id != "" {
+			a.accountProbesPending[id] = struct{}{}
+		}
+	}
+	a.accountsMu.Unlock()
+	select {
+	case a.accountsPoke <- struct{}{}:
+	default:
+	}
+}
+
+// probeAccounts preserves the synchronous test and in-process helper contract;
+// the live Node uses queueAccountProbe and the serialized loop above.
 func (a *App) probeAccounts(ctx context.Context) {
+	a.turns.Go(func() { a.probeAccountsOf(ctx, "") })
+}
+
+func (a *App) takeAccountProbes() []string {
+	a.accountsMu.Lock()
+	defer a.accountsMu.Unlock()
+	ids := make([]string, 0, len(a.accountProbesPending))
+	for id := range a.accountProbesPending {
+		ids = append(ids, id)
+		delete(a.accountProbesPending, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// probeAccountsOf asks how the agents sign in: every one, or agent id's
+// alone.
+func (a *App) probeAccountsOf(ctx context.Context, id string) {
 	for _, gen := range a.gens.all() {
-		a.turns.Go(func() { a.probeAccount(ctx, gen) })
+		if id != "" && gen.ID != id {
+			continue
+		}
+		a.probeAccount(ctx, gen)
 	}
 }
 

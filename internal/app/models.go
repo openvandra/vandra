@@ -17,6 +17,13 @@ type Modeled interface {
 	Models(ctx context.Context) ([]*apppb.Model, error)
 }
 
+// ModelCataloger is a Modeled agent that declares structured associations
+// between its own providers and their model ids.
+type ModelCataloger interface {
+	Modeled
+	ModelCatalog(ctx context.Context) (*apppb.PluginModels, error)
+}
+
 // Resolver is a Modeled agent whose model ids are aliases, as "opus".
 type Resolver interface {
 	// Resolve names the model id stood for when last listed, as the
@@ -25,9 +32,12 @@ type Resolver interface {
 }
 
 const (
-	maxOffered   = 64 // models an agent offers
-	maxEfforts   = 16
-	maxModelText = 256
+	// maxOffered bounds the models an agent offers: one that runs on its own
+	// configuration offers its every provider's, which run past a few dozen.
+	maxOffered      = 256
+	maxEfforts      = 16
+	maxModelText    = 256
+	maxOwnProviders = 256
 )
 
 func bounded(list []*apppb.Model) []*apppb.Model {
@@ -41,6 +51,38 @@ func bounded(list []*apppb.Model) []*apppb.Model {
 		}
 	}
 	return list
+}
+
+// boundedOwnProviders keeps associations only for models that survived the
+// model bounds. Provider ids remain intact and overlong ids are unsupported.
+func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) []*apppb.AgentOwnProvider {
+	known := make(map[string]bool, len(models))
+	for _, model := range models {
+		known[model.GetId()] = true
+	}
+	seen := make(map[string]bool)
+	out := make([]*apppb.AgentOwnProvider, 0, min(len(list), maxOwnProviders))
+	for _, provider := range list {
+		id := provider.GetId()
+		if id == "" || len(id) > maxModelText || seen[id] || len(out) >= maxOwnProviders {
+			continue
+		}
+		seen[id] = true
+		ids := make([]string, 0, min(len(provider.GetModels()), maxOffered))
+		modelSeen := map[string]bool{}
+		for _, model := range provider.GetModels() {
+			model = truncate(model, maxModelText)
+			if known[model] && !modelSeen[model] && len(ids) < maxOffered {
+				ids = append(ids, model)
+				modelSeen[model] = true
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		out = append(out, &apppb.AgentOwnProvider{Id: id, Name: truncate(cmp.Or(provider.GetName(), id), maxModelText), Models: ids})
+	}
+	return out
 }
 
 // withFamilies sets each model's family from the prices in use, by the

@@ -220,6 +220,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 	switch c {
 	case reflect.TypeFor[app.Modeled]():
 		return has(capModels)
+	case reflect.TypeFor[app.ModelCataloger]():
+		return has(capModels) && has(capOwnProviders)
 	case reflect.TypeFor[app.Commanded]():
 		return has(capCommands)
 	case reflect.TypeFor[app.Accounted]():
@@ -352,9 +354,22 @@ func (p *Plugin) ProviderDialects() []string { return p.about().GetProviderDiale
 func (p *Plugin) ClaudeAccount() bool { return p.about().GetClaudeAccount() }
 
 func (p *Plugin) Models(ctx context.Context) ([]*apppb.Model, error) {
+	catalog, err := p.ModelCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return catalog.GetModels(), err
+}
+
+func (p *Plugin) ModelCatalog(ctx context.Context) (*apppb.PluginModels, error) {
 	var got apppb.PluginModels
-	err := p.call(ctx, "models", &apppb.PluginEmpty{}, &got)
-	return got.GetModels(), err
+	if err := p.call(ctx, "models", &apppb.PluginEmpty{}, &got); err != nil {
+		return nil, err
+	}
+	if !p.Declares(reflect.TypeFor[app.ModelCataloger]()) {
+		got.OwnProviders = nil
+	}
+	return &got, nil
 }
 
 func (p *Plugin) Commands(ctx context.Context) ([]*apppb.Command, error) {

@@ -126,6 +126,7 @@ import {
   SetLanSchema,
   SetModelSchema,
   SetOwnConfigurationSchema,
+  SetOwnProviderShownSchema,
   SetPasswordSchema,
   SetPermissionSchema,
   SetPriceSourceSchema,
@@ -616,6 +617,12 @@ export class AppCommands {
   // its sessions: off, they run only through providers.
   setOwnConfiguration(agent: string, off: boolean): Promise<CommandOutcome> {
     return this.#send("agent.own", SetOwnConfigurationSchema, { agent, off });
+  }
+
+  // setOwnProviderShown shows or hides one of an agent's own providers in
+  // the model picker. The agent can still run it.
+  setOwnProviderShown(agent: string, provider: string, show: boolean): Promise<CommandOutcome> {
+    return this.#send("agent.ownProvider", SetOwnProviderShownSchema, { agent, provider, show });
   }
 
   // revokeDevice unpairs the device with key and closes its connections.

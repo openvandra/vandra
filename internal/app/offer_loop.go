@@ -3,13 +3,16 @@ package app
 import (
 	"context"
 	"slices"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 )
 
 const (
-	offerTimeout   = 30 * time.Second
+	// offerTimeout bounds a look at what an agent offers, and at how it
+	// signs in: an agent's extensions can hold its start for a minute.
+	offerTimeout   = 90 * time.Second
 	offerRetry     = time.Minute
 	offerRetryMax  = 10 * time.Minute
 	offerRefreshed = 6 * time.Hour
@@ -18,10 +21,36 @@ const (
 	offerInstalled = time.Minute
 )
 
-// offerLoop asks agent for what it offers, again after a while, failing
-// sooner, and once its program is upgraded; it keeps it bounded in
-// kept[id], publishing the agents when it changes, until ctx ends.
-func offerLoop[T proto.Message](ctx context.Context, a *App, agent Agent, fetch func(context.Context) ([]T, error), bound func([]T) []T, kept map[string][]T, id string) {
+// waker has the loops waiting on it look at their agent again: a wake
+// reaches every one of them, and the next wait takes a channel of its own.
+type waker struct {
+	mu sync.Mutex
+	ch chan struct{}
+}
+
+func newWaker() *waker { return &waker{ch: make(chan struct{})} }
+
+// wait is the channel a loop selects on until the next wake.
+func (w *waker) wait() <-chan struct{} {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ch
+}
+
+// wake has every loop waiting look again now.
+func (w *waker) wake() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	close(w.ch)
+	w.ch = make(chan struct{})
+}
+
+// offerLoop asks gen's agent for what it offers, again after a while, once
+// its program is upgraded and when it is woken, failing sooner; it keeps it
+// bounded through keep under the lifecycle and application locks, publishing
+// the agents when it changes, until ctx ends. keep reports whether it is unchanged.
+func offerLoop[T proto.Message](ctx context.Context, a *App, gen *generation, fetch func(context.Context) ([]T, error), bound func([]T) []T, keep func([]T) bool) {
+	agent, id := gen.Agent, gen.ID
 	installed, _ := as[Installed](agent)
 	stamp := func() string {
 		if installed == nil {
@@ -39,6 +68,7 @@ func offerLoop[T proto.Message](ctx context.Context, a *App, agent Agent, fetch 
 	defer due.Stop()
 	retry := offerRetry
 	asked := ""
+	woken := gen.poke.wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -48,6 +78,8 @@ func offerLoop[T proto.Message](ctx context.Context, a *App, agent Agent, fetch 
 			if stamp() == asked {
 				continue
 			}
+		case <-woken:
+			woken = gen.poke.wait()
 		}
 		asked = stamp()
 		c, cancel := context.WithTimeout(ctx, offerTimeout)
@@ -66,12 +98,24 @@ func offerLoop[T proto.Message](ctx context.Context, a *App, agent Agent, fetch 
 		due.Reset(offerRefreshed)
 		retry = offerRetry
 		list = bound(list)
+		a.gens.mu.Lock()
+		if a.gens.current[id] != gen || ctx.Err() != nil {
+			a.gens.mu.Unlock()
+			return
+		}
 		a.mu.Lock()
-		same := slices.EqualFunc(kept[id], list, func(x, y T) bool { return proto.Equal(x, y) })
-		kept[id] = list
+		same := keep(list)
 		a.mu.Unlock()
+		a.gens.mu.Unlock()
 		if !same {
 			_ = a.publishAgents(ctx)
 		}
 	}
+}
+
+// keepOffers replaces a cached offer while the caller holds a.mu.
+func keepOffers[T proto.Message](kept map[string][]T, id string, list []T) bool {
+	same := slices.EqualFunc(kept[id], list, func(x, y T) bool { return proto.Equal(x, y) })
+	kept[id] = list
+	return same
 }

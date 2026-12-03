@@ -1,6 +1,7 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
 import { expect, test, vi } from "vitest";
+import { ownProvidersOf } from "./agents.ts";
 import {
   AnswerRequestSchema,
   AppCommands,
@@ -9,6 +10,7 @@ import {
   RenameNetworkSchema,
   ReorderQueueSchema,
   renameNetwork,
+  SetOwnProviderShownSchema,
 } from "./index.ts";
 
 test("renaming waits for the Node's query result and propagates failures", async () => {
@@ -101,5 +103,40 @@ test("creation carries model and permission settings", async () => {
     provider: "relay",
     model: "fast",
     effort: "",
+  });
+});
+
+test("own provider switches use declared structured associations, not account text or model ids", () => {
+  expect(
+    ownProvidersOf({
+      ownProvidersSupported: true,
+      ownProviders: [
+        { id: "native/provider", name: "Provider, API key", models: ["model/with/slash"] },
+      ],
+    } as never),
+  ).toEqual([{ id: "native/provider", label: "Provider, API key" }]);
+  expect(
+    ownProvidersOf({
+      ownProvidersSupported: false,
+      ownProviders: [],
+      account: { label: "magpie (API key), sanai (API key)" },
+    } as never),
+  ).toEqual([]);
+});
+
+test("own provider visibility names the agent and provider", async () => {
+  const sent: [string, Uint8Array][] = [];
+  const app = new AppCommands({
+    command: (name: string, payload: Uint8Array) => {
+      sent.push([name, payload]);
+      return Promise.resolve({ accepted: true });
+    },
+  } as unknown as Remote);
+  await app.setOwnProviderShown("pi", "magpie", false);
+  expect(sent[0]![0]).toBe("agent.ownProvider");
+  expect(fromBinary(SetOwnProviderShownSchema, sent[0]![1])).toMatchObject({
+    agent: "pi",
+    provider: "magpie",
+    show: false,
   });
 });

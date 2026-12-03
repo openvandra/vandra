@@ -34,6 +34,8 @@ func TestMain(m *testing.M) {
 				return nil, errors.New("no directory")
 			}
 			switch os.Getenv(asPlugin) {
+			case "catalog":
+				return catalogAgent{testAgent{dir: dir}}, nil
 			case "reading":
 				return readingAgent{testAgent{dir: dir}}, nil
 			case "linewise":
@@ -66,6 +68,21 @@ func TestMain(m *testing.M) {
 type testAgent struct {
 	dir    string
 	tasked *atomic.Pointer[func(id string) (bool, bool)]
+}
+
+type catalogAgent struct{ testAgent }
+
+func (catalogAgent) Models(context.Context) ([]*apppb.Model, error) {
+	return []*apppb.Model{{Id: "opaque/model/id"}}, nil
+}
+
+func (catalogAgent) ModelCatalog(context.Context) (*apppb.PluginModels, error) {
+	return &apppb.PluginModels{
+		Models: []*apppb.Model{{Id: "opaque/model/id"}},
+		OwnProviders: []*apppb.AgentOwnProvider{{
+			Id: "provider/opaque", Name: "Provider, label", Models: []string{"opaque/model/id"},
+		}},
+	}, nil
 }
 
 func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out app.Output) error {
@@ -342,6 +359,21 @@ func TestAPluginHasOnlyWhatItDeclares(t *testing.T) {
 	}
 	if _, _, err := p.Account(t.Context()); !errors.Is(err, app.ErrSignedOut) {
 		t.Fatalf("account: %v", err)
+	}
+}
+
+func TestOwnProviderCatalogRequiresDeclaredCapability(t *testing.T) {
+	plain := start(t)
+	if plain.Declares(reflect.TypeFor[app.ModelCataloger]()) {
+		t.Fatal("undeclared provider catalog capability")
+	}
+	catalog := startAs(t, "catalog")
+	if !catalog.Declares(reflect.TypeFor[app.ModelCataloger]()) {
+		t.Fatal("provider catalog capability missing")
+	}
+	got, err := catalog.ModelCatalog(t.Context())
+	if err != nil || len(got.GetOwnProviders()) != 1 || got.GetOwnProviders()[0].GetId() != "provider/opaque" {
+		t.Fatalf("catalog %v, %v", got, err)
 	}
 }
 

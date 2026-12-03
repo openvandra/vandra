@@ -79,7 +79,7 @@ export function ProvidersPage({
           {...(phone ? { back: { href: routeHref(back), label: t("providers.title") } } : {})}
         >
           {own ? (
-            <OwnConfigurations node={node} commands={commands} />
+            <OwnConfigurations client={client} node={node} commands={commands} />
           ) : (
             <ProviderForm
               client={client}

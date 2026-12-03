@@ -50,8 +50,8 @@ func TestAgentCommandsRetryAndRefresh(t *testing.T) {
 		list := []*apppb.Command{{Name: "tidy"}}
 		g := commandedGate{gate: &gate{}, commands: func(ctx context.Context) ([]*apppb.Command, error) {
 			call := calls.Add(1)
-			if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) != 30*time.Second {
-				t.Error("command discovery has no 30-second timeout")
+			if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) != offerTimeout {
+				t.Error("command discovery has no offer timeout")
 			}
 			if call <= 6 {
 				return nil, errors.New("unavailable")
@@ -118,7 +118,7 @@ func TestAgentCommandsTimeoutAndCancellation(t *testing.T) {
 		a, _, cancel := startCommandsLoop(t, g)
 		defer func() { cancel(); a.turns.Wait() }()
 		synctest.Wait()
-		time.Sleep(30 * time.Second)
+		time.Sleep(offerTimeout)
 		synctest.Wait()
 		if err := <-failures; !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("timeout error %v", err)

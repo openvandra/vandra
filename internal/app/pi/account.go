@@ -17,18 +17,21 @@ import (
 const maxProviders = 16
 
 // Account names the providers pi can use and how it signs in to each.
-// pi lists as available only the models of providers it has a key or
-// sign-in for, so with none listed it needs signing in.
+// pi's available model list includes built-in, configured and environment
+// credentials; models.json is not required for sign-in.
 func (a *Agent) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
 	var providers []string
-	err := a.ask(ctx, func(p *process) error {
+	err := a.ask(ctx, askArgs, func(p *process) error {
 		models, err := available(ctx, p)
+		if err != nil {
+			return err
+		}
 		for _, m := range models {
 			if m.Provider != "" && len(providers) < maxProviders && !slices.Contains(providers, m.Provider) {
 				providers = append(providers, m.Provider)
 			}
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, nil, err
@@ -39,9 +42,7 @@ func (a *Agent) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.AgentR
 	return &apppb.AgentAccount{Label: truncate(accountLabel(providers, a.signIns()), maxTitle)}, nil, nil
 }
 
-// accountLabel names each provider with how pi signs in to it: by a
-// subscription's sign-in, else by an API key, stored or from pi's
-// configuration or environment.
+// accountLabel names each provider by how pi signs in to it.
 func accountLabel(providers []string, signIns map[string]bool) string {
 	names := make([]string, len(providers))
 	for i, p := range providers {
@@ -92,8 +93,8 @@ type availableModel struct {
 	} `json:"cost"`
 }
 
-// available is what pi says it can use: the models of the providers it
-// has a key or sign-in for.
+// available is what pi says it can use, including models from its built-in,
+// configured, environment and extension providers.
 func available(ctx context.Context, p *process) ([]availableModel, error) {
 	data, err := p.call(ctx, "get_available_models", nil)
 	if err != nil {

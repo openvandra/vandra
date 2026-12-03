@@ -442,6 +442,21 @@ message Agent {
   // its items: such a copy can be made ("session.create" with fork_at), and
   // a conversation taken back ("session.rewind").
   bool fork = 24;
+  // own_hidden_providers are the agent's own providers the user hid from
+  // the model picker, as with "agent.ownProvider". They can still run.
+  repeated string own_hidden_providers = 25;
+  // own_providers_supported says the agent declares structured associations
+  // between its own providers and the model ids they offer.
+  bool own_providers_supported = 26;
+  repeated AgentOwnProvider own_providers = 27;
+}
+
+// AgentOwnProvider associates an opaque provider id and display name with
+// the opaque model ids it offers through the agent's own configuration.
+message AgentOwnProvider {
+  string id = 1;
+  string name = 2;
+  repeated string models = 3;
 }
 
 // Command "agent.own" turns an agent's own configuration on or off for its
@@ -450,6 +465,14 @@ message Agent {
 message SetOwnConfiguration {
   string agent = 1;
   bool off = 2;
+}
+
+// Command "agent.ownProvider" shows or hides one of an agent's own
+// providers in the model picker. It does not stop the agent using it.
+message SetOwnProviderShown {
+  string agent = 1;
+  string provider = 2;
+  bool show = 3;
 }
 
 enum AgentState {

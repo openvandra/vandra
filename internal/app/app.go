@@ -367,6 +367,11 @@ type App struct {
 	// generation; runCtx is Run's, set while it runs, under mu.
 	gens   *generations
 	runCtx context.Context
+	// accountsPoke wakes the serialized account-probe loop to drain the
+	// coalesced per-agent pending set.
+	accountsMu           sync.Mutex
+	accountProbesPending map[string]struct{}
+	accountsPoke         chan struct{}
 	// gated are the sessions waiting on each gated agent, by agent id;
 	// under mu.
 	gated       map[string]map[string]struct{}
@@ -605,6 +610,9 @@ type App struct {
 	// models holds what each Modeled agent last said it offers; guarded by
 	// mu.
 	models map[string][]*apppb.Model
+	// ownProviders holds structured model associations for agents that
+	// declare the own_providers capability; guarded by mu.
+	ownProviders map[string][]*apppb.AgentOwnProvider
 	// agentCommands holds what each Commanded agent last offered; guarded
 	// by mu.
 	agentCommands map[string][]*apppb.Command
@@ -621,6 +629,8 @@ func New(offered ...Offered) *App {
 		guestNotice:          guestNotice,
 		shareAccept:          make(chan struct{}, 8),
 		gens:                 newGenerations(),
+		accountsPoke:         make(chan struct{}, 1),
+		accountProbesPending: map[string]struct{}{},
 		gated:                map[string]map[string]struct{}{},
 		dirty:                map[string]struct{}{},
 		wake:                 make(chan struct{}, 1),
@@ -660,6 +670,7 @@ func New(offered ...Offered) *App {
 		scanPoke:             make(chan struct{}, 1),
 		listed:               map[string]map[string]struct{}{},
 		models:               map[string][]*apppb.Model{},
+		ownProviders:         map[string][]*apppb.AgentOwnProvider{},
 		agentCommands:        map[string][]*apppb.Command{},
 		sessionAccounts:      map[string]bool{},
 		stall:                stallAfter,
@@ -954,6 +965,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		a.mu.Lock()
 		models := maps.Clone(a.models)
+		ownProviders := maps.Clone(a.ownProviders)
 		commandLists := maps.Clone(a.agentCommands)
 		a.mu.Unlock()
 		for _, o := range a.offeredNow() {
@@ -973,7 +985,12 @@ func (a *App) publishAgents(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			hidden, err := hiddenOwnProviders(tx, o.ID)
+			if err != nil {
+				return err
+			}
 			_, compact := as[Compactor](o.Agent)
+			_, ownProvidersSupported := as[ModelCataloger](o.Agent)
 			_, signIn := as[SignIner](gen.Agent)
 			inline, _ := as[Interleaving](o.Agent)
 			_, running := as[Running](o.Agent)
@@ -984,9 +1001,16 @@ func (a *App) publishAgents(ctx context.Context) error {
 				// Nothing to ask: it is ready as offered.
 				state = apppb.AgentState_AGENT_STATE_READY
 			}
-			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: o.Agent.Permissions(), Models: models[o.ID],
+			ownHiddenProviders := []string(nil)
+			shownModels := models[o.ID]
+			if ownProvidersSupported {
+				ownHiddenProviders = sortedKeys(hidden)
+				shownModels = visibleOwnModels(shownModels, ownProviders[o.ID], hidden)
+			}
+			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: o.Agent.Permissions(), Models: shownModels,
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
-				State: state, Problem: problem, OwnOff: off, InlineFiles: inline != nil && inline.Interleaves(),
+				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
+				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
 				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork})
 			if err != nil {
 				return err

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +85,67 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 
 	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: agent})
 	f.must("session.model", &apppb.SetModel{SessionId: sidA})
+}
+
+type ownProvidersGate struct{ *gate }
+
+func (ownProvidersGate) Models(context.Context) ([]*apppb.Model, error) {
+	return []*apppb.Model{{Id: "opaque/model/one"}, {Id: "opaque/model/two"}}, nil
+}
+
+func (ownProvidersGate) ModelCatalog(context.Context) (*apppb.PluginModels, error) {
+	return &apppb.PluginModels{
+		Models: []*apppb.Model{{Id: "opaque/model/one"}, {Id: "opaque/model/two"}},
+		OwnProviders: []*apppb.AgentOwnProvider{
+			{Id: "magpie", Name: "Magpie", Models: []string{"opaque/model/one"}},
+			{Id: "sanai", Name: "Sanai", Models: []string{"opaque/model/two"}},
+		},
+	}, nil
+}
+
+// Hiding one of an agent's own providers takes its models out of the
+// picker without stopping the agent using them, and survives a restart.
+func TestAnOwnProviderCanBeHiddenFromThePicker(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return ownProvidersGate{g} })
+	f.eventually("models are published", func() bool {
+		return len(f.agentRow("gate").GetModels()) == 2
+	})
+	f.must("agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "magpie", Show: false})
+	row := f.agentRow("gate")
+	if !slices.Equal(row.GetOwnHiddenProviders(), []string{"magpie"}) || len(row.GetModels()) != 1 || row.GetModels()[0].GetId() != "opaque/model/two" {
+		t.Fatalf("magpie hidden: %v %v", row.GetOwnHiddenProviders(), row.GetModels())
+	}
+	f.must("agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "magpie", Show: true})
+	row = f.agentRow("gate")
+	if len(row.GetOwnHiddenProviders()) != 0 || len(row.GetModels()) != 2 {
+		t.Fatalf("magpie shown again: %v %v", row.GetOwnHiddenProviders(), row.GetModels())
+	}
+	f.must("agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "magpie", Show: false})
+	f.stop()
+	f.restart()
+	f.eventually("hidden own provider survives a restart", func() bool {
+		row := f.agentRow("gate")
+		return slices.Equal(row.GetOwnHiddenProviders(), []string{"magpie"}) && len(row.GetModels()) == 1 && row.GetModels()[0].GetId() == "opaque/model/two"
+	})
+}
+
+type slashModelsGate struct{ *gate }
+
+func (slashModelsGate) Models(context.Context) ([]*apppb.Model, error) {
+	return []*apppb.Model{{Id: "provider/model/with/slashes"}}, nil
+}
+
+func TestUndeclaredProviderMetadataDoesNotParseModelIds(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return slashModelsGate{g} })
+	f.eventually("agent model is published", func() bool {
+		return len(f.agentRow("gate").GetModels()) == 1
+	})
+	row := f.agentRow("gate")
+	if row.GetOwnProvidersSupported() || len(row.GetOwnProviders()) != 0 ||
+		len(row.GetModels()) != 1 || row.GetModels()[0].GetId() != "provider/model/with/slashes" {
+		t.Fatalf("agent row %v", row)
+	}
+	f.reject("invalid", "agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "provider", Show: false})
 }
 
 func (f *fixture) agentRow(id string) *apppb.Agent {

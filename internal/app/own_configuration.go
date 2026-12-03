@@ -1,14 +1,24 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 
-// ownsOff holds, by agent id, the agents whose own configuration the user
-// turned off: kept, as the agents' rows are rebuilt when the Node starts.
-const ownsOff = "own-off"
+const (
+	// ownsOff holds, by agent id, the agents whose own configuration the
+	// user turned off: kept, as the agents' rows are rebuilt when the Node
+	// starts.
+	ownsOff = "own-off"
+	// ownHidden holds, by agent id, the names of the agent's own providers
+	// the user hid from the model picker.
+	ownHidden = "own-hidden"
+	// maxHiddenOwnProviders bounds the names kept for one agent.
+	maxHiddenOwnProviders = 256
+)
 
 // ownOffText says a session asked for its agent's own configuration, which
 // the user turned off.
@@ -38,6 +48,116 @@ func (a *App) setOwnConfiguration(tx state.Tx, m *apppb.SetOwnConfiguration) err
 	}
 	agent.OwnOff = m.GetOff()
 	return putAgent(tx, m.GetAgent(), agent)
+}
+
+// setOwnProviderShown hides one of an agent's own providers from the
+// model picker, or shows it again. The agent can still run it.
+func (a *App) setOwnProviderShown(tx state.Tx, m *apppb.SetOwnProviderShown) error {
+	id := m.GetAgent()
+	if a.agent(id) == nil {
+		return &state.Rejection{Code: "unavailable", Message: "no agent " + id + " on this Node"}
+	}
+	provider := m.GetProvider()
+	if provider == "" {
+		return invalid("no provider named")
+	}
+	row, err := loadAgent(tx, id)
+	if err != nil {
+		return err
+	}
+	if !row.GetOwnProvidersSupported() || !slices.ContainsFunc(row.GetOwnProviders(), func(p *apppb.AgentOwnProvider) bool {
+		return p.GetId() == provider
+	}) {
+		return invalid("agent does not declare own provider " + provider)
+	}
+	hidden, err := hiddenOwnProviders(tx, id)
+	if err != nil {
+		return err
+	}
+	if m.GetShow() {
+		delete(hidden, provider)
+	} else if len(hidden) >= maxHiddenOwnProviders {
+		return invalid("too many own providers hidden for agent " + id)
+	} else {
+		hidden[provider] = true
+	}
+	ids := sortedKeys(hidden)
+	if len(ids) == 0 {
+		err = tx.Delete(ownHidden, id)
+	} else {
+		var b []byte
+		b, err = proto.Marshal(&apppb.ModelIds{Ids: ids})
+		if err == nil {
+			err = tx.Put(ownHidden, id, b)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	agent, err := loadAgent(tx, id)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	source := append([]*apppb.Model(nil), a.models[id]...)
+	a.mu.Unlock()
+	agent.OwnHiddenProviders = ids
+	agent.Models = visibleOwnModels(source, row.GetOwnProviders(), hidden)
+	return putAgent(tx, id, agent)
+}
+
+// hiddenOwnProviders are the names of the agent's own providers the user
+// hid from the picker.
+func hiddenOwnProviders(tx state.Tx, agent string) (map[string]bool, error) {
+	b, _, err := tx.Get(ownHidden, agent)
+	if err != nil || len(b) == 0 {
+		return map[string]bool{}, err
+	}
+	var ids apppb.ModelIds
+	if err := proto.Unmarshal(b, &ids); err != nil {
+		return nil, err
+	}
+	hidden := make(map[string]bool, len(ids.GetIds()))
+	for _, name := range ids.GetIds() {
+		if name != "" && len(hidden) < maxHiddenOwnProviders {
+			hidden[name] = true
+		}
+	}
+	return hidden, nil
+}
+
+// sortedKeys names a set of providers in a stable order.
+func sortedKeys(set map[string]bool) []string {
+	keys := make([]string, 0, len(set))
+	for key := range set {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// visibleOwnModels leaves out the models of hidden own providers. Their
+// ids name the provider before the model, as "magpie/one".
+func visibleOwnModels(list []*apppb.Model, providers []*apppb.AgentOwnProvider, hidden map[string]bool) []*apppb.Model {
+	if len(hidden) == 0 {
+		return list
+	}
+	hiddenModels := map[string]bool{}
+	for _, provider := range providers {
+		if hidden[provider.GetId()] {
+			for _, model := range provider.GetModels() {
+				hiddenModels[model] = true
+			}
+		}
+	}
+	var shown []*apppb.Model
+	for _, m := range list {
+		if hiddenModels[m.GetId()] {
+			continue
+		}
+		shown = append(shown, m)
+	}
+	return shown
 }
 
 // mayRunOwn refuses a session of agent the empty provider, its own

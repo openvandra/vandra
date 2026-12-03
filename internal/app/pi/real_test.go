@@ -103,6 +103,7 @@ type realPi interface {
 	app.Steerer
 	app.Compactor
 	app.Modeled
+	app.ModelCataloger
 	app.Accounted
 }
 
@@ -448,6 +449,53 @@ func TestRealNoModel(t *testing.T) {
 	// pi picks a model of its own, which it has no key for.
 	if err := a.Turn(ctxFor(t), s, app.Prompt{Text: "hello"}, &recorder{}); err == nil || !strings.Contains(err.Error(), "API key") {
 		t.Errorf("turn without a model: %v", err)
+	}
+}
+
+func TestRealBuiltinProviderWorksWithoutModelsJSON(t *testing.T) {
+	a := realAgent(t)
+	if err := os.Remove(filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "models.json")); err != nil {
+		t.Fatal(err)
+	}
+	writeOpenAIAuth(t)
+	catalog, err := a.ModelCatalog(ctxFor(t))
+	if err != nil || !slices.ContainsFunc(catalog.GetModels(), func(m *apppb.Model) bool {
+		return strings.HasPrefix(m.GetId(), "openai/")
+	}) {
+		t.Fatalf("built-in models without models.json: %v, %v", catalog, err)
+	}
+	if !slices.ContainsFunc(catalog.GetOwnProviders(), func(p *apppb.AgentOwnProvider) bool {
+		return p.GetId() == "openai" && len(p.GetModels()) > 0
+	}) {
+		t.Fatalf("built-in provider association: %v", catalog.GetOwnProviders())
+	}
+	account, _, err := a.Account(ctxFor(t))
+	if err != nil || !strings.Contains(account.GetLabel(), "openai (API key)") {
+		t.Fatalf("built-in account without models.json: %v, %v", account, err)
+	}
+}
+
+func TestRealModelCatalogIncludesBuiltinAndCustomProviders(t *testing.T) {
+	a := realAgent(t)
+	writeOpenAIAuth(t)
+	catalog, err := a.ModelCatalog(ctxFor(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	providers := map[string]bool{}
+	for _, provider := range catalog.GetOwnProviders() {
+		providers[provider.GetId()] = true
+	}
+	if !providers["openai"] || !providers["fake"] {
+		t.Fatalf("built-in and custom providers: %v", catalog.GetOwnProviders())
+	}
+}
+
+func writeOpenAIAuth(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "auth.json")
+	if err := os.WriteFile(path, []byte(`{"openai":{"type":"api_key","key":"synthetic"}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

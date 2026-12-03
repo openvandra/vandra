@@ -30,6 +30,7 @@ type Open func(ctx context.Context, init Init) (app.Agent, error)
 // agent has.
 const (
 	capModels        = "models"
+	capOwnProviders  = "own_providers"
 	capCommands      = "commands"
 	capAccount       = "account"
 	capSteer         = "steer"
@@ -149,6 +150,9 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		return out, err
 	case "models":
+		if c, ok := a.(app.ModelCataloger); ok {
+			return c.ModelCatalog(ctx)
+		}
 		if m, ok := a.(app.Modeled); ok {
 			models, err := m.Models(ctx)
 			return &apppb.PluginModels{Models: models}, err
@@ -418,6 +422,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	}
 	_, models := a.(app.Modeled)
 	has(models, capModels)
+	_, ownProviders := a.(app.ModelCataloger)
+	has(ownProviders, capOwnProviders)
 	_, commands := a.(app.Commanded)
 	has(commands, capCommands)
 	_, account := a.(app.Accounted)

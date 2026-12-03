@@ -272,9 +272,13 @@ func (t *tail) String() string {
 	return strings.TrimSpace(string(t.buf))
 }
 
-// oneShot runs a pi without a session in dir for what f asks of it.
-func (a *Agent) oneShot(ctx context.Context, dir string, f func(*process) error) error {
-	p, err := a.start(dir, []string{"--no-session", "--offline"}, nil)
+// askArgs run a pi that also lists its extensions' commands.
+var askArgs = []string{"--no-session", "--offline"}
+
+// oneShot runs a pi without a session in dir, started with args, for what
+// f asks of it.
+func (a *Agent) oneShot(ctx context.Context, dir string, args []string, f func(*process) error) error {
+	p, err := a.start(dir, args, nil)
 	if err != nil {
 		return err
 	}

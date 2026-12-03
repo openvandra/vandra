@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
+import { AgentSchema, AgentState, ModelSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { expect, it } from "vitest";
 import { changeDraftChoice, draftChoices, draftReason } from "./draftChoices.ts";
 
@@ -98,6 +98,19 @@ it("starts an agent whose own configuration is off on its first provider", () =>
   expect(draftChoices(off, providers, [], { provider: "", model: "fast" })).toMatchObject({
     provider: "relay",
     model: "relay-model",
+  });
+});
+
+it("keeps a remembered hidden provider choice in an existing draft", () => {
+  const hidden = create(AgentSchema, {
+    ...agents[0]!,
+    models: [create(ModelSchema, { id: "magpie/model/one", name: "One" })],
+    ownHiddenProviders: ["magpie"],
+  });
+  const recent = [used(hidden.id, "", "magpie/model/one", "", "ask")];
+  expect(draftChoices([hidden], [], recent)).toMatchObject({
+    provider: "",
+    model: "magpie/model/one",
   });
 });
 

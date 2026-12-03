@@ -148,6 +148,25 @@ func TestAccountTellsSignInsFromKeys(t *testing.T) {
 	}
 }
 
+// Provider associations stay structured when model or provider ids contain
+// separators that would make parsing the model id ambiguous.
+func TestModelCatalogKeepsNativeAndCustomProviderAssociations(t *testing.T) {
+	a := &Agent{}
+	catalog := a.catalog([]availableModel{
+		{ID: "model/one", Provider: "native/provider"},
+		{ID: "custom-1", Provider: "magpie"},
+	})
+	if len(catalog.GetModels()) != 2 || len(catalog.GetOwnProviders()) != 2 {
+		t.Fatalf("catalog %v", catalog)
+	}
+	if got, want := catalog.GetOwnProviders()[0].GetId(), "native/provider"; got != want {
+		t.Fatalf("provider id %q, want %q", got, want)
+	}
+	if got, want := catalog.GetOwnProviders()[0].GetModels(), []string{"native/provider/model/one"}; !slices.Equal(got, want) {
+		t.Fatalf("provider model ids %q, want %q", got, want)
+	}
+}
+
 // A session_info entry names the session, as pi's /name writes it; other
 // entries name none.
 func TestSessionInfoNamesTheSession(t *testing.T) {

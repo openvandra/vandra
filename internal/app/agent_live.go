@@ -53,6 +53,7 @@ func (a *App) withdrawAgent(ctx context.Context, id string) {
 	}
 	a.mu.Lock()
 	delete(a.models, id)
+	delete(a.ownProviders, id)
 	delete(a.agentCommands, id)
 	a.mu.Unlock()
 	a.drain(old)
@@ -93,20 +94,44 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 		return
 	}
 	o := gen.Offered
-	if m, ok := as[Modeled](o.Agent); ok {
+	if m, ok := as[ModelCataloger](o.Agent); ok {
 		a.turns.Go(func() {
-			offerLoop(ctx, a, o.Agent, m.Models, func(list []*apppb.Model) []*apppb.Model {
+			catalogs := map[string][]*apppb.PluginModels{}
+			fetch := func(ctx context.Context) ([]*apppb.PluginModels, error) {
+				catalog, err := m.ModelCatalog(ctx)
+				if err != nil {
+					return nil, err
+				}
+				if catalog == nil {
+					catalog = &apppb.PluginModels{}
+				}
+				catalog.Models = a.withFamilies(o.Agent, bounded(catalog.GetModels()))
+				catalog.OwnProviders = boundedOwnProviders(catalog.GetOwnProviders(), catalog.GetModels())
+				return []*apppb.PluginModels{catalog}, nil
+			}
+			offerLoop(ctx, a, gen, fetch, func(list []*apppb.PluginModels) []*apppb.PluginModels {
+				return list[:min(len(list), 1)]
+			}, func(list []*apppb.PluginModels) bool {
+				catalog := list[0]
+				a.models[o.ID] = catalog.GetModels()
+				a.ownProviders[o.ID] = catalog.GetOwnProviders()
+				return keepOffers(catalogs, o.ID, list)
+			})
+		})
+	} else if m, ok := as[Modeled](o.Agent); ok {
+		a.turns.Go(func() {
+			offerLoop(ctx, a, gen, m.Models, func(list []*apppb.Model) []*apppb.Model {
 				return a.withFamilies(o.Agent, bounded(list))
-			}, a.models, o.ID)
+			}, func(list []*apppb.Model) bool { return keepOffers(a.models, o.ID, list) })
 		})
 	}
 	if c, ok := as[Commanded](o.Agent); ok {
 		a.turns.Go(func() {
-			offerLoop(ctx, a, o.Agent, c.Commands, boundedCommands, a.agentCommands, o.ID)
+			offerLoop(ctx, a, gen, c.Commands, boundedCommands, func(list []*apppb.Command) bool { return keepOffers(a.agentCommands, o.ID, list) })
 		})
 	}
 	a.listenWoken(o.Agent)
-	a.turns.Go(func() { a.probeAccount(ctx, gen) })
+	a.queueAccountProbe(gen.ID)
 	a.pokeHistory()
 	a.pokeLedger()
 }

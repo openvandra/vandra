@@ -58,6 +58,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"prices.source":          handler(a.setPriceSource),
 		"scratch.place":          handler(a.setScratch),
 		"agent.own":              handler(a.setOwnConfiguration),
+		"agent.ownProvider":      handler(a.setOwnProviderShown),
 		"start.settings":         handler(a.setStartSettings),
 		"child_defaults.save":    peerHandler(a.saveChildDefaults),
 		"project.child_defaults": peerHandler(a.setProjectDefaults),

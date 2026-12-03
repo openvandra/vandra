@@ -58,7 +58,8 @@ const (
 	// reconcileEvery is how often the manager looks for the agents'
 	// programs again unasked.
 	reconcileEvery = time.Minute
-	// refreshEvery is how soon "agent.refresh" may look again.
+	// refreshEvery is how soon "agent.refresh" may look for programs and
+	// releases again.
 	refreshEvery = time.Minute
 	// launchTimeout bounds starting an agent's plugin.
 	launchTimeout = 30 * time.Second
@@ -288,7 +289,8 @@ func (m *manager) Remove(tx state.Tx, _ Origin, rm *apppb.RemoveAgent) error {
 }
 
 func (m *manager) Refresh(tx state.Tx, _ Origin, r *apppb.RefreshAgents) error {
-	if id := r.GetAgent(); id != "" {
+	id := r.GetAgent()
+	if id != "" {
 		c, err := loadConfig(tx, id)
 		if err != nil {
 			return err
@@ -297,19 +299,24 @@ func (m *manager) Refresh(tx state.Tx, _ Origin, r *apppb.RefreshAgents) error {
 			return &state.Rejection{Code: "not_found", Message: "no agent " + id + " on this Node"}
 		}
 	}
+	// What an agent offers and how it signs in are asked again every time:
+	// a person asked, and both can change without its program changing.
+	m.a.gens.refresh(id)
+	m.a.queueAccountProbe(id)
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := time.Now()
-	if now.Sub(m.refreshed[r.GetAgent()]) < refreshEvery {
+	if now.Sub(m.refreshed[id]) < refreshEvery {
+		m.mu.Unlock()
 		return nil
 	}
 	// Only those that hold others back are kept.
-	for id, at := range m.refreshed {
+	for other, at := range m.refreshed {
 		if now.Sub(at) >= refreshEvery {
-			delete(m.refreshed, id)
+			delete(m.refreshed, other)
 		}
 	}
-	m.refreshed[r.GetAgent()] = now
+	m.refreshed[id] = now
+	m.mu.Unlock()
 	m.wake()
 	select {
 	case m.latestPoke <- struct{}{}:

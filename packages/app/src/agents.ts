@@ -26,6 +26,7 @@ import {
   RemoveAgentSchema,
   UpdateAgentSchema,
 } from "./gen/vandra/app/v1/agent_manage_pb.ts";
+import type { Agent } from "./gen/vandra/app/v1/app_pb.ts";
 import { encode } from "./uri.ts";
 
 export * from "./gen/vandra/app/v1/agent_manage_pb.ts";
@@ -44,6 +45,14 @@ export const decodeAgentInstallations = (data: Uint8Array): AgentInstallations =
   fromBinary(AgentInstallationsSchema, data);
 export const decodeAgentOperation = (data: Uint8Array): AgentOperation =>
   fromBinary(AgentOperationSchema, data);
+
+// ownProvidersOf lists only the providers an agent explicitly declares.
+export function ownProvidersOf(
+  agent: Pick<Agent, "ownProvidersSupported" | "ownProviders">,
+): { id: string; label: string }[] {
+  if (!agent.ownProvidersSupported) return [];
+  return agent.ownProviders.map(({ id, name }) => ({ id, label: name || id }));
+}
 
 // newOperationId is an id for an install or update, chosen here.
 export const newOperationId = (): string => encode(crypto.getRandomValues(new Uint8Array(16)));

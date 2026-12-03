@@ -152,6 +152,33 @@ describe("agent groups", () => {
       "a's own configuration",
     );
   });
+
+  it("keeps the agent's name when its account lists every provider it signs in to", () => {
+    const pi = create(AgentSchema, {
+      id: "pi",
+      name: "pi",
+      models: [{ id: "m", name: "Model" }],
+      account: { label: "anthropic (API key), magpie (API key), sanai (API key)" },
+    });
+    const none = { provider: "", model: "", effort: "" };
+    expect(agentGroups(pi, [], none, false)[0]!.label).toBe("pi's own configuration");
+    expect(agentGroups(pi, [], none, true)[0]!.label).toBe("pi");
+    // One own provider is still detail, not the agent's name.
+    const one = create(AgentSchema, {
+      id: "pi",
+      name: "pi",
+      models: [{ id: "m", name: "Model" }],
+      account: { label: "magpie (API key)" },
+    });
+    expect(agentGroups(one, [], none, false)[0]!.label).toBe("pi's own configuration");
+    // A label that reads as a name still names the group.
+    const named = create(AgentSchema, {
+      id: "c",
+      models: [{ id: "m", name: "Model" }],
+      account: { label: "Claude Max" },
+    });
+    expect(agentGroups(named, [], none, false)[0]!.label).toBe("Claude Max");
+  });
 });
 
 describe("an endpoint's models", () => {
