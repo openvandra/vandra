@@ -245,13 +245,13 @@ function RailBar({
     const element = bar.current
     if (!element) return
     const items = element.querySelectorAll<HTMLElement>(
-      "[data-slot=agent-app-rail-item]"
+      "[data-rail-item]"
     )
     // The footer's own row where the areas, even squeezed, and the
     // footer's other buttons (those shown) have no room in one: the same
     // whether it is or not.
     const others = element.querySelectorAll<HTMLElement>(
-      "[data-slot=agent-app-rail-footer] > :not([data-slot=agent-app-rail-item])"
+      "[data-slot=agent-app-rail-footer] > :not([data-rail-item])"
     )
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
     const buttons = Array.from(others).reduce((sum, other) => {
@@ -273,7 +273,7 @@ function RailBar({
           items.length
         : Infinity
     setFit(
-      buttons === 0 || each(0.5) >= NARROWEST * rem
+      each(0.5) >= NARROWEST * rem
         ? "row"
         : each(0.25) >= SQUEEZED * rem
           ? "squeezed"
@@ -369,7 +369,7 @@ function AgentAppRailFooter({
       <div
         data-slot="agent-app-rail-footer"
         className={cn(
-          "contents group-data-wrapped/rail-bar:flex group-data-wrapped/rail-bar:basis-full group-data-wrapped/rail-bar:items-center group-data-wrapped/rail-bar:justify-end group-data-wrapped/rail-bar:[&>[data-slot=agent-app-rail-item]]:flex-none",
+          "contents group-data-wrapped/rail-bar:flex group-data-wrapped/rail-bar:basis-full group-data-wrapped/rail-bar:items-center group-data-wrapped/rail-bar:justify-end group-data-wrapped/rail-bar:[&>[data-rail-item]]:w-auto group-data-wrapped/rail-bar:[&>[data-rail-item]]:flex-none",
           className
         )}
         {...props}
@@ -443,6 +443,8 @@ function AgentAppRailItem({
     return (
       <SidebarMenuButton
         data-slot="agent-app-rail-item"
+        // Menu triggers supply their own data-slot; the bar still sizes them as items.
+        data-rail-item=""
         className={cn(
           // The current one in the bar is said by its ink, not a fill.
           // 11px from 640px, as the touch rail's names: a sidebar is

@@ -38,7 +38,7 @@ export function RailMore({ invite, bar = false }: { invite?: Remote | undefined;
         <DropdownMenuTrigger
           render={
             bar ? (
-              <AgentAppRailItem icon={icon} label={t("rail.more")} />
+              <AgentAppRailItem closeSidebarOnClick={false} icon={icon} label={t("rail.more")} />
             ) : (
               <SidebarMenuButton
                 aria-label={t("rail.more")}
