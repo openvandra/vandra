@@ -8,23 +8,14 @@ import {
   AgentRequestFooter,
   AgentRequestTitle,
 } from "@/components/agent-request";
+import { ToolCallData } from "@/components/tool-call-data";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { t } from "../shared/messages.ts";
-import { Code } from "./Code.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { chosenOption, optionKey, useCardKeys } from "./promptKeys.ts";
 import { permissionIcon } from "./Requests.tsx";
-
-// prettyJSON indents the input to read; it is shown, not sent.
-function prettyJSON(input: string): string {
-  try {
-    return JSON.stringify(JSON.parse(input), null, 2);
-  } catch {
-    return input;
-  }
-}
 
 // PermissionRequest shows what the agent asks to do and answers with one of
 // the agent's own options; the first is the agent's suggested one.
@@ -76,7 +67,18 @@ export function PermissionRequest({
             <p className="text-sm text-muted-foreground">{t("request.truncated")}</p>
           ) : (
             p.input !== "" && (
-              <Code code={prettyJSON(p.input)} language="json" title={t("tool.input")} />
+              <ToolCallData
+                value={p.input}
+                language="json"
+                title={t("tool.input")}
+                labels={{
+                  raw: t("tool.raw"),
+                  copy: t("code.copy"),
+                  copied: t("turn.copied"),
+                  failed: t("copy.failed"),
+                  empty: t("tool.empty"),
+                }}
+              />
             )
           )}
         </AgentRequestContent>
