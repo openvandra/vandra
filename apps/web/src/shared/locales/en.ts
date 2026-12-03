@@ -1,6 +1,12 @@
 // Every string the UI shows, by key, so that translations can be added
 // without touching components.
 export const en = {
+  "terminal.new": "New terminal",
+  "terminal.number": "Terminal {number}",
+  "terminal.closed": "Shell closed",
+  "terminal.reconnect": "Reconnect",
+  "terminal.connecting": "Connecting…",
+  "terminal.inputLimit": "Terminal input queue is full.",
   "guest.shares": "{name} shares",
   "guest.limit": "This browser keeps 64 shares. Remove one before opening another.",
   "guest.choose": "Choose a shared conversation.",

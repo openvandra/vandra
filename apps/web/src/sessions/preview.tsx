@@ -35,6 +35,7 @@ import { fileViewerLabels, tableViewerLabels } from "./fileViewerLabels.ts";
 import { relative } from "./PastSessions.tsx";
 import { pagesCallout } from "./pagesCallout.ts";
 import { kept, type Visit, visited } from "./panels.ts";
+import { closePanelTab, useTerminalStart } from "./terminalPage.tsx";
 import { type SmallWindow, useRemotePages } from "./useRemotePages.tsx";
 import { codeViewerLabels, viewerLabels } from "./viewerLabels.ts";
 
@@ -124,11 +125,13 @@ const maxKept = 16;
 export function PreviewPanels({
   client,
   session,
+  allowTerminal,
   children,
 }: {
   client: Remote;
   // session is the conversation shown, whose agent's pages open here.
   session?: string | undefined;
+  allowTerminal: boolean;
   children: ReactNode;
 }) {
   // Each conversation has its own pages, as it left them: kept for those
@@ -156,19 +159,33 @@ export function PreviewPanels({
     () => new Set(here.open ? here.state.tabs.map((tab) => tab.pages[tab.index]?.id ?? "") : []),
     [here.state, here.open],
   );
+  const startVisible =
+    here.open &&
+    (!here.state.tabs.length ||
+      here.state.tabs.some((tab) => tab.pages[tab.index]?.content.type === "start"));
+  const terminal = useTerminalStart(
+    client,
+    allowTerminal && startVisible ? session : undefined,
+    browser,
+  );
   const start = useMemo<Start>(() => {
-    const placed = new Set(places?.map((p) => p.id));
+    const suggested = [...(places ?? []), ...terminal.pages.filter((p) => !openIds.has(p.id))];
+    const placed = new Set(suggested.map((p) => p.id));
     return {
-      suggested: (places ?? []).map((page) => ({ page })),
+      actions: terminal.actions,
+      suggested: suggested.map((page) => ({ page })),
       recent: here.visits
-        .filter((v) => !openIds.has(v.page.id) && !placed.has(v.page.id))
+        .filter(
+          (v) =>
+            !v.page.id.startsWith("terminal:") && !openIds.has(v.page.id) && !placed.has(v.page.id),
+        )
         .map((v) => ({
           page: v.page,
           ...(v.page.location ? { description: v.page.location } : {}),
           time: relative(v.at, Date.now(), locale),
         })),
     };
-  }, [places, here.visits, openIds, locale]);
+  }, [places, terminal, here.visits, openIds, locale]);
   const open = here.open;
   const setOpen = useCallback((open: boolean) => keep((p) => ({ ...p, open })), [keep]);
   const everywhere = useMemo(
@@ -242,7 +259,7 @@ export function PreviewPanels({
               }
               panel={
                 <PreviewBrowser
-                  browser={browser}
+                  browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
                   start={start}
                   resolveAddress={(address) => {
                     const page = resolveWebAddress(address);

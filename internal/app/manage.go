@@ -60,6 +60,7 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}
+	a.terminals.stop(s.GetId())
 	a.releaseBridges(s.GetId(), true)
 	return nil
 }

@@ -1,6 +1,12 @@
 import type { MessageKey } from "../messages.ts";
 
 export const zhHans = {
+  "terminal.new": "新建终端",
+  "terminal.number": "终端 {number}",
+  "terminal.closed": "Shell 已关闭",
+  "terminal.reconnect": "重新连接",
+  "terminal.connecting": "正在连接…",
+  "terminal.inputLimit": "终端输入队列已满。",
   "guest.shares": "{name} 的共享会话",
   "guest.limit": "此浏览器最多保留 64 个共享。请在打开另一个之前移除一个。",
   "guest.choose": "选择一个共享会话。",

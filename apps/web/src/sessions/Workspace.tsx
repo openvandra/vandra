@@ -1058,7 +1058,7 @@ export function Workspace({
           <ImagesContext value={images}>
             <FilesContext value={files}>
               <FaviconsContext value={favicons}>
-                <PreviewPanels client={client} session={session?.id}>
+                <PreviewPanels client={client} session={session?.id} allowTerminal={!temporary}>
                   {error && (
                     <Alert variant="destructive">
                       <AlertDescription>{error}</AlertDescription>

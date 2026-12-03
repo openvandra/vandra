@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// An empty terminal ID watches the list without attaching to a shell.
+message TerminalOpen {
+  string session = 1;
+  bool start = 2;
+  string terminal = 3;
+}
+message TerminalSize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+message TerminalInput {
+  oneof action {
+    bytes data = 1;
+    TerminalSize size = 2;
+    bool stop = 3;
+  }
+}
+message WorkspaceShell {
+  string id = 1;
+  uint32 number = 2;
+}
+message WorkspaceShellList {
+  repeated WorkspaceShell items = 1;
+}
+message TerminalScreen {
+  bytes data = 1;
+  bool running = 2;
+  bool restart = 3;
+  string shell = 4;
+  string terminal = 5;
+  WorkspaceShellList terminals = 6;
+}

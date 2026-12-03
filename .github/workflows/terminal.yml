@@ -1,0 +1,25 @@
+name: Workspace terminal
+on:
+  pull_request:
+    paths:
+      - "internal/app/*terminal*.go"
+      - "internal/app/internal/agentprocess/**"
+      - "internal/app/app.go"
+      - "internal/app/manage.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/terminal.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conpty:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Exercise real ConPTYs and process jobs
+        run: go test -v -timeout 3m ./internal/app -run '^(TestSessionTerminal|TestTerminal.*)$' -count=1

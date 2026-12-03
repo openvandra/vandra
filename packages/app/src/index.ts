@@ -786,3 +786,4 @@ export * from "./shares.ts";
 export * from "./start.ts";
 export * from "./voice.ts";
 export { WEB_APP } from "./webapp.ts";
+export * from "./workspace-terminal.ts";

@@ -1,6 +1,12 @@
 import type { MessageKey } from "../messages.ts";
 
 export const ja = {
+  "terminal.new": "新しいターミナル",
+  "terminal.number": "ターミナル {number}",
+  "terminal.closed": "シェル終了",
+  "terminal.reconnect": "再接続",
+  "terminal.connecting": "接続中…",
+  "terminal.inputLimit": "端末の入力キューがいっぱいです。",
   "guest.shares": "{name} の共有",
   "guest.limit":
     "このブラウザは 64 件の共有を保持します。別のものを開く前に、1 つ削除してください。",

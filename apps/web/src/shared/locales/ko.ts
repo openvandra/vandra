@@ -1,6 +1,12 @@
 import type { MessageKey } from "../messages.ts";
 
 export const ko = {
+  "terminal.new": "새 터미널",
+  "terminal.number": "터미널 {number}",
+  "terminal.closed": "셸 종료됨",
+  "terminal.reconnect": "다시 연결",
+  "terminal.connecting": "연결 중…",
+  "terminal.inputLimit": "터미널 입력 대기열이 가득 찼습니다.",
   "guest.shares": "{name} 의 공유",
   "guest.limit":
     "이 브라우저는 최대 64 개의 공유를 유지합니다. 다른 공유를 열기 전에 하나를 제거하세요.",

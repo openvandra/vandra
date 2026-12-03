@@ -1,0 +1,133 @@
+import { PlayIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import type { openWorkspaceTerminal } from "@vandra/app";
+import type { Terminal } from "@xterm/xterm";
+import { useCallback, useState } from "react";
+import { StatusMark } from "@/components/status-mark";
+import { ViewerStatusBar, ViewerStatusButton, ViewerStatusText } from "@/components/viewer";
+import { t } from "../shared/messages.ts";
+import { TerminalSurface } from "../shared/TerminalSurface.tsx";
+
+type Connection = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
+
+export default function SessionTerminal({
+  connect,
+  onScreen,
+}: {
+  connect: () => Promise<Connection>;
+  onScreen: (screen: Awaited<ReturnType<Connection["next"]>>) => void;
+}) {
+  const [retry, setRetry] = useState(0);
+  const [state, setState] = useState<"connecting" | "running" | "closed" | "error">("connecting");
+  const [error, setError] = useState("");
+  const [shell, setShell] = useState("");
+  const attach = useCallback(
+    (terminal: Terminal) => {
+      let live = true;
+      let conn: Connection | undefined;
+      let pending = 0;
+      const fail = (e: unknown) => {
+        if (!live) return;
+        live = false;
+        terminal.options.disableStdin = true;
+        setError(e instanceof Error ? e.message : String(e));
+        setState("error");
+        conn?.end();
+      };
+      const send = (action: Parameters<Connection["send"]>[0]) => {
+        if (!conn || terminal.options.disableStdin) return;
+        if (pending >= 32) {
+          fail(t("terminal.inputLimit"));
+          return;
+        }
+        pending++;
+        void conn
+          .send(action)
+          .catch(fail)
+          .finally(() => pending--);
+      };
+      const input = terminal.onData((data) => {
+        const bytes = new TextEncoder().encode(data);
+        for (let i = 0; i < bytes.length; i += 16384)
+          send({ case: "data", value: bytes.subarray(i, i + 16384) });
+      });
+      const resize = terminal.onResize(({ cols, rows }) =>
+        send({ case: "size", value: { cols, rows } }),
+      );
+      setState("connecting");
+      void (async () => {
+        try {
+          conn = await connect();
+          if (!live) return conn.end();
+          let first = true;
+          while (live) {
+            const screen = await conn.next();
+            if (!live) return;
+            onScreen(screen);
+            if (screen.restart) terminal.reset();
+            if (screen.data.length)
+              await new Promise<void>((resolve) => terminal.write(screen.data, resolve));
+            if (!live) return;
+            terminal.options.disableStdin = !screen.running;
+            setShell(screen.shell);
+            setState(screen.running ? "running" : "closed");
+            if (first && screen.running) {
+              first = false;
+              send({ case: "size", value: { cols: terminal.cols, rows: terminal.rows } });
+              terminal.focus();
+            }
+          }
+        } catch (e) {
+          fail(e);
+        }
+      })();
+      return () => {
+        live = false;
+        conn?.end();
+        resize.dispose();
+        input.dispose();
+      };
+    },
+    [connect, onScreen],
+  );
+  const status =
+    state === "error"
+      ? error
+      : state === "running"
+        ? t("command.running")
+        : state === "connecting"
+          ? t("terminal.connecting")
+          : t("terminal.closed");
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <TerminalSurface
+          key={retry}
+          scrollback={1500}
+          maxCols={1000}
+          maxRows={1000}
+          onReady={attach}
+        />
+      </div>
+      <ViewerStatusBar>
+        <span className="flex min-w-0 items-center gap-2 ps-1" role="status">
+          <span aria-hidden="true">
+            <StatusMark
+              label={status}
+              busy={state === "connecting"}
+              tone={state === "running" ? "success" : state === "error" ? "destructive" : "neutral"}
+            />
+          </span>
+          {shell && <span className="font-mono text-foreground">{shell}</span>}
+          <ViewerStatusText className="px-0">{status}</ViewerStatusText>
+        </span>
+        {state === "error" && (
+          <ViewerStatusButton className="ms-auto" onClick={() => setRetry((n) => n + 1)}>
+            <HugeiconsIcon icon={PlayIcon} strokeWidth={2} />
+            {t("terminal.reconnect")}
+          </ViewerStatusButton>
+        )}
+      </ViewerStatusBar>
+    </div>
+  );
+}

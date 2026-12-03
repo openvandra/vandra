@@ -18,6 +18,27 @@ type Tree struct {
 }
 
 func Start(cmd *exec.Cmd) (*Tree, error) {
+	// No agent code runs before assignment, so no descendant can escape.
+	// Breakaway is not enabled on the job. See:
+	// https://learn.microsoft.com/windows/win32/procthread/job-objects
+	// A separate console group keeps the Node's Ctrl+C from reaching agents.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED | windows.CREATE_NEW_PROCESS_GROUP}
+	// A holder has no console, so an agent it starts would get a visible one.
+	hidden.Hide(cmd)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	t, err := OwnSuspended(cmd.Process.Pid)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+	return t, err
+}
+
+// OwnSuspended assigns a newly suspended process to a kill-on-close job
+// before resuming its initial thread.
+func OwnSuspended(pid int) (*Tree, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, err
@@ -29,22 +50,9 @@ func Start(cmd *exec.Cmd) (*Tree, error) {
 		t.Kill()
 		return nil, err
 	}
-	// No agent code runs before assignment, so no descendant can escape.
-	// Breakaway is not enabled on the job. See:
-	// https://learn.microsoft.com/windows/win32/procthread/job-objects
-	// A separate console group keeps the Node's Ctrl+C from reaching agents.
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED | windows.CREATE_NEW_PROCESS_GROUP}
-	// A holder has no console, so an agent it starts would get a visible one.
-	hidden.Hide(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := t.assign(pid); err != nil {
 		t.Kill()
-		return nil, err
-	}
-	if err := t.assign(cmd.Process.Pid); err != nil {
-		t.Kill()
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil, fmt.Errorf("assign agent job: %w", err)
+		return nil, fmt.Errorf("assign process job: %w", err)
 	}
 	return t, nil
 }

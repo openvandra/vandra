@@ -351,6 +351,7 @@ type Missing struct {
 }
 
 type App struct {
+	terminals terminals
 	followers shareFollowers
 	// Missing are the agents to report as not installed, set before Run.
 	Missing []Missing
@@ -751,6 +752,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(browserCheckQuery, browserChecker{a.browse}, state.Members))
 	add(srv.HandleQuery(browserFrameableQuery, browserFrameable{}, state.Members))
 	add(srv.HandleChannel(browserViewChannel, a.browse.viewBrowser, state.Members))
+	add(srv.HandleChannel("terminal.view", a.viewTerminal, state.Members))
 	add(srv.HandleChannel(commandOutputChannel, a.followCommand, state.Members))
 	add(srv.HandleQuery(passwordQuery, passwordSetter{a}, state.Members))
 	add(srv.HandleQuery(dirsQuery, dirLister{a}, state.Members))
@@ -834,6 +836,7 @@ func (a *App) Collections() []state.Collection {
 func (a *App) Run(ctx context.Context) error {
 	defer func() { a.closeOwned(context.Cause(ctx)) }()
 	defer a.turns.Wait()
+	defer a.terminals.shutdown()
 	if err := a.resetShareGuests(ctx); err != nil {
 		return err
 	}
