@@ -13,11 +13,17 @@ import (
 )
 
 func TestExitSignInLeavesCredentialsToTheNativeCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("standalone Exit hosting is not supported on Windows")
+	}
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	t.Setenv("CODEX_HOME", filepath.Join(dir, ".codex"))
+	t.Setenv("CODEX_HOME", filepath.Join(dir, "exit-codex"))
 	for _, agent := range []string{"claude", "codex"} {
 		own := filepath.Join(dir, "."+agent)
+		if agent == "codex" {
+			own = os.Getenv("CODEX_HOME")
+		}
 		if err := os.MkdirAll(own, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +53,11 @@ func TestExitSignInLeavesCredentialsToTheNativeCommand(t *testing.T) {
 		if strings.TrimSpace(string(b)) != want {
 			t.Fatalf("native command: %q", b)
 		}
-		info, err := os.Stat(filepath.Join(dir, "."+agent, "credential-sentinel"))
+		own := filepath.Join(dir, "."+agent)
+		if agent == "codex" {
+			own = os.Getenv("CODEX_HOME")
+		}
+		info, err := os.Stat(filepath.Join(own, "credential-sentinel"))
 		if err != nil {
 			t.Fatal(err)
 		}

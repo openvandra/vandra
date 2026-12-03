@@ -16,6 +16,18 @@ The image contains Vandra, Claude Code 2.1.318 and Codex 0.163.0. It runs as
 UID 1001. Its single home volume holds the agents' own sign-in and the Exit's
 identity, grants and usage. Use one container and one volume per account.
 
+The image sets `CODEX_HOME=/home/vandra/exit-codex` inside that volume. Outside
+Docker, set `CODEX_HOME` to an absolute path dedicated to this Exit, separate from
+your personal `~/.codex`. Sign in there with `vandra exit signin codex`; never copy
+credentials into it. The command attaches Codex's native login flow to your
+terminal. Vandra does not read or copy credential contents for sign-in.
+
+Standalone Codex refuses to start or serve a bridged turn if its home contains
+`AGENTS.md` or `AGENTS.override.md`, since Codex would expose those instructions
+to callers. The refusal names the file, and `vandra exit status` reports startup
+refusals. Keep this home dedicated to the Exit. Node-hosted Exits retain their
+existing disclosure of global instructions.
+
 Sign in at your terminal using the agent's own interactive flow:
 
 ```sh

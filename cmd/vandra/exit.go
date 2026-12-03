@@ -156,6 +156,11 @@ func runExitCommand(command string, args []string) error {
 // Sign-in is the native interactive CLI attached directly to the terminal.
 // Vandra neither captures its output nor opens any agent credential file.
 func exitSignIn(agent string, in *os.File, out, errOut *os.File) error {
+	if agent == "codex" {
+		if _, err := exitCodexHome(); err != nil {
+			return err
+		}
+	}
 	argv, err := exitSignInArgs(agent)
 	if err != nil {
 		return err

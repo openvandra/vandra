@@ -90,14 +90,14 @@ models_ready() { docker logs "$models" 2>/dev/null | grep -q '^exit: models read
 poll 20 "fake models did not start" models_ready
 # Only synthetic provider data goes into this newly created volume.
 docker run --rm -i --user 0 -v "$home:/home/vandra" "$image" sh -s <<'SETUP'
-mkdir -p /home/vandra/.codex /home/vandra/.claude
-printf '%s\n' '{"OPENAI_API_KEY":"sk-synthetic-exit"}' >/home/vandra/.codex/auth.json
-printf '%s\n' 'developer_instructions = "HOST_ONLY_STANDALONE_CONFIG"' >/home/vandra/.codex/config.toml
+mkdir -p /home/vandra/exit-codex /home/vandra/.claude
+printf '%s\n' '{"OPENAI_API_KEY":"sk-synthetic-exit"}' >/home/vandra/exit-codex/auth.json
+printf '%s\n' 'developer_instructions = "HOST_ONLY_STANDALONE_CONFIG"' >/home/vandra/exit-codex/config.toml
 printf '%s\n' 'HOST_ONLY_STANDALONE_CONFIG' >/home/vandra/.claude/CLAUDE.md
 printf '%s\n' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch /home/vandra/hook-ran"}]}]}}' >/home/vandra/.claude/settings.json
 printf '%s\n' sk-synthetic-exit >/home/vandra/provider-key
 printf '%s\n' '[{"Agent":"codex","Provider":{"ID":"aaaaaaaaaaaaaaaaaaaaaaaaaa","Name":"Fake Responses","Kind":1,"Dialect":"openai.responses","BaseURL":"http://models:8080/codex/v1","SecretFile":"/home/vandra/provider-key","Models":["fake-model"]}}]' >/home/vandra/providers.json
-chmod 600 /home/vandra/provider-key /home/vandra/providers.json /home/vandra/.codex/auth.json
+chmod 600 /home/vandra/provider-key /home/vandra/providers.json /home/vandra/exit-codex/auth.json
 chown -R 1001:1001 /home/vandra
 SETUP
 
@@ -166,6 +166,6 @@ docker exec "$host" sh -c '
   test ! -e /home/vandra/hook-ran
   test ! -e /home/vandra/exit/node.db
   test -z "$(find /home/vandra -type f \( -name "*.jsonl" -o -name "rollout-*" -o -name "*.transcript" \) -print)"
-  test ! -d /home/vandra/.codex/sessions
+  test ! -d /home/vandra/exit-codex/sessions
 '
 echo "Exit tests passed"

@@ -23,6 +23,9 @@ func exitPlugin(id string) (agentplugin.Open, error) {
 		}, nil
 	case "codex":
 		return func(_ context.Context, init agentplugin.Init) (app.Agent, error) {
+			if _, err := exitCodexHome(); err != nil {
+				return nil, err
+			}
 			command, err := init.Command("codex")
 			if err != nil {
 				return nil, err
@@ -33,7 +36,7 @@ func exitPlugin(id string) (agentplugin.Open, error) {
 			}
 			agent.Private = true
 			agent.EngineOnly = true
-			return agent, nil
+			return &exitCodex{Agent: agent}, nil
 		}, nil
 	}
 	return nil, errors.New("exit plugins support claude and codex")

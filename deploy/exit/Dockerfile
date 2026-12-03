@@ -17,7 +17,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-cert
     && codex --version && test "$(claude --version)" = "${CLAUDE_VERSION} (Claude Code)" \
     && useradd --create-home --uid 1001 --shell /bin/sh vandra
 COPY --from=build /vandra /usr/local/bin/vandra
-ENV HOME=/home/vandra DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+ENV HOME=/home/vandra CODEX_HOME=/home/vandra/exit-codex DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 USER vandra
 WORKDIR /home/vandra
 VOLUME /home/vandra

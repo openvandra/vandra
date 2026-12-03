@@ -77,6 +77,13 @@ func openExitEngines(ctx context.Context, dir, providers string) (*exitEngines, 
 		if err != nil {
 			continue
 		}
+		if id == "codex" {
+			if _, err := exitCodexHome(); err != nil {
+				e.states[id] = exitAgentStatus{Agent: id, State: err.Error()}
+				slog.Warn("Standalone Codex unavailable", "err", err)
+				continue
+			}
+		}
 		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, "exit", id}, dir, program, nil)
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
