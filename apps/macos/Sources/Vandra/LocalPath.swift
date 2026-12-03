@@ -14,8 +14,9 @@ func localTarget(_ path: String) -> LocalTarget? {
         !path.unicodeScalars.contains(where: { $0.value == 0 })
     else { return nil }
     // Without the file system: looking up a path under /net or /Network
-    // mounts a server's share.
-    let plain = URL(fileURLWithPath: path).standardized.path
+    // mounts a server's share. A URL made without `isDirectory` would stat
+    // the path to find out.
+    let plain = URL(fileURLWithPath: path, isDirectory: false).standardized.path
     guard !["/net", "/network"].contains(where: { mounts in
         let lower = plain.lowercased()
         return lower == mounts || lower.hasPrefix(mounts + "/")
@@ -23,7 +24,7 @@ func localTarget(_ path: String) -> LocalTarget? {
     else { return nil }
 
     guard
-        let values = try? URL(fileURLWithPath: plain).resourceValues(forKeys: [
+        let values = try? URL(fileURLWithPath: plain, isDirectory: false).resourceValues(forKeys: [
             .isDirectoryKey, .isPackageKey,
         ])
     else { return nil }
