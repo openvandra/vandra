@@ -109,12 +109,16 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 			if err != nil {
 				return err
 			}
+			title, err := pastTitle(tx, string(session), p.Title)
+			if err != nil {
+				return err
+			}
 			b, err := proto.Marshal(&apppb.PastSession{
 				Id:        id,
 				Agent:     agent,
 				Native:    p.Native,
 				Cwd:       p.Cwd,
-				Title:     TranscriptTitle(p.Title),
+				Title:     title,
 				UpdatedMs: p.Updated.UnixMilli(),
 				Session:   string(session),
 				Checkout:  places[i].checkout,
@@ -160,6 +164,44 @@ func (a *App) pokeHistory() {
 	case a.refresh <- struct{}{}:
 	default:
 	}
+}
+
+// pastTitle is the title of the Vandra session continuing a past one, which
+// can have been renamed or named by the Node, or else the agent's own.
+func pastTitle(tx state.Tx, session, agentTitle string) (string, error) {
+	if session != "" {
+		b, ok, err := tx.Get(sessions, session)
+		if err != nil {
+			return "", err
+		}
+		s := &apppb.Session{}
+		if ok && proto.Unmarshal(b, s) == nil && s.GetTitle() != "" {
+			return s.GetTitle(), nil
+		}
+	}
+	return TranscriptTitle(agentTitle), nil
+}
+
+// syncPastTitle gives the history entry s continues s's title, so that
+// what stands for s once it is archived keeps its name.
+func syncPastTitle(tx state.Tx, s *apppb.Session) error {
+	if s.GetNative() == "" || s.GetTitle() == "" {
+		return nil
+	}
+	id := pastID(s.GetAgent(), s.GetNative())
+	b, ok, err := tx.Get(history, id)
+	if err != nil || !ok {
+		return err
+	}
+	p := &apppb.PastSession{}
+	if err := proto.Unmarshal(b, p); err != nil || p.GetTitle() == s.GetTitle() {
+		return err
+	}
+	p.Title = s.GetTitle()
+	if b, err = proto.Marshal(p); err != nil {
+		return err
+	}
+	return tx.Put(history, id, b)
 }
 
 // maxPastTitle is how many characters of a past session's title are kept.

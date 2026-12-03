@@ -82,10 +82,28 @@ func TestResumePastSessionInPlace(t *testing.T) {
 
 	// The mark survives a fresh listing.
 	f.must("history.refresh", &apppb.RefreshHistory{})
-	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "renamed"}}, nil)
+	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "renamed", Updated: time.UnixMilli(2000)}}, nil)
 	f.must("history.refresh", &apppb.RefreshHistory{})
-	if p := f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetTitle() == "renamed" }); p.GetSession() != sid {
+	if p := f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetUpdatedMs() == 2000 }); p.GetSession() != sid {
 		t.Fatalf("entry %v", p)
+	}
+}
+
+// An archived session is found through its history entry, which must keep
+// the name the session had in Vandra, not the agent's.
+func TestArchivedSessionKeepsItsName(t *testing.T) {
+	f := newFixture(t)
+	cwd := withPast(f)
+	f.must("session.create", &apppb.CreateSession{Id: sid, From: "gate:old"})
+	f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	if p := f.waitPast("gate:old", func(*apppb.PastSession) bool { return true }); p.GetTitle() != "Mine" {
+		t.Fatalf("archived entry titled %q", p.GetTitle())
+	}
+	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "the agent's", Updated: time.UnixMilli(2000)}}, nil)
+	f.must("history.refresh", &apppb.RefreshHistory{})
+	if p := f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetUpdatedMs() == 2000 }); p.GetTitle() != "Mine" {
+		t.Fatalf("relisted entry titled %q", p.GetTitle())
 	}
 }
 

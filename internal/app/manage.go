@@ -19,7 +19,10 @@ func (a *App) rename(tx state.Tx, m *apppb.RenameSession) error {
 		return err
 	}
 	s.Title, s.Named = title, true
-	return saveSession(tx, s)
+	if err := saveSession(tx, s); err != nil {
+		return err
+	}
+	return syncPastTitle(tx, s)
 }
 
 func (a *App) archive(tx state.Tx, m *apppb.ArchiveSession) error {
@@ -58,6 +61,9 @@ func (a *App) unlist(tx state.Tx, s *apppb.Session) error {
 func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 	s.Unlisted = true
 	if err := saveSession(tx, s); err != nil {
+		return err
+	}
+	if err := syncPastTitle(tx, s); err != nil {
 		return err
 	}
 	a.terminals.stop(s.GetId())
