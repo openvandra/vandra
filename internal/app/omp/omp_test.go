@@ -58,7 +58,7 @@ func TestTurnPersistsAndRestoresModelsAndEffort(t *testing.T) {
 		Models: []string{"claude-sonnet", "gpt-5"},
 	}
 	a := startIn(t, dir, opts)
-	if perms := a.Permissions(); len(perms) != 1 || perms[0].GetId() != "default" || perms[0].GetRisk() != apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT {
+	if perms := a.Permissions(); len(perms) != 1 || perms[0].GetId() != "default" || perms[0].GetRisk() != apppb.PermissionRisk_PERMISSION_RISK_FULL {
 		t.Fatalf("permissions = %v", perms)
 	}
 	if err := a.Turn(ctx(t), app.SessionRef{ID: "s0", Cwd: t.TempDir(), Permission: "plan"}, app.Prompt{Text: "hi"}, &output{}); err == nil {
@@ -106,12 +106,12 @@ func (o *output) Live(app.Live) error { return nil }
 func (o *output) Ask(context.Context, *apppb.Request) (app.Answer, error) {
 	return app.Answer{}, nil
 }
-func (o *output) Bind(native string) error                      { o.bound = native; return nil }
-func (o *output) Submitted()                                    {}
-func (o *output) Applied() error                                { o.applied = true; return nil }
-func (o *output) Alive()                                        {}
-func (o *output) Moved(string) error                            { return nil }
-func (o *output) Commands([]*apppb.Command) error               { return nil }
+func (o *output) Bind(native string) error        { o.bound = native; return nil }
+func (o *output) Submitted()                      {}
+func (o *output) Applied() error                  { o.applied = true; return nil }
+func (o *output) Alive()                          {}
+func (o *output) Moved(string) error              { return nil }
+func (o *output) Commands([]*apppb.Command) error { return nil }
 func (o *output) Account(*apppb.AgentAccount, *apppb.AgentRestrictions) error {
 	return nil
 }

@@ -249,7 +249,7 @@ func TestRealOmp(t *testing.T) {
 	}
 
 	// In default mode, a plain file edit runs without an ACP permission
-	// request, matching the AUTO_EDIT level omp enforces.
+	// request, one reason omp's level is declared full.
 	edited := filepath.Join(cwd, "note.txt")
 	out = &realOutput{asked: make(chan *apppb.Request, 4)}
 	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "VANDRA-WRITE " + edited + " edited"}, out); err != nil {
