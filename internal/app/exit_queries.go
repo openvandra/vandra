@@ -58,12 +58,7 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 		if proto.Unmarshal(args, req) != nil || !validID(req.Id) {
 			return nil, invalid("invalid Exit id")
 		}
-		cl, closeConn, err := q.a.exitClient(ctx, req.Id)
-		if err != nil {
-			return nil, err
-		}
-		defer closeConn()
-		return cl.Query(ctx, enginesQuery, nil)
+		return q.a.refreshExitEngines(ctx, req.Id)
 	}
 	return nil, forbidden()
 }
@@ -121,7 +116,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
 	if len(e.Providers) == 0 || len(e.Providers) > maxExitEntries {
 		return invalid("Exit has no usable entries or too many entries")
 	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		list, err := ids(tx, exits)
 		if err != nil {
 			return err
@@ -134,6 +129,10 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
 		}
 		return saveIDs(tx, exits, append(list, e.Id))
 	})
+	if err == nil {
+		a.finishExitDiscovery(e.Id, engines, 0, nil)
+	}
+	return err
 }
 
 func exitProviderID(id, agent, provider string) string {

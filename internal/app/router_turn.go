@@ -115,6 +115,14 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			return nil, forbidden()
 		}
 	}
+	selected = &routedUpstream{provider: selected.provider, model: selected.model}
+	seen := map[string]bool{candidateOf(selected.provider, selected.model).ID: true}
+	for _, id := range decision.Fallbacks {
+		if u := choices[id]; u != nil && !seen[id] {
+			selected.fallbacks = append(selected.fallbacks, u)
+			seen[id] = true
+		}
+	}
 	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		return a.recordRouterVia(tx, session, t, selected)
 	})
@@ -141,4 +149,34 @@ func (t *turn) saveRecord(tx state.Tx, session string) error {
 		r.Via = proto.CloneOf(via)
 	}
 	return saveTurn(tx, session, r)
+}
+
+// A refusal before any answer may advance through the router's bounded snapshot.
+func (a *App) exitRouteFallback(ctx context.Context, session string, failed *apppb.Provider) (*routedUpstream, error) {
+	a.mu.Lock()
+	t := a.active[session]
+	a.mu.Unlock()
+	if t == nil {
+		return nil, nil
+	}
+	t.routeMu.Lock()
+	defer t.routeMu.Unlock()
+	u := t.upstream
+	if u == nil || u.provider.ExitId != failed.ExitId {
+		return nil, nil
+	}
+	for len(u.fallbacks) > 0 {
+		next := u.fallbacks[0]
+		rest := u.fallbacks[1:]
+		u = &routedUpstream{provider: next.provider, model: next.model, fallbacks: rest}
+		if u.provider.ExitId != "" && a.cachedExitEngines(ctx, u.provider.ExitId) == nil {
+			continue
+		}
+		if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.recordRouterVia(tx, session, t, u) }); err != nil {
+			return nil, err
+		}
+		t.upstream = u
+		return u, nil
+	}
+	return nil, nil
 }

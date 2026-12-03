@@ -5,15 +5,13 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/router"
 	"google.golang.org/protobuf/proto"
 )
 
-// Exit discovery is also an admission check. Unlike a Network Node, an Exit
-// whose grant cannot be checked must not remain an executable fallback.
+// Routing consumes discovery snapshots without contacting unselected hosts.
 func (a *App) exitRouterCandidates(ctx context.Context, pick *apppb.Provider, model string, previous *apppb.TurnVia, add func(router.Candidate, *apppb.Provider)) {
 	groups := map[string][]*apppb.Provider{}
 	_ = a.eachEntity(ctx, providers, func(b []byte) {
@@ -31,17 +29,8 @@ func (a *App) exitRouterCandidates(ctx context.Context, pick *apppb.Provider, mo
 		if ctx.Err() != nil {
 			return
 		}
-		queryCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		cl, closeConn, err := a.exitClient(queryCtx, id)
-		if err != nil {
-			cancel()
-			continue
-		}
-		b, err := cl.Query(queryCtx, enginesQuery, nil)
-		closeConn()
-		cancel()
-		engines := &apppb.Engines{}
-		if err != nil || proto.Unmarshal(b, engines) != nil {
+		engines := a.cachedExitEngines(ctx, id)
+		if engines == nil {
 			continue
 		}
 		for _, p := range providers {

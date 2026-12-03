@@ -204,8 +204,31 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) { return a.bridgeSeed(ctx, session) }
 	}
 	if p.GetExitId() != "" {
+		originalTurn := turn
+		originalSend := send
+		answered := false
+		send = func(event *apppb.BridgeEvent) error {
+			if event.GetError() != nil {
+				a.invalidateExitDiscovery(p.ExitId)
+				if !answered && event.GetError().GetKind() == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED && session != "" {
+					next, err := a.exitRouteFallback(ctx, session, p)
+					if err != nil {
+						return err
+					}
+					if next != nil {
+						retry := proto.CloneOf(originalTurn)
+						retry.Model = next.model
+						return a.answerBridge(ctx, next.provider, session, retry, originalSend)
+					}
+				}
+			} else {
+				answered = true
+			}
+			return originalSend(event)
+		}
 		kp, err := a.exitKey(p.ExitId)
 		if err != nil {
+			a.invalidateExitDiscovery(p.ExitId)
 			return err
 		}
 		open.Session = exitConversation(kp, "session", open.Session)
@@ -222,7 +245,12 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		}
 		defer closeConn()
 		return exchangeBridge(ctx, cl, open, caller.Seed, turn, send, func(err error) error {
-			return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()))
+			var failure *state.Failure
+			kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED
+			if errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused") {
+				kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED
+			}
+			return send(bridgeEvent(kind, err.Error()))
 		})
 	}
 	if a.Nodes != nil {

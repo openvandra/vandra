@@ -15,8 +15,9 @@ import (
 )
 
 type routedUpstream struct {
-	provider *apppb.Provider
-	model    string
+	fallbacks []*routedUpstream
+	provider  *apppb.Provider
+	model     string
 }
 
 func upstreamID(node, agent, provider, model string) string {

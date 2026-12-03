@@ -66,6 +66,7 @@ func TestExitRouterCandidatesRequireLiveGrant(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			_, _ = asking.app.refreshExitEngines(asking.ctx, p.ExitId)
 			previous := &apppb.TurnVia{Node: p.Node, Agent: p.Engine, Provider: p.EngineProvider, Model: "synthetic-model", ExitId: p.ExitId}
 			candidates, choices := asking.app.routerCandidates(asking.ctx, p, "synthetic-model", previous)
 			want := mode == "active" || mode == "unknown catalog"
@@ -142,6 +143,7 @@ func TestExitRouterGrantIdentitySurvivesResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.change(t, keywire.Peer{Guest: &keywire.GuestPeer{Share: token.Share}}, func(g *apppb.ExitGrant) { g.Revoked = true })
+	_, _ = asking.app.refreshExitEngines(asking.ctx, p.ExitId)
 	running.routeMu.Lock()
 	running.routed = false
 	running.reattach = false
