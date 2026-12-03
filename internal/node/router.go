@@ -34,7 +34,6 @@ func startRouters(ctx context.Context, a *app.App, cfg Config, exe string) error
 		p, err := router.Start(ctx, spec.ID, spec.Argv)
 		if err != nil {
 			cfg.Log.Error("router unavailable", "router", spec.ID, "err", err)
-			continue
 		}
 		a.Routers[spec.ID] = p
 	}

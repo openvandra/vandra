@@ -72,6 +72,14 @@ func TestRouterProcess(t *testing.T) {
 	if mode == "" {
 		return
 	}
+	if mode == "recover" {
+		marker := os.Args[len(os.Args)-1]
+		if _, err := os.Stat(marker); os.IsNotExist(err) {
+			_ = os.WriteFile(marker, nil, 0600)
+			os.Exit(7)
+		}
+		mode = "recovery-ready"
+	}
 	scan := bufio.NewScanner(os.Stdin)
 	for scan.Scan() {
 		var req message
@@ -81,7 +89,7 @@ func TestRouterProcess(t *testing.T) {
 		var result any
 		if req.Method == "initialize" {
 			caps := []string{}
-			if mode == "content" {
+			if mode == "content" || mode == "recovery-ready" {
 				caps = []string{"content"}
 			}
 			result = RouterInfo{ID: "fixture", Name: "Fixture", Capabilities: caps}
@@ -109,9 +117,12 @@ func TestRouterProcess(t *testing.T) {
 				os.Exit(4)
 			case "timeout":
 				time.Sleep(time.Minute)
-			case "withheld":
+			case "withheld", "recovery-ready":
 				if len(r.Content) > 0 {
 					os.Exit(5)
+				}
+				if mode == "recovery-ready" {
+					mode = "content"
 				}
 			case "content":
 				if len(r.Content) == 0 {
@@ -141,5 +152,30 @@ func TestRequestBounds(t *testing.T) {
 	r.Candidates = make([]Candidate, MaxCandidates+1)
 	if ValidateRequest(r) == nil {
 		t.Fatal("accepted too many candidates")
+	}
+}
+
+func TestPluginRetriesFailedInitialStart(t *testing.T) {
+	marker := t.TempDir() + "/started"
+	p, err := Start(t.Context(), "fixture", []string{os.Args[0], "-test.run=TestRouterProcess", "--", "recover", marker})
+	if err == nil || p == nil {
+		t.Fatalf("initial failure lost supervisor: %v", err)
+	}
+	defer p.Close()
+	r := fixtureRequest()
+	if len(p.Info().Capabilities) != 0 || p.Route(t.Context(), r).Candidate != r.Pick {
+		t.Fatal("uninitialized router did not fall back")
+	}
+	p.mu.Lock()
+	p.retry = time.Now()
+	p.mu.Unlock()
+	if got := p.Route(t.Context(), r); got.Candidate != r.Previous {
+		t.Fatalf("router did not recover with content withheld: %+v", got)
+	}
+	if p.Info().Name != "Fixture" || len(p.Info().Capabilities) != 1 {
+		t.Fatal("recovered identity not published")
+	}
+	if got := p.Route(t.Context(), r); got.Candidate != r.Previous {
+		t.Fatal("declared content capability unavailable after recovery")
 	}
 }

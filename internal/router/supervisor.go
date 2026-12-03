@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,18 +18,27 @@ type Plugin struct {
 	child  *process
 	retry  time.Time
 	delay  time.Duration
-	info   RouterInfo
+	info   atomic.Pointer[RouterInfo]
 	closed bool
 }
 
 func Start(ctx context.Context, id string, argv []string) (*Plugin, error) {
+	p := &Plugin{ctx: ctx, id: id, argv: append([]string(nil), argv...), delay: 3 * time.Second}
 	child, err := startProcess(ctx, id, argv, os.Environ())
 	if err != nil {
-		return nil, err
+		p.failed()
+		return p, err
 	}
-	return &Plugin{ctx: ctx, id: id, argv: append([]string(nil), argv...), child: child, info: child.identity, delay: 3 * time.Second}, nil
+	p.child = child
+	p.info.Store(&child.identity)
+	return p, nil
 }
-func (p *Plugin) Info() RouterInfo { return p.info }
+func (p *Plugin) Info() RouterInfo {
+	if info := p.info.Load(); info != nil {
+		return RouterInfo{ID: info.ID, Name: info.Name, Capabilities: append([]string(nil), info.Capabilities...)}
+	}
+	return RouterInfo{ID: p.id, Name: p.id}
+}
 func (p *Plugin) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -69,10 +79,15 @@ func (p *Plugin) Route(ctx context.Context, request RouteRequest) RouteDecision 
 			return fallback
 		}
 		// A restarted process cannot gain permission to read content.
-		if !sameInfo(child.identity, p.info) {
+		if info := p.info.Load(); info != nil && !sameInfo(child.identity, *info) {
 			child.Close()
 			p.failed()
 			return fallback
+		}
+		if p.info.Load() == nil {
+			p.info.Store(&child.identity)
+			// This request predates the capability disclosure.
+			request.Content = nil
 		}
 		p.child = child
 	}

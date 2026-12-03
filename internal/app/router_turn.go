@@ -75,7 +75,15 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	candidates, choices := a.routerCandidates(ctx, p, in.GetModel(), previous)
 	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(p, in.GetModel()).ID, Previous: viaCandidate(previous)}
-	for _, capability := range plugin.Info().Capabilities {
+	// Publish the exact capability snapshot used for this turn before sharing content.
+	var info router.RouterInfo
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		info = plugin.Info()
+		return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities})
+	}); err != nil {
+		return nil, err
+	}
+	for _, capability := range info.Capabilities {
 		if capability == "content" {
 			request.Content, _ = protojson.Marshal(in)
 		}
