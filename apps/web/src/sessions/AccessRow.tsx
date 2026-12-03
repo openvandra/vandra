@@ -1,10 +1,10 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ComponentProps } from "react";
+import { SkeletonLines } from "@/components/skeleton-layouts";
 import { StatusMark, type StatusTone } from "@/components/status-mark";
 import { Item, ItemContent, ItemMedia, ItemMeta, ItemTitle } from "@/components/ui/item";
 import { Pending } from "../shared/Pending.tsx";
-import { SkeletonLine } from "../shared/Skeletons.tsx";
 import { type Route, routeHref } from "./route.ts";
 
 export function AccessRow({
@@ -37,7 +37,7 @@ export function AccessRow({
       <ItemMeta className="flex min-w-0 items-center gap-1">
         {value === undefined ? (
           <Pending>
-            <SkeletonLine className="w-16" />
+            <SkeletonLines widths={["w-16"]} />
           </Pending>
         ) : (
           <>

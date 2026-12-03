@@ -16,8 +16,8 @@ import {
   AgentAppHeader,
   AgentAppPanelTrigger,
 } from "@/components/agent-app/agent-app";
-import { ConversationSkeleton } from "@/components/conversation-skeleton";
 import { MessageScrollerLoadEarlier } from "@/components/message-scroller-load-earlier";
+import { ConversationSkeleton } from "@/components/skeleton-layouts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

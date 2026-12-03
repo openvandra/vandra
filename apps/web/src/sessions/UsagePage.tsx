@@ -5,6 +5,7 @@ import { type AppCommands, decodeHourUsage, type HourUsage, USAGE_HOURS } from "
 import { type ReactNode, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
+import { SkeletonLines } from "@/components/skeleton-layouts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -14,7 +15,6 @@ import { useCollection, useCollections } from "../node/hooks.ts";
 import { formatNumber, numberFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { Pending } from "../shared/Pending.tsx";
-import { SkeletonLine } from "../shared/Skeletons.tsx";
 import { DayChart } from "./DayChart.tsx";
 import { modelLabel } from "./modelLabel.ts";
 import { PriceSource, pricesLine, usePrices } from "./PriceSource.tsx";
@@ -173,7 +173,7 @@ function UsageBody({
               stats={periods.map(([label]) => ({
                 label,
                 value: <Skeleton className="h-6 w-20" />,
-                detail: <SkeletonLine className="w-28" />,
+                detail: <SkeletonLines widths={["w-28"]} />,
               }))}
             />
           </Pending>

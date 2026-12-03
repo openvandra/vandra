@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import type { BrowserPage } from "@/components/browser";
+import { SkeletonLines } from "@/components/skeleton-layouts";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup, ButtonGroupText } from "@/components/ui/button-group";
 import {
@@ -27,7 +28,6 @@ import { useCollection } from "../node/hooks.ts";
 import { dateTimeFormat, formatNumber, numberFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { Pending } from "../shared/Pending.tsx";
-import { SkeletonLine } from "../shared/Skeletons.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { ceiling } from "./DayChart.tsx";
 import { type Call, cacheShare, callsOf, peak } from "./modelCalls.ts";
@@ -73,7 +73,7 @@ function ConversationUsage({ client, session }: { client: Remote; session: strin
               stats={[t("usage.tokens"), t("usage.cost")].map((label) => ({
                 label,
                 value: <Skeleton className="h-6 w-20" />,
-                detail: <SkeletonLine className="w-28" />,
+                detail: <SkeletonLines widths={["w-28"]} />,
               }))}
             />
           </Pending>
