@@ -12,7 +12,7 @@ import (
 const entryTries = 5
 const maxAdmissionPlugins = 16
 
-// AdmissionPlugin explicitly enables an external knock verifier on this Node.
+// AdmissionPlugin declares an external knock verifier command on this Node.
 // The reserved password plugin is managed through the existing password control.
 type AdmissionPlugin struct {
 	ID   string

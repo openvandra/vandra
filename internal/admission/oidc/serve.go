@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/admission"
@@ -17,6 +15,9 @@ import (
 func Serve(in io.Reader, out io.Writer) error {
 	var a *oidcPairing
 	var mux *http.ServeMux
+	var dir string
+	var secrets map[string]string
+	var status admission.ConfigurationStatus
 	return admission.Serve(in, out, func(method string, raw json.RawMessage) (any, error) {
 		if method == "initialize" {
 			if a != nil {
@@ -28,24 +29,41 @@ func Serve(in io.Reader, out io.Writer) error {
 			if json.Unmarshal(raw, &init) != nil || init.Dir == "" {
 				return nil, errors.New("missing directory")
 			}
-			cfg := oidcFromEnv(os.Environ(), slog.New(slog.DiscardHandler))
-			if cfg == nil {
-				return nil, errors.New("invalid OIDC configuration")
+			dir = init.Dir
+			var err error
+			secrets, err = loadSecrets(dir)
+			if err != nil {
+				return nil, err
 			}
 			cookies, err := loadCookieKey(init.Dir)
 			if err != nil {
 				return nil, errors.New("cannot load OIDC cookie key")
 			}
-			a = &oidcPairing{cfg: cfg, client: oidcHTTP, flows: map[string]oidcFlow{}, consumed: map[string]time.Time{}, cookies: cookies}
+			a = &oidcPairing{client: oidcHTTP, flows: map[string]oidcFlow{}, consumed: map[string]time.Time{}, cookies: cookies}
 			mux = http.NewServeMux()
 			a.register(mux)
-			return admission.Identity{ID: "oidc", Name: "OpenID Connect", Capabilities: []string{"knock", "http"}}, nil
+			return admission.Identity{ID: "oidc", Name: "OpenID Connect", Capabilities: []string{"knock", "http"}, Config: configSchema}, nil
 		}
 		if a == nil {
 			return nil, errors.New("not initialized")
 		}
 		switch method {
+		case "configure":
+			cfg, next, result, err := configure(raw, dir, secrets)
+			if err != nil {
+				return nil, err
+			}
+			a.cfg = cfg
+			secrets = next
+			status = result
+			a.flows = map[string]oidcFlow{}
+			return status, nil
+		case "configuration.status":
+			return status, nil
 		case "verify":
+			if a.cfg == nil {
+				return admission.Decision{}, nil
+			}
 			var v admission.Verification
 			if json.Unmarshal(raw, &v) != nil {
 				return nil, errors.New("invalid evidence")
@@ -56,6 +74,9 @@ func Serve(in io.Reader, out io.Writer) error {
 			}
 			return a.verify(v), nil
 		case "http":
+			if a.cfg == nil {
+				return admission.HTTPResponse{Status: 404}, nil
+			}
 			var q admission.HTTPRequest
 			if json.Unmarshal(raw, &q) != nil || !admission.ValidHTTPRequest(q) {
 				return nil, errors.New("invalid HTTP request")

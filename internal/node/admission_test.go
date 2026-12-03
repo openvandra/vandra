@@ -35,7 +35,7 @@ func init() {
 			if mode == "http" {
 				caps = append(caps, "http")
 			}
-			return admission.Identity{ID: id, Name: "Synthetic", Capabilities: caps}, nil
+			return admission.Identity{ID: id, Name: "Synthetic", Capabilities: caps, Config: json.RawMessage(`{"type":"object"}`)}, nil
 		}
 		if method == "http" && mode == "http" {
 			return admission.HTTPResponse{Status: 200, Header: map[string][]string{"Access-Control-Allow-Origin": {"https://web.example.test"}}, Body: params}, nil

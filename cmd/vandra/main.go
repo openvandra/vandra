@@ -168,7 +168,7 @@ func runNode(args []string) error {
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
 	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
 	admissions := new(stringFlags)
-	fl.Var(admissions, "admission-plugin", "an admission plugin to enable, as id=command (repeatable)")
+	fl.Var(admissions, "admission-plugin", "an admission plugin command, as id=command (repeatable)")
 	plugins := new(stringFlags)
 	fl.Var(plugins, "plugin", "an external agent plugin to offer, as id=command (repeatable)")
 	acps := new(stringFlags)

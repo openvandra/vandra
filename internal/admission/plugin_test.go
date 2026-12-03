@@ -33,7 +33,11 @@ func init() {
 			if strings.HasPrefix(mode, "http-") {
 				caps = append(caps, "http")
 			}
-			return Identity{ID: id, Name: "Example", Capabilities: caps}, nil
+			schema := json.RawMessage(`{"type":"object"}`)
+			if mode == "schema" {
+				schema = json.RawMessage(`{"type":"object","additionalProperties":true}`)
+			}
+			return Identity{ID: id, Name: "Example", Capabilities: caps, Config: schema}, nil
 		}
 		if method == "http" {
 			var q HTTPRequest
@@ -95,6 +99,10 @@ func TestPluginIdentityAndFailures(t *testing.T) {
 	if p, err := Start(t.Context(), "example", []string{exe, "admission-test", "identity"}, t.TempDir()); err == nil {
 		p.Close()
 		t.Fatal("accepted a different identity")
+	}
+	if p, err := Start(t.Context(), "example", []string{exe, "admission-test", "schema"}, t.TempDir()); err == nil {
+		p.Close()
+		t.Fatal("accepted invalid schema")
 	}
 	for _, mode := range []string{"allow", "timeout", "crash", "malformed", "oversized", "line"} {
 		t.Run(mode, func(t *testing.T) {

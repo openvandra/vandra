@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/Bowl42/vandra/internal/admission"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,16 +41,21 @@ func TestReceiptAndReplayCapacityAndExpiry(t *testing.T) {
 }
 
 func TestConfigurationFailsClosed(t *testing.T) {
-	base := []string{"VANDRA_OIDC_ORIGIN=https://node.example.test", "VANDRA_OIDC_PROVIDERS_WORK_ISSUER=https://id.example.test", "VANDRA_OIDC_PROVIDERS_WORK_CLIENT_ID=web", "VANDRA_OIDC_PROVIDERS_WORK_CLIENT_SECRET=synthetic", "VANDRA_OIDC_PROVIDERS_WORK_SUBJECTS=member"}
-	log := slog.New(slog.DiscardHandler)
-	if oidcFromEnv(base, log) == nil {
-		t.Fatal("valid configuration rejected")
+	base := settings{Origin: "https://node.example.test", Providers: []providerSettings{{ID: "work", Issuer: "https://id.example.test", ClientID: "web", Subjects: "member"}}}
+	if _, err := configured(base, map[string]string{"work": "synthetic"}); err != nil {
+		t.Fatal(err)
 	}
-	for _, extra := range []string{
-		"VANDRA_OIDC_ORIGIN=http://node.example.test", "VANDRA_OIDC_CLIENT_ORIGINS=https://web.example.test/path", "VANDRA_OIDC_PROVIDERS_WORK_SUBJECTS=*", "VANDRA_OIDC_PROVIDERS_WORK_CLIENT_SECRET=", "VANDRA_OIDC_PROVIDERS_WORK_UNKNOWN=value", "VANDRA_OIDC_PROVIDERS_BAD_KEY=value", "VANDRA_OIDC_PROVIDERS_OTHER_ISSUER=https://id.example.test",
+	for _, mutate := range []func(*settings){
+		func(s *settings) { s.Origin = "http://node.example.test" },
+		func(s *settings) { s.Clients = "https://web.example.test/path" },
+		func(s *settings) { s.Providers[0].Subjects = "*" },
+		func(s *settings) { s.Providers[0].ID = "bad_key" },
 	} {
-		if oidcFromEnv(append(append([]string{}, base...), extra), log) != nil {
-			t.Fatalf("accepted invalid configuration: %s", strings.Split(extra, "=")[0])
+		s := base
+		s.Providers = append([]providerSettings(nil), base.Providers...)
+		mutate(&s)
+		if _, err := configured(s, map[string]string{"work": "synthetic"}); err == nil {
+			t.Fatal("invalid configuration accepted")
 		}
 	}
 }

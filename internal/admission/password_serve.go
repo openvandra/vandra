@@ -24,7 +24,7 @@ func ServePassword(in io.Reader, out io.Writer) error {
 			}
 			var err error
 			e, err = loadEntry(init.Dir)
-			return Identity{ID: "password", Name: "Node password", Capabilities: []string{"knock"}}, err
+			return Identity{ID: "password", Name: "Node password", Capabilities: []string{"knock"}, Config: json.RawMessage(`{"type":"object"}`)}, err
 		}
 		if e == nil {
 			return nil, errors.New("not initialized")

@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -82,19 +81,13 @@ func TestOIDCPairing(t *testing.T) {
 
 	const clientOrigin = "https://web.example.test"
 	const nodeOrigin = "https://node.example.test"
-	log := slog.New(slog.DiscardHandler)
-	cfg := oidcFromEnv([]string{
-		"VANDRA_OIDC_ORIGIN=" + nodeOrigin,
-		"VANDRA_OIDC_CLIENT_ORIGINS=" + clientOrigin,
-		"VANDRA_OIDC_PROVIDERS_WORK_ISSUER=" + idp.URL,
-		"VANDRA_OIDC_PROVIDERS_WORK_CLIENT_ID=web",
-		"VANDRA_OIDC_PROVIDERS_WORK_CLIENT_SECRET=synthetic",
-		"VANDRA_OIDC_PROVIDERS_WORK_SUBJECTS=member-one",
-		"VANDRA_OIDC_PROVIDERS_LAB_ISSUER=" + idp.URL,
-		"VANDRA_OIDC_PROVIDERS_LAB_CLIENT_ID=lab",
-		"VANDRA_OIDC_PROVIDERS_LAB_CLIENT_SECRET=synthetic",
-		"VANDRA_OIDC_PROVIDERS_LAB_SUBJECTS=member-two",
-	}, log)
+	cfg, err := configured(settings{Origin: nodeOrigin, Clients: clientOrigin, Providers: []providerSettings{
+		{ID: "work", Issuer: idp.URL, ClientID: "web", Subjects: "member-one"},
+		{ID: "lab", Issuer: idp.URL, ClientID: "lab", Subjects: "member-two"},
+	}}, map[string]string{"work": "synthetic", "lab": "synthetic"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	client := *idp.Client()
 	client.Transport = oidcTransport{client.Transport}

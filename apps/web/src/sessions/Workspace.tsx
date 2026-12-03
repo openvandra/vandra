@@ -85,7 +85,6 @@ import { OpenLink } from "./OpenLink.tsx";
 import { OpenProjectItem } from "./OpenProjectItem.tsx";
 import { PairingApproval } from "./PairingApproval.tsx";
 import { PairPage } from "./PairPage.tsx";
-import { PasswordPage } from "./PasswordPage.tsx";
 import { ProjectDialog } from "./ProjectDialog.tsx";
 import { ProjectView } from "./ProjectView.tsx";
 import { ProvidersPage } from "./ProvidersPage.tsx";
@@ -747,13 +746,6 @@ export function Workspace({
         />
       ) : route.page === "lan" ? (
         <LanPage
-          key={selected.entry.key}
-          client={selected.client}
-          back={machine}
-          backLabel={backLabel}
-        />
-      ) : route.page === "password" ? (
-        <PasswordPage
           key={selected.entry.key}
           client={selected.client}
           back={machine}

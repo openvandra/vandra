@@ -90,6 +90,11 @@ func TestAppNodes(t *testing.T) {
 	if _, err := cl.Query(ctx(t), "invite", nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
 		t.Fatalf("private query: %v", err)
 	}
+	for _, name := range []string{"admission.configure", "password.set"} {
+		if _, err := cl.Query(ctx(t), name, nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
+			t.Fatalf("Node changed joining settings: %s %v", name, err)
+		}
+	}
 	// One client serves every call to a Node, and outlives any one
 	// connection: it opens each request on the best connection of the moment.
 	if again, err := nodes.Client(ctx(t), target); err != nil || again != cl {

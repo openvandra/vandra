@@ -73,6 +73,10 @@ func startProcess(ctx context.Context, id string, argv []string, dir string, env
 		p.Close()
 		return nil, errors.New("admission: unexpected plugin identity or capabilities")
 	}
+	if _, err := DecodeSchema(p.identity.Config); err != nil {
+		p.Close()
+		return nil, err
+	}
 	return p, nil
 }
 

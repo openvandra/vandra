@@ -15,7 +15,7 @@ queuing. Standard error is discarded; evidence is never logged.
 The Node first sends `initialize` with `{"dir":"..."}`. The password plugin
 uses the existing Node directory for `password.json`; the file contains only a
 salt and scrypt hash, with its existing format. The response is
-`{"id":"password","name":"Node password","capabilities":["knock"]}`.
+`{"id":"password","name":"Node password","capabilities":["knock"],"config":{"type":"object"}}`.
 The id must match the configured id (1–64 lowercase ASCII letters, digits or
 hyphens), the name is at most 128 bytes, and supported capability lists are
 `["knock"]` and `["knock", "http"]`. External plugins receive their own state directory under
@@ -52,7 +52,7 @@ The existing application password control and published enabled flag remain in
 place. The Node calls password verification only while that flag is enabled.
 
 The executable serves the shipped process with `vandra admission-plugin password`.
-External processes are enabled with repeatable `vandra node --admission-plugin
+External processes are declared with repeatable `vandra node --admission-plugin
 id=command` flags. Pairing data selects one with `{"admission":"id",
 "evidence":"<base64>"}`. Existing clients continue to send `{"password":"..."}`;
 the core routes that evidence to the reserved password id.
@@ -88,13 +88,51 @@ to the plugin's permitted browser origin. When an HTTP plugin is enabled,
 HTTPS browser knocks are available for ordinary members; plugin verification
 still decides admission, and denials still use the bounded human approval gate.
 
-The second shipped plugin runs as `vandra admission-plugin oidc`. Setting
-VANDRA_OIDC_ORIGIN enables it; all configuration, provider secrets and subject
-allowlists are parsed inside that process. Invalid configuration rejects
-initialization. Raw OIDC client secrets are excluded from other admission
-plugins and removed from the Node environment after plugin startup; the OIDC
-supervisor retains its launch environment for restart. Secret files are preferred.
-The plugin gets no keys or Network state.
+The second shipped plugin runs as `vandra admission-plugin oidc`. Both shipped
+plugins appear under the Node's Joining settings. OIDC and declared external
+plugins start disabled. The command flag only supplies an external plugin's
+executable; configuration and enablement belong to settings. Disabled plugins
+receive no verification or HTTP traffic. Human approval remains on.
+
+## Configuration
+
+`initialize` must return `config`, a JSON Schema subset of at most 4096 bytes,
+48 schema nodes and depth three. The root is an object with up to 24 properties.
+Property names are 1–48 ASCII letters, digits or underscores, starting with a
+letter. Properties may be strings, booleans, safe integers, or arrays containing
+objects with scalar properties. Arrays require `maxItems` (1–16). Strings require
+`maxLength` (1–4096 UTF-8 bytes) and may have up to 16 distinct string `enum`
+values. Objects accept `required`; its entries must name distinct properties.
+`title` (128 bytes) and `description` (256 bytes) are optional. String fields may
+have `secret: true`; secret enums are refused. Unknown keywords, other types,
+additional nesting and invalid bounds reject initialization. The 8192-byte RPC
+line bound still applies.
+
+`configure` takes `{"values":{...},"secrets":{"/providers/0/clientSecret":"..."}}`.
+Values are a full replacement and contain no secret properties, including inside
+list rows. Secrets use JSON pointer paths into the declared schema; omission
+preserves, a string replaces, and an empty string clears. The plugin validates,
+saves and applies atomically before replying. An error leaves its previous
+configuration intact. The reply and `configuration.status` contain only
+`{"secrets":{"/providers/0/clientSecret":true}}`, never secret values. Errors
+crossing the Node boundary are generic, so a plugin cannot echo a secret into
+client state or logs.
+
+Only permanent paired devices in this Network can configure admission, using
+the same authorization as `password.set`; guests, temporary devices and Nodes
+cannot. The Node atomically writes flags and public values to `admission.json`
+in its own state directory and publishes live `admission` rows to members.
+Secret edits are forwarded directly and never retained by the Node. After a
+restart, the Node replays public values; plugins recover their own secrets.
+Password continues to use `password.set` and is enabled exactly while its
+plugin reports a password hash. It is displayed in the same Joining section.
+
+OIDC stores provider secrets by provider ID in `admission/oidc/secrets.json`,
+mode 0600. Removing or reordering providers cannot attach an old secret to a
+different provider ID. It validates HTTPS origins, issuers and explicit subject
+allowlists on configure; no environment or secret-file configuration is read.
+Cleared secrets leave their provider unavailable until replaced. Configuration
+changes discard outstanding receipts and evidence. The plugin gets no keys or Network state.
 
 OIDC returns to the initiating web client with a one-minute receipt. That client
 redeems it with its saved S256 verifier and receives one-minute, single-use

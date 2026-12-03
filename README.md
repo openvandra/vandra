@@ -88,42 +88,28 @@ remove a paired browser's access, revoke it in Devices. Removing a
 subject from the provider configuration prevents future pairings for
 that subject.
 
-Set these environment variables on the target Node process and restart it:
+Open the target Node in Settings → Nodes and expand **Joining → OpenID
+Connect**. Enter its HTTPS origin, trusted web client origins (if hosted
+separately), and add providers. Each provider needs an alphanumeric lowercase
+ID beginning with a letter, issuer URL, client ID, client secret and a
+comma-separated list of allowed subject IDs. Save, then switch it on. Changes
+take effect immediately; OIDC starts off on a new Node.
 
-```sh
-VANDRA_OIDC_ORIGIN=https://node.example.com
-VANDRA_OIDC_PROVIDERS_WORK_ISSUER=https://id.example.com
-VANDRA_OIDC_PROVIDERS_WORK_CLIENT_ID=vandra
-VANDRA_OIDC_PROVIDERS_WORK_CLIENT_SECRET_FILE=/run/secrets/vandra_oidc_work
-VANDRA_OIDC_PROVIDERS_WORK_SUBJECTS=subject-one,subject-two
-VANDRA_OIDC_PROVIDERS_WORK_DISPLAY_NAME='Work SSO'
-```
-
-Repeat the provider variables with another ID in place of `WORK` to add a
-provider. IDs are alphanumeric and begin with a letter. Register
-`https://node.example.com/auth/oidc/work/callback` as the redirect URI
-for this client. The callback uses the lowercase ID. The provider must
-support authorization code flow with S256 PKCE. `SUBJECTS` lists the
-allowed `sub` values issued by that provider for this client. Set
-`CLIENT_SECRET` or `CLIENT_SECRET_FILE` for each provider.
+Register `https://node.example.com/auth/oidc/work/callback` as the redirect
+URI for a provider whose ID is `work`. The provider must support authorization
+code flow with S256 PKCE. Allowed subjects are the `sub` values issued by that
+provider for this client. Only include web client origins you trust with access
+to the Node's Network.
 
 Use a direct HTTPS listener or a trusted TLS reverse proxy that forwards
 the original Host, sets `X-Forwarded-Proto: https`, and forwards WebSocket
 connections on `/ws`.
 
-For a separately hosted web client, set `VANDRA_OIDC_CLIENT_ORIGINS` on
-the target Node to a comma-separated list of trusted HTTPS origins,
-such as `https://app.vandra.live,https://web.example.com`. Open one of
-those web clients, enter the target Node's HTTPS address, and select a
-provider listed for that Node. The browser returns to the initiating
-web client after sign-in and keeps its paired identity there. Only
-include web clients you trust with access to the Node's Network.
-
-For a managed service, set the environment in its service manager. On
-systemd, use a service drop-in with a private `EnvironmentFile=`. Setting
-`VANDRA_OIDC_ORIGIN` enables the shipped `oidc` admission plugin. It parses
-its configuration and talks to providers in a separate process; invalid
-configuration disables automatic OIDC admission. Use secret files where possible.
+The Node saves enabled flags and public configuration in `admission.json` in
+its state directory. The OIDC process owns its secrets in
+`admission/oidc/secrets.json` (mode 0600); clients see only whether each secret
+is set. Leave a secret blank to keep it, enter a replacement, or clear it while
+the plugin is off. Providers without a secret cannot admit devices.
 The plugin issues short-lived evidence for a normal member knock; the Node
 records `oidc` and `provider:subject` on the device. After disabling OIDC,
 `vandra devices revoke --plugin oidc` revokes its recorded devices.

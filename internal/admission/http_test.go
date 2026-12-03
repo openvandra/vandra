@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 )
@@ -47,21 +46,5 @@ func TestBrowserHeadersAndSecretIsolation(t *testing.T) {
 	h := BrowserHeaders(http.Header{"Origin": {"https://web.example.test"}, "Cookie": {"synthetic"}, "X-Forwarded-For": {"198.51.100.1"}, "Authorization": {"synthetic"}})
 	if len(h) != 2 || h.Get("Origin") == "" || h.Get("Cookie") == "" {
 		t.Fatal("browser header allowlist failed")
-	}
-	t.Setenv("VANDRA_OIDC_PROVIDERS_WORK_CLIENT_SECRET", "synthetic")
-	contains := func(env []string) bool {
-		for _, entry := range env {
-			if strings.HasPrefix(entry, "VANDRA_OIDC_PROVIDERS_WORK_CLIENT_SECRET=") {
-				return true
-			}
-		}
-		return false
-	}
-	if contains(pluginEnvironment("example")) || !contains(pluginEnvironment("oidc")) {
-		t.Fatal("OIDC secret environment isolation failed")
-	}
-	ClearOIDCSecrets()
-	if contains(pluginEnvironment("oidc")) {
-		t.Fatal("OIDC secret retained in parent environment")
 	}
 }

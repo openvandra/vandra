@@ -44,7 +44,7 @@ const appName = "vandra"
 const presenceService = 17
 
 type Config struct {
-	// AdmissionPlugins enables external admission verifiers.
+	// AdmissionPlugins declares external admission verifier commands.
 	AdmissionPlugins []AdmissionPlugin
 	// Dir holds the Node's identity, paired devices and state.
 	Dir string
@@ -215,12 +215,14 @@ func Run(ctx context.Context, cfg Config) error {
 		application.Home = filepath.Clean(home)
 	}
 
-	if os.Getenv("VANDRA_OIDC_ORIGIN") != "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		cfg.AdmissionPlugins = append(cfg.AdmissionPlugins, AdmissionPlugin{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}})
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cfg.AdmissionPlugins = append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...)
+	settings, err := loadAdmissionSettings(cfg.Dir)
+	if err != nil {
+		return err
 	}
 	if len(cfg.AdmissionPlugins) >= maxAdmissionPlugins {
 		return errors.New("node: too many admission plugins")
@@ -263,10 +265,11 @@ func Run(ctx context.Context, cfg Config) error {
 			continue
 		}
 		defer plugin.Close()
-		hub.admission.plugins = append(hub.admission.plugins, &admissionVerifier{plugin: plugin, enabled: func() bool { return true }})
+		if err := settings.add(ctx, plugin); err != nil {
+			cfg.Log.Error("admission configuration unavailable", "plugin", spec.ID)
+		}
+		hub.admission.plugins = append(hub.admission.plugins, &admissionVerifier{plugin: plugin, enabled: func() bool { return settings.enabled(plugin.ID()) }})
 	}
-
-	admission.ClearOIDCSecrets()
 
 	// A fresh invite at startup, to print below, where there is somewhere
 	// to print it.
@@ -381,6 +384,12 @@ func Run(ctx context.Context, cfg Config) error {
 	defer stopListing()
 	go listing.run(ctx, func(err error) { cfg.Log.Error("publishing discovery failed", "err", err) })
 	application.ShareTokens = network
+	application.Admission = settings
+	for id := range settings.plugins {
+		if err := application.SetAdmissionInfo(ctx, settings.info(id)); err != nil {
+			return err
+		}
+	}
 	application.Password = passwordControl{password, listing.poke}
 	if cfg.hooks != nil && cfg.hooks.password != nil {
 		cfg.hooks.password(application.Password, password)

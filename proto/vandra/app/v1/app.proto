@@ -3479,3 +3479,21 @@ message ProviderMoveSource {
   string id = 2;
   ProviderRevision revision = 3;
 }
+
+// This Node's declared admission configuration. Secrets are presence flags only.
+message AdmissionSettings {
+  string id = 1;
+  string name = 2;
+  bool enabled = 3;
+  bytes schema_json = 4;
+  bytes values_json = 5;
+  map<string, bool> secrets = 6;
+}
+
+// Query admission.configure; authorized exactly like password.set.
+message ConfigureAdmission {
+  string id = 1;
+  bool enabled = 2;
+  bytes values_json = 3;
+  map<string, string> secrets = 4;
+}

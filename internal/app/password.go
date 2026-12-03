@@ -41,7 +41,14 @@ func (a *App) SetPasswordInfo(ctx context.Context, enabled bool) error {
 // passwordSetter answers the "password.set" query.
 type passwordSetter struct{ a *App }
 
-func (h passwordSetter) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h passwordSetter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if err := h.a.admissionAuthority(peer); err != nil {
+		return nil, err
+	}
+	if !h.a.admissionMu.TryLock() {
+		return nil, busy()
+	}
+	defer h.a.admissionMu.Unlock()
 	var q apppb.SetPassword
 	if err := proto.Unmarshal(args, &q); err != nil || len(q.GetPassword()) > keywire.MaxPairData {
 		return nil, invalid("malformed password.set query")

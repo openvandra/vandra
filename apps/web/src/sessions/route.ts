@@ -24,7 +24,7 @@ type PageRoute =
   | { kind: "providers"; selection?: ProviderSelection }
   | {
       kind: "devices";
-      page?: "temporary" | "pair" | "https" | "lan" | "password";
+      page?: "temporary" | "pair" | "https" | "lan";
     }
   // The Network's relays; add, a relay a relay link offers.
   | { kind: "relays"; add?: string }
@@ -145,11 +145,7 @@ function parsePageRoute(hash: string): PageRoute {
     case "devices":
       return arg === ""
         ? { kind: "devices" }
-        : arg === "temporary" ||
-            arg === "pair" ||
-            arg === "https" ||
-            arg === "lan" ||
-            arg === "password"
+        : arg === "temporary" || arg === "pair" || arg === "https" || arg === "lan"
           ? { kind: "devices", page: arg }
           : { kind: "home" };
     case "relays":

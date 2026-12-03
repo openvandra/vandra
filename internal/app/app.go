@@ -43,7 +43,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, missingAgents, browserName, browserTabsName, updateName, agentCatalog, agentInstallations}
+var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, updateName, agentCatalog, agentInstallations}
 
 func transcript(session string) string { return transcriptPrefix + session }
 func live(session string) string       { return livePrefix + session }
@@ -530,7 +530,9 @@ type App struct {
 	Updates Updates
 	// Password is the Node's password; without it clients cannot set one.
 	// Set it before the Node serves.
-	Password Password
+	Password    Password
+	Admission   Admission
+	admissionMu sync.Mutex
 	// Nodes are the other Nodes of the Network; without them the app cannot
 	// reach them. Set it before the Node serves.
 	Nodes Nodes
@@ -766,6 +768,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleChannel("terminal.view", a.viewTerminal, state.Members))
 	add(srv.HandleChannel(commandOutputChannel, a.followCommand, state.Members))
 	add(srv.HandleQuery(passwordQuery, passwordSetter{a}, state.Members))
+	add(srv.HandleQuery("admission.configure", admissionSetter{a}, state.Members))
 	add(srv.HandleQuery(dirsQuery, dirLister{a}, state.Members))
 	add(srv.HandleQuery(worktreesQuery, worktreeLister{}, state.Members))
 	add(srv.HandleQuery(branchQuery, branchReader{}, state.Members))

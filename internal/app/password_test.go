@@ -28,7 +28,7 @@ func TestPasswordSetPublishesWhetherTheNodeHasOne(t *testing.T) {
 	}}
 	set := func(p string) ([]byte, error) {
 		args, _ := proto.Marshal(&apppb.SetPassword{Password: p})
-		return (passwordSetter{f.app}).Query(f.ctx, keywire.Peer{}, args)
+		return (passwordSetter{f.app}).Query(f.ctx, peerOf(1, keywire.RoleMember), args)
 	}
 	row := func() bool {
 		var got apppb.Password

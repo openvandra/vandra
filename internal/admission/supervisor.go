@@ -1,8 +1,11 @@
 package admission
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,28 +21,31 @@ var errBackoff = errors.New("admission: waiting to restart")
 // Plugin supervises an explicitly enabled process. Restarts happen on demand,
 // with exponential backoff; callers never queue behind another operation.
 type Plugin struct {
-	mu      sync.Mutex
-	ctx     context.Context
-	id      string
-	argv    []string
-	env     []string
-	dir     string
-	process *process
-	retry   time.Time
-	delay   time.Duration
-	now     func() time.Time
-	closed  atomic.Bool
-	enabled atomic.Bool
-	http    atomic.Bool
+	mu       sync.Mutex
+	ctx      context.Context
+	id       string
+	argv     []string
+	env      []string
+	dir      string
+	process  *process
+	retry    time.Time
+	delay    time.Duration
+	now      func() time.Time
+	closed   atomic.Bool
+	enabled  atomic.Bool
+	http     atomic.Bool
+	identity Identity
+	values   map[string]any
 }
 
 func Start(ctx context.Context, id string, argv []string, dir string) (*Plugin, error) {
-	env := pluginEnvironment(id)
+	env := os.Environ()
 	child, err := startProcess(ctx, id, argv, dir, env)
 	if err != nil {
 		return nil, err
 	}
 	p := &Plugin{ctx: ctx, id: id, argv: append([]string(nil), argv...), env: env, dir: dir, process: child, delay: restartDelay, now: time.Now}
+	p.identity = child.identity
 	p.http.Store(len(child.identity.Capabilities) == 2)
 	if id == "password" {
 		on, err := child.PasswordStatus(ctx)
@@ -96,6 +102,17 @@ func (p *Plugin) use(ctx context.Context, reset bool, call func(*process) error)
 			return err
 		}
 		p.process = child
+		if !bytes.Equal(child.identity.Config, p.identity.Config) {
+			p.failed()
+			return errors.New("admission: schema changed on restart")
+		}
+		if p.values != nil {
+			var status ConfigurationStatus
+			if err := child.call(ctx, "configure", Configuration{Values: p.values}, &status); err != nil {
+				p.failed()
+				return err
+			}
+		}
 		if p.id == "password" {
 			on, err := child.PasswordStatus(ctx)
 			if err != nil {
@@ -156,3 +173,42 @@ func (p *Plugin) SetPassword(ctx context.Context, password string) (bool, error)
 }
 
 func (p *Plugin) SupportsHTTP() bool { return p.http.Load() }
+
+func (p *Plugin) Identity() Identity { return p.identity }
+func (p *Plugin) Configure(ctx context.Context, c Configuration) (ConfigurationStatus, error) {
+	s, err := DecodeSchema(p.identity.Config)
+	if err != nil {
+		return ConfigurationStatus{}, err
+	}
+	if err = s.Validate(c); err != nil {
+		return ConfigurationStatus{}, err
+	}
+	var result ConfigurationStatus
+	err = p.use(ctx, true, func(child *process) error {
+		if err := child.call(ctx, "configure", c, &result); err != nil {
+			return err
+		}
+		paths := map[string]*Schema{}
+		_ = validateValues(s, c.Values, "", paths)
+		for path := range result.Secrets {
+			if paths[path] == nil {
+				child.Close()
+				return errors.New("admission: invalid secret status")
+			}
+		}
+		// Keep only non-secret values for replay after a process restart.
+		b, _ := json.Marshal(c.Values)
+		p.values = nil
+		_ = json.Unmarshal(b, &p.values)
+		return nil
+	})
+	if err != nil {
+		return ConfigurationStatus{}, err
+	}
+	return result, nil
+}
+func (p *Plugin) ConfigurationStatus(ctx context.Context) (ConfigurationStatus, error) {
+	var result ConfigurationStatus
+	err := p.use(ctx, false, func(child *process) error { return child.call(ctx, "configuration.status", struct{}{}, &result) })
+	return result, err
+}

@@ -14,7 +14,7 @@ import (
 
 func (a *admissions) hasHTTP() bool {
 	for _, v := range a.plugins {
-		if v.plugin.SupportsHTTP() {
+		if v.enabled() && v.plugin.SupportsHTTP() {
 			return true
 		}
 	}
@@ -30,6 +30,10 @@ func registerAdmissionHTTP(mux *http.ServeMux, id identity, a *admissions) {
 		prefix := "/auth/" + plugin.ID() + "/"
 		slot := make(chan struct{}, 1)
 		mux.HandleFunc(prefix, func(w http.ResponseWriter, r *http.Request) {
+			if !v.enabled() {
+				http.NotFound(w, r)
+				return
+			}
 			select {
 			case slot <- struct{}{}:
 				defer func() { <-slot }()

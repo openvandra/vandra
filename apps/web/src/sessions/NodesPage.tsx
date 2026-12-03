@@ -14,11 +14,11 @@ import { networkBack } from "./devicesBack.ts";
 import { Facts } from "./Facts.tsx";
 import { HttpsServing } from "./HttpsServing.tsx";
 import { InviteRow } from "./InviteRow.tsx";
+import { JoiningSettings } from "./JoiningSettings.tsx";
 import { LanServing } from "./LanServing.tsx";
 import { MachineAgents } from "./MachineAgents.tsx";
 import { MachineSettings } from "./MachineSettings.tsx";
 import { machineOS } from "./machineOS.ts";
-import { PasswordServing } from "./PasswordServing.tsx";
 import { relative } from "./PastSessions.tsx";
 import { RelayServing } from "./RelayServing.tsx";
 import { updateOffered, updateStatus } from "./update.ts";
@@ -62,10 +62,10 @@ export function NodesPage({
             <LanServing client={node.client} node={node.entry.key} />
             <HttpsServing client={node.client} node={node.entry.key} />
             <RelayServing client={node.client} />
-            <PasswordServing client={node.client} node={node.entry.key} />
             <InviteRow node={node.entry.key} />
           </ItemGroup>
         )}
+        {online && <JoiningSettings client={node.client} />}
         <MachineSettings node={node} />
       </AgentAppPage>
     </>

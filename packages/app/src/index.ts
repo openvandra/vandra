@@ -9,6 +9,8 @@ import {
 import {
   AddProjectSchema,
   AddWorktreeSchema,
+  type AdmissionSettings,
+  AdmissionSettingsSchema,
   type Agent,
   type AgentProcess,
   AgentProcessSchema,
@@ -29,6 +31,7 @@ import {
   type CloudflareConnect,
   CloudflareConnectSchema,
   CompactSessionSchema,
+  ConfigureAdmissionSchema,
   ConnectCloudflareSchema,
   type Connection,
   ConnectionSchema,
@@ -794,3 +797,20 @@ export * from "./start.ts";
 export * from "./voice.ts";
 export { WEB_APP } from "./webapp.ts";
 export * from "./workspace-terminal.ts";
+
+export const ADMISSION = "admission";
+export const decodeAdmission = (data: Uint8Array): AdmissionSettings =>
+  fromBinary(AdmissionSettingsSchema, data);
+export async function configureAdmission(
+  client: Remote,
+  id: string,
+  enabled: boolean,
+  values: Uint8Array,
+  secrets: Record<string, string>,
+): Promise<AdmissionSettings> {
+  const args = toBinary(
+    ConfigureAdmissionSchema,
+    create(ConfigureAdmissionSchema, { id, enabled, valuesJson: values, secrets }),
+  );
+  return fromBinary(AdmissionSettingsSchema, await client.query("admission.configure", args));
+}

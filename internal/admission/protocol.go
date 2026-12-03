@@ -18,9 +18,10 @@ const (
 
 // Identity is the response to initialize. HTTP is optional alongside knock.
 type Identity struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Capabilities []string `json:"capabilities"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Capabilities []string        `json:"capabilities"`
+	Config       json.RawMessage `json:"config"`
 }
 
 // Verification contains the knock's evidence, authenticated public key and

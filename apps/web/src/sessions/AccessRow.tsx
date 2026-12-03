@@ -21,9 +21,7 @@ export function AccessRow({
   value: string | undefined;
   tone: StatusTone;
   status?: string | undefined;
-  route:
-    | (Extract<Route, { kind: "devices" }> & { page: "lan" | "https" | "password" })
-    | { kind: "relays" };
+  route: (Extract<Route, { kind: "devices" }> & { page: "lan" | "https" }) | { kind: "relays" };
 }) {
   const heading = `${route.kind === "relays" ? "relays" : route.page}-heading`;
   return (
