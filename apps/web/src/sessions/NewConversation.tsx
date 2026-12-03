@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { Agent, AppCommands, Provider } from "@vandra/app";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { AgentAppDock, AgentAppHeader, AgentAppStart } from "@/components/agent-app/agent-app";
+import { ComposerPinned } from "@/components/composer";
 import {
   ComposerOptionButton,
   ComposerSelect,
@@ -149,196 +150,172 @@ export function NewConversation({
       : (rows.find((r) => r.node.key === nodeKey && r.path === project)?.name ??
         project.split(/[\\/]/).filter(Boolean).at(-1) ??
         project);
-  const strip = (
-    <div
-      data-slot="new-conversation-context"
-      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&>[data-row]]:contents [&>[data-row]>div]:shrink-0"
-    >
+  const tools = (
+    <>
       {!chosen && nodes.length > 1 && (
-        <div data-row>
-          <div className="flex items-center gap-1">
-            <ComposerSelect
-              value={nodeKey}
-              onValueChange={(key) =>
-                onPlacePick(key, project === null ? null : rememberedProject(rows, key))
-              }
-            >
-              <ComposerSelectTrigger
-                data-slot="new-conversation-machine"
-                aria-label={`${t("draft.machine")}: ${here?.name ?? ""}`}
-              >
-                <NodeIcon os={here?.os} />
-                <ComposerSelectValue>{here?.name}</ComposerSelectValue>
-              </ComposerSelectTrigger>
-              <ComposerSelectContent title={t("draft.machine")}>
-                <ComposerSelectList aria-label={t("draft.machine")}>
-                  {nodes.map((n) => (
-                    <ComposerSelectItem
-                      key={n.key}
-                      value={n.key}
-                      disabled={n.state !== "connected"}
-                      {...(n.state !== "connected" ? { detail: t("draft.offline") } : {})}
-                    >
-                      {n.name}
-                    </ComposerSelectItem>
-                  ))}
-                </ComposerSelectList>
-              </ComposerSelectContent>
-            </ComposerSelect>
-          </div>
-        </div>
+        <ComposerSelect
+          value={nodeKey}
+          onValueChange={(key) =>
+            onPlacePick(key, project === null ? null : rememberedProject(rows, key))
+          }
+        >
+          <ComposerSelectTrigger
+            data-slot="new-conversation-machine"
+            aria-label={`${t("draft.machine")}: ${here?.name ?? ""}`}
+          >
+            <NodeIcon os={here?.os} />
+            <ComposerSelectValue>{here?.name}</ComposerSelectValue>
+          </ComposerSelectTrigger>
+          <ComposerSelectContent title={t("draft.machine")}>
+            <ComposerSelectList aria-label={t("draft.machine")}>
+              {nodes.map((n) => (
+                <ComposerSelectItem
+                  key={n.key}
+                  value={n.key}
+                  disabled={n.state !== "connected"}
+                  {...(n.state !== "connected" ? { detail: t("draft.offline") } : {})}
+                >
+                  {n.name}
+                </ComposerSelectItem>
+              ))}
+            </ComposerSelectList>
+          </ComposerSelectContent>
+        </ComposerSelect>
       )}
       {!chosen && (
-        <div data-row>
-          <div className="flex items-center gap-1">
-            <ComposerOptionButton
-              data-slot="new-conversation-project"
-              chevron
-              aria-label={`${t("draft.project")}: ${projectName}`}
-              onClick={() => setDialog(true)}
-            >
-              <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
-              <span data-slot="draft-value" className="min-w-0 truncate">
-                {projectName}
-              </span>
-            </ComposerOptionButton>
-          </div>
-        </div>
+        <ComposerOptionButton
+          data-slot="new-conversation-project"
+          chevron
+          aria-label={`${t("draft.project")}: ${projectName}`}
+          onClick={() => setDialog(true)}
+        >
+          <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
+          <span data-slot="draft-value" className="min-w-0 truncate">
+            {projectName}
+          </span>
+        </ComposerOptionButton>
       )}
       {!!own && (
-        <div data-row>
-          <div className="flex items-center gap-1">
-            <Popover>
-              <PopoverTrigger
-                render={<ComposerOptionButton chevron />}
-                data-slot="new-conversation-place"
-                aria-label={`${t("draft.checkout")}: ${placeName}`}
-              >
-                <HugeiconsIcon
-                  icon={creating ? GitBranchPlusIcon : GitBranchIcon}
-                  strokeWidth={2}
-                />
-                <span data-slot="draft-value" className="min-w-0 truncate">
-                  {placeName}
-                </span>
-              </PopoverTrigger>
-              <PopoverContent align="start" sheetTitle={t("draft.checkout")} className="w-96">
-                <ToggleGroup
+        <Popover>
+          <PopoverTrigger
+            render={<ComposerOptionButton chevron />}
+            data-slot="new-conversation-place"
+            aria-label={`${t("draft.checkout")}: ${placeName}`}
+          >
+            <HugeiconsIcon icon={creating ? GitBranchPlusIcon : GitBranchIcon} strokeWidth={2} />
+            <span data-slot="draft-value" className="min-w-0 truncate">
+              {placeName}
+            </span>
+          </PopoverTrigger>
+          <PopoverContent align="start" sheetTitle={t("draft.checkout")} className="w-96">
+            <ToggleGroup
+              size="sm"
+              variant="outline"
+              spacing={0}
+              className="w-full"
+              value={[creating ? "new" : "own"]}
+              onValueChange={(v: string[]) => {
+                if (v[0]) setPlace({ ...place, client, project, fresh: v[0] === "new" });
+              }}
+            >
+              <ToggleGroupItem value="own" className="min-w-0 flex-1">
+                <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} />
+                <span className="truncate">{own.branch || t("draft.detached")}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="new" className="shrink-0">
+                <HugeiconsIcon icon={GitBranchPlusIcon} strokeWidth={2} />
+                {t("draft.newWorktree")}
+              </ToggleGroupItem>
+            </ToggleGroup>
+            {creating ? (
+              <>
+                <Input
+                  data-slot="new-conversation-worktree-name"
+                  aria-label={t("draft.branchName")}
+                  placeholder={placeholder}
+                  value={branch}
+                  aria-invalid={/\s/.test(branch)}
                   size="sm"
-                  variant="outline"
-                  spacing={0}
-                  className="w-full"
-                  value={[creating ? "new" : "own"]}
-                  onValueChange={(v: string[]) => {
-                    if (v[0]) setPlace({ ...place, client, project, fresh: v[0] === "new" });
-                  }}
-                >
-                  <ToggleGroupItem value="own" className="min-w-0 flex-1">
-                    <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} />
-                    <span className="truncate">{own.branch || t("draft.detached")}</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="new" className="shrink-0">
-                    <HugeiconsIcon icon={GitBranchPlusIcon} strokeWidth={2} />
-                    {t("draft.newWorktree")}
-                  </ToggleGroupItem>
-                </ToggleGroup>
-                {creating ? (
-                  <>
-                    <Input
-                      data-slot="new-conversation-worktree-name"
-                      aria-label={t("draft.branchName")}
-                      placeholder={placeholder}
-                      value={branch}
-                      aria-invalid={/\s/.test(branch)}
-                      size="sm"
-                      onChange={(event) =>
-                        setPlace({
-                          ...place,
-                          client,
-                          project,
-                          fresh: true,
-                          name: event.target.value,
-                        })
-                      }
-                    />
-                    {from && (
-                      <ComposerSelect
-                        value={from}
-                        onValueChange={(b) =>
-                          setPlace({ ...place, client, project, fresh: true, from: b })
-                        }
+                  onChange={(event) =>
+                    setPlace({
+                      ...place,
+                      client,
+                      project,
+                      fresh: true,
+                      name: event.target.value,
+                    })
+                  }
+                />
+                {from && (
+                  <ComposerSelect
+                    value={from}
+                    onValueChange={(b) =>
+                      setPlace({ ...place, client, project, fresh: true, from: b })
+                    }
+                  >
+                    <ComposerSelectTrigger
+                      data-slot="new-conversation-from"
+                      aria-label={`${t("draft.from")}: ${from}`}
+                      className="self-start"
+                    >
+                      <span className="text-muted-foreground">{t("draft.from")}</span>
+                      <ComposerSelectValue>{from}</ComposerSelectValue>
+                    </ComposerSelectTrigger>
+                    <ComposerSelectContent title={t("draft.from")}>
+                      <ComposerSelectList
+                        aria-label={t("draft.from")}
+                        labels={{ search: t("draft.findBranch"), empty: t("draft.noBranch") }}
                       >
-                        <ComposerSelectTrigger
-                          data-slot="new-conversation-from"
-                          aria-label={`${t("draft.from")}: ${from}`}
-                          className="self-start"
-                        >
-                          <span className="text-muted-foreground">{t("draft.from")}</span>
-                          <ComposerSelectValue>{from}</ComposerSelectValue>
-                        </ComposerSelectTrigger>
-                        <ComposerSelectContent title={t("draft.from")}>
-                          <ComposerSelectList
-                            aria-label={t("draft.from")}
-                            labels={{ search: t("draft.findBranch"), empty: t("draft.noBranch") }}
-                          >
-                            {bases.map((b) => (
-                              <ComposerSelectItem key={b} value={b}>
-                                {b}
-                              </ComposerSelectItem>
-                            ))}
-                          </ComposerSelectList>
-                        </ComposerSelectContent>
-                      </ComposerSelect>
-                    )}
-                  </>
-                ) : (
-                  <span className="flex min-w-0 items-center gap-1 px-1 text-2sm text-muted-foreground">
-                    <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} className="size-3.5" />
-                    <span className="truncate">{own.path}</span>
-                  </span>
+                        {bases.map((b) => (
+                          <ComposerSelectItem key={b} value={b}>
+                            {b}
+                          </ComposerSelectItem>
+                        ))}
+                      </ComposerSelectList>
+                    </ComposerSelectContent>
+                  </ComposerSelect>
                 )}
-              </PopoverContent>
-            </Popover>
-          </div>
-        </div>
+              </>
+            ) : (
+              <span className="flex min-w-0 items-center gap-1 px-1 text-2sm text-muted-foreground">
+                <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} className="size-3.5" />
+                <span className="truncate">{own.path}</span>
+              </span>
+            )}
+          </PopoverContent>
+        </Popover>
       )}
       {agent && (
         <>
-          <div data-row>
-            <div className="flex items-center gap-1">
-              <ModelPicker
-                node={nodeKey}
-                agent={agent}
-                agents={agents}
-                providers={providers}
-                limits={limits}
-                value={{ provider: choices.provider, model: choices.model, effort: choices.effort }}
-                onAgentChange={(id) => choose("agent", id)}
-                onValueChange={(c, id) =>
-                  chooseAll([
-                    ...(id === agent.id ? [] : [["agent", id] as const]),
-                    ["provider", c.provider],
-                    ["model", c.model],
-                    ["effort", c.effort],
-                  ])
-                }
-              />
-            </div>
-          </div>
+          <ComposerPinned>
+            <ModelPicker
+              node={nodeKey}
+              agent={agent}
+              agents={agents}
+              providers={providers}
+              limits={limits}
+              value={{ provider: choices.provider, model: choices.model, effort: choices.effort }}
+              onAgentChange={(id) => choose("agent", id)}
+              onValueChange={(c, id) =>
+                chooseAll([
+                  ...(id === agent.id ? [] : [["agent", id] as const]),
+                  ["provider", c.provider],
+                  ["model", c.model],
+                  ["effort", c.effort],
+                ])
+              }
+            />
+          </ComposerPinned>
           {agent.permissions.length > 0 && (
-            <div data-row>
-              <div className="flex items-center gap-1">
-                <PermissionPicker
-                  agent={agent}
-                  value={choices.permission}
-                  onValueChange={(level) => choose("permission", level)}
-                />
-              </div>
-            </div>
+            <PermissionPicker
+              agent={agent}
+              value={choices.permission}
+              onValueChange={(level) => choose("permission", level)}
+            />
           )}
         </>
       )}
-    </div>
+    </>
   );
   // Why the checkouts are not all there stays over the box, not in it.
   const notes = (worktrees.error || worktrees.partial) && (
@@ -358,7 +335,7 @@ export function NewConversation({
     <NewConversationComposer
       synced={synced}
       above={notes}
-      tools={strip}
+      tools={tools}
       nodeKey={nodeKey}
       client={client}
       commands={commands}
