@@ -535,6 +535,7 @@ export const en = {
   "draft.browse": "Browse…",
   "draft.projectKeysMac": "⌘K",
   "draft.projectKeys": "Ctrl+K",
+  "draft.chooseProject": "Choose project",
   "draft.none": "No project",
   "draft.heading": "What should we work on?",
   "draft.title": "New conversation",

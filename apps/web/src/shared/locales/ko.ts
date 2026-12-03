@@ -538,6 +538,7 @@ export const ko = {
   "draft.browse": "찾아보기…",
   "draft.projectKeysMac": "⌘K",
   "draft.projectKeys": "Ctrl+K",
+  "draft.chooseProject": "프로젝트 선택",
   "draft.none": "프로젝트 없음",
   "draft.heading": "어떤 작업을 진행할까요?",
   "draft.title": "새 대화",

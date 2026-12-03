@@ -61,6 +61,7 @@ function ProjectDialogBody({
   onOpenPath,
   onClose,
 }: Omit<Parameters<typeof ProjectDialog>[0], "open" | "onOpenChange"> & { onClose: () => void }) {
+  const [pickerOpen, setPickerOpen] = useState(true);
   const [text, setText] = useState("");
   const [browse, setBrowse] = useState<string | null>(null);
   const matches = visibleProjects(rows, text, nodeKey, "recent");
@@ -85,6 +86,9 @@ function ProjectDialogBody({
           </DialogHeader>
           <ProjectPicker
             variant="outline"
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            none={onNone !== undefined}
             projects={matches.map((row) => pickerProject(row, branches?.get(row.path)))}
             selected={selected ? pickerProject(selected, branches?.get(selected.path)) : undefined}
             value={selected?.id ?? null}
@@ -109,7 +113,7 @@ function ProjectDialogBody({
             onAddProject={(_group, query) => setBrowse(query || project || "")}
             labels={{
               picker: (name) => `${t("draft.project")}: ${name}`,
-              none: t("draft.none"),
+              none: onNone ? t("draft.none") : t("draft.chooseProject"),
               search: t("draft.projectSearch"),
               empty: t("projects.noMatches"),
               add: t("draft.browseFolders"),
@@ -123,7 +127,10 @@ function ProjectDialogBody({
           start={browse}
           onOpenPath={onOpenPath}
           onClose={onClose}
-          onCancel={() => setBrowse(null)}
+          onCancel={() => {
+            setBrowse(null);
+            setPickerOpen(true);
+          }}
         />
       )}
     </>

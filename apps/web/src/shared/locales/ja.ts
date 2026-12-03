@@ -546,6 +546,7 @@ export const ja = {
   "draft.browse": "参照…",
   "draft.projectKeysMac": "⌘K",
   "draft.projectKeys": "Ctrl+K",
+  "draft.chooseProject": "プロジェクトを選択",
   "draft.none": "プロジェクトなし",
   "draft.heading": "何に取り組みましょうか？",
   "draft.title": "新しい会話",

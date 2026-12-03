@@ -530,6 +530,7 @@ export const zhHans = {
   "draft.browse": "浏览…",
   "draft.projectKeysMac": "⌘K",
   "draft.projectKeys": "Ctrl+K",
+  "draft.chooseProject": "选择项目",
   "draft.none": "无项目",
   "draft.heading": "我们要处理什么？",
   "draft.title": "新对话",
