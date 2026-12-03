@@ -41,7 +41,7 @@ func (c *client) upload(ctx context.Context, account, name, currentTag, page, or
 		meta.Bindings = append(meta.Bindings, binding{Type: "durable_object_namespace", Name: do.binding, ClassName: do.class})
 	}
 	discovery, sameNetwork := "on", "address"
-	deployed := deployment(c.module, page, origins, networks)
+	deployed := deployment(version(c.module), name, serving(page, origins, networks))
 	meta.Bindings = append(meta.Bindings,
 		binding{Type: "plain_text", Name: domainVar, Text: &domain},
 		binding{Type: "plain_text", Name: discoveryVar, Text: &discovery},

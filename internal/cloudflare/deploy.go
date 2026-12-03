@@ -107,7 +107,7 @@ func (c *client) deploy(ctx context.Context, opts Options) (Deployment, error) {
 	// running.
 	opts.reached(StageUploading)
 	origins := opts.origins()
-	want := deployment(c.module, opts.Page, origins, opts.Network)
+	want := deployment(version(c.module), opts.Script, serving(opts.Page, origins, opts.Network))
 	if !existing.same(c.module, opts.Page, origins, opts.Network) {
 		if err := c.upload(ctx, account, opts.Script, existing.MigrationTag, opts.Page, origins, opts.Network, opts.Built, opts.Domain); err != nil {
 			return Deployment{}, err

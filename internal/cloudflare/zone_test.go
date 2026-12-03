@@ -75,6 +75,21 @@ func TestAnotherDeploymentAnsweringAtTheHostFailsTheDeploy(t *testing.T) {
 	}
 }
 
+// Another relay of the Network, serving the same, answering at a host its
+// routing still reaches does not stand for the Worker deployed there.
+func TestAnotherRelayOfTheNetworkAnsweringAtTheHostFailsTheDeploy(t *testing.T) {
+	f, c := newFake(t)
+	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork, Script: "relay-a"}); err != nil {
+		t.Fatal(err)
+	}
+	f.workersDevCut = true
+	f.hostAnswers = f.deployments["relay-a"]
+	c.healthWait = 50 * time.Millisecond
+	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork, Script: "relay-b", Zone: fakeZone, Host: "relay.example.test"}); !errors.Is(err, ErrUnhealthy) {
+		t.Fatalf("deploy: %v", err)
+	}
+}
+
 // A Worker that runs, at a host this machine cannot reach yet, is deployed
 // and says so; one that does not run fails.
 func TestAWorkerRunningAtAHostUnreachedHereIsDeployed(t *testing.T) {

@@ -47,11 +47,12 @@ func serving(page, origins, networks string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// deployment names a Worker as uploaded with module, serving page, origins
-// and networks, as it reports itself in its health check: an upload changes
-// it, so an answer from the Worker as it was before cannot pass for one.
-func deployment(module []byte, page, origins, networks string) string {
-	return version(module) + "-" + serving(page, origins, networks)
+// deployment names script as uploaded with a version, serving what
+// serving says, as it reports itself in its health check: an upload
+// changes it, so an answer from the Worker as it was before, or from
+// another relay of the Network serving the same, cannot pass for it.
+func deployment(version, script, serving string) string {
+	return version + "-" + script + "-" + serving
 }
 
 // same tells whether s is module serving page and networks already, all
