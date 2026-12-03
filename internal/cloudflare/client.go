@@ -40,6 +40,8 @@ type client struct {
 	// answer: Cloudflare issues the host a certificate first.
 	hostWait     time.Duration
 	healthPeriod time.Duration
+	// inspectWait bounds the health checks an inspection makes.
+	inspectWait time.Duration
 }
 
 func newClient(token string) *client {
@@ -53,6 +55,7 @@ func newClient(token string) *client {
 		healthWait:   3 * time.Minute,
 		hostWait:     2 * time.Minute,
 		healthPeriod: 3 * time.Second,
+		inspectWait:  15 * time.Second,
 	}
 	c.health = c.healthClient()
 	return c

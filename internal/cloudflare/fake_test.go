@@ -91,6 +91,7 @@ func newFake(t *testing.T) (*fakeCloudflare, *client) {
 	c.healthPeriod = 5 * time.Millisecond
 	c.healthWait = 5 * time.Second
 	c.hostWait = 5 * time.Second
+	c.inspectWait = 5 * time.Second
 	return f, c
 }
 
@@ -177,6 +178,18 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.t.Errorf("zones asked %s", r.URL.RawQuery)
 		}
 		f.reply(w, fakeError{}, f.zones)
+	case route == "GET /accounts/"+fakeAccount+"/workers/domains":
+		type domain struct {
+			Hostname string `json:"hostname"`
+			Service  string `json:"service"`
+		}
+		list := []domain{}
+		for h, s := range f.hosts {
+			if s == r.URL.Query().Get("service") {
+				list = append(list, domain{h, s})
+			}
+		}
+		f.reply(w, fakeError{}, list)
 	case route == "PUT /accounts/"+fakeAccount+"/workers/domains":
 		var body struct {
 			Hostname    string `json:"hostname"`

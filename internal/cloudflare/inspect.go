@@ -2,12 +2,10 @@ package cloudflare
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"time"
+	"net/url"
 )
-
-// inspectHealthWait bounds the one health check an inspection makes.
-const inspectHealthWait = 15 * time.Second
 
 // Worker is the relay Worker as an account holds it.
 type Worker struct {
@@ -17,7 +15,8 @@ type Worker struct {
 	Built int64
 	// Current is whether it is the Worker this build carries.
 	Current bool
-	// Healthy is whether it answered one health check.
+	// Healthy is whether it answered a health check: at workers.dev, or as
+	// itself at a host of its own.
 	Healthy bool
 }
 
@@ -46,17 +45,63 @@ func (c *client) inspect(ctx context.Context, account, name string) (Worker, err
 		Subdomain string `json:"subdomain"`
 	}
 	err = c.call(ctx, "GET", "/accounts/"+account+"/workers/subdomain", "", nil, &got)
-	switch {
-	case notFound(err):
-		return w, nil
-	case err != nil:
+	if err != nil && !notFound(err) {
 		return Worker{}, err
 	}
-	hctx, cancel := context.WithTimeout(ctx, inspectHealthWait)
-	defer cancel()
+	// It runs if it answers at workers.dev or, as itself, at a host of its
+	// own: some networks block workers.dev.
+	wants := map[string]string{}
 	if got.Subdomain != "" {
-		_, err := c.healthy(hctx, c.healthURL(name, got.Subdomain))
-		w.Healthy = err == nil
+		wants[c.healthURL(name, got.Subdomain)] = ""
+	}
+	hosts, err := c.hosts(ctx, account, name)
+	if err != nil {
+		return Worker{}, err
+	}
+	for _, h := range hosts {
+		wants[c.hostURL(h)] = deployment(s.version(), name, s.tag(servesTag))
+	}
+	hctx, cancel := context.WithTimeout(ctx, c.inspectWait)
+	defer cancel()
+	answered := make(chan bool, len(wants))
+	for u, want := range wants {
+		go func() {
+			d, err := c.healthy(hctx, u)
+			answered <- err == nil && (want == "" || d == want)
+		}()
+	}
+	for range wants {
+		if <-answered {
+			w.Healthy = true
+			break
+		}
 	}
 	return w, ctx.Err()
+}
+
+// maxHosts bounds the hosts of its own an inspection checks a Worker at.
+const maxHosts = 8
+
+// hosts returns the hosts of its own script is bound to, none where the
+// token may not read them.
+func (c *client) hosts(ctx context.Context, account, script string) ([]string, error) {
+	var got []struct {
+		Hostname string `json:"hostname"`
+		Service  string `json:"service"`
+	}
+	q := url.Values{"service": {script}}
+	err := c.call(ctx, "GET", "/accounts/"+account+"/workers/domains?"+q.Encode(), "", nil, &got)
+	if errors.Is(err, ErrPermission) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var hosts []string
+	for _, d := range got {
+		if d.Service == script && validHost(d.Hostname) && len(hosts) < maxHosts {
+			hosts = append(hosts, d.Hostname)
+		}
+	}
+	return hosts, nil
 }

@@ -90,6 +90,26 @@ func TestAnotherRelayOfTheNetworkAnsweringAtTheHostFailsTheDeploy(t *testing.T) 
 	}
 }
 
+// Where workers.dev is blocked, an inspection finds the Worker running at
+// a host of its own, as itself only.
+func TestInspectingAWorkerAtItsHostWhereWorkersDevIsBlocked(t *testing.T) {
+	f, c := newFake(t)
+	f.workersDevCut = true
+	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork, Zone: fakeZone, Host: "relay.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if w, err := c.inspect(context.Background(), fakeAccount, ""); err != nil || !w.Healthy {
+		t.Fatalf("inspected %+v, %v", w, err)
+	}
+	f.mu.Lock()
+	f.hostAnswers = "0123456789abcdef-relay-0123456789abcdef"
+	f.mu.Unlock()
+	c.inspectWait = 50 * time.Millisecond
+	if w, err := c.inspect(context.Background(), fakeAccount, ""); err != nil || w.Healthy {
+		t.Fatalf("inspected %+v, %v with another deployment at its host", w, err)
+	}
+}
+
 // A Worker that runs, at a host this machine cannot reach yet, is deployed
 // and says so; one that does not run fails.
 func TestAWorkerRunningAtAHostUnreachedHereIsDeployed(t *testing.T) {
