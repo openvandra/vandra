@@ -167,8 +167,6 @@ export function SearchDialog({
           {found.machines.map((m) => (
             <CommandGroup
               key={m.node}
-              // Spaced as the sidebar's groups: a row-high heading, a gap between.
-              className="not-first:mt-2 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-8 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:py-0"
               // One machine's needs no name; several are told apart.
               {...(found.machines.length > 1 || m.node !== nodeKey
                 ? { heading: <NodeName node={named.get(m.node) ?? { key: m.node, name: "" }} /> }

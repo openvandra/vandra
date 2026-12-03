@@ -46,14 +46,8 @@ export function TranscriptLoading({
         <EmptyTitle>{label}</EmptyTitle>
       </EmptyHeader>
       <EmptyContent>
-        <Progress
-          value={shown.current}
-          aria-label={label}
-          className="w-full [&_[data-slot=progress-track]]:h-2"
-        >
-          <ProgressLabel className="font-normal text-muted-foreground tabular-nums">
-            {size}
-          </ProgressLabel>
+        <Progress value={shown.current} aria-label={label} className="w-full">
+          <ProgressLabel className="tabular-nums">{size}</ProgressLabel>
           <ProgressValue />
         </Progress>
       </EmptyContent>
