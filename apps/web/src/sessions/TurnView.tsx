@@ -39,6 +39,7 @@ import { Markdown } from "./Markdown.tsx";
 import { messageEnvelope } from "./messageEnvelope.ts";
 import type { Entry, TaskNews } from "./model.ts";
 import { modelLabel } from "./modelLabel.ts";
+import { NameVia } from "./NameVia.ts";
 import { nodeToolStep } from "./NodeToolStep.tsx";
 import { OpenBeside } from "./OpenBeside.tsx";
 import { Plan } from "./Plan.tsx";
@@ -53,6 +54,7 @@ import { TurnFailure } from "./TurnFailure.tsx";
 import { toolMedia } from "./toolMedia.ts";
 import { turnLabels } from "./turnLabels.ts";
 import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
+import type { ViaName } from "./turnVia.ts";
 import { keyedFiles, ShareMessageMenu } from "./UserMessage.tsx";
 import { money } from "./usage.ts";
 import { outputPage } from "./viewers.tsx";
@@ -457,6 +459,7 @@ export const TurnView = memo(function TurnView({
   const show = useShow();
   const openCommand = useOpenCommand();
   const tasks = useContext(TasksContext);
+  const via = useContext(NameVia)(row.via);
   const failed = row.error !== undefined && (
     <TurnFailure outcome={row.failure ?? { error: row.error, code: "", providerName: "" }} />
   );
@@ -535,14 +538,19 @@ export const TurnView = memo(function TurnView({
                 </DropdownMenuItem>
               </AgentTurnMore>
             )}
-            {((stopped && row.byYou) || time || row.usage) && (
+            {((stopped && row.byYou) || time || row.usage || via) && (
               <AgentTurnInfo
                 detailsLabel={t("turn.details")}
-                {...(row.usage || row.startedMs !== undefined
-                  ? { details: <TurnDetails row={row} /> }
+                {...(row.usage || row.startedMs !== undefined || via
+                  ? { details: <TurnDetails row={row} via={via} /> }
                   : {})}
               >
                 {stopped && row.byYou && t("turn.stoppedByYou")}
+                {via && (
+                  <AgentTurnFact tooltip={t("turn.viaTooltip", { where: via.full })}>
+                    {via.short}
+                  </AgentTurnFact>
+                )}
                 {/* Each fact says more on hover, as the time does: pressed,
                     they all open the details. */}
                 {models.length > 0 && (
@@ -596,12 +604,13 @@ const seconds = dateTimeFormat({ timeStyle: "medium" });
 // TurnDetails are a turn's numbers, in its footer's card: which models
 // answered, when it started and how long it took; what its requests used
 // and cost.
-function TurnDetails({ row }: { row: Row & { kind: "turn" } }) {
+function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName | undefined }) {
   const u = row.usage;
   const models = (u?.models ?? []).map(modelLabel);
   return (
     <>
       <AgentTurnDetails>
+        {via && <AgentTurnDetail label={t("turn.via")}>{via.full}</AgentTurnDetail>}
         {models.length > 0 && (
           <AgentTurnDetail label={t("usage.model")}>{models.join(", ")}</AgentTurnDetail>
         )}

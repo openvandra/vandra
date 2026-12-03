@@ -6,6 +6,7 @@ import {
   SessionState,
   type Turn,
   TurnStatus,
+  type TurnVia,
   turnId,
 } from "@vandra/app";
 import { mcpToolName } from "@/components/tool-call-data";
@@ -39,6 +40,8 @@ export type Row =
       endedMs?: number;
       // usage is what the turn's requests to the model used, if any say.
       usage?: TurnUsage;
+      // via is where a bridged turn's model requests left from.
+      via?: TurnVia;
       // error is why the turn failed, as its record says, "" if it does
       // not say; unset for the session's latest, which says it below the
       // conversation.
@@ -225,6 +228,7 @@ export function rows(
       if (used) turn.usage = used;
       else delete turn.usage;
     }
+    if (record?.via) turn.via = record.via;
     out.push(turn);
     turn = undefined;
     turnAt = undefined;

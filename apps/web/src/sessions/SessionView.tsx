@@ -21,7 +21,16 @@ import {
   transcriptLog,
   turnsCollection,
 } from "@vandra/app";
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AgentAppColumn,
   AgentAppDock,
@@ -86,6 +95,7 @@ import {
   turnNotice,
   turnPrompts,
 } from "./model.ts";
+import { NameVia } from "./NameVia.ts";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
@@ -128,9 +138,11 @@ import {
   startsTurn,
   turnRecords,
 } from "./turns.ts";
+import { viaName } from "./turnVia.ts";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
 import { pendingUnsent, settledSentIds, shownStarting } from "./unsent.ts";
+import { BridgeNodes } from "./useBridging.ts";
 import { useLiveItems } from "./useLiveItems.ts";
 import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useSessionQueue } from "./useSessionQueue.ts";
@@ -281,6 +293,7 @@ export function SessionView({
   const live = useLiveItems(client, session.id);
   const queue = useSessionQueue(client, session.id, nodeKey);
   const turnRows = useCollection(client, turnsCollection(session.id), nodeKey) ?? noRows;
+  const nameVia = useNameVia(nodeKey, session.agent);
   const records = useMemo(() => turnRecords(turnRows), [turnRows]);
   // Decoded once per transcript change, not on every live update.
   const items = useMemo(
@@ -597,295 +610,297 @@ export function SessionView({
     />
   );
   return (
-    <MentionHere value={nodeKey}>
-      <AgentAppHeader
-        title={sessionTitle(session)}
-        actions={
-          <>
-            {/* Out of reach, the sidebar says so; this says only a catch-up. */}
-            {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
-            <BackgroundWorkButton
-              work={work}
-              onSubagent={openCall}
-              onCommand={
-                show &&
-                ((item) => item.task && show(commandPage(session.id, item.task, item.title)))
-              }
-            />
-            <AgentAppPanelTrigger />
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="relative touch-target"
-                    aria-label={t("session.menu")}
-                  />
+    <NameVia value={nameVia}>
+      <MentionHere value={nodeKey}>
+        <AgentAppHeader
+          title={sessionTitle(session)}
+          actions={
+            <>
+              {/* Out of reach, the sidebar says so; this says only a catch-up. */}
+              {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              <BackgroundWorkButton
+                work={work}
+                onSubagent={openCall}
+                onCommand={
+                  show &&
+                  ((item) => item.task && show(commandPage(session.id, item.task, item.title)))
                 }
-              >
-                <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sheetTitle={sessionTitle(session)}>
-                <SessionMenuItems
-                  session={session}
-                  agent={agent}
-                  node={node}
-                  process={
-                    agent?.processes ? (
-                      <ProcessLabel client={client} session={session.id} />
-                    ) : undefined
+              />
+              <AgentAppPanelTrigger />
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="relative touch-target"
+                      aria-label={t("session.menu")}
+                    />
                   }
-                  onAction={actions}
-                  more={menu}
-                />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        }
-        {...(project
-          ? {
-              project,
-              projectHref: routeHref({
-                kind: "project",
-                path: project.path,
-                ...(routeNode ? { node: routeNode } : {}),
-              }),
-            }
-          : {})}
-      />
-      {machine && (
-        <HandoffDialog
-          open={handingOff}
-          onOpenChange={setHandingOff}
+                >
+                  <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sheetTitle={sessionTitle(session)}>
+                  <SessionMenuItems
+                    session={session}
+                    agent={agent}
+                    node={node}
+                    process={
+                      agent?.processes ? (
+                        <ProcessLabel client={client} session={session.id} />
+                      ) : undefined
+                    }
+                    onAction={actions}
+                    more={menu}
+                  />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
+          {...(project
+            ? {
+                project,
+                projectHref: routeHref({
+                  kind: "project",
+                  path: project.path,
+                  ...(routeNode ? { node: routeNode } : {}),
+                }),
+              }
+            : {})}
+        />
+        {machine && (
+          <HandoffDialog
+            open={handingOff}
+            onOpenChange={setHandingOff}
+            client={client}
+            session={session.id}
+            machine={machine}
+          />
+        )}
+        {welcome && temporary && <HandoffWelcome device={temporary} machine={machine} />}
+        <ShareDialog
+          open={sharing}
+          onOpenChange={setSharing}
           client={client}
           session={session.id}
-          machine={machine}
+          title={sessionTitle(session)}
+          reach={reach}
+          shares={shares.filter((s) => s.session === session.id)}
+          items={items}
+          scope={scope}
+          onSelect={(kind) => {
+            setSelecting(true);
+            setFromOnly(kind === "from");
+            if (kind !== "from") setSelectionMode(kind);
+            setSelection([]);
+          }}
         />
-      )}
-      {welcome && temporary && <HandoffWelcome device={temporary} machine={machine} />}
-      <ShareDialog
-        open={sharing}
-        onOpenChange={setSharing}
-        client={client}
-        session={session.id}
-        title={sessionTitle(session)}
-        reach={reach}
-        shares={shares.filter((s) => s.session === session.id)}
-        items={items}
-        scope={scope}
-        onSelect={(kind) => {
-          setSelecting(true);
-          setFromOnly(kind === "from");
-          if (kind !== "from") setSelectionMode(kind);
-          setSelection([]);
-        }}
-      />
-      <ShareSelectionContext value={selectionContext}>
-        <ImageOverlay rows={shown} dock={composerBox(false)}>
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            {epoch.length === 0 ? (
-              <TranscriptLoading
-                client={client}
-                session={session.id}
-                arrived={arrived}
-                // Out of reach, it waits for its machine rather than loads.
-                label={
-                  link === undefined
-                    ? t("session.loading")
-                    : t("session.waiting", { name: machineName })
-                }
-              />
-            ) : (
-              <TranscriptReading client={client} session={session.id} />
-            )}
-            <CommandFollowers client={client} session={session.id} />
-            <SubagentsContext value={subagents}>
-              <TasksContext value={taskIndex}>
-                <MessageScrollerProvider autoScroll>
-                  <EndOnSend last={lastUser(shown)} sends={sends} />
-                  <ScrollHandle into={scrollToRow} />
-                  <MessageScroller className="min-h-0 flex-1">
-                    <MessageScrollerViewport
-                      aria-label={t("session.conversation")}
-                      lang={contentLang}
-                    >
-                      <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
-                        {shown.map((row) => (
-                          <ConversationRow
-                            key={row.kind === "turn" ? row.id : row.entry.id}
-                            row={row}
-                            last={row === last}
-                            asking={row === last ? asking : noAsks}
-                            since={row === last ? since : undefined}
-                            connection={row === last ? link : undefined}
-                            // A conversation its agent has yet to write down
-                            // has nothing to copy.
-                            onFork={agent?.fork && session.native ? fork : undefined}
-                            onEdit={
-                              row.kind === "user" && editable.has(row.entry.id) ? edit : undefined
-                            }
-                          />
-                        ))}
-                        {pending.map((u) => (
-                          <MessageScrollerItem key={u.id} messageId={`unsent:${u.id}`}>
-                            <PendingMessage
-                              unsent={u}
-                              waiting={link !== undefined ? machineName : undefined}
-                              {...(kept && {
-                                onEdit: () => {
-                                  kept.remove(u.id);
-                                  composer.current?.load(u.text, u.attachments, u.waiting);
-                                },
-                              })}
-                            />
-                          </MessageScrollerItem>
-                        ))}
-                        {sessionReviews.map((review) => (
-                          <MessageScrollerItem
-                            key={`review:${review.id}`}
-                            messageId={`review:${review.id}`}
-                          >
-                            <ReviewWaiting review={review} />
-                          </MessageScrollerItem>
-                        ))}
-                        {current && (
-                          <MessageScrollerItem key={current.id} messageId={current.id}>
-                            <RequestWaiting request={current} />
-                          </MessageScrollerItem>
-                        )}
-                        {(working || session.retry) && (
-                          <MessageScrollerItem>
-                            {summarizing ? (
-                              <MessageDivider running>{t("compaction.running")}</MessageDivider>
-                            ) : (
-                              <PendingTurn since={since} />
-                            )}
-                          </MessageScrollerItem>
-                        )}
-                        {session.quietSinceMs !== 0n && session.state !== SessionState.IDLE && (
-                          <MessageScrollerItem>
-                            <Marker role="status">
-                              <MarkerContent>
-                                {t("session.quiet", {
-                                  since: clock(Number(session.quietSinceMs)),
-                                  stop: clock(Number(session.stopAtMs)),
-                                })}
-                              </MarkerContent>
-                            </Marker>
-                          </MessageScrollerItem>
-                        )}
-                        {notice && (
-                          <MessageScrollerItem>
-                            {notice.failed ? (
-                              <TurnFailure
-                                outcome={session.lastTurn!}
-                                title={t(notice.key)}
-                                onChooseModel={() => setModelOpen(true)}
-                                onStop={() =>
-                                  void commands
-                                    .stopSession(session.id)
-                                    .then((out) =>
-                                      setModelError(out.accepted ? undefined : out.message),
-                                    )
-                                }
-                              />
-                            ) : (
-                              <Marker role="status">
-                                <MarkerContent>{t(notice.key)}</MarkerContent>
-                              </Marker>
-                            )}
-                          </MessageScrollerItem>
-                        )}
-                      </AgentAppColumn>
-                    </MessageScrollerViewport>
-                    {base > 0n && (
-                      <MessageScrollerLoadEarlier
-                        loading={loading}
-                        loadingLabel={t("session.loadingEarlier")}
-                        onClick={loadEarlier}
-                      >
-                        {t("session.earlier")}
-                      </MessageScrollerLoadEarlier>
-                    )}
-                    <MessageScrollerButton
-                      direction="end"
-                      summary={scrollerSummary(
-                        queue.entries.length,
-                        requests.reduce(
-                          (n, r) =>
-                            n + (r.kind.case === "questions" ? r.kind.value.questions.length : 0),
-                          0,
-                        ),
-                        requests.filter((r) => r.kind.case === "permission").length,
-                      )}
-                      labels={
-                        {
-                          scrollToEnd: t("scroller.end"),
-                          scrollToStart: t("scroller.start"),
-                        } satisfies MessageScrollerButtonLabels
-                      }
-                    />
-                  </MessageScroller>
-                </MessageScrollerProvider>
-              </TasksContext>
-            </SubagentsContext>
-            {selecting && fromOnly && (
-              <AgentAppDock>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm">{t("guest.from")}</span>
-                  <Button variant="ghost" size="sm" onClick={() => setSelecting(false)}>
-                    {t("dialog.cancel")}
-                  </Button>
-                </div>
-              </AgentAppDock>
-            )}
-            {selecting && !fromOnly && (
-              <ShareSelectionBar
-                count={selected.length}
-                mode={selectionMode}
-                onMode={(mode) => {
-                  setSelection(
-                    mode === "pick"
-                      ? selected
-                      : selected.length > 1
-                        ? [selected[0]!, selected.at(-1)!]
-                        : selected,
-                  );
-                  setSelectionMode(mode);
-                }}
-                onCancel={() => setSelecting(false)}
-                onShare={() => {
-                  setScope({ kind: selectionMode, ids: selected });
-                  setSharing(true);
-                }}
-              />
-            )}
-            <AgentAppDock {...(selecting ? { className: "hidden" } : {})}>
-              {kept && (
-                <UnsentMessages
+        <ShareSelectionContext value={selectionContext}>
+          <ImageOverlay rows={shown} dock={composerBox(false)}>
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              {epoch.length === 0 ? (
+                <TranscriptLoading
+                  client={client}
                   session={session.id}
-                  machine={machineName}
-                  unsent={unsent}
-                  onSend={(id) => kept.send(id)}
-                  onRemove={(id) => kept.remove(id)}
-                  onLoad={(text, attachments, waiting) =>
-                    composer.current?.load(text, attachments, waiting)
+                  arrived={arrived}
+                  // Out of reach, it waits for its machine rather than loads.
+                  label={
+                    link === undefined
+                      ? t("session.loading")
+                      : t("session.waiting", { name: machineName })
                   }
                 />
+              ) : (
+                <TranscriptReading client={client} session={session.id} />
               )}
-              <QueuedMessages
-                session={session}
-                queue={queue.entries}
-                commands={commands}
-                onLoad={(text, attachments) => composer.current?.load(text, attachments)}
-              />
-              {composerBox(true)}
-            </AgentAppDock>
-          </div>
-        </ImageOverlay>
-      </ShareSelectionContext>
-    </MentionHere>
+              <CommandFollowers client={client} session={session.id} />
+              <SubagentsContext value={subagents}>
+                <TasksContext value={taskIndex}>
+                  <MessageScrollerProvider autoScroll>
+                    <EndOnSend last={lastUser(shown)} sends={sends} />
+                    <ScrollHandle into={scrollToRow} />
+                    <MessageScroller className="min-h-0 flex-1">
+                      <MessageScrollerViewport
+                        aria-label={t("session.conversation")}
+                        lang={contentLang}
+                      >
+                        <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
+                          {shown.map((row) => (
+                            <ConversationRow
+                              key={row.kind === "turn" ? row.id : row.entry.id}
+                              row={row}
+                              last={row === last}
+                              asking={row === last ? asking : noAsks}
+                              since={row === last ? since : undefined}
+                              connection={row === last ? link : undefined}
+                              // A conversation its agent has yet to write down
+                              // has nothing to copy.
+                              onFork={agent?.fork && session.native ? fork : undefined}
+                              onEdit={
+                                row.kind === "user" && editable.has(row.entry.id) ? edit : undefined
+                              }
+                            />
+                          ))}
+                          {pending.map((u) => (
+                            <MessageScrollerItem key={u.id} messageId={`unsent:${u.id}`}>
+                              <PendingMessage
+                                unsent={u}
+                                waiting={link !== undefined ? machineName : undefined}
+                                {...(kept && {
+                                  onEdit: () => {
+                                    kept.remove(u.id);
+                                    composer.current?.load(u.text, u.attachments, u.waiting);
+                                  },
+                                })}
+                              />
+                            </MessageScrollerItem>
+                          ))}
+                          {sessionReviews.map((review) => (
+                            <MessageScrollerItem
+                              key={`review:${review.id}`}
+                              messageId={`review:${review.id}`}
+                            >
+                              <ReviewWaiting review={review} />
+                            </MessageScrollerItem>
+                          ))}
+                          {current && (
+                            <MessageScrollerItem key={current.id} messageId={current.id}>
+                              <RequestWaiting request={current} />
+                            </MessageScrollerItem>
+                          )}
+                          {(working || session.retry) && (
+                            <MessageScrollerItem>
+                              {summarizing ? (
+                                <MessageDivider running>{t("compaction.running")}</MessageDivider>
+                              ) : (
+                                <PendingTurn since={since} />
+                              )}
+                            </MessageScrollerItem>
+                          )}
+                          {session.quietSinceMs !== 0n && session.state !== SessionState.IDLE && (
+                            <MessageScrollerItem>
+                              <Marker role="status">
+                                <MarkerContent>
+                                  {t("session.quiet", {
+                                    since: clock(Number(session.quietSinceMs)),
+                                    stop: clock(Number(session.stopAtMs)),
+                                  })}
+                                </MarkerContent>
+                              </Marker>
+                            </MessageScrollerItem>
+                          )}
+                          {notice && (
+                            <MessageScrollerItem>
+                              {notice.failed ? (
+                                <TurnFailure
+                                  outcome={session.lastTurn!}
+                                  title={t(notice.key)}
+                                  onChooseModel={() => setModelOpen(true)}
+                                  onStop={() =>
+                                    void commands
+                                      .stopSession(session.id)
+                                      .then((out) =>
+                                        setModelError(out.accepted ? undefined : out.message),
+                                      )
+                                  }
+                                />
+                              ) : (
+                                <Marker role="status">
+                                  <MarkerContent>{t(notice.key)}</MarkerContent>
+                                </Marker>
+                              )}
+                            </MessageScrollerItem>
+                          )}
+                        </AgentAppColumn>
+                      </MessageScrollerViewport>
+                      {base > 0n && (
+                        <MessageScrollerLoadEarlier
+                          loading={loading}
+                          loadingLabel={t("session.loadingEarlier")}
+                          onClick={loadEarlier}
+                        >
+                          {t("session.earlier")}
+                        </MessageScrollerLoadEarlier>
+                      )}
+                      <MessageScrollerButton
+                        direction="end"
+                        summary={scrollerSummary(
+                          queue.entries.length,
+                          requests.reduce(
+                            (n, r) =>
+                              n + (r.kind.case === "questions" ? r.kind.value.questions.length : 0),
+                            0,
+                          ),
+                          requests.filter((r) => r.kind.case === "permission").length,
+                        )}
+                        labels={
+                          {
+                            scrollToEnd: t("scroller.end"),
+                            scrollToStart: t("scroller.start"),
+                          } satisfies MessageScrollerButtonLabels
+                        }
+                      />
+                    </MessageScroller>
+                  </MessageScrollerProvider>
+                </TasksContext>
+              </SubagentsContext>
+              {selecting && fromOnly && (
+                <AgentAppDock>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm">{t("guest.from")}</span>
+                    <Button variant="ghost" size="sm" onClick={() => setSelecting(false)}>
+                      {t("dialog.cancel")}
+                    </Button>
+                  </div>
+                </AgentAppDock>
+              )}
+              {selecting && !fromOnly && (
+                <ShareSelectionBar
+                  count={selected.length}
+                  mode={selectionMode}
+                  onMode={(mode) => {
+                    setSelection(
+                      mode === "pick"
+                        ? selected
+                        : selected.length > 1
+                          ? [selected[0]!, selected.at(-1)!]
+                          : selected,
+                    );
+                    setSelectionMode(mode);
+                  }}
+                  onCancel={() => setSelecting(false)}
+                  onShare={() => {
+                    setScope({ kind: selectionMode, ids: selected });
+                    setSharing(true);
+                  }}
+                />
+              )}
+              <AgentAppDock {...(selecting ? { className: "hidden" } : {})}>
+                {kept && (
+                  <UnsentMessages
+                    session={session.id}
+                    machine={machineName}
+                    unsent={unsent}
+                    onSend={(id) => kept.send(id)}
+                    onRemove={(id) => kept.remove(id)}
+                    onLoad={(text, attachments, waiting) =>
+                      composer.current?.load(text, attachments, waiting)
+                    }
+                  />
+                )}
+                <QueuedMessages
+                  session={session}
+                  queue={queue.entries}
+                  commands={commands}
+                  onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                />
+                {composerBox(true)}
+              </AgentAppDock>
+            </div>
+          </ImageOverlay>
+        </ShareSelectionContext>
+      </MentionHere>
+    </NameVia>
   );
 }
 
@@ -938,6 +953,29 @@ const ConversationRow = memo(function ConversationRow({
     </MessageScrollerItem>
   );
 });
+
+// useNameVia names where the turns of a conversation on the Node of
+// nodeKey, with agent, sent their model requests, by the Network's
+// machines as this device knows them.
+function useNameVia(nodeKey: string | undefined, agent: string) {
+  const { nodes, models } = useContext(BridgeNodes);
+  return useMemo(() => {
+    const here = nodes.find((n) => n.entry.key === nodeKey)?.entry.node ?? "";
+    const machines = nodes.flatMap(({ entry }) =>
+      entry.node
+        ? [
+            {
+              node: entry.node,
+              name: entry.name,
+              agents: models.get(entry.key)?.agents ?? [],
+              providers: models.get(entry.key)?.providers ?? [],
+            },
+          ]
+        : [],
+    );
+    return (via: Parameters<typeof viaName>[0]) => viaName(via, { node: here, agent }, machines);
+  }, [nodes, models, nodeKey, agent]);
+}
 
 const lastUser = (rows: Row[]) => rows.findLast((r) => r.kind === "user")?.entry.id;
 
