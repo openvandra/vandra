@@ -16,7 +16,9 @@ content-reading routers. Restarts must return the same identity and capabilities
 `route` receives `{candidates, previous?, pick, content?}`. Candidates have stable
 opaque SHA-256 ids and name their Node, agent, provider (absent for its own
 sign-in), and model (absent for its default). `reachable` is a discovery
-observation, omitted when unknown. `limits` contains locally observed provider
+observation, omitted when unknown. A reachable Node that no longer advertises
+an engine or provider makes that upstream unavailable; a previous custom model
+is retained while its engine and provider remain available. `limits` contains locally observed provider
 windows; `price` contains an advertised model's price string, when available.
 Remote limits and upstream latency are not exposed by existing discovery and
 are omitted. No account secrets are sent. `previous` is the previous user turn's
@@ -39,7 +41,8 @@ the user's pick. Calls are serialized without queues. Processes restart on
 demand with exponential backoff from three to thirty seconds. Requests/replies
 are bounded below 8 MiB, candidates at 4096 and fallbacks at 16. Candidate ids
 are exactly 64 lowercase hexadecimal characters. A request too large to route
-uses the user's pick; content is never silently truncated.
+uses the user's pick; candidate snapshots exceeding the count bound do too.
+Content and candidate snapshots are never silently truncated.
 
 Sticky retains the previous upstream if its reachability is healthy or unknown.
 Only explicit unreachability triggers failover to the first reachable candidate,

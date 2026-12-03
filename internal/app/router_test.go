@@ -82,3 +82,42 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 		t.Fatalf("answer not recorded: %+v", via)
 	}
 }
+
+func TestRouterCandidatesDistinguishAnUnavailableEngineFromItsNode(t *testing.T) {
+	one, _, oneNodes, twoNodes := newNodeFixtures(t, withBridges(t))
+	id, _ := bridgeTo(t, one, twoNodes.self, "missing", "")
+	pick := one.storedProvider(id)
+	previous := &apppb.TurnVia{Node: twoNodes.self.String(), Agent: "gate", Model: "custom-model"}
+	candidates, _ := one.app.routerCandidates(one.ctx, pick, "picked-model", previous)
+	sawPick, sawPrevious := false, false
+	for _, c := range candidates {
+		if c.ID == candidateOf(pick, "picked-model").ID {
+			sawPick = true
+			if c.Reachable == nil || *c.Reachable {
+				t.Fatal("missing engine reported reachable because its Node answered")
+			}
+		}
+		if c.ID == viaCandidate(previous) {
+			sawPrevious = true
+			if c.Reachable == nil || !*c.Reachable {
+				t.Fatal("available previous engine lost its custom model")
+			}
+		}
+	}
+	if !sawPick || !sawPrevious {
+		t.Fatal("known upstreams missing from candidates")
+	}
+	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
+		return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: []*apppb.LimitWindow{{Id: "five_hour", Label: "5 hours", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	previous = &apppb.TurnVia{Node: oneNodes.self.String(), Agent: "gate"}
+	candidates, _ = one.app.routerCandidates(one.ctx, pick, "picked-model", previous)
+	for _, c := range candidates {
+		if c.ID == viaCandidate(previous) && len(c.Limits) == 0 {
+			t.Fatal("keeping the previous candidate dropped its observed limits")
+		}
+	}
+
+}

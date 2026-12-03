@@ -34,11 +34,18 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	list := []router.Candidate{candidateOf(pick, model)}
+	overflow := false
 	choices := map[string]*routedUpstream{list[0].ID: {provider: pick, model: model}}
 	add := func(c router.Candidate, p *apppb.Provider) {
 		if _, ok := choices[c.ID]; ok {
 			for i := range list {
 				if list[i].ID == c.ID {
+					if len(c.Limits) == 0 {
+						c.Limits = list[i].Limits
+					}
+					if len(c.Price) == 0 {
+						c.Price = list[i].Price
+					}
 					list[i] = c
 					break
 				}
@@ -46,6 +53,7 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 			return
 		}
 		if len(list) >= router.MaxCandidates {
+			overflow = true
 			return
 		}
 		list = append(list, c)
@@ -57,6 +65,19 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 		nodes = append(nodes, a.Nodes.Others()...)
 	}
 	status := map[string]*bool{}
+	allowed := map[string]bool{}
+	knownNodes := map[string]bool{}
+	for _, n := range nodes {
+		knownNodes[n.ID.String()] = true
+	}
+	observed := func(c router.Candidate) *bool {
+		health := status[c.Node]
+		if health == nil || !*health {
+			return health
+		}
+		available := allowed[upstreamID(c.Node, c.Agent, c.Provider, "")]
+		return &available
+	}
 	for _, n := range nodes {
 		if ctx.Err() != nil {
 			break
@@ -74,6 +95,7 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 		}
 		for _, e := range engines.GetEngines() {
 			appendModels := func(provider string, models []string, catalog []*apppb.Model) {
+				allowed[upstreamID(n.ID.String(), e.GetAgent(), provider, "")] = true
 				p := &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: n.ID.String(), Engine: e.GetAgent(), EngineProvider: provider}
 				// The empty model preserves an engine's native default.
 				ids := []string{""}
@@ -132,23 +154,24 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 			return
 		}
 		c := candidateOf(p, model)
-		c.Reachable = status[p.GetNode()]
+		c.Reachable = observed(c)
 		if _, ok := choices[c.ID]; !ok {
 			add(c, p)
 		}
 	})
-	if previous != nil {
-		if reachable, known := status[previous.GetNode()]; known && reachable != nil && !*reachable {
-			p := &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: previous.GetNode(), Engine: previous.GetAgent(), EngineProvider: previous.GetProvider()}
-			c := candidateOf(p, previous.GetModel())
-			c.Reachable = reachable
-			add(c, p)
-		}
+	if previous != nil && knownNodes[previous.GetNode()] {
+		p := &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: previous.GetNode(), Engine: previous.GetAgent(), EngineProvider: previous.GetProvider()}
+		c := candidateOf(p, previous.GetModel())
+		c.Reachable = observed(c)
+		add(c, p)
 	}
 	for i := range list {
 		if list[i].Reachable == nil {
-			list[i].Reachable = status[list[i].Node]
+			list[i].Reachable = observed(list[i])
 		}
+	}
+	if overflow {
+		return nil, choices
 	}
 	return list, choices
 }
