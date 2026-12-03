@@ -6,13 +6,13 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { CopyButton, type CopyButtonLabels } from "@/components/copy-button";
+import { ToolCallData } from "@/components/tool-call-data";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "../shared/messages.ts";
 import { downloads, installCommand, joinLink } from "./addMachine.ts";
-import { Code } from "./Code.tsx";
 import { SetupStep, SetupSteps } from "./SetupSteps.tsx";
 import { clock } from "./turns.ts";
 import { useExpiry } from "./useExpiry.ts";
@@ -84,11 +84,16 @@ export function AddMachinePage({ client }: { client: Remote }) {
             <SetupSteps>
               <SetupStep n={1} title={t("add.run")}>
                 {link ? (
-                  <Code
-                    code={installCommand(link)}
+                  <ToolCallData
+                    value={installCommand(link)}
                     language="shellscript"
                     title={t("add.terminal")}
                     note={t("add.runNote")}
+                    labels={{
+                      copy: t("code.copy"),
+                      copied: t("turn.copied"),
+                      failed: t("copy.failed"),
+                    }}
                   />
                 ) : (
                   invite &&
