@@ -8,7 +8,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app/acp"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 const (

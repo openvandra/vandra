@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // seeding is a run to start from its caller's own Claude Code record.

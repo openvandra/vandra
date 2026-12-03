@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Codex's subagents each run in a thread of their own, which a call of the

@@ -1,6 +1,6 @@
 package agentcatalog
 
-import "github.com/Bowl42/vandra/internal/app/internal/apppb"
+import "github.com/Bowl42/vandra/internal/apppb"
 
 const (
 	native   = apppb.InstallMethod_INSTALL_METHOD_NATIVE

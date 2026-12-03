@@ -13,7 +13,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // A transcript first opened with much to read is shown from its end at

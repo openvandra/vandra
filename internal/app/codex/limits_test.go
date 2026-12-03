@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 const limitUpdate = `{"rateLimits":{"limitId":"codex","primary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":93,"windowDurationMins":10080,"resetsAt":1900000000},"credits":{"hasCredits":true,"unlimited":false,"balance":"10"},"planType":"plus"}}`

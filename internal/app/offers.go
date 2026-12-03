@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Commanded is an agent that offers commands: messages starting with "/"

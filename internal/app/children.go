@@ -4,7 +4,7 @@ import (
 	"sync"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // childIndex holds the sessions of this Node by the URI of the session

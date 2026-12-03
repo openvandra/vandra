@@ -31,6 +31,12 @@ func goImportAllowed(from, to string) bool {
 	if t == "" || f == t {
 		return true
 	}
+	if f == "exit" || f == "bridge" {
+		return (t == "apppb" && to == facade(t)) || (f == "exit" && t == "bridge" && to == facade(t))
+	}
+	if f == "app" && (t == "exit" || t == "bridge" || t == "apppb") {
+		return to == facade(t)
+	}
 	switch f {
 	case "cmd", "scripts", "test":
 		return true

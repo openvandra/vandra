@@ -5,7 +5,7 @@ package agentops
 import (
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // The bounds of operations, as app.proto states them.

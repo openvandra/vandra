@@ -432,7 +432,7 @@ const file_vandra_app_v1_provider_sync_proto_rawDesc = "" +
 	"\x10ProvidersChanged\"6\n" +
 	"\x0fProviderRemoved\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x13\n" +
-	"\x05at_ms\x18\x02 \x01(\x03R\x04atMsB6Z4github.com/Bowl42/vandra/internal/app/internal/apppbb\x06proto3"
+	"\x05at_ms\x18\x02 \x01(\x03R\x04atMsB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_provider_sync_proto_rawDescOnce sync.Once

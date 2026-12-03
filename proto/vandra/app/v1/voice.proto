@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
-option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 // Dictation: a device streams what its microphone hears to a Node, which
 // has a speech recognition engine make out the words and sends them back

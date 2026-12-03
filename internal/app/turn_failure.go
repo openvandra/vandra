@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // ErrEarlierWork refuses different settings while an earlier process may

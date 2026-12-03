@@ -27,7 +27,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // These tests drive a real Codex (scripts/test-codex.sh runs them in

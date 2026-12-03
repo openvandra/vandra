@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // isCompact says whether text typed as a message asks for a compaction;

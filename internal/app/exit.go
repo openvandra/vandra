@@ -1,0 +1,50 @@
+package app
+
+import (
+	"context"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/Bowl42/vandra/internal/exit"
+)
+
+type exitAdapter struct{ a *App }
+
+func (a *App) exitServer() exit.Server {
+	b := exitAdapter{a}
+	return exit.Server{Grants: b, Engines: b, Providers: b, Limits: b, Catalog: b}
+}
+func (b exitAdapter) Peer(peer keywire.Peer) error {
+	if !b.a.networkNode(peer) {
+		return &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes bridge turns"}
+	}
+	return nil
+}
+func (b exitAdapter) Open(peer keywire.Peer, o *apppb.EngineOpen) error {
+	if !validAgentID(o.GetAgent()) || o.GetProvider() != "" && !validID(o.GetProvider()) || o.GetSession() != "" && !b.a.sessionOf(peer.Node, o.GetSession()) {
+		return invalid("malformed bridge")
+	}
+	return nil
+}
+func (b exitAdapter) Use(ctx context.Context, agent, id string) error {
+	return b.a.srv.Update(ctx, func(tx state.Tx) error { return mayUse(tx, agent, apppb.AgentUse_AGENT_USE_BRIDGE) })
+}
+func (b exitAdapter) Engine(agent string) bridge.Engine {
+	e, _ := as[Engine](b.a.agent(agent))
+	return e
+}
+func (a *App) engine(ctx context.Context, agent, id string) (Engine, *Provider, error) {
+	return a.exitServer().Resolve(ctx, agent, id)
+}
+func (a *App) engines(ctx context.Context) *apppb.Engines { return a.exitServer().List(ctx) }
+func (a *App) serveRemoteBridge(ctx context.Context, p keywire.Peer, head []byte, ch state.Channel) error {
+	return a.exitServer().ServeRemote(ctx, p, head, ch)
+}
+
+type engineLister struct{ a *App }
+
+func (q engineLister) Query(ctx context.Context, p keywire.Peer, args []byte) ([]byte, error) {
+	return (exit.Lister{Server: q.a.exitServer()}).Query(ctx, p, args)
+}

@@ -132,7 +132,7 @@ const file_vandra_app_v1_election_proto_rawDesc = "" +
 	"\x05chore\x18\x01 \x01(\tR\x05chore\"7\n" +
 	"\tNodeBuild\x12\x14\n" +
 	"\x05built\x18\x01 \x01(\x03R\x05built\x12\x14\n" +
-	"\x05ready\x18\x02 \x01(\tR\x05readyB6Z4github.com/Bowl42/vandra/internal/app/internal/apppbb\x06proto3"
+	"\x05ready\x18\x02 \x01(\tR\x05readyB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_election_proto_rawDescOnce sync.Once

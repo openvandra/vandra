@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // sessionKeyPrefix starts a bridge key given to one session: the session's

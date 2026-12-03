@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // rewind takes an idle session back to before one of its user's messages:

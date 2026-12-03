@@ -4596,7 +4596,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"expires_ms\x18\x04 \x01(\x03R\texpiresMs\"K\n" +
 	"\x12PluginSignInResult\x12\x1b\n" +
 	"\tsigned_in\x18\x01 \x01(\bR\bsignedIn\x12\x18\n" +
-	"\aproblem\x18\x02 \x01(\tR\aproblemB6Z4github.com/Bowl42/vandra/internal/app/internal/apppbb\x06proto3"
+	"\aproblem\x18\x02 \x01(\tR\aproblemB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_agent_plugin_proto_rawDescOnce sync.Once

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // AskPrefix starts a prompt that makes the agent ask before it runs the

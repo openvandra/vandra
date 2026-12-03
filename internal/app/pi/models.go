@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // askWait bounds asking a pi without a session what it offers.

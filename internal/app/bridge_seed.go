@@ -8,7 +8,8 @@ import (
 	"os"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -86,5 +87,5 @@ func sendSeed(ctx context.Context, ch state.Channel, seed func(context.Context) 
 	if err != nil {
 		return err
 	}
-	return writeChunked(ctx, ch, b)
+	return bridge.WriteChunked(ctx, ch, b)
 }

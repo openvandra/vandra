@@ -10,8 +10,8 @@ import (
 	"github.com/Bowl42/modelwire/dialect/anthropic"
 	"github.com/Bowl42/modelwire/dialect/openai/responses"
 	"github.com/Bowl42/modelwire/neutral"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // answerFunc answers a turn, sending its events until one ends it.

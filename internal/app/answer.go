@@ -3,7 +3,7 @@ package app
 import (
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // maxAnswerText bounds an answer typed to a question.

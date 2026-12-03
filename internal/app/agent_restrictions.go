@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // useOf is how queued message m is run: a guest's, the Node's own resume,

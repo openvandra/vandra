@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // scopedAccountEngine gives the synthetic engine a Claude account's capability.

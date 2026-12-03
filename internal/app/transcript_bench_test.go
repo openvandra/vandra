@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // jsonAgent's transcript lines are JSON objects of one item each, decoded

@@ -21945,7 +21945,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x12BrowserMediaSource\x12$\n" +
 	" BROWSER_MEDIA_SOURCE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bBROWSER_MEDIA_SOURCE_DEVICE\x10\x01\x12\x1d\n" +
-	"\x19BROWSER_MEDIA_SOURCE_FILE\x10\x02B6Z4github.com/Bowl42/vandra/internal/app/internal/apppbb\x06proto3"
+	"\x19BROWSER_MEDIA_SOURCE_FILE\x10\x02B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_app_proto_rawDescOnce sync.Once

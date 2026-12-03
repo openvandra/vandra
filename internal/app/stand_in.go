@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // usedProvider is a provider a session chose, with its model, and when.

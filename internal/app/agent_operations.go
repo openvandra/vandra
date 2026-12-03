@@ -16,7 +16,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
 	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
 	"github.com/Bowl42/vandra/internal/app/internal/agentops"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 

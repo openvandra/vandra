@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 var nodeEnv = []string{"PATH=/bin", "ANTHROPIC_API_KEY=node-key", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDECODE=1", "ANTHROPIC_MODEL=m"}

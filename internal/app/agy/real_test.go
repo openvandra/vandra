@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // These tests drive a real agy (scripts/test-agy.sh runs them in Docker)

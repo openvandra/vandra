@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Waker is an Agent whose sessions may begin a turn on their own while the

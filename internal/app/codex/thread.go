@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // level is how Codex runs at one of Vandra's permission levels.

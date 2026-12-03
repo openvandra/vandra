@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // withDefaults fills in what in leaves out, for c, from the override of

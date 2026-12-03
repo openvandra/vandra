@@ -2364,7 +2364,7 @@ const file_vandra_app_v1_agent_manage_proto_rawDesc = "" +
 	"\x15AGENT_PHASE_SUCCEEDED\x10\x04\x12\x16\n" +
 	"\x12AGENT_PHASE_FAILED\x10\x05\x12\x18\n" +
 	"\x14AGENT_PHASE_CANCELED\x10\x06\x12\x1b\n" +
-	"\x17AGENT_PHASE_INTERRUPTED\x10\aB6Z4github.com/Bowl42/vandra/internal/app/internal/apppbb\x06proto3"
+	"\x17AGENT_PHASE_INTERRUPTED\x10\aB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_agent_manage_proto_rawDescOnce sync.Once

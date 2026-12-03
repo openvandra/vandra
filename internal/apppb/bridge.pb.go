@@ -1728,7 +1728,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x16BRIDGE_ERROR_KIND_AUTH\x10\x03\x12\x1a\n" +
 	"\x16BRIDGE_ERROR_KIND_BUSY\x10\x04\x12\x1d\n" +
 	"\x19BRIDGE_ERROR_KIND_REFUSED\x10\x05\x12\x1c\n" +
-	"\x18BRIDGE_ERROR_KIND_FAILED\x10\x06B6Z4github.com/Bowl42/vandra/internal/app/internal/apppbb\x06proto3"
+	"\x18BRIDGE_ERROR_KIND_FAILED\x10\x06B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_bridge_proto_rawDescOnce sync.Once

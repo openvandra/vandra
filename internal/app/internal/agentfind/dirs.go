@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // dir is a directory searched, and how it came to be.

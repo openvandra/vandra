@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // steerWait bounds how long a message waits for the running turn to take

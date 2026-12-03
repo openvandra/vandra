@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Pricing the calls of a long ledger: many models' calls of every size,

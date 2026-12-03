@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // PlanPrefix asks for a plan of its comma-separated steps: the fake agent

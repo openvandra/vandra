@@ -13,8 +13,8 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // These tests run agy as a fake ACP agent: the test binary, with fakeEnv

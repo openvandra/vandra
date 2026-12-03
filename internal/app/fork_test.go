@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // noFork is an agent that cannot continue a copy of a conversation.

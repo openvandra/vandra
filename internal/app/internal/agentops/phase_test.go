@@ -3,7 +3,7 @@ package agentops
 import (
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestEndedOperationsNeverMove(t *testing.T) {

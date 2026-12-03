@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // A row is written as a process comes, changes by more than a little or

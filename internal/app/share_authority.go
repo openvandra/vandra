@@ -8,7 +8,7 @@ import (
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func (a *App) Accept(ctx context.Context, q keywire.AcceptRequest) ([]byte, error) {

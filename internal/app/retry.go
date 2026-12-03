@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // defaultRetryDelays are how long the Node waits before each resume of a

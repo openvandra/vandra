@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
-option go_package = "github.com/Bowl42/vandra/internal/app/internal/apppb";
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 // Collection "update" holds one row, "update": the build this Node runs
 // and the newest signed release for it. Required releases install when

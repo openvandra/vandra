@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // PermissionChanger is an Agent that can change the level of a session

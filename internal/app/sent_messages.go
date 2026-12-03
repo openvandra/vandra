@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Each sender keeps 64 outcomes per session, matching the web outbox's

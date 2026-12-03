@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // askTool is Claude Code's tool for asking the user questions. It runs

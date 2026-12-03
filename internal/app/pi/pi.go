@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // minVersion is the oldest pi whose RPC mode, session files and

@@ -1,0 +1,81 @@
+package app
+
+import (
+	"context"
+	"maps"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/Bowl42/vandra/internal/exit"
+	"google.golang.org/protobuf/proto"
+)
+
+func (b exitAdapter) Resolve(ctx context.Context, agent, id string) (*bridge.Provider, error) {
+	var p *Provider
+	err := b.a.srv.Update(ctx, func(tx state.Tx) error {
+		stored, err := loadProvider(tx, id)
+		if isNotFound(err) {
+			return &state.Rejection{Code: "refused", Message: "the provider is gone"}
+		}
+		if err != nil {
+			return err
+		}
+		if p, err = b.a.engineWith(agent, stored); err != nil {
+			return &state.Rejection{Code: "refused", Message: err.Error()}
+		}
+		return nil
+	})
+	return p, err
+}
+func (b exitAdapter) With(agent string, p *apppb.Provider) (*bridge.Provider, error) {
+	return b.a.engineWith(agent, p)
+}
+func (b exitAdapter) Stored(ctx context.Context) []*apppb.Provider {
+	var out []*apppb.Provider
+	_ = b.a.eachEntity(ctx, providers, func(data []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(data, p) == nil {
+			out = append(out, p)
+		}
+	})
+	return out
+}
+func (b exitAdapter) Models() map[string][]*apppb.Model {
+	b.a.mu.Lock()
+	defer b.a.mu.Unlock()
+	return maps.Clone(b.a.models)
+}
+func (b exitAdapter) Offered() []exit.Offered {
+	var out []exit.Offered
+	for _, o := range b.a.offeredNow() {
+		out = append(out, exit.Offered{ID: o.ID, Name: o.Name})
+	}
+	return out
+}
+func (b exitAdapter) BridgeLimits(agent string, p *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
+	return b.a.bridgeLimits(agent, p)
+}
+func (b exitAdapter) AnswersBridges(ctx context.Context, agent string) (bool, bool) {
+	return b.a.answersBridges(ctx, agent)
+}
+
+// answersBridges says whether agent's restrictions allow bridged turns,
+// and whether its own sign-in can answer them: not while it is signed out
+// or its own configuration is off.
+func (a *App) answersBridges(ctx context.Context, agent string) (allowed, own bool) {
+	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+		if mayUse(tx, agent, apppb.AgentUse_AGENT_USE_BRIDGE) != nil {
+			return nil
+		}
+		allowed = true
+		off, err := ownOff(tx, agent)
+		if err != nil || off {
+			return err
+		}
+		row, err := loadAgent(tx, agent)
+		own = err == nil && row.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT
+		return nil
+	})
+	return allowed, own
+}

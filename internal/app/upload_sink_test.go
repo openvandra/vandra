@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // synthetic is a file of size bytes, made a chunk at a time: its chunk

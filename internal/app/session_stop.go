@@ -6,7 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // maxStops bounds the sessions whose processes are asked to stop or start

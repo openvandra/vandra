@@ -8,7 +8,7 @@ import (
 	"unicode"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // maxSkills bounds the skills kept from one skills/list response, whose

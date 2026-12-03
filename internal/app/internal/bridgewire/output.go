@@ -5,7 +5,7 @@ import (
 
 	"github.com/Bowl42/modelwire/dialect"
 	"github.com/Bowl42/modelwire/neutral"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func (w *Writer) call(c *apppb.BridgeToolCall) (err error) {

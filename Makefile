@@ -28,7 +28,7 @@ gen:
 	buf generate
 	buf generate --template packages/app/buf.gen.yaml
 
-GENERATED := internal/app/internal/apppb packages/app/src/gen
+GENERATED := internal/apppb packages/app/src/gen
 
 # generated fails if staged generated code differs from the schema: on a
 # clean checkout, as in CI, that is the committed code.

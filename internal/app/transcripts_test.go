@@ -11,8 +11,8 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // listAgent's transcript lines are comma-separated item ids; empty and "!"

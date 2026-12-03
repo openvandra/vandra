@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Installed is an Agent run from a program on disk, which an upgrade

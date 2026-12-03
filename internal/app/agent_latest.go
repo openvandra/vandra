@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 const (

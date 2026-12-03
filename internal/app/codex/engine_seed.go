@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // seed gives the run's thread the conversation so far as its own history,

@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // reservedTools are names Claude Code keeps for tools of its own and

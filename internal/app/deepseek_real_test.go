@@ -17,7 +17,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/claude"
 	"github.com/Bowl42/vandra/internal/app/codex"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // These tests run the real agents against a real model, DeepSeek's, and

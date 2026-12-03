@@ -11,7 +11,8 @@ import (
 	"unicode"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -41,34 +42,7 @@ type Provided interface {
 	ClaudeAccount() bool
 }
 
-// Provider is the provider a turn is to use.
-type Provider struct {
-	// ID is Vandra's, stable while the provider exists.
-	ID   string
-	Name string
-	Kind apppb.ProviderKind
-	// Dialect is the one the agent reaches an endpoint through, of those
-	// it lists in ProviderDialects.
-	Dialect string
-	// BaseURL is an endpoint's, for Dialect, as its target resolves.
-	BaseURL string
-	// CatalogProvider is the model catalog's id of the provider an
-	// endpoint's target names; empty for a relay, an account or a bridge.
-	CatalogProvider string
-	// SecretFile holds the key or token alone, readable only by the user.
-	// Agents hand its path on rather than its content where they can.
-	SecretFile string
-	// Models are the models it offers; none is the agent's own choice.
-	Models []string
-	// ContextWindow is the window, in tokens, of the model answering,
-	// where known, as a bridge's engine tells it: the agent is to compact
-	// within it.
-	ContextWindow int64
-	// Bridged says the endpoint is a bridge, whose requests leave from
-	// another Node: the agent is to send nothing else from this one it can
-	// keep from sending, such as telemetry.
-	Bridged bool
-}
+type Provider = bridge.Provider
 
 // keyFile is where provider p's key is kept, outside the entity store,
 // which every paired device can read: a file written anew for each new

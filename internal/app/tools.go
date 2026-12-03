@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Tool is a tool the Node offers the agent in its sessions. The agent calls

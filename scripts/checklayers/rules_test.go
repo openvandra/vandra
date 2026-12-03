@@ -8,13 +8,17 @@ func TestGoImportAllowed(t *testing.T) {
 		from, to string
 		want     bool
 	}{
+		{m + "internal/exit", m + "internal/app", false},
+		{m + "internal/exit", m + "internal/app/codex", false},
+		{m + "internal/exit", m + "internal/bridge", true},
+		{m + "internal/exit", m + "internal/apppb", true},
 		{m + "internal/app/claude", m + "internal/app", true},
 		{m + "internal/app", "github.com/Bowl42/keywire/go/state", true},
-		{m + "internal/app", m + "internal/app/internal/apppb", true},
+		{m + "internal/app", m + "internal/apppb", true},
 
 		{m + "internal/app", m + "internal/node", false},
 		{m + "internal/app", m + "internal/webui", false},
-		{m + "internal/webui", m + "internal/app/internal/apppb", false},
+		{m + "internal/webui", m + "internal/apppb", false},
 
 		{m + "internal/node", m + "internal/app", true},
 		{m + "internal/node", m + "internal/webui", true},

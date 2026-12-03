@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 const limitEvent = `{"status":"allowed_warning","rateLimitType":"seven_day_opus","utilization":0.93,"resetsAt":1900000000,"unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":1800000000,"status":"allowed"},"seven_day":{"utilization":0.12,"resetsAt":1900000000}}}`

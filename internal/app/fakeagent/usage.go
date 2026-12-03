@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // Model is the model the fake agent pretends to ask by default, one the

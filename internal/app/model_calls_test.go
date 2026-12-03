@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // rows are a session's "model-calls" rows other than its sum, by id.

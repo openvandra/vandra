@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // These tests drive a real omp acp (scripts/test-omp.sh runs them in Docker)

@@ -12,7 +12,7 @@ import (
 
 	"github.com/Bowl42/hark"
 	"github.com/Bowl42/hark/engine/mock"
-	"github.com/Bowl42/vandra/internal/app/internal/apppb"
+	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/coder/websocket"
 )
 
