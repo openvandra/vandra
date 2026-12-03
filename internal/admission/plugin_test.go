@@ -23,6 +23,7 @@ func init() {
 		}
 		os.Exit(0)
 	}
+	configured := false
 	err := Serve(os.Stdin, os.Stdout, func(method string, raw json.RawMessage) (any, error) {
 		if method == "initialize" {
 			id := "example"
@@ -34,10 +35,26 @@ func init() {
 				caps = append(caps, "http")
 			}
 			schema := json.RawMessage(`{"type":"object"}`)
+			if mode == "configured" {
+				schema = json.RawMessage(`{"type":"object","required":["policy"],"properties":{"policy":{"type":"string","maxLength":16}}}`)
+			}
 			if mode == "schema" {
 				schema = json.RawMessage(`{"type":"object","additionalProperties":true}`)
 			}
 			return Identity{ID: id, Name: "Example", Capabilities: caps, Config: schema}, nil
+		}
+		if mode == "configured" {
+			if method == "configure" {
+				var c Configuration
+				if json.Unmarshal(raw, &c) != nil || c.Values["policy"] != "allow" {
+					return nil, errors.New("refused policy")
+				}
+				configured = true
+				return ConfigurationStatus{Secrets: map[string]bool{}}, nil
+			}
+			if method == "verify" {
+				return Decision{Allow: configured}, nil
+			}
 		}
 		if method == "http" {
 			var q HTTPRequest
@@ -277,5 +294,46 @@ func TestSupervisionBackoffAndBusy(t *testing.T) {
 	}
 	if _, err := q.Verify(t.Context(), v); err != nil {
 		t.Fatalf("plugin stopped after busy: %v", err)
+	}
+}
+
+func TestConfiguredProcessMustAcknowledgePolicyAgainAfterRestart(t *testing.T) {
+	p := testPlugin(t, "configured")
+	p.ManageConfiguration()
+	now := time.Unix(1000, 0)
+	p.now = func() time.Time { return now }
+	v := Verification{DevicePublicKey: strings.Repeat("01", 32)}
+	if d, err := p.Verify(t.Context(), v); err == nil || d.Allow {
+		t.Fatal("unconfigured default policy admitted")
+	}
+	values := map[string]any{"policy": "allow"}
+	if _, err := p.Configure(t.Context(), Configuration{Values: values}); err != nil {
+		t.Fatal(err)
+	}
+	if p.ConfigurationActive() {
+		t.Fatal("candidate admitted before Node commit")
+	}
+	if err := p.CommitConfiguration(map[string]any{"policy": "different"}); err == nil {
+		t.Fatal("mismatched Node values admitted")
+	}
+	if err := p.CommitConfiguration(values); err != nil {
+		t.Fatal(err)
+	}
+	child := p.process
+	_ = child.cmd.Process.Kill()
+	waitStopped(t, child)
+	if p.ConfigurationActive() {
+		t.Fatal("dead process still active")
+	}
+	if d, err := p.Verify(t.Context(), v); !errors.Is(err, errBackoff) || d.Allow {
+		t.Fatal("admitted during restart backoff")
+	}
+	now = now.Add(restartDelay)
+	if d, err := p.Verify(t.Context(), v); err != nil || !d.Allow || !p.ConfigurationActive() {
+		t.Fatalf("replay failed: %+v %v", d, err)
+	}
+	p.InvalidateConfiguration()
+	if d, err := p.Verify(t.Context(), v); err == nil || d.Allow {
+		t.Fatal("invalidated policy still admitted")
 	}
 }

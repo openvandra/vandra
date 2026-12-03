@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,8 +38,30 @@ func init() {
 			}
 			return admission.Identity{ID: id, Name: "Synthetic", Capabilities: caps, Config: json.RawMessage(`{"type":"object"}`)}, nil
 		}
+		if method == "configure" {
+			if mode == "refuse-config" {
+				return nil, errors.New("refused")
+			}
+			if mode == "configure-crash-once" {
+				marker := filepath.Join(dir, "configured")
+				if _, err := os.Stat(marker); os.IsNotExist(err) {
+					_ = os.WriteFile(marker, []byte("synthetic"), 0o600)
+					os.Exit(1)
+				}
+			}
+			return admission.ConfigurationStatus{Secrets: map[string]bool{}}, nil
+		}
 		if method == "http" && mode == "http" {
 			return admission.HTTPResponse{Status: 200, Header: map[string][]string{"Access-Control-Allow-Origin": {"https://web.example.test"}}, Body: params}, nil
+		}
+		if mode == "verify-blocked" && method == "verify" {
+			_ = os.WriteFile(filepath.Join(dir, "verifying"), []byte("synthetic"), 0o600)
+			for {
+				if _, err := os.Stat(filepath.Join(dir, "release")); err == nil {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
 		}
 		if mode == "crash-once" {
 			marker := filepath.Join(dir, "crashed")

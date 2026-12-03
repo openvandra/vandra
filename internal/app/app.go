@@ -828,6 +828,9 @@ func (a *App) Collections() []state.Collection {
 	}
 	for _, name := range Volatile {
 		c := state.Collection{Name: name, Mode: state.Owned, Storage: state.Live, Access: state.Members}
+		if name == admissionName {
+			c.View = admissionView{a}
+		}
 		if strings.HasSuffix(name, "/") {
 			c.Prefix = true
 		}

@@ -61,9 +61,14 @@ func registerAdmissionHTTP(mux *http.ServeMux, id identity, a *admissions) {
 				http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 				return
 			}
+			version := plugin.ConfigurationVersion()
 			reply, err := plugin.HTTP(r.Context(), admission.HTTPRequest{Method: r.Method, URI: r.URL.RequestURI(), Host: r.Host, Secure: pairingOverHTTPS(r), RemoteAddr: r.RemoteAddr, Header: admission.BrowserHeaders(r.Header), Body: body})
 			if err != nil {
 				http.Error(w, "admission unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if !v.enabled() || !plugin.ConfigurationCurrent(version) {
+				http.NotFound(w, r)
 				return
 			}
 			for name, values := range reply.Header {

@@ -20461,6 +20461,7 @@ type AdmissionSettings struct {
 	SchemaJson    []byte                 `protobuf:"bytes,4,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
 	ValuesJson    []byte                 `protobuf:"bytes,5,opt,name=values_json,json=valuesJson,proto3" json:"values_json,omitempty"`
 	Secrets       map[string]bool        `protobuf:"bytes,6,rep,name=secrets,proto3" json:"secrets,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Active        bool                   `protobuf:"varint,7,opt,name=active,proto3" json:"active,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20535,6 +20536,13 @@ func (x *AdmissionSettings) GetSecrets() map[string]bool {
 		return x.Secrets
 	}
 	return nil
+}
+
+func (x *AdmissionSettings) GetActive() bool {
+	if x != nil {
+		return x.Active
+	}
+	return false
 }
 
 // Query admission.configure; authorized exactly like password.set.
@@ -22085,7 +22093,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x12ProviderMoveSource\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12;\n" +
-	"\brevision\x18\x03 \x01(\v2\x1f.vandra.app.v1.ProviderRevisionR\brevision\"\x98\x02\n" +
+	"\brevision\x18\x03 \x01(\v2\x1f.vandra.app.v1.ProviderRevisionR\brevision\"\xb0\x02\n" +
 	"\x11AdmissionSettings\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -22094,7 +22102,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"schemaJson\x12\x1f\n" +
 	"\vvalues_json\x18\x05 \x01(\fR\n" +
 	"valuesJson\x12G\n" +
-	"\asecrets\x18\x06 \x03(\v2-.vandra.app.v1.AdmissionSettings.SecretsEntryR\asecrets\x1a:\n" +
+	"\asecrets\x18\x06 \x03(\v2-.vandra.app.v1.AdmissionSettings.SecretsEntryR\asecrets\x12\x16\n" +
+	"\x06active\x18\a \x01(\bR\x06active\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\xe5\x01\n" +

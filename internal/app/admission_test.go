@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 	"strings"
@@ -15,6 +16,8 @@ type fakeAdmission struct {
 	entered chan struct{}
 	release <-chan struct{}
 }
+
+func (f *fakeAdmission) AdmissionInfos() []AdmissionInfo { return nil }
 
 func (f *fakeAdmission) ConfigureAdmission(ctx context.Context, id string, on bool, values []byte, _ map[string]string) (AdmissionInfo, error) {
 	f.calls++
@@ -92,5 +95,37 @@ func TestAdmissionMutationRefusesConcurrentSettingsWithoutQueuing(t *testing.T) 
 		}
 	case <-time.After(time.Second):
 		t.Fatal("settings mutation queued")
+	}
+}
+
+func TestAdmissionViewRejectsTemporaryReaders(t *testing.T) {
+	f := newFixture(t)
+	devices := newFakeDevices()
+	f.app.Devices = devices
+	permanent, temporary := peerOf(1, keywire.RoleMember), peerOf(2, keywire.RoleMember)
+	devices.standings[permanent.Key.String()] = "member"
+	devices.standings[temporary.Key.String()] = "temporary"
+	if err := f.app.SetAdmissionInfo(f.ctx, AdmissionInfo{ID: "example", Enabled: true, Values: []byte(`{"subjects":"synthetic-member"}`), Secrets: map[string]bool{"/secret": true}}); err != nil {
+		t.Fatal(err)
+	}
+	var view state.RowView
+	for _, collection := range f.app.Collections() {
+		if collection.Name == admissionName {
+			view = collection.View
+		}
+	}
+	if view == nil {
+		t.Fatal("admission subscriptions bypass the permanent-device view")
+	}
+	if _, err := view.ViewRows(f.ctx, temporary, admissionName, 0, 16, 8192); rejected(err) != "forbidden" {
+		t.Fatalf("temporary reader: %v", err)
+	}
+	if page, err := view.ViewRows(f.ctx, permanent, admissionName, 0, 16, 8192); err != nil || len(page.Rows) != 1 {
+		t.Fatalf("permanent reader: %+v %v", page, err)
+	}
+	// Standing is checked on subsequent subscription batches as well.
+	devices.standings[permanent.Key.String()] = "temporary"
+	if _, err := view.ViewRows(f.ctx, permanent, admissionName, 0, 16, 8192); rejected(err) != "forbidden" {
+		t.Fatalf("demoted subscriber: %v", err)
 	}
 }

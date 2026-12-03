@@ -118,12 +118,23 @@ configuration intact. The reply and `configuration.status` contain only
 crossing the Node boundary are generic, so a plugin cannot echo a secret into
 client state or logs.
 
-Only permanent paired devices in this Network can configure admission, using
-the same authorization as `password.set`; guests, temporary devices and Nodes
-cannot. The Node atomically writes flags and public values to `admission.json`
-in its own state directory and publishes live `admission` rows to members.
-Secret edits are forwarded directly and never retained by the Node. After a
-restart, the Node replays public values; plugins recover their own secrets.
+Only permanent paired devices in this Network can configure or subscribe to
+admission settings, using the same standing check as `password.set`; guests,
+temporary devices and Nodes cannot. The Node atomically writes flags and public
+values to `admission.json` in its state directory and publishes live `admission`
+rows to permanent devices. Secret edits are forwarded directly and never
+retained by the Node.
+
+Enabled is the saved preference; active means the live process acknowledged
+exactly the Node's saved values. Every edit and enable closes the gate first.
+The Node configures the plugin, persists its public values, then activates the
+acknowledged policy. Any refusal, storage failure or ambiguous process outcome
+keeps admission closed without dropping the enabled preference. Settings show
+“Not active — save again”; saving again must succeed before activation. A
+restarted supervisor replays only its last committed public values before it
+can verify evidence or serve HTTP. Plugins recover their own secrets. The Node
+publishes process health changes, so clients do not infer activity from silence.
+
 Password continues to use `password.set` and is enabled exactly while its
 plugin reports a password hash. It is displayed in the same Joining section.
 

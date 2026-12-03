@@ -71,6 +71,9 @@ func (p *Plugin) HTTP(ctx context.Context, q HTTPRequest) (HTTPResponse, error) 
 		return reply, errors.New("admission: invalid HTTP request")
 	}
 	err := p.use(ctx, true, func(child *process) error {
+		if p.managed.Load() && !p.active.Load() {
+			return errRefused
+		}
 		if !slices.Contains(child.identity.Capabilities, "http") {
 			return errRefused
 		}

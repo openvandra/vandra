@@ -21,21 +21,26 @@ var errBackoff = errors.New("admission: waiting to restart")
 // Plugin supervises an explicitly enabled process. Restarts happen on demand,
 // with exponential backoff; callers never queue behind another operation.
 type Plugin struct {
-	mu       sync.Mutex
-	ctx      context.Context
-	id       string
-	argv     []string
-	env      []string
-	dir      string
-	process  *process
-	retry    time.Time
-	delay    time.Duration
-	now      func() time.Time
-	closed   atomic.Bool
-	enabled  atomic.Bool
-	http     atomic.Bool
-	identity Identity
-	values   map[string]any
+	mu        sync.Mutex
+	ctx       context.Context
+	id        string
+	argv      []string
+	env       []string
+	dir       string
+	process   *process
+	retry     time.Time
+	delay     time.Duration
+	now       func() time.Time
+	closed    atomic.Bool
+	enabled   atomic.Bool
+	http      atomic.Bool
+	identity  Identity
+	values    map[string]any
+	candidate []byte
+	managed   atomic.Bool
+	active    atomic.Bool
+	current   atomic.Pointer[process]
+	version   atomic.Uint64
 }
 
 func Start(ctx context.Context, id string, argv []string, dir string) (*Plugin, error) {
@@ -45,6 +50,7 @@ func Start(ctx context.Context, id string, argv []string, dir string) (*Plugin, 
 		return nil, err
 	}
 	p := &Plugin{ctx: ctx, id: id, argv: append([]string(nil), argv...), env: env, dir: dir, process: child, delay: restartDelay, now: time.Now}
+	p.current.Store(child)
 	p.identity = child.identity
 	p.http.Store(len(child.identity.Capabilities) == 2)
 	if id == "password" {
@@ -73,6 +79,7 @@ func (p *Plugin) Close() {
 }
 
 func (p *Plugin) failed() {
+	p.active.Store(false)
 	if p.process != nil {
 		p.process.Close()
 		p.process = nil
@@ -102,6 +109,10 @@ func (p *Plugin) use(ctx context.Context, reset bool, call func(*process) error)
 			return err
 		}
 		p.process = child
+		p.version.Add(1)
+		p.current.Store(child)
+		p.active.Store(false)
+		p.candidate = nil
 		if !bytes.Equal(child.identity.Config, p.identity.Config) {
 			p.failed()
 			return errors.New("admission: schema changed on restart")
@@ -112,6 +123,8 @@ func (p *Plugin) use(ctx context.Context, reset bool, call func(*process) error)
 				p.failed()
 				return err
 			}
+			p.candidate, _ = json.Marshal(p.values)
+			p.active.Store(true)
 		}
 		if p.id == "password" {
 			on, err := child.PasswordStatus(ctx)
@@ -134,6 +147,9 @@ func (p *Plugin) use(ctx context.Context, reset bool, call func(*process) error)
 func (p *Plugin) Verify(ctx context.Context, v Verification) (Decision, error) {
 	var decision Decision
 	err := p.use(ctx, true, func(child *process) error {
+		if p.managed.Load() && !p.active.Load() {
+			return errRefused
+		}
 		var err error
 		decision, err = child.Verify(ctx, v)
 		return err
@@ -196,10 +212,7 @@ func (p *Plugin) Configure(ctx context.Context, c Configuration) (ConfigurationS
 				return errors.New("admission: invalid secret status")
 			}
 		}
-		// Keep only non-secret values for replay after a process restart.
-		b, _ := json.Marshal(c.Values)
-		p.values = nil
-		_ = json.Unmarshal(b, &p.values)
+		p.candidate, _ = json.Marshal(c.Values)
 		return nil
 	})
 	if err != nil {
@@ -211,4 +224,43 @@ func (p *Plugin) ConfigurationStatus(ctx context.Context) (ConfigurationStatus, 
 	var result ConfigurationStatus
 	err := p.use(ctx, false, func(child *process) error { return child.call(ctx, "configuration.status", struct{}{}, &result) })
 	return result, err
+}
+
+// ManageConfiguration makes verification and HTTP require a committed policy.
+func (p *Plugin) ManageConfiguration() { p.managed.Store(true) }
+
+// InvalidateConfiguration closes the gate before any potentially ambiguous edit.
+func (p *Plugin) InvalidateConfiguration() {
+	p.version.Add(1)
+	p.active.Store(false)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.active.Store(false)
+	p.values = nil
+	p.candidate = nil
+}
+
+// CommitConfiguration admits only the candidate acknowledged by this live process.
+// The Node calls this after its public values have been persisted.
+func (p *Plugin) CommitConfiguration(values map[string]any) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	raw, err := json.Marshal(values)
+	if err != nil || p.process == nil || p.process.stopped.Load() || !bytes.Equal(raw, p.candidate) {
+		return errRefused
+	}
+	p.values = nil
+	_ = json.Unmarshal(raw, &p.values)
+	p.active.Store(true)
+	return nil
+}
+func (p *Plugin) ConfigurationActive() bool {
+	child := p.current.Load()
+	return p.active.Load() && child != nil && !child.stopped.Load() && !p.closed.Load()
+}
+
+// ConfigurationVersion binds an in-flight result to the policy it used.
+func (p *Plugin) ConfigurationVersion() uint64 { return p.version.Load() }
+func (p *Plugin) ConfigurationCurrent(version uint64) bool {
+	return !p.closed.Load() && (!p.managed.Load() || (version == p.version.Load() && p.ConfigurationActive()))
 }

@@ -72,8 +72,9 @@ func (a *admissions) verify(ctx context.Context, p keywire.Pairing) (string, str
 	chosen.tries++
 	a.mu.Unlock()
 	origin, _ := ctx.Value(pairingOrigin{}).(string)
+	version := chosen.plugin.ConfigurationVersion()
 	decision, err := chosen.plugin.Verify(ctx, admission.Verification{Evidence: evidence, DevicePublicKey: p.Key.String(), Origin: origin})
-	if err != nil || !decision.Allow {
+	if err != nil || !decision.Allow || !chosen.enabled() || !chosen.plugin.ConfigurationCurrent(version) {
 		return "", "", false
 	}
 

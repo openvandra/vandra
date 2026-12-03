@@ -385,11 +385,23 @@ func Run(ctx context.Context, cfg Config) error {
 	go listing.run(ctx, func(err error) { cfg.Log.Error("publishing discovery failed", "err", err) })
 	application.ShareTokens = network
 	application.Admission = settings
-	for id := range settings.plugins {
-		if err := application.SetAdmissionInfo(ctx, settings.info(id)); err != nil {
-			return err
-		}
+	if err := application.RefreshAdmission(ctx); err != nil {
+		return err
 	}
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := application.RefreshAdmission(ctx); err != nil && ctx.Err() == nil {
+					cfg.Log.Error("publishing admission status failed")
+				}
+			}
+		}
+	}()
 	application.Password = passwordControl{password, listing.poke}
 	if cfg.hooks != nil && cfg.hooks.password != nil {
 		cfg.hooks.password(application.Password, password)

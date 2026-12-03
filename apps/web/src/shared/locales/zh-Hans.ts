@@ -1,6 +1,7 @@
 import type { MessageKey } from "../messages.ts";
 
 export const zhHans = {
+  "joining.inactive": "尚未生效，请再次保存",
   "joining.entry": "条目 {number}",
   "joining.invalidRow": "请检查第 {row} 行的 {field}",
   "terminal.new": "新建终端",

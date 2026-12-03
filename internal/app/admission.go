@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -13,11 +14,13 @@ const admissionName = "admission"
 type AdmissionInfo struct {
 	ID, Name       string
 	Enabled        bool
+	Active         bool
 	Schema, Values []byte
 	Secrets        map[string]bool
 }
 type Admission interface {
 	ConfigureAdmission(context.Context, string, bool, []byte, map[string]string) (AdmissionInfo, error)
+	AdmissionInfos() []AdmissionInfo
 }
 
 func (a *App) SetAdmissionInfo(ctx context.Context, info AdmissionInfo) error {
@@ -25,10 +28,19 @@ func (a *App) SetAdmissionInfo(ctx context.Context, info AdmissionInfo) error {
 	if err != nil {
 		return err
 	}
-	return a.srv.Update(ctx, func(tx state.Tx) error { return tx.Put(admissionName, info.ID, b) })
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		old, ok, err := tx.Get(admissionName, info.ID)
+		if err != nil {
+			return err
+		}
+		if ok && bytes.Equal(old, b) {
+			return nil
+		}
+		return tx.Put(admissionName, info.ID, b)
+	})
 }
 func admissionMessage(i AdmissionInfo) *apppb.AdmissionSettings {
-	return &apppb.AdmissionSettings{Id: i.ID, Name: i.Name, Enabled: i.Enabled, SchemaJson: i.Schema, ValuesJson: i.Values, Secrets: i.Secrets}
+	return &apppb.AdmissionSettings{Id: i.ID, Name: i.Name, Enabled: i.Enabled, Active: i.Active, SchemaJson: i.Schema, ValuesJson: i.Values, Secrets: i.Secrets}
 }
 
 type admissionSetter struct{ a *App }
@@ -49,11 +61,13 @@ func (h admissionSetter) Query(ctx context.Context, peer keywire.Peer, args []by
 		return nil, &state.Rejection{Code: "unavailable", Message: "admission unavailable"}
 	}
 	i, err := h.a.Admission.ConfigureAdmission(ctx, q.GetId(), q.GetEnabled(), q.GetValuesJson(), q.GetSecrets())
+	if i.ID != "" {
+		if publishErr := h.a.SetAdmissionInfo(ctx, i); publishErr != nil {
+			return nil, publishErr
+		}
+	}
 	if err != nil {
 		return nil, invalid(err.Error())
-	}
-	if err = h.a.SetAdmissionInfo(ctx, i); err != nil {
-		return nil, err
 	}
 	return proto.Marshal(admissionMessage(i))
 }
@@ -70,4 +84,27 @@ func (a *App) admissionAuthority(peer keywire.Peer) error {
 		}
 	}
 	return nil
+}
+
+// RefreshAdmission publishes process health without racing a settings mutation.
+func (a *App) RefreshAdmission(ctx context.Context) error {
+	if !a.admissionMu.TryLock() {
+		return nil
+	}
+	defer a.admissionMu.Unlock()
+	for _, info := range a.Admission.AdmissionInfos() {
+		if err := a.SetAdmissionInfo(ctx, info); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type admissionView struct{ a *App }
+
+func (v admissionView) ViewRows(ctx context.Context, peer keywire.Peer, name string, after uint64, limit, maxBytes int) (state.Page, error) {
+	if err := v.a.admissionAuthority(peer); err != nil {
+		return state.Page{}, err
+	}
+	return v.a.srv.Read(ctx, name, after, limit, maxBytes)
 }

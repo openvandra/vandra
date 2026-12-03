@@ -1,7 +1,6 @@
 package node
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,10 +23,12 @@ type admissionSettings struct {
 	plugins map[string]*admission.Plugin
 	stored  map[string]admissionStored
 	status  map[string]map[string]bool
+	ready   map[string]bool
+	persist func(string, string) error
 }
 
 func loadAdmissionSettings(dir string) (*admissionSettings, error) {
-	a := &admissionSettings{dir: dir, plugins: map[string]*admission.Plugin{}, stored: map[string]admissionStored{}, status: map[string]map[string]bool{}}
+	a := &admissionSettings{dir: dir, plugins: map[string]*admission.Plugin{}, stored: map[string]admissionStored{}, status: map[string]map[string]bool{}, ready: map[string]bool{}, persist: os.Rename}
 	f, err := os.Open(filepath.Join(dir, "admission.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return a, nil
@@ -45,16 +46,17 @@ func loadAdmissionSettings(dir string) (*admissionSettings, error) {
 func (a *admissionSettings) enabled(id string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.stored[id].Enabled
+	return a.stored[id].Enabled && a.ready[id]
 }
 func (a *admissionSettings) info(id string) app.AdmissionInfo {
 	p := a.plugins[id]
 	s := a.stored[id]
 	b, _ := json.Marshal(s.Values)
 	identity := p.Identity()
-	return app.AdmissionInfo{ID: id, Name: identity.Name, Enabled: s.Enabled, Schema: identity.Config, Values: b, Secrets: a.status[id]}
+	return app.AdmissionInfo{ID: id, Name: identity.Name, Enabled: s.Enabled, Active: s.Enabled && a.ready[id] && p.ConfigurationActive(), Schema: identity.Config, Values: b, Secrets: a.status[id]}
 }
 func (a *admissionSettings) add(ctx context.Context, p *admission.Plugin) error {
+	p.ManageConfiguration()
 	a.plugins[p.ID()] = p
 	s, ok := a.stored[p.ID()]
 	if !ok {
@@ -63,7 +65,6 @@ func (a *admissionSettings) add(ctx context.Context, p *admission.Plugin) error 
 	}
 	result, err := p.Configure(ctx, admission.Configuration{Values: s.Values})
 	if err != nil {
-		s.Enabled = false
 		schema, _ := admission.DecodeSchema(p.Identity().Config)
 		if schema.Validate(admission.Configuration{Values: s.Values}) != nil {
 			s.Values = map[string]any{}
@@ -72,6 +73,10 @@ func (a *admissionSettings) add(ctx context.Context, p *admission.Plugin) error 
 		return err
 	}
 	a.status[p.ID()] = result.Secrets
+	if err := p.CommitConfiguration(s.Values); err != nil {
+		return err
+	}
+	a.ready[p.ID()] = true
 	return nil
 }
 func (a *admissionSettings) ConfigureAdmission(ctx context.Context, id string, enabled bool, values []byte, secrets map[string]string) (app.AdmissionInfo, error) {
@@ -81,22 +86,20 @@ func (a *admissionSettings) ConfigureAdmission(ctx context.Context, id string, e
 	if p == nil || id == "password" {
 		return app.AdmissionInfo{}, errors.New("admission plugin unavailable")
 	}
+	a.ready[id] = false
+	p.InvalidateConfiguration()
+	fail := func(err error) (app.AdmissionInfo, error) { return a.info(id), err }
 	var v map[string]any
 	if len(values) > 6000 || json.Unmarshal(values, &v) != nil {
-		return app.AdmissionInfo{}, admission.ErrConfiguration
+		return fail(admission.ErrConfiguration)
 	}
 	schema, _ := admission.DecodeSchema(p.Identity().Config)
 	q := admission.Configuration{Values: v, Secrets: secrets}
-	// Disabling an unconfigured plugin needs no values or plugin mutation.
-	oldValues, _ := json.Marshal(a.stored[id].Values)
-	newValues, _ := json.Marshal(v)
-	configure := len(secrets) > 0 || !bytes.Equal(oldValues, newValues)
-	if enabled && len(v) == 0 {
-		configure = true
-	}
+	// Every enable and every configuration edit requires an acknowledgement.
+	configure := enabled || len(v) > 0 || len(secrets) > 0
 	if configure {
 		if err := schema.Validate(q); err != nil {
-			return app.AdmissionInfo{}, err
+			return fail(err)
 		}
 	}
 	next := make(map[string]admissionStored, len(a.stored))
@@ -106,11 +109,11 @@ func (a *admissionSettings) ConfigureAdmission(ctx context.Context, id string, e
 	next[id] = admissionStored{Enabled: enabled, Values: v}
 	b, err := json.Marshal(next)
 	if err != nil {
-		return app.AdmissionInfo{}, err
+		return fail(err)
 	}
 	f, err := os.CreateTemp(a.dir, ".admission-*")
 	if err != nil {
-		return app.AdmissionInfo{}, err
+		return fail(err)
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
 	if _, err = f.Write(b); err == nil {
@@ -121,21 +124,35 @@ func (a *admissionSettings) ConfigureAdmission(ctx context.Context, id string, e
 		err = closeErr
 	}
 	if err != nil {
-		return app.AdmissionInfo{}, err
+		return fail(err)
 	}
 	var result admission.ConfigurationStatus
 	if configure {
 		result, err = p.Configure(ctx, q)
 		if err != nil {
-			return app.AdmissionInfo{}, err
+			return fail(err)
 		}
 	}
-	if err = os.Rename(f.Name(), filepath.Join(a.dir, "admission.json")); err != nil {
-		return app.AdmissionInfo{}, err
+	if err = a.persist(f.Name(), filepath.Join(a.dir, "admission.json")); err != nil {
+		return fail(err)
 	}
 	a.stored = next
 	if configure {
 		a.status[id] = result.Secrets
+		if err := p.CommitConfiguration(v); err != nil {
+			return fail(err)
+		}
+		a.ready[id] = true
 	}
 	return a.info(id), nil
+}
+
+func (a *admissionSettings) AdmissionInfos() []app.AdmissionInfo {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	infos := make([]app.AdmissionInfo, 0, len(a.plugins))
+	for id := range a.plugins {
+		infos = append(infos, a.info(id))
+	}
+	return infos
 }
