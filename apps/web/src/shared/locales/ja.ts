@@ -1,6 +1,7 @@
 import type { MessageKey } from "../messages.ts";
 
 export const ja = {
+  "joining.entry": "項目 {number}",
   "joining.invalidRow": "{row} 行目の {field} を確認してください",
   "terminal.new": "新しいターミナル",
   "terminal.number": "ターミナル {number}",

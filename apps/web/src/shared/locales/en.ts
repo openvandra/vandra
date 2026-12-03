@@ -1,6 +1,7 @@
 // Every string the UI shows, by key, so that translations can be added
 // without touching components.
 export const en = {
+  "joining.entry": "Entry {number}",
   "joining.invalidRow": "Check {field} in row {row}",
   "terminal.new": "New terminal",
   "terminal.number": "Terminal {number}",

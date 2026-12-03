@@ -8,17 +8,10 @@ import {
   setPassword,
 } from "@vandra/app";
 import { useId, useRef, useState } from "react";
+import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { FieldError } from "@/components/ui/field";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemGroup,
-  ItemGroupLabel,
-  ItemTitle,
-} from "@/components/ui/item";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { useCollection } from "../node/hooks.ts";
 import { t } from "../shared/messages.ts";
@@ -45,24 +38,26 @@ export function JoiningSettings({ client }: { client: Remote }) {
   const [passwordError, setPasswordError] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
   return (
-    <ItemGroup>
-      <ItemGroupLabel render={(p) => <h2 {...p} />}>{t("joining.title")}</ItemGroupLabel>
-      <Item size="compact">
-        <ItemContent>
-          <ItemTitle>{t("joining.approval")}</ItemTitle>
-        </ItemContent>
-        <ItemActions>
+    <AgentAppProjectSection title={t("joining.title")} className="px-4">
+      <FieldGroup>
+        <Field orientation="horizontal">
+          <FieldLabel>{t("joining.approval")}</FieldLabel>
+
           <Switch checked disabled aria-label={t("joining.approval")} />
-        </ItemActions>
-      </Item>
-      <Collapsible open={passwordOpen} onOpenChange={setPasswordOpen}>
-        <Item size="compact">
-          <ItemContent>
-            <CollapsibleTrigger render={<Button variant="ghost" className="justify-start" />}>
+        </Field>
+        <Collapsible open={passwordOpen} onOpenChange={setPasswordOpen}>
+          <Field orientation="horizontal">
+            <CollapsibleTrigger
+              render={
+                <Button
+                  variant="link"
+                  className="h-auto flex-1 justify-start p-0 text-foreground"
+                />
+              }
+            >
               {t("password.title")}
             </CollapsibleTrigger>
-          </ItemContent>
-          <ItemActions>
+
             <Switch
               aria-label={t("password.title")}
               checked={enabled}
@@ -78,24 +73,24 @@ export function JoiningSettings({ client }: { client: Remote }) {
                 }
               }}
             />
-          </ItemActions>
-        </Item>
-        <CollapsibleContent className="p-4">
-          <PasswordForm client={client} />
-          {passwordError && <FieldError>{passwordError}</FieldError>}
-        </CollapsibleContent>
-      </Collapsible>
-      {rows?.map((row) => {
-        const info = decodeAdmission(row.data);
-        return (
-          <PluginSettings
-            key={`${row.id}:${new TextDecoder().decode(info.valuesJson)}:${JSON.stringify(info.secrets)}`}
-            client={client}
-            info={info}
-          />
-        );
-      })}
-    </ItemGroup>
+          </Field>
+          <CollapsibleContent className="py-4">
+            <PasswordForm client={client} />
+            {passwordError && <FieldError>{passwordError}</FieldError>}
+          </CollapsibleContent>
+        </Collapsible>
+        {rows?.map((row) => {
+          const info = decodeAdmission(row.data);
+          return (
+            <PluginSettings
+              key={`${row.id}:${new TextDecoder().decode(info.valuesJson)}:${JSON.stringify(info.secrets)}`}
+              client={client}
+              info={info}
+            />
+          );
+        })}
+      </FieldGroup>
+    </AgentAppProjectSection>
   );
 }
 function PluginSettings({ client, info }: { client: Remote; info: Settings }) {
@@ -159,25 +154,26 @@ function PluginSettings({ client, info }: { client: Remote; info: Settings }) {
   };
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <Item size="compact">
-        <ItemContent>
-          <CollapsibleTrigger render={<Button variant="ghost" className="justify-start" />}>
-            {info.id === "oidc" ? t("joining.oidc") : info.name}
-          </CollapsibleTrigger>
-        </ItemContent>
-        <ItemActions>
-          <Switch
-            aria-label={info.id === "oidc" ? t("joining.oidc") : info.name}
-            checked={info.enabled}
-            disabled={busy}
-            onCheckedChange={(on) => {
-              setRequested(on);
-              void save(on, on);
-            }}
-          />
-        </ItemActions>
-      </Item>
-      <CollapsibleContent className="p-4">
+      <Field orientation="horizontal">
+        <CollapsibleTrigger
+          render={
+            <Button variant="link" className="h-auto flex-1 justify-start p-0 text-foreground" />
+          }
+        >
+          {info.id === "oidc" ? t("joining.oidc") : info.name}
+        </CollapsibleTrigger>
+
+        <Switch
+          aria-label={info.id === "oidc" ? t("joining.oidc") : info.name}
+          checked={info.enabled}
+          disabled={busy}
+          onCheckedChange={(on) => {
+            setRequested(on);
+            void save(on, on);
+          }}
+        />
+      </Field>
+      <CollapsibleContent className="py-4">
         <form
           ref={formRef}
           className="grid gap-4"

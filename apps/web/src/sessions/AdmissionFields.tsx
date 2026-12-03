@@ -1,5 +1,7 @@
 import { useId } from "react";
+import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Field,
   FieldContent,
@@ -73,13 +75,36 @@ export function AdmissionFields({
   if (schema.type === "array") {
     const rows = Array.isArray(value) ? value : [];
     return (
-      <Field>
-        <FieldLabel>{schema.title}</FieldLabel>
-        <FieldContent className="w-full min-w-0">
-          <FieldGroup>
-            {rows.map((row, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: Controlled fields are identified by their protocol path.
-              <FieldGroup key={`${path}/${i}`}>
+      <AgentAppProjectSection title={schema.title}>
+        <FieldGroup>
+          {rows.map((row, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Controlled fields are identified by their protocol path.
+            <Card size="sm" key={`${path}/${i}`}>
+              <CardHeader>
+                <CardTitle>
+                  {typeof row === "object" &&
+                  row !== null &&
+                  !Array.isArray(row) &&
+                  (row.name || row.id)
+                    ? String(row.name || row.id)
+                    : t("joining.entry", { number: i + 1 })}
+                </CardTitle>
+                <CardAction>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      update({ ...form, secrets: removeConfigRow(form.secrets, path, i) });
+                      remove(path, i);
+                      change(rows.filter((_, n) => n !== i));
+                    }}
+                  >
+                    {t("joining.remove")}
+                  </Button>
+                </CardAction>
+              </CardHeader>
+              <CardContent>
                 <AdmissionFields
                   schema={schema.items!}
                   value={row}
@@ -87,30 +112,19 @@ export function AdmissionFields({
                   {...props}
                   change={(v) => change(rows.map((old, n) => (n === i ? v : old)))}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    update({ ...form, secrets: removeConfigRow(form.secrets, path, i) });
-                    remove(path, i);
-                    change(rows.filter((_, n) => n !== i));
-                  }}
-                >
-                  {t("joining.remove")}
-                </Button>
-              </FieldGroup>
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={rows.length >= schema.maxItems!}
-              onClick={() => change([...rows, configDefaults(schema.items!)])}
-            >
-              {t("joining.add")}
-            </Button>
-          </FieldGroup>
-        </FieldContent>
-      </Field>
+              </CardContent>
+            </Card>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={rows.length >= schema.maxItems!}
+            onClick={() => change([...rows, configDefaults(schema.items!)])}
+          >
+            {t("joining.add")}
+          </Button>
+        </FieldGroup>
+      </AgentAppProjectSection>
     );
   }
   const label = schema.title ?? path.split("/").at(-1);
