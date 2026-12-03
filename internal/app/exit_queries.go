@@ -69,6 +69,11 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 }
 
 func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
+	ctx, finish, err := a.beginExitCall(ctx)
+	if err != nil {
+		return err
+	}
+	defer finish()
 	token, err := checkExitOffer(q.Offer, keywire.TokenInvite)
 	if err != nil {
 		return err

@@ -9,6 +9,7 @@ import {
   ExitStatusesSchema,
   RemoveExitSchema,
   RevokeExitGrantSchema,
+  SetExitParticipationSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
 import { generateInviteKey } from "./shares.ts";
 
@@ -75,4 +76,12 @@ export async function exitEngines(client: Pick<Remote, "query">, id: string) {
 
 export async function exitStatuses(client: Pick<Remote, "query">) {
   return fromBinary(ExitStatusesSchema, await client.query("exit.status", new Uint8Array())).exits;
+}
+
+export const EXIT_PARTICIPATION = "exit-participation";
+export async function setExitParticipation(client: Pick<Remote, "query">, off: boolean) {
+  await client.query(
+    "exit.participation.set",
+    toBinary(SetExitParticipationSchema, create(SetExitParticipationSchema, { off })),
+  );
 }

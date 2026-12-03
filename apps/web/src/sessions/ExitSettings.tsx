@@ -16,7 +16,15 @@ import {
 import { useMessages } from "../shared/useMessages.ts";
 import type { NodeModel } from "./nodeModels.ts";
 
-export function ExitSettings({ client, model }: { client: Remote; model: NodeModel }) {
+export function ExitSettings({
+  client,
+  model,
+  offNodes,
+}: {
+  client: Remote;
+  model: NodeModel;
+  offNodes: string[];
+}) {
   const t = useMessages();
   const [statuses, setStatuses] = useState<ExitStatus[]>([]);
   useEffect(() => {
@@ -56,6 +64,9 @@ export function ExitSettings({ client, model }: { client: Remote; model: NodeMod
   return (
     <AgentAppProjectSection title={t("exits.add")}>
       <FieldGroup>
+        {offNodes.length > 0 && (
+          <FieldDescription>{t("exits.offNodes", { nodes: offNodes.join(", ") })}</FieldDescription>
+        )}
         <Field>
           <FieldLabel htmlFor="exit-code">{t("exits.offer")}</FieldLabel>
           <Input

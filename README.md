@@ -48,6 +48,14 @@ yourself or use one you trust. To serve both on one domain, route the
 relay's WebSocket, `/nearby`, `/reach` and `/healthz` to it in your
 reverse proxy and everything else to the files.
 
+## Exits on a Node
+
+Each Node can turn Exits off in its machine settings. It then neither lends
+nor uses cross-Network Exits; retained grants resume when it turns them back
+on. `vandra node --exit=false` fixes Exits off for that run; `--exit=true`
+fixes them on. Without the flag, Exits start on until changed in settings.
+The same flag is accepted by `vandra service install`.
+
 ## Pairing through a trusted address
 
 A Node can allow browsers to request pairing at additional addresses.

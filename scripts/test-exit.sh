@@ -16,7 +16,7 @@ b=$prefix-b
 device=$prefix-device
 browser=$prefix-browser
 home=$prefix-home
-shots=/tmp/vandra-exit-standalone-shots
+shots=${EXIT_SHOTS:-/tmp/vandra-exit-standalone-shots}
 runner=""
 cleanup() {
   status=$?

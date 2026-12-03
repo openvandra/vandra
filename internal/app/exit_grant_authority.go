@@ -17,6 +17,11 @@ import (
 var exitGrantMarker = []byte(exit.GrantMarker)
 
 func (a *App) acceptExit(ctx context.Context, q keywire.AcceptRequest) ([]byte, error) {
+	a.exitMu.Lock()
+	defer a.exitMu.Unlock()
+	if a.exitOff.Load() {
+		return nil, keywire.ErrRefused
+	}
 	var token []byte
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		g, r, err := loadExitGrant(tx, hexShare(q.Share))
@@ -39,6 +44,9 @@ func (a *App) acceptExit(ctx context.Context, q keywire.AcceptRequest) ([]byte, 
 }
 
 func (a *App) admitExit(id [16]byte, grantee keywire.Grantee) ([]byte, time.Time, bool) {
+	if a.exitOff.Load() {
+		return nil, time.Time{}, false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), endTimeout)
 	defer cancel()
 	var grant []byte

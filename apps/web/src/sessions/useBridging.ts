@@ -85,7 +85,11 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       .filter((n) => n.entry.state === "connected")
       .map((n) => ({ key: n.entry.key, client: n.client }));
     setLoading(true);
-    const exitRequests = (models.get(key ?? "")?.exits ?? [])
+    const exitRequests = (
+      models.get(key ?? "")?.exitParticipation?.off === false
+        ? (models.get(key ?? "")?.exits ?? [])
+        : []
+    )
       .filter((e) => !e.removed)
       .map(async (e) => {
         const here = nodes.find((n) => n.entry.key === key);
@@ -127,7 +131,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
         [...models].flatMap(([k, m]) => (k === entry.key ? [] : [m.limits])),
       ),
     }));
-  for (const e of model.exits.filter((e) => !e.removed)) {
+  for (const e of model.exits.filter((e) => model.exitParticipation?.off === false && !e.removed)) {
     machines.push({
       node: `exit:${e.id}`,
       name: e.host?.name ?? "Exit",
@@ -140,7 +144,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
   return {
     node: here.entry.node ?? "",
     client: here.client,
-    providers: model.providers,
+    providers: model.providers.filter((p) => !p.exitId || model.exitParticipation?.off === false),
     machines,
     loading,
     ask,

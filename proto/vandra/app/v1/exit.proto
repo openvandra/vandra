@@ -93,3 +93,13 @@ message ExitStatus {
 message ExitStatuses {
   repeated ExitStatus exits = 1;
 }
+
+// ExitParticipation is this Node's setting, never shared across the Network.
+message ExitParticipation {
+  bool off = 1;
+  bool fixed = 2;
+}
+
+message SetExitParticipation {
+  bool off = 1;
+}

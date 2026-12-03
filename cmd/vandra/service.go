@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 )
 
 // serviceBackend is the service manager that runs the Node: launchd or systemd.
@@ -149,6 +150,9 @@ func (s *service) configureNode(opts nodeOptions) error {
 		for _, url := range *relays {
 			s.args = append(s.args, "--relay", url)
 		}
+	}
+	if opts.exit != nil && opts.exit.value != nil {
+		s.args = append(s.args, "--exit="+strconv.FormatBool(*opts.exit.value))
 	}
 	if *opts.lan {
 		s.args = append(s.args, "--lan")

@@ -21,8 +21,10 @@ import {
   decodeSessionUsage,
   decodeShare,
   EXIT_GRANTS,
+  EXIT_PARTICIPATION,
   EXITS,
   ExitGrantSchema,
+  ExitParticipationSchema,
   ExitSchema,
   HISTORY,
   type HourUsage,
@@ -52,6 +54,7 @@ import { FileDownloads } from "./fileDownloads.ts";
 import { ImageCache } from "./imageCache.ts";
 import { nodeSync } from "./nodeSync.ts";
 
+const decodeExitParticipation = (b: Uint8Array) => fromBinary(ExitParticipationSchema, b);
 const decodeExit = (b: Uint8Array) => fromBinary(ExitSchema, b);
 const decodeExitGrant = (b: Uint8Array) => fromBinary(ExitGrantSchema, b);
 
@@ -81,6 +84,7 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
     images: new ImageCache(wholeBlobs(client)),
     files: new FileDownloads(client),
     favicons: new FaviconCache(wholeBlobs(client)),
+    exitParticipation: undefined as ReturnType<typeof decodeExitParticipation> | undefined,
     exits: [] as ReturnType<typeof decodeExit>[],
     exitGrants: [] as ReturnType<typeof decodeExitGrant>[],
     shares: [] as ReturnType<typeof decodeShare>[],
@@ -125,6 +129,10 @@ function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: str
     ],
     [PROJECTS, (rows) => (model.projects = rows.map((data) => fromBinary(ProjectSchema, data)))],
     [SESSIONS, (rows) => (model.sessions = rows.map(decodeSession))],
+    [
+      EXIT_PARTICIPATION,
+      (rows) => (model.exitParticipation = rows[0] && decodeExitParticipation(rows[0])),
+    ],
     [EXITS, (rows) => (model.exits = rows.map(decodeExit))],
     [EXIT_GRANTS, (rows) => (model.exitGrants = rows.map(decodeExitGrant))],
     [SHARES, (rows) => (model.shares = rows.map(decodeShare))],

@@ -17,13 +17,17 @@ func (a *App) exitDiscoveryLoop(ctx context.Context) {
 	if d.refresh == nil {
 		d.refresh = make(chan string, maxExits)
 	}
+	if d.wake == nil {
+		d.wake = make(chan struct{}, 1)
+	}
+	wake := d.wake
 	refresh := d.refresh
 	d.mu.Unlock()
 	for {
 		var list []string
 		_ = a.eachEntity(ctx, exits, func(b []byte) {
 			e := &apppb.Exit{}
-			if proto.Unmarshal(b, e) == nil && !e.Removed {
+			if !a.exitOff.Load() && proto.Unmarshal(b, e) == nil && !e.Removed {
 				list = append(list, e.Id)
 			}
 		})
@@ -65,6 +69,9 @@ func (a *App) exitDiscoveryLoop(ctx context.Context) {
 			case <-ctx.Done():
 				timer.Stop()
 				return
+			case <-wake:
+				timer.Stop()
+				break wait
 			case id := <-refresh:
 				_, _ = a.refreshExitEngines(ctx, id)
 			case <-timer.C:

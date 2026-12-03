@@ -108,8 +108,18 @@ func loadExit(tx state.Tx, id string) (*apppb.Exit, error) {
 	return e, proto.Unmarshal(b, e)
 }
 func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(), error) {
+	ctx, finish, err := a.beginExitCall(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	success := false
+	defer func() {
+		if !success {
+			finish()
+		}
+	}()
 	var e *apppb.Exit
-	err := a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err })
+	err = a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err })
 	if err != nil {
 		return nil, nil, err
 	}
@@ -129,7 +139,9 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 		_ = c.Close()
 		return nil, nil, err
 	}
-	return cl, func() { _ = c.Close() }, nil
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	success = true
+	return cl, func() { stop(); _ = c.Close(); finish() }, nil
 }
 
 func refuseExitQueries(c *keywire.Conn) {

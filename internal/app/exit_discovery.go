@@ -26,9 +26,13 @@ type exitDiscovery struct {
 	entries map[string]exitDiscoveryEntry
 	slots   chan struct{}
 	refresh chan string
+	wake    chan struct{}
 }
 
 func (a *App) cachedExitEngines(ctx context.Context, id string) *apppb.Engines {
+	if a.exitOff.Load() {
+		return nil
+	}
 	var e *apppb.Exit
 	if err := a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err }); err != nil || e.Removed {
 		return nil
@@ -69,6 +73,9 @@ func (a *App) invalidateExitDiscovery(id string) {
 }
 
 func (a *App) refreshExitEngines(ctx context.Context, id string) ([]byte, error) {
+	if a.exitOff.Load() {
+		return nil, exitUnavailable()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var e *apppb.Exit
@@ -79,7 +86,6 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) ([]byte, error)
 		a.invalidateExitDiscovery(id)
 		return nil, forbidden()
 	}
-	a.recordExitGrantState(ctx, e, nil)
 	d := &a.exitDiscovery
 	d.mu.Lock()
 	if d.slots == nil {

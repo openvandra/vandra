@@ -130,6 +130,7 @@ type nodeOptions struct {
 	networkName                  *string
 	httpsListen, tlsCert, tlsKey *string
 	lan                          *bool
+	exit                         *optionalBool
 	relays                       *stringFlags
 }
 
@@ -152,11 +153,14 @@ func defaultScratch() string {
 }
 
 func nodeFlags(fl *flag.FlagSet) nodeOptions {
+	exit := new(optionalBool)
+	fl.Var(exit, "exit", "participate in Exits (fixed when given)")
 	relays := new(stringFlags)
 	fl.Var(relays, "relay", "external relay URL to register at (repeatable, fixed when given)")
 	return nodeOptions{
 		networkName: fl.String("network-name", "", "name to seed an unnamed Network (defaults to the OS account name)"),
 		relays:      relays,
+		exit:        exit,
 		dir:         fl.String("dir", defaultDir(), "directory for the Node's identity and state"),
 		scratch:     fl.String("scratch", defaultScratch(), "directory for the conversations in no project, by day"),
 		listen:      fl.String("listen", "127.0.0.1:7878", "address to serve on"),
@@ -220,7 +224,7 @@ func runNode(args []string) error {
 		go func() { stop(tether(os.Stdin)) }()
 	}
 	updates := updateConfig(*tethered, stop)
-	cfg := node.Config{NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {
 		cfg.Out = os.Stdout

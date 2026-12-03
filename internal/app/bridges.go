@@ -170,6 +170,9 @@ func (a *App) bridgeProvider(ctx context.Context, id string) (*apppb.Provider, e
 		p, err = loadProvider(tx, id)
 		return err
 	})
+	if err == nil && p.GetExitId() != "" && a.exitOff.Load() {
+		return nil, exitUnavailable()
+	}
 	if err == nil && p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
 		err = errors.New("not a bridge")
 	}
@@ -204,6 +207,9 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) { return a.bridgeSeed(ctx, session) }
 	}
 	if p.GetExitId() != "" {
+		if a.exitOff.Load() {
+			return exitUnavailable()
+		}
 		originalTurn := turn
 		originalSend := send
 		answered := false

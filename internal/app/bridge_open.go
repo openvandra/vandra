@@ -36,6 +36,9 @@ func (q opener) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte,
 // its Node's to say when the bridge is used.
 func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, error) {
 	if strings.HasPrefix(m.GetNode(), "exit:") {
+		if a.exitOff.Load() {
+			return "", exitUnavailable()
+		}
 		var id string
 		err := a.srv.Update(ctx, func(tx state.Tx) error {
 			e, err := loadExit(tx, strings.TrimPrefix(m.Node, "exit:"))

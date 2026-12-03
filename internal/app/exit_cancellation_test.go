@@ -23,7 +23,7 @@ func (e *waitingExitEngine) Serve(ctx context.Context, _ BridgeCaller, _ *Provid
 }
 
 func TestExitGrantEndCancelsTransportTurn(t *testing.T) {
-	for _, mode := range []string{"revoke", "expiry"} {
+	for _, mode := range []string{"revoke", "expiry", "off"} {
 		t.Run(mode, func(t *testing.T) {
 			f := exitHost(t)
 			kp, share, peer := f.redeem(t)
@@ -49,6 +49,11 @@ func TestExitGrantEndCancelsTransportTurn(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if mode == "off" {
+				if err := f.app.setExitParticipation(f.ctx, true); err != nil {
+					t.Fatal(err)
+				}
+			}
 			select {
 			case <-engine.stopped:
 			case <-time.After(time.Second):
@@ -59,6 +64,15 @@ func TestExitGrantEndCancelsTransportTurn(t *testing.T) {
 				mustRefuseExit(t, err)
 			case <-time.After(time.Second):
 				t.Fatal("caller stream survived grant end")
+			}
+			if mode == "off" {
+				if err := f.app.setExitParticipation(f.ctx, false); err != nil {
+					t.Fatal(err)
+				}
+				restored := f.client(t, kp, share)
+				if _, err := restored.Query(f.ctx, enginesQuery, nil); err != nil {
+					t.Fatalf("retained grant did not reconnect: %v", err)
+				}
 			}
 		})
 	}

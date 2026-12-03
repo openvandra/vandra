@@ -82,6 +82,9 @@ func exitPeerGrant(tx state.Tx, peer keywire.Peer) (*apppb.ExitGrant, error) {
 // Unknown command outcomes also have a generic keywire response (unknown plus
 // outcome epoch), but Authorize refuses these through its existing public hook.
 func (a *App) checkExitPeer(ctx context.Context, peer keywire.Peer, open *apppb.EngineOpen) error {
+	if a.exitOff.Load() {
+		return forbidden()
+	}
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		g, err := exitPeerGrant(tx, peer)
 		if err != nil || open == nil {

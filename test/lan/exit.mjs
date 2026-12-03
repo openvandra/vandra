@@ -31,6 +31,39 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: `/shots/exits-${state}-mobile.png`, fullPage: true });
   console.log(`exit: captured ${state} list`);
+  if (!process.env.SCREEN_ONLY) {
+    const origin = new URL(link).origin;
+    const capture = async (name) => {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await delay(500);
+      await page.screenshot({ path: `/shots/${name}-desktop.png`, fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await delay(500);
+      await page.screenshot({ path: `/shots/${name}-mobile.png`, fullPage: true });
+    };
+    for (const off of [true, false]) {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.goto(`${origin}/#/nodes`);
+      const toggle = page.getByRole("switch", { name: "Exits", exact: true });
+      await toggle.waitFor();
+      await toggle.click();
+      await page
+        .locator(`[role=switch][aria-labelledby=exit-participation-label][aria-checked=${!off}]`)
+        .waitFor();
+      await capture(`exit-machine-${off ? "off" : "on"}`);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.goto(`${origin}/#/new/none`);
+      await page.locator("[data-slot=model-picker]").click();
+      await delay(1500);
+      await capture(`exit-picker-${off ? "off" : "on"}`);
+      await page.keyboard.press("Escape");
+      if (off) {
+        await page.goto(`${origin}/#/settings/exits`);
+        await page.getByRole("heading", { name: "Exits", exact: true }).waitFor();
+        await capture("exits-machine-off");
+      }
+    }
+  }
 } catch (error) {
   console.error(error);
   console.error(await page.locator("body").textContent().catch(String));

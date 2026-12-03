@@ -855,6 +855,103 @@ func (x *ExitStatuses) GetExits() []*ExitStatus {
 	return nil
 }
 
+// ExitParticipation is this Node's setting, never shared across the Network.
+type ExitParticipation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Off           bool                   `protobuf:"varint,1,opt,name=off,proto3" json:"off,omitempty"`
+	Fixed         bool                   `protobuf:"varint,2,opt,name=fixed,proto3" json:"fixed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExitParticipation) Reset() {
+	*x = ExitParticipation{}
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExitParticipation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExitParticipation) ProtoMessage() {}
+
+func (x *ExitParticipation) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExitParticipation.ProtoReflect.Descriptor instead.
+func (*ExitParticipation) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ExitParticipation) GetOff() bool {
+	if x != nil {
+		return x.Off
+	}
+	return false
+}
+
+func (x *ExitParticipation) GetFixed() bool {
+	if x != nil {
+		return x.Fixed
+	}
+	return false
+}
+
+type SetExitParticipation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Off           bool                   `protobuf:"varint,1,opt,name=off,proto3" json:"off,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetExitParticipation) Reset() {
+	*x = SetExitParticipation{}
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetExitParticipation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetExitParticipation) ProtoMessage() {}
+
+func (x *SetExitParticipation) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetExitParticipation.ProtoReflect.Descriptor instead.
+func (*SetExitParticipation) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SetExitParticipation) GetOff() bool {
+	if x != nil {
+		return x.Off
+	}
+	return false
+}
+
 var File_vandra_app_v1_exit_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_exit_proto_rawDesc = "" +
@@ -928,7 +1025,12 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\n" +
 	"checked_ms\x18\x06 \x01(\x03R\tcheckedMs\"?\n" +
 	"\fExitStatuses\x12/\n" +
-	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.ExitStatusR\x05exitsB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.ExitStatusR\x05exits\";\n" +
+	"\x11ExitParticipation\x12\x10\n" +
+	"\x03off\x18\x01 \x01(\bR\x03off\x12\x14\n" +
+	"\x05fixed\x18\x02 \x01(\bR\x05fixed\"(\n" +
+	"\x14SetExitParticipation\x12\x10\n" +
+	"\x03off\x18\x01 \x01(\bR\x03offB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_exit_proto_rawDescOnce sync.Once
@@ -942,21 +1044,23 @@ func file_vandra_app_v1_exit_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_exit_proto_rawDescData
 }
 
-var file_vandra_app_v1_exit_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_vandra_app_v1_exit_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_vandra_app_v1_exit_proto_goTypes = []any{
-	(*ExitEntry)(nil),       // 0: vandra.app.v1.ExitEntry
-	(*ExitGrant)(nil),       // 1: vandra.app.v1.ExitGrant
-	(*CreateExitOffer)(nil), // 2: vandra.app.v1.CreateExitOffer
-	(*ExitOffer)(nil),       // 3: vandra.app.v1.ExitOffer
-	(*RevokeExitGrant)(nil), // 4: vandra.app.v1.RevokeExitGrant
-	(*Exit)(nil),            // 5: vandra.app.v1.Exit
-	(*ExitProvider)(nil),    // 6: vandra.app.v1.ExitProvider
-	(*AddExit)(nil),         // 7: vandra.app.v1.AddExit
-	(*RemoveExit)(nil),      // 8: vandra.app.v1.RemoveExit
-	(*SharedExits)(nil),     // 9: vandra.app.v1.SharedExits
-	(*SharedExit)(nil),      // 10: vandra.app.v1.SharedExit
-	(*ExitStatus)(nil),      // 11: vandra.app.v1.ExitStatus
-	(*ExitStatuses)(nil),    // 12: vandra.app.v1.ExitStatuses
+	(*ExitEntry)(nil),            // 0: vandra.app.v1.ExitEntry
+	(*ExitGrant)(nil),            // 1: vandra.app.v1.ExitGrant
+	(*CreateExitOffer)(nil),      // 2: vandra.app.v1.CreateExitOffer
+	(*ExitOffer)(nil),            // 3: vandra.app.v1.ExitOffer
+	(*RevokeExitGrant)(nil),      // 4: vandra.app.v1.RevokeExitGrant
+	(*Exit)(nil),                 // 5: vandra.app.v1.Exit
+	(*ExitProvider)(nil),         // 6: vandra.app.v1.ExitProvider
+	(*AddExit)(nil),              // 7: vandra.app.v1.AddExit
+	(*RemoveExit)(nil),           // 8: vandra.app.v1.RemoveExit
+	(*SharedExits)(nil),          // 9: vandra.app.v1.SharedExits
+	(*SharedExit)(nil),           // 10: vandra.app.v1.SharedExit
+	(*ExitStatus)(nil),           // 11: vandra.app.v1.ExitStatus
+	(*ExitStatuses)(nil),         // 12: vandra.app.v1.ExitStatuses
+	(*ExitParticipation)(nil),    // 13: vandra.app.v1.ExitParticipation
+	(*SetExitParticipation)(nil), // 14: vandra.app.v1.SetExitParticipation
 }
 var file_vandra_app_v1_exit_proto_depIdxs = []int32{
 	0,  // 0: vandra.app.v1.ExitGrant.entries:type_name -> vandra.app.v1.ExitEntry
@@ -985,7 +1089,7 @@ func file_vandra_app_v1_exit_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_exit_proto_rawDesc), len(file_vandra_app_v1_exit_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

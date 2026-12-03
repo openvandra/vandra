@@ -93,6 +93,9 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 		return nil, true, nil
 	}
 	if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		if p.ExitId != "" && a.exitOff.Load() {
+			return nil, false, exitUnavailable()
+		}
 		base, err := a.bridgeBase(p.GetId(), d)
 		if err != nil {
 			return nil, false, err

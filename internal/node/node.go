@@ -62,6 +62,8 @@ type Config struct {
 	PairingTrustedHosts string
 	// Relays, when given, fixes the registration URLs for this run.
 	Relays *[]string
+	// Exit, when given, fixes participation in Exits for this run.
+	Exit *bool
 	// LAN, when true, turns on serving the local network and cannot be
 	// changed while the Node runs.
 	LAN bool
@@ -179,6 +181,9 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	if err := application.Register(srv); err != nil {
+		return err
+	}
+	if err := application.ConfigureExits(ctx, cfg.Exit); err != nil {
 		return err
 	}
 	application.Missing = cfg.Missing

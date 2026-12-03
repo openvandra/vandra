@@ -6,10 +6,13 @@ import {
   createExitOffer,
   type Engine,
   EXIT_GRANTS,
+  EXIT_PARTICIPATION,
   ExitEntrySchema,
   ExitGrantSchema,
+  ExitParticipationSchema,
   listEngines,
   revokeExitGrant,
+  setExitParticipation,
 } from "@vandra/app";
 import { useEffect, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
@@ -41,12 +44,18 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCollection } from "../node/hooks.ts";
 import { getMessageLocale } from "../shared/messages.ts";
 import { useMessages } from "../shared/useMessages.ts";
 
 export function LendingSettings({ client }: { client: Remote }) {
   const t = useMessages();
+  const participationRows = useCollection(client, EXIT_PARTICIPATION);
+  const participation =
+    participationRows?.[0] && fromBinary(ExitParticipationSchema, participationRows[0].data);
+  const enabled = participation?.off === false;
   const rows = useCollection(client, EXIT_GRANTS);
   const grants = rows?.map((r) => fromBinary(ExitGrantSchema, r.data)) ?? [];
   const [engines, setEngines] = useState<Engine[]>([]);
@@ -102,10 +111,29 @@ export function LendingSettings({ client }: { client: Remote }) {
       setBusy(false);
     }
   };
-  if (!grants.length && !entries.length) return null;
+  if (!participation) return null;
   return (
     <AgentAppProjectSection title={t("lending.title")}>
       <ItemGroup>
+        <Item>
+          <ItemContent>
+            <ItemTitle id="exit-participation-label">{t("exits.title")}</ItemTitle>
+            <ItemDescription>{t(enabled ? "exits.machineOn" : "exits.machineOff")}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Tooltip>
+              <TooltipTrigger render={<span className="inline-flex min-w-0" />}>
+                <Switch
+                  aria-labelledby="exit-participation-label"
+                  checked={enabled}
+                  disabled={busy || participation.fixed}
+                  onCheckedChange={(on) => void run(() => setExitParticipation(client, !on))}
+                />
+              </TooltipTrigger>
+              {participation.fixed && <TooltipContent>{t("relay.fixed")}</TooltipContent>}
+            </Tooltip>
+          </ItemActions>
+        </Item>
         {grants.map((g) => (
           <Item key={Array.from(g.id).join("-")}>
             <ItemContent>
@@ -153,7 +181,7 @@ export function LendingSettings({ client }: { client: Remote }) {
             </ItemActions>
           </Item>
         ))}
-        {entries.length > 0 && (
+        {enabled && entries.length > 0 && (
           <Dialog
             open={open}
             onOpenChange={(next) => {

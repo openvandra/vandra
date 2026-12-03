@@ -13,6 +13,9 @@ import (
 
 // Routing consumes discovery snapshots without contacting unselected hosts.
 func (a *App) exitRouterCandidates(ctx context.Context, pick *apppb.Provider, model string, previous *apppb.TurnVia, add func(router.Candidate, *apppb.Provider)) {
+	if a.exitOff.Load() {
+		return
+	}
 	groups := map[string][]*apppb.Provider{}
 	_ = a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}

@@ -15,6 +15,7 @@ import (
 )
 
 func (a *App) registerExitGrants(add func(error)) {
+	add(a.srv.HandleQuery("exit.participation.set", exitParticipationSetter{a}, state.Members))
 	for _, name := range []string{"exit.offer", "exit.revoke"} {
 		add(a.srv.HandleQuery(name, exitGrantQuery{a, name}, state.Members))
 	}
@@ -67,6 +68,11 @@ func (q exitGrantQuery) Query(ctx context.Context, peer keywire.Peer, args []byt
 }
 
 func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]byte, error) {
+	a.exitMu.Lock()
+	defer a.exitMu.Unlock()
+	if a.exitOff.Load() {
+		return nil, exitUnavailable()
+	}
 	now := time.Now()
 	if !keywire.ValidName(q.Label) || strings.TrimSpace(q.Label) == "" {
 		return nil, invalid("a grant needs a label of 1 to 64 bytes")

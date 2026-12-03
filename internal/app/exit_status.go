@@ -46,7 +46,8 @@ func (a *App) recordExitUsage(id string, usage *apppb.BridgeUsage) {
 }
 
 // Only a host-authenticated ended-share response or the signed expiry is
-// terminal evidence. Connection failures leave the recorded grant state alone.
+// ended-grant evidence. Connection failures leave it alone; a later successful
+// probe restores a grant whose host had temporarily turned Exits off.
 func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr error) {
 	stateName := ""
 	token, err := keywire.VerifyToken(e.Share, keywire.NetworkID(e.Host.Network), time.UnixMilli(e.ChangedMs), Domain)
@@ -54,6 +55,8 @@ func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr 
 		stateName = "expired"
 	} else if errors.Is(probeErr, keywire.ErrShareEnded) {
 		stateName = "revoked"
+	} else if probeErr == nil {
+		stateName = "reachable"
 	}
 	if stateName == "" {
 		return
@@ -62,6 +65,9 @@ func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr 
 		row, err := loadExitUsage(tx, e.Id)
 		if err != nil {
 			return err
+		}
+		if stateName == "reachable" && row.Reachability != "revoked" {
+			return nil
 		}
 		row.Reachability = stateName
 		row.CheckedMs = time.Now().UnixMilli()

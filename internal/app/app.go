@@ -44,7 +44,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations}
+var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation}
 
 func transcript(session string) string { return transcriptPrefix + session }
 func live(session string) string       { return livePrefix + session }
@@ -367,6 +367,9 @@ type App struct {
 	shareAccept      chan struct{}
 	exitDiscovery    exitDiscovery
 	exitMu           sync.Mutex
+	exitOff          atomic.Bool
+	exitFixed        bool
+	exitCalls        map[*exitCall]struct{}
 	exitTurns        map[[16]byte]map[*exitTurn]struct{}
 
 	srv *state.State
