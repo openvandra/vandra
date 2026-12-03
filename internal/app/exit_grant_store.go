@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"time"
@@ -9,6 +8,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -55,7 +55,7 @@ func saveExitGrant(tx state.Tx, g *apppb.ExitGrant, r *exitRecord) error {
 }
 
 func activeExit(g *apppb.ExitGrant, now time.Time) bool {
-	return !g.Revoked && len(g.Caller) == 32 && now.UnixMilli() < g.ExpiresMs
+	return exit.ActiveGrant(g, now)
 }
 
 func exitPeerGrant(tx state.Tx, peer keywire.Peer) (*apppb.ExitGrant, error) {
@@ -66,7 +66,7 @@ func exitPeerGrant(tx state.Tx, peer keywire.Peer) (*apppb.ExitGrant, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !r.Spent || !activeExit(g, time.Now()) || !bytes.Equal(g.Caller, peer.Key[:]) || !bytes.Equal(peer.Guest.Grant, r.Grant) {
+	if !exit.GrantPeer(g, r.Spent, r.Grant, peer, time.Now()) {
 		return nil, forbidden()
 	}
 	return g, nil

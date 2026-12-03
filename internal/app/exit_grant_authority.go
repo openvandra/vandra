@@ -9,11 +9,12 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 )
 
 // The grant marker separates Exit invites from session shares before either
 // authority reads its records. It carries no provider keys or configuration.
-var exitGrantMarker = []byte("vandra.exit.v1")
+var exitGrantMarker = []byte(exit.GrantMarker)
 
 func (a *App) acceptExit(ctx context.Context, q keywire.AcceptRequest) ([]byte, error) {
 	var token []byte
@@ -23,7 +24,7 @@ func (a *App) acceptExit(ctx context.Context, q keywire.AcceptRequest) ([]byte, 
 			return keywire.ErrRefused
 		}
 		now := time.Now().UnixMilli()
-		if r.Spent || g.Revoked || now >= g.ExpiresMs || now >= g.RedeemByMs || !q.Grantee.Anonymous || q.Grantee.ID == ([32]byte{}) || q.Grantee.ID != [32]byte(q.Device) || !bytes.Equal(q.InviteKey, r.InviteKey) || !bytes.Equal(q.Grant, r.Grant) || a.ShareTokens == nil {
+		if !exit.GrantAcceptance(g, r.Spent, r.InviteKey, r.Grant, q, time.UnixMilli(now)) || a.ShareTokens == nil {
 			return keywire.ErrRefused
 		}
 		token, err = a.ShareTokens.SignShare(q.Share, q.Grantee, r.Grant, time.UnixMilli(g.ExpiresMs))
