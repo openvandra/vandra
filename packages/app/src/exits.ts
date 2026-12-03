@@ -6,6 +6,7 @@ import {
   CreateExitOfferSchema,
   type ExitEntry,
   ExitOfferSchema,
+  ExitStatusesSchema,
   RemoveExitSchema,
   RevokeExitGrantSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
@@ -70,4 +71,8 @@ export async function exitEngines(client: Pick<Remote, "query">, id: string) {
       toBinary(RemoveExitSchema, create(RemoveExitSchema, { id })),
     ),
   ).engines;
+}
+
+export async function exitStatuses(client: Pick<Remote, "query">) {
+  return fromBinary(ExitStatusesSchema, await client.query("exit.status", new Uint8Array())).exits;
 }

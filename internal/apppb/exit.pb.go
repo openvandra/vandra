@@ -725,6 +725,136 @@ func (x *SharedExit) GetPrivateKey() []byte {
 	return nil
 }
 
+// ExitStatus is this caller Node's usage and last verified host reachability.
+// It is read locally; host grant counters never replace caller counters.
+type ExitStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Turns         uint64                 `protobuf:"varint,2,opt,name=turns,proto3" json:"turns,omitempty"`
+	InputTokens   int64                  `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens  int64                  `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	Reachability  string                 `protobuf:"bytes,5,opt,name=reachability,proto3" json:"reachability,omitempty"`
+	CheckedMs     int64                  `protobuf:"varint,6,opt,name=checked_ms,json=checkedMs,proto3" json:"checked_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExitStatus) Reset() {
+	*x = ExitStatus{}
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExitStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExitStatus) ProtoMessage() {}
+
+func (x *ExitStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExitStatus.ProtoReflect.Descriptor instead.
+func (*ExitStatus) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ExitStatus) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ExitStatus) GetTurns() uint64 {
+	if x != nil {
+		return x.Turns
+	}
+	return 0
+}
+
+func (x *ExitStatus) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *ExitStatus) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *ExitStatus) GetReachability() string {
+	if x != nil {
+		return x.Reachability
+	}
+	return ""
+}
+
+func (x *ExitStatus) GetCheckedMs() int64 {
+	if x != nil {
+		return x.CheckedMs
+	}
+	return 0
+}
+
+type ExitStatuses struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Exits         []*ExitStatus          `protobuf:"bytes,1,rep,name=exits,proto3" json:"exits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExitStatuses) Reset() {
+	*x = ExitStatuses{}
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExitStatuses) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExitStatuses) ProtoMessage() {}
+
+func (x *ExitStatuses) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExitStatuses.ProtoReflect.Descriptor instead.
+func (*ExitStatuses) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ExitStatuses) GetExits() []*ExitStatus {
+	if x != nil {
+		return x.Exits
+	}
+	return nil
+}
+
 var File_vandra_app_v1_exit_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_exit_proto_rawDesc = "" +
@@ -787,7 +917,18 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"SharedExit\x12'\n" +
 	"\x04exit\x18\x01 \x01(\v2\x13.vandra.app.v1.ExitR\x04exit\x12\x1f\n" +
 	"\vprivate_key\x18\x02 \x01(\fR\n" +
-	"privateKeyB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"privateKey\"\xbd\x01\n" +
+	"\n" +
+	"ExitStatus\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05turns\x18\x02 \x01(\x04R\x05turns\x12!\n" +
+	"\finput_tokens\x18\x03 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x04 \x01(\x03R\foutputTokens\x12\"\n" +
+	"\freachability\x18\x05 \x01(\tR\freachability\x12\x1d\n" +
+	"\n" +
+	"checked_ms\x18\x06 \x01(\x03R\tcheckedMs\"?\n" +
+	"\fExitStatuses\x12/\n" +
+	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.ExitStatusR\x05exitsB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_exit_proto_rawDescOnce sync.Once
@@ -801,7 +942,7 @@ func file_vandra_app_v1_exit_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_exit_proto_rawDescData
 }
 
-var file_vandra_app_v1_exit_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_vandra_app_v1_exit_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_vandra_app_v1_exit_proto_goTypes = []any{
 	(*ExitEntry)(nil),       // 0: vandra.app.v1.ExitEntry
 	(*ExitGrant)(nil),       // 1: vandra.app.v1.ExitGrant
@@ -814,6 +955,8 @@ var file_vandra_app_v1_exit_proto_goTypes = []any{
 	(*RemoveExit)(nil),      // 8: vandra.app.v1.RemoveExit
 	(*SharedExits)(nil),     // 9: vandra.app.v1.SharedExits
 	(*SharedExit)(nil),      // 10: vandra.app.v1.SharedExit
+	(*ExitStatus)(nil),      // 11: vandra.app.v1.ExitStatus
+	(*ExitStatuses)(nil),    // 12: vandra.app.v1.ExitStatuses
 }
 var file_vandra_app_v1_exit_proto_depIdxs = []int32{
 	0,  // 0: vandra.app.v1.ExitGrant.entries:type_name -> vandra.app.v1.ExitEntry
@@ -823,11 +966,12 @@ var file_vandra_app_v1_exit_proto_depIdxs = []int32{
 	3,  // 4: vandra.app.v1.AddExit.offer:type_name -> vandra.app.v1.ExitOffer
 	10, // 5: vandra.app.v1.SharedExits.exits:type_name -> vandra.app.v1.SharedExit
 	5,  // 6: vandra.app.v1.SharedExit.exit:type_name -> vandra.app.v1.Exit
-	7,  // [7:7] is the sub-list for method output_type
-	7,  // [7:7] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	11, // 7: vandra.app.v1.ExitStatuses.exits:type_name -> vandra.app.v1.ExitStatus
+	8,  // [8:8] is the sub-list for method output_type
+	8,  // [8:8] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_exit_proto_init() }
@@ -841,7 +985,7 @@ func file_vandra_app_v1_exit_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_exit_proto_rawDesc), len(file_vandra_app_v1_exit_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

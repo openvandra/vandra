@@ -78,3 +78,18 @@ message SharedExit {
   Exit exit = 1;
   bytes private_key = 2;
 }
+
+// ExitStatus is this caller Node's usage and last verified host reachability.
+// It is read locally; host grant counters never replace caller counters.
+message ExitStatus {
+  string id = 1;
+  uint64 turns = 2;
+  int64 input_tokens = 3;
+  int64 output_tokens = 4;
+  string reachability = 5;
+  int64 checked_ms = 6;
+}
+
+message ExitStatuses {
+  repeated ExitStatus exits = 1;
+}

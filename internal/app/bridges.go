@@ -244,7 +244,16 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 			return send(bridgeEvent(kind, err.Error()))
 		}
 		defer closeConn()
-		return exchangeBridge(ctx, cl, open, caller.Seed, turn, send, func(err error) error {
+
+		var exitUsage *apppb.BridgeUsage
+		defer func() { a.recordExitUsage(p.ExitId, exitUsage) }()
+		countedSend := func(event *apppb.BridgeEvent) error {
+			if event.GetUsage() != nil {
+				exitUsage = proto.CloneOf(event.GetUsage())
+			}
+			return send(event)
+		}
+		return exchangeBridge(ctx, cl, open, caller.Seed, turn, countedSend, func(err error) error {
 			var failure *state.Failure
 			kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED
 			if errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused") {

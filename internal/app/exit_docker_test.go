@@ -1,0 +1,273 @@
+//go:build bridgedocker
+
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestExitModels(t *testing.T) {
+	addr := os.Getenv("EXIT_MODELS")
+	if addr == "" {
+		t.Skip("not fake models")
+	}
+	bases := map[string]string{"own": fakemodel.NewAnthropic(t, anthropicAs("own", "")).URL(), "codex": fakemodel.NewResponses(t, codexAs("codex")).URL()}
+	mux := http.NewServeMux()
+	for name, base := range bases {
+		target, _ := url.Parse(base)
+		proxy := httputil.NewSingleHostReverseProxy(target)
+		proxy.FlushInterval = -1
+		mux.Handle("/"+name+"/", http.StripPrefix("/"+name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			if bytes.Contains(b, []byte("HOST_ONLY_STANDALONE_CONFIG")) {
+				t.Error("host configuration reached model")
+				http.Error(w, "host configuration leaked", 500)
+				return
+			}
+			if bytes.Contains(b, []byte("wait for revoke")) {
+				if err := os.WriteFile("/io/slow-started", []byte("started"), 0o600); err != nil {
+					t.Error(err)
+				}
+				select {
+				case <-r.Context().Done():
+				case <-time.After(90 * time.Second):
+				}
+				return
+			}
+			proxy.ServeHTTP(w, r)
+		})))
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { <-ctx.Done(); srv.Close() }()
+	fmt.Println("exit: models ready")
+	if err := srv.Serve(ln); err != http.ErrServerClosed {
+		t.Fatal(err)
+	}
+}
+
+func exitOfferFile(t *testing.T) *apppb.AddExit {
+	t.Helper()
+	b, err := os.ReadFile("/io/offer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = base64.RawURLEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(b)), "vandra-exit:"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := &apppb.AddExit{}
+	if err = proto.Unmarshal(b, offer); err != nil {
+		t.Fatal(err)
+	}
+	return offer
+}
+
+func TestExitDevice(t *testing.T) {
+	action := os.Getenv("EXIT_DO")
+	if action == "" {
+		t.Skip("not Exit device")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	defer cancel()
+	n, roster := openDevice(t, os.Getenv("BRIDGE_STATE"))
+	defer n.Close()
+	cl, err := dialNode(ctx, n, roster, os.Getenv("BRIDGE_TO"), os.Getenv("BRIDGE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action == "refuse" {
+		o := exitOfferFile(t)
+		h := o.Offer
+		kp, _ := keywire.GenerateKeypair()
+		at := strings.TrimRight(strings.Replace(h.Endpoints[0], "http://", "ws://", 1), "/") + "/ws"
+		c, err := keywire.DialAnonymous(ctx, "vandra", at, keywire.NetworkID(h.Network), keywire.Key(h.HostKey), kp, nil, app.Domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		guest, err := state.NewClient(c, state.ClientOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = guest.Query(ctx, "bridges.engines", nil); err == nil {
+			t.Fatal("ungranted caller listed engines")
+		}
+		if _, err = c.AcceptInvite(ctx, h.Invite, ed25519.PrivateKey(o.InvitePrivate), nil, nil); err == nil {
+			t.Fatal("B redeemed A's spent offer")
+		}
+		fmt.Println("exit: refused ungranted Network B")
+		return
+	}
+	if action == "redeem" {
+		b, _ := proto.Marshal(exitOfferFile(t))
+		if _, err = cl.Query(ctx, "exit.add", b); err != nil {
+			t.Fatal(err)
+		}
+		sub, err := cl.Subscribe(ctx, "exits", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sub.Close()
+		var host *apppb.Exit
+		for host == nil {
+			batch, err := sub.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range batch.Rows {
+				e := &apppb.Exit{}
+				if !row.Deleted && proto.Unmarshal(row.Data, e) == nil && !e.Removed {
+					host = e
+				}
+			}
+		}
+		query, _ := proto.Marshal(&apppb.RemoveExit{Id: host.Id})
+		b, err = cl.Query(ctx, "exit.engines", query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		engines := &apppb.Engines{}
+		if err = proto.Unmarshal(b, engines); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range host.Providers {
+			model := ""
+			for _, e := range engines.Engines {
+				if e.Agent == p.Agent {
+					if p.Provider == "" && len(e.Models) > 0 {
+						for _, offered := range e.Models {
+							if offered.Id != "" {
+								model = offered.Id
+								break
+							}
+						}
+					}
+					for _, provider := range e.Providers {
+						if provider.Id == p.Provider && len(provider.Models) > 0 {
+							model = provider.Models[0]
+						}
+					}
+				}
+			}
+			fmt.Printf("exit: provider %s %s %s\n", p.Agent, p.Id, model)
+		}
+		return
+	}
+	if action == "status" {
+		b, err := cl.Query(ctx, "exit.status", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := &apppb.ExitStatuses{}
+		if err = proto.Unmarshal(b, out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Exits) != 1 || out.Exits[0].Turns == 0 || out.Exits[0].InputTokens+out.Exits[0].OutputTokens <= 0 {
+			t.Fatalf("caller usage missing: %v", out)
+		}
+		fmt.Printf("exit: caller usage %d %d %d %s\n", out.Exits[0].Turns, out.Exits[0].InputTokens, out.Exits[0].OutputTokens, out.Exits[0].Reachability)
+		return
+	}
+	if action != "session" && action != "revoked-session" {
+		t.Fatal("unknown Exit device action")
+	}
+	command := func(name string, m proto.Message) {
+		b, _ := proto.Marshal(m)
+		var id [16]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			t.Fatal(err)
+		}
+		if err := cl.Command(ctx, id, name, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sid := uri.NewID().String()
+	command("session.create", &apppb.CreateSession{Id: sid, Title: "Synthetic Exit turn", Agent: "codex", Provider: os.Getenv("EXIT_PROVIDER"), Model: os.Getenv("EXIT_MODEL"), Permission: "full", Cwd: "/tmp/caller-work"})
+	prompt := "print the machine"
+	if action == "revoked-session" {
+		prompt = "wait for revoke"
+	}
+	command("session.send", &apppb.SendMessage{SessionId: sid, Text: prompt})
+	read, _ := proto.Marshal(&apppb.ReadSession{Id: sid, Limit: 200})
+	sub, err := cl.Subscribe(ctx, "sessions", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	for {
+		batch, err := sub.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range batch.Rows {
+			session := &apppb.Session{}
+			if row.Deleted || proto.Unmarshal(row.Data, session) != nil || session.Id != sid || session.Turns == 0 || session.State != apppb.SessionState_SESSION_STATE_IDLE {
+				continue
+			}
+			if action == "revoked-session" {
+				if session.LastTurn == nil || session.LastTurn.Status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
+					t.Fatalf("revoked turn completed: %v", session.LastTurn)
+				}
+				fmt.Println("exit: revoked turn ended")
+				return
+			}
+			b, err := cl.Query(ctx, "sessions.read", read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			transcript := &apppb.SessionRead{}
+			if err = proto.Unmarshal(b, transcript); err != nil {
+				t.Fatal(err)
+			}
+			text := ""
+			for _, turn := range transcript.Turns {
+				text += turn.Text + "\n"
+			}
+			want := os.Getenv("EXIT_EXPECT")
+			if !strings.Contains(text, want) {
+				t.Fatalf("caller session answer lacks %q (%v): %s", want, session.LastTurn, text)
+			}
+			if err = os.WriteFile(filepath.Join("/io", "caller-answer"), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Println("exit: session answered", want)
+			return
+		}
+	}
+}

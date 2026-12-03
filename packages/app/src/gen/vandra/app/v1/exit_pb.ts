@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/exit.proto.
  */
 export const file_vandra_app_v1_exit: GenFile = /*@__PURE__*/
-  fileDesc("Chh2YW5kcmEvYXBwL3YxL2V4aXQucHJvdG8SDXZhbmRyYS5hcHAudjEiLAoJRXhpdEVudHJ5Eg0KBWFnZW50GAEgASgJEhAKCHByb3ZpZGVyGAIgASgJItgBCglFeGl0R3JhbnQSCgoCaWQYASABKAwSKQoHZW50cmllcxgCIAMoCzIYLnZhbmRyYS5hcHAudjEuRXhpdEVudHJ5EhIKCmV4cGlyZXNfbXMYAyABKAMSFAoMcmVkZWVtX2J5X21zGAQgASgDEg4KBmNhbGxlchgFIAEoDBIPCgdyZXZva2VkGAYgASgIEg0KBXR1cm5zGAcgASgEEhQKDGlucHV0X3Rva2VucxgIIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAkgASgDEg0KBWxhYmVsGAogASgJInMKD0NyZWF0ZUV4aXRPZmZlchIpCgdlbnRyaWVzGAEgAygLMhgudmFuZHJhLmFwcC52MS5FeGl0RW50cnkSEgoKZXhwaXJlc19tcxgCIAEoAxISCgppbnZpdGVfa2V5GAMgASgMEg0KBWxhYmVsGAQgASgJIm8KCUV4aXRPZmZlchIOCgZpbnZpdGUYASABKAwSDwoHbmV0d29yaxgCIAEoDBIQCghob3N0X2tleRgDIAEoDBIRCgllbmRwb2ludHMYBCADKAkSDgoGcmVsYXlzGAUgAygJEgwKBG5hbWUYBiABKAkiHQoPUmV2b2tlRXhpdEdyYW50EgoKAmlkGAEgASgMIp4BCgRFeGl0EgoKAmlkGAEgASgJEiYKBGhvc3QYAiABKAsyGC52YW5kcmEuYXBwLnYxLkV4aXRPZmZlchINCgVzaGFyZRgDIAEoDBISCgpjaGFuZ2VkX21zGAQgASgDEg8KB3JlbW92ZWQYBSABKAgSLgoJcHJvdmlkZXJzGAYgAygLMhsudmFuZHJhLmFwcC52MS5FeGl0UHJvdmlkZXIiOwoMRXhpdFByb3ZpZGVyEgoKAmlkGAEgASgJEg0KBWFnZW50GAIgASgJEhAKCHByb3ZpZGVyGAMgASgJIkoKB0FkZEV4aXQSJwoFb2ZmZXIYASABKAsyGC52YW5kcmEuYXBwLnYxLkV4aXRPZmZlchIWCg5pbnZpdGVfcHJpdmF0ZRgCIAEoDCIYCgpSZW1vdmVFeGl0EgoKAmlkGAEgASgJIjcKC1NoYXJlZEV4aXRzEigKBWV4aXRzGAEgAygLMhkudmFuZHJhLmFwcC52MS5TaGFyZWRFeGl0IkQKClNoYXJlZEV4aXQSIQoEZXhpdBgBIAEoCzITLnZhbmRyYS5hcHAudjEuRXhpdBITCgtwcml2YXRlX2tleRgCIAEoDEIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
+  fileDesc("Chh2YW5kcmEvYXBwL3YxL2V4aXQucHJvdG8SDXZhbmRyYS5hcHAudjEiLAoJRXhpdEVudHJ5Eg0KBWFnZW50GAEgASgJEhAKCHByb3ZpZGVyGAIgASgJItgBCglFeGl0R3JhbnQSCgoCaWQYASABKAwSKQoHZW50cmllcxgCIAMoCzIYLnZhbmRyYS5hcHAudjEuRXhpdEVudHJ5EhIKCmV4cGlyZXNfbXMYAyABKAMSFAoMcmVkZWVtX2J5X21zGAQgASgDEg4KBmNhbGxlchgFIAEoDBIPCgdyZXZva2VkGAYgASgIEg0KBXR1cm5zGAcgASgEEhQKDGlucHV0X3Rva2VucxgIIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAkgASgDEg0KBWxhYmVsGAogASgJInMKD0NyZWF0ZUV4aXRPZmZlchIpCgdlbnRyaWVzGAEgAygLMhgudmFuZHJhLmFwcC52MS5FeGl0RW50cnkSEgoKZXhwaXJlc19tcxgCIAEoAxISCgppbnZpdGVfa2V5GAMgASgMEg0KBWxhYmVsGAQgASgJIm8KCUV4aXRPZmZlchIOCgZpbnZpdGUYASABKAwSDwoHbmV0d29yaxgCIAEoDBIQCghob3N0X2tleRgDIAEoDBIRCgllbmRwb2ludHMYBCADKAkSDgoGcmVsYXlzGAUgAygJEgwKBG5hbWUYBiABKAkiHQoPUmV2b2tlRXhpdEdyYW50EgoKAmlkGAEgASgMIp4BCgRFeGl0EgoKAmlkGAEgASgJEiYKBGhvc3QYAiABKAsyGC52YW5kcmEuYXBwLnYxLkV4aXRPZmZlchINCgVzaGFyZRgDIAEoDBISCgpjaGFuZ2VkX21zGAQgASgDEg8KB3JlbW92ZWQYBSABKAgSLgoJcHJvdmlkZXJzGAYgAygLMhsudmFuZHJhLmFwcC52MS5FeGl0UHJvdmlkZXIiOwoMRXhpdFByb3ZpZGVyEgoKAmlkGAEgASgJEg0KBWFnZW50GAIgASgJEhAKCHByb3ZpZGVyGAMgASgJIkoKB0FkZEV4aXQSJwoFb2ZmZXIYASABKAsyGC52YW5kcmEuYXBwLnYxLkV4aXRPZmZlchIWCg5pbnZpdGVfcHJpdmF0ZRgCIAEoDCIYCgpSZW1vdmVFeGl0EgoKAmlkGAEgASgJIjcKC1NoYXJlZEV4aXRzEigKBWV4aXRzGAEgAygLMhkudmFuZHJhLmFwcC52MS5TaGFyZWRFeGl0IkQKClNoYXJlZEV4aXQSIQoEZXhpdBgBIAEoCzITLnZhbmRyYS5hcHAudjEuRXhpdBITCgtwcml2YXRlX2tleRgCIAEoDCJ+CgpFeGl0U3RhdHVzEgoKAmlkGAEgASgJEg0KBXR1cm5zGAIgASgEEhQKDGlucHV0X3Rva2VucxgDIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAQgASgDEhQKDHJlYWNoYWJpbGl0eRgFIAEoCRISCgpjaGVja2VkX21zGAYgASgDIjgKDEV4aXRTdGF0dXNlcxIoCgVleGl0cxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuRXhpdFN0YXR1c0IpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
 
 /**
  * ExitEntry lends an agent's own sign-in (empty provider), or a host provider.
@@ -340,4 +340,66 @@ export type SharedExit = Message<"vandra.app.v1.SharedExit"> & {
  */
 export const SharedExitSchema: GenMessage<SharedExit> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_exit, 10);
+
+/**
+ * ExitStatus is this caller Node's usage and last verified host reachability.
+ * It is read locally; host grant counters never replace caller counters.
+ *
+ * @generated from message vandra.app.v1.ExitStatus
+ */
+export type ExitStatus = Message<"vandra.app.v1.ExitStatus"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: uint64 turns = 2;
+   */
+  turns: bigint;
+
+  /**
+   * @generated from field: int64 input_tokens = 3;
+   */
+  inputTokens: bigint;
+
+  /**
+   * @generated from field: int64 output_tokens = 4;
+   */
+  outputTokens: bigint;
+
+  /**
+   * @generated from field: string reachability = 5;
+   */
+  reachability: string;
+
+  /**
+   * @generated from field: int64 checked_ms = 6;
+   */
+  checkedMs: bigint;
+};
+
+/**
+ * Describes the message vandra.app.v1.ExitStatus.
+ * Use `create(ExitStatusSchema)` to create a new message.
+ */
+export const ExitStatusSchema: GenMessage<ExitStatus> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_exit, 11);
+
+/**
+ * @generated from message vandra.app.v1.ExitStatuses
+ */
+export type ExitStatuses = Message<"vandra.app.v1.ExitStatuses"> & {
+  /**
+   * @generated from field: repeated vandra.app.v1.ExitStatus exits = 1;
+   */
+  exits: ExitStatus[];
+};
+
+/**
+ * Describes the message vandra.app.v1.ExitStatuses.
+ * Use `create(ExitStatusesSchema)` to create a new message.
+ */
+export const ExitStatusesSchema: GenMessage<ExitStatuses> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_exit, 12);
 

@@ -95,6 +95,11 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 				return err
 			}
 			if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+				// Exit dispatch uses its grant, outside the owner roster; routing checks
+				// the selected host and can choose a fallback before dialing it.
+				if p.ExitId != "" {
+					return nil
+				}
 				node = p.GetNode()
 				return nil
 			}

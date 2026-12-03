@@ -16,6 +16,7 @@ const exitDiscoveryTTL = 5 * time.Minute
 type exitDiscoveryEntry struct {
 	engines    *apppb.Engines
 	success    time.Time
+	checked    time.Time
 	verified   bool
 	generation uint64
 }
@@ -119,6 +120,7 @@ func (a *App) finishExitDiscovery(id string, engines *apppb.Engines, generation 
 	c := d.entries[id]
 	if c.generation == generation {
 		c.verified = err == nil
+		c.checked = time.Now()
 		if err == nil {
 			c.engines = engines
 			c.success = time.Now()

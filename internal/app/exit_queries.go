@@ -30,6 +30,11 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 		return nil, forbidden()
 	}
 	switch q.name {
+	case "exit.status":
+		if len(args) != 0 {
+			return nil, invalid("unexpected Exit status arguments")
+		}
+		return q.a.exitStatuses(ctx)
 	case "exit.add":
 		req := &apppb.AddExit{}
 		if proto.Unmarshal(args, req) != nil {
