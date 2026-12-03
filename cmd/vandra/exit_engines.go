@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/url"
+	"os"
+	"os/exec"
+	"reflect"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/Bowl42/vandra/internal/exit"
+)
+
+type exitAgentStatus struct {
+	Agent, State string
+	Allowed, Own bool
+}
+type exitProvider struct {
+	Agent    string
+	Provider bridge.Provider
+}
+type exitEngines struct {
+	plugins   map[string]*agentplugin.Plugin
+	providers []exitProvider
+	models    map[string][]*apppb.Model
+	mu        sync.Mutex
+	states    map[string]exitAgentStatus
+}
+
+func openExitEngines(ctx context.Context, dir, providers string) (*exitEngines, error) {
+	e := &exitEngines{plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
+	if providers != "" {
+		f, err := os.Open(providers)
+		if err != nil {
+			return nil, err
+		}
+		b, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+		_ = f.Close()
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > 1<<20 {
+			return nil, errors.New("provider file is too large")
+		}
+		if err = json.Unmarshal(b, &e.providers); err != nil {
+			return nil, err
+		}
+		if len(e.providers) > exit.MaxEntries {
+			return nil, errors.New("too many Exit providers")
+		}
+		seen := map[string]bool{}
+		for _, entry := range e.providers {
+			p := entry.Provider
+			u, err := url.Parse(p.BaseURL)
+			if entry.Agent != "claude" && entry.Agent != "codex" || !exit.ValidProviderID(p.ID) || seen[entry.Agent+":"+p.ID] || p.Kind != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || len(p.BaseURL) > 2048 || len(p.Models) > 32 || p.SecretFile == "" {
+				return nil, errors.New("invalid Exit endpoint provider")
+			}
+			seen[entry.Agent+":"+p.ID] = true
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range []string{"claude", "codex"} {
+		e.states[id] = exitAgentStatus{Agent: id, State: "not installed"}
+		program, err := exec.LookPath(id)
+		if err != nil {
+			continue
+		}
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, "exit", id}, dir, program, nil)
+		if err != nil {
+			slog.Warn("Exit agent unavailable", "agent", id)
+			continue
+		}
+		if !p.Declares(reflect.TypeFor[app.Engine]()) {
+			p.Close()
+			continue
+		}
+		for _, entry := range e.providers {
+			if entry.Agent == id && !slices.Contains(p.ProviderDialects(), entry.Provider.Dialect) {
+				p.Close()
+				e.close()
+				return nil, fmt.Errorf("%s cannot use provider dialect %s", id, entry.Provider.Dialect)
+			}
+		}
+		e.plugins[id] = p
+		if p.Declares(reflect.TypeFor[app.Modeled]()) {
+			probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+			models, err := p.Models(probe)
+			cancel()
+			if err == nil {
+				e.models[id] = models
+			}
+		}
+	}
+	e.refresh(ctx)
+	return e, nil
+}
+func (e *exitEngines) close() {
+	for _, p := range e.plugins {
+		p.Close()
+	}
+}
+func (e *exitEngines) refresh(ctx context.Context) {
+	for id, p := range e.plugins {
+		probe, cancel := context.WithTimeout(ctx, 4*time.Second)
+		account, restrictions, err := p.Account(probe)
+		cancel()
+		row := exitAgentStatus{Agent: id, State: "sign-in unknown"}
+		switch {
+		case errors.Is(err, app.ErrSignedOut):
+			row.State = "signed out"
+			row.Allowed = restrictions == nil || !restrictions.Restricted || slices.Contains(restrictions.Allowed, apppb.AgentUse_AGENT_USE_BRIDGE)
+		case err == nil:
+			row.State = account.GetLabel()
+			if row.State == "" {
+				row.State = "signed in"
+			}
+			row.Allowed = restrictions == nil || !restrictions.Restricted || slices.Contains(restrictions.Allowed, apppb.AgentUse_AGENT_USE_BRIDGE)
+			row.Own = true
+		}
+		e.mu.Lock()
+		e.states[id] = row
+		e.mu.Unlock()
+	}
+}
+func (e *exitEngines) refreshLoop(ctx context.Context) {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			e.refresh(ctx)
+		}
+	}
+}
+func (e *exitEngines) status(ctx context.Context) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	rows := []exitAgentStatus{e.states["claude"], e.states["codex"]}
+	b, err := json.Marshal(rows)
+	return string(b), err
+}
+func (e *exitEngines) server() exit.Server {
+	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e}
+}
+func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.states[id]
+	return s.Allowed, s.Own
+}
+func (e *exitEngines) Engine(id string) bridge.Engine {
+	if p := e.plugins[id]; p != nil {
+		return p
+	}
+	return nil
+}
+func (e *exitEngines) Offered() []exit.Offered {
+	out := []exit.Offered{}
+	for _, id := range []string{"claude", "codex"} {
+		if p := e.plugins[id]; p != nil {
+			out = append(out, exit.Offered{ID: id, Name: id, GlobalInstructions: p.BridgeGlobalInstructions()})
+		}
+	}
+	return out
+}
+func (e *exitEngines) Models() map[string][]*apppb.Model { return e.models }

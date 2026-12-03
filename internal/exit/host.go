@@ -1,0 +1,57 @@
+package exit
+
+import (
+	"context"
+	"path/filepath"
+	"sync"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+// Host keeps only grants and their usage. The process owning it also owns
+// the local control socket; CLI commands never mutate its files concurrently.
+type Host struct {
+	mu      sync.Mutex
+	file    grantFile
+	records map[string]*hostGrant
+	turns   map[string]map[*hostTurn]struct{}
+	tokens  *keywire.Network
+	Server  Server
+	Reach   func() (*apppb.ExitOffer, error)
+}
+type hostTurn struct{ cancel context.CancelFunc }
+
+func OpenHost(dir string) (*Host, error) {
+	f := grantFile{filepath.Join(dir, "grants.json")}
+	records, err := f.load()
+	if err != nil {
+		return nil, err
+	}
+	return &Host{file: f, records: records, turns: map[string]map[*hostTurn]struct{}{}}, nil
+}
+func refused() error {
+	return &state.Rejection{Code: "forbidden", Message: "Exit grant does not allow this request"}
+}
+
+func (h *Host) Use(ctx context.Context, agent, id string) error {
+	allowed, own := h.Available(ctx, agent)
+	if !allowed || id == "" && !own {
+		return refused()
+	}
+	return nil
+}
+func (h *Host) AnswersBridges(ctx context.Context, agent string) (bool, bool) {
+	return h.Available(ctx, agent)
+}
+func (h *Host) Available(ctx context.Context, agent string) (bool, bool) {
+	if availability, ok := h.Server.Engines.(interface {
+		Available(context.Context, string) (bool, bool)
+	}); ok {
+		return availability.Available(ctx, agent)
+	}
+	return false, false
+}
+
+func (h *Host) Bind(network *keywire.Network) { h.mu.Lock(); defer h.mu.Unlock(); h.tokens = network }

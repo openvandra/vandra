@@ -502,7 +502,8 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() {
+		// CLI helper links can outlive their targets; inspect retained files.
+		if !entry.Type().IsRegular() {
 			return nil
 		}
 		b, err := os.ReadFile(path)

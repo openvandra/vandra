@@ -1,0 +1,173 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/node"
+)
+
+func defaultExitDir() string { return filepath.Join(defaultDir(), "exit") }
+
+func runExit(args []string) error {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return runExitCommand(args[0], args[1:])
+	}
+	fl := flag.NewFlagSet("exit", flag.ContinueOnError)
+	// These are the Node's transport flags and validation, without its session,
+	// agent discovery, admission, browser or update options.
+	opts := nodeOptions{dir: fl.String("dir", defaultExitDir(), "directory for the Exit's identity and grants"), listen: fl.String("listen", "127.0.0.1:7879", "address to serve on"), lan: fl.Bool("lan", false, "serve the local network over plain HTTP"), httpsListen: fl.String("https-listen", "", "additional HTTPS address"), tlsCert: fl.String("tls-cert", "", "PEM certificate chain"), tlsKey: fl.String("tls-key", "", "PEM private key"), relays: new(stringFlags)}
+	fl.Var(opts.relays, "relay", "relay registration URL (repeatable)")
+	providers := fl.String("providers", "", "JSON file of endpoint provider descriptors; secrets stay in the named files")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() != 0 {
+		return errors.New("usage: vandra exit [transport flags]")
+	}
+	https, err := opts.httpsConfig()
+	if err != nil {
+		return err
+	}
+	relays, err := opts.relayConfig()
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(*opts.dir, 0o700); err != nil {
+		return err
+	}
+	ctx, stop := stopContext()
+	defer stop(nil)
+	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Listen: *opts.listen, LAN: *opts.lan, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
+		engines, err := openExitEngines(ctx, *opts.dir, *providers)
+		if err != nil {
+			return node.ExitServices{}, err
+		}
+		go engines.refreshLoop(ctx)
+		return node.ExitServices{Server: engines.server(), Status: engines.status, Close: engines.close}, nil
+	}})
+}
+
+func runExitCommand(command string, args []string) error {
+	if command == "signin" {
+		if len(args) != 1 {
+			return errors.New("usage: vandra exit signin <claude|codex>")
+		}
+		return exitSignIn(args[0], os.Stdin, os.Stdout, os.Stderr)
+	}
+	fl := flag.NewFlagSet("exit "+command, flag.ContinueOnError)
+	dir := fl.String("dir", defaultExitDir(), "directory of the running Exit")
+	label := fl.String("for", "", "grant label")
+	entries := new(stringFlags)
+	fl.Var(entries, "entry", "agent[:provider] to lend (repeatable)")
+	days := fl.Int("days", 30, "grant lifetime, 1 to 366 days")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	q := node.ExitRequest{Command: command, Label: *label, Days: *days}
+	switch command {
+	case "offer":
+		if fl.NArg() != 0 {
+			return errors.New("usage: vandra exit offer --for LABEL --entry AGENT[:PROVIDER] [--days N]")
+		}
+		for _, entry := range *entries {
+			agent, provider, _ := strings.Cut(entry, ":")
+			q.Entries = append(q.Entries, &apppb.ExitEntry{Agent: agent, Provider: provider})
+		}
+	case "revoke":
+		if fl.NArg() != 1 {
+			return errors.New("usage: vandra exit revoke [--dir DIR] <label|id>")
+		}
+		q.Label = fl.Arg(0)
+	case "grants", "status":
+		if fl.NArg() != 0 {
+			return errors.New("unexpected arguments")
+		}
+	default:
+		return errors.New("usage: vandra exit [offer|grants|revoke|signin|status]")
+	}
+	b, err := json.Marshal(q)
+	if err != nil {
+		return err
+	}
+	answer, err := node.AskExit(*dir, string(b))
+	if err != nil {
+		return err
+	}
+	if command != "grants" && command != "status" {
+		fmt.Println(answer)
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	if command == "status" {
+		var rows []exitAgentStatus
+		if err = json.Unmarshal([]byte(answer), &rows); err != nil {
+			return err
+		}
+		for _, r := range rows {
+			_, _ = fmt.Fprintf(w, "%s\t%s\n", r.Agent, r.State)
+		}
+	} else {
+		var grants []*apppb.ExitGrant
+		if err = json.Unmarshal([]byte(answer), &grants); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(w, "ID\tLABEL\tENTRIES\tTURNS\tINPUT\tOUTPUT\tEXPIRES\tSTATE")
+		for _, g := range grants {
+			state := "offered"
+			if len(g.Caller) > 0 {
+				state = "active"
+			}
+			if time.Now().UnixMilli() >= g.ExpiresMs {
+				state = "expired"
+			}
+			if g.Revoked {
+				state = "revoked"
+			}
+			names := []string{}
+			for _, e := range g.Entries {
+				entry := e.Agent
+				if e.Provider != "" {
+					entry += ":" + e.Provider
+				}
+				names = append(names, entry)
+			}
+			_, _ = fmt.Fprintf(w, "%x\t%s\t%s\t%d\t%d\t%d\t%s\t%s\n", g.Id, g.Label, strings.Join(names, ","), g.Turns, g.InputTokens, g.OutputTokens, time.UnixMilli(g.ExpiresMs).UTC().Format(time.RFC3339), state)
+		}
+	}
+	return w.Flush()
+}
+
+// Sign-in is the native interactive CLI attached directly to the terminal.
+// Vandra neither captures its output nor opens any agent credential file.
+func exitSignIn(agent string, in *os.File, out, errOut *os.File) error {
+	argv, err := exitSignInArgs(agent)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin = in
+	cmd.Stdout = out
+	cmd.Stderr = errOut
+	return cmd.Run()
+}
+func exitSignInArgs(agent string) ([]string, error) {
+	switch agent {
+	case "claude":
+		return []string{"claude", "auth", "login"}, nil
+	case "codex":
+		return []string{"codex", "login", "--device-auth"}, nil
+	}
+	return nil, errors.New("exit sign-in supports claude and codex")
+}

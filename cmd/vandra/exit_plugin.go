@@ -1,0 +1,40 @@
+package main
+
+import (
+	"context"
+	"errors"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/app/claude"
+	"github.com/Bowl42/vandra/internal/app/codex"
+)
+
+func exitPlugin(id string) (agentplugin.Open, error) {
+	switch id {
+	case "claude":
+		return func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
+			agent, err := shipped[id](ctx, init)
+			if err != nil {
+				return nil, err
+			}
+			agent.(*claude.Agent).EngineOnly = true
+			return agent, nil
+		}, nil
+	case "codex":
+		return func(_ context.Context, init agentplugin.Init) (app.Agent, error) {
+			command, err := init.Command("codex")
+			if err != nil {
+				return nil, err
+			}
+			agent, err := codex.New(command)
+			if err != nil {
+				return nil, err
+			}
+			agent.Private = true
+			agent.EngineOnly = true
+			return agent, nil
+		}, nil
+	}
+	return nil, errors.New("exit plugins support claude and codex")
+}

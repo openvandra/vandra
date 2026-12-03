@@ -53,6 +53,8 @@ var replayWait = 5 * time.Second
 var finishing func(id string)
 
 type Agent struct {
+	// EngineOnly confines discovery probes as well as turns to the bridge sandbox.
+	EngineOnly   bool
 	subagentMu   sync.Mutex
 	subagentEnds map[string]subagentEnd
 	// Command runs Claude Code.

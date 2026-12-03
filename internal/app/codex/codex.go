@@ -22,6 +22,8 @@ import (
 var minVersion = [3]int{0, 163, 0}
 
 type Agent struct {
+	// EngineOnly confines account and model probes to disposable bridge processes.
+	EngineOnly bool
 	// Command is the codex executable.
 	Command string
 	// Home is Codex's home, where its settings and rollouts live.
@@ -102,7 +104,11 @@ func (a *Agent) connect(ctx context.Context) (*rpc, error) {
 	}
 	dial := a.dial
 	if dial == nil {
-		dial = a.dialLocal
+		if a.EngineOnly {
+			dial = func(context.Context) (wire, error) { return a.startEngineProcess() }
+		} else {
+			dial = a.dialLocal
+		}
 	}
 	w, err := dial(ctx)
 	if err != nil {

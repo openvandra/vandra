@@ -92,7 +92,12 @@ var shipped = map[string]agentplugin.Open{
 // runAgentPlugin serves a shipped agent on standard input and output.
 func runAgentPlugin(args []string) error {
 	var open agentplugin.Open
-	if len(args) > 0 && args[0] == acpPlugin {
+	if len(args) == 2 && args[0] == "exit" {
+		var err error
+		if open, err = exitPlugin(args[1]); err != nil {
+			return err
+		}
+	} else if len(args) > 0 && args[0] == acpPlugin {
 		id, argv, err := acpArgs(args[1:])
 		if err != nil {
 			return err

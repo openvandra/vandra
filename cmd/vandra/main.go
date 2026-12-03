@@ -18,6 +18,8 @@ import (
 const usage = `usage:
   vandra relay [--listen :8443] [--tls-cert FILE --tls-key FILE] [--network HEX] [--key-file FILE]
                [--page URL] [--client-ip-header NAME]
+  vandra exit [flags]                 run a standalone Exit
+  vandra exit offer|grants|revoke|signin|status
   vandra node [flags]                 run a Node; an interrupt stops it and its
                                      turns, SIGTERM leaves the turns running
                                      for the next start to follow
@@ -62,6 +64,8 @@ func main() {
 	switch os.Args[1] {
 	case "relay":
 		err = runRelay(os.Args[2:])
+	case "exit":
+		err = runExit(os.Args[2:])
 	case "node":
 		err = runNode(os.Args[2:])
 	case "join":

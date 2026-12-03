@@ -40,11 +40,19 @@ func (a *Agent) probe(ctx context.Context) (*probeResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := start(ctx, a.Holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, []string{
+	args := []string{
 		"--print", "--verbose",
 		"--input-format", "stream-json", "--output-format", "stream-json",
 		"--no-session-persistence",
-	}, childEnv(os.Environ()), dir, nil, false)
+	}
+	env := childEnv(os.Environ())
+	holder := a.Holder
+	if a.EngineOnly {
+		args = append(args, "--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "", "--disable-slash-commands", "--settings", `{"disableAllHooks":true,"autoMemoryEnabled":false}`)
+		env = append(env, engineVars...)
+		holder = nil
+	}
+	p, err := start(ctx, holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, args, env, dir, nil, false)
 	if err != nil {
 		return nil, err
 	}

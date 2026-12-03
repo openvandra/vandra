@@ -1,0 +1,62 @@
+package exit
+
+import (
+	"context"
+	"encoding/hex"
+	"log/slog"
+	"math"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, err := h.check(p, o)
+	if err != nil {
+		return nil, nil, err
+	}
+	id := hex.EncodeToString(r.Grant.Id)
+	turns := h.turns[id]
+	total := 0
+	for _, live := range h.turns {
+		total += len(live)
+	}
+	if len(turns) >= 64 || total >= 256 {
+		return nil, nil, keywire.ErrBusy
+	}
+	old := r.Grant.Turns
+	if old < math.MaxUint64 {
+		r.Grant.Turns++
+	}
+	if err = h.file.save(h.records); err != nil {
+		r.Grant.Turns = old
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(r.Grant.ExpiresMs))
+	turn := &hostTurn{cancel}
+	if turns == nil {
+		turns = map[*hostTurn]struct{}{}
+		h.turns[id] = turns
+	}
+	turns[turn] = struct{}{}
+	return ctx, func(usage *apppb.BridgeUsage) {
+		cancel()
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(turns, turn)
+		if len(turns) == 0 {
+			delete(h.turns, id)
+		}
+		if usage != nil {
+			r.Grant.InputTokens = saturate(r.Grant.InputTokens, usage.Input)
+			r.Grant.OutputTokens = saturate(r.Grant.OutputTokens, usage.Output)
+			if err := h.file.save(h.records); err != nil {
+				slog.Error("recording Exit grant usage failed", "err", err)
+			}
+		}
+	}, nil
+}
+func saturate(total, used int64) int64 { return total + min(max(0, used), math.MaxInt64-total) }
