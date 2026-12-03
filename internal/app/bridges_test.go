@@ -32,6 +32,13 @@ func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *ap
 	if p != nil {
 		from += " with " + seenProvider(p)
 	}
+	if items[len(items)-1].GetUser() == "limits" && by.Limits != nil {
+		used := 0.25
+		if err := by.Limits(context.Background(), []*apppb.LimitWindow{{Id: "five_hour", Label: "5 hours",
+			Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used}}); err != nil {
+			return err
+		}
+	}
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Text{Text: "served " + from + ": " + items[len(items)-1].GetUser()}}); err != nil {
 		return err
 	}

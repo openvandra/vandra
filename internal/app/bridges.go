@@ -209,6 +209,7 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 	if err != nil {
 		return err
 	}
+	caller.Limits = a.bridgeLimits(open.GetAgent(), engine)
 	return e.Serve(ctx, caller, engine, turn, send)
 }
 

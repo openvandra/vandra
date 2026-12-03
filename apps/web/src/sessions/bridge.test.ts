@@ -5,10 +5,11 @@ import {
   EngineSchema,
   ModelSchema,
   ProviderKind,
+  ProviderLimitsSchema,
   ProviderSchema,
 } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { bridgeOf, engineSources } from "./bridge.ts";
+import { bridgeLimits, bridgeOf, engineSources } from "./bridge.ts";
 import {
   agentGroups,
   bridgeGroups,
@@ -179,6 +180,22 @@ describe("bridges", () => {
     expect(group.models).toEqual([{ id: bridgeValue(on, "opus"), label: "Opus 5.5" }]);
     // A model this machine does not know keeps its id.
     expect(chosenBridgeGroup(on, "opus-x", "Tower", [claude]).models[0]?.label).toBe("opus-x");
+  });
+
+  it("reads a bridge's plan from what its answering machine saw", () => {
+    const account = create(ProviderLimitsSchema, { provider: "acct" });
+    const own = create(ProviderLimitsSchema, { provider: "home:claude" });
+    const seen = new Map([
+      ["acct", account],
+      ["home:claude", own],
+    ]);
+    expect(bridgeLimits(seen, { node: "n2", engine: "claude", engineProvider: "acct" })).toBe(
+      account,
+    );
+    expect(bridgeLimits(seen, { node: "n2", engine: "claude", engineProvider: "" })).toBe(own);
+    expect(
+      bridgeLimits(seen, { node: "n2", engine: "claude", engineProvider: "relay" }),
+    ).toBeUndefined();
   });
 
   it("keeps bridges off the agent's own sources", () => {

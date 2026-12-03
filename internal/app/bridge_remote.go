@@ -109,7 +109,8 @@ func (a *App) serveRemoteBridge(ctx context.Context, peer keywire.Peer, payload 
 	if err := proto.Unmarshal(b, turn); err != nil {
 		return invalid("malformed turn")
 	}
-	caller := BridgeCaller{Node: peer.Node.String(), Session: open.GetSession()}
+	caller := BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
+		Limits: a.bridgeLimits(open.GetAgent(), engine)}
 	if caller.Session != "" {
 		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) {
 			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Seed{Seed: true}})

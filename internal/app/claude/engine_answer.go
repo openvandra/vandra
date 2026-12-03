@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/apppb"
 )
 
@@ -16,8 +17,8 @@ const maxCallArguments = 4 << 20
 // tool calls, which Claude Code then waits on, or for good. It returns the
 // calls made and why it stopped; an unspecified stop is an answer that
 // failed, already told.
-func (r *run) answer(ctx context.Context, send func(*apppb.BridgeEvent) error) ([]string, apppb.BridgeStopReason, error) {
-	a := answering{r: r, send: send, blocks: map[int]*callBlock{}}
+func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*apppb.BridgeEvent) error) ([]string, apppb.BridgeStopReason, error) {
+	a := answering{ctx: ctx, r: r, limits: caller.Limits, send: send, blocks: map[int]*callBlock{}}
 	for {
 		select {
 		case <-ctx.Done():
@@ -38,7 +39,9 @@ func (r *run) answer(ctx context.Context, send func(*apppb.BridgeEvent) error) (
 }
 
 type answering struct {
+	ctx     context.Context
 	r       *run
+	limits  func(context.Context, []*apppb.LimitWindow) error
 	send    func(*apppb.BridgeEvent) error
 	started bool
 	named   bool
@@ -108,6 +111,11 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 		var info limitInfo
 		if json.Unmarshal(f.Limits, &info) == nil && info.Status == "rejected" {
 			a.reset = info.Reset
+		}
+		if a.limits != nil {
+			if windows := parseLimits(f.Limits); len(windows) > 0 {
+				return 0, a.limits(a.ctx, windows)
+			}
 		}
 	case "result":
 		a.learn(f)

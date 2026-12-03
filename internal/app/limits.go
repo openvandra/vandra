@@ -24,77 +24,105 @@ func ValidLimitWindow(w *apppb.LimitWindow) bool {
 }
 
 func (o *output) Limits(windows []*apppb.LimitWindow) error {
-	if len(windows) == 0 || len(windows) > MaxLimitWindows {
+	if !validLimits(windows) {
 		return nil
-	}
-	seen := map[string]bool{}
-	for _, w := range windows {
-		if !ValidLimitWindow(w) || seen[w.GetId()] {
-			return nil
-		}
-		seen[w.GetId()] = true
 	}
 	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, o.id)
 		if err != nil {
 			return err
 		}
-		id := "home:" + s.GetAgent()
-		if p := o.t.ref.Provider; p != nil {
-			if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-				return nil
-			}
-			// A turn finishing after its provider was removed cannot recreate its row.
-			current, err := loadProvider(tx, p.ID)
-			if isNotFound(err) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-				return nil
-			}
-			id = p.ID
+		return observeLimits(tx, s.GetAgent(), o.t.ref.Provider, windows)
+	})
+}
+
+// validLimits checks an observation as a whole: a few windows, each valid
+// and named once.
+func validLimits(windows []*apppb.LimitWindow) bool {
+	if len(windows) == 0 || len(windows) > MaxLimitWindows {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, w := range windows {
+		if !ValidLimitWindow(w) || seen[w.GetId()] {
+			return false
 		}
-		row := &apppb.ProviderLimits{Provider: id}
-		b, ok, err := tx.Get(limits, id)
+		seen[w.GetId()] = true
+	}
+	return true
+}
+
+// observeLimits keeps windows as agent saw them through p, nil for its
+// own sign-in: only an account's plan, or the sign-in's, has limits.
+func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.LimitWindow) error {
+	id := "home:" + agent
+	if p != nil {
+		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+			return nil
+		}
+		// A turn finishing after its provider was removed cannot recreate its row.
+		current, err := loadProvider(tx, p.ID)
+		if isNotFound(err) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		if ok {
-			if err := proto.Unmarshal(b, row); err != nil {
-				return err
-			}
+		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+			return nil
 		}
-		now := time.Now().UnixMilli()
-		fresh := make([]*apppb.LimitWindow, 0, MaxLimitWindows)
-		for _, w := range windows {
-			w = proto.CloneOf(w)
-			w.ObservedAtMs, w.Agent = now, s.GetAgent()
+		id = p.ID
+	}
+	row := &apppb.ProviderLimits{Provider: id}
+	b, ok, err := tx.Get(limits, id)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if err := proto.Unmarshal(b, row); err != nil {
+			return err
+		}
+	}
+	seen := map[string]bool{}
+	now := time.Now().UnixMilli()
+	fresh := make([]*apppb.LimitWindow, 0, MaxLimitWindows)
+	for _, w := range windows {
+		seen[w.GetId()] = true
+		w = proto.CloneOf(w)
+		w.ObservedAtMs, w.Agent = now, agent
+		fresh = append(fresh, w)
+	}
+	for _, w := range row.GetWindows() {
+		if !seen[w.GetId()] {
 			fresh = append(fresh, w)
 		}
-		for _, w := range row.GetWindows() {
-			if !seen[w.GetId()] {
-				fresh = append(fresh, w)
-			}
+	}
+	slices.SortStableFunc(fresh, func(a, b *apppb.LimitWindow) int {
+		if a.GetObservedAtMs() > b.GetObservedAtMs() {
+			return -1
 		}
-		slices.SortStableFunc(fresh, func(a, b *apppb.LimitWindow) int {
-			if a.GetObservedAtMs() > b.GetObservedAtMs() {
-				return -1
-			}
-			if a.GetObservedAtMs() < b.GetObservedAtMs() {
-				return 1
-			}
-			return 0
-		})
-		row.Windows = fresh[:min(len(fresh), MaxLimitWindows)]
-		b, err = proto.Marshal(row)
-		if err != nil {
-			return err
+		if a.GetObservedAtMs() < b.GetObservedAtMs() {
+			return 1
 		}
-		return tx.Put(limits, id, b)
+		return 0
 	})
+	row.Windows = fresh[:min(len(fresh), MaxLimitWindows)]
+	b, err = proto.Marshal(row)
+	if err != nil {
+		return err
+	}
+	return tx.Put(limits, id, b)
+}
+
+// bridgeLimits keeps what agent, answering a bridge here with p, saw of
+// its plan: this Node's to show, as its own turns' are.
+func (a *App) bridgeLimits(agent string, p *Provider) func(context.Context, []*apppb.LimitWindow) error {
+	return func(ctx context.Context, windows []*apppb.LimitWindow) error {
+		if !validLimits(windows) {
+			return nil
+		}
+		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimits(tx, agent, p, windows) })
+	}
 }
 
 // pruneLimits drops, as the Node starts, the kept windows that have reset

@@ -3044,7 +3044,8 @@ func (x *PluginSubagentResult) GetOk() bool {
 
 // PluginServe answers another agent's turn through this agent's sign-in
 // or provider (the model bridge); it reports each event to the call's
-// "out" with output/bridge and answers when the turn is done. caller is
+// "out" with output/bridge, and what it sees of its plan's limits with
+// output/bridge-limits, PluginLimits, and answers when the turn is done. caller is
 // the Node the turn comes from and session the uri of its session asking,
 // empty for none; provider is unset for the agent's own sign-in.
 type PluginServe struct {

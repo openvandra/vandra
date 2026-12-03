@@ -143,6 +143,9 @@ func (testAgent) Serve(_ context.Context, caller app.BridgeCaller, p *app.Provid
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Model{Model: turn.GetModel()}}); err != nil {
 		return err
 	}
+	if err := caller.Limits(context.Background(), []*apppb.LimitWindow{{Id: "five_hour"}}); err != nil {
+		return err
+	}
 	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Text{Text: "served " + who}})
 }
 
@@ -368,9 +371,13 @@ func TestReattachSubagentAndServeRunThroughThePlugin(t *testing.T) {
 	}
 
 	var got []string
-	err = p.Serve(t.Context(), app.BridgeCaller{Node: "nodeX", Session: "sY"}, &app.Provider{ID: "pv"}, &apppb.BridgeTurn{Model: "m1"},
+	limits := func(_ context.Context, windows []*apppb.LimitWindow) error {
+		got = append(got, "limits "+windows[0].GetId())
+		return nil
+	}
+	err = p.Serve(t.Context(), app.BridgeCaller{Node: "nodeX", Session: "sY", Limits: limits}, &app.Provider{ID: "pv"}, &apppb.BridgeTurn{Model: "m1"},
 		func(e *apppb.BridgeEvent) error { got = append(got, e.GetModel()+e.GetText()); return nil })
-	if err != nil || strings.Join(got, "|") != "m1|served nodeX:sY/pv" {
+	if err != nil || strings.Join(got, "|") != "m1|limits five_hour|served nodeX:sY/pv" {
 		t.Fatalf("serve: %v %v", got, err)
 	}
 }

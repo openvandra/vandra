@@ -287,10 +287,11 @@ func (p *Plugin) withOut(out app.Output) (string, func()) {
 }
 
 // served is a served turn as the plugin reaches it: where its events go,
-// and its caller's seed.
+// its caller's seed, and where what it saw of its plan's limits is kept.
 type served struct {
-	send func(*apppb.BridgeEvent) error
-	seed func(context.Context) (*apppb.BridgeSeed, error)
+	send   func(*apppb.BridgeEvent) error
+	seed   func(context.Context) (*apppb.BridgeSeed, error)
+	limits func(context.Context, []*apppb.LimitWindow) error
 }
 
 // withBridge registers a served turn, under the id returned, until done is
@@ -430,7 +431,7 @@ func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task strin
 }
 
 func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
-	id, done := p.withBridge(served{send, caller.Seed})
+	id, done := p.withBridge(served{send, caller.Seed, caller.Limits})
 	defer done()
 	return p.call(ctx, "serve", &apppb.PluginServe{Out: id, Caller: caller.Node, Session: caller.Session,
 		Provider: providerOut(pr), Turn: turn, Seedable: caller.Seed != nil}, nil)
@@ -636,6 +637,17 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, fmt.Errorf("agentplugin: no seed for %q", head.GetOut())
 		}
 		return v.(served).seed(ctx)
+	}
+	if method == "output/bridge-limits" {
+		var in apppb.PluginLimits
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		v, ok := p.bridges.Load(in.GetOut())
+		if !ok || v.(served).limits == nil {
+			return nil, fmt.Errorf("agentplugin: no limits for %q", in.GetOut())
+		}
+		return nil, v.(served).limits(ctx, in.GetWindows())
 	}
 	v, ok := p.outs.Load(head.GetOut())
 	if !ok {

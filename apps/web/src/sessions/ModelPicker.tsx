@@ -23,6 +23,7 @@ import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import {
   type Bridge,
+  bridgeLimits,
   bridgeName,
   bridgeOf,
   bridgePick,
@@ -561,7 +562,6 @@ export function ModelPicker({
     providers.find((p) => p.id === value.provider),
   );
   const row = limitsFor(limits, { provider: value.provider, agent: agent.id }, providers);
-  const window = current ? undefined : tightestWindow(row);
   const localValue = `${agent.id}${AGENT}${pickedId(agent, providers, value)}`;
   const pickerValue = unset?.chosen
     ? null
@@ -573,6 +573,8 @@ export function ModelPicker({
   const model = models.find((m) => m.id === value.model);
   const effort = current ? undefined : model?.efforts.find((e) => e.id === value.effort);
   const machine = current && machineOf(current.node);
+  // A bridge's plan is its account's, wherever on the Network it was seen.
+  const window = tightestWindow(current ? machine && bridgeLimits(machine.limits, current) : row);
   const label = viaLabel({
     runsOn: { node: here, agent: agent.id },
     via: current

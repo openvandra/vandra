@@ -3,10 +3,12 @@ import {
   type Agent,
   AgentSchema,
   type Engine,
+  limitsId,
   type Provider,
   ProviderKind,
   ProviderSchema,
 } from "@vandra/app";
+import type { PlanLimits } from "./planLimits.ts";
 
 // A bridge reaches an agent on a machine of the Network, this one too:
 // its own sign-in, or one of that machine's providers it can use.
@@ -25,6 +27,11 @@ export function bridgeOf(providers: Provider[], provider: string): Bridge | unde
   if (p?.kind !== ProviderKind.BRIDGE) return undefined;
   return { node: p.node, engine: p.engine, engineProvider: p.engineProvider };
 }
+
+// bridgeLimits is what the answering machine saw of a bridge's plan: its
+// agent's own sign-in's, or its account's; nothing for an endpoint.
+export const bridgeLimits = (limits: PlanLimits, bridge: Bridge) =>
+  limits.get(limitsId(bridge.engineProvider, bridge.engine));
 
 // A bridge's model in the picker: its machine, then its agent and model as
 // the picker names an agent's own.
