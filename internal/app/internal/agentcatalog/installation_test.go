@@ -79,6 +79,16 @@ func TestRequirementMinimum(t *testing.T) {
 	if (Requirement{Program: "npm"}).Problem("") != "" {
 		t.Error("a requirement with no minimum failed")
 	}
+	omp, ok := Lookup("linux", "omp")
+	if !ok || len(omp.Methods) < 2 || len(omp.Methods[1].Requires) != 1 {
+		t.Fatalf("omp bun method = %+v", omp.Methods)
+	}
+	bunReq := omp.Methods[1].Requires[0]
+	for out, ok := range map[string]bool{"1.4.4\n": true, "1.5.0\n": true, "1.4.3\n": false, "1.3.14\n": false, "": false} {
+		if (bunReq.Problem(out) == "") != ok {
+			t.Errorf("omp bun %q: %q", out, bunReq.Problem(out))
+		}
+	}
 }
 
 func TestChannelFollowsClaudesSettings(t *testing.T) {

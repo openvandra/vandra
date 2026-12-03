@@ -143,7 +143,7 @@ var (
 	// The packages' "engines".
 	codexNode = Requirement{Program: "node", Min: "16.0.0"}
 	piNode    = Requirement{Program: "node", Min: "22.19.0"}
-	ompBun    = Requirement{Program: "bun", Min: "1.3.14"}
+	ompBun    = Requirement{Program: "bun", Min: "1.4.4"}
 
 	claudeHosts = []string{"claude.ai", "downloads.claude.ai"}
 	// The version file claude.ai/install.sh reads at line 149 (its base

@@ -67,6 +67,19 @@ func (f *Finder) version(ctx context.Context, r resolved) string {
 	return v
 }
 
+// VersionOutput asks path for its version by running it with "--version"
+// in a neutral directory, returning its bounded output or "" on failure.
+func VersionOutput(ctx context.Context, path string) string {
+	cmd := exec.Command(path, "--version")
+	cmd.Env = withPath(filepath.Dir(path))
+	cmd.Dir = neutralDir()
+	out, err := bounded(ctx, cmd, true, ProbeTimeout, ProbeOutput)
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
 func parseVersion(out string) string {
 	for _, line := range strings.Split(out, "\n") {
 		if v := versionPattern.FindString(line); v != "" {

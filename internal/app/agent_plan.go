@@ -24,8 +24,18 @@ func catalogPlanner(goos string, fetcher *agentcatalog.Fetcher, home string) pla
 	return func(ctx context.Context, op *apppb.AgentOperation, r agentcatalog.Recipe, method agentcatalog.Method, inst *apppb.AgentInstallation, dir string) (plannedOperation, error) {
 		path := searchPath(r, inst, goos, home)
 		for _, q := range method.Requires {
-			if agentfind.LookIn(path, q.Program) == "" {
+			found := agentfind.LookIn(path, q.Program)
+			if found == "" {
 				return plannedOperation{}, &agentops.Failure{Code: "prerequisite", Message: "it needs " + q.Program + ", which is not installed"}
+			}
+			if q.Min != "" {
+				out := agentfind.VersionOutput(ctx, found)
+				if ctx.Err() != nil {
+					return plannedOperation{}, &agentops.Failure{Code: "canceled", Message: "canceled before its installer ran"}
+				}
+				if problem := q.Problem(out); problem != "" {
+					return plannedOperation{}, &agentops.Failure{Code: "prerequisite", Message: "it " + problem}
+				}
 			}
 		}
 		src := method.LatestFor(r.Channel(home, os.Getenv))
