@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"time"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -43,6 +45,32 @@ func (a *App) recordExitUsage(id string, usage *apppb.BridgeUsage) {
 	}
 }
 
+// Only a host-authenticated ended-share response or the signed expiry is
+// terminal evidence. Connection failures leave the recorded grant state alone.
+func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr error) {
+	stateName := ""
+	token, err := keywire.VerifyToken(e.Share, keywire.NetworkID(e.Host.Network), time.UnixMilli(e.ChangedMs), Domain)
+	if err == nil && !token.Expires.IsZero() && !token.Expires.After(time.Now()) {
+		stateName = "expired"
+	} else if errors.Is(probeErr, keywire.ErrShareEnded) {
+		stateName = "revoked"
+	}
+	if stateName == "" {
+		return
+	}
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		row, err := loadExitUsage(tx, e.Id)
+		if err != nil {
+			return err
+		}
+		row.Reachability = stateName
+		row.CheckedMs = time.Now().UnixMilli()
+		return putMessage(tx, sharePrivate, "exit-usage/"+e.Id, row)
+	}); err != nil {
+		slog.Error("recording Exit grant state failed", "err", err)
+	}
+}
+
 func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 	out := &apppb.ExitStatuses{}
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
@@ -66,6 +94,10 @@ func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 			d.mu.Lock()
 			entry := d.entries[id]
 			d.mu.Unlock()
+			if row.Reachability == "revoked" || row.Reachability == "expired" {
+				out.Exits = append(out.Exits, row)
+				continue
+			}
 			row.Reachability = "unknown"
 			if !entry.checked.IsZero() {
 				row.CheckedMs = entry.checked.UnixMilli()

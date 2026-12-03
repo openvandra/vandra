@@ -94,11 +94,15 @@ export function ExitSettings({ client, model }: { client: Remote; model: NodeMod
                     </ItemDescription>
                     <ItemDescription>
                       {t(
-                        reachability === "reachable"
-                          ? "exits.reachable"
-                          : reachability === "unreachable"
-                            ? "exits.unreachable"
-                            : "exits.unknown",
+                        reachability === "revoked"
+                          ? "lending.revoked"
+                          : reachability === "expired"
+                            ? "lending.expired"
+                            : reachability === "reachable"
+                              ? "exits.reachable"
+                              : reachability === "unreachable"
+                                ? "exits.unreachable"
+                                : "exits.unknown",
                       )}
                     </ItemDescription>
                     {status && (

@@ -62,6 +62,9 @@ func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token
 			go refuseExitQueries(c)
 			return c, nil
 		}
+		if errors.Is(err, keywire.ErrShareEnded) {
+			return nil, err
+		}
 		last = err
 	}
 	for _, at := range o.Relays {
@@ -69,6 +72,9 @@ func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token
 		if err == nil {
 			go refuseExitQueries(c)
 			return c, nil
+		}
+		if errors.Is(err, keywire.ErrShareEnded) {
+			return nil, err
 		}
 		last = err
 	}

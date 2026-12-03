@@ -2,8 +2,10 @@ package app
 
 import (
 	"errors"
+	"github.com/Bowl42/keywire/go/state"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -58,5 +60,50 @@ func TestExitSessionChoiceDoesNotRequireHostInCallerRoster(t *testing.T) {
 	turn := &turn{ref: SessionRef{Provider: &Provider{ID: p.Id}}}
 	if err := caller.app.checkTurnChoice(caller.ctx, sidA, turn); err != nil {
 		t.Fatalf("Exit host judged as an owner: %v", err)
+	}
+}
+
+func TestExitCallerRecordsTerminalGrantEvidence(t *testing.T) {
+	for _, want := range []string{"revoked", "expired"} {
+		t.Run(want, func(t *testing.T) {
+			host := exitHost(t)
+			caller, _, _, _ := newNodeFixtures(t, withBridges(t))
+			p := addRouterExit(t, host, caller)
+			var e *apppb.Exit
+			if err := caller.srv.Update(caller.ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, p.ExitId); return err }); err != nil {
+				t.Fatal(err)
+			}
+			token, err := keywire.VerifyToken(e.Share, host.pair.network, time.Now(), Domain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want == "revoked" {
+				host.change(t, keywire.Peer{Guest: &keywire.GuestPeer{Share: token.Share}}, func(g *apppb.ExitGrant) { g.Revoked = true })
+				_, _ = caller.app.refreshExitEngines(caller.ctx, e.Id)
+			} else {
+				e.ChangedMs = time.Now().UnixMilli()
+				e.Share, err = host.app.ShareTokens.SignShare(token.Share, token.Grantee, token.Grant, time.Now().Add(20*time.Millisecond))
+				if err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(30 * time.Millisecond)
+				caller.app.recordExitGrantState(caller.ctx, e, errors.New("offline"))
+			}
+			// A later failed probe and usage update cannot erase terminal evidence.
+			caller.app.recordExitGrantState(caller.ctx, e, errors.New("offline"))
+			caller.app.recordExitUsage(e.Id, &apppb.BridgeUsage{Output: 1})
+			caller.app.finishExitDiscovery(e.Id, nil, 0, errors.New("offline"))
+			b, err := caller.app.exitStatuses(caller.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := &apppb.ExitStatuses{}
+			if err := proto.Unmarshal(b, got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Exits) != 1 || got.Exits[0].Reachability != want || got.Exits[0].Turns != 1 {
+				t.Fatalf("status: %v", got)
+			}
+		})
 	}
 }

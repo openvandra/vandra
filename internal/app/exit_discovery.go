@@ -79,6 +79,7 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) ([]byte, error)
 		a.invalidateExitDiscovery(id)
 		return nil, forbidden()
 	}
+	a.recordExitGrantState(ctx, e, nil)
 	d := &a.exitDiscovery
 	d.mu.Lock()
 	if d.slots == nil {
@@ -106,6 +107,7 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) ([]byte, error)
 			err = invalid("invalid Exit engines")
 		}
 	}
+	a.recordExitGrantState(ctx, e, err)
 	a.finishExitDiscovery(id, engines, generation, err)
 	return b, err
 }
