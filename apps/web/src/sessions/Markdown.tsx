@@ -1,6 +1,5 @@
 import {
   type ComponentProps,
-  createContext,
   isValidElement,
   memo,
   type ReactNode,
@@ -11,7 +10,7 @@ import {
 import { type Components, defaultComponents, defaultRemarkPlugins } from "streamdown";
 import { Markdown as Rendered } from "@/components/markdown";
 import { useMessages } from "../shared/useMessages.ts";
-import { LocalPathLink } from "./LocalPathLink.tsx";
+import { LocalPathLink, LocalPathShowing } from "./LocalPathLink.tsx";
 import { localLinkPath } from "./localLinkPath.ts";
 import { markdownProps } from "./markdownProps.ts";
 import { useShow, webPage } from "./preview.tsx";
@@ -27,11 +26,6 @@ import { SentMention } from "./SentMention.tsx";
 import { codePage } from "./viewers.tsx";
 
 const Link = defaultComponents.a;
-
-// LocalPathShowing is whether a press on a local path shows it in Finder:
-// in a conversation of this Mac's own Node, given by the workspace, and
-// then only in the Markdown that asks for it, its agent's answer.
-export const LocalPathShowing = createContext(false);
 
 // PreviewLink opens a web link beside the conversation; a click with a
 // modifier, or a link the panel may not show, does what the browser does.

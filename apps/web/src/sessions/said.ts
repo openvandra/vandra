@@ -1,17 +1,24 @@
-import { type ComposerValue, composerText } from "@/components/composer";
+import type { ComposerValue } from "@/components/composer";
 
 // said is what a message says, without its files; a link is its address,
 // a conversation or a new one to start the tag its mention holds.
 export const said = (message: ComposerValue) =>
-  composerText(message, (chip) => {
-    if (chip.type === "attachment") return "";
-    if (chip.type === "link") return chip.url;
-    if (chip.type === "quote") return composerText([chip]);
-    if (chip.trigger === "@" && chip.id.startsWith("<vandra-")) return chip.id;
-    return chip.trigger === "@" && /\s/.test(chip.label)
-      ? `@"${chip.label}"`
-      : chip.trigger + chip.label;
-  });
+  message
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (part.type === "attachment") return "";
+      if (part.type === "link") return part.url;
+      if (part.type === "quote")
+        return `${part.text
+          .split("\n")
+          .map((line) => `> ${line}`)
+          .join("\n")}\n\n`;
+      if (part.trigger === "@" && part.id.startsWith("<vandra-")) return part.id;
+      return part.trigger === "@" && /\s/.test(part.label)
+        ? `@"${part.label}"`
+        : part.trigger + part.label;
+    })
+    .join("");
 
 const utf8 = new TextEncoder();
 

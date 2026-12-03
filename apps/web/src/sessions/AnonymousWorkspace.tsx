@@ -1,6 +1,4 @@
-import { useEffect, useState } from "react";
-import { AgentApp, AgentAppHeader } from "@/components/agent-app/agent-app";
-import { AgentAppAreaSidebar } from "@/components/agent-app/agent-app-sidebar";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,13 +13,31 @@ import {
   loadAnonymousShare,
   removeAnonymousShare,
 } from "./anonymousShares.ts";
-import { GuestConversation } from "./GuestConversation.tsx";
 import { GuestConnections } from "./guestConnection.ts";
 import { shareId } from "./guestModel.ts";
 import type { Knock } from "./PasswordEntry.tsx";
 import { navigate, routeHref } from "./route.ts";
 import { ShareEnded } from "./ShareEnded.tsx";
 import { Unpaired } from "./Unpaired.tsx";
+
+const AgentApp = lazy(() =>
+  import("@/components/agent-app/agent-app").then(({ AgentApp }) => ({ default: AgentApp })),
+);
+const AgentAppHeader = lazy(() =>
+  import("@/components/agent-app/agent-app").then(({ AgentAppHeader }) => ({
+    default: AgentAppHeader,
+  })),
+);
+const AgentAppAreaSidebar = lazy(() =>
+  import("@/components/agent-app/agent-app-sidebar").then(({ AgentAppAreaSidebar }) => ({
+    default: AgentAppAreaSidebar,
+  })),
+);
+const GuestConversation = lazy(() =>
+  import("./GuestConversation.tsx").then(({ GuestConversation }) => ({
+    default: GuestConversation,
+  })),
+);
 
 export function AnonymousWorkspace({
   id,
@@ -78,7 +94,13 @@ export function AnonymousWorkspace({
     opened?.guests.close();
     navigate({ kind: "home" });
   };
-  if (loaded && !error && !id && !shares.length)
+  const loading = (
+    <Empty>
+      <Spinner />
+    </Empty>
+  );
+  if (!loaded) return loading;
+  if (!error && !id && !shares.length)
     return (
       <Unpaired
         error={pairingError}
@@ -89,67 +111,67 @@ export function AnonymousWorkspace({
       />
     );
   return (
-    <div className={styles.reveal}>
-      <TooltipProvider>
-        <FoldProvider>
-          <SidebarEdge />
-          <AgentApp
-            sidebar={
-              <AgentAppAreaSidebar
-                header={t("guest.browserShares")}
-                sections={[
-                  {
-                    id: "shares",
-                    items: shares.map(({ shared }) => ({
-                      id: shareId(shared.id),
-                      label: shared.grant?.title || t("guest.shared"),
-                      current: shareId(shared.id) === id,
-                      href: routeHref({ kind: "shared", id: shareId(shared.id) }),
-                    })),
-                  },
-                ]}
-              />
-            }
-          >
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            {!loaded ? (
-              <Empty>
-                <Spinner />
-              </Empty>
-            ) : opened ? (
-              <GuestConversation
-                key={id}
-                shared={opened.saved.shared}
-                guests={opened.guests}
-                onRemove={remove}
-              />
-            ) : (
-              <>
-                <AgentAppHeader title={t("guest.browserShares")} />
-                {id ? (
-                  <ShareEnded />
-                ) : (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyDescription>
-                        {shares.length
-                          ? t("guest.choose")
-                          : pairingError
-                            ? t("pair.failed", { error: pairingError })
-                            : t("pair.needed")}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                )}
-              </>
-            )}
-          </AgentApp>
-        </FoldProvider>
-      </TooltipProvider>
-    </div>
+    <Suspense fallback={loading}>
+      <div className={styles.reveal}>
+        <TooltipProvider>
+          <FoldProvider>
+            <SidebarEdge />
+            <AgentApp
+              sidebar={
+                <AgentAppAreaSidebar
+                  header={t("guest.browserShares")}
+                  sections={[
+                    {
+                      id: "shares",
+                      items: shares.map(({ shared }) => ({
+                        id: shareId(shared.id),
+                        label: shared.grant?.title || t("guest.shared"),
+                        current: shareId(shared.id) === id,
+                        href: routeHref({ kind: "shared", id: shareId(shared.id) }),
+                      })),
+                    },
+                  ]}
+                />
+              }
+            >
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+              {opened ? (
+                <Suspense fallback={loading}>
+                  <GuestConversation
+                    key={id}
+                    shared={opened.saved.shared}
+                    guests={opened.guests}
+                    onRemove={remove}
+                  />
+                </Suspense>
+              ) : (
+                <>
+                  <AgentAppHeader title={t("guest.browserShares")} />
+                  {id ? (
+                    <ShareEnded />
+                  ) : (
+                    <Empty>
+                      <EmptyHeader>
+                        <EmptyDescription>
+                          {shares.length
+                            ? t("guest.choose")
+                            : pairingError
+                              ? t("pair.failed", { error: pairingError })
+                              : t("pair.needed")}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  )}
+                </>
+              )}
+            </AgentApp>
+          </FoldProvider>
+        </TooltipProvider>
+      </div>
+    </Suspense>
   );
 }

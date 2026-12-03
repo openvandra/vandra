@@ -26,6 +26,7 @@ import (
 	"github.com/Bowl42/keywire/go/state/sqlitestore"
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/node/transcriptcache"
+	"github.com/Bowl42/vandra/internal/webui"
 	_ "modernc.org/sqlite"
 )
 
@@ -373,7 +374,7 @@ func Run(ctx context.Context, cfg Config) error {
 	mux.Handle("/ws", localKnocks(network, publisher.Pages))
 	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
 	mux.Handle("/vandra", nodeProbe(id, password, nil))
-	mux.Handle("/", http.FileServerFS(cfg.Web))
+	mux.Handle("/", webui.Handler(cfg.Web))
 	// Waiting pairings end with the Node rather than with Shutdown's timeout.
 	base := func(net.Listener) context.Context { return ctx }
 	httpSrv := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: base}

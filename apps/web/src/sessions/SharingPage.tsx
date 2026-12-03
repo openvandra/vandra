@@ -1,5 +1,5 @@
 import { removeShared, revokeShare, ShareState } from "@vandra/app";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,13 @@ import { ReviewRequest } from "./ReviewRequest.tsx";
 import { routeHref, type SharingView } from "./route.ts";
 import { SharingActivity } from "./SharingActivity.tsx";
 import { SharedByMe, SharedWithMe } from "./SharingLists.tsx";
-import { SharingOverview } from "./SharingOverview.tsx";
 import { PersonStats } from "./SharingPersonStats.tsx";
 import type { SharedRow } from "./sharedRows.ts";
 import { shareHex, sharePersonKey } from "./sharing.ts";
+
+const SharingOverview = lazy(() =>
+  import("./SharingOverview.tsx").then(({ SharingOverview }) => ({ default: SharingOverview })),
+);
 
 // sharingLabels are the names of the sharing page's parts, the area's
 // sidebar's rows.

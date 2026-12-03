@@ -11,7 +11,16 @@ import {
   scopedId,
   usageId,
 } from "@vandra/app";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AgentApp,
   AgentAppHeader,
@@ -28,6 +37,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import { Toaster, toast } from "@/components/ui/toast";
 import { FoldProvider } from "@/hooks/use-fold";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -54,13 +64,12 @@ import { mentionConversations } from "./conversationSuggestions.ts";
 import { DevicesStep } from "./DevicesStep.tsx";
 import { FaviconsContext } from "./favicons.tsx";
 import { met, rememberMet } from "./firstLook.ts";
-import { GuestConversation } from "./GuestConversation.tsx";
 import type { GuestConnections } from "./guestConnection.ts";
 import { HttpsPage } from "./HttpsPage.tsx";
 import { ImagesContext } from "./images.tsx";
 import { LanPage } from "./LanPage.tsx";
+import { LocalPathShowing } from "./LocalPathLink.tsx";
 import { MachinePage, showNoProject } from "./MachinePage.tsx";
-import { LocalPathShowing } from "./Markdown.tsx";
 import { MentionConversations } from "./MentionSuggestions.tsx";
 import { MessageParties } from "./MessageParties.tsx";
 import { NetworkName } from "./NetworkName.tsx";
@@ -105,20 +114,43 @@ import { SearchDialog } from "./SearchDialog.tsx";
 import { SearchPage } from "./SearchPage.tsx";
 import { type SessionAction, SessionMenuItems } from "./SessionMenuItems.tsx";
 import { SessionProcessItem } from "./SessionProcessItem.tsx";
-import { SessionView } from "./SessionView.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { SharingPage } from "./SharingPage.tsx";
 import { ShellBar } from "./ShellBar.tsx";
 import { FilesContext } from "./ShownFiles.tsx";
-import { SubagentView } from "./SubagentView.tsx";
 import { subagentOfRow, subagentRowId } from "./subagents.ts";
-import { AllUsagePage, UsagePage } from "./UsagePage.tsx";
 import { useArrangement } from "./useArrangement.ts";
 import { BridgeNodes } from "./useBridging.ts";
 import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useProjectActions } from "./useProjectActions.tsx";
 import { useSharedCatalog } from "./useSharedRows.ts";
 import { WorkspaceRail } from "./WorkspaceRail.tsx";
+
+const GuestConversation = lazy(() =>
+  import("./GuestConversation.tsx").then(({ GuestConversation }) => ({
+    default: GuestConversation,
+  })),
+);
+const SessionView = lazy(() =>
+  import("./SessionView.tsx").then(({ SessionView }) => ({
+    default: SessionView,
+  })),
+);
+const SubagentView = lazy(() =>
+  import("./SubagentView.tsx").then(({ SubagentView }) => ({
+    default: SubagentView,
+  })),
+);
+const UsagePage = lazy(() =>
+  import("./UsagePage.tsx").then(({ UsagePage }) => ({
+    default: UsagePage,
+  })),
+);
+const AllUsagePage = lazy(() =>
+  import("./UsagePage.tsx").then(({ AllUsagePage }) => ({
+    default: AllUsagePage,
+  })),
+);
 
 // barSidebarWidth is the sidebar's width beside the iOS app's vertical bar
 // (the iPhone Duo open): the system's own sidebar column there, as its
@@ -1055,7 +1087,15 @@ export function Workspace({
                             selected.entry.key === entryKey
                           }
                         >
-                          {main}
+                          <Suspense
+                            fallback={
+                              <Empty>
+                                <Spinner />
+                              </Empty>
+                            }
+                          >
+                            {main}
+                          </Suspense>
                         </LocalPathShowing.Provider>
                       </BridgeNodes>
                     </MentionConversations>

@@ -22,7 +22,8 @@ followUpdates();
 addEventListener("error", (e) => reportError(describeError(e.error ?? e.message)));
 addEventListener("unhandledrejection", (e) => reportError(describeError(e.reason)));
 
-void initializeLanguage().then(() => {
+export async function start() {
+  await initializeLanguage();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <CatchCrash>
@@ -31,4 +32,4 @@ void initializeLanguage().then(() => {
       </CatchCrash>
     </StrictMode>,
   );
-});
+}

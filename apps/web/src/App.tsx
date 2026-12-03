@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -18,7 +26,6 @@ import { OpenShare } from "./sessions/OpenShare.tsx";
 import { linkOfHash, useRoute } from "./sessions/route.ts";
 import { useShareEntry } from "./sessions/useShareEntry.ts";
 import { OutInTheRain } from "./sessions/Weather.tsx";
-import { Workspace } from "./sessions/Workspace.tsx";
 import styles from "./shared/BrandMark.module.css";
 import { BrandWait } from "./shared/BrandWait.tsx";
 import doodle from "./shared/Doodle.module.css";
@@ -30,6 +37,12 @@ import { useMessages } from "./shared/useMessages.ts";
 import { useOwnIcon } from "./shared/useOwnIcon.ts";
 import { useWaitPhase } from "./shared/useWaitPhase.ts";
 import type { WaitPhase } from "./shared/waitPhase.ts";
+
+const Workspace = lazy(() =>
+  import("./sessions/Workspace.tsx").then(({ Workspace }) => ({
+    default: Workspace,
+  })),
+);
 
 export function App() {
   useMessages();
@@ -83,9 +96,7 @@ export function App() {
     return held.kind === "pairing" ? (
       <WaitingForApproval code={held.code} on={knocking} motion={motion} letIn={letIn} />
     ) : (
-      <Empty className="min-h-dvh" role="status" aria-label={t("app.title")}>
-        <BrandWait phase={motion} />
-      </Empty>
+      <StartupWait phase={motion} />
     );
   }
   if (shareEntry !== undefined && phase.kind !== "ready")
@@ -115,6 +126,14 @@ export function App() {
     case "ready":
       return <Connected device={phase.device} onStanding={lost} shareEntry={shareEntry} />;
   }
+}
+
+function StartupWait({ phase }: { phase: WaitPhase }) {
+  return (
+    <Empty className="min-h-dvh" role="status" aria-label={t("app.title")}>
+      <BrandWait phase={phase === "hidden" ? "wait" : phase} />
+    </Empty>
+  );
 }
 
 // SaveFailed is a device let in that could not keep its key: it holds its
@@ -272,17 +291,19 @@ function ConnectedWorkspace({
       />
     );
   return (
-    <div className={styles.reveal}>
-      <TooltipProvider>
-        <Workspace
-          guests={guests}
-          network={device.network}
-          nodes={clients}
-          entryKey={nodes.entryKey}
-          ownKey={ownKey}
-          networkName={nodes.networkName()}
-        />
-      </TooltipProvider>
-    </div>
+    <Suspense fallback={<StartupWait phase="wait" />}>
+      <div className={styles.reveal}>
+        <TooltipProvider>
+          <Workspace
+            guests={guests}
+            network={device.network}
+            nodes={clients}
+            entryKey={nodes.entryKey}
+            ownKey={ownKey}
+            networkName={nodes.networkName()}
+          />
+        </TooltipProvider>
+      </div>
+    </Suspense>
   );
 }
