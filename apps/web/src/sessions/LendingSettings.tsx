@@ -1,0 +1,227 @@
+import type { Remote } from "@bowl42/keywire/state";
+import { create, fromBinary } from "@bufbuild/protobuf";
+import {
+  createExitOffer,
+  type Engine,
+  EXIT_GRANTS,
+  ExitEntrySchema,
+  ExitGrantSchema,
+  listEngines,
+  revokeExitGrant,
+} from "@vandra/app";
+import { useEffect, useState } from "react";
+import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
+import { CopyButton } from "@/components/copy-button";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
+import { useCollection } from "../node/hooks.ts";
+import { getMessageLocale } from "../shared/messages.ts";
+import { useMessages } from "../shared/useMessages.ts";
+
+export function LendingSettings({ client }: { client: Remote }) {
+  const t = useMessages();
+  const rows = useCollection(client, EXIT_GRANTS);
+  const grants = rows?.map((r) => fromBinary(ExitGrantSchema, r.data)) ?? [];
+  const [engines, setEngines] = useState<Engine[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [label, setLabel] = useState("");
+  const [days, setDays] = useState("7");
+  const [offer, setOffer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    void listEngines(client)
+      .then((value) => {
+        if (live) setEngines(value);
+      })
+      .catch((e) => {
+        if (live) setError(String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  const entries = engines.flatMap((e) => [
+    ...(e.models.length
+      ? [
+          {
+            key: `${e.agent}/`,
+            label: `${e.name} · ${t("lending.own")}`,
+            agent: e.agent,
+            provider: "",
+            global: e.bridgeGlobalInstructions,
+          },
+        ]
+      : []),
+    ...e.providers.map((p) => ({
+      key: `${e.agent}/${p.id}`,
+      label: `${e.name} · ${p.name}`,
+      agent: e.agent,
+      provider: p.id,
+      global: e.bridgeGlobalInstructions,
+    })),
+  ]);
+  const run = async (action: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <AgentAppProjectSection title={t("lending.title")}>
+      <FieldGroup>
+        <Field orientation="responsive">
+          <FieldLabel htmlFor="lending-label">{t("lending.label")}</FieldLabel>
+          <Input
+            id="lending-label"
+            value={label}
+            maxLength={64}
+            placeholder={t("lending.labelPlaceholder")}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </Field>
+        {entries.length === 0 && <FieldDescription>{t("lending.noEngines")}</FieldDescription>}
+        {entries.map((e) => (
+          <Field key={e.key} orientation="horizontal">
+            <Checkbox
+              id={`lending-${e.key}`}
+              checked={selected.includes(e.key)}
+              onCheckedChange={(on) =>
+                setSelected((now) => (on ? [...now, e.key] : now.filter((k) => k !== e.key)))
+              }
+            />
+            <FieldContent>
+              <FieldLabel htmlFor={`lending-${e.key}`}>{e.label}</FieldLabel>
+              {selected.includes(e.key) && e.global && (
+                <FieldDescription>{t("lending.global")}</FieldDescription>
+              )}
+            </FieldContent>
+          </Field>
+        ))}
+        <Field orientation="responsive">
+          <FieldLabel htmlFor="lending-days">{t("lending.days")}</FieldLabel>
+          <Input
+            id="lending-days"
+            type="number"
+            min="1"
+            max="366"
+            value={days}
+            onChange={(e) => setDays(e.target.value)}
+          />
+        </Field>
+        <Field>
+          <Button
+            disabled={
+              busy ||
+              !label.trim() ||
+              !selected.length ||
+              !Number.isInteger(Number(days)) ||
+              Number(days) < 1 ||
+              Number(days) > 366
+            }
+            onClick={() =>
+              void run(async () =>
+                setOffer(
+                  await createExitOffer(
+                    client,
+                    entries
+                      .filter((e) => selected.includes(e.key))
+                      .map((e) =>
+                        create(ExitEntrySchema, { agent: e.agent, provider: e.provider }),
+                      ),
+                    BigInt(Date.now() + Number(days) * 86400000),
+                    label.trim(),
+                  ),
+                ),
+              )
+            }
+          >
+            {t("lending.create")}
+          </Button>
+          <FieldDescription>{t("lending.offerExpiry")}</FieldDescription>
+        </Field>
+        {offer && (
+          <Field>
+            <FieldLabel htmlFor="lending-offer">{t("exits.offer")}</FieldLabel>
+            <Input id="lending-offer" value={offer} readOnly />
+            <CopyButton value={offer} />
+          </Field>
+        )}
+        <ItemGroup>
+          {grants.map((g) => (
+            <Item key={Array.from(g.id).join("-")}>
+              <ItemContent>
+                <ItemTitle>{g.label}</ItemTitle>
+                <ItemDescription>
+                  {g.entries
+                    .map(
+                      (e) =>
+                        entries.find((p) => p.key === `${e.agent}/${e.provider}`)?.label ??
+                        `${e.agent} · ${e.provider || t("lending.own")}`,
+                    )
+                    .join(", ")}
+                </ItemDescription>
+                <ItemDescription>
+                  {t("lending.usage", {
+                    turns: g.turns,
+                    input: g.inputTokens,
+                    output: g.outputTokens,
+                  })}
+                </ItemDescription>
+                <ItemDescription>
+                  {t(
+                    g.revoked
+                      ? "lending.revoked"
+                      : Number(g.expiresMs) <= Date.now()
+                        ? "lending.expired"
+                        : g.caller.length
+                          ? "lending.active"
+                          : "lending.pending",
+                  )}{" "}
+                  ·{" "}
+                  {t("lending.expires", {
+                    date: new Date(Number(g.expiresMs)).toLocaleDateString(getMessageLocale()),
+                  })}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  variant="outline"
+                  disabled={busy || g.revoked}
+                  onClick={() => void run(() => revokeExitGrant(client, g.id))}
+                >
+                  {t("lending.revoke")}
+                </Button>
+              </ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
+        {error && <FieldError>{error}</FieldError>}
+      </FieldGroup>
+    </AgentAppProjectSection>
+  );
+}

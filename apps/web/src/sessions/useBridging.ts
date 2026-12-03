@@ -130,7 +130,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
   for (const e of model.exits.filter((e) => !e.removed)) {
     machines.push({
       node: `exit:${e.id}`,
-      name: `${e.host?.name ?? "Exit"} · host sees turns in clear`,
+      name: e.host?.name ?? "Exit",
       os: undefined,
       engines: engines.get(`exit:${e.id}`) ?? [],
       agents: [],

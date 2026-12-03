@@ -20,7 +20,10 @@ type Engines interface {
 	Engine(string) bridge.Engine
 	Offered() []Offered
 }
-type Offered struct{ ID, Name string }
+type Offered struct {
+	ID, Name           string
+	GlobalInstructions bool
+}
 type Providers interface {
 	Resolve(context.Context, string, string) (*bridge.Provider, error)
 	With(string, *apppb.Provider) (*bridge.Provider, error)

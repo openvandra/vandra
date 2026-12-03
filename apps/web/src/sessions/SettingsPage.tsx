@@ -72,13 +72,9 @@ export function SettingsPage({
           ) : undefined
         }
       >
-        {current === "general" && (
-          <>
-            <DevicePreferences />
-            {entry && models.get(entryKey) && (
-              <ExitSettings client={entry.client} model={models.get(entryKey)!} />
-            )}
-          </>
+        {current === "general" && <DevicePreferences />}
+        {current === "exits" && entry && models.get(entryKey) && (
+          <ExitSettings client={entry.client} model={models.get(entryKey)!} />
         )}
         {current === "voice" && (
           <AgentAppProjectSection title={t("settings.device")}>

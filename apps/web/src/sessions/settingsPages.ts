@@ -1,5 +1,6 @@
 export const settingsSubpages = [
   "voice",
+  "exits",
   "speech-recognition",
   "agent-sessions",
   "routing",
@@ -10,6 +11,7 @@ export type SettingsPageId = "general" | SettingsSubpage;
 
 export const settingsLabels = {
   general: "settings.general",
+  exits: "exits.title",
   voice: "voice.title",
   "speech-recognition": "settings.speechRecognition",
   "agent-sessions": "settings.agentSessionDefaults",

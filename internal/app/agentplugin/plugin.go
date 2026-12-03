@@ -242,6 +242,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capSubagentState)
 	case reflect.TypeFor[app.Delegating]():
 		return has(capSubagent)
+	case reflect.TypeFor[app.BridgeInstructions]():
+		return has(capEngine)
 	case reflect.TypeFor[app.Engine]():
 		return has(capEngine)
 	case reflect.TypeFor[app.Resolver]():
@@ -736,3 +738,5 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 	}
 	return nil, fmt.Errorf("%w: %s", errNotFound, method)
 }
+
+func (p *Plugin) BridgeGlobalInstructions() bool { return p.about().GetBridgeGlobalInstructions() }

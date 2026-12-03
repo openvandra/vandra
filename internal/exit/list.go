@@ -58,7 +58,7 @@ func (h Server) List(ctx context.Context) *apppb.Engines {
 		if !allowed {
 			continue
 		}
-		e := &apppb.Engine{Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID]}
+		e := &apppb.Engine{Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID], BridgeGlobalInstructions: o.GlobalInstructions}
 		if own {
 			e.Models = models[o.ID]
 		}

@@ -202,6 +202,7 @@ message Engine {
   repeated Model catalog = 5;
   // own says its sign-in can answer, even when its model list is unknown.
   bool own = 6;
+  bool bridge_global_instructions = 7;
 }
 
 message EngineProvider {

@@ -89,7 +89,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if len(entries) == 0 {
 		entries = []*apppb.ExitEntry{{Agent: "gate"}}
 	}
-	b, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Entries: entries, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: pub})
+	b, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: "Synthetic caller", Entries: entries, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: pub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestExitCallerStoresPrivateIdentityOutsideState(t *testing.T) {
 
 func (f *exitFixture) offerFor(t *testing.T, entries ...*apppb.ExitEntry) *apppb.ExitOffer {
 	t.Helper()
-	b, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Entries: entries, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
+	b, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: "Synthetic caller", Entries: entries, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestExitProviderAllowanceAndNoChaining(t *testing.T) {
 	f.must("provider.save", &apppb.SaveProvider{Id: relay, Name: "Synthetic Provider", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Target: manualTarget("https://model.example.test", apppb.BaseMode_BASE_MODE_CHECKED), Dialects: []string{"anthropic.messages"}, Secret: relaySecret})
 	f.must("provider.save", &apppb.SaveProvider{Id: onward, Name: "Synthetic Bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: f.pair.id1.String(), Engine: "gate"})
 	for _, entry := range []*apppb.ExitEntry{{Agent: "missing"}, {Agent: "gate", Provider: onward}, {Agent: "gate", Provider: account}} {
-		_, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Entries: []*apppb.ExitEntry{entry}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
+		_, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: "Synthetic caller", Entries: []*apppb.ExitEntry{entry}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
 		mustRefuseExit(t, err)
 	}
 	f.offer = f.offerFor(t, &apppb.ExitEntry{Agent: "gate", Provider: relay})
@@ -630,6 +630,14 @@ func TestExitRemovedConfigValidatesProviderReferences(t *testing.T) {
 	f := exitHost(t)
 	for _, entries := range [][]*apppb.ExitProvider{{nil}, {{Id: relay, Agent: "gate"}}} {
 		err := f.app.mergeExit(f.ctx, &apppb.SharedExit{Exit: &apppb.Exit{Id: relay, ChangedMs: time.Now().UnixMilli(), Removed: true, Providers: entries}})
+		mustRefuseExit(t, err)
+	}
+}
+
+func TestExitOfferRequiresBoundedCallerLabel(t *testing.T) {
+	f := exitHost(t)
+	for _, label := range []string{"", "  ", strings.Repeat("x", 65), "Alice\n"} {
+		_, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: label, Entries: []*apppb.ExitEntry{{Agent: "gate"}}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
 		mustRefuseExit(t, err)
 	}
 }

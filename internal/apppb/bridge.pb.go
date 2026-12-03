@@ -1353,9 +1353,10 @@ type Engine struct {
 	// A provider listing no model ids inherits this catalog.
 	Catalog []*Model `protobuf:"bytes,5,rep,name=catalog,proto3" json:"catalog,omitempty"`
 	// own says its sign-in can answer, even when its model list is unknown.
-	Own           bool `protobuf:"varint,6,opt,name=own,proto3" json:"own,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Own                      bool `protobuf:"varint,6,opt,name=own,proto3" json:"own,omitempty"`
+	BridgeGlobalInstructions bool `protobuf:"varint,7,opt,name=bridge_global_instructions,json=bridgeGlobalInstructions,proto3" json:"bridge_global_instructions,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *Engine) Reset() {
@@ -1426,6 +1427,13 @@ func (x *Engine) GetCatalog() []*Model {
 func (x *Engine) GetOwn() bool {
 	if x != nil {
 		return x.Own
+	}
+	return false
+}
+
+func (x *Engine) GetBridgeGlobalInstructions() bool {
+	if x != nil {
+		return x.BridgeGlobalInstructions
 	}
 	return false
 }
@@ -1704,14 +1712,15 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\asession\x18\x02 \x01(\tR\asession\"\r\n" +
 	"\vListEngines\":\n" +
 	"\aEngines\x12/\n" +
-	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\"\xdf\x01\n" +
+	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\"\x9d\x02\n" +
 	"\x06Engine\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
 	"\x06models\x18\x03 \x03(\v2\x14.vandra.app.v1.ModelR\x06models\x12;\n" +
 	"\tproviders\x18\x04 \x03(\v2\x1d.vandra.app.v1.EngineProviderR\tproviders\x12.\n" +
 	"\acatalog\x18\x05 \x03(\v2\x14.vandra.app.v1.ModelR\acatalog\x12\x10\n" +
-	"\x03own\x18\x06 \x01(\bR\x03own\"}\n" +
+	"\x03own\x18\x06 \x01(\bR\x03own\x12<\n" +
+	"\x1abridge_global_instructions\x18\a \x01(\bR\x18bridgeGlobalInstructions\"}\n" +
 	"\x0eEngineProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +

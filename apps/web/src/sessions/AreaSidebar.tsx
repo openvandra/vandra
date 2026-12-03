@@ -44,6 +44,7 @@ import { useProviderCatalog } from "./useProviderCatalog.ts";
 
 const settingsIcons = {
   general: SlidersHorizontalIcon,
+  exits: SlidersHorizontalIcon,
   voice: Mic01Icon,
   "speech-recognition": Mic01Icon,
   "agent-sessions": Robot01Icon,
@@ -133,7 +134,7 @@ export function AreaSidebar({
           {
             id: "network",
             label: t("network.title"),
-            items: [to("speech-recognition"), to("agent-sessions"), to("routing")],
+            items: [to("exits"), to("speech-recognition"), to("agent-sessions"), to("routing")],
           },
         ]}
       />

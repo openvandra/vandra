@@ -16,6 +16,7 @@ import { HttpsServing } from "./HttpsServing.tsx";
 import { InviteRow } from "./InviteRow.tsx";
 import { JoiningSettings } from "./JoiningSettings.tsx";
 import { LanServing } from "./LanServing.tsx";
+import { LendingSettings } from "./LendingSettings.tsx";
 import { MachineAgents } from "./MachineAgents.tsx";
 import { MachineSettings } from "./MachineSettings.tsx";
 import { machineOS } from "./machineOS.ts";
@@ -54,6 +55,7 @@ export function NodesPage({
         description={<MachineFacts node={node} entry={entry} entryKey={entryKey} ownKey={ownKey} />}
       >
         {online && <MachineAgents client={node.client} />}
+        {online && <LendingSettings client={node.client} />}
         {online && (
           <ItemGroup>
             <ItemGroupLabel render={(props) => <h2 {...props} />}>

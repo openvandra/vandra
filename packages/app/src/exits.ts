@@ -19,6 +19,7 @@ export async function createExitOffer(
   client: Pick<Remote, "query">,
   entries: ExitEntry[],
   expiresMs: bigint,
+  label: string,
 ) {
   const key = generateInviteKey();
   const offer = fromBinary(
@@ -27,7 +28,7 @@ export async function createExitOffer(
       "exit.offer",
       toBinary(
         CreateExitOfferSchema,
-        create(CreateExitOfferSchema, { entries, expiresMs, inviteKey: key.publicKey }),
+        create(CreateExitOfferSchema, { entries, expiresMs, label, inviteKey: key.publicKey }),
       ),
     ),
   );

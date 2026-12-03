@@ -34,6 +34,8 @@ func TestMain(m *testing.M) {
 				return nil, errors.New("no directory")
 			}
 			switch os.Getenv(asPlugin) {
+			case "bridge-instructions":
+				return instructionAgent{testAgent{dir: dir}}, nil
 			case "catalog":
 				return catalogAgent{testAgent{dir: dir}}, nil
 			case "reading":
@@ -657,3 +659,18 @@ func TestTransientProcessFailureKeepsItsKind(t *testing.T) {
 }
 
 func (*recorded) Submitted() {}
+
+type instructionAgent struct{ testAgent }
+
+func (instructionAgent) BridgeGlobalInstructions() bool { return true }
+
+func TestBridgeInstructionDisclosureCrossesPluginBoundary(t *testing.T) {
+	plain := start(t)
+	if plain.BridgeGlobalInstructions() {
+		t.Fatal("undeclared disclosure became true")
+	}
+	declared := startAs(t, "bridge-instructions")
+	if !declared.Declares(reflect.TypeFor[app.BridgeInstructions]()) || !declared.BridgeGlobalInstructions() {
+		t.Fatal("declared bridge instruction effect was lost")
+	}
+}

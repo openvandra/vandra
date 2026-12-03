@@ -243,7 +243,9 @@ export function bridgeGroups(
           ...g,
           id: bridgePick(m.node, g.id),
           place: m.node,
-          subtitle: t("model.on", { machine: m.name }),
+          subtitle: m.node.startsWith("exit:")
+            ? t("exits.via", { machine: m.name })
+            : t("model.on", { machine: m.name }),
           models: g.models.map(({ efforts: _, defaultEffort: __, ...model }) => ({
             ...model,
             id: bridgePick(m.node, model.id),
@@ -548,7 +550,7 @@ export function ModelPicker({
   const inScope = (g: ModelGroup) => !scopes || g.scope === scope.id;
   const places: ModelPlace[] | undefined = bridging?.machines.map((m) => ({
     id: m.node,
-    label: m.name,
+    label: m.node.startsWith("exit:") ? t("exits.through", { machine: m.name }) : m.name,
     icon: <NodeIcon os={m.os} />,
     ...(m.node === here ? { dot: true } : {}),
     ...(bridging.loading && !groups.some((g) => g.place === m.node && inScope(g))

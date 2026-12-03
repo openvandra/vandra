@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -67,6 +68,9 @@ func (q exitGrantQuery) Query(ctx context.Context, peer keywire.Peer, args []byt
 
 func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]byte, error) {
 	now := time.Now()
+	if !keywire.ValidName(q.Label) || strings.TrimSpace(q.Label) == "" {
+		return nil, invalid("a grant needs a label of 1 to 64 bytes")
+	}
 	if len(q.Entries) == 0 || len(q.Entries) > maxExitEntries || len(q.InviteKey) != ed25519.PublicKeySize || q.ExpiresMs <= now.UnixMilli() || q.ExpiresMs > now.Add(366*24*time.Hour).UnixMilli() {
 		return nil, invalid("choose entries and an expiry within one year")
 	}
@@ -77,7 +81,7 @@ func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]
 	if _, err := rand.Read(id[:]); err != nil {
 		return nil, err
 	}
-	g := &apppb.ExitGrant{Id: id[:], Entries: q.Entries, ExpiresMs: q.ExpiresMs, RedeemByMs: min(q.ExpiresMs, now.Add(15*time.Minute).UnixMilli())}
+	g := &apppb.ExitGrant{Id: id[:], Label: q.Label, Entries: q.Entries, ExpiresMs: q.ExpiresMs, RedeemByMs: min(q.ExpiresMs, now.Add(15*time.Minute).UnixMilli())}
 	token, err := a.ShareTokens.SignInvite(id, q.InviteKey, exitGrantMarker, time.UnixMilli(g.RedeemByMs))
 	if err != nil {
 		return nil, err

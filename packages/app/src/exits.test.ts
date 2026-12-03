@@ -28,6 +28,7 @@ describe("Exit offers", () => {
       },
       [create(ExitEntrySchema, { agent: "synthetic" })],
       100n,
+      "Alice",
     );
     const parsed = decodeExitOffer(code);
     expect(parsed.offer).toEqual(offer);

@@ -49,7 +49,11 @@ func (b exitAdapter) Models() map[string][]*apppb.Model {
 func (b exitAdapter) Offered() []exit.Offered {
 	var out []exit.Offered
 	for _, o := range b.a.offeredNow() {
-		out = append(out, exit.Offered{ID: o.ID, Name: o.Name})
+		global := false
+		if instructions, ok := as[BridgeInstructions](o.Agent); ok {
+			global = instructions.BridgeGlobalInstructions()
+		}
+		out = append(out, exit.Offered{ID: o.ID, Name: o.Name, GlobalInstructions: global})
 	}
 	return out
 }

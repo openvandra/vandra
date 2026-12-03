@@ -415,6 +415,9 @@ func (s *server) initialize(ctx context.Context, params json.RawMessage) (proto.
 // info is what a says of itself.
 func info(a app.Agent) *apppb.PluginInfo {
 	out := &apppb.PluginInfo{Protocol: Protocol, Permissions: a.Permissions()}
+	if instructions, ok := a.(app.BridgeInstructions); ok {
+		out.BridgeGlobalInstructions = instructions.BridgeGlobalInstructions()
+	}
 	has := func(ok bool, name string) {
 		if ok {
 			out.Capabilities = append(out.Capabilities, name)

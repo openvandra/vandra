@@ -85,6 +85,7 @@ type ExitGrant struct {
 	Turns         uint64                 `protobuf:"varint,7,opt,name=turns,proto3" json:"turns,omitempty"`
 	InputTokens   int64                  `protobuf:"varint,8,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
 	OutputTokens  int64                  `protobuf:"varint,9,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	Label         string                 `protobuf:"bytes,10,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -182,11 +183,19 @@ func (x *ExitGrant) GetOutputTokens() int64 {
 	return 0
 }
 
+func (x *ExitGrant) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
 type CreateExitOffer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Entries       []*ExitEntry           `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
 	ExpiresMs     int64                  `protobuf:"varint,2,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
 	InviteKey     []byte                 `protobuf:"bytes,3,opt,name=invite_key,json=inviteKey,proto3" json:"invite_key,omitempty"`
+	Label         string                 `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -240,6 +249,13 @@ func (x *CreateExitOffer) GetInviteKey() []byte {
 		return x.InviteKey
 	}
 	return nil
+}
+
+func (x *CreateExitOffer) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
 }
 
 type ExitOffer struct {
@@ -716,7 +732,7 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\x18vandra/app/v1/exit.proto\x12\rvandra.app.v1\"=\n" +
 	"\tExitEntry\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1a\n" +
-	"\bprovider\x18\x02 \x01(\tR\bprovider\"\xa0\x02\n" +
+	"\bprovider\x18\x02 \x01(\tR\bprovider\"\xb6\x02\n" +
 	"\tExitGrant\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\fR\x02id\x122\n" +
 	"\aentries\x18\x02 \x03(\v2\x18.vandra.app.v1.ExitEntryR\aentries\x12\x1d\n" +
@@ -728,13 +744,16 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\arevoked\x18\x06 \x01(\bR\arevoked\x12\x14\n" +
 	"\x05turns\x18\a \x01(\x04R\x05turns\x12!\n" +
 	"\finput_tokens\x18\b \x01(\x03R\vinputTokens\x12#\n" +
-	"\routput_tokens\x18\t \x01(\x03R\foutputTokens\"\x83\x01\n" +
+	"\routput_tokens\x18\t \x01(\x03R\foutputTokens\x12\x14\n" +
+	"\x05label\x18\n" +
+	" \x01(\tR\x05label\"\x99\x01\n" +
 	"\x0fCreateExitOffer\x122\n" +
 	"\aentries\x18\x01 \x03(\v2\x18.vandra.app.v1.ExitEntryR\aentries\x12\x1d\n" +
 	"\n" +
 	"expires_ms\x18\x02 \x01(\x03R\texpiresMs\x12\x1d\n" +
 	"\n" +
-	"invite_key\x18\x03 \x01(\fR\tinviteKey\"\xa2\x01\n" +
+	"invite_key\x18\x03 \x01(\fR\tinviteKey\x12\x14\n" +
+	"\x05label\x18\x04 \x01(\tR\x05label\"\xa2\x01\n" +
 	"\tExitOffer\x12\x16\n" +
 	"\x06invite\x18\x01 \x01(\fR\x06invite\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\fR\anetwork\x12\x19\n" +

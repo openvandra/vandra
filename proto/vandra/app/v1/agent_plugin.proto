@@ -165,6 +165,8 @@ message PluginInfo {
   // inline_files says it gives the model a prompt's files where they sit
   // in its text, by PluginFile.at.
   bool inline_files = 6;
+  // bridge_global_instructions says bridged turns inherit the machine's global instructions.
+  bool bridge_global_instructions = 9;
 }
 
 message PluginEmpty {}
