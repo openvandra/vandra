@@ -113,7 +113,7 @@ func ValidateRequest(r RouteRequest) error {
 		}
 		seen[c.ID] = true
 	}
-	if !seen[r.Pick] || (r.Previous != "" && !candidateID(r.Previous)) {
+	if !candidateID(r.Pick) || (r.Previous != "" && !candidateID(r.Previous)) {
 		return errors.New("router: invalid conversation")
 	}
 	return nil

@@ -17,12 +17,14 @@ content-reading routers. Restarts must return the same identity and capabilities
 opaque SHA-256 ids and name their Node, agent, provider (absent for its own
 sign-in), and model (absent for its default). `reachable` is a discovery
 observation, omitted when unknown. A reachable Node that no longer advertises
-an engine or provider makes that upstream unavailable; a previous custom model
+an engine or provider excludes that upstream from executable candidates; a previous custom model
 is retained while its engine and provider remain available. `limits` contains locally observed provider
 windows; `price` contains an advertised model's price string, when available.
 Remote limits and upstream latency are not exposed by existing discovery and
 are omitted. No account secrets are sent. `previous` is the previous user turn's
-upstream id; `pick` is the user's selection. `content`, when declared, is the
+upstream id; `pick` is the user's selection and may be absent from executable
+candidates when it is no longer advertised. The router is still consulted;
+errors and invalid decisions still fall back to that pick. `content`, when declared, is the
 BridgeTurn in protobuf JSON format, including its conversation, tools and items.
 It is withheld from processes without the capability, even if supplied to the
 supervisor by a caller.

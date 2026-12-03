@@ -177,3 +177,28 @@ func TestNetworkRouterRequiresPermanentDevice(t *testing.T) {
 		t.Fatalf("temporary device cannot choose its session router: %v", err)
 	}
 }
+
+func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
+	p, err := router.Start(t.Context(), "sticky", []string{os.Args[0], "router-sticky-fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	one, two, _, nodes := newNodeFixtures(t, withBridges(t))
+	id, _ := bridgeTo(t, one, nodes.self, "missing", "")
+	pick := one.storedProvider(id)
+	previous := &apppb.TurnVia{Node: nodes.self.String(), Agent: "gate"}
+	candidates, choices := one.app.routerCandidates(one.ctx, pick, "", previous)
+	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(pick, "").ID, Previous: viaCandidate(previous)}
+	if choices[request.Pick] != nil {
+		t.Fatal("unadvertised pick is executable")
+	}
+	decision := p.Route(one.ctx, request)
+	selected := choices[decision.Candidate]
+	if selected == nil || decision.Candidate != request.Previous {
+		t.Fatalf("Sticky did not select healthy previous upstream: %+v", decision)
+	}
+	if _, _, err := two.app.engine(two.ctx, selected.provider.GetEngine(), selected.provider.GetEngineProvider()); err != nil {
+		t.Fatalf("selected upstream cannot dispatch: %v", err)
+	}
+}

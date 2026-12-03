@@ -149,6 +149,11 @@ func TestRequestBounds(t *testing.T) {
 		t.Fatal("accepted malformed ids")
 	}
 	r = fixtureRequest()
+	r.Pick = "malformed"
+	if ValidateRequest(r) == nil {
+		t.Fatal("accepted malformed pick")
+	}
+	r = fixtureRequest()
 	r.Candidates = make([]Candidate, MaxCandidates+1)
 	if ValidateRequest(r) == nil {
 		t.Fatal("accepted too many candidates")
