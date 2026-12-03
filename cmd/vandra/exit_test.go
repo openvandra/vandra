@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -60,6 +61,9 @@ func TestExitSignInLeavesCredentialsToTheNativeCommand(t *testing.T) {
 }
 
 func TestExitProviderRejectsUnboundedKeysWithoutChangingThem(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("standalone Exit hosting is not supported on Windows")
+	}
 	path := filepath.Join(t.TempDir(), "synthetic-key")
 	e := &exitEngines{providers: []exitProvider{{Agent: "codex", Provider: bridge.Provider{ID: "synthetic", SecretFile: path}}}}
 	if err := os.WriteFile(path, []byte("synthetic-key"), 0o600); err != nil {
@@ -96,4 +100,72 @@ func TestExitProviderConfigurationNeverLendsBridges(t *testing.T) {
 	if validExitProvider(endpoint) {
 		t.Fatal("bridge lent onward")
 	}
+}
+
+func TestExitProviderFilePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("standalone Exit hosting is not supported on Windows")
+	}
+	for _, test := range []struct {
+		name         string
+		secret       bool
+		mode, parent os.FileMode
+		allow        bool
+	}{
+		{"private secret", true, 0o600, 0o700, true},
+		{"readable descriptor", false, 0o644, 0o755, true},
+		{"group readable secret", true, 0o640, 0o700, false},
+		{"world readable secret", true, 0o604, 0o700, false},
+		{"group writable descriptor", false, 0o664, 0o700, false},
+		{"world writable descriptor", false, 0o646, 0o700, false},
+		{"group writable directory", false, 0o600, 0o770, false},
+		{"world writable directory", true, 0o600, 0o702, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "provider")
+			if err := os.WriteFile(path, []byte("synthetic"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, test.mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, test.parent); err != nil {
+				t.Fatal(err)
+			}
+			f, err := openExitProviderFile(path, test.secret)
+			if f != nil {
+				_ = f.Close()
+			}
+			if (err == nil) != test.allow {
+				t.Fatalf("allowed=%v: %v", test.allow, err)
+			}
+			info, _ := os.Stat(path)
+			if info.Mode().Perm() != test.mode {
+				t.Fatal("file permissions changed")
+			}
+			if err != nil && !strings.Contains(err.Error(), path) {
+				t.Fatal("error omitted path")
+			}
+		})
+	}
+	t.Run("not regular", func(t *testing.T) {
+		if f, err := openExitProviderFile(t.TempDir(), false); err == nil {
+			_ = f.Close()
+			t.Fatal("directory accepted")
+		}
+	})
+	t.Run("other owner", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "provider")
+		if err := os.WriteFile(path, []byte("synthetic"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(path, os.Getuid()+1, -1); err != nil {
+			t.Skip("cannot create a file owned by another uid")
+		}
+		if f, err := openExitProviderFile(path, false); err == nil {
+			_ = f.Close()
+			t.Fatal("other owner accepted")
+		}
+	})
 }

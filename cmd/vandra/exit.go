@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -21,6 +22,9 @@ import (
 func defaultExitDir() string { return filepath.Join(defaultDir(), "exit") }
 
 func runExit(args []string) error {
+	if runtime.GOOS == "windows" {
+		return errors.New("standalone Exit hosting is not supported on Windows")
+	}
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		return runExitCommand(args[0], args[1:])
 	}

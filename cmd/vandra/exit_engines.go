@@ -40,7 +40,7 @@ type exitEngines struct {
 func openExitEngines(ctx context.Context, dir, providers string) (*exitEngines, error) {
 	e := &exitEngines{plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
 	if providers != "" {
-		f, err := os.Open(providers)
+		f, err := openExitProviderFile(providers, false)
 		if err != nil {
 			return nil, err
 		}

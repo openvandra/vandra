@@ -1,5 +1,7 @@
 # Standalone Exit
 
+Standalone hosting is supported on Linux and macOS, not Windows.
+
 Build locally from the repository root:
 
 ```sh
@@ -77,5 +79,9 @@ This file contains at most 32 descriptors, each scoped to an agent:
 `Agent: "claude"`, an empty `BaseURL` and `Dialect`, and the path to the
 person-provided setup-token in `SecretFile`. A bridge can never be lent. The dialect must be one
 that the agent declares. Keep the provider file and secret file private to
-the container user. Then offer `--entry codex:aaaaaaaaaaaaaaaaaaaaaaaaaa`. Agent sign-in
+the container user. Provider descriptors must be regular files owned by the current
+user, mode 0644 or stricter (no group/other write permission). Secret files must be
+mode 0600 or stricter (no group/other permissions). Their parent directories must
+not be writable by group or other users. Vandra rejects unsafe files without
+changing them. Then offer `--entry codex:aaaaaaaaaaaaaaaaaaaaaaaaaa`. Agent sign-in
 credentials remain owned and managed by the native CLIs.

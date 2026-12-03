@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"os"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -16,7 +15,12 @@ func (e *exitEngines) Resolve(_ context.Context, agent, id string) (*bridge.Prov
 	for _, entry := range e.providers {
 		if entry.Agent == agent && entry.Provider.ID == id {
 			p := entry.Provider
-			info, err := os.Stat(p.SecretFile)
+			f, err := openExitProviderFile(p.SecretFile, true)
+			if err != nil {
+				return nil, err
+			}
+			info, err := f.Stat()
+			_ = f.Close()
 			if err != nil {
 				return nil, err
 			}
