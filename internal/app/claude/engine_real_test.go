@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestRealEngineExcludesHostConfiguration(t *testing.T) {

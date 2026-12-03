@@ -60,7 +60,8 @@ func TestRealBridgesBetweenNodes(t *testing.T) {
 	b := &node{bin: bin, dir: filepath.Join(bHome, "vandra"), env: append(baseEnv(bHome),
 		"ANTHROPIC_BASE_URL="+claudeModel.URL(), "ANTHROPIC_API_KEY=sk-ant-fake",
 		"ANTHROPIC_MODEL=claude-fake", "ANTHROPIC_SMALL_FAST_MODEL=claude-fake",
-		"CODEX_HOME="+codexHome, "PATH="+codexEnginePath(t, codexModel.URL()+"/v1")+":"+os.Getenv("PATH"),
+		"CODEX_HOME="+codexHome,
+		"PATH="+codexEnginePath(t, codexModel.URL()+"/v1")+":"+os.Getenv("PATH"),
 	)}
 	b.join(t, a, "node-b")
 	b.start(t, 7986, "claude,codex")
@@ -583,7 +584,7 @@ func poll(t *testing.T, d time.Duration, what string, ok func() bool) {
 }
 
 // codexEnginePath uses native file auth with a fake HTTP provider, independent
-// of the host configuration isolation under test.
+// of the Exit configuration overrides under test.
 func codexEnginePath(t *testing.T, base string) string {
 	t.Helper()
 	binary, err := exec.LookPath("codex")

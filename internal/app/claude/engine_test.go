@@ -237,6 +237,33 @@ func TestEngineParksToolCallsUntilTheNextRequest(t *testing.T) {
 	}
 }
 
+func TestEngineRebuildsContextFromCallerAfterRelease(t *testing.T) {
+	a := newEngine(t)
+	first := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: []*apppb.BridgeItem{user("remember synthetic detail")}})
+	if err := a.Release(context.Background(), callerA.Session); err != nil {
+		t.Fatal(err)
+	}
+	next := &apppb.BridgeTurn{Conversation: "c", Items: []*apppb.BridgeItem{
+		user("remember synthetic detail"), assistant(first.text), user("continue"),
+	}}
+	if got := serve(t, a, next); got.text != "message 1" {
+		t.Fatalf("new process: %+v", got)
+	}
+	records, err := filepath.Glob(filepath.Join(a.Projects, "*", "*.jsonl"))
+	if err != nil || len(records) != 1 {
+		t.Fatalf("new process records: %v (%v)", records, err)
+	}
+	received, err := os.ReadFile(records[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"remember synthetic detail", first.text, "continue"} {
+		if !strings.Contains(string(received), text) {
+			t.Fatalf("new process lost caller context %q: %s", text, received)
+		}
+	}
+}
+
 func TestEngineReportsWhatItSeesOfItsPlansLimits(t *testing.T) {
 	a := newEngine(t)
 	var seen []*apppb.LimitWindow
