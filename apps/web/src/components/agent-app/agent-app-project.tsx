@@ -40,9 +40,9 @@ import {
   ItemGroup,
   ItemLink,
   ItemMeta,
-  type ItemHideBelow,
   ItemMedia,
   ItemTitle,
+  type ItemHideBelow,
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
 
@@ -349,8 +349,9 @@ function AgentAppConversationList({
    */
   metaAlign?: readonly ("start" | "end")[] | undefined
   /**
-   * Where the list is narrower than this, a column of `meta` goes, so
-   * the titles keep their room: e.g. a branch, then a cost.
+   * Where each column of the rows' `meta` goes: below that width of the
+   * list (`ItemMeta`'s `hideBelow`), the least needed first, e.g. a
+   * place below "2xl", a time always shown. Each column, on every row.
    */
   metaHideBelow?: readonly (ItemHideBelow | undefined)[] | undefined
   labels?: Partial<AgentAppProjectLabels>
@@ -455,6 +456,8 @@ type PageProps = Omit<React.ComponentProps<"div">, "onSelect"> & {
   density?: "default" | "compact" | undefined
   /** Its list's: where each column of the rows' `meta` lines up. */
   metaAlign?: readonly ("start" | "end")[] | undefined
+  /** Its list's: below which width each column of the rows' `meta` goes. */
+  metaHideBelow?: readonly (ItemHideBelow | undefined)[] | undefined
   labels?: Partial<AgentAppProjectLabels>
 } & RowActions
 
@@ -479,6 +482,7 @@ function AgentAppProject({
   actions,
   density,
   metaAlign,
+  metaHideBelow,
   children,
   labels: labelsProp,
   ...props
@@ -542,6 +546,7 @@ function AgentAppProject({
           quiet={more}
           density={density}
           metaAlign={metaAlign}
+          metaHideBelow={metaHideBelow}
           labels={labels}
         />
       </AgentAppProjectSection>
@@ -567,6 +572,7 @@ function AgentAppConversations({
   actions,
   density,
   metaAlign,
+  metaHideBelow,
   children,
   labels: labelsProp,
   ...props
@@ -617,6 +623,7 @@ function AgentAppConversations({
           quiet={more}
           density={density}
           metaAlign={metaAlign}
+          metaHideBelow={metaHideBelow}
           labels={labels}
         />
       </section>
@@ -641,7 +648,7 @@ function ConversationItem({
   /** The list's columns of facts. */
   facts: number
   metaAlign: readonly ("start" | "end")[] | undefined
-  metaHideBelow?: readonly (ItemHideBelow | undefined)[] | undefined
+  metaHideBelow: readonly (ItemHideBelow | undefined)[] | undefined
   density: "default" | "compact"
   href: string | undefined
   onSelect: ((target: AppTarget, event: React.MouseEvent) => void) | undefined
