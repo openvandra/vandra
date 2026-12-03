@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"math"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -85,7 +86,9 @@ func (b exitAdapter) Begin(ctx context.Context, peer keywire.Peer, open *apppb.E
 			return err
 		}
 		expires = time.UnixMilli(g.ExpiresMs)
-		g.Turns++
+		if g.Turns < math.MaxUint64 {
+			g.Turns++
+		}
 		return saveExitGrant(tx, g, r)
 	})
 	if err != nil {
@@ -116,11 +119,16 @@ func (b exitAdapter) Begin(ctx context.Context, peer keywire.Peer, open *apppb.E
 			if err != nil {
 				return err
 			}
-			g.InputTokens += max(0, usage.Input)
-			g.OutputTokens += max(0, usage.Output)
+			g.InputTokens = saturatedTokens(g.InputTokens, usage.Input)
+			g.OutputTokens = saturatedTokens(g.OutputTokens, usage.Output)
 			return saveExitGrant(tx, g, r)
 		})
 	}, nil
 }
 
 type exitTurn struct{ cancel context.CancelFunc }
+
+func saturatedTokens(total, used int64) int64 {
+	used = max(0, used)
+	return total + min(used, math.MaxInt64-total)
+}
