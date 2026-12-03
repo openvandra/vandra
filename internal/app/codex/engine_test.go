@@ -473,8 +473,10 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 		if req.auth != "Bearer synthetic-engine-key" {
 			t.Fatal("CLI did not retain the host file sign-in")
 		}
-		if !strings.Contains(req.body, "EXIT_GLOBAL_") {
-			t.Fatal("global instructions limitation changed; review upstream isolation controls")
+		// Codex loads the global override in preference to AGENTS.md, including
+		// when the Exit confines the rest of its configuration.
+		if !strings.Contains(req.body, "EXIT_GLOBAL_override_agents") {
+			t.Fatal("global AGENTS.override.md did not reach the model")
 		}
 		if strings.Contains(req.body, "HOST_ONLY") {
 			t.Fatalf("host configuration reached model: %s", req.body)

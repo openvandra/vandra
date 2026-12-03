@@ -66,8 +66,9 @@ func (a *Agent) startServerProcess() (*stdioWire, error) {
 }
 
 // startEngineProcess keeps the Exit's native sign-in and confines writable state
-// to a disposable directory. Codex has no documented app-server control to
-// suppress global AGENTS.md while retaining the original authentication home.
+// to a disposable directory. Bridged model requests include the authentication
+// home's global AGENTS.md (or AGENTS.override.md). Codex rereads it on every
+// request; no documented app-server control suppresses it while retaining auth.
 func (a *Agent) startEngineProcess() (*stdioWire, error) {
 	dir, err := os.MkdirTemp("", "vandra-codex-engine-")
 	if err != nil {
