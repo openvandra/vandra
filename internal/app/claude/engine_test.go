@@ -59,6 +59,7 @@ func fakeEngine() {
 	}
 	cwd, _ := os.Getwd()
 	transcript := filepath.Join(os.Getenv(fakeProjectsEnv), projectFolder(cwd), session+".jsonl")
+	_ = os.MkdirAll(filepath.Dir(transcript), 0o700)
 	messages, calls := 0, 0
 	if resume {
 		b, _ := os.ReadFile(transcript)
@@ -338,28 +339,41 @@ func TestEngineEndsAReleasedSessionsRuns(t *testing.T) {
 	}
 }
 
-func TestEngineResumesAfterItsRunEnded(t *testing.T) {
+func TestEngineErasesReleasedRunsAndHidesThemWhileRunning(t *testing.T) {
 	a := newEngine(t)
-	items := []*apppb.BridgeItem{user("hello")}
-	first := serve(t, a, &apppb.BridgeTurn{Items: items})
-	// Its run ended, as when evicted or the Node restarted, and the
-	// requester goes on, with another model.
-	a.closeAllRuns()
-	items = append(items, assistant(first.text), user("next"))
-	if again := serve(t, a, &apppb.BridgeTurn{Items: items, Model: "claude-other"}); again.text != "message 2" {
-		t.Fatalf("the conversation did not go on: %+v", again)
-	}
+	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("hello")}}
+	serve(t, a, turn)
 	transcripts, _ := filepath.Glob(filepath.Join(a.Projects, "*", "*.jsonl"))
 	if len(transcripts) != 1 {
-		t.Fatalf("transcripts %v", transcripts)
+		t.Fatalf("fake did not plant its transcript: %v", transcripts)
 	}
-	b, _ := os.ReadFile(transcripts[0])
-	if string(b) != "\"hello\"\n\"next\"\n" {
-		t.Fatalf("Claude Code was given %s", b)
+	// A normal user session is neither hidden nor removed by engine cleanup.
+	userFolder := filepath.Join(a.Projects, "user-project")
+	if err := os.MkdirAll(userFolder, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	// The engine's transcripts are not the user's sessions.
-	if past, err := a.History(context.Background(), 10); err != nil || len(past) != 0 {
+	userPath := filepath.Join(userFolder, newID()+".jsonl")
+	if err := os.WriteFile(userPath, []byte(prompt("/synthetic/project", "user session")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if past, err := a.History(context.Background(), 10); err != nil || len(past) != 1 || past[0].Title != "user session" {
 		t.Fatalf("history lists %v (%v)", past, err)
+	}
+	if err := a.Release(context.Background(), callerA.Session); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{a.Engine, filepath.Dir(transcripts[0])} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("released run retained %s: %v", path, err)
+		}
+	}
+	if _, err := os.Stat(userPath); err != nil {
+		t.Fatalf("user transcript lost: %v", err)
+	}
+	// A new process gets the caller's history, with no engine record to resume.
+	turn.Items = append(turn.Items, assistant("message 1"), user("next"))
+	if again := serve(t, a, turn); again.text != "message 1" {
+		t.Fatalf("released run was resumed: %+v", again)
 	}
 }
 

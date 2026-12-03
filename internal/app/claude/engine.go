@@ -52,7 +52,6 @@ const (
 // requester's tools are named Skill and Agent. The user's sign-in stays,
 // as --bare would not keep it.
 var engineVars = []string{
-	"CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
 	"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 	"DISABLE_AUTO_COMPACT=1",
 	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
@@ -60,7 +59,6 @@ var engineVars = []string{
 	"ENABLE_TOOL_SEARCH=false",
 	// The requester's tools under their own names, not mcp__vandra__'s.
 	"CLAUDE_AGENT_SDK_MCP_NO_PREFIX=1",
-	"CLAUDE_CODE_SAFE_MODE=1",
 	"CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1",
 	"CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL=1", "CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL=1",
 	// The requester's tool descriptions whole, as long as they are.
@@ -84,7 +82,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	r, input, err := a.bridgeRuns().Claim(ctx, key, caller.Session, turn,
 		func(r *run) bool { return r.settings == settings },
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
-			r, input, err := a.startRun(ctx, key, caller, p, turn)
+			r, input, err := a.startRun(ctx, caller, p, turn)
 			if err == nil {
 				r.settings = settings
 			}
@@ -113,7 +111,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 		_ = os.Remove(r.seeded)
 		r.seeded = ""
 	}
-	return a.store().save(a.Projects, key, record{Claude: r.claude, Conv: r.conv.State()})
+	return nil
 }
 
 // Release ends the runs answering session.
@@ -131,58 +129,55 @@ func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 	return &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: kind, Message: msg}}}
 }
 
-// startRun starts a Claude Code for turn's conversation, with provider p
-// or its own sign-in. Where the engine kept the conversation, as far as
-// turn goes on from, the Claude Code session that answered it resumes;
-// where the caller is a Claude Code, a new session goes on from its own
-// record; else a new one is told the conversation so far.
-func (a *Agent) startRun(ctx context.Context, key string, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn) (*run, bridgeconv.Input, error) {
-	work, err := a.store().open(a.Projects)
-	if err != nil {
-		return nil, bridgeconv.Input{}, err
-	}
-	r := &run{claude: newID(), model: engineModel(p, turn.GetModel()), windows: &a.windows}
-	var input bridgeconv.Input
-	resumed := false
-	if rec, ok := a.store().load(a.Projects, key); ok && len(rec.Conv.Pending) == 0 {
-		conv := bridgeconv.Restored(rec.Conv)
-		if in, ok := conv.Follows(turn); ok {
-			r.claude, r.conv, input, resumed = rec.Claude, conv, in, true
-		}
-	}
-	from := ""
-	var tokens int64
-	if resumed {
-		from = r.claude
-	} else if seed, ok := a.seedFrom(ctx, caller, &r.conv, turn); ok {
-		from, input, r.seeded, tokens = seed.path, seed.in, seed.path, seed.tokens
-	}
-	if from == "" {
-		input = r.conv.Start(turn)
-		tokens = bridgeconv.Estimate(input)
-	}
-	if err := bridgeconv.Fits(tokens, a.windows.Of(r.model)); err != nil && !resumed {
-		if r.seeded != "" {
-			_ = os.Remove(r.seeded)
-		}
-		return nil, bridgeconv.Input{}, err
-	}
-	if !resumed {
-		// Kept before Claude Code writes, so that what it writes is found.
-		if err := a.store().save(a.Projects, key, record{Claude: r.claude, Conv: r.conv.State()}); err != nil {
+// startRun starts an ephemeral Claude Code with the caller's conversation.
+func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn) (*run, bridgeconv.Input, error) {
+	a.mu.Lock()
+	if a.Engine != "" {
+		if err := os.MkdirAll(a.Engine, 0o700); err != nil {
+			a.mu.Unlock()
 			return nil, bridgeconv.Input{}, err
 		}
 	}
-	fail := func(err error) (*run, bridgeconv.Input, error) {
-		if r.dir != "" {
-			_ = os.RemoveAll(r.dir)
-		}
-		if r.seeded != "" {
-			_ = os.Remove(r.seeded)
-		}
+	dir, err := os.MkdirTemp(a.Engine, "vandra-bridge-")
+	a.mu.Unlock()
+	if err != nil {
 		return nil, bridgeconv.Input{}, err
 	}
-	if r.dir, err = os.MkdirTemp("", "vandra-bridge-"); err != nil {
+	r := &run{claude: newID(), dir: dir, model: engineModel(p, turn.GetModel()), windows: &a.windows}
+	work, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		r.close()
+		return nil, bridgeconv.Input{}, err
+	}
+	r.project = filepath.Join(a.Projects, projectFolder(work))
+	a.mu.Lock()
+	if a.engineFolders == nil {
+		a.engineFolders = map[string]string{}
+	}
+	a.engineFolders[projectFolder(work)] = r.claude
+	a.mu.Unlock()
+	r.cleanup = func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.engineFolders, projectFolder(work))
+		if a.Engine != "" {
+			_ = os.Remove(a.Engine) // Only an empty engine root, never another run's files.
+		}
+	}
+	fail := func(err error) (*run, bridgeconv.Input, error) {
+		r.close()
+		return nil, bridgeconv.Input{}, err
+	}
+	var input bridgeconv.Input
+	from := ""
+	var tokens int64
+	if seed, ok := a.seedFrom(ctx, caller, &r.conv, turn, dir); ok {
+		from, input, r.seeded, tokens = seed.path, seed.in, seed.path, seed.tokens
+	} else {
+		input = r.conv.Start(turn)
+		tokens = bridgeconv.Estimate(input)
+	}
+	if err := bridgeconv.Fits(tokens, a.windows.Of(r.model)); err != nil {
 		return fail(err)
 	}
 	body, appended := engineSystem(turn.GetSystem())
@@ -226,8 +221,7 @@ func (a *Agent) startRun(ctx context.Context, key string, caller app.BridgeCalle
 	return r, input, nil
 }
 
-// engineArgs run Claude Code as session, going on from from: the same
-// session to resume it, a record's path to fork it, none to start anew.
+// engineArgs starts session, optionally forking the caller's seed record.
 func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, system string, appended bool, session, from string) []string {
 	// The user's hooks are for their own sessions, not this one.
 	settings := providerSettings(p)
@@ -248,6 +242,8 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, system string, appended
 		"--include-partial-messages",
 		// No tool of its own: every call is the requester's, through MCP.
 		"--tools", "", "--strict-mcp-config",
+		"--safe-mode", "--setting-sources", "", "--disable-slash-commands",
+		"--no-session-persistence",
 		"--permission-mode", "default", "--allowedTools", strings.Join(allowed, ","),
 		"--settings", string(b),
 	}
@@ -263,9 +259,6 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, system string, appended
 	switch from {
 	case "":
 		args = append(args, "--session-id", session)
-	case session:
-		// The prompt as asked now, not as it was recorded.
-		args = append(args, "--resume", session, "--system-prompt-snapshot", "off")
 	default:
 		args = append(args, "--resume", from, "--fork-session", "--session-id", session, "--system-prompt-snapshot", "off")
 	}
@@ -276,17 +269,6 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, system string, appended
 		args = append(args, "--effort", e)
 	}
 	return args
-}
-
-func (a *Agent) store() *engineStore {
-	a.storeOnce.Do(func() {
-		dir := a.Engine
-		if dir == "" {
-			dir, _ = os.MkdirTemp("", "vandra-engine-")
-		}
-		a.engine = &engineStore{dir: dir}
-	})
-	return a.engine
 }
 
 // engineModel is the model to answer with: one p offers, the one asked if
@@ -318,3 +300,14 @@ func (a *Agent) closeAllRuns() { a.bridgeRuns().CloseAll() }
 
 // String names a run in errors.
 func (r *run) String() string { return fmt.Sprintf("bridge run in %s", r.dir) }
+
+// engineProjects snapshots the folders excluded from history and usage indexing.
+func (a *Agent) engineProjects() map[string]bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	folders := make(map[string]bool, len(a.engineFolders))
+	for folder := range a.engineFolders {
+		folders[folder] = true
+	}
+	return folders
+}

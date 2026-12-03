@@ -27,6 +27,8 @@ type run struct {
 	seeded        string
 	p             *process
 	dir           string
+	project       string
+	cleanup       func()
 	frames        <-chan frame
 	stopListening func()
 	stopServing   func()
@@ -91,7 +93,11 @@ func (r *run) close() {
 			r.p.kill()
 			r.stopServing()
 		}
+		_ = os.RemoveAll(r.project)
 		_ = os.RemoveAll(r.dir)
+		if r.cleanup != nil {
+			r.cleanup()
+		}
 	})
 }
 

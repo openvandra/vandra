@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -53,10 +54,13 @@ func TestRealBridgesBetweenNodes(t *testing.T) {
 	bHome := home(t)
 	codexHome := filepath.Join(bHome, ".codex")
 	writeCodexConfig(t, codexHome, "fake", codexModel.URL()+"/v1", "")
+	if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), []byte(`{"OPENAI_API_KEY":"sk-fake"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	b := &node{bin: bin, dir: filepath.Join(bHome, "vandra"), env: append(baseEnv(bHome),
 		"ANTHROPIC_BASE_URL="+claudeModel.URL(), "ANTHROPIC_API_KEY=sk-ant-fake",
 		"ANTHROPIC_MODEL=claude-fake", "ANTHROPIC_SMALL_FAST_MODEL=claude-fake",
-		"CODEX_HOME="+codexHome,
+		"CODEX_HOME="+codexHome, "PATH="+codexEnginePath(t, codexModel.URL()+"/v1")+":"+os.Getenv("PATH"),
 	)}
 	b.join(t, a, "node-b")
 	b.start(t, 7986, "claude,codex")
@@ -576,4 +580,22 @@ func poll(t *testing.T, d time.Duration, what string, ok func() bool) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// codexEnginePath uses native file auth with a fake HTTP provider, independent
+// of the host configuration isolation under test.
+func codexEnginePath(t *testing.T, base string) string {
+	t.Helper()
+	binary, err := exec.LookPath("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+	provider := `model_providers.fixture={name="Fixture",base_url=` + strconv.Quote(base) + `,wire_api="responses",requires_openai_auth=true}`
+	wrapper := "#!/bin/sh\nexec " + quote(binary) + " \"$@\" -c " + quote(`model_provider="fixture"`) + " -c " + quote(provider) + " -c " + quote(`model="fake-model"`) + " -c " + quote("chatgpt_base_url="+strconv.Quote(base)) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"sync"
 
 	"github.com/Bowl42/vandra/internal/app/internal/hidden"
@@ -21,19 +23,9 @@ type engineProcess struct {
 	models []nativeModel
 }
 
-// engineProcess returns the running engine process, starting one if
-// needed. Its own lock keeps a slow start from holding up the adapter.
+// engineProcess starts the app-server owned by one Exit run.
 func (a *Agent) engineProcess(ctx context.Context) (*engineProcess, error) {
-	a.engineMu.Lock()
-	defer a.engineMu.Unlock()
-	if a.engine != nil {
-		if a.engine.alive() {
-			return a.engine, nil
-		}
-		a.engine.close()
-		a.engine = nil
-	}
-	w, err := a.startServerProcess()
+	w, err := a.startEngineProcess()
 	if err != nil {
 		return nil, err
 	}
@@ -54,22 +46,61 @@ func (a *Agent) engineProcess(ctx context.Context) (*engineProcess, error) {
 		p.close()
 		return nil, errors.New("codex: agent closing")
 	}
-	a.engine = p
 	return p, nil
 }
 
 // stdioWire owns the pipes and child so closing RPC also kills and reaps it.
 type stdioWire struct {
-	cmd    *exec.Cmd
-	in     *os.File
-	out    *os.File
-	lines  *bufio.Scanner
-	stderr *tail.Buffer
-	done   chan struct{}
-	once   sync.Once
+	cmd     *exec.Cmd
+	in      *os.File
+	out     *os.File
+	lines   *bufio.Scanner
+	stderr  *tail.Buffer
+	done    chan struct{}
+	once    sync.Once
+	cleanup func()
 }
 
 func (a *Agent) startServerProcess() (*stdioWire, error) {
+	return a.startStdioServer(nil, a.env(), os.TempDir(), nil)
+}
+
+// startEngineProcess keeps the Exit's native sign-in and confines writable state
+// to a disposable directory. Codex has no documented app-server control to
+// suppress global AGENTS.md while retaining the original authentication home.
+func (a *Agent) startEngineProcess() (*stdioWire, error) {
+	dir, err := os.MkdirTemp("", "vandra-codex-engine-")
+	if err != nil {
+		return nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	instructions := filepath.Join(dir, "instructions.md")
+	if err := os.WriteFile(instructions, []byte("Follow the caller's instructions and use only the supplied tools.\n"), 0o600); err != nil {
+		cleanup()
+		return nil, err
+	}
+	compact := filepath.Join(dir, "compact.md")
+	if err := os.WriteFile(compact, []byte("Summarize the conversation so it can be continued, preserving the caller's instructions and relevant tool results.\n"), 0o600); err != nil {
+		cleanup()
+		return nil, err
+	}
+	args := []string{"-c", "project_doc_max_bytes=0",
+		"-c", "project_root_markers=[]", "-c", "skills.include_instructions=false",
+		"-c", "features.plugins=false", "-c", "features.apps=false", "-c", "features.hooks=false",
+		"-c", "developer_instructions=\"\"", "-c", "notify=[]",
+		"-c", "compact_prompt=\"\"", "-c", "experimental_compact_prompt_file=" + strconv.Quote(compact),
+		"-c", "model_instructions_file=" + strconv.Quote(instructions),
+		"-c", "log_dir=" + strconv.Quote(dir), "-c", "sqlite_home=" + strconv.Quote(dir),
+		"-c", "history.persistence=\"none\"", "-c", "analytics.enabled=false",
+		"-c", "otel.exporter=\"none\"", "-c", "otel.trace_exporter=\"none\"", "-c", "otel.metrics_exporter=\"none\""}
+	w, err := a.startStdioServer(args, a.env(), dir, cleanup)
+	if err != nil {
+		cleanup()
+	}
+	return w, err
+}
+
+func (a *Agent) startStdioServer(args, env []string, dir string, cleanup func()) (*stdioWire, error) {
 	childStdin, parentIn, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -80,9 +111,8 @@ func (a *Agent) startServerProcess() (*stdioWire, error) {
 		_ = childStdin.Close()
 		return nil, err
 	}
-	cmd := hidden.Command(a.Command, "app-server")
-	// Each thread has a directory of its own; the process, one that lasts.
-	cmd.Env, cmd.Dir = a.env(), os.TempDir()
+	cmd := hidden.Command(a.Command, append([]string{"app-server"}, args...)...)
+	cmd.Env, cmd.Dir = env, dir
 	stderr := tail.New(maxDaemonOutput)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = childStdin, childOut, stderr
 	err = cmd.Start()
@@ -93,11 +123,14 @@ func (a *Agent) startServerProcess() (*stdioWire, error) {
 		_ = parentOut.Close()
 		return nil, err
 	}
-	w := &stdioWire{cmd: cmd, in: parentIn, out: parentOut, stderr: stderr, done: make(chan struct{})}
+	w := &stdioWire{cmd: cmd, in: parentIn, out: parentOut, stderr: stderr, done: make(chan struct{}), cleanup: cleanup}
 	w.lines = bufio.NewScanner(parentOut)
 	w.lines.Buffer(nil, maxFrame+2)
 	go func() {
 		_ = cmd.Wait()
+		if w.cleanup != nil {
+			w.cleanup()
+		}
 		close(w.done)
 	}()
 	return w, nil

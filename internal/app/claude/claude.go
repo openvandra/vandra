@@ -72,12 +72,10 @@ type Agent struct {
 	// and end with it.
 	Holds  string
 	Holder []string
-	// Engine, if set, is the directory where the engine keeps the
-	// conversations it answers for bridges, to resume them after the Node
-	// restarts; else they last as long as the process.
-	Engine    string
-	engine    *engineStore
-	storeOnce sync.Once
+	// Engine is the parent of temporary bridge working directories.
+	Engine string
+	// engineFolders are excluded from history before a CLI can write there.
+	engineFolders map[string]string
 	// windows are the engine's models' context windows, as answers said.
 	windows bridgeconv.Windows
 

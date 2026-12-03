@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +34,8 @@ type engineRequest struct {
 	outputs   []string
 	developer string
 	texts     []string
+	body      string
+	auth      string
 }
 
 type engineModel struct {
@@ -49,6 +54,11 @@ func (m *engineModel) snapshot() []engineRequest {
 // This Responses handler belongs to the engine tests; the adapter's fake
 // model keeps exercising its native tools and approval behavior separately.
 func (m *engineModel) serve(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
 	var body struct {
 		Thread string            `json:"prompt_cache_key"`
 		Tools  []json.RawMessage `json:"tools"`
@@ -61,11 +71,11 @@ func (m *engineModel) serve(w http.ResponseWriter, r *http.Request) {
 			} `json:"content"`
 		} `json:"input"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	var got engineRequest
+	got := engineRequest{body: string(raw), auth: r.Header.Get("Authorization")}
 	var flatten func([]json.RawMessage, string)
 	flatten = func(tools []json.RawMessage, ns string) {
 		for _, raw := range tools {
@@ -184,13 +194,18 @@ type engineAnswer struct {
 
 func engineServe(t *testing.T, a *Agent, session string, turn *apppb.BridgeTurn) engineAnswer {
 	t.Helper()
+	return engineServeWithProvider(t, a, session, turn, engineTestProvider(t, a))
+}
+
+func engineServeWithProvider(t *testing.T, a *Agent, session string, turn *apppb.BridgeTurn, p *app.Provider) engineAnswer {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var got engineAnswer
 	first := true
-	err := a.Serve(ctx, app.BridgeCaller{Node: "node-a", Session: session}, nil, turn, func(e *apppb.BridgeEvent) error {
+	err := a.Serve(ctx, app.BridgeCaller{Node: "node-a", Session: session}, p, turn, func(e *apppb.BridgeEvent) error {
 		if first {
-			if _, ok := e.GetKind().(*apppb.BridgeEvent_Model); !ok || e.GetModel() != "fake-model" {
+			if _, ok := e.GetKind().(*apppb.BridgeEvent_Model); !ok || e.GetModel() == "" || p != nil && e.GetModel() != "fake-model" {
 				t.Errorf("first event must name the answering model: %v", e)
 			}
 			first = false
@@ -373,4 +388,154 @@ func TestRealEngineSeedsANewThreadWithTheConversation(t *testing.T) {
 	if !req.seeded || !slices.Contains(req.results, "said before") || !slices.Contains(req.texts, "done before") {
 		t.Fatalf("the thread was not given the conversation as its history: %+v", req)
 	}
+}
+
+func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
+	model := &engineModel{}
+	a := realAgentWithModel(t, model.serve)
+	// Credentials stay in the original file. The engine CLI alone reads it.
+	auth := filepath.Join(a.Home, "auth.json")
+	const credentials = `{"OPENAI_API_KEY":"synthetic-engine-key"}`
+	binary, err := exec.LookPath("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Command = filepath.Join(t.TempDir(), "codex-engine")
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+	stderr := filepath.Join(a.Home, "engine-stderr.log")
+	base := engineTestProvider(t, a).BaseURL
+	provider := `model_providers.fixture={name="Fixture",base_url=` + strconv.Quote(base) + `,wire_api="responses",requires_openai_auth=true}`
+	wrapper := "#!/bin/sh\nexec " + quote(binary) + " \"$@\" -c " + quote(`model_provider="fixture"`) + " -c " + quote(provider) + " -c " + quote(`model="fake-model"`) + " -c " + quote("chatgpt_base_url="+strconv.Quote(base)) + " 2>" + quote(stderr) + "\n"
+	t.Cleanup(func() {
+		if t.Failed() {
+			if b, err := os.ReadFile(stderr); err == nil {
+				t.Logf("engine stderr: %s", b)
+			}
+		}
+	})
+	if err := os.WriteFile(a.Command, []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(auth, []byte(credentials), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"AGENTS.md":            "EXIT_GLOBAL_agents",
+		"AGENTS.override.md":   "EXIT_GLOBAL_override_agents",
+		"instructions.md":      "HOST_ONLY_model_instructions",
+		"skills/host/SKILL.md": "---\nname: host\ndescription: HOST_ONLY_skill\n---\nHOST_ONLY_skill_body",
+		"prompts/host.md":      "HOST_ONLY_prompt",
+	} {
+		path := filepath.Join(a.Home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	project := t.TempDir()
+	for name, text := range map[string]string{
+		"AGENTS.md":                    "HOST_ONLY_project_agents",
+		".codex/config.toml":           `developer_instructions = "HOST_ONLY_project_config"`,
+		".agents/skills/host/SKILL.md": "---\nname: host\ndescription: HOST_ONLY_user_skill\n---\nHOST_ONLY_body",
+	} {
+		path := filepath.Join(project, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(project, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", project)
+	t.Setenv("TMPDIR", project)
+	config := filepath.Join(a.Home, "config.toml")
+	b, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The original home supplies native auth; controllable config is overridden.
+	planted := "compact_prompt = \"HOST_ONLY_compact\"\nexperimental_compact_prompt_file = " + strconv.Quote(filepath.Join(a.Home, "instructions.md")) + "\ndeveloper_instructions = \"HOST_ONLY_developer\"\nmodel_instructions_file = " + strconv.Quote(filepath.Join(a.Home, "instructions.md")) + "\nnotify = [\"touch\", " + strconv.Quote(filepath.Join(a.Home, "HOST_ONLY_notify_ran")) + "]\n"
+	if err := os.WriteFile(config, append([]byte(planted), b...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := filepath.Glob(filepath.Join(os.TempDir(), "vandra-codex-engine-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := &apppb.BridgeTurn{Conversation: "isolated", System: "Caller instructions", Tools: engineEchoTools, Items: []*apppb.BridgeItem{bridgeUser("EXIT_CONVERSATION_sentinel")}}
+	engineServeWithProvider(t, a, "session-a", turn, nil)
+	for _, req := range model.snapshot() {
+		if req.auth != "Bearer synthetic-engine-key" {
+			t.Fatal("CLI did not retain the host file sign-in")
+		}
+		if !strings.Contains(req.body, "EXIT_GLOBAL_") {
+			t.Fatal("global instructions limitation changed; review upstream isolation controls")
+		}
+		if strings.Contains(req.body, "HOST_ONLY") {
+			t.Fatalf("host configuration reached model: %s", req.body)
+		}
+		if len(req.tools) != len(engineEchoTools) {
+			t.Fatalf("host tools reached model: %v", req.tools)
+		}
+	}
+	if len(model.snapshot()) != 1 {
+		t.Fatalf("requests: %d", len(model.snapshot()))
+	}
+	if _, err := os.Stat(filepath.Join(a.Home, "HOST_ONLY_notify_ran")); !os.IsNotExist(err) {
+		t.Fatal("host notify ran")
+	}
+	if err := a.Release(context.Background(), "session-a"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := filepath.Glob(filepath.Join(os.TempDir(), "vandra-codex-engine-*"))
+	if err != nil || !slices.Equal(before, after) {
+		t.Fatalf("engine state retained: before %v, after %v (%v)", before, after, err)
+	}
+	if err := filepath.WalkDir(a.Home, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(b), "EXIT_CONVERSATION_sentinel") {
+			t.Errorf("conversation retained in %s", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(auth); err != nil || string(b) != credentials {
+		t.Fatal("host credentials changed")
+	}
+}
+
+func engineTestProvider(t *testing.T, a *Agent) *app.Provider {
+	t.Helper()
+	// The fake endpoint is an explicit provider, independent of Exit config.
+	config, err := os.ReadFile(filepath.Join(a.Home, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var base string
+	for _, line := range strings.Split(string(config), "\n") {
+		if value, ok := strings.CutPrefix(line, "base_url = "); ok {
+			base, _ = strconv.Unquote(value)
+			break
+		}
+	}
+	secret := filepath.Join(a.Home, "test-provider-key")
+	if err := os.WriteFile(secret, []byte("synthetic-provider-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return &app.Provider{ID: "test", Name: "Test", BaseURL: base, SecretFile: secret, Models: []string{"fake-model"}}
 }

@@ -24,13 +24,13 @@ func (a *Agent) Ledger(ctx context.Context) ([]app.LedgerFile, error) {
 		return nil, err
 	}
 	var out []app.LedgerFile
-	engine := a.engineFolder()
+	engine := a.engineProjects()
 	for _, d := range dirs {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		// What the engine answered is counted by those it answered.
-		if !d.IsDir() || d.Name() == engine {
+		if !d.IsDir() || engine[d.Name()] {
 			continue
 		}
 		project := filepath.Join(a.Projects, d.Name())

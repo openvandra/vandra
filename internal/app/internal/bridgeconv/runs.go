@@ -56,6 +56,8 @@ type held[R Run] struct {
 	session string
 	busy    bool
 	used    time.Time
+	ready   chan struct{}
+	cancel  context.CancelFunc
 }
 
 // ErrClosed is a claim on Runs being closed.
@@ -114,7 +116,10 @@ func (t *Runs[R]) Claim(ctx context.Context, key, session string, turn *apppb.Br
 		delete(t.runs, oldest)
 	}
 	// Held while starting, so that no second request starts one too.
-	slot := &held[R]{session: session, busy: true, used: now}
+	startCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	slot := &held[R]{session: session, busy: true, used: now, ready: make(chan struct{}), cancel: cancel}
+	defer close(slot.ready)
 	t.runs[key] = slot
 	t.starting.Add(1)
 	t.mu.Unlock()
@@ -122,25 +127,27 @@ func (t *Runs[R]) Claim(ctx context.Context, key, session string, turn *apppb.Br
 	// Ended before the next starts: a run resumed takes up where it was.
 	closeWait(drop)
 
-	r, in, err = start(ctx)
+	r, in, err = start(startCtx)
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	current := t.runs[key] == slot
 	if err != nil {
 		if current {
 			delete(t.runs, key)
 		}
+		t.mu.Unlock()
 		return r, in, err
 	}
 	if !current || t.closing {
 		if current {
 			delete(t.runs, key)
 		}
-		go r.Close()
+		t.mu.Unlock()
+		r.Close()
 		var zero R
 		return zero, Input{}, ErrClosed
 	}
 	slot.run, slot.started = r, true
+	t.mu.Unlock()
 	return r, in, nil
 }
 
@@ -166,14 +173,23 @@ func (t *Runs[R]) Release(key string, r R, ok bool) {
 func (t *Runs[R]) CloseSession(session string) {
 	t.mu.Lock()
 	var drop []R
+	var starting []<-chan struct{}
 	for k, h := range t.runs {
-		if h.session == session && h.started {
+		if h.session == session {
 			delete(t.runs, k)
-			drop = append(drop, h.run)
+			if h.started {
+				drop = append(drop, h.run)
+			} else {
+				h.cancel()
+				starting = append(starting, h.ready)
+			}
 		}
 	}
 	t.mu.Unlock()
-	closeAll(drop)
+	closeWait(drop)
+	for _, ready := range starting {
+		<-ready
+	}
 }
 
 // CloseAll ends every run and waits for them, and for runs starting, as

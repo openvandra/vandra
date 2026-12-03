@@ -51,9 +51,6 @@ type Agent struct {
 	windows      bridgeconv.Windows
 	closing      bool
 	engineClosed chan struct{}
-	// engine is the app-server process the runs share, under engineMu.
-	engineMu sync.Mutex
-	engine   *engineProcess
 	// dial connects to app-server; nil selects the local server for Home.
 	dial func(ctx context.Context) (wire, error)
 }

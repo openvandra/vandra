@@ -36,9 +36,6 @@ func TestSeedIsTheRecordSinceTheLastCompactionAsWritten(t *testing.T) {
 
 func TestRunsSeededFromOneCallerKeepCopiesOfTheirOwn(t *testing.T) {
 	a := newEngine(t)
-	if _, err := a.store().open(a.Projects); err != nil {
-		t.Fatal(err)
-	}
 	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
 	record := `{"type":"user","sessionId":"` + id + `","message":{"content":"hello"}}` + "\n" +
 		`{"type":"assistant","sessionId":"` + id + `","message":{"content":"hi"}}` + "\n"
@@ -48,11 +45,12 @@ func TestRunsSeededFromOneCallerKeepCopiesOfTheirOwn(t *testing.T) {
 	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("hello"), assistant("hi"), user("next")}}
 	var mu sync.Mutex
 	paths := map[string]bool{}
+	dirs := []string{t.TempDir(), t.TempDir()}
 	var wg sync.WaitGroup
-	for range 2 {
+	for _, dir := range dirs {
 		wg.Go(func() {
 			var conv bridgeconv.Conversation
-			seed, ok := a.seedFrom(context.Background(), caller, &conv, turn)
+			seed, ok := a.seedFrom(context.Background(), caller, &conv, turn, dir)
 			mu.Lock()
 			defer mu.Unlock()
 			if ok {

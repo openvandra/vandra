@@ -259,6 +259,9 @@ func (r *run) close() {
 			_ = r.p.call(ctx, "thread/unsubscribe", map[string]any{"threadId": r.thread}, nil)
 			cancel()
 		}
+		if r.p != nil {
+			r.p.close()
+		}
 		r.waiters.Wait()
 		_ = os.RemoveAll(r.dir)
 	})

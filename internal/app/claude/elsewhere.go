@@ -130,6 +130,12 @@ func (a *Agent) outside() ([]outside, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.mu.Lock()
+	engines := make(map[string]bool, len(a.engineFolders))
+	for _, id := range a.engineFolders {
+		engines[id] = true
+	}
+	a.mu.Unlock()
 	var found []outside
 	for i, e := range entries {
 		if i == maxRunning {
@@ -140,7 +146,7 @@ func (a *Agent) outside() ([]outside, error) {
 			continue
 		}
 		r, ok := readRunning(filepath.Join(a.Sessions, e.Name()))
-		if !ok || !sessionID.MatchString(r.SessionID) || r.PID <= 0 {
+		if !ok || !sessionID.MatchString(r.SessionID) || r.PID <= 0 || engines[r.SessionID] {
 			continue
 		}
 		p, ok := processInfo(r.PID)

@@ -91,7 +91,7 @@ func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 	return &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: kind, Message: truncate(msg, 4096)}}}
 }
 
-// closeAllRuns ends every run, then the app-server they share.
+// closeAllRuns ends every run and its isolated app-server.
 func (a *Agent) closeAllRuns() {
 	a.mu.Lock()
 	if a.closing {
@@ -104,13 +104,6 @@ func (a *Agent) closeAllRuns() {
 	a.engineClosed = make(chan struct{})
 	a.mu.Unlock()
 	a.bridgeRuns().CloseAll()
-	a.engineMu.Lock()
-	p := a.engine
-	a.engine = nil
-	a.engineMu.Unlock()
-	if p != nil {
-		p.close()
-	}
 	a.mu.Lock()
 	a.closing = false
 	close(a.engineClosed)

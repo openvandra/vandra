@@ -248,23 +248,6 @@ func (c *Conversation) Start(turn *apppb.BridgeTurn) Input {
 	return in
 }
 
-// State is a Conversation as kept across restarts.
-type State struct {
-	Digest  string   `json:"digest"`
-	Calls   []string `json:"calls,omitempty"`
-	Pending []string `json:"pending,omitempty"`
-}
-
-// State is c as kept.
-func (c *Conversation) State() State {
-	return State{Digest: c.digest, Calls: slices.Clone(c.calls), Pending: slices.Clone(c.pending)}
-}
-
-// Restored is the Conversation s keeps.
-func Restored(s State) Conversation {
-	return Conversation{digest: s.Digest, calls: s.Calls, pending: s.Pending}
-}
-
 // Served records turn as answered, with the calls emitted, up to stop.
 func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop apppb.BridgeStopReason) {
 	c.digest = ownDigest(turn.GetItems())

@@ -35,9 +35,9 @@ func (a *Agent) History(ctx context.Context, limit int) ([]app.Past, error) {
 		updated time.Time
 	}
 	var files []file
-	engine := a.engineFolder()
+	engine := a.engineProjects()
 	for _, d := range dirs {
-		if !d.IsDir() || d.Name() == engine {
+		if !d.IsDir() || engine[d.Name()] {
 			continue
 		}
 		names, _ := filepath.Glob(filepath.Join(a.Projects, d.Name(), "*.jsonl"))

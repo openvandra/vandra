@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
@@ -26,7 +28,7 @@ type seeding struct {
 // compaction to what the model said last, copied as written. ok is false
 // where there is no such record, or the requester added more than a
 // message since.
-func (a *Agent) seedFrom(ctx context.Context, caller app.BridgeCaller, conv *bridgeconv.Conversation, turn *apppb.BridgeTurn) (seeding, bool) {
+func (a *Agent) seedFrom(ctx context.Context, caller app.BridgeCaller, conv *bridgeconv.Conversation, turn *apppb.BridgeTurn, dir string) (seeding, bool) {
 	if caller.Seed == nil {
 		return seeding{}, false
 	}
@@ -44,7 +46,8 @@ func (a *Agent) seedFrom(ctx context.Context, caller app.BridgeCaller, conv *bri
 	}
 	// Each run's copy its own, as two may fork one caller's at once:
 	// Claude Code resumes a record by its path as well as by its id.
-	path, err := a.store().seedCopy(record)
+	path := filepath.Join(dir, "seed.jsonl")
+	err = os.WriteFile(path, record, 0o600)
 	if err != nil {
 		return seeding{}, false
 	}

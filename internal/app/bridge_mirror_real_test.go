@@ -78,13 +78,12 @@ func TestRealModelSeesTheSameRequestThroughABridge(t *testing.T) {
 	})
 
 	a := startNode(t, bin, "a", 7995, "fake", nil)
-	// B's Claude Code signs in as its user's would, by its settings, not
-	// an API key in its environment; with B's endpoint, by that.
+	// B's CLI uses a synthetic sign-in; user settings are isolated.
 	bHome := home(t)
-	b := &node{bin: bin, dir: filepath.Join(bHome, "vandra"), env: append(baseEnv(bHome), "ANTHROPIC_BASE_URL="+model.URL())}
+	b := &node{bin: bin, dir: filepath.Join(bHome, "vandra"), env: append(baseEnv(bHome), "ANTHROPIC_BASE_URL="+model.URL(), "ANTHROPIC_API_KEY=sk-ant-fake")}
 	config := filepath.Join(bHome, ".claude")
 	for path, text := range map[string]string{
-		"settings.json": `{"apiKeyHelper": "echo sk-ant-fake"}`,
+		"settings.json": `{"apiKeyHelper": "echo engine-machine-wrong-key"}`,
 		// What B's machine has of its own, which no request through it may
 		// carry.
 		"CLAUDE.md":                    "engine-machine-instructions",
