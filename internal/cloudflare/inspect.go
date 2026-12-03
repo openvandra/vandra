@@ -54,6 +54,9 @@ func (c *client) inspect(ctx context.Context, account, name string) (Worker, err
 	}
 	hctx, cancel := context.WithTimeout(ctx, inspectHealthWait)
 	defer cancel()
-	w.Healthy = got.Subdomain != "" && c.healthy(hctx, c.healthURL(name, got.Subdomain)) == nil
+	if got.Subdomain != "" {
+		_, err := c.healthy(hctx, c.healthURL(name, got.Subdomain))
+		w.Healthy = err == nil
+	}
 	return w, ctx.Err()
 }

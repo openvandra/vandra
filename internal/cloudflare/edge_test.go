@@ -28,7 +28,7 @@ func TestHealthCheckReachesTheWorkerOnTheEdge(t *testing.T) {
 		return []string{"127.0.0.1"}, nil
 	}
 	c.health = c.healthClient()
-	if err := c.healthy(context.Background(), "http://relay.example.invalid:"+port+"/healthz"); err != nil {
+	if _, err := c.healthy(context.Background(), "http://relay.example.invalid:"+port+"/healthz"); err != nil {
 		t.Fatal(err)
 	}
 	if host != "relay.example.invalid:"+port {
@@ -50,7 +50,7 @@ func TestHealthCheckGoesThroughTheProxy(t *testing.T) {
 	c.lookupEdge = func(context.Context, string) ([]string, error) { return []string{"::1"}, nil }
 	c.proxy = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
 	c.health = c.healthClient()
-	if err := c.healthy(context.Background(), "http://relay.example.invalid/healthz"); err != nil {
+	if _, err := c.healthy(context.Background(), "http://relay.example.invalid/healthz"); err != nil {
 		t.Fatal(err)
 	}
 	if asked != "http://relay.example.invalid/healthz" {

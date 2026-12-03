@@ -44,10 +44,16 @@ type fakeCloudflare struct {
 	uploads   []upload
 	healthy   bool
 	zones     []Zone
+	// deployments are the scripts, to the deployment each was uploaded as.
+	deployments map[string]string
 	// hosts are the Worker's own hosts, to the script answering there;
-	// hostsCut, hosts this machine cannot reach.
-	hosts    map[string]string
-	hostsCut bool
+	// hostsCut, hosts this machine cannot reach; hostAnswers, if set, the
+	// deployment answering at them instead, as a Worker as it was.
+	hosts       map[string]string
+	hostsCut    bool
+	hostAnswers string
+	// workersDevCut drops requests to workers.dev, which never answers.
+	workersDevCut bool
 	// fail answers the matching "METHOD path" with an error.
 	fail map[string]fakeError
 }
@@ -60,15 +66,16 @@ type fakeError struct {
 
 func newFake(t *testing.T) (*fakeCloudflare, *client) {
 	f := &fakeCloudflare{
-		t:        t,
-		accounts: []Account{{ID: fakeAccount, Name: "Example"}},
-		taken:    map[string]bool{},
-		scripts:  map[string]script{},
-		enabled:  map[string]bool{},
-		zones:    []Zone{{ID: fakeZone, Name: "example.test"}},
-		hosts:    map[string]string{},
-		healthy:  true,
-		fail:     map[string]fakeError{},
+		t:           t,
+		accounts:    []Account{{ID: fakeAccount, Name: "Example"}},
+		taken:       map[string]bool{},
+		scripts:     map[string]script{},
+		enabled:     map[string]bool{},
+		zones:       []Zone{{ID: fakeZone, Name: "example.test"}},
+		hosts:       map[string]string{},
+		deployments: map[string]string{},
+		healthy:     true,
+		fail:        map[string]fakeError{},
 	}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
@@ -95,20 +102,37 @@ func (f *fakeCloudflare) setHealthy(healthy bool) {
 	f.healthy = healthy
 }
 
-func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// dropped tells whether r goes to a workers.dev this machine cannot reach.
+func (f *fakeCloudflare) dropped(r *http.Request) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if strings.HasPrefix(r.URL.Path, "/health/") {
+	return f.workersDevCut && strings.HasPrefix(r.URL.Path, "/health/")
+}
+
+func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.dropped(r) {
+		<-r.Context().Done()
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if at, ok := strings.CutPrefix(r.URL.Path, "/health/"); ok {
+		name, _, _ := strings.Cut(at, ".")
 		if f.healthy {
-			_, _ = io.WriteString(w, `{"ok":true}`)
+			_, _ = fmt.Fprintf(w, `{"ok":true,"deployment":%q}`, f.deployments[name])
 		} else {
 			http.Error(w, "not yet", http.StatusServiceUnavailable)
 		}
 		return
 	}
 	if host, ok := strings.CutPrefix(r.URL.Path, "/host/"); ok {
-		if _, bound := f.hosts[host]; bound && f.healthy && !f.hostsCut {
-			_, _ = io.WriteString(w, `{"ok":true}`)
+		name, bound := f.hosts[host]
+		answers := f.deployments[name]
+		if f.hostAnswers != "" {
+			answers = f.hostAnswers
+		}
+		if bound && f.healthy && !f.hostsCut {
+			_, _ = fmt.Fprintf(w, `{"ok":true,"deployment":%q}`, answers)
 		} else {
 			http.NotFound(w, r)
 		}
@@ -246,6 +270,11 @@ func (f *fakeCloudflare) upload(w http.ResponseWriter, r *http.Request, name str
 		return
 	}
 	f.uploads = append(f.uploads, up)
+	for _, b := range up.meta.Bindings {
+		if b.Name == deploymentVar && b.Text != nil {
+			f.deployments[name] = *b.Text
+		}
+	}
 	f.scripts[name] = script{ID: name, MigrationTag: current, Tags: up.meta.Tags}
 	f.reply(w, fakeError{}, map[string]string{"id": name})
 }

@@ -41,13 +41,15 @@ func (c *client) upload(ctx context.Context, account, name, currentTag, page, or
 		meta.Bindings = append(meta.Bindings, binding{Type: "durable_object_namespace", Name: do.binding, ClassName: do.class})
 	}
 	discovery, sameNetwork := "on", "address"
+	deployed := deployment(c.module, page, origins, networks)
 	meta.Bindings = append(meta.Bindings,
 		binding{Type: "plain_text", Name: domainVar, Text: &domain},
 		binding{Type: "plain_text", Name: discoveryVar, Text: &discovery},
 		binding{Type: "plain_text", Name: originsVar, Text: &origins},
 		binding{Type: "plain_text", Name: pageVar, Text: &page},
 		binding{Type: "plain_text", Name: sameNetworkVar, Text: &sameNetwork},
-		binding{Type: "plain_text", Name: networksVar, Text: &networks})
+		binding{Type: "plain_text", Name: networksVar, Text: &networks},
+		binding{Type: "plain_text", Name: deploymentVar, Text: &deployed})
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {
 		return err

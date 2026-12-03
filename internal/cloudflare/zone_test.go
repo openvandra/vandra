@@ -48,6 +48,33 @@ func TestAHostCloudflareRefusesFailsTheDeploy(t *testing.T) {
 	}
 }
 
+// A Worker answering at its own host is deployed where workers.dev is
+// blocked, as some networks block it by dropping what is sent there.
+func TestAWorkerAnsweringAtItsHostIsDeployedWhereWorkersDevIsBlocked(t *testing.T) {
+	f, c := newFake(t)
+	f.workersDevCut = true
+	got, err := c.deploy(context.Background(), Options{Network: fakeNetwork, Zone: fakeZone, Host: "relay.example.test"})
+	if err != nil || got.Unreached || got.URL != "wss://relay.example.test/" {
+		t.Fatalf("deployed %+v, %v", got, err)
+	}
+	c.healthWait = 50 * time.Millisecond
+	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork}); !errors.Is(err, ErrUnhealthy) {
+		t.Fatalf("a Worker without a host of its own, at a blocked workers.dev: %v", err)
+	}
+}
+
+// An answer at the host from another deployment, as its routing may still
+// reach the Worker as it was, does not stand for this one.
+func TestAnotherDeploymentAnsweringAtTheHostFailsTheDeploy(t *testing.T) {
+	f, c := newFake(t)
+	f.workersDevCut = true
+	f.hostAnswers = "0123456789abcdef-0123456789abcdef"
+	c.healthWait = 50 * time.Millisecond
+	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork, Zone: fakeZone, Host: "relay.example.test"}); !errors.Is(err, ErrUnhealthy) {
+		t.Fatalf("deploy: %v", err)
+	}
+}
+
 // A Worker that runs, at a host this machine cannot reach yet, is deployed
 // and says so; one that does not run fails.
 func TestAWorkerRunningAtAHostUnreachedHereIsDeployed(t *testing.T) {

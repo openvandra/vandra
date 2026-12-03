@@ -47,6 +47,13 @@ func serving(page, origins, networks string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// deployment names a Worker as uploaded with module, serving page, origins
+// and networks, as it reports itself in its health check: an upload changes
+// it, so an answer from the Worker as it was before cannot pass for one.
+func deployment(module []byte, page, origins, networks string) string {
+	return version(module) + "-" + serving(page, origins, networks)
+}
+
 // same tells whether s is module serving page and networks already, all
 // its migrations applied: uploading it again would change nothing but
 // restart the relay connections.

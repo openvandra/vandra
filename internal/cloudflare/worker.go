@@ -16,6 +16,8 @@ const (
 	pageVar           = "DISCOVERY_PAGE"
 	sameNetworkVar    = "DISCOVERY_SAME_NETWORK"
 	networksVar       = "NETWORKS"
+	// deploymentVar names the upload, as the Worker's health check reports.
+	deploymentVar = "DEPLOYMENT"
 )
 
 var durableObjects = []struct{ binding, class string }{

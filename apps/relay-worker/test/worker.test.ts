@@ -2,7 +2,10 @@ import { afterAll, expect, test } from "vitest";
 import { startWorker } from "./start-worker.ts";
 
 const origin = "https://page.example";
-const worker = await startWorker({ DISCOVERY_ORIGINS: origin });
+const worker = await startWorker({
+  DISCOVERY_ORIGINS: origin,
+  DEPLOYMENT: "0123456789abcdef-fedcba9876543210",
+});
 const http = worker.url.replace(/^ws/, "http");
 afterAll(() => worker.harness.close());
 
@@ -26,7 +29,10 @@ test("the deployed entry routes a Network dial to its Durable Object", async () 
 test("the deployed entry answers health and routes discovery to its Durable Object", async () => {
   const health = await fetch(`${http}healthz`);
   expect(health.status).toBe(200);
-  expect(await health.json()).toEqual({ ok: true });
+  expect(await health.json()).toEqual({
+    ok: true,
+    deployment: "0123456789abcdef-fedcba9876543210",
+  });
   const nearby = await fetch(`${http}nearby`, { headers: { Origin: origin } });
   expect(nearby.status).toBe(200);
   expect(nearby.headers.get("Access-Control-Allow-Origin")).toBe(origin);

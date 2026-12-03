@@ -107,6 +107,7 @@ func (c *client) deploy(ctx context.Context, opts Options) (Deployment, error) {
 	// running.
 	opts.reached(StageUploading)
 	origins := opts.origins()
+	want := deployment(c.module, opts.Page, origins, opts.Network)
 	if !existing.same(c.module, opts.Page, origins, opts.Network) {
 		if err := c.upload(ctx, account, opts.Script, existing.MigrationTag, opts.Page, origins, opts.Network, opts.Built, opts.Domain); err != nil {
 			return Deployment{}, err
@@ -123,16 +124,23 @@ func (c *client) deploy(ctx context.Context, opts Options) (Deployment, error) {
 		}
 		relay = "wss://" + opts.Host + "/"
 	}
-	// workers.dev tells whether the Worker runs, whatever this machine's
-	// resolver or proxy make of other hosts; its own host, whether this
-	// machine reaches it there yet.
+	// The Worker runs if it answers, as this deployment, at workers.dev or
+	// at its own host: some networks block workers.dev, a host just bound
+	// may wait for its certificate, and a host's routing may still reach
+	// the Worker as it was. Answering only at workers.dev, it is then given
+	// a while to answer at its host, where devices dial it.
 	opts.reached(StageAnswering)
-	if err := c.awaitHealthy(ctx, c.healthURL(opts.Script, subdomain), c.healthWait); err != nil {
+	urls := []string{c.healthURL(opts.Script, subdomain)}
+	if opts.Host != "" {
+		urls = append(urls, c.hostURL(opts.Host))
+	}
+	answered, err := c.awaitHealthy(ctx, c.healthWait, want, urls...)
+	if err != nil {
 		return Deployment{}, err
 	}
 	unreached := false
-	if opts.Host != "" {
-		err := c.awaitHealthy(ctx, c.hostURL(opts.Host), c.hostWait)
+	if opts.Host != "" && answered == urls[0] {
+		_, err := c.awaitHealthy(ctx, c.hostWait, want, urls[1])
 		if ctx.Err() != nil {
 			return Deployment{}, ctx.Err()
 		}
