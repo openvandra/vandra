@@ -25,7 +25,11 @@ func upstreamID(node, agent, provider, model string) string {
 	return hex.EncodeToString(sum[:])
 }
 func candidateOf(p *apppb.Provider, model string) router.Candidate {
-	return router.Candidate{ID: upstreamID(p.GetNode(), p.GetEngine(), p.GetEngineProvider(), model), Node: p.GetNode(), Agent: p.GetEngine(), Provider: p.GetEngineProvider(), Model: model}
+	node := p.GetNode()
+	if p.GetExitId() != "" {
+		node = "exit:" + p.ExitId + ":" + node
+	}
+	return router.Candidate{ID: upstreamID(node, p.GetEngine(), p.GetEngineProvider(), model), Node: p.GetNode(), Agent: p.GetEngine(), Provider: p.GetEngineProvider(), Model: model}
 }
 
 // Candidates are the permitted engines' advertised models and providers, plus
@@ -33,9 +37,13 @@ func candidateOf(p *apppb.Provider, model string) router.Candidate {
 func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model string, previous *apppb.TurnVia) ([]router.Candidate, map[string]*routedUpstream) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	list := []router.Candidate{candidateOf(pick, model)}
+	list := []router.Candidate{}
 	overflow := false
-	choices := map[string]*routedUpstream{list[0].ID: {provider: pick, model: model}}
+	choices := map[string]*routedUpstream{}
+	if pick.GetExitId() == "" {
+		list = append(list, candidateOf(pick, model))
+		choices[list[0].ID] = &routedUpstream{provider: pick, model: model}
+	}
 	add := func(c router.Candidate, p *apppb.Provider) {
 		if _, ok := choices[c.ID]; ok {
 			for i := range list {
@@ -59,6 +67,7 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 		list = append(list, c)
 		choices[c.ID] = &routedUpstream{provider: p, model: c.Model}
 	}
+	a.exitRouterCandidates(ctx, pick, model, previous, add)
 	_, self := a.self()
 	nodes := []NodeInfo{{ID: self}}
 	if a.Nodes != nil {
@@ -150,7 +159,7 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 	// distinguish an unavailable previous upstream from an unadvertised one.
 	_ = a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
-		if proto.Unmarshal(b, p) != nil || p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		if proto.Unmarshal(b, p) != nil || p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE || p.GetExitId() != "" {
 			return
 		}
 		c := candidateOf(p, model)
@@ -159,7 +168,7 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 			add(c, p)
 		}
 	})
-	if previous != nil && knownNodes[previous.GetNode()] {
+	if previous != nil && previous.GetExitId() == "" && knownNodes[previous.GetNode()] {
 		p := &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: previous.GetNode(), Engine: previous.GetAgent(), EngineProvider: previous.GetProvider()}
 		c := candidateOf(p, previous.GetModel())
 		c.Reachable = observed(c)
@@ -174,6 +183,10 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 	// retains known choices so offline upstreams can still participate in failover.
 	permitted := list[:0]
 	for _, c := range list {
+		if choices[c.ID].provider.GetExitId() != "" {
+			permitted = append(permitted, c)
+			continue
+		}
 		if health := status[c.Node]; health != nil && *health && !allowed[upstreamID(c.Node, c.Agent, c.Provider, "")] {
 			delete(choices, c.ID)
 			continue
@@ -191,5 +204,5 @@ func viaCandidate(v *apppb.TurnVia) string {
 	if v == nil {
 		return ""
 	}
-	return upstreamID(v.GetNode(), v.GetAgent(), v.GetProvider(), v.GetModel())
+	return candidateOf(&apppb.Provider{Node: v.Node, Engine: v.Agent, EngineProvider: v.Provider, ExitId: v.ExitId}, v.Model).ID
 }

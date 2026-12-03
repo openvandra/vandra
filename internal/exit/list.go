@@ -30,15 +30,16 @@ func (q Lister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]by
 		for _, e := range out.Engines {
 			if q.Server.Grants.Open(peer, &apppb.EngineOpen{Agent: e.Agent}) != nil {
 				e.Models = nil
+				e.Own = false
 			}
 			e.Providers = slices.DeleteFunc(e.Providers, func(p *apppb.EngineProvider) bool {
 				return q.Server.Grants.Open(peer, &apppb.EngineOpen{Agent: e.Agent, Provider: p.Id}) != nil
 			})
-			if len(e.Models) == 0 && len(e.Providers) == 0 {
+			if !e.Own && len(e.Providers) == 0 {
 				e.Catalog = nil
 			}
 		}
-		out.Engines = slices.DeleteFunc(out.Engines, func(e *apppb.Engine) bool { return len(e.Models) == 0 && len(e.Providers) == 0 })
+		out.Engines = slices.DeleteFunc(out.Engines, func(e *apppb.Engine) bool { return !e.Own && len(e.Providers) == 0 })
 	}
 	return proto.Marshal(out)
 }

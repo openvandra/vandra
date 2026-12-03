@@ -45,7 +45,8 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	if peer.Role == keywire.RoleGuest && turn.Model != "" {
 		offered := false
 		if engine == nil {
-			offered = slices.ContainsFunc(h.Catalog.Models()[open.Agent], func(m *apppb.Model) bool { return m.Id == turn.Model })
+			models := h.Catalog.Models()[open.Agent]
+			offered = len(models) == 0 || slices.ContainsFunc(models, func(m *apppb.Model) bool { return m.Id == turn.Model })
 		} else {
 			offered = len(engine.Models) == 0 || slices.Contains(engine.Models, turn.Model)
 		}

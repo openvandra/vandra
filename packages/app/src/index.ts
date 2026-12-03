@@ -815,5 +815,5 @@ export async function configureAdmission(
   return fromBinary(AdmissionSettingsSchema, await client.query("admission.configure", args));
 }
 
-export * from "./router.ts";
 export * from "./exits.ts";
+export * from "./router.ts";

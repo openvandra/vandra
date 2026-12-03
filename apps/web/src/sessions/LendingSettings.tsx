@@ -71,7 +71,7 @@ export function LendingSettings({ client }: { client: Remote }) {
     };
   }, [client]);
   const entries = engines.flatMap((e) => [
-    ...(e.models.length
+    ...(e.own
       ? [
           {
             key: `${e.agent}/`,

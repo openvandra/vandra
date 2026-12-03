@@ -18,7 +18,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 	f := exitHost(t)
 	kp, share, peer := f.redeem(t)
 	cl := f.client(t, kp, share)
-	queries := []string{
+	queries := []string{sharedRouterQuery, routerChangedQuery,
 		listSessionsQuery,
 		readSessionQuery,
 		transcriptFromQuery,

@@ -31,7 +31,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	if t.reattach && t.record.GetVia() != nil {
 		via := t.record.GetVia()
-		t.upstream = &routedUpstream{provider: &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: via.GetNode(), Engine: via.GetAgent(), EngineProvider: via.GetProvider()}, model: via.GetModel()}
+		t.upstream = &routedUpstream{provider: &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: via.GetNode(), Engine: via.GetAgent(), EngineProvider: via.GetProvider(), ExitId: via.GetExitId()}, model: via.GetModel()}
 		t.routeVia.Store(proto.CloneOf(via))
 		t.routed = true
 		return t.upstream, nil
@@ -110,7 +110,10 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		}
 	}
 	if selected == nil {
-		selected = &routedUpstream{provider: p, model: in.GetModel()}
+		selected = choices[candidateOf(p, in.GetModel()).ID]
+		if selected == nil {
+			return nil, forbidden()
+		}
 	}
 	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		return a.recordRouterVia(tx, session, t, selected)
@@ -123,7 +126,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	return selected, nil
 }
 func (a *App) recordRouterVia(tx state.Tx, session string, t *turn, u *routedUpstream) error {
-	t.routeVia.Store(&apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model})
+	t.routeVia.Store(&apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model, ExitId: u.provider.GetExitId()})
 	r, ok, err := loadTurn(tx, session, t.record.GetId())
 	if err != nil || !ok {
 		return err

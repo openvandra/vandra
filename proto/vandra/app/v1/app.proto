@@ -896,6 +896,8 @@ message TurnVia {
   string agent = 2;
   string provider = 3;
   string model = 4;
+  // exit_id preserves the caller-side grant when resuming an Exit upstream.
+  string exit_id = 5;
 }
 
 // TurnScan is how far the Node has found the turns of a session's

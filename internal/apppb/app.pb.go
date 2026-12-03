@@ -5652,11 +5652,13 @@ func (*Turn_Unpriced) isTurn_Priced() {}
 // sign-in, the id of that Node's provider it used. Nothing of the account
 // or endpoint behind it.
 type TurnVia struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Node          string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
-	Agent         string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
-	Provider      string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
-	Model         string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Node     string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	Agent    string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	Provider string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model    string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	// exit_id preserves the caller-side grant when resuming an Exit upstream.
+	ExitId        string `protobuf:"bytes,5,opt,name=exit_id,json=exitId,proto3" json:"exit_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5715,6 +5717,13 @@ func (x *TurnVia) GetProvider() string {
 func (x *TurnVia) GetModel() string {
 	if x != nil {
 		return x.Model
+	}
+	return ""
+}
+
+func (x *TurnVia) GetExitId() string {
+	if x != nil {
+		return x.ExitId
 	}
 	return ""
 }
@@ -21013,12 +21022,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06sender\x18\x17 \x01(\tR\x06sender\x12(\n" +
 	"\x03via\x18\x18 \x01(\v2\x16.vandra.app.v1.TurnViaR\x03viaB\b\n" +
 	"\x06pricedB\x06\n" +
-	"\x04_endJ\x04\b\x0e\x10\x0f\"e\n" +
+	"\x04_endJ\x04\b\x0e\x10\x0f\"~\n" +
 	"\aTurnVia\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1a\n" +
 	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14\n" +
-	"\x05model\x18\x04 \x01(\tR\x05model\"d\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12\x17\n" +
+	"\aexit_id\x18\x05 \x01(\tR\x06exitId\"d\n" +
 	"\bTurnScan\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x18\n" +
 	"\ascanned\x18\x02 \x01(\x04R\ascanned\x12\x14\n" +

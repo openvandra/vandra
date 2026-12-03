@@ -108,7 +108,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
 	}
 	e := &apppb.Exit{Id: uri.NewID().String(), Host: q.Offer, Share: share, ChangedMs: time.Now().UnixMilli()}
 	for _, engine := range engines.Engines {
-		if len(engine.Models) > 0 {
+		if engine.Own {
 			e.Providers = append(e.Providers, &apppb.ExitProvider{Id: exitProviderID(e.Id, engine.Agent, ""), Agent: engine.Agent})
 		}
 		for _, p := range engine.Providers {
