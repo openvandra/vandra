@@ -5,6 +5,7 @@ import {
   PlusSignIcon,
   RefreshIcon,
   Robot01Icon,
+  Route01Icon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -46,6 +47,7 @@ const settingsIcons = {
   voice: Mic01Icon,
   "speech-recognition": Mic01Icon,
   "agent-sessions": Robot01Icon,
+  routing: Route01Icon,
   updates: RefreshIcon,
 };
 
@@ -131,7 +133,7 @@ export function AreaSidebar({
           {
             id: "network",
             label: t("network.title"),
-            items: [to("speech-recognition"), to("agent-sessions")],
+            items: [to("speech-recognition"), to("agent-sessions"), to("routing")],
           },
         ]}
       />

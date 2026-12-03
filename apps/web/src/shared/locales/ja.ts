@@ -258,6 +258,7 @@ export const ja = {
   "settings.app": "アプリ",
   "settings.general": "一般",
   "settings.searchWorkspace": "ワークスペースを検索",
+  "settings.routing": "ルーティング",
   "settings.agentSessionDefaults": "エージェントが開始するセッション",
   "settings.speechRecognition": "音声認識",
   "settings.noUpdates": "他の方法で自身を更新します",

@@ -12,7 +12,6 @@ import {
   newId,
   openingPlace,
   type Provider,
-  ProviderKind,
   type Reach,
   type Request,
   type Review,
@@ -109,7 +108,7 @@ import { QuestionsRequest } from "./QuestionsRequest.tsx";
 import { QueuedMessages } from "./QueuedMessages.tsx";
 import { RequestWaiting, requestsStatus, shownFirst, UnknownRequest } from "./Requests.tsx";
 import { ReviewRequest, ReviewWaiting } from "./ReviewRequest.tsx";
-import { SessionRouter } from "./RouterSettings.tsx";
+import { useSessionRouter } from "./RouterSettings.tsx";
 import { callPlace } from "./revealCall.ts";
 import { navigate, routeHref } from "./route.ts";
 import { keepRows } from "./rowIdentity.ts";
@@ -215,6 +214,7 @@ export function SessionView({
   machine,
   ownKey = "",
 }: Props) {
+  const router = useSessionRouter(client, session, (agent?.providerDialects.length ?? 0) > 0);
   const commandRows = useCollection(client, COMMANDS, nodeKey);
   const now = useMinute();
   const temporary = useOwnTemporary(client, ownKey, now);
@@ -519,6 +519,7 @@ export function SessionView({
           }
         : {})}
       state={composerState}
+      addMenu={router.menu}
       suggestions={
         <>
           <CommandSuggestions
@@ -595,9 +596,7 @@ export function SessionView({
             onLevelChange={(level) => void setPermission(level)}
             context={{ usage, session, onCompact: () => void compact() }}
           />
-          {providers.some((p) => p.id === session.provider && p.kind === ProviderKind.BRIDGE) && (
-            <SessionRouter client={client} session={session} />
-          )}
+          {router.picker}
         </>
       }
       notice={

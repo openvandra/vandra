@@ -253,6 +253,7 @@ export const zhHans = {
   "settings.app": "应用",
   "settings.general": "通用",
   "settings.searchWorkspace": "搜索工作区",
+  "settings.routing": "路由",
   "settings.agentSessionDefaults": "Agent 启动的会话",
   "settings.speechRecognition": "语音识别",
   "settings.noUpdates": "通过其他方式自行更新",

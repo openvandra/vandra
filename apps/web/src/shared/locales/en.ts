@@ -256,6 +256,7 @@ export const en = {
   "settings.app": "App",
   "settings.general": "General",
   "settings.searchWorkspace": "Search workspace",
+  "settings.routing": "Routing",
   "settings.agentSessionDefaults": "Agent-started sessions",
   "settings.speechRecognition": "Speech recognition",
   "settings.noUpdates": "Updates itself by other means",

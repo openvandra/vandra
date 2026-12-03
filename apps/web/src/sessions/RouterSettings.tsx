@@ -12,8 +12,10 @@ import {
   setRouter,
 } from "@vandra/app";
 import { useState } from "react";
+import { ComposerAttachItem, ComposerPinned } from "@/components/composer";
 import { ComposerModePicker } from "@/components/composer-select";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { InputGroupSheetContext } from "@/components/ui/input-group";
 import {
   Select,
   SelectContent,
@@ -40,11 +42,15 @@ function useRouters(client: Remote) {
 }
 function itemsOf(routers: RouterInfo[], value: string) {
   const items = [
-    { value: "manual", label: "Manual" },
-    ...routers.map((r) => ({ value: r.id, label: routerLabel(r) })),
+    { value: "manual", label: "Manual", description: "follows the model picker" },
+    ...routers.map((r) => ({
+      value: r.id,
+      label: routerLabel(r),
+      description: r.id === "sticky" ? "keeps the last upstream" : "configured command",
+    })),
   ];
   if (!items.some((i) => i.value === value))
-    items.push({ value, label: `${value} · Unavailable here (uses Manual)` });
+    items.push({ value, label: `${value} · Unavailable here`, description: "uses Manual" });
   return items;
 }
 export function RouterSettings({ client }: { client: Remote }) {
@@ -73,63 +79,66 @@ export function RouterSettings({ client }: { client: Remote }) {
           }}
         >
           <SelectTrigger id="network-router" className="w-full">
-            <SelectValue />
+            <SelectValue>{items.find((i) => i.value === value)?.label}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {items.map((i) => (
               <SelectItem key={i.value} value={i.value}>
-                {i.label}
+                {i.label} — {i.description}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <FieldDescription>
-          Network default for bridged turns. Manual follows the model picker. Sticky keeps the
-          previous upstream and switches only when it is unreachable.
-        </FieldDescription>
         {error && <FieldError>{error}</FieldError>}
       </Field>
     </FieldGroup>
   );
 }
-export function SessionRouter({ client, session }: { client: Remote; session: Session }) {
+// The + menu always offers the choice; only a differing override gets a chip.
+export function useSessionRouter(client: Remote, session: Session, canBridge: boolean) {
   const { routers, value, ready } = useRouters(client);
   const [error, setError] = useState("");
-  const effective = session.router || value;
+  const [open, setOpen] = useState(false);
+  const overridden = ready && session.router !== "" && session.router !== value;
   const items = [
     {
       value: follow,
-      label: `Network default · ${itemsOf(routers, effective).find((i) => i.value === effective)?.label}`,
+      label: `Network default · ${itemsOf(routers, value).find((i) => i.value === value)?.label}`,
+      description: "Follows the Network setting",
     },
     ...itemsOf(routers, session.router || "manual"),
   ];
-  return (
-    <>
-      <ComposerModePicker
-        title="Bridge router"
-        label={(name) => `Bridge router: ${name}`}
-        value={session.router || follow}
-        modes={items.map((i) => ({
-          ...i,
-          description:
-            i.value === "manual"
-              ? "Follow the model picker"
-              : i.value === "sticky"
-                ? "Keep the previous upstream while reachable"
-                : "Applies from the next turn",
-          icon: <HugeiconsIcon icon={Route01Icon} strokeWidth={2} />,
-        }))}
-        onValueChange={(v) => {
-          if (!ready) return;
-          setError("");
-          void setRouter(client, session.id, v === follow ? "" : v)
-            .then((out) => {
-              if (!out.accepted) setError(out.message);
-            })
-            .catch(() => setError("Could not save router. Try again."));
-        }}
-      />
-      {error && <FieldError>{error}</FieldError>}
-    </>
-  );
+  const icon = <HugeiconsIcon icon={Route01Icon} strokeWidth={2} />;
+  return {
+    menu: canBridge ? (
+      <ComposerAttachItem icon={icon} disabled={!ready} onClick={() => setOpen(true)}>
+        Bridge router
+      </ComposerAttachItem>
+    ) : undefined,
+    picker: canBridge ? (
+      <ComposerPinned>
+        <InputGroupSheetContext value={null}>
+          <ComposerModePicker
+            title="Bridge router"
+            label={(name) => `Bridge router: ${name}`}
+            value={session.router || follow}
+            modes={items.map((i) => ({ ...i, icon }))}
+            {...(!overridden ? { className: "hidden" } : {})}
+            open={open}
+            onOpenChange={setOpen}
+            onValueChange={(v) => {
+              if (!ready) return;
+              setError("");
+              void setRouter(client, session.id, v === follow ? "" : v)
+                .then((out) => {
+                  if (!out.accepted) setError(out.message);
+                })
+                .catch(() => setError("Could not save router. Try again."));
+            }}
+          />
+          {error && <FieldError>{error}</FieldError>}
+        </InputGroupSheetContext>
+      </ComposerPinned>
+    ) : undefined,
+  };
 }

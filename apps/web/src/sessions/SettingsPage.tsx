@@ -88,10 +88,12 @@ export function SettingsPage({
         )}
         {entry && (
           <div hidden={current !== "agent-sessions"}>
-            <FieldGroup>
-              <ChildDefaultsSettings client={entry.client} {...networkChoices(models.values())} />
-              <RouterSettings client={entry.client} />
-            </FieldGroup>
+            <ChildDefaultsSettings client={entry.client} {...networkChoices(models.values())} />
+          </div>
+        )}
+        {entry && (
+          <div hidden={current !== "routing"}>
+            <RouterSettings client={entry.client} />
           </div>
         )}
         {current === "updates" && (

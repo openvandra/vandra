@@ -255,6 +255,7 @@ export const ko = {
   "settings.app": "앱",
   "settings.general": "일반",
   "settings.searchWorkspace": "작업 공간 검색",
+  "settings.routing": "라우팅",
   "settings.agentSessionDefaults": "에이전트가 시작하는 세션",
   "settings.speechRecognition": "음성 인식",
   "settings.noUpdates": "다른 방법으로 자체 업데이트",

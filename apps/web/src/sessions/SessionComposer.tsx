@@ -21,6 +21,7 @@ import type {
 import {
   Composer,
   ComposerAttach,
+  ComposerAttachFiles,
   ComposerAttachments,
   ComposerEditor,
   type ComposerFollowUp,
@@ -179,6 +180,7 @@ function SessionComposerBox({
   above,
   context,
   tools,
+  addMenu,
   suggestions,
   notice,
   upload,
@@ -213,6 +215,8 @@ function SessionComposerBox({
   context?: ReactNode;
   // tools go in the bar below the text, before the send button.
   tools?: ReactNode;
+  // addMenu adds session choices to the existing + menu and phone sheet.
+  addMenu?: ReactNode;
   // suggestions open from the text as it is typed, e.g. ComposerSuggestions.
   suggestions?: ReactNode;
   // notice says something about the session above the box, e.g. that a
@@ -430,7 +434,14 @@ function SessionComposerBox({
           />
           <StartOpener value={(cwd) => setStarting(cwd)}>{suggestions}</StartOpener>
           <ComposerToolbar>
-            <ComposerAttach />
+            <ComposerAttach data-input-group-fold="">
+              {addMenu && (
+                <>
+                  <ComposerAttachFiles />
+                  {addMenu}
+                </>
+              )}
+            </ComposerAttach>
             {starting !== undefined && (
               <StartPicker
                 cwd={starting}
