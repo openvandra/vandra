@@ -58,11 +58,14 @@ func TestTurnPersistsAndRestoresModelsAndEffort(t *testing.T) {
 		Models: []string{"claude-sonnet", "gpt-5"},
 	}
 	a := startIn(t, dir, opts)
-	if perms := a.Permissions(); len(perms) != 2 || perms[0].GetId() != "default" || perms[1].GetId() != "plan" {
+	if perms := a.Permissions(); len(perms) != 1 || perms[0].GetId() != "default" || perms[0].GetRisk() != apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT {
 		t.Fatalf("permissions = %v", perms)
 	}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "s0", Cwd: t.TempDir(), Permission: "plan"}, app.Prompt{Text: "hi"}, &output{}); err == nil {
+		t.Fatal("accepted unsupported plan level")
+	}
 	out := &output{}
-	s := app.SessionRef{ID: "s1", Cwd: t.TempDir(), Permission: "plan", Model: "gpt-5", Effort: "low"}
+	s := app.SessionRef{ID: "s1", Cwd: t.TempDir(), Permission: "default", Model: "gpt-5", Effort: "low"}
 	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +73,7 @@ func TestTurnPersistsAndRestoresModelsAndEffort(t *testing.T) {
 		t.Fatalf("applied=%v bound=%q", out.applied, out.bound)
 	}
 	s.Native = out.bound
-	if got := lastReply(t, a, s); got != "Heard: hi [plan gpt-5]" {
+	if got := lastReply(t, a, s); got != "Heard: hi [default gpt-5]" {
 		t.Fatalf("replied %q", got)
 	}
 	models, err := a.Models(ctx(t))

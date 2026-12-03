@@ -39,9 +39,11 @@ type Agent struct {
 }
 
 // The levels omp runs sessions at, each one of its ACP modes by the same id.
+// omp's "plan" mode is not offered while the ACP client does not support
+// elicitation.form: without it, omp auto-approves proposed plans and exits
+// plan mode without asking.
 var levels = []*apppb.PermissionLevel{
-	{Id: "default", Label: "Default", Description: "Asks before edits and commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
-	{Id: "plan", Label: "Plan", Description: "Read-only planning mode", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+	{Id: "default", Label: "Default", Description: "Edits files without asking; asks before commands, deletes and moves, as omp's settings say", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 }
 
 // New starts omp, so that one that cannot run fails here.

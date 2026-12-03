@@ -99,6 +99,20 @@ func (f *fakeModelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(prompt, "VANDRA-HANG"):
 		send(map[string]any{"role": "assistant", "content": "Working"}, nil)
 		<-r.Context().Done()
+	case strings.Contains(prompt, "VANDRA-WRITE "):
+		rest := strings.TrimSpace(prompt[strings.Index(prompt, "VANDRA-WRITE ")+len("VANDRA-WRITE "):])
+		if i := strings.IndexAny(rest, "\n<"); i >= 0 {
+			rest = rest[:i]
+		}
+		path, content, _ := strings.Cut(rest, " ")
+		args, _ := json.Marshal(map[string]any{"path": path, "content": content})
+		send(map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+			"index": 0, "id": fmt.Sprintf("call_%d", time.Now().UnixNano()),
+			"type": "function", "function": map[string]any{"name": "write", "arguments": string(args)},
+		}}}, nil)
+		send(map[string]any{}, "tool_calls")
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+		flusher.Flush()
 	case strings.Contains(prompt, "VANDRA-RUN "):
 		cmd := strings.TrimSpace(prompt[strings.Index(prompt, "VANDRA-RUN ")+len("VANDRA-RUN "):])
 		if i := strings.IndexAny(cmd, "\n<"); i >= 0 {
@@ -234,12 +248,24 @@ func TestRealOmp(t *testing.T) {
 		t.Fatalf("replied %q", got)
 	}
 
-	// Switching to plan mode applies session/set_mode without error.
-	s.Permission = "plan"
-	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "plan something"}, &realOutput{}); err != nil {
+	// In default mode, a plain file edit runs without an ACP permission
+	// request, matching the AUTO_EDIT level omp enforces.
+	edited := filepath.Join(cwd, "note.txt")
+	out = &realOutput{asked: make(chan *apppb.Request, 4)}
+	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "VANDRA-WRITE " + edited + " edited"}, out); err != nil {
 		t.Fatal(err)
 	}
-	s.Permission = "default"
+	select {
+	case q := <-out.asked:
+		t.Fatalf("unexpected permission request for plain file edit: %v", q)
+	default:
+	}
+	if b, err := os.ReadFile(edited); err != nil || strings.TrimSpace(string(b)) != "edited" {
+		t.Fatalf("edited %q, %v", b, err)
+	}
+	if got := lastReply(t, a, s); got != "Ran it." {
+		t.Fatalf("replied %q", got)
+	}
 
 	// Stopping a turn stops it in time.
 	turn, stop := context.WithCancel(realCtx(t))
