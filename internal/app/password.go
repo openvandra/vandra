@@ -42,7 +42,7 @@ func (a *App) SetPasswordInfo(ctx context.Context, enabled bool) error {
 type passwordSetter struct{ a *App }
 
 func (h passwordSetter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if err := h.a.admissionAuthority(peer); err != nil {
+	if err := h.a.networkSettingsAuthority(peer); err != nil {
 		return nil, err
 	}
 	if !h.a.admissionMu.TryLock() {

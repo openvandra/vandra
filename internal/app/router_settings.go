@@ -31,8 +31,8 @@ func loadRouterSettings(tx state.Tx) (*apppb.RouterSettings, error) {
 	return d, proto.Unmarshal(b, d)
 }
 func (a *App) saveRouter(tx state.Tx, peer keywire.Peer, m *apppb.SaveRouter) error {
-	if !device(peer) {
-		return &state.Rejection{Code: "forbidden", Message: "only Network devices choose routers"}
+	if err := a.networkSettingsAuthority(peer); err != nil {
+		return err
 	}
 	if err := cleanRouter(m.GetRouter()); err != nil {
 		return err

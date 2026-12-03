@@ -46,7 +46,7 @@ func admissionMessage(i AdmissionInfo) *apppb.AdmissionSettings {
 type admissionSetter struct{ a *App }
 
 func (h admissionSetter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if err := h.a.admissionAuthority(peer); err != nil {
+	if err := h.a.networkSettingsAuthority(peer); err != nil {
 		return nil, err
 	}
 	if !h.a.admissionMu.TryLock() {
@@ -72,8 +72,8 @@ func (h admissionSetter) Query(ctx context.Context, peer keywire.Peer, args []by
 	return proto.Marshal(admissionMessage(i))
 }
 
-// Both password and plugin settings change who can join this Network.
-func (a *App) admissionAuthority(peer keywire.Peer) error {
+// Network-wide behavior settings require a permanent member device.
+func (a *App) networkSettingsAuthority(peer keywire.Peer) error {
 	if !device(peer) {
 		return forbidden()
 	}
@@ -103,7 +103,7 @@ func (a *App) RefreshAdmission(ctx context.Context) error {
 type admissionView struct{ a *App }
 
 func (v admissionView) ViewRows(ctx context.Context, peer keywire.Peer, name string, after uint64, limit, maxBytes int) (state.Page, error) {
-	if err := v.a.admissionAuthority(peer); err != nil {
+	if err := v.a.networkSettingsAuthority(peer); err != nil {
 		return state.Page{}, err
 	}
 	return v.a.srv.Read(ctx, name, after, limit, maxBytes)

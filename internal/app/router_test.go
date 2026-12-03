@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/router"
@@ -143,5 +144,36 @@ func TestRouterCannotExecuteADisabledStoredSignIn(t *testing.T) {
 	one.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate"})
 	if _, _, err := one.app.engine(one.ctx, "gate", ""); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNetworkRouterRequiresPermanentDevice(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	f.stop()
+	d := newFakeDevices()
+	f.app.Devices = d
+	permanent := peerOf(1, keywire.RoleMember)
+	temporary := peerOf(2, keywire.RoleMember)
+	d.standings[permanent.Key.String()] = "member"
+	d.standings[temporary.Key.String()] = "temporary"
+	if err := f.doAs(permanent, "router.save", &apppb.SaveRouter{Router: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, peer := range []keywire.Peer{temporary, peerOf(3, keywire.RoleGuest), peerOf(4, keywire.RoleMember)} {
+		if err := f.doAs(peer, "router.save", &apppb.SaveRouter{}); rejected(err) != "forbidden" {
+			t.Fatalf("Network router accepted unauthorized device: %v", err)
+		}
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		held, err := loadRouterSettings(tx)
+		if err == nil && held.GetRouter() != "manual" {
+			t.Fatal("rejected mutation changed Network router")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.doAs(temporary, "session.router", &apppb.SetRouter{SessionId: sidA, Router: "manual"}); err != nil {
+		t.Fatalf("temporary device cannot choose its session router: %v", err)
 	}
 }
