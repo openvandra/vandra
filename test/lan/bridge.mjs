@@ -80,8 +80,9 @@ try {
   const models = page.getByRole("tabpanel").getByRole("option");
   await models.first().waitFor();
   await models.first().click();
+  // linux-b's own sign-in is named by its account, here an API key.
   await page
-    .getByRole("button", { name: "Model: linux-b · Claude Code · Opus 5.5", exact: true })
+    .getByRole("button", { name: "Model: linux-b · API key · Opus 5.5", exact: true })
     .waitFor();
   console.log("bridge: the conversation is bridged to linux-b's Claude Code");
 
