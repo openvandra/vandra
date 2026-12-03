@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"testing"
 	"time"
@@ -86,14 +87,17 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		"share.changes",
 	}
 	for _, name := range queries {
-		t.Run("query/"+name, func(t *testing.T) { _, err := cl.Query(f.ctx, name, nil); mustRefuseExit(t, err) })
+		t.Run("query/"+name, func(t *testing.T) { _, err := cl.Query(f.ctx, name, nil); mustDenyExitOperation(t, err) })
 	}
 	commands := []string{deliverCommand, "review.answer", "share.send", "share.unqueue", "share.editQueued", "share.cancel", "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue"}
 	for name := range f.app.commands() {
 		commands = append(commands, name)
 	}
 	for i, name := range commands {
-		t.Run("command/"+name, func(t *testing.T) { err := cl.Command(f.ctx, [16]byte{byte(i + 1)}, name, nil); mustRefuseExit(t, err) })
+		t.Run("command/"+name, func(t *testing.T) {
+			err := cl.Command(f.ctx, [16]byte{byte(i + 1)}, name, nil)
+			mustDenyExitOperation(t, err)
+		})
 	}
 	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, "voice.dictate", "agent.signIn", voiceForwardChannel} {
 		t.Run("channel/"+name, func(t *testing.T) {
@@ -102,7 +106,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 				_, err = ch.Recv(f.ctx)
 				_ = ch.Close()
 			}
-			mustRefuseExit(t, err)
+			mustDenyExitOperation(t, err)
 		})
 	}
 	for _, collection := range f.app.Collections() {
@@ -119,7 +123,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 				_, err = sub.Next(f.ctx)
 				_ = sub.Close()
 			}
-			mustRefuseExit(t, err)
+			mustDenyExitOperation(t, err)
 		})
 	}
 	for _, prefix := range []string{transcriptPrefix, liveLogPrefix, operationLogPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
@@ -129,21 +133,21 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 				_, err = sub.Next(f.ctx)
 				_ = sub.Close()
 			}
-			mustRefuseExit(t, err)
+			mustDenyExitOperation(t, err)
 			_, err = cl.ReadLog(f.ctx, prefix+"synthetic", [16]byte{}, 0, 1)
-			mustRefuseExit(t, err)
+			mustDenyExitOperation(t, err)
 		})
 	}
 	for _, prefix := range []string{imagePrefix, subagentPrefix, faviconPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
 		t.Run("blob/"+prefix, func(t *testing.T) {
 			_, err := cl.ReadBlob(f.ctx, prefix+"synthetic", io.Discard, state.BlobRead{})
-			mustRefuseExit(t, err)
+			mustDenyExitOperation(t, err)
 		})
 	}
 	for _, prefix := range []string{uploadPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
 		t.Run("write/"+prefix, func(t *testing.T) {
 			_, err := cl.WriteBlob(f.ctx, prefix, bytes.NewReader([]byte("synthetic")), 9)
-			mustRefuseExit(t, err)
+			mustDenyExitOperation(t, err)
 		})
 	}
 	// keywire's generic replies are the documented exceptions, not authority.
@@ -151,7 +155,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := cl.Outcome(f.ctx, [16]byte{255})
-	mustRefuseExit(t, err)
+	mustDenyExitOperation(t, err)
 	conn, err := dialExit(f.ctx, f.offer, kp, share, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -197,4 +201,17 @@ func TestExitUnlistedModelRefused(t *testing.T) {
 			}
 		}
 	}
+}
+
+func mustDenyExitOperation(t *testing.T, err error) {
+	t.Helper()
+	var failure *state.Failure
+	var rejection *state.Rejection
+	if errors.As(err, &failure) && failure.Code == "forbidden" {
+		return
+	}
+	if errors.As(err, &rejection) && rejection.Code == "forbidden" {
+		return
+	}
+	t.Fatalf("wanted permission refusal, got %v", err)
 }
