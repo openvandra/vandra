@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -32,6 +33,8 @@ type client struct {
 	health     *http.Client
 	edge       edge
 	lookupEdge func(ctx context.Context, name string) ([]string, error)
+	// proxy picks the proxy for a health check; nil for the environment's.
+	proxy      func(*http.Request) (*url.URL, error)
 	healthWait time.Duration
 	// hostWait is how long a Worker at a host of its own may take to
 	// answer: Cloudflare issues the host a certificate first.

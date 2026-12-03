@@ -34,11 +34,17 @@ type edge struct {
 // resolver giving wrong answers for workers.dev cannot misdirect it, and
 // a host just made is never looked up, for a resolver to remember as
 // missing for half an hour. Where the edge cannot be found it dials as
-// usual.
+// usual, and a request this machine sends through a proxy goes to the
+// proxy, which looks the host up itself.
 func (c *client) healthClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	proxied := http.DefaultTransport.(*http.Transport).Clone()
+	if c.proxy != nil {
+		proxied.Proxy = c.proxy
+	}
+	pinned := proxied.Clone()
+	pinned.Proxy = nil
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+	pinned.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		_, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, err
@@ -57,7 +63,20 @@ func (c *client) healthClient() *http.Client {
 		}
 		return nil, last
 	}
-	return &http.Client{Transport: t, Timeout: 30 * time.Second}
+	return &http.Client{Transport: edgeTransport{proxied: proxied, pinned: pinned}, Timeout: 30 * time.Second}
+}
+
+// edgeTransport sends a request through the proxy that carries it, if
+// any, and any other to Cloudflare's edge.
+type edgeTransport struct {
+	proxied, pinned *http.Transport
+}
+
+func (t edgeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if p, err := t.proxied.Proxy(req); err != nil || p != nil {
+		return t.proxied.RoundTrip(req)
+	}
+	return t.pinned.RoundTrip(req)
 }
 
 func (c *client) edgeAddrs(ctx context.Context) []string {
