@@ -33,6 +33,8 @@ type exitFixture struct {
 	private     ed25519.PrivateKey
 	connections chan *keywire.Conn
 	relayURL    string
+	rawDone     chan struct{}
+	rawCancel   context.CancelFunc
 }
 
 func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
@@ -79,7 +81,10 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go RefuseRawStreams(f.ctx, net)
+	rawDone := make(chan struct{})
+	rawCtx, rawCancel := context.WithCancel(f.ctx)
+	t.Cleanup(rawCancel)
+	go func() { RefuseRawStreams(rawCtx, net); close(rawDone) }()
 	server := httptest.NewServer(net)
 	t.Cleanup(func() { f.stop(); _ = net.Close(); server.Close() })
 	f.app.ShareTokens = net
@@ -99,7 +104,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if err := proto.Unmarshal(b, offer); err != nil {
 		t.Fatal(err)
 	}
-	return &exitFixture{f, net, pair, offer, private, connections, relayURL}
+	return &exitFixture{f, net, pair, offer, private, connections, relayURL, rawDone, rawCancel}
 }
 func (f *exitFixture) redeem(t *testing.T) (keywire.Keypair, []byte, keywire.Peer) {
 	t.Helper()
