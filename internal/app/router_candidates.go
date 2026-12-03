@@ -1,0 +1,161 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/router"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+)
+
+type routedUpstream struct {
+	provider *apppb.Provider
+	model    string
+}
+
+func upstreamID(node, agent, provider, model string) string {
+	b, _ := json.Marshal([]string{node, agent, provider, model})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+func candidateOf(p *apppb.Provider, model string) router.Candidate {
+	return router.Candidate{ID: upstreamID(p.GetNode(), p.GetEngine(), p.GetEngineProvider(), model), Node: p.GetNode(), Agent: p.GetEngine(), Provider: p.GetEngineProvider(), Model: model}
+}
+
+// Candidates are the permitted engines' advertised models and providers, plus
+// stored bridges whose Nodes could not be reached. No credentials leave here.
+func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model string, previous *apppb.TurnVia) ([]router.Candidate, map[string]*routedUpstream) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	list := []router.Candidate{candidateOf(pick, model)}
+	choices := map[string]*routedUpstream{list[0].ID: {provider: pick, model: model}}
+	add := func(c router.Candidate, p *apppb.Provider) {
+		if _, ok := choices[c.ID]; ok {
+			for i := range list {
+				if list[i].ID == c.ID {
+					list[i] = c
+					break
+				}
+			}
+			return
+		}
+		if len(list) >= router.MaxCandidates {
+			return
+		}
+		list = append(list, c)
+		choices[c.ID] = &routedUpstream{provider: p, model: c.Model}
+	}
+	_, self := a.self()
+	nodes := []NodeInfo{{ID: self}}
+	if a.Nodes != nil {
+		nodes = append(nodes, a.Nodes.Others()...)
+	}
+	status := map[string]*bool{}
+	for _, n := range nodes {
+		if ctx.Err() != nil {
+			break
+		}
+		queryCtx, queryCancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		engines, err := a.enginesOf(queryCtx, n.ID)
+		queryCancel()
+		reachable := err == nil
+		// A canceled query says nothing about the remote Node's health.
+		if ctx.Err() == nil || err == nil {
+			status[n.ID.String()] = &reachable
+		}
+		if err != nil {
+			continue
+		}
+		for _, e := range engines.GetEngines() {
+			appendModels := func(provider string, models []string, catalog []*apppb.Model) {
+				p := &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: n.ID.String(), Engine: e.GetAgent(), EngineProvider: provider}
+				// The empty model preserves an engine's native default.
+				ids := []string{""}
+				ids = append(ids, models...)
+				for _, id := range ids {
+					c := candidateOf(p, id)
+					c.Reachable = &reachable
+					for _, m := range catalog {
+						if m.GetId() == id && m.GetPrice() != "" {
+							c.Price, _ = json.Marshal(m.GetPrice())
+							break
+						}
+					}
+					if n.ID == self {
+						key := provider
+						if key == "" {
+							key = "home:" + e.GetAgent()
+						}
+						_ = a.srv.Update(ctx, func(tx state.Tx) error {
+							b, ok, err := tx.Get(limits, key)
+							if err == nil && ok {
+								row := &apppb.ProviderLimits{}
+								if proto.Unmarshal(b, row) == nil {
+									c.Limits, _ = protojson.Marshal(row)
+								}
+							}
+							return err
+						})
+					}
+					add(c, p)
+				}
+			}
+			if e.GetOwn() {
+				ids := make([]string, 0, len(e.GetModels()))
+				for _, m := range e.GetModels() {
+					ids = append(ids, m.GetId())
+				}
+				appendModels("", ids, e.GetModels())
+			}
+			for _, p := range e.GetProviders() {
+				models := p.GetModels()
+				if len(models) == 0 {
+					for _, m := range e.GetCatalog() {
+						models = append(models, m.GetId())
+					}
+				}
+				appendModels(p.GetId(), models, e.GetCatalog())
+			}
+		}
+	}
+	// Preserve a known bridge even when discovery fails; otherwise sticky cannot
+	// distinguish an unavailable previous upstream from an unadvertised one.
+	_ = a.eachEntity(ctx, providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) != nil || p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+			return
+		}
+		c := candidateOf(p, model)
+		c.Reachable = status[p.GetNode()]
+		if _, ok := choices[c.ID]; !ok {
+			add(c, p)
+		}
+	})
+	if previous != nil {
+		if reachable, known := status[previous.GetNode()]; known && reachable != nil && !*reachable {
+			p := &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: previous.GetNode(), Engine: previous.GetAgent(), EngineProvider: previous.GetProvider()}
+			c := candidateOf(p, previous.GetModel())
+			c.Reachable = reachable
+			add(c, p)
+		}
+	}
+	for i := range list {
+		if list[i].Reachable == nil {
+			list[i].Reachable = status[list[i].Node]
+		}
+	}
+	return list, choices
+}
+
+func viaCandidate(v *apppb.TurnVia) string {
+	if v == nil {
+		return ""
+	}
+	return upstreamID(v.GetNode(), v.GetAgent(), v.GetProvider(), v.GetModel())
+}

@@ -1,0 +1,25 @@
+syntax = "proto3";
+package vandra.app.v1;
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// Collection "routers" describes the configured processes on this Node.
+message RouterInfo {
+ string id = 1;
+ string name = 2;
+ repeated string capabilities = 3;
+}
+// Collection "router_settings", row "network", is shared by Network Nodes.
+message RouterSettings {
+ string router = 1;
+ int64 changed_ms = 2;
+}
+// Command "router.save" sets the Network default. Empty means manual.
+message SaveRouter { string router = 1; }
+// Command "session.router" sets an override. Empty follows the Network.
+message SetRouter {
+ string session_id = 1;
+ string router = 2;
+}
+// Only Network Nodes may query or announce shared router settings.
+message GetSharedRouter {}
+message RouterChanged {}

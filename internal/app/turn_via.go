@@ -18,5 +18,5 @@ func viaOf(tx state.Tx, s *apppb.Session) (*apppb.TurnVia, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &apppb.TurnVia{Node: p.GetNode(), Agent: p.GetEngine(), Provider: p.GetEngineProvider()}, nil
+	return &apppb.TurnVia{Node: p.GetNode(), Agent: p.GetEngine(), Provider: p.GetEngineProvider(), Model: s.GetModel()}, nil
 }

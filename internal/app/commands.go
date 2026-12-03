@@ -37,6 +37,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"history.refresh":        handler(a.refreshHistory),
 		"session.permission":     handler(a.setPermission),
 		"session.model":          handler(a.setModel),
+		"session.router":         peerHandler(a.setRouter),
+		"router.save":            peerHandler(a.saveRouter),
 		"session.unqueue":        handler(a.unqueue),
 		"session.editQueued":     handler(a.editQueued),
 		"session.reorderQueue":   handler(a.reorderQueue),

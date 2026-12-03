@@ -55,5 +55,5 @@ func (a *App) markRecorded(ctx context.Context, session string, t *turn) error {
 		return nil
 	}
 	r.Unrecorded = false
-	return a.srv.Update(ctx, func(tx state.Tx) error { return saveTurn(tx, session, r) })
+	return a.srv.Update(ctx, func(tx state.Tx) error { return t.saveRecord(tx, session) })
 }

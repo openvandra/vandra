@@ -1,0 +1,133 @@
+package router
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync"
+	"time"
+)
+
+// Plugin serializes calls without queues and restarts failed processes on demand.
+type Plugin struct {
+	mu     sync.Mutex
+	ctx    context.Context
+	id     string
+	argv   []string
+	child  *process
+	retry  time.Time
+	delay  time.Duration
+	info   RouterInfo
+	closed bool
+}
+
+func Start(ctx context.Context, id string, argv []string) (*Plugin, error) {
+	child, err := startProcess(ctx, id, argv, os.Environ())
+	if err != nil {
+		return nil, err
+	}
+	return &Plugin{ctx: ctx, id: id, argv: append([]string(nil), argv...), child: child, info: child.identity, delay: 3 * time.Second}, nil
+}
+func (p *Plugin) Info() RouterInfo { return p.info }
+func (p *Plugin) Close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closed = true
+	if p.child != nil {
+		p.child.Close()
+	}
+}
+func (p *Plugin) failed() {
+	if p.child != nil {
+		p.child.Close()
+		p.child = nil
+	}
+	p.retry = time.Now().Add(p.delay)
+	p.delay = min(p.delay*2, 30*time.Second)
+}
+
+// Route falls back to the user's pick for every unavailable or invalid decision.
+func (p *Plugin) Route(ctx context.Context, request RouteRequest) RouteDecision {
+	fallback := RouteDecision{Candidate: request.Pick}
+	if ValidateRequest(request) != nil || !p.mu.TryLock() {
+		return fallback
+	}
+	defer p.mu.Unlock()
+	if p.closed || p.ctx.Err() != nil {
+		return fallback
+	}
+	if p.child != nil && p.child.stopped.Load() {
+		p.failed()
+	}
+	if p.child == nil {
+		if time.Now().Before(p.retry) {
+			return fallback
+		}
+		child, err := startProcess(p.ctx, p.id, p.argv, os.Environ())
+		if err != nil {
+			p.failed()
+			return fallback
+		}
+		// A restarted process cannot gain permission to read content.
+		if !sameInfo(child.identity, p.info) {
+			child.Close()
+			p.failed()
+			return fallback
+		}
+		p.child = child
+	}
+	decision, err := p.child.Route(ctx, request)
+	if err != nil {
+		p.failed()
+		return fallback
+	}
+	p.delay = 3 * time.Second
+	return decision
+}
+func sameInfo(a, b RouterInfo) bool {
+	return a.ID == b.ID && a.Name == b.Name && len(a.Capabilities) == len(b.Capabilities) && (len(a.Capabilities) == 0 || a.Capabilities[0] == b.Capabilities[0])
+}
+func ValidateRequest(r RouteRequest) error {
+	if len(r.Candidates) == 0 || len(r.Candidates) > MaxCandidates {
+		return errors.New("router: invalid candidate count")
+	}
+	seen := make(map[string]bool, len(r.Candidates))
+	for _, c := range r.Candidates {
+		if !candidateID(c.ID) || seen[c.ID] {
+			return errors.New("router: invalid candidate id")
+		}
+		seen[c.ID] = true
+	}
+	if !seen[r.Pick] || (r.Previous != "" && !candidateID(r.Previous)) {
+		return errors.New("router: invalid conversation")
+	}
+	return nil
+}
+func candidateID(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < 'a' || c > 'f') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+func ValidateDecision(r RouteRequest, d RouteDecision) error {
+	if len(d.Fallbacks) > MaxFallbacks {
+		return errors.New("router: too many fallbacks")
+	}
+	allowed := make(map[string]bool, len(r.Candidates))
+	for _, c := range r.Candidates {
+		allowed[c.ID] = true
+	}
+	seen := map[string]bool{}
+	for _, id := range append([]string{d.Candidate}, d.Fallbacks...) {
+		if !candidateID(id) || !allowed[id] || seen[id] {
+			return errors.New("router: invalid decision")
+		}
+		seen[id] = true
+	}
+	return nil
+}

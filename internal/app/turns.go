@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,6 +17,10 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
+	routeVia           atomic.Pointer[apppb.TurnVia]
+	routeMu            sync.Mutex
+	routed             bool
+	upstream           *routedUpstream
 	submitted          atomic.Bool
 	recoveredTransient bool
 	customModel        bool
@@ -399,7 +404,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			s.LastTurn.Continued = true
 			carried = nil
 		}
-		if err := saveTurn(tx, id, t.record); err != nil {
+		if err := t.saveRecord(tx, id); err != nil {
 			return err
 		}
 		if err := a.settleCarried(tx, id, carried, status, said, msg); err != nil {

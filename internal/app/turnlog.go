@@ -51,7 +51,7 @@ func (a *App) begin(ctx context.Context, id string, t *turn) error {
 			}
 			r.Start = start
 		}
-		return saveTurn(tx, id, r)
+		return t.saveRecord(tx, id)
 	})
 }
 

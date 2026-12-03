@@ -179,6 +179,19 @@ func (a *App) bridgeProvider(ctx context.Context, id string) (*apppb.Provider, e
 // caller outside one: this Node's own agent, or another Node's over the
 // Network.
 func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session string, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	if session != "" {
+		selected, err := a.routeBridge(ctx, p, session, turn)
+		if errors.Is(err, errRouterBusy) {
+			return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
+		}
+		if err != nil {
+			return err
+		}
+		if selected != nil {
+			p = selected.provider
+			turn.Model = selected.model
+		}
+	}
 	open := &apppb.EngineOpen{Agent: p.GetEngine(), Provider: p.GetEngineProvider()}
 	node, _ := parseNodeID(p.GetNode())
 	if session != "" {

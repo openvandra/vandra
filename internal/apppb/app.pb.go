@@ -1796,7 +1796,9 @@ type Session struct {
 	Pinned bool  `protobuf:"varint,44,opt,name=pinned,proto3" json:"pinned,omitempty"`
 	Rank   int64 `protobuf:"varint,45,opt,name=rank,proto3" json:"rank,omitempty"`
 	// custom_model records an explicitly entered id outside the model catalog.
-	CustomModel   bool `protobuf:"varint,47,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
+	CustomModel bool `protobuf:"varint,47,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
+	// Empty follows the Network router; manual uses the picker.
+	Router        string `protobuf:"bytes,48,opt,name=router,proto3" json:"router,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2102,6 +2104,13 @@ func (x *Session) GetCustomModel() bool {
 		return x.CustomModel
 	}
 	return false
+}
+
+func (x *Session) GetRouter() string {
+	if x != nil {
+		return x.Router
+	}
+	return ""
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -5638,6 +5647,7 @@ type TurnVia struct {
 	Node          string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
 	Agent         string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
 	Provider      string                 `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model         string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5689,6 +5699,13 @@ func (x *TurnVia) GetAgent() string {
 func (x *TurnVia) GetProvider() string {
 	if x != nil {
 		return x.Provider
+	}
+	return ""
+}
+
+func (x *TurnVia) GetModel() string {
+	if x != nil {
+		return x.Model
 	}
 	return ""
 }
@@ -20618,7 +20635,8 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xfb\t\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\x93\n" +
+	"\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -20665,7 +20683,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\arewinds\x18+ \x01(\rR\arewinds\x12\x16\n" +
 	"\x06pinned\x18, \x01(\bR\x06pinned\x12\x12\n" +
 	"\x04rank\x18- \x01(\x03R\x04rank\x12!\n" +
-	"\fcustom_model\x18/ \x01(\bR\vcustomModelB\f\n" +
+	"\fcustom_model\x18/ \x01(\bR\vcustomModel\x12\x16\n" +
+	"\x06router\x180 \x01(\tR\x06routerB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1c\"\x83\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -20984,11 +21003,12 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06sender\x18\x17 \x01(\tR\x06sender\x12(\n" +
 	"\x03via\x18\x18 \x01(\v2\x16.vandra.app.v1.TurnViaR\x03viaB\b\n" +
 	"\x06pricedB\x06\n" +
-	"\x04_endJ\x04\b\x0e\x10\x0f\"O\n" +
+	"\x04_endJ\x04\b\x0e\x10\x0f\"e\n" +
 	"\aTurnVia\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1a\n" +
-	"\bprovider\x18\x03 \x01(\tR\bprovider\"d\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\"d\n" +
 	"\bTurnScan\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x18\n" +
 	"\ascanned\x18\x02 \x01(\x04R\ascanned\x12\x14\n" +

@@ -28,7 +28,7 @@ func facade(layer string) string { return module + "/internal/" + layer }
 // goImportAllowed reports whether package from may import package to.
 func goImportAllowed(from, to string) bool {
 	f, t := unit(from), unit(to)
-	if f == "admission" {
+	if f == "admission" || f == "router" {
 		return t == "" || f == t
 	}
 	if t == "" || f == t {
@@ -37,7 +37,7 @@ func goImportAllowed(from, to string) bool {
 	if f == "exit" || f == "bridge" {
 		return (t == "apppb" && to == facade(t)) || (f == "exit" && t == "bridge" && to == facade(t))
 	}
-	if f == "app" && (t == "exit" || t == "bridge" || t == "apppb") {
+	if f == "app" && (t == "exit" || t == "bridge" || t == "router" || t == "apppb") {
 		return to == facade(t)
 	}
 	switch f {

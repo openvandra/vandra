@@ -46,6 +46,7 @@ const presenceService = 17
 type Config struct {
 	// AdmissionPlugins declares external admission verifier commands.
 	AdmissionPlugins []AdmissionPlugin
+	RouterPlugins    []RouterPlugin
 	// Dir holds the Node's identity, paired devices and state.
 	Dir string
 	// Scratch holds the directories of sessions in no project, by day;
@@ -219,6 +220,10 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	if err := startRouters(ctx, application, cfg, exe); err != nil {
+		return err
+	}
+	defer closeRouters(application)
 	cfg.AdmissionPlugins = append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...)
 	settings, err := loadAdmissionSettings(cfg.Dir)
 	if err != nil {

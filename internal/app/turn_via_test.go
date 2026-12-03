@@ -40,7 +40,7 @@ func TestATurnKeepsWhereItsModelRequestsLeftFrom(t *testing.T) {
 	}
 	f.send(sidA, "hello again")
 	f.waitIdle(sidA)
-	want := &apppb.TurnVia{Node: keywire.NodeID{7}.String(), Agent: "gate"}
+	want := &apppb.TurnVia{Node: keywire.NodeID{7}.String(), Agent: "gate", Model: "there-model"}
 	if got := f.turnAt(sidA, turnID(1)).GetVia(); !proto.Equal(got, want) {
 		t.Fatalf("the bridged turn says %v, not %v", got, want)
 	}

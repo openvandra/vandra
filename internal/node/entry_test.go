@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/Bowl42/vandra/internal/admission"
 	"github.com/Bowl42/vandra/internal/admission/oidc"
+	"github.com/Bowl42/vandra/internal/router"
 	"os"
 	"runtime"
 	"strings"
@@ -120,6 +121,12 @@ func TestPasswordRequiresHumanApproval(t *testing.T) {
 // The test executable serves the same shipped plugin as the command, in a
 // subprocess with synthetic state only.
 func init() {
+	if len(os.Args) == 3 && os.Args[1] == "router-plugin" && os.Args[2] == "sticky" {
+		if router.ServeSticky(os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) == 3 && os.Args[1] == "admission-plugin" && os.Args[2] == "oidc" {
 		if oidc.Serve(os.Stdin, os.Stdout) != nil {
 			os.Exit(1)

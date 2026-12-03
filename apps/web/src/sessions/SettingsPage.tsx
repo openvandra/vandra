@@ -31,6 +31,7 @@ import { AppUpdate } from "./AppUpdateSettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import type { NodeModel } from "./nodeModels.ts";
+import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels, settingsPageOf } from "./settingsPages.ts";
 import { useEnterSends } from "./useEnterSends.ts";
 import { VoiceSettings } from "./VoiceSettings.tsx";
@@ -87,7 +88,10 @@ export function SettingsPage({
         )}
         {entry && (
           <div hidden={current !== "agent-sessions"}>
-            <ChildDefaultsSettings client={entry.client} {...networkChoices(models.values())} />
+            <FieldGroup>
+              <ChildDefaultsSettings client={entry.client} {...networkChoices(models.values())} />
+              <RouterSettings client={entry.client} />
+            </FieldGroup>
           </div>
         )}
         {current === "updates" && (

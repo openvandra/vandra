@@ -90,6 +90,8 @@ func main() {
 		err = runHold()
 	case browserPipeCommand:
 		err = runBrowserPipe(os.Args[2:])
+	case "router-plugin":
+		err = runRouterPlugin(os.Args[2:])
 	case "admission-plugin":
 		err = runAdmissionPlugin(os.Args[2:])
 	case pluginCommand:
@@ -167,6 +169,8 @@ func runNode(args []string) error {
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
 	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
+	routers := new(stringFlags)
+	fl.Var(routers, "router-plugin", "a router command, as id=command (repeatable)")
 	admissions := new(stringFlags)
 	fl.Var(admissions, "admission-plugin", "an admission plugin command, as id=command (repeatable)")
 	plugins := new(stringFlags)
@@ -222,6 +226,14 @@ func runNode(args []string) error {
 	}
 	if cfg.BrowserPipe, err = browserPipe(); err != nil {
 		return err
+	}
+	for _, spec := range *routers {
+		id, command, ok := strings.Cut(spec, "=")
+		argv := strings.Fields(command)
+		if !ok || id == "" || len(argv) == 0 {
+			return fmt.Errorf("invalid router plugin %q", spec)
+		}
+		cfg.RouterPlugins = append(cfg.RouterPlugins, node.RouterPlugin{ID: id, Argv: argv})
 	}
 	for _, spec := range *admissions {
 		id, command, ok := strings.Cut(spec, "=")

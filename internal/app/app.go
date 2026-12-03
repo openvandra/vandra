@@ -18,6 +18,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/router"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -43,7 +44,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, updateName, agentCatalog, agentInstallations}
+var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations}
 
 func transcript(session string) string { return transcriptPrefix + session }
 func live(session string) string       { return livePrefix + session }
@@ -351,8 +352,11 @@ type Missing struct {
 }
 
 type App struct {
-	terminals terminals
-	followers shareFollowers
+	// Routers are configured by the owning Node before Run.
+	Routers                   map[string]*router.Plugin
+	routerChanged, routerPull chan struct{}
+	terminals                 terminals
+	followers                 shareFollowers
 	// Missing are the agents to report as not installed, set before Run.
 	Missing []Missing
 	// ShareTokens and ShareNetwork are supplied by the owning Node before serving.
@@ -646,6 +650,8 @@ func New(offered ...Offered) *App {
 		providersChanged:     make(chan struct{}, 1),
 		providersPull:        make(chan struct{}, 1),
 		providerCleanup:      make(chan struct{}, 1),
+		routerChanged:        make(chan struct{}, 1),
+		routerPull:           make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
 		providersListed:      make(chan struct{}, 1),
@@ -792,6 +798,8 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(sharedVoiceQuery, voiceSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(voiceChangedQuery, voiceTold{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(sharedDefaultsQuery, defaultsSharer{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery(sharedRouterQuery, routerSharer{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery(routerChangedQuery, routerTold{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(defaultsChangedQuery, defaultsTold{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(voiceReachQuery, voiceReachTeller{a}, state.Nodes))
 	add(srv.HandleChannel(voiceForwardChannel, a.serveForwardedDictation, state.Nodes))
@@ -860,6 +868,9 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.pruneLimits(ctx); err != nil {
 		return err
 	}
+	if err := a.publishRouters(ctx); err != nil {
+		return err
+	}
 	if err := a.publishAgents(ctx); err != nil {
 		return err
 	}
@@ -919,6 +930,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.relaySyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceSyncLoop(ctx) })
 	a.turns.Go(func() { a.childDefaultsSyncLoop(ctx) })
+	a.turns.Go(func() { a.routerSyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceRouteLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareSyncLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareLoop(ctx) })

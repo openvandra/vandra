@@ -139,6 +139,8 @@ message Session {
   int64 rank = 45;
   // custom_model records an explicitly entered id outside the model catalog.
   bool custom_model = 47;
+  // Empty follows the Network router; manual uses the picker.
+  string router = 48;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -891,6 +893,7 @@ message TurnVia {
   string node = 1;
   string agent = 2;
   string provider = 3;
+  string model = 4;
 }
 
 // TurnScan is how far the Node has found the turns of a session's

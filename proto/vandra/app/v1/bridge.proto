@@ -200,6 +200,8 @@ message Engine {
   // catalog names the agent's models even when its own sign-in cannot answer.
   // A provider listing no model ids inherits this catalog.
   repeated Model catalog = 5;
+  // own says its sign-in can answer, even when its model list is unknown.
+  bool own = 6;
 }
 
 message EngineProvider {
