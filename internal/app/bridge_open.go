@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -34,6 +35,26 @@ func (q opener) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte,
 // provider: the one kept, else a new one. Whether that agent answers so is
 // its Node's to say when the bridge is used.
 func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, error) {
+	if strings.HasPrefix(m.GetNode(), "exit:") {
+		var id string
+		err := a.srv.Update(ctx, func(tx state.Tx) error {
+			e, err := loadExit(tx, strings.TrimPrefix(m.Node, "exit:"))
+			if err != nil {
+				return err
+			}
+			if e.Removed {
+				return forbidden()
+			}
+			for _, p := range e.Providers {
+				if p.Agent == m.Engine && p.Provider == m.EngineProvider {
+					id = p.Id
+					return nil
+				}
+			}
+			return forbidden()
+		})
+		return id, err
+	}
 	node, ok := parseNodeID(m.GetNode())
 	if !ok || !validAgentID(m.GetEngine()) || m.GetEngineProvider() != "" && !validID(m.GetEngineProvider()) {
 		return "", invalid("a bridge needs a Node, an agent and, if any, a provider id")

@@ -30,6 +30,7 @@ import {
 import { AppUpdate } from "./AppUpdateSettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
+import { ExitSettings } from "./ExitSettings.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels, settingsPageOf } from "./settingsPages.ts";
@@ -71,7 +72,14 @@ export function SettingsPage({
           ) : undefined
         }
       >
-        {current === "general" && <DevicePreferences />}
+        {current === "general" && (
+          <>
+            <DevicePreferences />
+            {entry && models.get(entryKey) && (
+              <ExitSettings client={entry.client} model={models.get(entryKey)!} />
+            )}
+          </>
+        )}
         {current === "voice" && (
           <AgentAppProjectSection title={t("settings.device")}>
             <FieldGroup>

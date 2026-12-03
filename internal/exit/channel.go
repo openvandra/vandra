@@ -21,6 +21,12 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	if err := h.Grants.Open(peer, open); err != nil {
 		return err
 	}
+	ctx, finish, err := h.Grants.Begin(ctx, peer, open)
+	if err != nil {
+		return err
+	}
+	var usage *apppb.BridgeUsage
+	defer func() { finish(usage) }()
 	e, engine, err := h.Resolve(ctx, open.GetAgent(), open.GetProvider())
 	if err != nil {
 		return err
@@ -35,6 +41,12 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	}
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
 		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine)}
+	if peer.Role == keywire.RoleGuest {
+		caller.Node = peer.Key.String()
+		if caller.Session != "" {
+			caller.Session = "exit:" + peer.Key.String() + ":" + caller.Session
+		}
+	}
 	if caller.Session != "" {
 		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) {
 			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Seed{Seed: true}})
@@ -52,6 +64,12 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 	}
 	return e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+		if ev.GetUsage() != nil {
+			usage = proto.CloneOf(ev.GetUsage())
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		b, err := proto.Marshal(ev)
 		if err != nil {
 			return err

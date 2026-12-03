@@ -202,6 +202,21 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 	if session != "" {
 		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) { return a.bridgeSeed(ctx, session) }
 	}
+	if p.GetExitId() != "" {
+		cl, closeConn, err := a.exitClient(ctx, p.ExitId)
+		if err != nil {
+			kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
+			var rejection *state.Rejection
+			if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || errors.As(err, &rejection) {
+				kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED
+			}
+			return send(bridgeEvent(kind, err.Error()))
+		}
+		defer closeConn()
+		return exchangeBridge(ctx, cl, open, caller.Seed, turn, send, func(err error) error {
+			return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()))
+		})
+	}
 	if a.Nodes != nil {
 		_, self := a.Nodes.Self()
 		if self != node {

@@ -365,6 +365,8 @@ type App struct {
 	ShareNetwork     ShareNetwork
 	guestNotice      time.Duration
 	shareAccept      chan struct{}
+	exitMu           sync.Mutex
+	exitTurns        map[[16]byte]map[*exitTurn]struct{}
 
 	srv *state.State
 	// gens holds the agents registered now, each as its current
@@ -747,7 +749,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(partyQuery, partyLookup{a}, state.Members|state.Nodes))
 	add(srv.Handle(deliverCommand, a.deliverHandler, state.Members|state.Nodes))
 	add(srv.HandleQuery(actQuery, sessionActor{a}, state.Members|state.Nodes))
-	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Members|state.Nodes))
+	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Members|state.Nodes|state.Guests))
 	add(srv.HandleQuery(searchQuery, searcher{a}, state.Members))
 	add(srv.HandleQuery(filesQuery, filer{a}, state.Members))
 	add(srv.HandleQuery(inviteQuery, inviter{a}, state.Members))
@@ -780,7 +782,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(branchQuery, branchReader{}, state.Members))
 	add(srv.HandleQuery(changesQuery, changeLister{a}, state.Members))
 	add(srv.HandleQuery(addWorktreeQuery, worktreeAdder{a}, state.Members))
-	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes|state.Guests))
 	add(srv.HandleQuery(openQuery, opener{a}, state.Members))
 	add(srv.HandleQuery(releaseQuery, releaser{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(providerModelsQuery, providerModelLister{a}, state.Members))
@@ -814,6 +816,7 @@ func (a *App) Register(srv *state.State) error {
 		}
 		add(srv.Handle(name, h, access))
 	}
+	a.registerExitGrants(add)
 	a.registerSharing(add)
 	return errors.Join(errs...)
 }
@@ -899,6 +902,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.turns.Go(func() { a.projectsLoop(ctx) })
 	a.turns.Go(func() { a.shareLoop(ctx) })
+	a.turns.Go(func() { a.exitsLoop(ctx) })
 	a.turns.Go(func() { a.warmTranscripts(ctx) })
 	a.turns.Go(func() { a.historyLoop(ctx) })
 	a.turns.Go(func() { a.elsewhereLoop(ctx) })

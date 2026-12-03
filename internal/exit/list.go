@@ -16,11 +16,31 @@ import (
 // Network's other Nodes, which may bridge to them, may list them too.
 type Lister struct{ Server Server }
 
-func (q Lister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (q Lister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	if proto.Unmarshal(args, &apppb.ListEngines{}) != nil {
 		return nil, &state.Rejection{Code: "invalid", Message: "malformed query"}
 	}
-	return proto.Marshal(q.Server.List(ctx))
+	if peer.Role == keywire.RoleGuest {
+		if err := q.Server.Grants.Peer(peer); err != nil {
+			return nil, err
+		}
+	}
+	out := q.Server.List(ctx)
+	if peer.Role == keywire.RoleGuest {
+		for _, e := range out.Engines {
+			if q.Server.Grants.Open(peer, &apppb.EngineOpen{Agent: e.Agent}) != nil {
+				e.Models = nil
+			}
+			e.Providers = slices.DeleteFunc(e.Providers, func(p *apppb.EngineProvider) bool {
+				return q.Server.Grants.Open(peer, &apppb.EngineOpen{Agent: e.Agent, Provider: p.Id}) != nil
+			})
+			if len(e.Models) == 0 && len(e.Providers) == 0 {
+				e.Catalog = nil
+			}
+		}
+		out.Engines = slices.DeleteFunc(out.Engines, func(e *apppb.Engine) bool { return len(e.Models) == 0 && len(e.Providers) == 0 })
+	}
+	return proto.Marshal(out)
 }
 
 func (h Server) List(ctx context.Context) *apppb.Engines {

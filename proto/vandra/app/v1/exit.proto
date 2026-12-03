@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// ExitEntry lends an agent's own sign-in (empty provider), or a host provider.
+message ExitEntry {
+  string agent = 1;
+  string provider = 2;
+}
+
+message ExitGrant {
+  bytes id = 1;
+  repeated ExitEntry entries = 2;
+  int64 expires_ms = 3;
+  int64 redeem_by_ms = 4;
+  bytes caller = 5;
+  bool revoked = 6;
+  uint64 turns = 7;
+  int64 input_tokens = 8;
+  int64 output_tokens = 9;
+}
+
+message CreateExitOffer {
+  repeated ExitEntry entries = 1;
+  int64 expires_ms = 2;
+  bytes invite_key = 3;
+}
+
+message ExitOffer {
+  bytes invite = 1;
+  bytes network = 2;
+  bytes host_key = 3;
+  repeated string endpoints = 4;
+  repeated string relays = 5;
+  string name = 6;
+}
+
+message RevokeExitGrant {
+  bytes id = 1;
+}
+
+// Exit is caller Network configuration. Its static private key is kept in
+// a private file, never in the device-readable state store.
+message Exit {
+  string id = 1;
+  ExitOffer host = 2;
+  bytes share = 3;
+  int64 changed_ms = 4;
+  bool removed = 5;
+  repeated ExitProvider providers = 6;
+}
+
+message ExitProvider {
+  string id = 1;
+  string agent = 2;
+  string provider = 3;
+}
+
+message AddExit {
+  ExitOffer offer = 1;
+  bytes invite_private = 2;
+}
+
+message RemoveExit {
+  string id = 1;
+}
+
+// SharedExits is exchanged only between authenticated Nodes of one Network.
+message SharedExits {
+  repeated SharedExit exits = 1;
+}
+
+message SharedExit {
+  Exit exit = 1;
+  bytes private_key = 2;
+}

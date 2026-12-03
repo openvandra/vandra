@@ -4362,7 +4362,9 @@ type Provider struct {
 	// no_key says a relay or local server takes no key.
 	NoKey bool `protobuf:"varint,24,opt,name=no_key,json=noKey,proto3" json:"no_key,omitempty"`
 	// move_source is this Node's pending cleanup, never shared with other Nodes.
-	MoveSource    *ProviderMoveSource `protobuf:"bytes,25,opt,name=move_source,json=moveSource,proto3" json:"move_source,omitempty"`
+	MoveSource *ProviderMoveSource `protobuf:"bytes,25,opt,name=move_source,json=moveSource,proto3" json:"move_source,omitempty"`
+	// exit_id names the cross-Network grant used by this bridge.
+	ExitId        string `protobuf:"bytes,26,opt,name=exit_id,json=exitId,proto3" json:"exit_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4521,6 +4523,13 @@ func (x *Provider) GetMoveSource() *ProviderMoveSource {
 		return x.MoveSource
 	}
 	return nil
+}
+
+func (x *Provider) GetExitId() string {
+	if x != nil {
+		return x.ExitId
+	}
+	return ""
 }
 
 // Model is a model an agent can run turns with.
@@ -20868,7 +20877,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12+\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x17.vandra.app.v1.BaseModeR\x04mode\"\x1c\n" +
 	"\bModelIds\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xbc\a\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xd5\a\n" +
 	"\bProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -20891,7 +20900,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"keyVersion\x12\x15\n" +
 	"\x06no_key\x18\x18 \x01(\bR\x05noKey\x12B\n" +
 	"\vmove_source\x18\x19 \x01(\v2!.vandra.app.v1.ProviderMoveSourceR\n" +
-	"moveSource\x1aR\n" +
+	"moveSource\x12\x17\n" +
+	"\aexit_id\x18\x1a \x01(\tR\x06exitId\x1aR\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01\x1aR\n" +

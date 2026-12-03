@@ -25,7 +25,11 @@ export interface Bridge {
 export function bridgeOf(providers: Provider[], provider: string): Bridge | undefined {
   const p = providers.find((p) => p.id === provider);
   if (p?.kind !== ProviderKind.BRIDGE) return undefined;
-  return { node: p.node, engine: p.engine, engineProvider: p.engineProvider };
+  return {
+    node: p.exitId ? `exit:${p.exitId}` : p.node,
+    engine: p.engine,
+    engineProvider: p.engineProvider,
+  };
 }
 
 // bridgeLimits is what the answering machine saw of a bridge's plan: its

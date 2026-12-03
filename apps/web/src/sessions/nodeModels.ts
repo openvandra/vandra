@@ -20,6 +20,10 @@ import {
   decodeSession,
   decodeSessionUsage,
   decodeShare,
+  EXIT_GRANTS,
+  EXITS,
+  ExitGrantSchema,
+  ExitSchema,
   HISTORY,
   type HourUsage,
   LIMITS,
@@ -48,6 +52,9 @@ import { FileDownloads } from "./fileDownloads.ts";
 import { ImageCache } from "./imageCache.ts";
 import { nodeSync } from "./nodeSync.ts";
 
+const decodeExit = (b: Uint8Array) => fromBinary(ExitSchema, b);
+const decodeExitGrant = (b: Uint8Array) => fromBinary(ExitGrantSchema, b);
+
 // emptyNodeModel is a model of a Node yet to be mirrored. Given the Node's
 // key, the messages written to it are kept until it takes them.
 export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: string }) {
@@ -74,6 +81,8 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
     images: new ImageCache(wholeBlobs(client)),
     files: new FileDownloads(client),
     favicons: new FaviconCache(wholeBlobs(client)),
+    exits: [] as ReturnType<typeof decodeExit>[],
+    exitGrants: [] as ReturnType<typeof decodeExitGrant>[],
     shares: [] as ReturnType<typeof decodeShare>[],
     reviews: [] as ReturnType<typeof decodeReview>[],
     audit: [] as ReturnType<typeof decodeAuditEvent>[],
@@ -116,6 +125,8 @@ function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: str
     ],
     [PROJECTS, (rows) => (model.projects = rows.map((data) => fromBinary(ProjectSchema, data)))],
     [SESSIONS, (rows) => (model.sessions = rows.map(decodeSession))],
+    [EXITS, (rows) => (model.exits = rows.map(decodeExit))],
+    [EXIT_GRANTS, (rows) => (model.exitGrants = rows.map(decodeExitGrant))],
     [SHARES, (rows) => (model.shares = rows.map(decodeShare))],
     [REVIEWS, (rows) => (model.reviews = rows.map(decodeReview))],
     [AUDIT, (rows) => (model.audit = rows.map(decodeAuditEvent))],

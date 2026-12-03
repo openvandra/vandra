@@ -36,6 +36,10 @@ func (a *App) remoteBridge(ctx context.Context, node keywire.NodeID, open *apppb
 	if err != nil {
 		return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the Node answering this bridge cannot be reached: "+err.Error()))
 	}
+	return exchangeBridge(ctx, c, open, seed, turn, send, fail)
+}
+
+func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen, seed func(context.Context) (*apppb.BridgeSeed, error), turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
 	head, err := proto.Marshal(open)
 	if err != nil {
 		return err

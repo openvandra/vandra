@@ -18,6 +18,9 @@ func (a *App) Accept(ctx context.Context, q keywire.AcceptRequest) ([]byte, erro
 	default:
 		return nil, keywire.ErrBusy
 	}
+	if bytes.Equal(q.Grant, exitGrantMarker) {
+		return a.acceptExit(ctx, q)
+	}
 	// A Network's guest is named as its Network's owners named it, which
 	// keywire verified; an anonymous one brings the name it typed.
 	name := q.NetworkName
@@ -94,6 +97,9 @@ func millisTime(ms int64) time.Time {
 func (a *App) Admit(id [16]byte, grantee keywire.Grantee) ([]byte, time.Time, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), endTimeout)
 	defer cancel()
+	if a.isExitGrant(ctx, id) {
+		return a.admitExit(id, grantee)
+	}
 	var grant []byte
 	var expires time.Time
 	err := a.srv.Update(ctx, func(tx state.Tx) error {

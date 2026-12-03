@@ -17,12 +17,18 @@ func (a *App) exitServer() exit.Server {
 	return exit.Server{Grants: b, Engines: b, Providers: b, Limits: b, Catalog: b}
 }
 func (b exitAdapter) Peer(peer keywire.Peer) error {
+	if peer.Role == keywire.RoleGuest {
+		return b.a.checkExitPeer(context.Background(), peer, nil)
+	}
 	if !b.a.networkNode(peer) {
 		return &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes bridge turns"}
 	}
 	return nil
 }
 func (b exitAdapter) Open(peer keywire.Peer, o *apppb.EngineOpen) error {
+	if peer.Role == keywire.RoleGuest {
+		return b.a.checkExitPeer(context.Background(), peer, o)
+	}
 	if !validAgentID(o.GetAgent()) || o.GetProvider() != "" && !validID(o.GetProvider()) || o.GetSession() != "" && !b.a.sessionOf(peer.Node, o.GetSession()) {
 		return invalid("malformed bridge")
 	}

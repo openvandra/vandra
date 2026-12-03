@@ -643,6 +643,8 @@ message Provider {
   bool no_key = 24;
   // move_source is this Node's pending cleanup, never shared with other Nodes.
   ProviderMoveSource move_source = 25;
+  // exit_id names the cross-Network grant used by this bridge.
+  string exit_id = 26;
 }
 
 // Model is a model an agent can run turns with.

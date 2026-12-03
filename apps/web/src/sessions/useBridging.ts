@@ -1,5 +1,5 @@
 import type { Remote } from "@bowl42/keywire/state";
-import { type Agent, type Engine, listEngines, type Provider } from "@vandra/app";
+import { type Agent, type Engine, exitEngines, listEngines, type Provider } from "@vandra/app";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -85,12 +85,23 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       .filter((n) => n.entry.state === "connected")
       .map((n) => ({ key: n.entry.key, client: n.client }));
     setLoading(true);
-    void askEngines(clients, (key, list) => {
-      if (turn.current === mine) setEngines((now) => new Map(now).set(key, list));
-    }).then(() => {
+    const exitRequests = (models.get(key ?? "")?.exits ?? [])
+      .filter((e) => !e.removed)
+      .map(async (e) => {
+        const here = nodes.find((n) => n.entry.key === key);
+        if (!here) return;
+        const list = await exitEngines(here.client, e.id).catch(() => []);
+        if (turn.current === mine) setEngines((now) => new Map(now).set(`exit:${e.id}`, list));
+      });
+    void Promise.all([
+      Promise.all(exitRequests),
+      askEngines(clients, (key, list) => {
+        if (turn.current === mine) setEngines((now) => new Map(now).set(key, list));
+      }),
+    ]).then(() => {
       if (turn.current === mine) setLoading(false);
     });
-  }, [nodes]);
+  }, [nodes, models, key]);
   const forget = useCallback(() => {
     asked.current = false;
     turn.current++;
@@ -116,6 +127,16 @@ export function useBridging(key: string | undefined): Bridging | undefined {
         [...models].flatMap(([k, m]) => (k === entry.key ? [] : [m.limits])),
       ),
     }));
+  for (const e of model.exits.filter((e) => !e.removed)) {
+    machines.push({
+      node: `exit:${e.id}`,
+      name: `${e.host?.name ?? "Exit"} · host sees turns in clear`,
+      os: undefined,
+      engines: engines.get(`exit:${e.id}`) ?? [],
+      agents: [],
+      limits: new Map(),
+    });
+  }
   return {
     node: here.entry.node ?? "",
     client: here.client,
