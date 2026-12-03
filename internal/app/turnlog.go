@@ -116,6 +116,11 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 		Prompt: q.GetText(), Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), q.GetAttachments()),
 		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(), Sender: q.GetSender(),
 		Compaction: q.GetCommand().GetCompact() != nil, Unrecorded: true}
+	via, err := viaOf(tx, s)
+	if err != nil {
+		return err
+	}
+	r.Via = via
 	if err := recordSent(tx, s.GetId(), q.GetSender(), q.GetSentId(), apppb.SentMessage_STATE_STARTED, r.GetId()); err != nil {
 		return err
 	}

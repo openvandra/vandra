@@ -854,6 +854,20 @@ message Turn {
   // ("session.rewind"): what it said is no longer the conversation's.
   bool rewound = 22;
   string sender = 23;
+  // via is where a bridged turn's model requests left from, as the turn
+  // started; unset for one whose requests left from this Node's agent.
+  // It stays as it was whatever the session is bridged to later.
+  TurnVia via = 24;
+}
+
+// TurnVia names where a bridged turn's model requests left from: the
+// answering Node by its node id, its agent, and, unless that agent's own
+// sign-in, the id of that Node's provider it used. Nothing of the account
+// or endpoint behind it.
+message TurnVia {
+  string node = 1;
+  string agent = 2;
+  string provider = 3;
 }
 
 // TurnScan is how far the Node has found the turns of a session's

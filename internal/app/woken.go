@@ -71,6 +71,9 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	t := &turn{agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, live: map[string]struct{}{}, startRevision: rev, revision: rev,
 		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true}}
 	priceThrough(provider).record(t.record)
+	if t.record.Via, err = viaOf(tx, s); err != nil {
+		return nil, err
+	}
 	if err := saveTurn(tx, s.GetId(), t.record); err != nil {
 		return nil, err
 	}

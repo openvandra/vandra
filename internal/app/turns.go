@@ -199,6 +199,9 @@ func (a *App) step(ctx context.Context, id string) error {
 				return err
 			}
 			priceThrough(provider).record(start.record)
+			if start.record.Via, err = viaOf(tx, s); err != nil {
+				return err
+			}
 			if err := saveTurn(tx, id, start.record); err != nil {
 				return err
 			}
