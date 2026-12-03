@@ -127,6 +127,15 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 }
 
 func refuseExitQueries(c *keywire.Conn) {
+	go func() {
+		for {
+			st, err := c.AcceptStream(context.Background())
+			if err != nil {
+				return
+			}
+			st.Reset(keywire.CodeCancel)
+		}
+	}()
 	for {
 		st, _, err := c.AcceptExtensionStream(context.Background())
 		if err != nil {

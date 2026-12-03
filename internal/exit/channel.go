@@ -78,7 +78,10 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 			return seed, proto.Unmarshal(b, seed)
 		}
 	}
-	return e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+	err = e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+		if peer.Role == keywire.RoleGuest {
+			ev = guestEngineEvent(ev)
+		}
 		if ev.GetUsage() != nil {
 			usage = proto.CloneOf(ev.GetUsage())
 		}
@@ -91,4 +94,23 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 		return bridge.WriteChunked(ctx, ch, b)
 	})
+	if err != nil && peer.Role == keywire.RoleGuest {
+		return &state.Rejection{Code: "failed", Message: "the Exit engine could not answer this turn"}
+	}
+	return err
+}
+
+// Engine diagnostics may contain host paths, endpoints or credentials. Keep
+// errors generic for grantees and carry only the declared usage fields.
+func guestEngineEvent(event *apppb.BridgeEvent) *apppb.BridgeEvent {
+	event = proto.CloneOf(event)
+	event.ProtoReflect().SetUnknown(nil)
+	if usage := event.GetUsage(); usage != nil {
+		usage.ProtoReflect().SetUnknown(nil)
+	}
+	if failure := event.GetError(); failure != nil {
+		failure.ProtoReflect().SetUnknown(nil)
+		failure.Message = "the Exit engine could not answer this turn"
+	}
+	return event
 }
