@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -238,6 +239,18 @@ func TestEngineReportsWhatItSeesOfItsPlansLimits(t *testing.T) {
 	if got.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || len(seen) != 3 ||
 		seen[0].GetId() != "five_hour" || seen[0].GetUsedFraction() != 0.4 {
 		t.Fatalf("limits %v, answer %+v", seen, got)
+	}
+}
+
+func TestEngineAnswersWhenItsLimitsCannotBeKept(t *testing.T) {
+	a := newEngine(t)
+	caller := callerA
+	caller.Limits = func(context.Context, []*apppb.LimitWindow) error {
+		return errors.New("store unavailable")
+	}
+	got := serveAs(t, a, caller, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("near the limit")}})
+	if got.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || got.err != nil || got.text != "message 1" {
+		t.Fatalf("answer %+v", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -108,15 +109,7 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 	case "stream_event":
 		return a.event(f.Event)
 	case "rate_limit_event":
-		var info limitInfo
-		if json.Unmarshal(f.Limits, &info) == nil && info.Status == "rejected" {
-			a.reset = info.Reset
-		}
-		if a.limits != nil {
-			if windows := parseLimits(f.Limits); len(windows) > 0 {
-				return 0, a.limits(a.ctx, windows)
-			}
-		}
+		a.observe(f.Limits)
 	case "result":
 		a.learn(f)
 		if a.r.unclosed {
@@ -266,6 +259,24 @@ func (a *answering) addUsage(u eventUsage) {
 	set(&a.usage.Output, u.Output)
 	set(&a.usage.CacheRead, u.CacheRead)
 	set(&a.usage.CacheWrite, u.CacheCreate)
+}
+
+// observe keeps what Claude Code says of its plan's limits: when a sign-in
+// out of them may answer again, and its windows. Those are kept beside the
+// answer, which a failure to keep them does not fail.
+func (a *answering) observe(raw json.RawMessage) {
+	var info limitInfo
+	if json.Unmarshal(raw, &info) == nil && info.Status == "rejected" {
+		a.reset = info.Reset
+	}
+	if a.limits == nil {
+		return
+	}
+	if windows := parseLimits(raw); len(windows) > 0 {
+		if err := a.limits(a.ctx, windows); err != nil {
+			slog.Warn("bridge plan limits not kept", "agent", "claude", "error", err)
+		}
+	}
 }
 
 func (a *answering) stop(reason apppb.BridgeStopReason) error {
