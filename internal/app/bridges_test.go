@@ -18,6 +18,9 @@ import (
 func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	items := turn.GetItems()
 	from := by.Node
+	if turn.Conversation != "" {
+		from += " conversation " + turn.Conversation
+	}
 	if by.Session != "" {
 		from += " for " + by.Session
 	}

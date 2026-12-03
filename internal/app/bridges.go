@@ -16,6 +16,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -203,6 +204,13 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) { return a.bridgeSeed(ctx, session) }
 	}
 	if p.GetExitId() != "" {
+		kp, err := a.exitKey(p.ExitId)
+		if err != nil {
+			return err
+		}
+		open.Session = exitConversation(kp, "session", open.Session)
+		turn = proto.CloneOf(turn)
+		turn.Conversation = exitConversation(kp, "conversation", turn.Conversation)
 		cl, closeConn, err := a.exitClient(ctx, p.ExitId)
 		if err != nil {
 			kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY

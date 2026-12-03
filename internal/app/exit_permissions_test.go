@@ -364,6 +364,31 @@ func TestExitCallerStoresPrivateIdentityOutsideState(t *testing.T) {
 	if _, _, ok := f.pair.roster.Admit(kp.Public); ok {
 		t.Fatal("Exit became a member")
 	}
+	for _, session := range []string{"synthetic-private-session", "synthetic-private-session"} {
+		turn := &apppb.BridgeTurn{Conversation: session, Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}
+		err := caller.app.answerBridge(caller.ctx, &apppb.Provider{ExitId: e.Id, Engine: "gate"}, session, turn, func(ev *apppb.BridgeEvent) error {
+			if ev.GetText() == "" {
+				return nil
+			}
+			for _, secret := range []string{session, caller.app.sessionURI(session)} {
+				if strings.Contains(ev.GetText(), secret) {
+					t.Fatalf("caller identity reached host: %s", ev.GetText())
+				}
+			}
+			for _, opaque := range []string{exitConversation(kp, "session", caller.app.sessionURI(session)), exitConversation(kp, "conversation", session)} {
+				if !strings.Contains(ev.GetText(), opaque) {
+					t.Fatalf("host did not receive scoped identity: %s", ev.GetText())
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if turn.Conversation != session {
+			t.Fatal("modified caller turn")
+		}
+	}
 	id := e.Providers[0].Id
 	status, body := caller.ask(id, caller.bridgeKey(id), "cross-network")
 	if status != 200 || !strings.Contains(body, "cross-network") {
