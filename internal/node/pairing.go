@@ -48,9 +48,11 @@ func newPairingHub(waiting *pairings, password *entry, devs *devices, log *slog.
 	h := &pairingHub{waiting: waiting, password: password, devs: devs, log: log, admitted: admitted, announce: announce, handoffs: map[[16]byte]string{}}
 	wrapped := h.gate.Wrap(h.answered)
 	h.approve = func(ctx context.Context, p keywire.Pairing) keywire.Approval {
-		// A knock that brings the Node's password needs no person and no
-		// gate: it already proved it may pair.
 		if p.Method == keywire.PairKnock {
+			if p.Request.Kind != keywire.PairDevice && ctx.Value(trustedPairingRequest{}) != nil {
+				return keywire.Approval{}
+			}
+			// A knock that brings the Node's password needs no person and no gate.
 			if pw := decodePairData(p.Request.Data).Password; pw != "" {
 				if !h.password.check(pw) {
 					h.log.Info("knock with a wrong password", "key", p.Key.String())

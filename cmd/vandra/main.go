@@ -208,6 +208,7 @@ func runNode(args []string) error {
 	}
 	updates := updateConfig(*tethered, stop)
 	cfg := node.Config{NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {
 		cfg.Out = os.Stdout
 	}

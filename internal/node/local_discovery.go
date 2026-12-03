@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/discovery"
 )
 
@@ -63,19 +62,6 @@ func ownPage(origin, host string) bool {
 	}
 	ip, err := netip.ParseAddr(strings.Trim(h, "[]"))
 	return err == nil && ip.IsLoopback()
-}
-
-// localKnocks is the Node's own WebSocket, which also takes knocks from a
-// page that may knock.
-func localKnocks(network *keywire.Network, pages func() []discovery.RelayPage) http.Handler {
-	knocks := network.Knocks()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if knockingOrigin(r, pages) {
-			knocks.ServeHTTP(w, r)
-			return
-		}
-		network.ServeHTTP(w, r)
-	})
 }
 
 // localAnswer is what the page learns: what a relay's nearby lookup says

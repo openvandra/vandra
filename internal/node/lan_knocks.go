@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/discovery"
 	"github.com/Bowl42/vandra/internal/app"
 )
@@ -58,20 +57,6 @@ func lanHost(r *http.Request, names func() []string) bool {
 		}
 	}
 	return false
-}
-
-// lanKnocks is the Node's WebSocket on the local network: it takes knocks
-// where lanMayKnock says; from any other page, only paths of devices
-// already paired.
-func lanKnocks(network *keywire.Network, pages func() []discovery.RelayPage, names func() []string) http.Handler {
-	knocks := network.Knocks()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if lanMayKnock(r, pages, names) {
-			knocks.ServeHTTP(w, r)
-			return
-		}
-		network.ServeHTTP(w, r)
-	})
 }
 
 // lanMayKnock says whether r may knock at the Node's LAN listener: from a

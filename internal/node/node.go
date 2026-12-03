@@ -54,6 +54,8 @@ type Config struct {
 	NetworkName string
 	// HTTPS optionally serves the web client and transport over TLS as well.
 	HTTPS *HTTPSConfig
+	// PairingTrustedHosts lists Node addresses at which browsers may request pairing.
+	PairingTrustedHosts string
 	// Relays, when given, fixes the registration URLs for this run.
 	Relays *[]string
 	// LAN, when true, turns on serving the local network and cannot be
@@ -102,6 +104,10 @@ type Config struct {
 func Run(ctx context.Context, cfg Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	trustedPairing, err := parseTrustedPairingHosts(cfg.PairingTrustedHosts)
+	if err != nil {
+		return fmt.Errorf("VANDRA_PAIRING_TRUSTED_HOSTS: %w", err)
+	}
 	var outMu sync.Mutex
 	printOut := func(format string, args ...any) {
 		if cfg.Out != nil {
@@ -371,9 +377,10 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = ln.Close() }()
 	mux := http.NewServeMux()
-	mux.Handle("/ws", localKnocks(network, publisher.Pages))
+	localMayKnock := func(r *http.Request) bool { return knockingOrigin(r, publisher.Pages) }
+	mux.Handle("/ws", pairingWebSocket(network, localMayKnock, trustedPairing))
 	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
-	mux.Handle("/vandra", nodeProbe(id, password, nil))
+	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing))
 	mux.Handle("/", webui.Handler(cfg.Web))
 	// Waiting pairings end with the Node rather than with Shutdown's timeout.
 	base := func(net.Listener) context.Context { return ctx }
@@ -398,8 +405,8 @@ func Run(ctx context.Context, cfg Config) error {
 	names := func() []string { return lanNames(lan.Info().URLs) }
 	mayKnock := func(r *http.Request) bool { return lanMayKnock(r, publisher.Pages, names) }
 	lanMux := http.NewServeMux()
-	lanMux.Handle("/ws", lanKnocks(network, publisher.Pages, names))
-	lanMux.Handle("/vandra", nodeProbe(id, password, mayKnock))
+	lanMux.Handle("/ws", pairingWebSocket(network, mayKnock, trustedPairing))
+	lanMux.Handle("/vandra", nodeProbe(id, password, mayKnock, trustedPairing))
 	lanMux.Handle("/", mux)
 	adv := &advertiser{
 		name: id.name(), network: id.Network, key: id.Keypair.Public, log: cfg.Log,

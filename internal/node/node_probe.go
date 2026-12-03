@@ -18,15 +18,16 @@ type probeAnswer struct {
 // address can tell a Node from a relay or nothing. Only a page that may
 // knock learns which Node it is, no more than the Node announces on the
 // local network: at a loopback address, its own page; at its LAN
-// listener, those lanMayKnock says, given there and nil elsewhere.
-func nodeProbe(id identity, password *entry, lanMayKnock func(*http.Request) bool) http.Handler {
+// listener, those lanMayKnock says, and at configured trusted hosts.
+func nodeProbe(id identity, password *entry, lanMayKnock func(*http.Request) bool, trusted trustedPairingHosts) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		from := r.Header.Get("Origin")
 		own := from == "" || from == "http://"+r.Host
-		told := own && loopbackRequest(r)
+		told := own && !pairingOverHTTPS(r) && loopbackRequest(r)
 		if lanMayKnock != nil {
 			told = lanMayKnock(r)
 		}
+		told = told || trusted.allows(r, true)
 		switch {
 		case !own && told:
 			w.Header().Set("Access-Control-Allow-Origin", from)
