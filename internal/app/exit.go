@@ -29,7 +29,12 @@ func (b exitAdapter) Open(peer keywire.Peer, o *apppb.EngineOpen) error {
 	return nil
 }
 func (b exitAdapter) Use(ctx context.Context, agent, id string) error {
-	return b.a.srv.Update(ctx, func(tx state.Tx) error { return mayUse(tx, agent, apppb.AgentUse_AGENT_USE_BRIDGE) })
+	return b.a.srv.Update(ctx, func(tx state.Tx) error {
+		if err := mayUse(tx, agent, apppb.AgentUse_AGENT_USE_BRIDGE); err != nil {
+			return err
+		}
+		return mayRunOwn(tx, agent, id)
+	})
 }
 func (b exitAdapter) Engine(agent string) bridge.Engine {
 	e, _ := as[Engine](b.a.agent(agent))

@@ -170,6 +170,17 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 			list[i].Reachable = observed(list[i])
 		}
 	}
+	// A successful discovery is authoritative about permission. Failed discovery
+	// retains known choices so offline upstreams can still participate in failover.
+	permitted := list[:0]
+	for _, c := range list {
+		if health := status[c.Node]; health != nil && *health && !allowed[upstreamID(c.Node, c.Agent, c.Provider, "")] {
+			delete(choices, c.ID)
+			continue
+		}
+		permitted = append(permitted, c)
+	}
+	list = permitted
 	if overflow {
 		return nil, choices
 	}

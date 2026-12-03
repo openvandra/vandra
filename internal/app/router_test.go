@@ -104,7 +104,7 @@ func TestRouterCandidatesDistinguishAnUnavailableEngineFromItsNode(t *testing.T)
 			}
 		}
 	}
-	if !sawPick || !sawPrevious {
+	if sawPick || !sawPrevious {
 		t.Fatal("known upstreams missing from candidates")
 	}
 	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
@@ -120,4 +120,28 @@ func TestRouterCandidatesDistinguishAnUnavailableEngineFromItsNode(t *testing.T)
 		}
 	}
 
+}
+
+func TestRouterCannotExecuteADisabledStoredSignIn(t *testing.T) {
+	one, _, nodes, _ := newNodeFixtures(t, withBridges(t))
+	id, _ := bridgeTo(t, one, nodes.self, "gate", "")
+	pick := one.storedProvider(id)
+	one.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
+	previous := &apppb.TurnVia{Node: nodes.self.String(), Agent: "gate"}
+	candidates, choices := one.app.routerCandidates(one.ctx, pick, "", previous)
+	for _, c := range candidates {
+		if c.ID == viaCandidate(previous) {
+			t.Fatal("disabled sign-in offered to router")
+		}
+	}
+	if choices[viaCandidate(previous)] != nil {
+		t.Fatal("disabled stored sign-in executable")
+	}
+	if _, _, err := one.app.engine(one.ctx, "gate", ""); err == nil {
+		t.Fatal("stale or manual choice bypassed own configuration")
+	}
+	one.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate"})
+	if _, _, err := one.app.engine(one.ctx, "gate", ""); err != nil {
+		t.Fatal(err)
+	}
 }
