@@ -29,31 +29,32 @@ type Open func(ctx context.Context, init Init) (app.Agent, error)
 // The capabilities a plugin declares, by the optional interface its
 // agent has.
 const (
-	capModels   = "models"
-	capCommands = "commands"
-	capAccount  = "account"
-	capSteer    = "steer"
-	capCompact  = "compact"
-	capUsage    = "usage"
-	capLinewise = "usage-linewise"
-	capTitles   = "titles"
-	capReattach = "reattach"
-	capSubagent = "subagent"
-	capEngine   = "engine"
-	capResolve  = "resolve"
-	capPermit   = "permission"
-	capInstall  = "installed"
-	capShared   = "shared"
-	capTasking  = "tasking"
-	capWaker    = "waker"
-	capPrune    = "prune"
-	capRecord   = "command-output"
-	capSignIn   = "sign_in"
-	capResting  = "resting"
-	capRestrict = "restricts"
-	capRunning  = "processes"
-	capStops    = "stops"
-	capFork     = "fork"
+	capModels        = "models"
+	capCommands      = "commands"
+	capAccount       = "account"
+	capSteer         = "steer"
+	capCompact       = "compact"
+	capUsage         = "usage"
+	capLinewise      = "usage-linewise"
+	capTitles        = "titles"
+	capReattach      = "reattach"
+	capSubagent      = "subagent"
+	capSubagentState = "subagent-state"
+	capEngine        = "engine"
+	capResolve       = "resolve"
+	capPermit        = "permission"
+	capInstall       = "installed"
+	capShared        = "shared"
+	capTasking       = "tasking"
+	capWaker         = "waker"
+	capPrune         = "prune"
+	capRecord        = "command-output"
+	capSignIn        = "sign_in"
+	capResting       = "resting"
+	capRestrict      = "restricts"
+	capRunning       = "processes"
+	capStops         = "stops"
+	capFork          = "fork"
 )
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -191,6 +192,13 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			var in apppb.PluginSubagentRequest
 			if err := decode(params, &in); err != nil {
 				return nil, err
+			}
+			if in.GetStateOnly() {
+				if tracker, ok := a.(app.SubagentTracking); ok {
+					state, err := tracker.SubagentState(ctx, sessionIn(in.GetSession()), in.GetCall())
+					return &apppb.PluginSubagentResult{State: state}, err
+				}
+				return nil, fmt.Errorf("subagent state is not supported")
 			}
 			items, found, err := d.Subagent(ctx, sessionIn(in.GetSession()), in.GetCall())
 			return &apppb.PluginSubagentResult{Items: items, Ok: found}, err
@@ -430,6 +438,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(reattach, capReattach)
 	_, subagent := a.(app.Delegating)
 	has(subagent, capSubagent)
+	_, subagentState := a.(app.SubagentTracking)
+	has(subagentState, capSubagentState)
 	_, engine := a.(app.Engine)
 	has(engine, capEngine)
 	_, resolve := a.(app.Resolver)

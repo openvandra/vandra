@@ -53,6 +53,8 @@ var replayWait = 5 * time.Second
 var finishing func(id string)
 
 type Agent struct {
+	subagentMu   sync.Mutex
+	subagentEnds map[string]subagentEnd
 	// Command runs Claude Code.
 	Command string
 	// Projects is the directory holding Claude Code's transcripts, one

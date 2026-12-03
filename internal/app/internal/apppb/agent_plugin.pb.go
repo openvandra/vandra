@@ -2937,9 +2937,11 @@ func (x *PluginReattach) GetSession() *PluginSessionRef {
 // PluginSubagentRequest asks for the items of the subagent a tool call
 // started.
 type PluginSubagentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       *PluginSessionRef      `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	Call          string                 `protobuf:"bytes,2,opt,name=call,proto3" json:"call,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session *PluginSessionRef      `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Call    string                 `protobuf:"bytes,2,opt,name=call,proto3" json:"call,omitempty"`
+	// Requires capability "subagent-state"; reads terminal evidence only.
+	StateOnly     bool `protobuf:"varint,3,opt,name=state_only,json=stateOnly,proto3" json:"state_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2988,12 +2990,21 @@ func (x *PluginSubagentRequest) GetCall() string {
 	return ""
 }
 
+func (x *PluginSubagentRequest) GetStateOnly() bool {
+	if x != nil {
+		return x.StateOnly
+	}
+	return false
+}
+
 // PluginSubagentResult holds a subagent's items; ok is false if the call
 // started none, or none is recorded yet.
 type PluginSubagentResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Items         []*Item                `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
-	Ok            bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Items []*Item                `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Ok    bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	// Unspecified means no terminal evidence in the child's own record.
+	State         SubagentState `protobuf:"varint,3,opt,name=state,proto3,enum=vandra.app.v1.SubagentState" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3040,6 +3051,13 @@ func (x *PluginSubagentResult) GetOk() bool {
 		return x.Ok
 	}
 	return false
+}
+
+func (x *PluginSubagentResult) GetState() SubagentState {
+	if x != nil {
+		return x.State
+	}
+	return SubagentState_SUBAGENT_STATE_UNSPECIFIED
 }
 
 // PluginServe answers another agent's turn through this agent's sign-in
@@ -4499,13 +4517,16 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\bdetached\x18\x02 \x01(\bR\bdetached\"]\n" +
 	"\x0ePluginReattach\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x129\n" +
-	"\asession\x18\x02 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\"f\n" +
+	"\asession\x18\x02 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\"\x85\x01\n" +
 	"\x15PluginSubagentRequest\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\x12\x12\n" +
-	"\x04call\x18\x02 \x01(\tR\x04call\"Q\n" +
+	"\x04call\x18\x02 \x01(\tR\x04call\x12\x1d\n" +
+	"\n" +
+	"state_only\x18\x03 \x01(\bR\tstateOnly\"\x85\x01\n" +
 	"\x14PluginSubagentResult\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.vandra.app.v1.ItemR\x05items\x12\x0e\n" +
-	"\x02ok\x18\x02 \x01(\bR\x02ok\"\xd7\x01\n" +
+	"\x02ok\x18\x02 \x01(\bR\x02ok\x122\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x1c.vandra.app.v1.SubagentStateR\x05state\"\xd7\x01\n" +
 	"\vPluginServe\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x16\n" +
 	"\x06caller\x18\x02 \x01(\tR\x06caller\x129\n" +
@@ -4672,8 +4693,9 @@ var file_vandra_app_v1_agent_plugin_proto_goTypes = []any{
 	(*Request)(nil),                    // 78: vandra.app.v1.Request
 	(*QuestionAnswer)(nil),             // 79: vandra.app.v1.QuestionAnswer
 	(*LimitWindow)(nil),                // 80: vandra.app.v1.LimitWindow
-	(*BridgeTurn)(nil),                 // 81: vandra.app.v1.BridgeTurn
-	(*BridgeEvent)(nil),                // 82: vandra.app.v1.BridgeEvent
+	(SubagentState)(0),                 // 81: vandra.app.v1.SubagentState
+	(*BridgeTurn)(nil),                 // 82: vandra.app.v1.BridgeTurn
+	(*BridgeEvent)(nil),                // 83: vandra.app.v1.BridgeEvent
 }
 var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
 	71, // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
@@ -4712,19 +4734,20 @@ var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
 	3,  // 33: vandra.app.v1.PluginReattach.session:type_name -> vandra.app.v1.PluginSessionRef
 	3,  // 34: vandra.app.v1.PluginSubagentRequest.session:type_name -> vandra.app.v1.PluginSessionRef
 	73, // 35: vandra.app.v1.PluginSubagentResult.items:type_name -> vandra.app.v1.Item
-	4,  // 36: vandra.app.v1.PluginServe.provider:type_name -> vandra.app.v1.PluginProvider
-	81, // 37: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
-	82, // 38: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
-	54, // 39: vandra.app.v1.PluginOutside.sessions:type_name -> vandra.app.v1.PluginOutsideSession
-	3,  // 40: vandra.app.v1.PluginCommandOutputRequest.session:type_name -> vandra.app.v1.PluginSessionRef
-	57, // 41: vandra.app.v1.PluginLiveSessions.sessions:type_name -> vandra.app.v1.PluginLiveSession
-	61, // 42: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
-	3,  // 43: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	81, // 36: vandra.app.v1.PluginSubagentResult.state:type_name -> vandra.app.v1.SubagentState
+	4,  // 37: vandra.app.v1.PluginServe.provider:type_name -> vandra.app.v1.PluginProvider
+	82, // 38: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
+	83, // 39: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
+	54, // 40: vandra.app.v1.PluginOutside.sessions:type_name -> vandra.app.v1.PluginOutsideSession
+	3,  // 41: vandra.app.v1.PluginCommandOutputRequest.session:type_name -> vandra.app.v1.PluginSessionRef
+	57, // 42: vandra.app.v1.PluginLiveSessions.sessions:type_name -> vandra.app.v1.PluginLiveSession
+	61, // 43: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
+	3,  // 44: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
+	45, // [45:45] is the sub-list for method output_type
+	45, // [45:45] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_agent_plugin_proto_init() }

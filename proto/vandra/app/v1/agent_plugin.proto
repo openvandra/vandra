@@ -512,6 +512,8 @@ message PluginReattach {
 message PluginSubagentRequest {
   PluginSessionRef session = 1;
   string call = 2;
+  // Requires capability "subagent-state"; reads terminal evidence only.
+  bool state_only = 3;
 }
 
 // PluginSubagentResult holds a subagent's items; ok is false if the call
@@ -519,6 +521,8 @@ message PluginSubagentRequest {
 message PluginSubagentResult {
   repeated Item items = 1;
   bool ok = 2;
+  // Unspecified means no terminal evidence in the child's own record.
+  SubagentState state = 3;
 }
 
 // PluginServe answers another agent's turn through this agent's sign-in

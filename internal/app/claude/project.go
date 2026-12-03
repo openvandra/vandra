@@ -24,8 +24,9 @@ type entry struct {
 	} `json:"origin"`
 	Timestamp string `json:"timestamp"`
 	Message   struct {
-		Model   string          `json:"model"`
-		Content json.RawMessage `json:"content"`
+		Model      string          `json:"model"`
+		StopReason string          `json:"stop_reason"`
+		Content    json.RawMessage `json:"content"`
 	} `json:"message"`
 	// System entries.
 	Subtype string          `json:"subtype"`

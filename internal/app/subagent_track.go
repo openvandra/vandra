@@ -70,7 +70,7 @@ func (t *taskTracker) feedSubagent(it *apppb.Item) {
 		t.endSubagent(cmp.Or(u.GetCall(), t.callOf(u.GetTask())), state)
 	case *apppb.Item_Interruption:
 		// The turn was stopped, and the subagents its calls ran with it;
-		// those left in the background run on.
+		// those left in the background need news of their own end.
 		for i := range t.Subagents {
 			s := &t.Subagents[i]
 			if s.State == int32(apppb.SubagentState_SUBAGENT_STATE_RUNNING) && !t.inBackground(s.Call) {

@@ -27,6 +27,13 @@ type Delegating interface {
 	Subagent(ctx context.Context, s SessionRef, call string) (items []*apppb.Item, ok bool, err error)
 }
 
+// SubagentTracking reads a child's own record for terminal state. Unspecified
+// means no terminal evidence; it does not imply the child has stopped.
+type SubagentTracking interface {
+	Delegating
+	SubagentState(ctx context.Context, s SessionRef, call string) (apppb.SubagentState, error)
+}
+
 // subagents serves what subagents did, read from their transcripts.
 type subagents struct{ a *App }
 

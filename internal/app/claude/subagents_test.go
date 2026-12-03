@@ -72,3 +72,48 @@ func TestSubagentCallsAreDelegations(t *testing.T) {
 		}
 	}
 }
+
+func TestSubagentStateUsesOnlyTerminalEvidenceInItsOwnTail(t *testing.T) {
+	a := &Agent{Projects: t.TempDir()}
+	s := app.SessionRef{ID: "s", Native: "01234567-89ab-cdef-0123-456789abcdef", Cwd: "/w"}
+	dir := strings.TrimSuffix(a.TranscriptPath(s), ".jsonl") + "/subagents"
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent-a.meta.json"), []byte(`{"toolUseId":"call"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "agent-a.jsonl")
+	for _, tc := range []struct {
+		name, tail string
+		want       apppb.SubagentState
+	}{
+		{"running", `{"type":"assistant","uuid":"a","isSidechain":true,"message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{}}],"stop_reason":"tool_use"}}` + "\n", 0},
+		{"interrupted", `{"type":"user","uuid":"u","isSidechain":true,"message":{"content":"[Request interrupted by user]"}}` + "\n", apppb.SubagentState_SUBAGENT_STATE_STOPPED},
+		{"finished", `{"type":"assistant","uuid":"a","isSidechain":true,"message":{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}` + "\n", apppb.SubagentState_SUBAGENT_STATE_DONE},
+		{"partial", `{"type":"user","uuid":"u","isSidechain":true,"message":{"content":"[Request interrupted by user]"}}`, 0},
+		{"resumed", `{"type":"user","uuid":"u","isSidechain":true,"message":{"content":"continue"}}` + "\n", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The oversized earlier line must not be decoded or retained.
+			data := strings.Repeat("x", subagentEndBytes*2) + "\n" + tc.tail
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				got, err := a.SubagentState(t.Context(), s, "call")
+				if err != nil || got != tc.want {
+					t.Fatalf("state %v, error %v; want %v", got, err, tc.want)
+				}
+			}
+		})
+	}
+	if got, err := a.SubagentState(t.Context(), s, "missing"); err != nil || got != 0 {
+		t.Fatalf("missing: %v, %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := a.SubagentState(ctx, s, "call"); err == nil {
+		t.Fatal("ignored cancellation")
+	}
+}

@@ -236,6 +236,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capUsage) && has(capLinewise)
 	case reflect.TypeFor[app.Reattacher]():
 		return has(capReattach)
+	case reflect.TypeFor[app.SubagentTracking]():
+		return has(capSubagentState)
 	case reflect.TypeFor[app.Delegating]():
 		return has(capSubagent)
 	case reflect.TypeFor[app.Engine]():
@@ -422,6 +424,12 @@ func (p *Plugin) Subagent(ctx context.Context, s app.SessionRef, call string) ([
 	var got apppb.PluginSubagentResult
 	err := p.call(ctx, "subagent", &apppb.PluginSubagentRequest{Session: sessionOut(s), Call: call}, &got)
 	return got.GetItems(), got.GetOk(), err
+}
+
+func (p *Plugin) SubagentState(ctx context.Context, s app.SessionRef, call string) (apppb.SubagentState, error) {
+	var got apppb.PluginSubagentResult
+	err := p.call(ctx, "subagent", &apppb.PluginSubagentRequest{Session: sessionOut(s), Call: call, StateOnly: true}, &got)
+	return got.GetState(), err
 }
 
 func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task string, at int64, max int) (app.Printed, bool, error) {

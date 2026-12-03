@@ -125,6 +125,10 @@ func (testAgent) Reattach(_ context.Context, s app.SessionRef, out app.Output) e
 	return out.Live(app.Live{Item: &apppb.Item{Id: "again-" + s.Native}})
 }
 
+func (testAgent) SubagentState(context.Context, app.SessionRef, string) (apppb.SubagentState, error) {
+	return apppb.SubagentState_SUBAGENT_STATE_STOPPED, nil
+}
+
 func (testAgent) Subagent(_ context.Context, _ app.SessionRef, call string) ([]*apppb.Item, bool, error) {
 	switch call {
 	case "none":
@@ -344,13 +348,16 @@ func TestAPluginHasOnlyWhatItDeclares(t *testing.T) {
 func TestReattachSubagentAndServeRunThroughThePlugin(t *testing.T) {
 	p := start(t)
 	for _, c := range []reflect.Type{
-		reflect.TypeFor[app.Reattacher](), reflect.TypeFor[app.Delegating](), reflect.TypeFor[app.Engine](),
+		reflect.TypeFor[app.Reattacher](), reflect.TypeFor[app.Delegating](), reflect.TypeFor[app.SubagentTracking](), reflect.TypeFor[app.Engine](),
 	} {
 		if !p.Declares(c) {
 			t.Fatalf("%v not declared", c)
 		}
 	}
 
+	if state, err := p.SubagentState(t.Context(), app.SessionRef{ID: "s"}, "c1"); err != nil || state != apppb.SubagentState_SUBAGENT_STATE_STOPPED {
+		t.Fatalf("subagent state: %v, %v", state, err)
+	}
 	items, ok, err := p.Subagent(t.Context(), app.SessionRef{ID: "s"}, "c1")
 	if err != nil || !ok || len(items) != 1 || items[0].GetId() != "sub-c1" {
 		t.Fatalf("subagent: %v %v %v", items, ok, err)
