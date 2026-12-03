@@ -122,12 +122,21 @@ func fakeEngine() {
 				}})
 				continue
 			}
-			if strings.Contains(text, "near the limit") {
+			limits := func() {
 				var info any
 				_ = json.Unmarshal([]byte(limitEvent), &info)
 				emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": info})
 			}
+			// "late" says the limits after the model stopped, before the
+			// turn closes, as Claude Code may.
+			near, late := strings.Contains(text, "near the limit"), strings.Contains(text, "late")
+			if near && !late {
+				limits()
+			}
 			say(fmt.Sprintf("message %d", messages), "end_turn", "")
+			if near && late {
+				limits()
+			}
 			emit(map[string]any{"type": "result", "subtype": "success", "modelUsage": map[string]any{"claude-fake": map[string]any{"contextWindow": fakeWindow}}})
 		}
 	}
@@ -238,6 +247,20 @@ func TestEngineReportsWhatItSeesOfItsPlansLimits(t *testing.T) {
 	got := serveAs(t, a, caller, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("near the limit")}})
 	if got.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || len(seen) != 3 ||
 		seen[0].GetId() != "five_hour" || seen[0].GetUsedFraction() != 0.4 {
+		t.Fatalf("limits %v, answer %+v", seen, got)
+	}
+}
+
+func TestEngineReportsLimitsSaidAfterTheModelStopped(t *testing.T) {
+	a := newEngine(t)
+	var seen []*apppb.LimitWindow
+	caller := callerA
+	caller.Limits = func(_ context.Context, windows []*apppb.LimitWindow) error {
+		seen = append(seen, windows...)
+		return nil
+	}
+	got := serveAs(t, a, caller, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("near the limit, said late")}})
+	if got.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || len(seen) != 3 {
 		t.Fatalf("limits %v, answer %+v", seen, got)
 	}
 }

@@ -298,7 +298,11 @@ func (a *answering) finish(ctx context.Context) {
 			a.r.unclosed = true
 			return
 		case f := <-a.r.frames:
-			if f.Type == "result" {
+			switch f.Type {
+			case "rate_limit_event":
+				// Claude Code may say its plan's limits after the model stopped.
+				a.observe(f.Limits)
+			case "result":
 				a.learn(f)
 				return
 			}
