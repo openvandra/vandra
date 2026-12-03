@@ -19,6 +19,7 @@ import {
   SessionState,
   type Share,
   transcriptLog,
+  turnId,
   turnsCollection,
 } from "@vandra/app";
 import {
@@ -794,6 +795,9 @@ export function SessionView({
                               {notice.failed ? (
                                 <TurnFailure
                                   outcome={session.lastTurn!}
+                                  via={nameVia(
+                                    records.find((r) => r.id === turnId(session.turns))?.via,
+                                  )}
                                   title={t(notice.key)}
                                   onChooseModel={() => setModelOpen(true)}
                                   onStop={() =>

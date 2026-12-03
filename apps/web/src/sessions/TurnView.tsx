@@ -461,7 +461,11 @@ export const TurnView = memo(function TurnView({
   const tasks = useContext(TasksContext);
   const via = useContext(NameVia)(row.via);
   const failed = row.error !== undefined && (
-    <TurnFailure outcome={row.failure ?? { error: row.error, code: "", providerName: "" }} />
+    <TurnFailure
+      outcome={row.failure ?? { error: row.error, code: "", providerName: "" }}
+      // With nothing shown, no footer says where its requests left from.
+      via={row.entries.length === 0 ? via : undefined}
+    />
   );
   // A turn that failed before its agent showed anything is only why.
   if (failed && row.entries.length === 0) return failed;

@@ -1,17 +1,21 @@
 import type { TurnOutcome } from "@vandra/app";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { MessageError } from "@/components/message-error";
 import { Button } from "@/components/ui/button";
 import { t } from "../shared/messages.ts";
+import type { ViaName } from "./turnVia.ts";
 
 export function TurnFailure({
   outcome,
   onChooseModel,
   onStop,
   title,
+  via,
   ...props
 }: Omit<ComponentProps<typeof MessageError>, "title" | "description"> & {
   title?: string;
+  // via is where the failed turn's model requests left from, if bridged.
+  via?: ViaName | undefined;
   outcome: Pick<TurnOutcome, "error" | "code" | "providerName">;
   onChooseModel?: (() => void) | undefined;
   onStop?: (() => void) | undefined;
@@ -35,13 +39,14 @@ export function TurnFailure({
                 ? t("turn.earlierWork")
                 : (title ?? t("turn.failed"))
       }
-      description={
+      description={withVia(
         provider
           ? outcome.providerName || undefined
           : earlier || model || bridge
             ? undefined
-            : outcome.error && <span className="whitespace-pre-wrap">{outcome.error}</span>
-      }
+            : outcome.error && <span className="whitespace-pre-wrap">{outcome.error}</span>,
+        via,
+      )}
       action={
         recover ? (
           <Button size="sm" variant="outline" onClick={recover}>
@@ -52,5 +57,19 @@ export function TurnFailure({
         )
       }
     />
+  );
+}
+
+// withVia says, under what a failure says, where its requests left from.
+function withVia(said: ReactNode, via: ViaName | undefined): ReactNode {
+  if (!via) return said;
+  const where = t("turn.viaTooltip", { where: via.full });
+  return said ? (
+    <>
+      {said}
+      <span className="block">{where}</span>
+    </>
+  ) : (
+    where
   );
 }

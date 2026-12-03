@@ -202,6 +202,7 @@ export function rows(
           state: "error",
           error,
           failure: record.outcome,
+          ...(record.via ? { via: record.via } : {}),
           entries: [],
         });
       return;

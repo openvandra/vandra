@@ -7,6 +7,7 @@ import {
   TurnSchema,
   TurnStatus,
   TurnUsageSchema,
+  TurnViaSchema,
   turnId,
 } from "@vandra/app";
 import { describe, expect, it } from "vitest";
@@ -231,6 +232,19 @@ describe("failed turns", () => {
       ...(prompt ? { prompt, unrecorded: true } : {}),
     });
   const prompt = (n: bigint, at: number): Entry => ({ ...user(`prompt:${turnId(n)}`, at) });
+
+  it("keep where a bridged turn's requests left from when it failed before showing anything", () => {
+    const via = create(TurnViaSchema, { node: "n2", agent: "claude", provider: "acct" });
+    const s = create(SessionSchema, { state: SessionState.IDLE, turns: 2n });
+    const records = [{ ...failed(1n, 0, "overloaded", "go"), via }, failed(2n, 1, "done")];
+    const out = rows([prompt(1n, 0), user("u2", 1)], s, records, 0n, epoch);
+    const row = out.find((r) => r.kind === "turn");
+    expect(row?.kind === "turn" && [row.state, row.entries.length, row.via]).toEqual([
+      "error",
+      0,
+      via,
+    ]);
+  });
 
   it("say why each failed, those before the agent showed anything too, but the latest", () => {
     const s = create(SessionSchema, {
