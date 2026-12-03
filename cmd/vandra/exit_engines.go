@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"reflect"
@@ -62,9 +61,8 @@ func openExitEngines(ctx context.Context, dir, providers string) (*exitEngines, 
 		seen := map[string]bool{}
 		for _, entry := range e.providers {
 			p := entry.Provider
-			u, err := url.Parse(p.BaseURL)
-			if entry.Agent != "claude" && entry.Agent != "codex" || !exit.ValidProviderID(p.ID) || seen[entry.Agent+":"+p.ID] || p.Kind != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || len(p.BaseURL) > 2048 || len(p.Models) > 32 || p.SecretFile == "" {
-				return nil, errors.New("invalid Exit endpoint provider")
+			if !validExitProvider(entry) || seen[entry.Agent+":"+p.ID] {
+				return nil, errors.New("invalid Exit provider")
 			}
 			seen[entry.Agent+":"+p.ID] = true
 		}
@@ -89,7 +87,7 @@ func openExitEngines(ctx context.Context, dir, providers string) (*exitEngines, 
 			continue
 		}
 		for _, entry := range e.providers {
-			if entry.Agent == id && !slices.Contains(p.ProviderDialects(), entry.Provider.Dialect) {
+			if entry.Agent == id && ((entry.Provider.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT && !p.ClaudeAccount()) || (entry.Provider.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT && !slices.Contains(p.ProviderDialects(), entry.Provider.Dialect))) {
 				p.Close()
 				e.close()
 				return nil, fmt.Errorf("%s cannot use provider dialect %s", id, entry.Provider.Dialect)

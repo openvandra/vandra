@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
 )
 
@@ -75,5 +76,24 @@ func TestExitProviderRejectsUnboundedKeysWithoutChangingThem(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil || info.Size() != (8<<10)+1 {
 		t.Fatal("key file was changed")
+	}
+}
+
+func TestExitProviderConfigurationNeverLendsBridges(t *testing.T) {
+	endpoint := exitProvider{Agent: "codex", Provider: bridge.Provider{ID: "aaaaaaaaaaaaaaaaaaaaaaaaaa", Name: "Synthetic", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, BaseURL: "https://model.invalid/v1", Dialect: "openai.responses", SecretFile: "/synthetic/key"}}
+	if !validExitProvider(endpoint) {
+		t.Fatal("endpoint refused")
+	}
+	account := exitProvider{Agent: "claude", Provider: bridge.Provider{ID: endpoint.Provider.ID, Name: "Synthetic account", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, SecretFile: "/synthetic/token"}}
+	if !validExitProvider(account) {
+		t.Fatal("Claude account refused")
+	}
+	account.Agent = "codex"
+	if validExitProvider(account) {
+		t.Fatal("Claude account offered to Codex")
+	}
+	endpoint.Provider.Kind = apppb.ProviderKind_PROVIDER_KIND_BRIDGE
+	if validExitProvider(endpoint) {
+		t.Fatal("bridge lent onward")
 	}
 }

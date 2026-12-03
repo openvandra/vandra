@@ -73,7 +73,9 @@ This file contains at most 32 descriptors, each scoped to an agent:
 ]
 ```
 
-`Kind: 1` means an endpoint, never another bridge. The dialect must be one
+`Kind: 1` means an endpoint. Claude account providers use `Kind: 2`, with
+`Agent: "claude"`, an empty `BaseURL` and `Dialect`, and the path to the
+person-provided setup-token in `SecretFile`. A bridge can never be lent. The dialect must be one
 that the agent declares. Keep the provider file and secret file private to
 the container user. Then offer `--entry codex:aaaaaaaaaaaaaaaaaaaaaaaaaa`. Agent sign-in
 credentials remain owned and managed by the native CLIs.

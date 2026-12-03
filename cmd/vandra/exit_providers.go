@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/Bowl42/vandra/internal/exit"
 )
 
 func (e *exitEngines) Resolve(_ context.Context, agent, id string) (*bridge.Provider, error) {
@@ -42,4 +45,24 @@ func (e *exitEngines) Stored(context.Context) []*apppb.Provider {
 }
 func (e *exitEngines) BridgeLimits(string, *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
 	return nil
+}
+
+func validExitProvider(entry exitProvider) bool {
+	p := entry.Provider
+	if entry.Agent != "claude" && entry.Agent != "codex" || !exit.ValidProviderID(p.ID) || !keywire.ValidName(p.Name) || p.Name == "" || p.SecretFile == "" || len(p.Models) > 32 {
+		return false
+	}
+	for _, model := range p.Models {
+		if model == "" || len(model) > 128 {
+			return false
+		}
+	}
+	switch p.Kind {
+	case apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
+		return entry.Agent == "claude" && p.BaseURL == "" && p.Dialect == ""
+	case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
+		u, err := url.Parse(p.BaseURL)
+		return err == nil && u.Host != "" && u.User == nil && u.Fragment == "" && (u.Scheme == "http" || u.Scheme == "https") && len(p.BaseURL) <= 2048 && p.Dialect != ""
+	}
+	return false
 }
