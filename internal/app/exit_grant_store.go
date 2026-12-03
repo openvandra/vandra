@@ -72,6 +72,15 @@ func exitPeerGrant(tx state.Tx, peer keywire.Peer) (*apppb.ExitGrant, error) {
 	return g, nil
 }
 
+// Exit guests may invoke only bridge.turn and bridges.engines, scoped to
+// their entries. keywire state itself replies before application dispatch to
+// Info (protocol versions, frame/operation limits, outcome epoch) and
+// unsupported envelope versions (Failure code "version", message naming the supported version, plus
+// the supported-version list).
+// These generic transport replies are the only exceptions; they grant
+// no access to application state, logs, blobs, commands or other channels.
+// Unknown command outcomes also have a generic keywire response (unknown plus
+// outcome epoch), but Authorize refuses these through its existing public hook.
 func (a *App) checkExitPeer(ctx context.Context, peer keywire.Peer, open *apppb.EngineOpen) error {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		g, err := exitPeerGrant(tx, peer)

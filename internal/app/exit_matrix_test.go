@@ -1,0 +1,200 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+// Exercise the registered application surface with a real redeemed identity.
+func TestExitOperationRefusalMatrix(t *testing.T) {
+	f := exitHost(t)
+	kp, share, peer := f.redeem(t)
+	cl := f.client(t, kp, share)
+	queries := []string{
+		listSessionsQuery,
+		readSessionQuery,
+		transcriptFromQuery,
+		transcriptBackQuery,
+		partyQuery,
+		actQuery,
+		searchQuery,
+		filesQuery,
+		inviteQuery,
+		handoffQuery,
+		httpsQuery,
+		"relays",
+		"relays.set",
+		connectCloudflareQuery,
+		disconnectCloudflareQuery,
+		cancelCloudflareQuery,
+		"network.rename",
+		lanQuery,
+		updateCheckQuery,
+		updateInstallQuery,
+		updateSetQuery,
+		browserOpenQuery,
+		browserActQuery,
+		browserDownloadQuery,
+		browserSelectedQuery,
+		browserClipboardQuery,
+		browserCheckQuery,
+		browserFrameableQuery,
+		passwordQuery,
+		"admission.configure",
+		dirsQuery,
+		worktreesQuery,
+		branchQuery,
+		changesQuery,
+		addWorktreeQuery,
+		openQuery,
+		releaseQuery,
+		providerModelsQuery,
+		providerCatalogQuery,
+		providerResolveQuery,
+		"provider.cleanup",
+		stampsQuery,
+		pullQuery,
+		changedQuery,
+		sharedRelaysQuery,
+		relaysChangedQuery,
+		sharedVoiceQuery,
+		voiceChangedQuery,
+		sharedDefaultsQuery,
+		defaultsChangedQuery,
+		voiceReachQuery,
+		sharedCloudflareQuery,
+		cloudflareChangedQuery,
+		buildQuery,
+		"exit.offer",
+		"exit.revoke",
+		"exit.add",
+		"exit.remove",
+		"exit.engines",
+		"exits.shared",
+		"share.invite",
+		"share.revoke",
+		"shared.add",
+		"shared.remove",
+		"share.files",
+		"share.changes",
+	}
+	for _, name := range queries {
+		t.Run("query/"+name, func(t *testing.T) { _, err := cl.Query(f.ctx, name, nil); mustRefuseExit(t, err) })
+	}
+	commands := []string{deliverCommand, "review.answer", "share.send", "share.unqueue", "share.editQueued", "share.cancel", "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue"}
+	for name := range f.app.commands() {
+		commands = append(commands, name)
+	}
+	for i, name := range commands {
+		t.Run("command/"+name, func(t *testing.T) { err := cl.Command(f.ctx, [16]byte{byte(i + 1)}, name, nil); mustRefuseExit(t, err) })
+	}
+	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, "voice.dictate", "agent.signIn", voiceForwardChannel} {
+		t.Run("channel/"+name, func(t *testing.T) {
+			ch, err := cl.OpenChannel(f.ctx, name, nil)
+			if err == nil {
+				_, err = ch.Recv(f.ctx)
+				_ = ch.Close()
+			}
+			mustRefuseExit(t, err)
+		})
+	}
+	for _, collection := range f.app.Collections() {
+		name := collection.Name
+		if collection.Prefix {
+			name += "synthetic"
+		}
+		if name == "" {
+			name = "sessions"
+		}
+		t.Run("state/"+name, func(t *testing.T) {
+			sub, err := cl.Subscribe(f.ctx, name, nil)
+			if err == nil {
+				_, err = sub.Next(f.ctx)
+				_ = sub.Close()
+			}
+			mustRefuseExit(t, err)
+		})
+	}
+	for _, prefix := range []string{transcriptPrefix, liveLogPrefix, operationLogPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
+		t.Run("logs/"+prefix, func(t *testing.T) {
+			sub, err := cl.SubscribeLog(f.ctx, prefix+"synthetic", state.LogFrom{})
+			if err == nil {
+				_, err = sub.Next(f.ctx)
+				_ = sub.Close()
+			}
+			mustRefuseExit(t, err)
+			_, err = cl.ReadLog(f.ctx, prefix+"synthetic", [16]byte{}, 0, 1)
+			mustRefuseExit(t, err)
+		})
+	}
+	for _, prefix := range []string{imagePrefix, subagentPrefix, faviconPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
+		t.Run("blob/"+prefix, func(t *testing.T) {
+			_, err := cl.ReadBlob(f.ctx, prefix+"synthetic", io.Discard, state.BlobRead{})
+			mustRefuseExit(t, err)
+		})
+	}
+	for _, prefix := range []string{uploadPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
+		t.Run("write/"+prefix, func(t *testing.T) {
+			_, err := cl.WriteBlob(f.ctx, prefix, bytes.NewReader([]byte("synthetic")), 9)
+			mustRefuseExit(t, err)
+		})
+	}
+	// keywire's generic replies are the documented exceptions, not authority.
+	if _, err := cl.Info(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, err := cl.Outcome(f.ctx, [16]byte{255})
+	mustRefuseExit(t, err)
+	conn, err := dialExit(f.ctx, f.offer, kp, share, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	rawCtx, cancel := context.WithTimeout(f.ctx, time.Second)
+	defer cancel()
+	st, err := conn.OpenStream(rawCtx)
+	if err == nil {
+		stop := context.AfterFunc(rawCtx, func() { st.Reset(keywire.CodeCancel) })
+		_, err = st.Read(make([]byte, 1))
+		stop()
+		st.Reset(keywire.CodeCancel)
+	}
+	mustRefuseExit(t, err)
+	for _, service := range []byte{keywire.FirstExtensionService + 1, 255} {
+		st, err := conn.OpenExtensionStream(rawCtx, service)
+		if err == nil {
+			stop := context.AfterFunc(rawCtx, func() { st.Reset(keywire.CodeCancel) })
+			_, err = st.Read(make([]byte, 1))
+			stop()
+			st.Reset(keywire.CodeCancel)
+		}
+		mustRefuseExit(t, err)
+	}
+}
+
+func TestExitUnlistedModelRefused(t *testing.T) {
+	f := exitHost(t)
+	kp, share, _ := f.redeem(t)
+	cl := f.client(t, kp, share)
+	for _, model := range []string{"synthetic-model", "unlisted-model"} {
+		text := ""
+		err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, nil, &apppb.BridgeTurn{Model: model, Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error { text += e.GetText(); return nil }, func(err error) error { return err })
+		if model == "synthetic-model" {
+			if err != nil || text == "" {
+				t.Fatalf("listed model refused: %v", err)
+			}
+		} else {
+			mustRefuseExit(t, err)
+			if text != "" {
+				t.Fatal("unlisted model ran")
+			}
+		}
+	}
+}

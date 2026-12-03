@@ -168,6 +168,7 @@ func Run(ctx context.Context, cfg Config) error {
 		Collections:  application.Collections(),
 		Limits:       app.Limits(),
 		OnRefused:    application.GuestRefused,
+		Authorize:    application.Authorize,
 		OnSubscribed: application.GuestSubscribed,
 	})
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
@@ -38,7 +39,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	t.Helper()
 	f, _ := newMessagingFixture(t, withBridges(t))
 	f.app.mu.Lock()
-	f.app.models["gate"] = []*apppb.Model{{Id: "synthetic-model", Name: "Synthetic Model"}}
+	f.app.models["gate"] = []*apppb.Model{{Id: "synthetic-model", Name: "Synthetic Model"}, {Id: "claude-x", Name: "Synthetic Messages Model"}}
 	f.app.mu.Unlock()
 	signer := keywire.NewSigner([32]byte{71})
 	network := keywire.GenesisNetwork(signer.Public(), Domain)
@@ -364,13 +365,14 @@ func TestExitCallerStoresPrivateIdentityOutsideState(t *testing.T) {
 	if _, _, ok := f.pair.roster.Admit(kp.Public); ok {
 		t.Fatal("Exit became a member")
 	}
-	for _, session := range []string{"synthetic-private-session", "synthetic-private-session"} {
+	for _, session := range []string{sidA, sidA} {
 		turn := &apppb.BridgeTurn{Conversation: session, Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}
 		err := caller.app.answerBridge(caller.ctx, &apppb.Provider{ExitId: e.Id, Engine: "gate"}, session, turn, func(ev *apppb.BridgeEvent) error {
 			if ev.GetText() == "" {
 				return nil
 			}
-			for _, secret := range []string{session, caller.app.sessionURI(session)} {
+			network, node := caller.app.self()
+			for _, secret := range []string{session, caller.app.sessionURI(session), uri.Network(network).String(), node.String()} {
 				if strings.Contains(ev.GetText(), secret) {
 					t.Fatalf("caller identity reached host: %s", ev.GetText())
 				}
@@ -665,4 +667,30 @@ func TestExitOfferRequiresBoundedCallerLabel(t *testing.T) {
 		_, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: label, Entries: []*apppb.ExitEntry{{Agent: "gate"}}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
 		mustRefuseExit(t, err)
 	}
+}
+
+func TestExitCancelledTurnReleasesSlot(t *testing.T) {
+	f := exitHost(t)
+	_, _, peer := f.redeem(t)
+	ctx, cancel := context.WithCancel(f.ctx)
+	_, finish, err := (exitAdapter{f.app}).Begin(ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 63 {
+		_, done, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer done(nil)
+	}
+	_, _, err = (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+	mustRefuseExit(t, err)
+	cancel()
+	finish(nil)
+	_, done, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+	if err != nil {
+		t.Fatal("cancelled slot not recovered", err)
+	}
+	done(nil)
 }

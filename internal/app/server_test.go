@@ -22,6 +22,7 @@ func openState(a *App, store state.Store) *state.State {
 		Store:        store,
 		Collections:  a.Collections(),
 		OnRefused:    a.GuestRefused,
+		Authorize:    a.Authorize,
 		OnSubscribed: a.GuestSubscribed,
 	})
 	if err != nil {

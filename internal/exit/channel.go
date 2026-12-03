@@ -2,6 +2,7 @@ package exit
 
 import (
 	"context"
+	"slices"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -38,6 +39,19 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	turn := &apppb.BridgeTurn{}
 	if err := proto.Unmarshal(b, turn); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed turn"}
+	}
+	// Own sign-in models are bounded by the advertised catalog. Endpoint
+	// providers may accept arbitrary model IDs when they declare no model list.
+	if peer.Role == keywire.RoleGuest && turn.Model != "" {
+		offered := false
+		if engine == nil {
+			offered = slices.ContainsFunc(h.Catalog.Models()[open.Agent], func(m *apppb.Model) bool { return m.Id == turn.Model })
+		} else {
+			offered = len(engine.Models) == 0 || slices.Contains(engine.Models, turn.Model)
+		}
+		if !offered {
+			return &state.Rejection{Code: "forbidden", Message: "model is not offered"}
+		}
 	}
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
 		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine)}
