@@ -504,7 +504,12 @@ export function SessionView({
   // (main), or under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
     <SessionComposer
-      {...(main ? { ref: composer } : {})}
+      {...(main
+        ? {
+            ref: composer,
+            focusOnOpen: !open && !sharing && !handingOff && !selecting && !modelOpen,
+          }
+        : {})}
       state={composerState}
       suggestions={
         <>

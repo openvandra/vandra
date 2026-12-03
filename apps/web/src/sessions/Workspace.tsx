@@ -59,6 +59,7 @@ import { observeStopped, stopAndArchive } from "./archive.ts";
 import { areaOf } from "./area.ts";
 import { projectPage } from "./barProjects.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
+import { ComposerFocusCovered } from "./composerFocus.ts";
 import { conversationShortcuts } from "./conversationShortcuts.ts";
 import { mentionConversations } from "./conversationSuggestions.ts";
 import { DevicesStep } from "./DevicesStep.tsx";
@@ -1094,7 +1095,17 @@ export function Workspace({
                               </Empty>
                             }
                           >
-                            {main}
+                            <ComposerFocusCovered
+                              value={
+                                searching ||
+                                adding !== null ||
+                                renaming !== undefined ||
+                                archiving !== undefined ||
+                                pairings.some(({ row }) => row.expiresMs > BigInt(Date.now()))
+                              }
+                            >
+                              {main}
+                            </ComposerFocusCovered>
                           </Suspense>
                         </LocalPathShowing.Provider>
                       </BridgeNodes>

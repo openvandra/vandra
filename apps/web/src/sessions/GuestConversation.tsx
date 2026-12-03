@@ -281,7 +281,7 @@ function GuestContent({
   // under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
     <SessionComposer
-      {...(main ? { ref: composer } : {})}
+      {...(main ? { ref: composer, focusOnOpen: !renaming && !archiving } : {})}
       state={composerState}
       status={view.running && stoppable ? "running" : "ready"}
       canSend={(text, files) => ready && canSend(session, view.queued.length, text, files)}

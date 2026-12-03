@@ -1,12 +1,14 @@
 import { LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useAgentAppMainCovered } from "@/components/agent-app/agent-app";
 import { MediaViewer, type MediaViewerLabels } from "@/components/media-viewer";
 import { Empty } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { ViewerTool } from "@/components/viewer";
 import { ViewerOverlay, type ViewerOverlayLabels } from "@/components/viewer-overlay";
 import { t } from "../shared/messages.ts";
+import { ComposerFocusCovered } from "./composerFocus.ts";
 import {
   type ConversationImage,
   conversationImages,
@@ -35,6 +37,8 @@ export function ImageOverlay({
   dock?: ReactNode;
   children: ReactNode;
 }) {
+  const covered = useContext(ComposerFocusCovered);
+  const panelCovered = useAgentAppMainCovered();
   const cache = useContext(ImagesContext);
   const show = useShow();
   const [opened, setOpened] = useState<ConversationImage>();
@@ -117,7 +121,9 @@ export function ImageOverlay({
 
   return (
     <OpenImageContext value={openImage}>
-      {children}
+      <ComposerFocusCovered value={covered || panelCovered || open}>
+        {children}
+      </ComposerFocusCovered>
       <ViewerOverlay
         open={open && opened !== undefined}
         onOpenChange={setOpen}

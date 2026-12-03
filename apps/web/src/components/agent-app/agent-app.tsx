@@ -2413,6 +2413,13 @@ function useAgentAppPanelBar(): HTMLElement | null {
   return React.useContext(PanelContext)?.bar ?? null
 }
 
+/** Whether a panel or the mobile sidebar covers the conversation. */
+function useAgentAppMainCovered() {
+  const panel = React.useContext(PanelContext)
+  const { isMobile, openMobile } = useSidebar()
+  return (isMobile && openMobile) || Boolean(panel?.open && (panel.expanded || panel.place !== "beside"))
+}
+
 /**
  * Expands the panel of the `AgentAppPanels` it is in, and back: for its
  * bar's actions. Beside the main area, over it, the main area narrowing
@@ -2524,6 +2531,7 @@ export {
   agentAppTitlebarControls,
   opensElsewhere,
   useAgentAppLayout,
+  useAgentAppMainCovered,
   useAgentAppPanelBar,
   useSidebarWidth,
 }

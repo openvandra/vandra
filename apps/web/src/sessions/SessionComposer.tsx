@@ -4,7 +4,9 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useImperativeHandle,
   useRef,
@@ -31,7 +33,7 @@ import { FieldError } from "@/components/ui/field";
 import type { MessageFile } from "../node/keptCommands.ts";
 import { contentLang } from "../shared/contentLang.ts";
 import { t } from "../shared/messages.ts";
-import { askToNotify } from "../shared/shell.ts";
+import { askToNotify, desktopWindow } from "../shared/shell.ts";
 import {
   attachmentsOf,
   chips,
@@ -43,6 +45,7 @@ import {
   useUploads,
 } from "./attachments.ts";
 import { ComposerDictation, useVoice } from "./ComposerDictation.tsx";
+import { ComposerFocusCovered } from "./composerFocus.ts";
 import { draftGeneration, keepDraft, takeDraft } from "./drafts.ts";
 import { MentionLook } from "./MentionLook.tsx";
 import { markdownProps } from "./markdownProps.ts";
@@ -167,6 +170,7 @@ function OwnSessionComposer({
 function SessionComposerBox({
   state,
   ref,
+  focusOnOpen = false,
   status,
   canSend,
   onSend,
@@ -188,6 +192,7 @@ function SessionComposerBox({
 }: {
   state: ComposerState;
   ref?: Ref<SessionComposerHandle>;
+  focusOnOpen?: boolean;
   status: ComposerStatus;
   // canSend says whether text, with files files, can be sent.
   canSend: (text: string, files: number) => boolean;
@@ -239,6 +244,14 @@ function SessionComposerBox({
   // The directory of a new conversation being picked to mention.
   const [starting, setStarting] = useState<string>();
   const actions = useRef<ComposerActions>(null);
+  const covered = useContext(ComposerFocusCovered);
+  const focusOnMount = useEffectEvent(() => {
+    if (focusOnOpen && desktopWindow() && !covered && (!request || aside)) actions.current?.focus();
+  });
+  // A keyed conversation opens once. Closing an overlay has its own focus restoration.
+  useEffect(() => {
+    focusOnMount();
+  }, []);
   // The draft an edit took the place of.
   const beforeEdit = useRef<ComposerValue>([]);
   useImperativeHandle(ref, () => ({
