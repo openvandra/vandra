@@ -26,6 +26,7 @@ func TestNodeProbeTellsOnlyItsOwnPageWhichNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(password.plugin.Close)
 	ask := func(lan bool, remote, host, origin string) (probeAnswer, *httptest.ResponseRecorder) {
 		r := httptest.NewRequest(http.MethodGet, "/vandra", nil)
 		r.RemoteAddr, r.Host = remote, host

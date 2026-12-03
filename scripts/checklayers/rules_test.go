@@ -8,6 +8,10 @@ func TestGoImportAllowed(t *testing.T) {
 		from, to string
 		want     bool
 	}{
+		{m + "internal/admission", m + "internal/node", false},
+		{m + "internal/admission", m + "internal/app", false},
+		{m + "internal/node", m + "internal/admission", true},
+		{m + "cmd/vandra", m + "internal/admission", true},
 		{m + "internal/exit", m + "internal/app", false},
 		{m + "internal/exit", m + "internal/app/codex", false},
 		{m + "internal/exit", m + "internal/bridge", true},

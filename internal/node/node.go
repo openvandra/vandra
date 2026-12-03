@@ -24,6 +24,7 @@ import (
 	"github.com/Bowl42/keywire/go/nodekit"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/keywire/go/state/sqlitestore"
+	"github.com/Bowl42/vandra/internal/admission"
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/node/transcriptcache"
 	"github.com/Bowl42/vandra/internal/webui"
@@ -43,6 +44,8 @@ const appName = "vandra"
 const presenceService = 17
 
 type Config struct {
+	// AdmissionPlugins enables external admission verifiers.
+	AdmissionPlugins []AdmissionPlugin
 	// Dir holds the Node's identity, paired devices and state.
 	Dir string
 	// Scratch holds the directories of sessions in no project, by day;
@@ -212,12 +215,19 @@ func Run(ctx context.Context, cfg Config) error {
 		application.Home = filepath.Clean(home)
 	}
 
+	if len(cfg.AdmissionPlugins) >= maxAdmissionPlugins {
+		return errors.New("node: too many admission plugins")
+	}
 	waiting := &pairings{wait: pairingAppears}
 	waiting.init()
 	publishState(ctx, application, devs, waiting, cfg)
 	password, err := loadEntry(cfg.Dir)
 	if err != nil {
-		return err
+		cfg.Log.Error("password admission plugin unavailable", "err", err)
+		password = &entry{}
+	}
+	if password.plugin != nil {
+		defer password.plugin.Close()
 	}
 	hub := newPairingHub(waiting, password, devs, cfg.Log, func() {
 		// A device just let in pulls a record it can dial: one paired
@@ -234,6 +244,21 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		printOut("%s. Code: %s. Allow it in Vandra or with `vandra pair allow %s`.\n", who, p.Code, p.Code)
 	})
+	seenAdmission := map[string]bool{"password": true}
+	for _, spec := range cfg.AdmissionPlugins {
+		if seenAdmission[spec.ID] {
+			return fmt.Errorf("node: duplicate admission plugin %q", spec.ID)
+		}
+		seenAdmission[spec.ID] = true
+		plugin, err := admission.Start(ctx, spec.ID, spec.Argv, filepath.Join(cfg.Dir, "admission", spec.ID))
+		if err != nil {
+			cfg.Log.Error("admission plugin unavailable", "plugin", spec.ID, "err", err)
+			continue
+		}
+		defer plugin.Close()
+		hub.admission.plugins = append(hub.admission.plugins, &admissionVerifier{plugin: plugin, enabled: func() bool { return true }})
+	}
+
 	// A fresh invite at startup, to print below, where there is somewhere
 	// to print it.
 	var startupInvite keywire.Invite

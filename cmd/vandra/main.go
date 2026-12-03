@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Bowl42/vandra/internal/node"
 	"github.com/Bowl42/vandra/internal/webui"
@@ -89,6 +90,8 @@ func main() {
 		err = runHold()
 	case browserPipeCommand:
 		err = runBrowserPipe(os.Args[2:])
+	case "admission-plugin":
+		err = runAdmissionPlugin(os.Args[2:])
 	case pluginCommand:
 		err = runAgentPlugin(os.Args[2:])
 	default:
@@ -164,6 +167,8 @@ func runNode(args []string) error {
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
 	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
+	admissions := new(stringFlags)
+	fl.Var(admissions, "admission-plugin", "an admission plugin to enable, as id=command (repeatable)")
 	plugins := new(stringFlags)
 	fl.Var(plugins, "plugin", "an external agent plugin to offer, as id=command (repeatable)")
 	acps := new(stringFlags)
@@ -217,6 +222,14 @@ func runNode(args []string) error {
 	}
 	if cfg.BrowserPipe, err = browserPipe(); err != nil {
 		return err
+	}
+	for _, spec := range *admissions {
+		id, command, ok := strings.Cut(spec, "=")
+		argv := strings.Fields(command)
+		if !ok || id == "" || id == "password" || len(argv) == 0 {
+			return fmt.Errorf("invalid admission plugin %q", spec)
+		}
+		cfg.AdmissionPlugins = append(cfg.AdmissionPlugins, node.AdmissionPlugin{ID: id, Argv: argv})
 	}
 	return updatedExit(ctx, node.Run(ctx, cfg))
 }

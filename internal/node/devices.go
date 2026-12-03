@@ -49,14 +49,16 @@ type seenTime struct{ current, stored int64 }
 
 // Device is a roster member and the last time it connected.
 type Device struct {
-	Key        string `json:"key"`
-	Name       string `json:"name"`
-	OS         string `json:"os,omitempty"`
-	PairedMs   int64  `json:"paired_ms"`
-	ExpiresMs  int64  `json:"expires_ms"`
-	LastSeenMs int64  `json:"last_seen_ms,omitempty"`
-	App        bool   `json:"app,omitempty"`
-	Temporary  bool   `json:"temporary,omitempty"`
+	AdmissionPlugin  string `json:"admission_plugin,omitempty"`
+	AdmissionSubject string `json:"admission_subject,omitempty"`
+	Key              string `json:"key"`
+	Name             string `json:"name"`
+	OS               string `json:"os,omitempty"`
+	PairedMs         int64  `json:"paired_ms"`
+	ExpiresMs        int64  `json:"expires_ms"`
+	LastSeenMs       int64  `json:"last_seen_ms,omitempty"`
+	App              bool   `json:"app,omitempty"`
+	Temporary        bool   `json:"temporary,omitempty"`
 	// Node names the owner whose record identifies this app.
 	Node string `json:"node,omitempty"`
 	// NodeKey is that Node's static key, in hex.
@@ -136,8 +138,9 @@ func (d *devices) sorted() []Device {
 	}
 	list := make([]Device, 0, len(members))
 	for _, m := range members {
-		os := metaOS(m.Meta)
-		dev := Device{Key: m.Key.String(), Name: m.Name, OS: os, PairedMs: int64(m.Seq), ExpiresMs: int64(m.ExpiresMs), LastSeenMs: d.seenKeys[m.Key].current, App: m.Key == d.app || m.Name == appDeviceName, Temporary: m.Temporary}
+		meta := decodeDeviceMeta(m.Meta)
+		os := meta.OS
+		dev := Device{AdmissionPlugin: meta.AdmissionPlugin, AdmissionSubject: meta.AdmissionSubject, Key: m.Key.String(), Name: m.Name, OS: os, PairedMs: int64(m.Seq), ExpiresMs: int64(m.ExpiresMs), LastSeenMs: d.seenKeys[m.Key].current, App: m.Key == d.app || m.Name == appDeviceName, Temporary: m.Temporary}
 		if o, ok := owners[m.Key.String()]; ok {
 			dev.App = true
 			dev.Node, dev.NodeKey = o.Name, o.NoiseKey.String()

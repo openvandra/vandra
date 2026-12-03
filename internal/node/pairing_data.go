@@ -12,8 +12,10 @@ import (
 // MaxPairData; this is Vandra's encoding of it, and the web client mirrors
 // it.
 type pairData struct {
-	OS       string `json:"os,omitempty"`
-	Password string `json:"password,omitempty"`
+	Admission string `json:"admission,omitempty"`
+	Evidence  []byte `json:"evidence,omitempty"`
+	OS        string `json:"os,omitempty"`
+	Password  string `json:"password,omitempty"`
 }
 
 // encodePairData encodes d for keywire.PairRequest.Data.

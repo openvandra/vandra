@@ -2,9 +2,12 @@ package node
 
 import (
 	"errors"
+	"github.com/Bowl42/vandra/internal/admission"
+	"os"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app"
@@ -42,82 +45,126 @@ func TestAKnockWithTheNodesPasswordIsLetInAtOnce(t *testing.T) {
 	if member, _ := published.manager.Standing(kp.Public.String()); !member {
 		t.Fatal("let in by password, yet not a member")
 	}
+	found := false
+	for _, d := range deviceList(t, n.dir) {
+		if d.Key == kp.Public.String() {
+			found = d.AdmissionPlugin == "password" && d.AdmissionSubject == ""
+		}
+	}
+	if !found {
+		t.Fatal("password admission was not recorded")
+	}
 	if len(published.pending()) != 0 {
 		t.Fatal("a knock with the password waited for a person")
 	}
 }
 
-func TestPasswordRefusals(t *testing.T) {
-	n, published, url, set, e := passwordNode(t)
-	refused := func(why, password string) {
-		t.Helper()
-		kp, err := knock(t, n, url, password)
-		if err == nil {
-			t.Fatalf("%s: let in", why)
-		}
-		if member, _ := published.manager.Standing(kp.Public.String()); member {
-			t.Fatalf("%s: a member", why)
-		}
-		if len(published.pending()) != 0 {
-			t.Fatalf("%s: asked a person", why)
-		}
-	}
-	// None set: a knock bringing one is refused, not asked about.
-	refused("no password set", "open sesame")
-	for _, short := range []string{"short", strings.Repeat("x", maxPassword+1)} {
-		if _, err := set.SetPassword(short); !errors.Is(err, app.ErrPassword) {
-			t.Fatalf("password of %d bytes: %v", len(short), err)
-		}
-	}
-	if e.enabled() {
-		t.Fatal("a refused password was set")
-	}
-	if _, err := set.SetPassword("open sesame"); err != nil {
-		t.Fatal(err)
-	}
-	refused("wrong password", "open says me")
-
-	// Changed: the old one no longer opens.
-	if _, err := set.SetPassword("another one"); err != nil {
-		t.Fatal(err)
-	}
-	refused("old password", "open sesame")
-
-	// Taken away: none opens, and it is gone from the disk.
-	if on, err := set.SetPassword(""); err != nil || on {
-		t.Fatalf("off: %v %v", on, err)
-	}
-	refused("password taken away", "another one")
-	if again, err := loadEntry(n.dir); err != nil || again.enabled() {
-		t.Fatalf("after off, the file says %v %v", again.enabled(), err)
+func TestPasswordRequiresHumanApproval(t *testing.T) {
+	for _, mode := range []string{"disabled", "wrong", "changed", "cleared"} {
+		t.Run(mode, func(t *testing.T) {
+			n, published, url, set, e := passwordNode(t)
+			for _, invalid := range []string{"short", strings.Repeat("x", maxPassword+1)} {
+				if _, err := set.SetPassword(invalid); !errors.Is(err, app.ErrPassword) {
+					t.Fatalf("invalid password: %v", err)
+				}
+			}
+			if e.enabled() {
+				t.Fatal("invalid password enabled plugin")
+			}
+			password := "open sesame"
+			if mode != "disabled" {
+				if _, err := set.SetPassword(password); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch mode {
+			case "wrong":
+				password = "wrong guess"
+			case "changed":
+				if _, err := set.SetPassword("another one"); err != nil {
+					t.Fatal(err)
+				}
+			case "cleared":
+				if _, err := set.SetPassword(""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			kp, _ := keywire.GenerateKeypair()
+			c := client(t, n.network, kp)
+			done := make(chan error, 1)
+			go func() {
+				_, err := c.Pair(ctx(t), url, n.key, nil, keywire.PairRequest{Kind: keywire.PairDevice, Name: "Phone", Data: encodePairData(pairData{Password: password})}, nil)
+				done <- err
+			}()
+			eventually(t, func() bool { return len(published.pending()) == 1 })
+			if member, _ := published.manager.Standing(kp.Public.String()); member {
+				t.Fatal("plugin admitted invalid evidence")
+			}
+			published.manager.AnswerPairing(published.pending()[0].ID, true)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if member, _ := published.manager.Standing(kp.Public.String()); !member {
+				t.Fatal("human approval failed")
+			}
+			for _, d := range deviceList(t, n.dir) {
+				if d.AdmissionPlugin != "" || d.AdmissionSubject != "" {
+					t.Fatal("human approval recorded as plugin admission")
+				}
+			}
+		})
 	}
 }
 
-func TestWrongPasswordsStopEvenTheRightOneForAMinute(t *testing.T) {
+// The test executable serves the same shipped plugin as the command, in a
+// subprocess with synthetic state only.
+func init() {
+	if len(os.Args) == 3 && os.Args[1] == "admission-plugin" && os.Args[2] == "password" {
+		if admission.ServePassword(os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+}
+
+func TestStatusReadersDoNotOccupyPasswordVerifier(t *testing.T) {
 	e, err := loadEntry(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Unix(1000, 0)
-	e.now = func() time.Time { return now }
+	defer e.plugin.Close()
 	if err := e.change("open sesame"); err != nil {
 		t.Fatal(err)
 	}
-	for range entryTries {
-		if e.check("wrong guess") {
-			t.Fatal("a wrong password opened")
+	stop := make(chan struct{})
+	failed := make(chan struct{}, 8)
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					if !e.enabled() {
+						failed <- struct{}{}
+						return
+					}
+					runtime.Gosched()
+				}
+			}
+		})
+	}
+	defer func() { close(stop); readers.Wait() }()
+	for range 10 {
+		decision, err := e.plugin.Verify(t.Context(), admission.Verification{Evidence: []byte("open sesame"), DevicePublicKey: (keywire.Key{7}).String()})
+		if err != nil || !decision.Allow {
+			t.Fatalf("status readers interfered with verify: %+v %v", decision, err)
 		}
 	}
-	if e.check("open sesame") {
-		t.Fatal("the right password opened past the bound")
-	}
-	now = now.Add(time.Minute)
-	if !e.check("open sesame") {
-		t.Fatal("the right password refused a minute later")
-	}
-	// Kept across a restart, as its hash only.
-	again, err := loadEntry(e.dir)
-	if err != nil || !again.check("open sesame") {
-		t.Fatalf("after a restart: %v", err)
+	select {
+	case <-failed:
+		t.Fatal("status changed during verification")
+	default:
 	}
 }

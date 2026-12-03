@@ -126,6 +126,13 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 			case request == "devices":
 				b, _ := json.Marshal(devs.list())
 				_, _ = fmt.Fprintln(c, string(b))
+			case strings.HasPrefix(request, "revoke-plugin "):
+				count, err := devs.revokePlugin(strings.TrimPrefix(request, "revoke-plugin "))
+				if err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
+					return
+				}
+				_, _ = fmt.Fprintf(c, "revoked %d devices\n", count)
 			case strings.HasPrefix(request, "revoke "):
 				key, err := devs.revoke(strings.TrimPrefix(request, "revoke "))
 				if err != nil {

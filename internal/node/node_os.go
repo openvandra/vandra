@@ -9,8 +9,10 @@ import (
 )
 
 type deviceMetadata struct {
-	OS  string `json:"os,omitempty"`
-	App string `json:"app,omitempty"`
+	AdmissionPlugin  string `json:"admission_plugin,omitempty"`
+	AdmissionSubject string `json:"admission_subject,omitempty"`
+	OS               string `json:"os,omitempty"`
+	App              string `json:"app,omitempty"`
 }
 
 func osMeta(os string) []byte {

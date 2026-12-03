@@ -77,3 +77,30 @@ func (d *devices) revoke(prefix string) (string, error) {
 	}
 	return key.String(), nil
 }
+
+// revokePlugin removes the currently recorded devices admitted by id. It uses
+// the same roster revocation as an individual removal, including live peers.
+func (d *devices) revokePlugin(id string) (int, error) {
+	if id == "" || len(id) > 64 {
+		return 0, errors.New("invalid admission plugin id")
+	}
+	for _, c := range id {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return 0, errors.New("invalid admission plugin id")
+		}
+	}
+	count := 0
+	for _, dev := range d.list() {
+		if dev.AdmissionPlugin != id {
+			continue
+		}
+		if _, err := d.revoke(dev.Key); err != nil {
+			if errors.Is(err, errDeviceNotFound) {
+				continue
+			}
+			return count, fmt.Errorf("revoked %d devices: %w", count, err)
+		}
+		count++
+	}
+	return count, nil
+}

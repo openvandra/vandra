@@ -28,6 +28,9 @@ func facade(layer string) string { return module + "/internal/" + layer }
 // goImportAllowed reports whether package from may import package to.
 func goImportAllowed(from, to string) bool {
 	f, t := unit(from), unit(to)
+	if f == "admission" {
+		return t == "" || f == t
+	}
 	if t == "" || f == t {
 		return true
 	}

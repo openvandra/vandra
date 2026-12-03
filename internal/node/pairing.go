@@ -17,14 +17,14 @@ const handoffTTL = 5 * time.Minute
 
 // pairingHub decides every pairing: it holds the open invites and the
 // handoffs among them, gates knocks, waits for a person on the ones that
-// need one, and lets a knock that brings the Node password in without one.
+// need one, and delegates evidence to enabled admission plugins.
 type pairingHub struct {
-	invites  nodekit.Invites
-	gate     nodekit.KnockGate
-	waiting  *pairings
-	password *entry
-	devs     *devices
-	log      *slog.Logger
+	invites   nodekit.Invites
+	gate      nodekit.KnockGate
+	waiting   *pairings
+	admission *admissions
+	devs      *devices
+	log       *slog.Logger
 	// admitted flushes the published endpoints once a device is let in,
 	// so a device paired through a relay learns how to dial back.
 	admitted func()
@@ -45,22 +45,24 @@ type pairingHub struct {
 
 // newPairingHub wires the hub and builds its Approve.
 func newPairingHub(waiting *pairings, password *entry, devs *devices, log *slog.Logger, admitted func(), announce func(keywire.Pairing)) *pairingHub {
-	h := &pairingHub{waiting: waiting, password: password, devs: devs, log: log, admitted: admitted, announce: announce, handoffs: map[[16]byte]string{}}
+	h := &pairingHub{waiting: waiting, admission: &admissions{now: time.Now}, devs: devs, log: log, admitted: admitted, announce: announce, handoffs: map[[16]byte]string{}}
+	if password != nil && password.plugin != nil {
+		h.admission.plugins = append(h.admission.plugins, &admissionVerifier{plugin: password.plugin, enabled: password.enabled})
+	}
 	wrapped := h.gate.Wrap(h.answered)
 	h.approve = func(ctx context.Context, p keywire.Pairing) keywire.Approval {
 		if p.Method == keywire.PairKnock {
 			if p.Request.Kind != keywire.PairDevice && ctx.Value(trustedPairingRequest{}) != nil {
 				return keywire.Approval{}
 			}
-			// A knock that brings the Node's password needs no person and no gate.
-			if pw := decodePairData(p.Request.Data).Password; pw != "" {
-				if !h.password.check(pw) {
-					h.log.Info("knock with a wrong password", "key", p.Key.String())
-					return keywire.Approval{}
+			if id, subject, allow := h.admission.verify(ctx, p); allow {
+				h.log.Info("let in by admission plugin", "plugin", id, "key", p.Key.String())
+				meta := deviceMetadata{OS: decodePairData(p.Request.Data).OS, AdmissionPlugin: id, AdmissionSubject: subject}
+				encoded := encodeDeviceMeta(meta)
+				if len(encoded) <= keywire.MaxMeta {
+					h.admitted()
+					return keywire.Approval{Allow: true, Meta: encoded}
 				}
-				h.log.Info("let in by password", "key", p.Key.String())
-				h.admitted()
-				return keywire.Approval{Allow: true, Meta: deviceMeta(p.Request)}
 			}
 		}
 		// A handoff lets one device in without a person: the owner

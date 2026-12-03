@@ -134,16 +134,18 @@ func pairingPort(port, scheme string) uint64 {
 }
 
 type trustedPairingRequest struct{}
+type pairingOrigin struct{}
 
 func pairingWebSocket(network *keywire.Network, local func(*http.Request) bool, trusted trustedPairingHosts) http.Handler {
 	knocks := network.Knocks()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if local(r) {
-			knocks.ServeHTTP(w, r)
+			knocks.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), pairingOrigin{}, r.Header.Get("Origin"))))
 			return
 		}
 		if trusted.allows(r, false) {
 			ctx := context.WithValue(r.Context(), trustedPairingRequest{}, true)
+			ctx = context.WithValue(ctx, pairingOrigin{}, r.Header.Get("Origin"))
 			knocks.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}

@@ -22,10 +22,25 @@ func runDevices(args []string) error {
 	}
 	fl := flag.NewFlagSet(name, flag.ContinueOnError)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	var plugin *string
+	if revoke {
+		plugin = fl.String("plugin", "", "revoke all devices admitted by this admission plugin")
+	}
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
 	if revoke {
+		if *plugin != "" {
+			if fl.NArg() != 0 {
+				return errors.New("usage: vandra devices revoke [--dir DIR] --plugin <id>")
+			}
+			answer, err := node.Ask(*dir, "revoke-plugin "+*plugin)
+			if err != nil {
+				return err
+			}
+			fmt.Println(answer)
+			return nil
+		}
 		if fl.NArg() != 1 {
 			return errors.New("usage: vandra devices revoke [--dir DIR] <key prefix>")
 		}
