@@ -30,6 +30,8 @@ func (h *Host) Accept(ctx context.Context, q keywire.AcceptRequest) ([]byte, err
 	if err = h.file.save(h.records); err != nil {
 		r.Spent = false
 		r.Grant.Caller = nil
+		// The replacement may have reached disk; never redeem it again here.
+		r.Grant.Revoked = true
 		return nil, err
 	}
 	return token, nil

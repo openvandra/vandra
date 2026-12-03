@@ -21,7 +21,10 @@ type hostGrant struct {
 	Spent     bool
 }
 
-type grantFile struct{ path string }
+type grantFile struct {
+	path    string
+	syncDir func(*os.File) error
+}
 
 func (f grantFile) load() (map[string]*hostGrant, error) {
 	out := map[string]*hostGrant{}
@@ -87,5 +90,21 @@ func (f grantFile) save(records map[string]*hostGrant) error {
 	if err = file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), f.path)
+	if err = os.Rename(file.Name(), f.path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(f.path))
+	if err != nil {
+		return err
+	}
+	if f.syncDir != nil {
+		err = f.syncDir(dir)
+	} else {
+		err = dir.Sync()
+	}
+	closeErr := dir.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }

@@ -111,21 +111,17 @@ func (h *Host) Revoke(label string) error {
 		return errors.New("no such Exit grant")
 	}
 	r := h.records[id]
-	before := r.Grant.Revoked
 	r.Grant.Revoked = true
-	if err := h.file.save(h.records); err != nil {
-		r.Grant.Revoked = before
-		h.mu.Unlock()
-		return err
-	}
+	// End active turns before disk I/O; a failed save must not restore access.
 	for turn := range h.turns[id] {
 		turn.cancel()
 	}
+	saveErr := h.file.save(h.records)
 	share := [16]byte(r.Grant.Id)
 	tokens := h.tokens
 	h.mu.Unlock()
 	if tokens != nil {
 		tokens.CloseGuests(share)
 	}
-	return nil
+	return saveErr
 }

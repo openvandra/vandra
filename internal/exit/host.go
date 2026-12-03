@@ -24,7 +24,7 @@ type Host struct {
 type hostTurn struct{ cancel context.CancelFunc }
 
 func OpenHost(dir string) (*Host, error) {
-	f := grantFile{filepath.Join(dir, "grants.json")}
+	f := grantFile{path: filepath.Join(dir, "grants.json")}
 	records, err := f.load()
 	if err != nil {
 		return nil, err
