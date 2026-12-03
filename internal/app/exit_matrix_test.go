@@ -166,20 +166,33 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 	st, err := conn.OpenStream(rawCtx)
 	if err == nil {
 		stop := context.AfterFunc(rawCtx, func() { st.Reset(keywire.CodeCancel) })
-		_, err = st.Read(make([]byte, 1))
+		_, err = st.Write([]byte("synthetic"))
+		if err == nil {
+			_, err = st.Read(make([]byte, 1))
+		}
 		stop()
 		st.Reset(keywire.CodeCancel)
 	}
 	mustRefuseExit(t, err)
+	var reset *keywire.ResetError
+	if rawCtx.Err() != nil || !errors.As(err, &reset) || !reset.Remote {
+		t.Fatalf("raw service was not refused by host: %v", err)
+	}
 	for _, service := range []byte{keywire.FirstExtensionService + 1, 255} {
 		st, err := conn.OpenExtensionStream(rawCtx, service)
 		if err == nil {
 			stop := context.AfterFunc(rawCtx, func() { st.Reset(keywire.CodeCancel) })
-			_, err = st.Read(make([]byte, 1))
+			_, err = st.Write([]byte("synthetic"))
+			if err == nil {
+				_, err = st.Read(make([]byte, 1))
+			}
 			stop()
 			st.Reset(keywire.CodeCancel)
 		}
 		mustRefuseExit(t, err)
+		if rawCtx.Err() != nil {
+			t.Fatal("extension service was not refused")
+		}
 	}
 }
 

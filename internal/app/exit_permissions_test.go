@@ -79,6 +79,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	go RefuseRawStreams(f.ctx, net)
 	server := httptest.NewServer(net)
 	t.Cleanup(func() { f.stop(); _ = net.Close(); server.Close() })
 	f.app.ShareTokens = net

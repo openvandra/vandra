@@ -369,6 +369,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer func() { _ = network.Close() }()
+	go app.RefuseRawStreams(ctx, network)
 	publisher, err := discovery.NewPublisher(network, discovery.PublisherOptions{
 		OnError: func(url string, err error) { cfg.Log.Error("publishing discovery failed", "relay", url, "err", err) },
 	})
