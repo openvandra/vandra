@@ -33,7 +33,7 @@ type process struct {
 	next     uint64
 }
 
-func startProcess(ctx context.Context, id string, argv []string, dir string) (*process, error) {
+func startProcess(ctx context.Context, id string, argv []string, dir string, env []string) (*process, error) {
 	if !validID(id) {
 		return nil, errors.New("admission: invalid plugin id")
 	}
@@ -44,6 +44,8 @@ func startProcess(ctx context.Context, id string, argv []string, dir string) (*p
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = env
+
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -67,7 +69,7 @@ func startProcess(ctx context.Context, id string, argv []string, dir string) (*p
 		p.Close()
 		return nil, err
 	}
-	if p.identity.ID != id || p.identity.Name == "" || len(p.identity.Name) > 128 || !utf8.ValidString(p.identity.Name) || !slices.Equal(p.identity.Capabilities, []string{"knock"}) {
+	if p.identity.ID != id || p.identity.Name == "" || len(p.identity.Name) > 128 || !utf8.ValidString(p.identity.Name) || (!slices.Equal(p.identity.Capabilities, []string{"knock"}) && !slices.Equal(p.identity.Capabilities, []string{"knock", "http"})) {
 		p.Close()
 		return nil, errors.New("admission: unexpected plugin identity or capabilities")
 	}

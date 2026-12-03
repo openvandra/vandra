@@ -140,7 +140,11 @@ func pairingWebSocket(network *keywire.Network, local func(*http.Request) bool, 
 	knocks := network.Knocks()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if local(r) {
-			knocks.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), pairingOrigin{}, r.Header.Get("Origin"))))
+			ctx := context.WithValue(r.Context(), pairingOrigin{}, r.Header.Get("Origin"))
+			if pairingOverHTTPS(r) {
+				ctx = context.WithValue(ctx, trustedPairingRequest{}, true)
+			}
+			knocks.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 		if trusted.allows(r, false) {

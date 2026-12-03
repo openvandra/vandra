@@ -22,6 +22,7 @@ type Plugin struct {
 	ctx     context.Context
 	id      string
 	argv    []string
+	env     []string
 	dir     string
 	process *process
 	retry   time.Time
@@ -29,14 +30,17 @@ type Plugin struct {
 	now     func() time.Time
 	closed  atomic.Bool
 	enabled atomic.Bool
+	http    atomic.Bool
 }
 
 func Start(ctx context.Context, id string, argv []string, dir string) (*Plugin, error) {
-	child, err := startProcess(ctx, id, argv, dir)
+	env := pluginEnvironment(id)
+	child, err := startProcess(ctx, id, argv, dir, env)
 	if err != nil {
 		return nil, err
 	}
-	p := &Plugin{ctx: ctx, id: id, argv: append([]string(nil), argv...), dir: dir, process: child, delay: restartDelay, now: time.Now}
+	p := &Plugin{ctx: ctx, id: id, argv: append([]string(nil), argv...), env: env, dir: dir, process: child, delay: restartDelay, now: time.Now}
+	p.http.Store(len(child.identity.Capabilities) == 2)
 	if id == "password" {
 		on, err := child.PasswordStatus(ctx)
 		if err != nil {
@@ -86,7 +90,7 @@ func (p *Plugin) use(ctx context.Context, reset bool, call func(*process) error)
 		if p.now().Before(p.retry) {
 			return errBackoff
 		}
-		child, err := startProcess(p.ctx, p.id, p.argv, p.dir)
+		child, err := startProcess(p.ctx, p.id, p.argv, p.dir, p.env)
 		if err != nil {
 			p.failed()
 			return err
@@ -150,3 +154,5 @@ func (p *Plugin) SetPassword(ctx context.Context, password string) (bool, error)
 	})
 	return on, err
 }
+
+func (p *Plugin) SupportsHTTP() bool { return p.http.Load() }

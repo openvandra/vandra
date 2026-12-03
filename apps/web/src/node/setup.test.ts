@@ -69,6 +69,69 @@ it("passes the invite secret, application data and cancellation to keywire", asy
   expect(JSON.parse(new TextDecoder().decode(target.data))).toEqual(expect.any(Object));
 });
 
+it.each([
+  ["a".repeat(43), "ready"],
+  ["invalid-evidence", "unpaired"],
+])("shares OIDC setup and only knocks with valid evidence %s", async (evidence, kind) => {
+  const f = await paired();
+  vi.mocked(kit.pairDevice).mockResolvedValue(f.device);
+  const receipt = "a".repeat(43);
+  const verifier = "b".repeat(43);
+  const page = new URL(`https://client.example.test/?oidc=${receipt}`);
+  vi.stubGlobal("location", page);
+  let pending: string | null = JSON.stringify({ node: "https://node.example.test", verifier });
+  vi.stubGlobal("sessionStorage", {
+    getItem: () => pending,
+    removeItem: () => {
+      pending = null;
+    },
+  });
+  const { promise, resolve } = Promise.withResolvers<Response>();
+  const fetch = vi.fn().mockReturnValue(promise);
+  vi.stubGlobal("fetch", fetch);
+  const first = setUp(vi.fn());
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  const second = setUp(vi.fn());
+  resolve(
+    Response.json(evidence, {
+      headers: {
+        "Vandra-Network": Array.from(network, (b) => b.toString(16).padStart(2, "0")).join(""),
+        "Vandra-Node": Array.from(node, (b) => b.toString(16).padStart(2, "0")).join(""),
+      },
+    }),
+  );
+  const [result, repeated] = await Promise.all([first, second]);
+  expect(result.kind).toBe(kind);
+  expect(repeated).toEqual(result);
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(
+    new URL(`https://node.example.test/auth/oidc/redeem?receipt=${receipt}`),
+    { method: "POST", body: verifier, credentials: "omit", redirect: "error" },
+  );
+  if (kind === "ready") {
+    expect(kit.pairDevice).toHaveBeenCalledOnce();
+    const [target, options] = vi.mocked(kit.pairDevice).mock.calls[0]!;
+    expect(target).toMatchObject({ url: "wss://node.example.test/ws", node });
+    expect(options.onCode).toBeUndefined();
+    expect(target.secret).toBeUndefined();
+    expect(JSON.parse(new TextDecoder().decode(target.data))).toMatchObject({
+      admission: "oidc",
+      evidence: btoa(evidence),
+    });
+  } else {
+    expect(kit.pairDevice).not.toHaveBeenCalled();
+  }
+});
+
+it("leaves setup alone when no OIDC sign-in was started in this tab", async () => {
+  vi.stubGlobal("location", new URL("https://node.example.test/?oidc=failed"));
+  vi.stubGlobal("sessionStorage", { getItem: () => null });
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  expect(await setUp(vi.fn())).toEqual({ kind: "unpaired" });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(history.replaceState).not.toHaveBeenCalled();
+});
+
 it("a pairing that fails by a relay leaves the page at that relay", async () => {
   const relayed = twinLink(
     "https://page.example.test",

@@ -1,4 +1,5 @@
 import { type DiscoveredNode, nearby, normalizeReach, reach } from "@bowl42/keywire/discovery";
+import { type OIDCTarget, oidcTarget } from "./oidc.ts";
 
 // A Node this browser may knock on: one a relay has from its network, as
 // its GET /nearby lists it, or one the phone app found on the local
@@ -80,32 +81,42 @@ export function parseLocal(body: unknown): NearbyNode[] {
   return list;
 }
 
+export interface NodeProbe {
+  node?: Omit<NearbyNode, "url">;
+  oidc?: OIDCTarget["providers"];
+}
+
 // probeNode asks the address page whether a Vandra Node serves there; its
 // own page also learns which Node, to knock on. Undefined where none
 // answered so, or the browser would not let this page read the answer.
 export async function probeNode(
   page: string,
   signal?: AbortSignal,
-): Promise<{ node?: Omit<NearbyNode, "url"> } | undefined> {
+): Promise<NodeProbe | undefined> {
   try {
     const res = await fetch(new URL("vandra", page), {
       credentials: "omit",
       cache: "no-store",
       ...(signal && { signal }),
     });
-    return res.ok ? readProbe(await res.json()) : undefined;
+    const answer = res.ok ? readProbe(await res.json()) : undefined;
+    if (!answer) return;
+    const target = await oidcTarget(page, signal);
+    return { ...answer, ...(target && { oidc: target.providers }) };
   } catch {
     return undefined;
   }
 }
 
 // readProbe reads a Node's answer to GET /vandra.
-export function readProbe(body: unknown): { node?: Omit<NearbyNode, "url"> } | undefined {
+export function readProbe(body: unknown): NodeProbe | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const { vandra, node } = body as Record<string, unknown>;
   if (vandra !== "node") return undefined;
   const here = entry(node);
-  return here ? { node: { ...here, ...(passwordOf(node) && { password: true as const }) } } : {};
+  return {
+    ...(here && { node: { ...here, ...(passwordOf(node) && { password: true as const }) } }),
+  };
 }
 
 function entry(value: unknown): Omit<NearbyNode, "url"> | undefined {

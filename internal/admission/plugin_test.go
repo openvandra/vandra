@@ -23,13 +23,32 @@ func init() {
 		}
 		os.Exit(0)
 	}
-	err := Serve(os.Stdin, os.Stdout, func(method string, _ json.RawMessage) (any, error) {
+	err := Serve(os.Stdin, os.Stdout, func(method string, raw json.RawMessage) (any, error) {
 		if method == "initialize" {
 			id := "example"
 			if mode == "identity" {
 				id = "impostor"
 			}
-			return Identity{ID: id, Name: "Example", Capabilities: []string{"knock"}}, nil
+			caps := []string{"knock"}
+			if strings.HasPrefix(mode, "http-") {
+				caps = append(caps, "http")
+			}
+			return Identity{ID: id, Name: "Example", Capabilities: caps}, nil
+		}
+		if method == "http" {
+			var q HTTPRequest
+			if json.Unmarshal(raw, &q) != nil {
+				return nil, errors.New("invalid request")
+			}
+			switch mode {
+			case "http-timeout":
+				time.Sleep(time.Minute)
+			case "http-header":
+				return HTTPResponse{Status: 200, Header: map[string][]string{"Authorization": {"synthetic"}}}, nil
+			case "http-body":
+				return HTTPResponse{Status: 200, Body: []byte(strings.Repeat("x", MaxHTTPBody+1))}, nil
+			}
+			return HTTPResponse{Status: 200, Body: q.Body}, nil
 		}
 		switch mode {
 		case "slow":

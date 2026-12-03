@@ -16,7 +16,7 @@ const (
 	maxLine     = 8192
 )
 
-// Identity is the response to initialize. Only knock is supported.
+// Identity is the response to initialize. HTTP is optional alongside knock.
 type Identity struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`

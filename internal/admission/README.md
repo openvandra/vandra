@@ -17,8 +17,8 @@ uses the existing Node directory for `password.json`; the file contains only a
 salt and scrypt hash, with its existing format. The response is
 `{"id":"password","name":"Node password","capabilities":["knock"]}`.
 The id must match the configured id (1–64 lowercase ASCII letters, digits or
-hyphens), the name is at most 128 bytes, and the only supported capability is
-`knock`. External plugins receive their own state directory under
+hyphens), the name is at most 128 bytes, and supported capability lists are
+`["knock"]` and `["knock", "http"]`. External plugins receive their own state directory under
 `admission/<id>`, rather than the Node directory. An unexpected identity or capabilities rejects initialization. An unavailable
 plugin is skipped at startup; human approval remains available.
 
@@ -61,4 +61,57 @@ The Node signs the admitting plugin id and subject into the device's metadata;
 human approvals carry neither. `vandra devices revoke --plugin <id>` revokes the
 currently recorded devices for that plugin using ordinary roster revocation.
 Disable the plugin first when preventing further admissions is also required.
-HTTP redirect flows are outside this protocol.
+
+Plugins declaring `http` also receive `http` calls for `/auth/<id>/…`.
+The request contains `method`, `uri` (path and query), `host`, `secure`,
+`remote_addr` (the socket peer, never a forwarded address), `header` and
+base64 `body`. Only GET, POST and OPTIONS are accepted. The URI is at most
+2048 bytes, host 256 bytes, peer 128 bytes, body 2048 bytes and headers
+3072 bytes in total. Request headers are limited to Origin, Cookie and
+Content-Type; credentials and forwarded IP headers do not cross the boundary.
+The response contains `status` (200–599), `header` and base64 `body` (2048
+bytes maximum). Response headers are limited to Content-Type, Location,
+Set-Cookie, Cache-Control, Referrer-Policy, Vary and the three CORS headers
+Access-Control-Allow-Origin, Access-Control-Allow-Methods and
+Access-Control-Allow-Private-Network. Header values cannot contain line breaks
+or NUL; the same 3072-byte header bound and 8192-byte wire-line bound apply.
+There is no verdict or invite in an HTTP response.
+
+One HTTP request per plugin is allowed, including body reading, with no queue.
+Body reading has a three-second deadline; the whole request context also has
+a three-second deadline, shortening the existing RPC timeout. Verification
+and HTTP calls share the process's single-call slot. Cancellation or timeout
+stops the process and loses its ephemeral flows; the usual backoff applies.
+The Node forces no-store and nosniff, and supplies Vandra-Network and
+Vandra-Node response headers with the public handshake target, exposing them
+to the plugin's permitted browser origin. When an HTTP plugin is enabled,
+HTTPS browser knocks are available for ordinary members; plugin verification
+still decides admission, and denials still use the bounded human approval gate.
+
+The second shipped plugin runs as `vandra admission-plugin oidc`. Setting
+VANDRA_OIDC_ORIGIN enables it; all configuration, provider secrets and subject
+allowlists are parsed inside that process. Invalid configuration rejects
+initialization. Raw OIDC client secrets are excluded from other admission
+plugins and removed from the Node environment after plugin startup; the OIDC
+supervisor retains its launch environment for restart. Secret files are preferred.
+The plugin gets no keys or Network state.
+
+OIDC returns to the initiating web client with a one-minute receipt. That client
+redeems it with its saved S256 verifier and receives one-minute, single-use
+knock evidence. `verify` consumes that evidence only for its bound browser
+origin and returns `provider:subject`. The Node grants ordinary membership
+and records that identity through the existing admission path. No invite is
+minted. Pending state, nonce, S256 verifier, provider, return origin, browser
+challenge and five-minute expiry are sealed in a Secure/HttpOnly/SameSite=Lax
+`__Host` cookie, with no Domain attribute and Path=/ as that prefix requires.
+AES-GCM authenticates the Node origin and provider callback path as additional
+data. The random 256-bit key is stored as `cookie.key` with mode 0600 in the
+plugin's state directory. An invalid existing key fails initialization.
+Unauthenticated starts allocate no server-side pending state, including when
+all clients share a reverse proxy's socket address. Only successfully verified
+callbacks enter the separate 64-entry consumed-state set until their cookie
+expiry. Replays and a full set fail closed. Approved receipts and evidence
+share their own 64-slot pool. Provider bodies are capped at 1 MiB, provider
+requests time out, and each HTTP operation has a 2.5-second plugin deadline.
+ID tokens must have an iat no more than thirty seconds in the future, as well
+as passing issuer, audience, signature, expiry, nonce and subject checks.

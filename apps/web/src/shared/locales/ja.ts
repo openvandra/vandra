@@ -319,6 +319,9 @@ export const ja = {
   "connection.disconnected": "再接続中…",
   "connection.closed": "切断されました",
   "pair.needed": "Node から発行されたペアリングリンクを開いてください。",
+  "pair.oidcTarget": "このブラウザーを {host} の Node とペアリングします。",
+  "pair.withOIDC": "{name} でペアリング",
+  "pair.oidcFailed": "このブラウザーをペアリングするには、もう一度ログインしてください。",
   "pair.join": "ネットワークに参加",
   "pair.scan": "QR コードをスキャン",
   "pair.noReach": "このコードに対応する Node が見つかりません。",
@@ -348,8 +351,7 @@ export const ja = {
   "pair.relay": "リレー {host} を使用しています",
   "pair.bad": "有効なリンク、コード、アドレスを入力してください。",
   "address.none": "{host} で Vandra またはリレーからの応答がありませんでした。",
-  "address.inviteOnly":
-    "{host} は招待のみでペアリング可能な Vandra です。Vandra の「ネットワーク」を開き、「デバイスをペアリング」を選択してください。",
+  "address.inviteOnly": "{host} に Vandra Node が見つかりました。",
   "address.open": "ここでペアリングするには、{page} を開いてください",
   "relays.refused":
     "このリレーは、このページが Node を検索することを許可していません。更新するか、{origin} のアクセスを許可する必要があります。",

@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldSeparator } from "@/components/ui/field";
+import { nodeURL } from "../node/device.ts";
 import { readLink } from "../node/invite.ts";
 import { findHere, type LocalAccess, localAccess } from "../node/localAccess.ts";
 import {
@@ -25,6 +26,7 @@ import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
 import { AppUpdate } from "./AppUpdateSettings.tsx";
 import { site } from "./addMachine.ts";
+import { OIDCPairing } from "./OIDCPairing.tsx";
 import { PairField } from "./PairField.tsx";
 import { type Knock, PasswordEntry } from "./PasswordEntry.tsx";
 import { usePairInput } from "./usePairInput.ts";
@@ -93,12 +95,14 @@ export function Unpaired({
   );
   const networks = byNetwork(nearby);
   const only = networks.length === 1 && networks[0]!.door.password ? networks[0]!.door : undefined;
-  const entering = chosen ?? (!error && !refused ? only : undefined);
+  const oidc = input.state.kind === "oidc" ? input.state.target : undefined;
+  const entering = chosen ?? (!error && !refused && !oidc ? only : undefined);
   const lookingPhase = useWaitPhase(networks.length ? "idle" : "pending");
   if (entering)
     return (
       <PasswordEntry
         node={entering}
+        oidc={entering.url === nodeURL() ? input.ownOIDC : undefined}
         onKnock={onKnock}
         onBack={chosen && networks.length > 1 ? () => setChosen(undefined) : undefined}
       />
@@ -155,6 +159,7 @@ export function Unpaired({
           onFind={finding === "offer" && !asked ? () => setAsked(true) : undefined}
           finding={finding === "offer" && asked && !local.answered}
         />
+        <OIDCPairing target={oidc ?? input.ownOIDC} />
         {relay && (
           <p role="status" className="w-full text-muted-foreground text-sm">
             {answer?.kind === "refused"

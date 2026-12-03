@@ -315,6 +315,9 @@ export const en = {
   "connection.disconnected": "Reconnecting…",
   "connection.closed": "Closed",
   "pair.needed": "Open a pairing link from your Node.",
+  "pair.oidcTarget": "Pair this browser with the Node at {host}.",
+  "pair.withOIDC": "Pair with {name}",
+  "pair.oidcFailed": "Sign in again to pair this browser.",
   "pair.join": "Join your network",
   "pair.scan": "Scan QR code",
   "pair.noReach": "No Node has this code.",
@@ -344,8 +347,7 @@ export const en = {
   "pair.relay": "Using relay {host}",
   "pair.bad": "That is no link, code or address.",
   "address.none": "No Vandra or relay answered at {host}.",
-  "address.inviteOnly":
-    "{host} is a Vandra that pairs only by invite. In Vandra, open Network and choose Pair a device.",
+  "address.inviteOnly": "Found a Vandra Node at {host}.",
   "address.open": "Open {page} to pair there",
   "relays.refused":
     "This relay does not let this page look up Nodes. It needs updating, or to allow {origin}.",

@@ -315,6 +315,9 @@ export const ko = {
   "connection.disconnected": "재연결 중...",
   "connection.closed": "닫힘",
   "pair.needed": "Node에서 발급한 페어링 링크를 여세요.",
+  "pair.oidcTarget": "이 브라우저를 {host}의 Node와 페어링합니다.",
+  "pair.withOIDC": "{name}(으)로 페어링",
+  "pair.oidcFailed": "이 브라우저를 페어링하려면 다시 로그인하세요.",
   "pair.join": "내 네트워크에 참여",
   "pair.scan": "QR 코드 스캔",
   "pair.noReach": "이 코드에 대응하는 Node를 찾을 수 없습니다.",
@@ -344,8 +347,7 @@ export const ko = {
   "pair.relay": "릴레이 {host} 사용 중",
   "pair.bad": "유효한 링크, 코드 또는 주소를 입력하세요.",
   "address.none": "{host} 에서 Vandra 나 릴레이가 응답하지 않았습니다.",
-  "address.inviteOnly":
-    "{host} 는 초대만 허용하는 Vandra 입니다. Vandra 에서 네트워크를 열고 '기기 페어링'을 선택하세요.",
+  "address.inviteOnly": "{host}에서 Vandra Node를 찾았습니다.",
   "address.open": "페어링하려면 {page} 를 여세요",
   "relays.refused":
     "이 릴레이는 이 페이지가 Node 를 조회할 수 없도록 설정되어 있습니다. 업데이트하거나 {origin} 을 허용해야 합니다.",

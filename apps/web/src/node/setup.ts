@@ -2,6 +2,7 @@ import { isKeywireError } from "@bowl42/keywire";
 import { type DeviceStore, pairDevice, type StoredDevice } from "@bowl42/keywire/nodekit";
 import { DOMAIN } from "@vandra/app";
 import { linkOfHash } from "../sessions/route.ts";
+import { t } from "../shared/messages.ts";
 import { shellDeviceName } from "../shared/shell.ts";
 import { loadAppDevice } from "./appDevice.ts";
 import { browserName } from "./browserName.ts";
@@ -11,6 +12,7 @@ import { inHomeScreen, keepAddress, keepForHomeScreen } from "./homeScreen.ts";
 import { type Invite, inviteOf, landing } from "./invite.ts";
 import type { NearbyNode } from "./nearby.ts";
 import { APP } from "./network.ts";
+import { hasOIDCAttempt, redeemOIDC } from "./oidc.ts";
 import { encodePairData } from "./pairData.ts";
 import { forgetDevice } from "./roster.ts";
 
@@ -30,6 +32,8 @@ export type Phase =
   // handedOff: this device was just let in by a handoff, for a short time.
   | { kind: "ready"; device: Device; handedOff?: true };
 
+let oidcSetup: Promise<Phase> | undefined;
+
 // setUp uses the app identity, or the device this browser pairs with an invite.
 export async function setUp(
   onPairing: (code?: string) => void,
@@ -42,6 +46,17 @@ export async function setUp(
     return { kind: "unpaired", error: (e as Error).message };
   }
   const invite = inviteOf(linkOfHash(location.hash));
+  const receipt = !invite && new URLSearchParams(location.search).get("oidc");
+  if (receipt && location.protocol === "https:" && (oidcSetup || hasOIDCAttempt())) {
+    // React can start setup twice in development. Both calls use the same receipt.
+    oidcSetup ??= openOIDC(receipt, onPairing, signal).finally(() => {
+      const page = new URL(location.href);
+      page.searchParams.delete("oidc");
+      history.replaceState(null, "", page);
+      oidcSetup = undefined;
+    });
+    return oidcSetup;
+  }
   const device = await loadDevice().catch(() => undefined);
   if (invite) {
     const os = browserOS(platform(), navigator.userAgent);
@@ -53,6 +68,20 @@ export async function setUp(
   }
   if (!device) return { kind: "unpaired" };
   return openKnown(device);
+}
+
+async function openOIDC(
+  receipt: string,
+  onPairing: (code?: string) => void,
+  signal?: AbortSignal,
+): Promise<Phase> {
+  const known = await loadDevice().catch(() => undefined);
+  const invite = await redeemOIDC(receipt, signal);
+  if (invite) {
+    if (known && (await memberOf(known, invite))) return { kind: "ready", device: known };
+    return pairWith(invite, onPairing, signal, false);
+  }
+  return known ? openKnown(known) : { kind: "unpaired", error: t("pair.oidcFailed") };
 }
 
 // openInvite pairs with invite, or, where this browser's device is already
@@ -115,12 +144,14 @@ type Target = Omit<Invite, "secret" | "inviteID"> & {
   relayURL?: string | undefined;
   reach?: string | undefined;
   password?: string;
+  evidence?: string;
 };
 
 async function pairWith(
   invite: Target,
   onPairing: (code?: string) => void,
   signal?: AbortSignal,
+  showCode = !invite.handoff && !invite.password,
 ): Promise<Phase> {
   onPairing();
   let codeShown = false;
@@ -154,6 +185,7 @@ async function pairWith(
         data: encodePairData({
           os: browserOS(platform(), navigator.userAgent),
           ...(invite.password && { password: invite.password }),
+          ...(invite.evidence && { admission: "oidc", evidence: invite.evidence }),
         }),
       },
       {
@@ -162,13 +194,12 @@ async function pairWith(
         name: shellDeviceName() ?? browserName(navigator.userAgent),
         store,
         ...(signal && { signal }),
-        ...(!invite.handoff &&
-          !invite.password && {
-            onCode: (code: string) => {
-              codeShown = true;
-              onPairing(code);
-            },
-          }),
+        ...(showCode && {
+          onCode: (code: string) => {
+            codeShown = true;
+            onPairing(code);
+          },
+        }),
       },
     );
   } catch (error) {
@@ -203,7 +234,10 @@ const equal = (a: Uint8Array, b: Uint8Array) =>
 
 // memberOf is whether device is still admitted to the network and Node the
 // invite names; a device of another network never lends its key.
-async function memberOf(device: Device, invite: Invite): Promise<boolean> {
+async function memberOf(
+  device: Device,
+  invite: Pick<Invite, "network" | "node" | "handoff">,
+): Promise<boolean> {
   if (!equal(device.network, invite.network)) return false;
   if (!invite.handoff && !equal(device.node, invite.node)) return false;
   try {

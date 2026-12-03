@@ -19,7 +19,9 @@ import {
   probeNode,
   reachesLocal,
 } from "../node/nearby.ts";
+import type { OIDCTarget } from "../node/oidc.ts";
 import { readPairInput } from "../node/pairInput.ts";
+import { shellPairing } from "../shared/shell.ts";
 
 // PairInputState is where what was typed stands: not tried yet, under
 // way, or what trying it found where it found nothing to go on with.
@@ -28,6 +30,7 @@ export type PairInputState =
   | { kind: "trying" }
   | { kind: "permission" }
   | { kind: "bad" }
+  | { kind: "oidc"; target: OIDCTarget }
   | { kind: "noRelay" }
   | { kind: "noCode" }
   | { kind: "none"; host: string }
@@ -63,6 +66,7 @@ export function usePairInput({
 }) {
   const [typed, setTyped] = useState("");
   const [state, setState] = useState<PairInputState>({ kind: "idle" });
+  const [ownOIDC, setOwnOIDC] = useState<OIDCTarget>();
   const latest = useRef(0);
   // dial asks a Node on the local network for itself directly, and knocks
   // on it: done, or the turn has passed; denied, where the browser does
@@ -113,14 +117,22 @@ export function usePairInput({
           askRelay(at.relay, signal),
           probeNode(at.page, signal),
         ]);
+        const site = new URL(at.page);
+        const other = site.origin !== location.origin;
+        const oidc =
+          node?.oidc && site.protocol === "https:" && !shellPairing()
+            ? { origin: site.origin, providers: node.oidc }
+            : undefined;
+        if (!other) setOwnOIDC(oidc);
         if (turn !== latest.current) return;
+        if (!quiet && other && oidc) return setState({ kind: "oidc", target: oidc });
         const found = meaning(answer, node);
         if (found === "relay" || found === "refused") {
           setState({ kind: "idle" });
           return onRelay(at.relay);
         }
         if (found === "node") {
-          if (new URL(at.page).origin !== location.origin) return location.assign(at.page);
+          if (other) return location.assign(at.page);
           if (node?.node) {
             setState({ kind: "idle" });
             return onNode({ ...node.node, url: nodeURL() });
@@ -160,6 +172,7 @@ export function usePairInput({
   return {
     typed,
     state,
+    ownOIDC,
     setTyped: (value: string) => {
       setTyped(value);
       if (state.kind !== "trying") setState({ kind: "idle" });

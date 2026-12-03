@@ -5,6 +5,7 @@ import {
   findReach,
   parseFound,
   parseLocal,
+  probeNode,
   reachCode,
   reachesLocal,
 } from "./nearby.ts";
@@ -132,3 +133,27 @@ test("Safari and iOS browsers on an https page may not ask this computer's Node"
   expect(reachesLocal(https, chrome)).toBe(true);
   expect(reachesLocal({ protocol: "http:" }, safari)).toBe(true);
 });
+
+test.each([false, true])(
+  "discovers admission providers only when shell pairing is disabled: %s",
+  async (shell) => {
+    vi.stubGlobal("window", shell ? { vandraShell: {} } : {});
+    const providers = [{ id: "work", name: "Work" }];
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ vandra: "node" }))
+      .mockResolvedValueOnce(Response.json(providers));
+    vi.stubGlobal("fetch", fetch);
+    const controller = new AbortController();
+    expect(await probeNode("https://node.example.test", controller.signal)).toEqual(
+      shell ? {} : { oidc: providers },
+    );
+    expect(fetch).toHaveBeenCalledTimes(shell ? 1 : 2);
+    if (!shell) {
+      expect(fetch.mock.calls[1]?.[0]).toEqual(
+        new URL("https://node.example.test/auth/oidc/providers"),
+      );
+      expect(fetch.mock.calls[1]?.[1].signal).toBe(controller.signal);
+    }
+  },
+);

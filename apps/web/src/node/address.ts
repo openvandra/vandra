@@ -1,4 +1,4 @@
-import { type NearbyNode, nodePort, type RelayAnswer } from "./nearby.ts";
+import { type NodeProbe, nodePort, type RelayAnswer } from "./nearby.ts";
 
 // An address a person gives for their Vandra or a relay, read both ways:
 // the page a Node would serve there, and the relay that would answer there.
@@ -80,12 +80,6 @@ export function blocked(pageProtocol: string, address: Address, reachesLoopback:
   const host = new URL(address.page).hostname;
   const loopback = host === "localhost" || host === "[::1]" || /^127\./.test(host);
   return !(loopback && reachesLoopback);
-}
-
-// NodeProbe is what a Node said when asked whether it serves an address:
-// that it does, and, to its own page, which Node it is.
-export interface NodeProbe {
-  node?: Omit<NearbyNode, "url">;
 }
 
 // Meaning is what an address turned out to be: a relay listing Nodes; a

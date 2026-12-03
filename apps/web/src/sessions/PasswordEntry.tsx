@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import type { NearbyNode } from "../node/nearby.ts";
+import type { OIDCTarget } from "../node/oidc.ts";
 import type { Phase } from "../node/setup.ts";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette } from "../shared/Doodle.tsx";
@@ -18,6 +19,7 @@ import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { t } from "../shared/messages.ts";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { Critter } from "./Critter.tsx";
+import { OIDCPairing } from "./OIDCPairing.tsx";
 
 // Knock asks node to let this browser in, with its password if given.
 export type Knock = (node: NearbyNode, password?: string) => Promise<Phase>;
@@ -28,8 +30,10 @@ export function PasswordEntry({
   node,
   onKnock,
   onBack,
+  oidc,
 }: {
   node: NearbyNode;
+  oidc?: OIDCTarget | undefined;
   onKnock: Knock;
   onBack?: (() => void) | undefined;
 }) {
@@ -109,6 +113,7 @@ export function PasswordEntry({
           {wrong && <FieldError>{t("password.wrong")}</FieldError>}
           {error && <FieldError>{error}</FieldError>}
         </Field>
+        <OIDCPairing target={oidc} />
       </form>
     </main>
   );

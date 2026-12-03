@@ -31,7 +31,14 @@ func init() {
 			if mode == "identity" {
 				id = "impostor"
 			}
-			return admission.Identity{ID: id, Name: "Synthetic", Capabilities: []string{"knock"}}, nil
+			caps := []string{"knock"}
+			if mode == "http" {
+				caps = append(caps, "http")
+			}
+			return admission.Identity{ID: id, Name: "Synthetic", Capabilities: caps}, nil
+		}
+		if method == "http" && mode == "http" {
+			return admission.HTTPResponse{Status: 200, Header: map[string][]string{"Access-Control-Allow-Origin": {"https://web.example.test"}}, Body: params}, nil
 		}
 		if mode == "crash-once" {
 			marker := filepath.Join(dir, "crashed")

@@ -215,6 +215,13 @@ func Run(ctx context.Context, cfg Config) error {
 		application.Home = filepath.Clean(home)
 	}
 
+	if os.Getenv("VANDRA_OIDC_ORIGIN") != "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cfg.AdmissionPlugins = append(cfg.AdmissionPlugins, AdmissionPlugin{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}})
+	}
 	if len(cfg.AdmissionPlugins) >= maxAdmissionPlugins {
 		return errors.New("node: too many admission plugins")
 	}
@@ -258,6 +265,8 @@ func Run(ctx context.Context, cfg Config) error {
 		defer plugin.Close()
 		hub.admission.plugins = append(hub.admission.plugins, &admissionVerifier{plugin: plugin, enabled: func() bool { return true }})
 	}
+
+	admission.ClearOIDCSecrets()
 
 	// A fresh invite at startup, to print below, where there is somewhere
 	// to print it.
@@ -402,10 +411,13 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = ln.Close() }()
 	mux := http.NewServeMux()
-	localMayKnock := func(r *http.Request) bool { return knockingOrigin(r, publisher.Pages) }
+	localMayKnock := func(r *http.Request) bool {
+		return knockingOrigin(r, publisher.Pages) || (pairingOverHTTPS(r) && hub.admission.hasHTTP())
+	}
 	mux.Handle("/ws", pairingWebSocket(network, localMayKnock, trustedPairing))
 	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
 	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing))
+	registerAdmissionHTTP(mux, id, hub.admission)
 	mux.Handle("/", webui.Handler(cfg.Web))
 	// Waiting pairings end with the Node rather than with Shutdown's timeout.
 	base := func(net.Listener) context.Context { return ctx }

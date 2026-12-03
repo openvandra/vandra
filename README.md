@@ -74,6 +74,67 @@ reverse proxy, forward the original Host and WebSocket connections on
 enforce an HTTPS Origin. For a managed Node service, set the variable
 in the service environment.
 
+## Pairing browsers with OpenID Connect
+
+Open the target Node's HTTPS page in an unpaired browser on the same
+machine or on another device that can reach it. For example, a browser
+on machine A can open `https://node.example.com` for a Node running on
+machine B and select **Pair with** an identity provider. B handles the
+OIDC callback and grants A's browser ordinary device membership in B's
+Network without a six-digit code.
+
+Existing paired devices can reconnect without an identity provider. To
+remove a paired browser's access, revoke it in Devices. Removing a
+subject from the provider configuration prevents future pairings for
+that subject.
+
+Set these environment variables on the target Node process and restart it:
+
+```sh
+VANDRA_OIDC_ORIGIN=https://node.example.com
+VANDRA_OIDC_PROVIDERS_WORK_ISSUER=https://id.example.com
+VANDRA_OIDC_PROVIDERS_WORK_CLIENT_ID=vandra
+VANDRA_OIDC_PROVIDERS_WORK_CLIENT_SECRET_FILE=/run/secrets/vandra_oidc_work
+VANDRA_OIDC_PROVIDERS_WORK_SUBJECTS=subject-one,subject-two
+VANDRA_OIDC_PROVIDERS_WORK_DISPLAY_NAME='Work SSO'
+```
+
+Repeat the provider variables with another ID in place of `WORK` to add a
+provider. IDs are alphanumeric and begin with a letter. Register
+`https://node.example.com/auth/oidc/work/callback` as the redirect URI
+for this client. The callback uses the lowercase ID. The provider must
+support authorization code flow with S256 PKCE. `SUBJECTS` lists the
+allowed `sub` values issued by that provider for this client. Set
+`CLIENT_SECRET` or `CLIENT_SECRET_FILE` for each provider.
+
+Use a direct HTTPS listener or a trusted TLS reverse proxy that forwards
+the original Host, sets `X-Forwarded-Proto: https`, and forwards WebSocket
+connections on `/ws`.
+
+For a separately hosted web client, set `VANDRA_OIDC_CLIENT_ORIGINS` on
+the target Node to a comma-separated list of trusted HTTPS origins,
+such as `https://app.vandra.live,https://web.example.com`. Open one of
+those web clients, enter the target Node's HTTPS address, and select a
+provider listed for that Node. The browser returns to the initiating
+web client after sign-in and keeps its paired identity there. Only
+include web clients you trust with access to the Node's Network.
+
+For a managed service, set the environment in its service manager. On
+systemd, use a service drop-in with a private `EnvironmentFile=`. Setting
+`VANDRA_OIDC_ORIGIN` enables the shipped `oidc` admission plugin. It parses
+its configuration and talks to providers in a separate process; invalid
+configuration disables automatic OIDC admission. Use secret files where possible.
+The plugin issues short-lived evidence for a normal member knock; the Node
+records `oidc` and `provider:subject` on the device. After disabling OIDC,
+`vandra devices revoke --plugin oidc` revokes its recorded devices.
+
+Pending logins live in encrypted, authenticated browser cookies for five
+minutes, so unauthenticated starts do not occupy server-side slots behind a
+reverse proxy. The plugin keeps its random cookie key in its private state
+directory. A separate bounded replay set records successfully verified
+callbacks until their cookies expire; approved receipts and evidence have
+their own bounded capacity.
+
 ## License
 
 [AGPL-3.0](LICENSE). Contributions require signing the contributor license
