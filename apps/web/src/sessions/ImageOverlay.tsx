@@ -7,7 +7,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { ViewerTool } from "@/components/viewer";
 import { ViewerOverlay, type ViewerOverlayLabels } from "@/components/viewer-overlay";
 import { t } from "../shared/messages.ts";
-import { useBarEdge } from "../shared/shellBar.ts";
 import {
   type ConversationImage,
   conversationImages,
@@ -25,12 +24,6 @@ import type { Row } from "./turns.ts";
 // cache's; the others are listed, and read when picked.
 const ahead = 48;
 
-// Beside the shell's bar, the page reaching the screen's foot, the
-// composer under the image ends where the conversation's does: where the
-// bar's last button does (`--shell-bottom`). Elsewhere the dock keeps
-// clear of the home indicator itself.
-const besideShellBar = "[&_[data-slot=viewer-overlay-dock]]:pb-(--shell-bottom)";
-
 // ImageOverlay shows an image of the conversation over the window, all of
 // them beside it and dock, the conversation's composer, under it.
 export function ImageOverlay({
@@ -43,7 +36,6 @@ export function ImageOverlay({
   children: ReactNode;
 }) {
   const cache = useContext(ImagesContext);
-  const shellBar = useBarEdge() !== null;
   const show = useShow();
   const [opened, setOpened] = useState<ConversationImage>();
   const [open, setOpen] = useState(false);
@@ -129,7 +121,6 @@ export function ImageOverlay({
       <ViewerOverlay
         open={open && opened !== undefined}
         onOpenChange={setOpen}
-        {...(shellBar ? { className: besideShellBar } : {})}
         label={alt}
         items={items}
         value={opened?.image.blob}

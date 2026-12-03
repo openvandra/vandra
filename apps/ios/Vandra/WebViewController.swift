@@ -187,7 +187,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     /// While the bar shows, the page reaches the screen's foot, its last line
     /// (the composer) ending where the bar's last capsule does:
-    /// `--shell-bottom` on its root. The bar lays out after the view, so its
+    /// `--shell-bottom` on its root. The shared inset keeps viewers above it
+    /// too. The bar lays out after the view, so its
     /// capsule is measured again once it has.
     private func tellFoot() {
         guard #available(iOS 27.1, *), let web else { return }
@@ -212,8 +213,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         guard inset != toldFoot else { return }
         toldFoot = inset
         let root = "document.documentElement.style"
-        web.evaluateJavaScript(inset.map { "\(root).setProperty('--shell-bottom', '\($0)px')" }
-            ?? "\(root).removeProperty('--shell-bottom')", completionHandler: nil)
+        let shellInset = inset.map { "\(root).setProperty('--shell-bottom', '\($0)px')" }
+            ?? "\(root).removeProperty('--shell-bottom')"
+        web.evaluateJavaScript("\(shellInset); \(root).setProperty('--agent-app-inset-bottom', '\(inset ?? 0)px')",
+            completionHandler: nil)
     }
 
     /// The page's top row starts past the window's own buttons, in a
