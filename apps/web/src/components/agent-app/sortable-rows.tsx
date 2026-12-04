@@ -6,7 +6,7 @@ import {
   DndContext,
   getClientRect,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   useSensor,
   useSensors,
@@ -141,9 +141,10 @@ function SidebarSort({
 }) {
   const labels = { ...defaultSortLabels, ...labelsProp }
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    // PointerSensor also takes touch pointers, bypassing the hold to scroll.
+    useSensor(MouseSensor, { activationConstraint: { distance: 10 } }),
     useSensor(TouchSensor, {
-      activationConstraint: { delay: 250, tolerance: 8 },
+      activationConstraint: { delay: 450, tolerance: 5 },
     }),
     // Space takes hold of a row: Enter still opens its link.
     useSensor(KeyboardSensor, {
