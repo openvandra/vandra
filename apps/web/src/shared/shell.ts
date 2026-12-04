@@ -47,7 +47,8 @@ type ShellRequest =
   | { kind: "pair"; how: "scan" | "paste" }
   | { kind: "discover"; on: boolean }
   | { kind: "app"; do: "check" | "install" }
-  | { kind: "bar"; state: string };
+  | { kind: "bar"; state: string }
+  | { kind: "bar"; do: "read" };
 
 const iosShell = () => window.webkit?.messageHandlers?.vandraShell;
 
@@ -67,6 +68,15 @@ export function reportView(view: "workspace" | "setup") {
 // (shellBar.ts's BarState).
 export function reportBar(state: string) {
   tellShell({ kind: "bar", state });
+}
+
+// Subscribe before asking: the main module can load after the shell's
+// navigation-finished notification, including after a page reload.
+export function shellBarMessages(onData: (data: string) => void): (() => void) | undefined {
+  if (!iosShell()) return undefined;
+  const stop = shellReplies()?.(onData);
+  iosShell()?.postMessage({ kind: "bar", do: "read" });
+  return stop;
 }
 
 // shellDiscovery has the iOS or Android app look for Nodes on the local

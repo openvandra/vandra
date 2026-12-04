@@ -6,6 +6,7 @@ import Foundation
 enum ShellMessage: Equatable {
     case view(workspace: Bool)
     case bar(BarState)
+    case readBar
     case pair(scan: Bool)
     case discover(on: Bool)
 
@@ -20,6 +21,10 @@ enum ShellMessage: Equatable {
         }
         guard let body = body as? [String: String] else { return nil }
         if body["kind"] == "bar" {
+            if body["do"] == "read" {
+                self = .readBar
+                return
+            }
             guard let state = body["state"].flatMap(BarState.init(json:)) else { return nil }
             self = .bar(state)
             return

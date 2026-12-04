@@ -6,6 +6,7 @@ import {
   LocalNetworkDenied,
   notify,
   reportView,
+  shellBarMessages,
   shellDeviceName,
   shellDiscovery,
   shellPairing,
@@ -16,6 +17,31 @@ afterEach(() => {
 });
 
 describe("shell bridge", () => {
+  it("recovers the bar edge after its unsolicited message was missed", () => {
+    let listener: ((event: { source: unknown; data: string }) => void) | undefined;
+    const edge = JSON.stringify({ kind: "verticalBar", edge: "trailing" });
+    const received = vi.fn();
+    const postMessage = vi.fn(() => listener?.({ source: window, data: edge }));
+    const removeEventListener = vi.fn();
+    vi.stubGlobal("window", {
+      webkit: { messageHandlers: { vandraShell: { postMessage } } },
+      addEventListener: (_type: string, heard: typeof listener) => {
+        listener = heard;
+      },
+      removeEventListener,
+    });
+    const stop = shellBarMessages(received);
+    expect(postMessage).toHaveBeenCalledWith({ kind: "bar", do: "read" });
+    expect(received).toHaveBeenCalledWith(edge);
+    stop?.();
+    expect(removeEventListener).toHaveBeenCalledWith("message", listener);
+  });
+
+  it("does not request an iOS bar in a browser", () => {
+    vi.stubGlobal("window", {});
+    expect(shellBarMessages(vi.fn())).toBeUndefined();
+  });
+
   it("prefills setup from the shell and passes the chosen name when starting", async () => {
     const postMessage = vi.fn(async ({ kind }: { kind: string }) =>
       kind === "setupName" ? "Avery Chen" : null,

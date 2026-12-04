@@ -19,7 +19,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var bar: AnyObject?
     private var barState: BarState?
     /// The vertical bar's edge last told to the page.
-    private var toldEdge: String?
+    private var edgeNotice = BarEdgeNotice()
     /// The web view to the safe area's foot, or past it to the screen's
     /// while the bar shows (see tellFoot).
     private var toSafeFoot: NSLayoutConstraint?
@@ -88,11 +88,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
     }
 
-    private func tellEdge() {
-        let edge = barEdge
-        guard edge != toldEdge else { return }
-        toldEdge = edge
-        tell(BarTap.edge(edge))
+    private func tellEdge(requested: Bool = false) {
+        if let message = edgeNotice.message(edge: barEdge, requested: requested) { tell(message) }
     }
 
     /// The bar is shown while the page has a vertical bar to fill.
@@ -236,7 +233,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     private func forgetBar() {
         barState = nil
-        toldEdge = nil
+        edgeNotice = BarEdgeNotice()
         toldFoot = nil
         showBar()
     }
@@ -388,6 +385,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case let .bar(state):
             barState = state
             showBar()
+        case .readBar:
+            tellEdge(requested: true)
         case .pair(scan: true): pairing.scan()
         case .pair(scan: false): pairing.paste()
         case let .discover(on):

@@ -8,6 +8,7 @@ final class ShellMessageTests: XCTestCase {
 
     func testAcceptsLocalMainFrameMessages() {
         XCTAssertEqual(parse(["kind": "view", "view": "workspace"]), .view(workspace: true))
+        XCTAssertEqual(parse(["kind": "bar", "do": "read"]), .readBar)
         XCTAssertEqual(parse(["kind": "view", "view": "setup"]), .view(workspace: false))
         XCTAssertEqual(parse(["kind": "pair", "how": "scan"]), .pair(scan: true))
         XCTAssertEqual(parse(["kind": "pair", "how": "paste"]), .pair(scan: false))
@@ -24,12 +25,15 @@ final class ShellMessageTests: XCTestCase {
         ] {
             XCTAssertNil(ShellMessage(body: ["kind": "pair", "how": "scan"], mainFrame: mainFrame,
                                       scheme: scheme, host: host, port: port))
+            XCTAssertNil(ShellMessage(body: ["kind": "bar", "do": "read"], mainFrame: mainFrame,
+                                      scheme: scheme, host: host, port: port))
         }
     }
 
     func testRejectsMalformedBodies() {
         let bodies: [Any] = [
             "workspace", [], [:], ["kind": "view"], ["view": "workspace"],
+            ["kind": "bar", "do": "other"], ["kind": "bar", "do": "read", "extra": "value"],
             ["kind": "deviceKey", "view": "workspace"], ["kind": "view", "view": "other"],
             ["kind": "view", "view": 1], ["kind": "view", "view": "workspace", "extra": "value"],
             ["kind": "pair", "how": "https://example.com/#/networks/x"], ["kind": "pair", "view": "scan"],
