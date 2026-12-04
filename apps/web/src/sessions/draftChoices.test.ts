@@ -1,5 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentSchema, AgentState, ModelSchema, ProviderKind, ProviderSchema } from "@vandra/app";
+import {
+  AgentOwnProviderSchema,
+  AgentSchema,
+  AgentState,
+  ModelSchema,
+  ProviderKind,
+  ProviderSchema,
+} from "@vandra/app";
 import { expect, it } from "vitest";
 import { changeDraftChoice, draftChoices, draftReason } from "./draftChoices.ts";
 
@@ -99,19 +106,31 @@ it("starts an agent whose own configuration is off on its first provider", () =>
     provider: "relay",
     model: "relay-model",
   });
+  expect(draftChoices(off, [], [used(off[0]!.id, "", "fast", "high", "ask")])).toMatchObject({
+    provider: "",
+    model: "",
+    effort: "",
+  });
+  const draft = { synced: true, offline: false, hasAgent: true, creating: false, branch: "" };
+  expect(draftReason({ ...draft, ownOff: true })).toBe("session.ownModelOff");
 });
 
-it("keeps a remembered hidden provider choice in an existing draft", () => {
+it("skips a hidden own provider in recent choices while keeping an explicit draft choice", () => {
   const hidden = create(AgentSchema, {
     ...agents[0]!,
-    models: [create(ModelSchema, { id: "magpie/model/one", name: "One" })],
+    models: [create(ModelSchema, { id: "opaque/model/two", name: "Two" })],
+    ownProvidersSupported: true,
+    ownProviders: [
+      create(AgentOwnProviderSchema, { id: "magpie", models: ["opaque/model/one"] }),
+      create(AgentOwnProviderSchema, { id: "sanai", models: ["opaque/model/two"] }),
+    ],
     ownHiddenProviders: ["magpie"],
   });
-  const recent = [used(hidden.id, "", "magpie/model/one", "", "ask")];
-  expect(draftChoices([hidden], [], recent)).toMatchObject({
-    provider: "",
-    model: "magpie/model/one",
-  });
+  const recent = used(hidden.id, "", "opaque/model/one", "", "ask");
+  const earlier = used(hidden.id, "", "free", "", "ask");
+  expect(draftChoices([hidden], [], [recent]).model).toBe("opaque/model/two");
+  expect(draftChoices([hidden], [], [recent, earlier]).model).toBe("free");
+  expect(draftChoices([hidden], [], [], { model: recent.model }).model).toBe(recent.model);
 });
 
 it("does not claim that an unknown agent catalog is empty or offline", () => {

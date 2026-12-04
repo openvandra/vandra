@@ -272,6 +272,10 @@ func (t *tail) String() string {
 	return strings.TrimSpace(string(t.buf))
 }
 
+// probeArgs run a pi that only says what it offers and how it signs in:
+// without extensions, whose MCP servers can hold its start for a minute.
+var probeArgs = []string{"--no-session", "--offline", "--no-extensions"}
+
 // askArgs run a pi that also lists its extensions' commands.
 var askArgs = []string{"--no-session", "--offline"}
 

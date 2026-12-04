@@ -115,6 +115,10 @@ func TestAnOwnProviderCanBeHiddenFromThePicker(t *testing.T) {
 	if !slices.Equal(row.GetOwnHiddenProviders(), []string{"magpie"}) || len(row.GetModels()) != 1 || row.GetModels()[0].GetId() != "opaque/model/two" {
 		t.Fatalf("magpie hidden: %v %v", row.GetOwnHiddenProviders(), row.GetModels())
 	}
+	catalog := (exitAdapter{f.app}).Models(f.ctx)["gate"]
+	if len(catalog) != 1 || catalog[0].GetId() != "opaque/model/two" {
+		t.Fatalf("bridge catalog includes models of a hidden provider: %v", catalog)
+	}
 	f.must("agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "magpie", Show: true})
 	row = f.agentRow("gate")
 	if len(row.GetOwnHiddenProviders()) != 0 || len(row.GetModels()) != 2 {

@@ -1,5 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { type Agent, type Model, ModelSchema, type Provider, ProviderKind } from "@vandra/app";
+import {
+  type Agent,
+  type AgentOwnProvider,
+  type Model,
+  ModelSchema,
+  type Provider,
+  ProviderKind,
+} from "@vandra/app";
 import { t } from "../shared/messages.ts";
 
 type ProviderAccess = Pick<Provider, "kind" | "dialects">;
@@ -76,6 +83,26 @@ export function modelsWith(agent: Agent, provider: Provider | undefined): Model[
   if (offered.length === 0) return agent.models.filter((m) => m.id !== "");
   return offered.map((id) =>
     create(ModelSchema, { id, name: id, family: provider.families[id] ?? "" }),
+  );
+}
+
+// ownModelProviders follows the agent's declared associations for opaque model IDs.
+export function ownModelProviders(agent: Agent): Map<string, AgentOwnProvider> {
+  const byModel = new Map<string, AgentOwnProvider>();
+  if (agent.ownProvidersSupported) {
+    for (const provider of agent.ownProviders) {
+      for (const model of provider.models) byModel.set(model, provider);
+    }
+  }
+  return byModel;
+}
+
+export function hiddenOwnModelIds(agent: Agent): Set<string> {
+  const hidden = new Set(agent.ownHiddenProviders);
+  return new Set(
+    agent.ownProvidersSupported
+      ? agent.ownProviders.filter((p) => hidden.has(p.id)).flatMap((p) => p.models)
+      : [],
   );
 }
 

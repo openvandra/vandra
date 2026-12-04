@@ -147,7 +147,17 @@ function OwnSwitch({
             {agentIcon(agent.id)}
             {name}
           </FieldLabel>
-          {about && <FieldDescription>{about}</FieldDescription>}
+          {about && (
+            <FieldDescription>
+              {/* An agent's account names every provider it signs in to;
+                  give each its own space rather than one run-on line. */}
+              <span className="flex flex-wrap gap-x-3 gap-y-1">
+                {about.split(", ").map((part) => (
+                  <span key={part}>{part}</span>
+                ))}
+              </span>
+            </FieldDescription>
+          )}
         </FieldContent>
         <Button
           variant="ghost"

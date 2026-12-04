@@ -159,7 +159,11 @@ func TestAnAccountChangedAfterATurnReportedOneRestrictsTheAgent(t *testing.T) {
 	f.waitIdle(sid)
 	// Signed in with a personal account outside Vandra since.
 	current.Store(&apppb.AgentRestrictions{Restricted: true, Allowed: []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}})
-	f.app.probeAccount(f.ctx, f.app.gens.currentOf("gate"))
+	select {
+	case <-f.app.queueAccountProbe("gate"):
+	case <-f.ctx.Done():
+		t.Fatal("account refresh did not finish")
+	}
 	var rej *state.Rejection
 	if err := f.submitAs(&apppb.QueuedMessage{Text: "x", Messages: []string{"m1"}}); !errors.As(err, &rej) || rej.Code != "forbidden" {
 		t.Fatalf("another agent's turn on a personal account: %v", err)

@@ -129,7 +129,14 @@ export function NewConversation({
   const placeName = creating ? branch || placeholder : own?.branch || t("draft.detached");
   const agent = agents.find((a) => a.id === choices.agent);
   const offline = nodes.find((n) => n.key === nodeKey)?.state !== "connected";
-  const unavailable = draftReason({ synced, offline, hasAgent: !!agent, creating, branch });
+  const unavailable = draftReason({
+    synced,
+    offline,
+    hasAgent: !!agent,
+    ownOff: agent?.ownOff === true && choices.provider === "",
+    creating,
+    branch,
+  });
   const reason = unavailable ? t(unavailable) : "";
   useEffect(() => {
     if (chosen) return;

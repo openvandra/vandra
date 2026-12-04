@@ -184,4 +184,4 @@ func (e *exitEngines) Offered() []exit.Offered {
 	}
 	return out
 }
-func (e *exitEngines) Models() map[string][]*apppb.Model { return e.models }
+func (e *exitEngines) Models(_ context.Context) map[string][]*apppb.Model { return e.models }

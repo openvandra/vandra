@@ -38,7 +38,7 @@ func (a *Agent) Models(ctx context.Context) ([]*apppb.Model, error) {
 // ModelCatalog lists Pi's models and their structured provider associations.
 func (a *Agent) ModelCatalog(ctx context.Context) (*apppb.PluginModels, error) {
 	var availableModels []availableModel
-	err := a.ask(ctx, askArgs, func(p *process) error {
+	err := a.ask(ctx, probeArgs, func(p *process) error {
 		var err error
 		availableModels, err = available(ctx, p)
 		return err
@@ -55,6 +55,7 @@ func (a *Agent) catalog(availableModels []availableModel) *apppb.PluginModels {
 	for _, m := range availableModels {
 		if m.ID == "" || m.Provider == "" || len(catalog.Models) >= maxModels {
 			continue
+
 		}
 		a.learnWindow(m.Provider, m.ID, m.ContextWindow)
 		id := truncate(m.Provider+"/"+m.ID, maxTitle)

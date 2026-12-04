@@ -54,21 +54,19 @@ export const bridgeName = (machine: string, engine: string, provider?: string) =
 // engineSources are an engine as the picker lists an agent: the agent
 // with its catalog and own-sign-in availability, and the providers it can
 // answer with. An older Node gives no catalog and, its own sign-in off, no
-// models: their names are then those of `known`, this machine's same agent,
-// and a provider listing exactly that catalog's ids inherits it, as one
-// listing none does from a Node that gives it.
+// models: it can borrow names from `known` for the IDs it does list. A
+// provider listing none inherits only the models from the answering Node.
 export function engineSources(
   engine: Engine,
   known?: Agent,
 ): { agent: Agent; providers: Provider[] } {
-  const catalog = engine.catalog?.length
-    ? engine.catalog
-    : engine.models.length
-      ? engine.models
-      : (known?.models ?? []);
+  const listed = engine.catalog.length > 0 ? engine.catalog : engine.models;
+  const canName = listed.length === 0 && engine.providers.every((p) => p.models.length > 0);
+  const ids = new Set(engine.providers.flatMap((p) => p.models));
+  const catalog = canName ? (known?.models.filter((m) => ids.has(m.id)) ?? []) : listed;
   const named = new Set(catalog.map((m) => m.id).filter(Boolean));
   const inherited = (ids: string[]) =>
-    !engine.catalog?.length && ids.length === named.size && ids.every((id) => named.has(id));
+    engine.catalog.length === 0 && ids.length === named.size && ids.every((id) => named.has(id));
   return {
     agent: create(AgentSchema, {
       id: engine.agent,

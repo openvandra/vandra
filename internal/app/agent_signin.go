@@ -82,6 +82,22 @@ func (m *manager) SignIn(ctx context.Context, _ Origin, in *apppb.AgentSignIn, s
 	if err != nil {
 		signedIn, problem = false, truncate(err.Error(), maxModelText)
 	}
-	m.a.probeAccount(ctx, gen)
+	if _, ok := as[Accounted](gen.Agent); ok {
+		m.a.mu.Lock()
+		run := m.a.runCtx
+		m.a.mu.Unlock()
+		var stopped <-chan struct{}
+		if run != nil {
+			stopped = run.Done()
+		}
+		// Its own account is asked next, ahead of the other agents queued.
+		select {
+		case <-m.a.queueAccountProbeAhead(id):
+		case <-ctx.Done():
+			return nil
+		case <-stopped:
+			return nil
+		}
+	}
 	return send(&apppb.AgentSignInEvent{Event: &apppb.AgentSignInEvent_Done{Done: &apppb.AgentSignInDone{SignedIn: signedIn, Problem: truncate(problem, maxModelText)}}})
 }

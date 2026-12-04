@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -131,4 +132,47 @@ func TestAccountRefreshStopsBlockedProbeOnShutdown(t *testing.T) {
 	if got := slow.calls.Load(); got != 1 {
 		t.Fatalf("started %d probes after shutdown", got)
 	}
+}
+
+func TestAccountRefreshCoalescesAgentsStillWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		started := make(chan string, 4)
+		release := make(chan struct{})
+		offer := func(id string) Offered {
+			g := accountedGate{gate: &gate{}, account: func(ctx context.Context) (*apppb.AgentAccount, error) {
+				started <- id
+				select {
+				case <-release:
+					return &apppb.AgentAccount{Label: id}, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}}
+			return Offered{ID: id, Agent: g}
+		}
+		a := New(offer("alpha"), offer("beta"))
+		openState(a, memStore())
+		if err := a.publishAgents(ctx); err != nil {
+			t.Fatal(err)
+		}
+		a.turns.Go(func() { a.accountsLoop(ctx) })
+		defer func() { cancel(); a.turns.Wait() }()
+		first := <-started
+		waiting := "alpha"
+		if first == waiting {
+			waiting = "beta"
+		}
+		for range 12 {
+			a.queueAccountProbe(waiting)
+		}
+		close(release)
+		synctest.Wait()
+		if len(started) != 1 {
+			t.Fatalf("started %d probes after the first, want one", len(started))
+		}
+		if got := <-started; got != waiting {
+			t.Fatalf("probed %q, want %q", got, waiting)
+		}
+	})
 }

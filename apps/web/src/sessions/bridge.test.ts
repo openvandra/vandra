@@ -106,6 +106,20 @@ describe("bridges", () => {
     ]);
   });
 
+  it("keeps an empty answering catalog even if the same agent has local models", () => {
+    const engine = create(EngineSchema, {
+      agent: "pi",
+      providers: [{ id: "relay", kind: ProviderKind.ENDPOINT }],
+    });
+    const known = create(AgentSchema, {
+      id: "pi",
+      models: [{ id: "hidden/model", name: "Hidden Model" }],
+    });
+    const { agent, providers } = engineSources(engine, known);
+    expect(agent.ownOff).toBe(true);
+    expect(modelsWith(agent, providers[0])).toEqual([]);
+  });
+
   it("is a bridge's agent and provider, and no other provider's", () => {
     expect(bridgeOf([bridge, relay], "r")).toEqual({
       node: "n2",

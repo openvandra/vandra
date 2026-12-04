@@ -33,7 +33,7 @@ type Limits interface {
 	BridgeLimits(string, *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error
 }
 type Catalog interface {
-	Models() map[string][]*apppb.Model
+	Models(context.Context) map[string][]*apppb.Model
 }
 type Server struct {
 	Grants    Grants

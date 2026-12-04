@@ -220,6 +220,9 @@ func TestEnginesOfferNoOwnSignInThatCannotAnswer(t *testing.T) {
 	two.app.mu.Lock()
 	two.app.models["gate"] = []*apppb.Model{{Id: "own-model", Name: "Own Model"}}
 	two.app.mu.Unlock()
+	if err := two.app.publishAgents(two.ctx); err != nil {
+		t.Fatal(err)
+	}
 	gate := func() *apppb.Engine {
 		t.Helper()
 		for _, e := range two.app.engines(two.ctx).GetEngines() {
@@ -252,7 +255,9 @@ func TestEnginesOfferNoOwnSignInThatCannotAnswer(t *testing.T) {
 	// Nor while its account refuses bridged turns, signed in again.
 	two.must("provider.save", &apppb.SaveProvider{Id: relay, Name: "Relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
 		Target: manualTarget("https://relay.example", apppb.BaseMode_BASE_MODE_CHECKED), Dialects: []string{"anthropic.messages"}, Secret: relaySecret})
-	if err := two.srv.Update(two.ctx, func(tx state.Tx) error { return readyAgain(tx, "gate") }); err != nil {
+	if err := two.srv.Update(two.ctx, func(tx state.Tx) error {
+		return saveState(tx, "gate", apppb.AgentState_AGENT_STATE_READY, "")
+	}); err != nil {
 		t.Fatal(err)
 	}
 	two.restrict(apppb.AgentUse_AGENT_USE_PERSON)

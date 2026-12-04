@@ -109,13 +109,13 @@ describe("picker groups", () => {
     expect(pickerGroups(out, [], { provider: "x", model: "", effort: "" })).toHaveLength(1);
   });
 
-  it("leaves out an own configuration turned off unless it is chosen", () => {
+  it("leaves out the choices of an own configuration turned off", () => {
     const off = create(AgentSchema, { ...agent, ownOff: true });
     const relay = create(ProviderSchema, { id: "r", name: "Relay" });
     const on = (provider: string) =>
       pickerGroups(off, [relay], { provider, model: "", effort: "" }).map((g) => g.id);
     expect(on("r")).toEqual(["r"]);
-    expect(on("")).toEqual(["own", "r"]);
+    expect(on("")).toEqual(["r"]);
   });
 
   it("keeps a default row when what it stands for is not listed", () => {

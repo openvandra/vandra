@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -15,6 +16,68 @@ import (
 type signingGate struct {
 	*gate
 	url string
+}
+
+type accountedSigningGate struct{ *slowAccountGate }
+
+func (g accountedSigningGate) SignIn(ctx context.Context, challenge func(SignInChallenge) error) (bool, string, error) {
+	return signingGate{g.gate, "https://vendor.example/device"}.SignIn(ctx, challenge)
+}
+
+func TestSignInWaitsForItsSerializedAccountRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		slow := newSlowAccountGate(&gate{})
+		a := New(Offered{ID: "gate", Agent: accountedSigningGate{slow}})
+		openState(a, memStore())
+		if err := a.publishAgents(ctx); err != nil {
+			t.Fatal(err)
+		}
+		a.runCtx = ctx
+		m := &manager{a: a, signing: map[string]bool{}}
+		a.turns.Go(func() { a.accountsLoop(ctx) })
+		defer func() { cancel(); a.turns.Wait() }()
+		<-slow.started
+		events := make(chan *apppb.AgentSignInEvent, 2)
+		done := make(chan error, 1)
+		go func() {
+			done <- m.SignIn(ctx, Origin{Kind: OriginDevice}, &apppb.AgentSignIn{Agent: "gate"}, func(e *apppb.AgentSignInEvent) error {
+				events <- e
+				return nil
+			})
+		}()
+		if e := <-events; e.GetChallenge() == nil {
+			t.Fatalf("first event: %v", e)
+		}
+		synctest.Wait()
+		if calls := slow.calls.Load(); calls != 1 {
+			t.Fatalf("sign-in started an overlapping probe: %d calls", calls)
+		}
+		slow.release <- struct{}{}
+		if n := <-slow.started; n != 2 {
+			t.Fatalf("post-sign-in probe number %d", n)
+		}
+		synctest.Wait()
+		if len(events) != 0 {
+			t.Fatal("sign-in finished before its probe")
+		}
+		slow.release <- struct{}{}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if e := <-events; !e.GetDone().GetSignedIn() {
+			t.Fatalf("final event: %v", e)
+		}
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			row, err := loadAgent(tx, "gate")
+			if err == nil && row.GetAccount().GetLabel() != "probe-2" {
+				t.Errorf("account after sign-in: %v", row.GetAccount())
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func (g signingGate) SignIn(_ context.Context, challenge func(SignInChallenge) error) (bool, string, error) {

@@ -375,9 +375,11 @@ type App struct {
 	gens   *generations
 	runCtx context.Context
 	// accountsPoke wakes the serialized account-probe loop to drain the
-	// coalesced per-agent pending set.
+	// coalesced per-agent pending set. accountProbesAhead names the agents
+	// whose queued probe is asked before the others, in order.
 	accountsMu           sync.Mutex
-	accountProbesPending map[string]struct{}
+	accountProbesPending map[string]chan struct{}
+	accountProbesAhead   []string
 	accountsPoke         chan struct{}
 	// gated are the sessions waiting on each gated agent, by agent id;
 	// under mu.
@@ -639,7 +641,7 @@ func New(offered ...Offered) *App {
 		shareAccept:          make(chan struct{}, 8),
 		gens:                 newGenerations(),
 		accountsPoke:         make(chan struct{}, 1),
-		accountProbesPending: map[string]struct{}{},
+		accountProbesPending: map[string]chan struct{}{},
 		gated:                map[string]map[string]struct{}{},
 		dirty:                map[string]struct{}{},
 		wake:                 make(chan struct{}, 1),

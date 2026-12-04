@@ -18,10 +18,11 @@ const maxProviders = 16
 
 // Account names the providers pi can use and how it signs in to each.
 // pi's available model list includes built-in, configured and environment
-// credentials; models.json is not required for sign-in.
+// credentials; models.json is not required for sign-in. The probe runs
+// without extensions, so an extension's own providers stay out.
 func (a *Agent) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
 	var providers []string
-	err := a.ask(ctx, askArgs, func(p *process) error {
+	err := a.ask(ctx, probeArgs, func(p *process) error {
 		models, err := available(ctx, p)
 		if err != nil {
 			return err
@@ -93,8 +94,9 @@ type availableModel struct {
 	} `json:"cost"`
 }
 
-// available is what pi says it can use, including models from its built-in,
-// configured, environment and extension providers.
+// available is what pi says it can use: the models of the providers it has
+// a key or sign-in for. Asked without extensions, an extension's own
+// providers stay out.
 func available(ctx context.Context, p *process) ([]availableModel, error) {
 	data, err := p.call(ctx, "get_available_models", nil)
 	if err != nil {

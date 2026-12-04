@@ -43,7 +43,13 @@ import {
   type PlanLimits,
   tightestWindow,
 } from "./planLimits.ts";
-import { modelsWith, providersFor, usesProviders } from "./providers.ts";
+import {
+  hiddenOwnModelIds,
+  modelsWith,
+  ownModelProviders,
+  providersFor,
+  usesProviders,
+} from "./providers.ts";
 import { navigate } from "./route.ts";
 import { type BridgeMachine, useBridging } from "./useBridging.ts";
 
@@ -97,8 +103,8 @@ export function pickedId(agent: Agent, providers: Provider[], value: ModelChoice
 
 // pickerGroups lists the models an agent's session can run, its own and
 // each provider's, and a model named by the user among them while chosen.
-// A signed-out agent's own are left out where it has providers, and one
-// turned off, unless chosen.
+// A signed-out agent's own are left out where it has providers, unless
+// chosen. An own configuration turned off has no selectable rows.
 // Where a group's models have families, they are listed under them, those
 // of none under "Other" last; the default's row stays first.
 export function pickerGroups(
@@ -109,8 +115,10 @@ export function pickerGroups(
 ): ModelGroup[] {
   const otherFamily = t("model.otherFamily");
   const ownless =
-    value.provider !== "" &&
-    (agent.ownOff || (agent.state === AgentState.SIGNED_OUT && providers.length > 0));
+    agent.ownOff ||
+    (value.provider !== "" && agent.state === AgentState.SIGNED_OUT && providers.length > 0);
+  const native = ownModelProviders(agent);
+  const hidden = hiddenOwnModelIds(agent);
   const sources = [
     ...(ownless ? [] : [{ id: "", name: own }]),
     ...providers.map((p) => ({ id: p.id, name: p.name })),
@@ -135,13 +143,15 @@ export function pickerGroups(
         // A row has room for the price alone, not what it adds in brackets,
         // e.g. another for long prompts.
         const detail = m.price.replace(/\s*\(.*\)$/, "") || m.description;
+        const route = src.id === "" ? native.get(m.id) : undefined;
         return {
           id: pickId(src.id, picks.id),
           label:
             m.id === "" && m.standsFor
               ? `${t("model.default")} · ${m.standsFor}`
               : m.name || m.id || t("model.default"),
-          ...(detail ? { detail } : {}),
+          ...(route ? { badge: route.name || route.id } : {}),
+          ...(detail && detail !== route?.id && detail !== route?.name ? { detail } : {}),
           ...sectionOf(m),
           ...(picks.efforts.length > 0
             ? {
@@ -156,7 +166,14 @@ export function pickerGroups(
       m.section === undefined ? 0 : m.section === otherFamily ? 2 : 1;
     models.sort((a, b) => rank(a) - rank(b));
     if (src.id === value.provider && value.model && !listed.some((m) => m.id === value.model)) {
-      models.unshift({ id: pickId(src.id, value.model), label: value.model });
+      const route = src.id === "" ? native.get(value.model) : undefined;
+      if (src.id !== "" || !hidden.has(value.model)) {
+        models.unshift({
+          id: pickId(src.id, value.model),
+          label: value.model,
+          ...(route ? { badge: route.name || route.id } : {}),
+        });
+      }
     }
     return { id: src.id || "own", label: src.name, models };
   });
@@ -231,10 +248,17 @@ export function bridgeGroups(
           engine,
           known.find((a) => a.id === engine.agent),
         );
-        // Its own sign-in named as its machine names it, as this machine's
-        // agents are.
-        const account = m.agents?.find((a) => a.id === engine.agent)?.account;
-        if (account) agent.account = account;
+        // Use the answering Node's own provider labels and visibility.
+        const remote = m.agents?.find((a) => a.id === engine.agent);
+        if (remote) {
+          if (remote.account) agent.account = remote.account;
+          agent.ownProvidersSupported = remote.ownProvidersSupported;
+          agent.ownProviders = remote.ownProviders;
+          agent.ownHiddenProviders = remote.ownHiddenProviders;
+          agent.ownOff ||= remote.ownOff;
+          const hidden = hiddenOwnModelIds(remote);
+          agent.models = agent.models.filter((model) => !hidden.has(model.id));
+        }
         const on = current && current.bridge.node === m.node && current.bridge.engine === agent.id;
         const value = on
           ? { provider: current.bridge.engineProvider, model: current.model, effort: "" }
@@ -274,7 +298,7 @@ export function chosenBridgeGroup(
     section: agent?.name || bridge.engine,
     sectionIcon: agentIcon(bridge.engine),
     place: bridge.node,
-    models: [{ id, label: named?.name || model || t("model.default") }],
+    models: [{ id, label: named?.name || model || t("model.default"), disabled: true }],
   };
 }
 
@@ -543,7 +567,7 @@ export function ModelPicker({
   };
   const groups = choosing.flatMap(groupsOf);
   const canProvide = choosing.some(usesProviders);
-  if (groups.length === 0 && !canProvide && !bridging) return null;
+  if (groups.length === 0 && !canProvide && !bridging && !agent.ownOff) return null;
 
   const viaNode = current?.node ?? here;
   const place = placeShown ?? viaNode;
@@ -594,7 +618,7 @@ export function ModelPicker({
       providers.find((p) => p.id === value.provider)?.name ||
       t("model.unknownProvider"),
     agentName: chosenGroup?.label || agent.name || agent.id,
-    model: chosenModel?.label || value.model || t("model.default"),
+    model: chosenModel?.label || model?.name || value.model || t("model.default"),
     effort: effort && { id: effort.id, name: effort.name || effort.id },
     defaultEffort: model?.defaultEffort,
   });
@@ -619,7 +643,15 @@ export function ModelPicker({
       });
     }
   };
+  const canChooseTarget = (target: CustomTarget) =>
+    "bridge" in target
+      ? Boolean(target.bridge.engineProvider) ||
+        !machineOf(target.bridge.node)?.agents?.some(
+          (a) => a.id === target.bridge.engine && a.ownOff,
+        )
+      : Boolean(target.provider) || !choosing.some((a) => a.id === target.agent && a.ownOff);
   const chooseModel = (target: CustomTarget, id: string, runner: string) => {
+    if (!canChooseTarget(target)) return;
     if ("bridge" in target) return void bridgeTo(target.bridge, id, runner);
     say({ provider: target.provider, model: id, effort: "" }, target.agent);
   };
@@ -636,12 +668,15 @@ export function ModelPicker({
     if (!modelId.test(id)) return;
     const runner = at.scope ?? agent.id;
     const target = typedTarget(at, agent.id, currentTarget, here);
-    if (target) return chooseModel(target, id, runner);
-    const first = groups.find(
-      (g) => (!scopes || g.scope === runner) && (at.place === undefined || g.place === at.place),
-    );
-    const guess = first && customTarget({ group: first.id }, currentTarget);
-    if (guess) setOther({ target: guess, agent: runner, name: targetName(guess), id });
+    if (target && canChooseTarget(target)) return chooseModel(target, id, runner);
+    for (const group of groups) {
+      if (scopes && group.scope !== runner) continue;
+      if (at.place !== undefined && group.place !== at.place) continue;
+      const guess = customTarget({ group: group.id }, currentTarget);
+      if (!guess || !canChooseTarget(guess)) continue;
+      setOther({ target: guess, agent: runner, name: targetName(guess), id });
+      break;
+    }
   };
 
   // The trigger's start, never cut short: the agent a conversation not
@@ -665,7 +700,7 @@ export function ModelPicker({
     <>
       <Picker
         groups={groups}
-        valueLabel={chosenModel?.label ?? (value.model || t("model.default"))}
+        valueLabel={chosenModel?.label ?? (model?.name || value.model || t("model.default"))}
         {...(unset ? { unset: { label: unset.label, onSelect: unset.choose } } : {})}
         field={field}
         {...(scopes
@@ -705,6 +740,7 @@ export function ModelPicker({
         showEffort={!!effort && effort.id !== (model?.defaultEffort ?? "")}
         value={pickerValue}
         onValueChange={(picked) => {
+          if (!groups.some((g) => g.models.some((m) => m.id === picked && !m.disabled))) return;
           const { scope: runner = agent.id, id } = fromScoped(picked);
           const bridge = fromBridgeValue(id);
           if (bridge) return void bridgeTo(bridge.bridge, bridge.model, runner);

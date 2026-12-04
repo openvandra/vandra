@@ -25,6 +25,32 @@ func (g accountedGate) Account(ctx context.Context) (*apppb.AgentAccount, *apppb
 	return account, nil, err
 }
 
+func (a *App) probeAccounts(ctx context.Context) {
+	a.turns.Go(func() {
+		for _, gen := range a.gens.all() {
+			a.probeAccount(ctx, gen)
+		}
+	})
+}
+
+// An account asked ahead of the others is the next one probed, so a
+// sign-in does not wait behind every agent already queued.
+func TestAnAccountProbeAskedAheadComesFirst(t *testing.T) {
+	a := New()
+	a.queueAccountProbe("alpha")
+	a.queueAccountProbe("beta")
+	a.queueAccountProbeAhead("beta")
+	if id, _ := a.takeAccountProbe(); id != "beta" {
+		t.Fatalf("first probe %q, want beta", id)
+	}
+	if id, _ := a.takeAccountProbe(); id != "alpha" {
+		t.Fatalf("second probe %q, want alpha", id)
+	}
+	if id, done := a.takeAccountProbe(); id != "" || done != nil {
+		t.Fatalf("third probe %q, want none", id)
+	}
+}
+
 func accountApp(t *testing.T, fetch func(context.Context) (*apppb.AgentAccount, error)) (*App, *state.MemStore, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())

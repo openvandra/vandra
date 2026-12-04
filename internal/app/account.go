@@ -50,19 +50,24 @@ func (a *App) accountsLoop(ctx context.Context) {
 		case <-t.C:
 			a.queueAccountProbe("")
 		case <-a.accountsPoke:
-			for _, id := range a.takeAccountProbes() {
-				if ctx.Err() != nil {
-					return
+			if ctx.Err() != nil {
+				return
+			}
+			id, done := a.takeAccountProbe()
+			if id != "" {
+				if gen := a.gens.currentOf(id); gen != nil {
+					a.probeAccount(ctx, gen)
 				}
-				a.probeAccountsOf(ctx, id)
+				close(done)
 			}
 		}
 	}
 }
 
 // queueAccountProbe coalesces requests by agent. An empty id requests every
-// current agent; the signal never blocks a command or the periodic loop.
-func (a *App) queueAccountProbe(id string) {
+// current agent. For a single agent the returned channel closes after
+// its queued probe finishes.
+func (a *App) queueAccountProbe(id string) <-chan struct{} {
 	ids := []string{id}
 	if id == "" {
 		ids = nil
@@ -72,44 +77,62 @@ func (a *App) queueAccountProbe(id string) {
 	}
 	a.accountsMu.Lock()
 	for _, id := range ids {
-		if id != "" {
-			a.accountProbesPending[id] = struct{}{}
+		if id != "" && a.accountProbesPending[id] == nil {
+			a.accountProbesPending[id] = make(chan struct{})
 		}
 	}
+	done := a.accountProbesPending[id]
 	a.accountsMu.Unlock()
+	a.pokeAccounts()
+	return done
+}
+
+// queueAccountProbeAhead queues agent id's probe ahead of the others, so
+// that a sign-in's own account is asked next rather than last. It returns
+// the channel that closes when that probe finishes.
+func (a *App) queueAccountProbeAhead(id string) <-chan struct{} {
+	a.accountsMu.Lock()
+	if a.accountProbesPending[id] == nil {
+		a.accountProbesPending[id] = make(chan struct{})
+	}
+	if !slices.Contains(a.accountProbesAhead, id) {
+		a.accountProbesAhead = append(a.accountProbesAhead, id)
+	}
+	done := a.accountProbesPending[id]
+	a.accountsMu.Unlock()
+	a.pokeAccounts()
+	return done
+}
+
+func (a *App) pokeAccounts() {
 	select {
 	case a.accountsPoke <- struct{}{}:
 	default:
 	}
 }
 
-// probeAccounts preserves the synchronous test and in-process helper contract;
-// the live Node uses queueAccountProbe and the serialized loop above.
-func (a *App) probeAccounts(ctx context.Context) {
-	a.turns.Go(func() { a.probeAccountsOf(ctx, "") })
-}
-
-func (a *App) takeAccountProbes() []string {
+func (a *App) takeAccountProbe() (string, chan struct{}) {
 	a.accountsMu.Lock()
 	defer a.accountsMu.Unlock()
-	ids := make([]string, 0, len(a.accountProbesPending))
-	for id := range a.accountProbesPending {
-		ids = append(ids, id)
-		delete(a.accountProbesPending, id)
-	}
-	slices.Sort(ids)
-	return ids
-}
-
-// probeAccountsOf asks how the agents sign in: every one, or agent id's
-// alone.
-func (a *App) probeAccountsOf(ctx context.Context, id string) {
-	for _, gen := range a.gens.all() {
-		if id != "" && gen.ID != id {
-			continue
+	for len(a.accountProbesAhead) > 0 {
+		id := a.accountProbesAhead[0]
+		a.accountProbesAhead = a.accountProbesAhead[1:]
+		if done := a.accountProbesPending[id]; done != nil {
+			delete(a.accountProbesPending, id)
+			if len(a.accountProbesPending) > 0 {
+				a.pokeAccounts()
+			}
+			return id, done
 		}
-		a.probeAccount(ctx, gen)
 	}
+	for id, done := range a.accountProbesPending {
+		delete(a.accountProbesPending, id)
+		if len(a.accountProbesPending) > 0 {
+			a.pokeAccounts()
+		}
+		return id, done
+	}
+	return "", nil
 }
 
 // probeAccount asks gen's agent how it signs in and saves the answer,
@@ -129,34 +152,51 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 	if ctx.Err() != nil {
 		return
 	}
-	saved := false
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
+	saved, changed := false, false
+	saveErr := a.srv.Update(ctx, func(tx state.Tx) error {
 		if a.gens.currentOf(o.ID) != gen {
 			return nil
 		}
+		row, readErr := loadAgent(tx, o.ID)
+		if readErr != nil {
+			return readErr
+		}
+		previousState, previousAccount := row.GetState(), row.GetAccount()
+		previousRestrictions, previousProblem := row.GetRestrictions(), row.GetProblem()
 		if err != nil {
-			state := apppb.AgentState_AGENT_STATE_FAILED
+			next := apppb.AgentState_AGENT_STATE_FAILED
 			if errors.Is(err, ErrSignedOut) {
-				state = apppb.AgentState_AGENT_STATE_SIGNED_OUT
+				next = apppb.AgentState_AGENT_STATE_SIGNED_OUT
 			}
-			return saveState(tx, o.ID, state, err.Error())
-		}
-		saved = true
-		if a.sessionAccounts[o.ID] {
-			// Its turns say which account to show; what its account
-			// permits is always the probe's to say, as it may have
-			// changed since.
-			if err := saveRestrictions(tx, o.ID, restrictions); err != nil {
-				return err
+			setAgentState(row, next, err.Error())
+		} else {
+			saved = true
+			row.Restrictions = boundRestrictions(restrictions)
+			if a.sessionAccounts[o.ID] {
+				// Its turns say which account to show; the probe sets what it permits.
+				if row.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+					setAgentState(row, apppb.AgentState_AGENT_STATE_READY, "")
+				}
+			} else {
+				setAccount(row, account)
 			}
-			return readyAgain(tx, o.ID)
 		}
-		return saveAccount(tx, o.ID, account, restrictions)
+		changed = row.GetState() != previousState || !proto.Equal(row.GetAccount(), previousAccount)
+		if !changed && proto.Equal(row.GetRestrictions(), previousRestrictions) && row.GetProblem() == previousProblem {
+			return nil
+		}
+		return putAgent(tx, o.ID, row)
 	})
-	if err != nil && ctx.Err() == nil {
-		slog.Warn("agent state not saved", "agent", o.ID, "error", err)
+	if saveErr != nil {
+		if ctx.Err() == nil {
+			slog.Warn("agent state not saved", "agent", o.ID, "error", saveErr)
+		}
+		return
 	}
-	if err == nil && saved && a.gens.report(gen) {
+	if changed {
+		gen.poke.wake()
+	}
+	if saved && a.gens.report(gen) {
 		// The turns that waited for it may start now, if it allows them.
 		a.lifted(o.ID)
 	}
@@ -190,42 +230,26 @@ func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentR
 }
 
 func saveAccount(tx state.Tx, id string, account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) error {
-	b, _, err := tx.Get(agents, id)
-	if err != nil {
-		return err
-	}
-	agent := &apppb.Agent{}
-	if err := proto.Unmarshal(b, agent); err != nil {
-		return err
-	}
-	if account != nil {
-		account = &apppb.AgentAccount{Label: truncate(account.GetLabel(), maxModelText), Email: truncate(account.GetEmail(), maxModelText)}
-	}
-	restrictions = boundRestrictions(restrictions)
-	// An account reported through its own interface means it runs.
-	state, problem := agent.GetState(), agent.GetProblem()
-	if account != nil {
-		state, problem = apppb.AgentState_AGENT_STATE_READY, ""
-	}
-	if proto.Equal(agent.GetAccount(), account) && proto.Equal(agent.GetRestrictions(), restrictions) && agent.GetState() == state {
-		return nil
-	}
-	agent.Account, agent.Restrictions, agent.State, agent.Problem = account, restrictions, state, problem
-	return putAgent(tx, id, agent)
-}
-
-// saveRestrictions sets the uses agent id's account permits.
-func saveRestrictions(tx state.Tx, id string, restrictions *apppb.AgentRestrictions) error {
 	agent, err := loadAgent(tx, id)
 	if err != nil {
 		return err
 	}
+	previousAccount, previousState := agent.GetAccount(), agent.GetState()
+	setAccount(agent, account)
 	restrictions = boundRestrictions(restrictions)
-	if proto.Equal(agent.GetRestrictions(), restrictions) {
+	if proto.Equal(agent.GetAccount(), previousAccount) && proto.Equal(agent.GetRestrictions(), restrictions) && agent.GetState() == previousState {
 		return nil
 	}
 	agent.Restrictions = restrictions
 	return putAgent(tx, id, agent)
+}
+
+func setAccount(agent *apppb.Agent, account *apppb.AgentAccount) {
+	agent.Account = nil
+	if account != nil {
+		agent.Account = &apppb.AgentAccount{Label: truncate(account.GetLabel(), maxModelText), Email: truncate(account.GetEmail(), maxModelText)}
+		setAgentState(agent, apppb.AgentState_AGENT_STATE_READY, "")
+	}
 }
 
 // boundRestrictions keeps an agent's restrictions to the uses there are,
@@ -243,34 +267,20 @@ func boundRestrictions(r *apppb.AgentRestrictions) *apppb.AgentRestrictions {
 	return out
 }
 
-// readyAgain makes agent id ready if it was signed out.
-func readyAgain(tx state.Tx, id string) error {
-	b, _, err := tx.Get(agents, id)
+func saveState(tx state.Tx, id string, state apppb.AgentState, problem string) error {
+	agent, err := loadAgent(tx, id)
 	if err != nil {
 		return err
 	}
-	agent := &apppb.Agent{}
-	if err := proto.Unmarshal(b, agent); err != nil || agent.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT {
-		return err
-	}
-	agent.State = apppb.AgentState_AGENT_STATE_READY
+	setAgentState(agent, state, problem)
 	return putAgent(tx, id, agent)
 }
 
-func saveState(tx state.Tx, id string, state apppb.AgentState, problem string) error {
-	b, _, err := tx.Get(agents, id)
-	if err != nil {
-		return err
-	}
-	agent := &apppb.Agent{}
-	if err := proto.Unmarshal(b, agent); err != nil {
-		return err
-	}
+func setAgentState(agent *apppb.Agent, state apppb.AgentState, problem string) {
 	if state != apppb.AgentState_AGENT_STATE_FAILED {
 		problem = ""
 	}
 	agent.State, agent.Problem = state, truncate(problem, maxModelText)
-	return putAgent(tx, id, agent)
 }
 
 func putAgent(tx state.Tx, id string, agent *apppb.Agent) error {

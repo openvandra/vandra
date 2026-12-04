@@ -2,7 +2,7 @@ import { type Agent, AgentState, type Provider, ProviderKind } from "@vandra/app
 import type { MessageKey } from "../shared/messages.ts";
 import type { Used } from "./lastChoices.ts";
 import { defaultAgent } from "./model.ts";
-import { modelsWith, providersFor } from "./providers.ts";
+import { hiddenOwnModelIds, modelsWith, providersFor } from "./providers.ts";
 
 export type DraftChoices = {
   agent: string;
@@ -35,18 +35,24 @@ export function draftChoices(
   const providerKey = provider?.id ?? "";
   // A model picked for the own configuration is not the stand-in's.
   const kept = provider && provider.id !== providerId ? {} : picked;
-  const models = modelsWith(agent, provider);
+  const ownUnavailable = !provider && agent.ownOff;
+  const hidden = provider ? undefined : hiddenOwnModelIds(agent);
+  const models = ownUnavailable
+    ? []
+    : modelsWith(agent, provider).filter((m) => !hidden?.has(m.id));
   // Free model ids are valid choices, even when absent from the catalog.
   const ofProvider = ofAgent.filter((u) => u.provider === providerKey);
-  const remembered = kept.model ?? ofProvider[0]?.model;
+  const remembered = kept.model ?? ofProvider.find((u) => !hidden?.has(u.model))?.model;
   // Through a provider a model is named, never the agent's default; a
   // bridge's models are its engine's, whose default is one.
   const model =
-    provider?.kind === ProviderKind.BRIDGE
-      ? (remembered ?? "")
-      : provider
-        ? remembered || models[0]?.id || ""
-        : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
+    ownUnavailable
+      ? ""
+      : provider?.kind === ProviderKind.BRIDGE
+        ? (remembered ?? "")
+        : provider
+          ? remembered || models[0]?.id || ""
+          : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
   const effort = kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "";
   const permission = picked.permission ?? ofAgent[0]?.permission;
   return {
@@ -83,18 +89,21 @@ export function draftReason({
   synced,
   offline,
   hasAgent,
+  ownOff,
   creating,
   branch,
 }: {
   synced: boolean;
   offline: boolean;
   hasAgent: boolean;
+  ownOff?: boolean;
   creating: boolean;
   branch: string;
 }): MessageKey | undefined {
   if (!synced) return undefined;
   if (offline) return "draft.machineOffline";
   if (!hasAgent) return "draft.noAgent";
+  if (ownOff) return "session.ownModelOff";
   if (creating && /\s/.test(branch)) return "draft.branchSpaces";
   return undefined;
 }
