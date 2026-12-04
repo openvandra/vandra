@@ -19,6 +19,9 @@ func TestExitRoutingUsesDiscoverySnapshot(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := exitHost(t)
 			asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+			// Exercise routing alone: invalidation deliberately asks the
+			// discovery loop to contact the host in the background.
+			asking.stop()
 			p := addRouterExit(t, f, asking)
 			d := &asking.app.exitDiscovery
 			d.mu.Lock()
