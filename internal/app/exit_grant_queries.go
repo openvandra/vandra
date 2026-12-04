@@ -26,8 +26,8 @@ type exitGrantQuery struct {
 }
 
 func (q exitGrantQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, forbidden()
+	if err := q.a.networkSettingsAuthority(peer); err != nil {
+		return nil, err
 	}
 	if q.name == "exit.host.engines" {
 		return q.a.hostedExitEngines(ctx)
