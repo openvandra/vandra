@@ -207,7 +207,14 @@ func loadExitProviders(providers string) ([]exitProvider, error) {
 	return entries, nil
 }
 
-func (e *exitEngines) reload(file string) error {
+func (e *exitEngines) reload(file string) (err error) {
+	defer func() {
+		if err != nil {
+			e.mu.Lock()
+			e.providers = nil
+			e.mu.Unlock()
+		}
+	}()
 	entries, err := loadExitProviders(file)
 	if err != nil {
 		return err

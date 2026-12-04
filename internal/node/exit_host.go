@@ -186,21 +186,31 @@ func isControlUnavailable(err error) bool {
 	return errors.As(err, &op) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProvider) error {
-	if err := h.writeProviders(ctx, providers); err != nil {
+func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProvider) (err error) {
+	// A failed refresh must not leave the running child lending stale material.
+	// Its next start must obtain a fresh snapshot before opening a listener.
+	defer func() {
+		if err != nil {
+			select {
+			case h.restart <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	if err = h.writeProviders(ctx, providers); err != nil {
 		return err
 	}
 	h.mu.Lock()
 	enabled := h.cancel != nil
 	h.mu.Unlock()
-	if enabled {
-		_, err := h.ask(ctx, ExitRequest{Command: "reload"})
-		if err != nil {
-			return err
-		}
-		return h.syncPolicy(ctx)
+	if !enabled {
+		return nil
 	}
-	return nil
+	if err = h.syncPolicy(ctx); err != nil {
+		return err
+	}
+	_, err = h.ask(ctx, ExitRequest{Command: "reload"})
+	return err
 }
 
 func (h *hostedExit) writeProviders(ctx context.Context, providers []app.ExitProvider) error {
