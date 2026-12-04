@@ -5,13 +5,11 @@ import {
   AddExitSchema,
   CreateExitOfferSchema,
   type ExitEntry,
-  ExitOfferSchema,
   ExitStatusesSchema,
   RemoveExitSchema,
   RevokeExitGrantSchema,
   SetExitParticipationSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
-import { generateInviteKey } from "./shares.ts";
 
 export * from "./gen/vandra/app/v1/exit_pb.ts";
 export const EXITS = "exits";
@@ -23,25 +21,12 @@ export async function createExitOffer(
   expiresMs: bigint,
   label: string,
 ) {
-  const key = generateInviteKey();
-  const offer = fromBinary(
-    ExitOfferSchema,
+  return new TextDecoder().decode(
     await client.query(
       "exit.offer",
-      toBinary(
-        CreateExitOfferSchema,
-        create(CreateExitOfferSchema, { entries, expiresMs, label, inviteKey: key.publicKey }),
-      ),
+      toBinary(CreateExitOfferSchema, create(CreateExitOfferSchema, { entries, expiresMs, label })),
     ),
   );
-  const privateKey = new Uint8Array(64);
-  privateKey.set(key.seed);
-  privateKey.set(key.publicKey, 32);
-  const data = toBinary(AddExitSchema, create(AddExitSchema, { offer, invitePrivate: privateKey }));
-  return `vandra-exit:${btoa(String.fromCharCode(...data))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "")}`;
 }
 export function decodeExitOffer(code: string) {
   const value = code.trim().replace(/^vandra-exit:/, "");
@@ -84,4 +69,9 @@ export async function setExitParticipation(client: Pick<Remote, "query">, off: b
     "exit.participation.set",
     toBinary(SetExitParticipationSchema, create(SetExitParticipationSchema, { off })),
   );
+}
+
+export async function hostedExitEngines(client: Pick<Remote, "query">) {
+  return fromBinary(EnginesSchema, await client.query("exit.host.engines", new Uint8Array()))
+    .engines;
 }

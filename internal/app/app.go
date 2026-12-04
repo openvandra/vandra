@@ -44,7 +44,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation}
+var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants}
 
 func transcript(session string) string { return transcriptPrefix + session }
 func live(session string) string       { return livePrefix + session }
@@ -370,7 +370,7 @@ type App struct {
 	exitOff          atomic.Bool
 	exitFixed        bool
 	exitCalls        map[*exitCall]struct{}
-	exitTurns        map[[16]byte]map[*exitTurn]struct{}
+	ExitHost         ExitHost
 
 	srv *state.State
 	// gens holds the agents registered now, each as its current
@@ -755,7 +755,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(partyQuery, partyLookup{a}, state.Members|state.Nodes))
 	add(srv.Handle(deliverCommand, a.deliverHandler, state.Members|state.Nodes))
 	add(srv.HandleQuery(actQuery, sessionActor{a}, state.Members|state.Nodes))
-	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Members|state.Nodes|state.Guests))
+	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Members|state.Nodes))
 	add(srv.HandleQuery(searchQuery, searcher{a}, state.Members))
 	add(srv.HandleQuery(filesQuery, filer{a}, state.Members))
 	add(srv.HandleQuery(inviteQuery, inviter{a}, state.Members))
@@ -788,7 +788,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(branchQuery, branchReader{}, state.Members))
 	add(srv.HandleQuery(changesQuery, changeLister{a}, state.Members))
 	add(srv.HandleQuery(addWorktreeQuery, worktreeAdder{a}, state.Members))
-	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes|state.Guests))
+	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(openQuery, opener{a}, state.Members))
 	add(srv.HandleQuery(releaseQuery, releaser{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(providerModelsQuery, providerModelLister{a}, state.Members))
@@ -910,6 +910,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.shareLoop(ctx) })
 	a.turns.Go(func() { a.exitsLoop(ctx) })
 	a.turns.Go(func() { a.exitDiscoveryLoop(ctx) })
+	a.turns.Go(func() { a.exitHostLoop(ctx) })
 	a.turns.Go(func() { a.warmTranscripts(ctx) })
 	a.turns.Go(func() { a.historyLoop(ctx) })
 	a.turns.Go(func() { a.elsewhereLoop(ctx) })

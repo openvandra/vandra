@@ -10,7 +10,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/codex"
 )
 
-func exitPlugin(id string) (agentplugin.Open, error) {
+func openExitPlugin(id string, personal bool) (agentplugin.Open, error) {
 	switch id {
 	case "claude":
 		return func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
@@ -23,8 +23,10 @@ func exitPlugin(id string) (agentplugin.Open, error) {
 		}, nil
 	case "codex":
 		return func(_ context.Context, init agentplugin.Init) (app.Agent, error) {
-			if _, err := exitCodexHome(); err != nil {
-				return nil, err
+			if !personal {
+				if _, err := exitCodexHome(); err != nil {
+					return nil, err
+				}
 			}
 			command, err := init.Command("codex")
 			if err != nil {
@@ -36,6 +38,9 @@ func exitPlugin(id string) (agentplugin.Open, error) {
 			}
 			agent.Private = true
 			agent.EngineOnly = true
+			if personal {
+				return agent, nil
+			}
 			return &exitCodex{Agent: agent}, nil
 		}, nil
 	}

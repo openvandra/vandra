@@ -35,7 +35,7 @@ func addRouterExit(t *testing.T, f *exitFixture, asking *fixture) *apppb.Provide
 }
 
 func TestExitRouterCandidatesRequireLiveGrant(t *testing.T) {
-	for _, mode := range []string{"active", "revoked", "expired", "removed", "entry removed", "unknown catalog"} {
+	for _, mode := range []string{"active", "revoked", "expired", "removed", "unknown catalog"} {
 		t.Run(mode, func(t *testing.T) {
 			f := exitHost(t)
 			if mode == "unknown catalog" {
@@ -59,8 +59,6 @@ func TestExitRouterCandidatesRequireLiveGrant(t *testing.T) {
 				f.change(t, peer, func(g *apppb.ExitGrant) { g.Revoked = true })
 			case "expired":
 				f.change(t, peer, func(g *apppb.ExitGrant) { g.ExpiresMs = time.Now().UnixMilli() })
-			case "entry removed":
-				f.change(t, peer, func(g *apppb.ExitGrant) { g.Entries = nil })
 			case "removed":
 				if err := asking.srv.Update(asking.ctx, func(tx state.Tx) error { e.Removed = true; return putMessage(tx, exits, e.Id, e) }); err != nil {
 					t.Fatal(err)

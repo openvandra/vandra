@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
-	"errors"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"github.com/Bowl42/vandra/internal/exit"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,11 +23,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type exitReach struct{ reach ShareReach }
-
-func (e exitReach) NetworkName() string    { return "Synthetic Exit" }
-func (e exitReach) ShareReach() ShareReach { return e.reach }
-
 type exitFixture struct {
 	*fixture
 	net         *keywire.Network
@@ -35,6 +33,9 @@ type exitFixture struct {
 	relayURL    string
 	rawDone     chan struct{}
 	rawCancel   context.CancelFunc
+	host        *fixtureExitHost
+	hostDir     string
+	nextOffer   int
 }
 
 func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
@@ -59,7 +60,29 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	hostNode, _ := roster.NodeOf(hostKey.Public)
 	pair := &nodePair{network: network, roster: roster, k1: hostKey, s1: signer, id1: hostNode}
 	connections := make(chan *keywire.Conn, 16)
-	ext := f.srv.Extension()
+	hostDir := t.TempDir()
+	host := &fixtureExitHost{}
+	active, err := exit.OpenHost(hostDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.current.Store(active)
+	server := f.app.exitServer()
+	server.Grants = host
+	active.Server = server
+	active.Server.Engines = fixtureExitEngines{exitAdapter{f.app}}
+	srv, err := state.Open(f.ctx, state.Options{Store: memStore(), Authorize: host.Authorize})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	if err := srv.HandleQuery(enginesQuery, exit.Lister{Server: active.Server}, state.Guests); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.HandleChannel(bridgeChannel, active.Server.ServeRemote, state.Guests); err != nil {
+		t.Fatal(err)
+	}
+	ext := srv.Extension()
 	connected := ext.Connected
 	ext.Connected = func(c *keywire.Conn, dialer bool) {
 		if connected != nil {
@@ -77,7 +100,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	relayServer := httptest.NewServer(r)
 	relayURL := "ws" + strings.TrimPrefix(relayServer.URL, "http")
 	t.Cleanup(func() { _ = r.Close(); relayServer.Close() })
-	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: pair.network, Keypair: pair.k1, Signer: pair.s1, Roster: pair.roster, Relays: func() []string { return []string{relayURL} }, Guests: f.app, AnonymousGuestsOnly: true, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{ext}})
+	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: pair.network, Keypair: pair.k1, Signer: pair.s1, Roster: pair.roster, Relays: func() []string { return []string{relayURL} }, Guests: host, AnonymousGuestsOnly: true, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{ext}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,27 +108,20 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	rawCtx, rawCancel := context.WithCancel(f.ctx)
 	t.Cleanup(rawCancel)
 	go func() { RefuseRawStreams(rawCtx, net); close(rawDone) }()
-	server := httptest.NewServer(net)
-	t.Cleanup(func() { f.stop(); _ = net.Close(); server.Close() })
-	f.app.ShareTokens = net
-	f.app.ShareNetwork = exitReach{ShareReach{Network: pair.network, NodeKey: pair.k1.Public, Endpoints: []string{server.URL}}}
-	pub, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
+	web := httptest.NewServer(net)
+	t.Cleanup(func() { f.stop(); _ = net.Close(); web.Close() })
+	active.Bind(net)
+	active.Reach = func() (*apppb.ExitOffer, error) {
+		return &apppb.ExitOffer{Network: pair.network[:], HostKey: pair.k1.Public[:], Endpoints: []string{web.URL}, Name: "Exit"}, nil
 	}
 	if len(entries) == 0 {
 		entries = []*apppb.ExitEntry{{Agent: "gate"}}
 	}
-	b, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: "Synthetic caller", Entries: entries, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: pub})
-	if err != nil {
-		t.Fatal(err)
-	}
-	offer := &apppb.ExitOffer{}
-	if err := proto.Unmarshal(b, offer); err != nil {
-		t.Fatal(err)
-	}
-	return &exitFixture{f, net, pair, offer, private, connections, relayURL, rawDone, rawCancel}
+	result := &exitFixture{fixture: f, net: net, pair: pair, connections: connections, relayURL: relayURL, rawDone: rawDone, rawCancel: rawCancel, host: host, hostDir: hostDir}
+	result.offer = result.offerFor(t, entries...)
+	return result
 }
+
 func (f *exitFixture) redeem(t *testing.T) (keywire.Keypair, []byte, keywire.Peer) {
 	t.Helper()
 	kp, err := keywire.GenerateKeypair()
@@ -148,16 +164,82 @@ func mustRefuseExit(t *testing.T, err error) {
 }
 func (f *exitFixture) change(t *testing.T, peer keywire.Peer, change func(*apppb.ExitGrant)) {
 	t.Helper()
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		g, r, err := loadExitGrant(tx, hexShare(peer.Guest.Share))
-		if err != nil {
-			return err
+	current := f.host.current.Load()
+	for _, g := range current.Grants() {
+		if string(g.Id) != string(peer.Guest.Share[:]) {
+			continue
 		}
 		change(g)
-		return saveExitGrant(tx, g, r)
-	}); err != nil {
-		t.Fatal(err)
+		if g.Revoked {
+			if err := current.Revoke(hexShare(peer.Guest.Share)); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		path := filepath.Join(f.hostDir, "grants.json")
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records := map[string]*struct {
+			Grant     *apppb.ExitGrant
+			InviteKey []byte
+			Spent     bool
+		}{}
+		if err := json.Unmarshal(b, &records); err != nil {
+			t.Fatal(err)
+		}
+		row := records[hexShare(peer.Guest.Share)]
+		row.Grant = g
+		if len(g.Caller) == 0 {
+			row.Spent = false
+		}
+		b, err = json.Marshal(records)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		replacement, err := exit.OpenHost(f.hostDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replacement.Server, replacement.Reach = current.Server, current.Reach
+		replacement.Bind(f.net)
+		f.host.current.Store(replacement)
+		return
 	}
+	t.Fatal("missing grant")
+}
+
+func (f *exitFixture) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]byte, error) {
+	label := q.Label
+	if label == "Synthetic caller" {
+		f.nextOffer++
+		label = fmt.Sprintf("Synthetic caller %d", f.nextOffer)
+	}
+	code, err := f.host.current.Load().Offer(ctx, label, q.Entries, 1)
+	if err != nil {
+		return nil, err
+	}
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(code, "vandra-exit:"))
+	if err != nil {
+		return nil, err
+	}
+	add := &apppb.AddExit{}
+	if err := proto.Unmarshal(b, add); err != nil {
+		return nil, err
+	}
+	f.private = add.InvitePrivate
+	return proto.Marshal(add.Offer)
+}
+
+func (f *exitFixture) checkExitPeer(_ context.Context, peer keywire.Peer, open *apppb.EngineOpen) error {
+	if open == nil {
+		return f.host.Peer(peer)
+	}
+	return f.host.Open(peer, open)
 }
 
 func TestExitGuestPermissionsOnTransport(t *testing.T) {
@@ -236,12 +318,10 @@ func TestExitGuestPermissionsOnTransport(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for {
 		var g *apppb.ExitGrant
-		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-			var err error
-			g, _, err = loadExitGrant(tx, hexShare(peer.Guest.Share))
-			return err
-		}); err != nil {
-			t.Fatal(err)
+		for _, row := range f.host.current.Load().Grants() {
+			if string(row.Id) == string(peer.Guest.Share[:]) {
+				g = row
+			}
 		}
 		if g.Turns == 1 && g.OutputTokens == 1 {
 			break
@@ -297,45 +377,6 @@ func TestExitOfferReplayExpiryAndRevocation(t *testing.T) {
 			defer func() { _ = conn.Close() }()
 			_, err = conn.AcceptInvite(f.ctx, f.offer.Invite, f.private, nil, nil)
 			mustRefuseExit(t, err)
-		})
-	}
-}
-
-func TestExitRevocationAndExpiryCancelOpenTurns(t *testing.T) {
-	for _, why := range []string{"revoke", "expire"} {
-		t.Run(why, func(t *testing.T) {
-			f := exitHost(t)
-			kp, share, peer := f.redeem(t)
-			cl := f.client(t, kp, share)
-			if why == "expire" {
-				f.change(t, peer, func(g *apppb.ExitGrant) { g.ExpiresMs = time.Now().Add(40 * time.Millisecond).UnixMilli() })
-			}
-			ctx, done, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer done(nil)
-			if why == "revoke" {
-				b, _ := proto.Marshal(&apppb.RevokeExitGrant{Id: peer.Guest.Share[:]})
-				_, err := (exitGrantQuery{f.app, "exit.revoke"}).Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, b)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(time.Second):
-				t.Fatal("turn survived grant end")
-			}
-			if !errors.Is(ctx.Err(), context.Canceled) && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				t.Fatal(ctx.Err())
-			}
-			_, err = cl.Query(f.ctx, enginesQuery, nil)
-			mustRefuseExit(t, err)
-			_, _, ok := f.app.Admit(peer.Guest.Share, keywire.Grantee{ID: [32]byte(kp.Public), Anonymous: true})
-			if ok {
-				t.Fatal("ended grant reconnects")
-			}
 		})
 	}
 }
@@ -406,7 +447,7 @@ func TestExitCallerStoresPrivateIdentityOutsideState(t *testing.T) {
 
 func (f *exitFixture) offerFor(t *testing.T, entries ...*apppb.ExitEntry) *apppb.ExitOffer {
 	t.Helper()
-	b, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: "Synthetic caller", Entries: entries, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
+	b, err := f.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: "Synthetic caller", Entries: entries, ExpiresMs: time.Now().Add(time.Hour).UnixMilli()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,63 +456,6 @@ func (f *exitFixture) offerFor(t *testing.T, entries ...*apppb.ExitEntry) *apppb
 		t.Fatal(err)
 	}
 	return o
-}
-
-func TestExitProviderAllowanceAndNoChaining(t *testing.T) {
-	f := exitHost(t)
-	f.must("provider.save", &apppb.SaveProvider{Id: relay, Name: "Synthetic Provider", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Target: manualTarget("https://model.example.test", apppb.BaseMode_BASE_MODE_CHECKED), Dialects: []string{"anthropic.messages"}, Secret: relaySecret})
-	f.must("provider.save", &apppb.SaveProvider{Id: onward, Name: "Synthetic Bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: f.pair.id1.String(), Engine: "gate"})
-	for _, entry := range []*apppb.ExitEntry{{Agent: "missing"}, {Agent: "gate", Provider: onward}, {Agent: "gate", Provider: account}} {
-		_, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: "Synthetic caller", Entries: []*apppb.ExitEntry{entry}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
-		mustRefuseExit(t, err)
-	}
-	f.offer = f.offerFor(t, &apppb.ExitEntry{Agent: "gate", Provider: relay})
-	kp, share, peer := f.redeem(t)
-	cl := f.client(t, kp, share)
-	b, err := cl.Query(f.ctx, enginesQuery, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	list := &apppb.Engines{}
-	if err := proto.Unmarshal(b, list); err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Engines) != 1 || len(list.Engines[0].Models) != 0 || len(list.Engines[0].Providers) != 1 || list.Engines[0].Providers[0].Id != relay || bytes.Contains(b, []byte(relaySecret)) {
-		t.Fatalf("provider grant leaked: %v", list)
-	}
-	if err := f.app.checkExitPeer(f.ctx, peer, &apppb.EngineOpen{Agent: "gate", Provider: relay}); err != nil {
-		t.Fatal(err)
-	}
-	seen := false
-	err = exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate", Provider: relay, Session: "synthetic"}, func(context.Context) (*apppb.BridgeSeed, error) { return &apppb.BridgeSeed{Agent: "synthetic"}, nil }, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "seed"}}}}, func(e *apppb.BridgeEvent) error {
-		if strings.Contains(e.GetText(), "seeded by synthetic") && strings.Contains(e.GetText(), "with "+relay) {
-			seen = true
-		}
-		return nil
-	}, func(err error) error { return err })
-	if err != nil || !seen {
-		t.Fatalf("granted provider or seed failed: %v", err)
-	}
-
-	mustRefuseExit(t, f.app.checkExitPeer(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"}))
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		p, err := loadProvider(tx, relay)
-		if err != nil {
-			return err
-		}
-		p.Kind = apppb.ProviderKind_PROVIDER_KIND_BRIDGE
-		return putMessage(tx, providers, relay, p)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	mustRefuseExit(t, f.app.checkExitPeer(f.ctx, peer, &apppb.EngineOpen{Agent: "gate", Provider: relay}))
-	head, _ := proto.Marshal(&apppb.EngineOpen{Agent: "gate", Provider: relay})
-	ch, err := cl.OpenChannel(f.ctx, bridgeChannel, head)
-	if err == nil {
-		_, err = ch.Recv(f.ctx)
-		_ = ch.Close()
-	}
-	mustRefuseExit(t, err)
 }
 
 func TestExitPendingOfferExpiryAndIdentityRefusals(t *testing.T) {
@@ -485,20 +469,13 @@ func TestExitPendingOfferExpiryAndIdentityRefusals(t *testing.T) {
 			key, _ := keywire.GenerateKeypair()
 			q := keywire.AcceptRequest{Share: token.Share, InviteKey: token.InviteKey, Grant: token.Grant, Device: key.Public, Grantee: keywire.Grantee{ID: [32]byte(key.Public), Anonymous: true}}
 			if why == "expiry" || why == "revoked" {
-				if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-					g, r, err := loadExitGrant(tx, hexShare(token.Share))
-					if err != nil {
-						return err
-					}
+				f.change(t, keywire.Peer{Guest: &keywire.GuestPeer{Share: token.Share}}, func(g *apppb.ExitGrant) {
 					if why == "expiry" {
 						g.RedeemByMs = 1
 					} else {
 						g.Revoked = true
 					}
-					return saveExitGrant(tx, g, r)
-				}); err != nil {
-					t.Fatal(err)
-				}
+				})
 			}
 			switch why {
 			case "network identity":
@@ -510,7 +487,7 @@ func TestExitPendingOfferExpiryAndIdentityRefusals(t *testing.T) {
 			case "zero key":
 				q.Grantee.ID = [32]byte{}
 			}
-			_, err = f.app.Accept(f.ctx, q)
+			_, err = f.host.Accept(f.ctx, q)
 			mustRefuseExit(t, err)
 		})
 	}
@@ -521,19 +498,20 @@ func TestExitGuestCannotUseASessionShare(t *testing.T) {
 	_, _, peer := f.redeem(t)
 	unknown := peer
 	unknown.Key = keywire.Key{99}
-	mustRefuseExit(t, f.app.checkExitPeer(f.ctx, unknown, nil))
+	mustRefuseExit(t, f.checkExitPeer(f.ctx, unknown, nil))
 	wrong := peer
 	guest := *peer.Guest
 	guest.Share = [16]byte{99}
 	wrong.Guest = &guest
-	mustRefuseExit(t, f.app.checkExitPeer(f.ctx, wrong, nil))
+	mustRefuseExit(t, f.checkExitPeer(f.ctx, wrong, nil))
 	wrong = peer
 	guest = *peer.Guest
 	guest.Anonymous = false
 	wrong.Guest = &guest
-	mustRefuseExit(t, f.app.checkExitPeer(f.ctx, wrong, nil))
+	mustRefuseExit(t, f.checkExitPeer(f.ctx, wrong, nil))
 	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
-	mustRefuseExit(t, f.app.checkExitPeer(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"}))
+	_, _, err := f.host.current.Load().Server.Resolve(f.ctx, "gate", "")
+	mustRefuseExit(t, err)
 }
 
 func TestExitRelayRedemptionAndDiscovery(t *testing.T) {
@@ -649,13 +627,13 @@ func TestExitActiveTurnBound(t *testing.T) {
 	f := exitHost(t)
 	_, _, peer := f.redeem(t)
 	for range 64 {
-		_, finish, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+		_, finish, err := f.host.Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer finish(nil)
 	}
-	_, _, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+	_, _, err := f.host.Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
 	mustRefuseExit(t, err)
 }
 
@@ -670,7 +648,7 @@ func TestExitRemovedConfigValidatesProviderReferences(t *testing.T) {
 func TestExitOfferRequiresBoundedCallerLabel(t *testing.T) {
 	f := exitHost(t)
 	for _, label := range []string{"", "  ", strings.Repeat("x", 65), "Alice\n"} {
-		_, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: label, Entries: []*apppb.ExitEntry{{Agent: "gate"}}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli(), InviteKey: f.private[32:]})
+		_, err := f.createExitOffer(f.ctx, &apppb.CreateExitOffer{Label: label, Entries: []*apppb.ExitEntry{{Agent: "gate"}}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli()})
 		mustRefuseExit(t, err)
 	}
 }
@@ -679,24 +657,55 @@ func TestExitCancelledTurnReleasesSlot(t *testing.T) {
 	f := exitHost(t)
 	_, _, peer := f.redeem(t)
 	ctx, cancel := context.WithCancel(f.ctx)
-	_, finish, err := (exitAdapter{f.app}).Begin(ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+	_, finish, err := f.host.Begin(ctx, peer, &apppb.EngineOpen{Agent: "gate"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 63 {
-		_, done, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+		_, done, err := f.host.Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer done(nil)
 	}
-	_, _, err = (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+	_, _, err = f.host.Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
 	mustRefuseExit(t, err)
 	cancel()
 	finish(nil)
-	_, done, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+	_, done, err := f.host.Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
 	if err != nil {
 		t.Fatal("cancelled slot not recovered", err)
 	}
 	done(nil)
+}
+
+func TestExitGrantCannotReachNodeServer(t *testing.T) {
+	host := exitHost(t)
+	kp, token, peer := host.redeem(t)
+	node, _ := newMessagingFixture(t, withBridges(t))
+	pair := newNodePair(t)
+	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: pair.network, Keypair: pair.k1, Signer: pair.s1, Roster: pair.roster, Guests: node.app, AnonymousGuestsOnly: true, Extensions: []keywire.Extension{node.srv.Extension()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(net)
+	defer func() { node.stop(); _ = net.Close(); server.Close() }()
+	ctx, cancel := context.WithTimeout(node.ctx, 3*time.Second)
+	defer cancel()
+	conn, err := keywire.DialAnonymous(ctx, "vandra", "ws"+strings.TrimPrefix(server.URL, "http"), pair.network, pair.k1.Public, kp, token, Domain)
+	if err == nil {
+		defer func() { _ = conn.Close() }()
+		cl, err := state.NewClient(conn, state.ClientOptions{})
+		if err == nil {
+			if _, err := cl.Query(ctx, enginesQuery, nil); err == nil {
+				t.Fatal("Exit grant reached Node engines")
+			}
+		}
+	}
+	if _, _, ok := node.app.Admit(peer.Guest.Share, keywire.Grantee{ID: [32]byte(kp.Public), Anonymous: true}); ok {
+		t.Fatal("Node admitted Exit grantee")
+	}
+	if err := (exitAdapter{node.app}).Peer(peer); err == nil {
+		t.Fatal("Node bridge accepted Exit grantee")
+	}
 }

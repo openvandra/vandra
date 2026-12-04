@@ -15,10 +15,14 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 	"google.golang.org/protobuf/proto"
 )
 
 const exits = "exits"
+
+var exitGrantMarker = []byte(exit.GrantMarker)
+
 const maxExits = 32
 
 func checkExitAddress(o *apppb.ExitOffer) error {

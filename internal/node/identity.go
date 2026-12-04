@@ -36,6 +36,10 @@ func (id identity) name() string {
 }
 
 func loadIdentity(dir string) (identity, error) {
+	return loadIdentityFor(dir, nodekit.Self{Name: nodeName(), Meta: osMeta(nodeOS())})
+}
+
+func loadIdentityFor(dir string, self nodekit.Self) (identity, error) {
 	ids := &identityStore{dir: dir}
 	rosters := &rosterFile{path: filepath.Join(dir, "roster.json")}
 	// An interrupted first start can leave a roster without its identity.
@@ -50,7 +54,7 @@ func loadIdentity(dir string) (identity, error) {
 			}
 		}
 	}
-	n, err := nodekit.Open(ids, rosters, nodekit.Self{Name: nodeName(), Meta: osMeta(nodeOS())}, nil, app.Domain)
+	n, err := nodekit.Open(ids, rosters, self, nil, app.Domain)
 	if err != nil {
 		return identity{}, fmt.Errorf("node: identity is not an owner of its roster's network: %w", err)
 	}

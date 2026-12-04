@@ -3,9 +3,11 @@ package node
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"google.golang.org/protobuf/proto"
 	"io"
 	"net"
 	"strings"
@@ -14,7 +16,7 @@ import (
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
-func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), endpointsChanged func()) {
+func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, endpointsChanged func()) {
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -50,7 +52,11 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			var answer string
 			switch q.Command {
 			case "offer":
-				answer, err = host.Offer(callCtx, q.Label, q.Entries, q.Days)
+				if q.ExpiresMs != 0 {
+					answer, err = host.OfferUntil(callCtx, q.Label, q.Entries, time.UnixMilli(q.ExpiresMs))
+				} else {
+					answer, err = host.Offer(callCtx, q.Label, q.Entries, q.Days)
+				}
 			case "grants":
 				var b []byte
 				b, err = json.Marshal(host.Grants())
@@ -58,6 +64,15 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			case "revoke":
 				err = host.Revoke(q.Label)
 				answer = "revoked"
+			case "engines":
+				var b []byte
+				b, err = proto.Marshal(host.Server.List(callCtx))
+				answer = base64.RawStdEncoding.EncodeToString(b)
+			case "reload":
+				if reload != nil {
+					err = reload()
+				}
+				answer = "ok"
 			case "status":
 				answer, err = status(callCtx)
 			default:

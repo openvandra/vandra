@@ -37,36 +37,14 @@ type exitEngines struct {
 	states    map[string]exitAgentStatus
 }
 
-func openExitEngines(ctx context.Context, dir, providers string) (*exitEngines, error) {
+func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
 	e := &exitEngines{plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
-	if providers != "" {
-		f, err := openExitProviderFile(providers, false)
-		if err != nil {
-			return nil, err
-		}
-		b, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
-		_ = f.Close()
-		if err != nil {
-			return nil, err
-		}
-		if len(b) > 1<<20 {
-			return nil, errors.New("provider file is too large")
-		}
-		if err = json.Unmarshal(b, &e.providers); err != nil {
-			return nil, err
-		}
-		if len(e.providers) > exit.MaxEntries {
-			return nil, errors.New("too many Exit providers")
-		}
-		seen := map[string]bool{}
-		for _, entry := range e.providers {
-			p := entry.Provider
-			if !validExitProvider(entry) || seen[entry.Agent+":"+p.ID] {
-				return nil, errors.New("invalid Exit provider")
-			}
-			seen[entry.Agent+":"+p.ID] = true
-		}
+	var err error
+	e.providers, err = loadExitProviders(providers)
+	if err != nil {
+		return nil, err
 	}
+
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -77,14 +55,18 @@ func openExitEngines(ctx context.Context, dir, providers string) (*exitEngines, 
 		if err != nil {
 			continue
 		}
-		if id == "codex" {
+		if id == "codex" && !personal {
 			if _, err := exitCodexHome(); err != nil {
 				e.states[id] = exitAgentStatus{Agent: id, State: err.Error()}
 				slog.Warn("Standalone Codex unavailable", "err", err)
 				continue
 			}
 		}
-		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, "exit", id}, dir, program, nil)
+		mode := "exit"
+		if personal {
+			mode = "exit-personal"
+		}
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, program, nil)
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
 			continue
@@ -185,3 +167,56 @@ func (e *exitEngines) Offered() []exit.Offered {
 	return out
 }
 func (e *exitEngines) Models(_ context.Context) map[string][]*apppb.Model { return e.models }
+
+func loadExitProviders(providers string) ([]exitProvider, error) {
+	var entries []exitProvider
+	if providers != "" {
+		f, err := openExitProviderFile(providers, false)
+		if err != nil {
+			return nil, err
+		}
+		b, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+		_ = f.Close()
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > 1<<20 {
+			return nil, errors.New("provider file is too large")
+		}
+		if err = json.Unmarshal(b, &entries); err != nil {
+			return nil, err
+		}
+		if len(entries) > exit.MaxEntries {
+			return nil, errors.New("too many Exit providers")
+		}
+		seen := map[string]bool{}
+		for _, entry := range entries {
+			p := entry.Provider
+			if !validExitProvider(entry) || seen[entry.Agent+":"+p.ID] {
+				return nil, errors.New("invalid Exit provider")
+			}
+			seen[entry.Agent+":"+p.ID] = true
+		}
+	}
+	return entries, nil
+}
+
+func (e *exitEngines) reload(file string) error {
+	entries, err := loadExitProviders(file)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		p := e.plugins[entry.Agent]
+		if p == nil {
+			return errors.New("exit agent unavailable")
+		}
+		if entry.Provider.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT && !p.ClaudeAccount() || entry.Provider.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT && !slices.Contains(p.ProviderDialects(), entry.Provider.Dialect) {
+			return errors.New("exit provider dialect unavailable")
+		}
+	}
+	e.mu.Lock()
+	e.providers = entries
+	e.mu.Unlock()
+	return nil
+}

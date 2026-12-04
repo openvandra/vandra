@@ -170,7 +170,6 @@ func Run(ctx context.Context, cfg Config) error {
 		Collections:  application.Collections(),
 		Limits:       app.Limits(),
 		OnRefused:    application.GuestRefused,
-		Authorize:    application.Authorize,
 		OnSubscribed: application.GuestSubscribed,
 	})
 	if err != nil {
@@ -431,8 +430,35 @@ func Run(ctx context.Context, cfg Config) error {
 	}); err != nil {
 		return err
 	}
-	relays.changed = func(urls []string) { endpoints.setRelays(urls); network.NetworkChanged() }
 	application.Relays = relays
+	hostDir := filepath.Join(cfg.Dir, "exit")
+	if err := os.MkdirAll(filepath.Join(hostDir, "keys"), 0o700); err != nil {
+		return err
+	}
+	for _, dir := range []string{hostDir, filepath.Join(hostDir, "keys")} {
+		if err := secureControlDir(dir); err != nil {
+			return err
+		}
+	}
+	if _, err := os.Stat(filepath.Join(hostDir, "providers.json")); errors.Is(err, os.ErrNotExist) {
+		if err := writeFile(filepath.Join(hostDir, "providers.json"), []byte("[]")); err != nil {
+			return err
+		}
+	}
+	host := &hostedExit{dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1)}
+	relays.changed = func(urls []string) {
+		endpoints.setRelays(urls)
+		network.NetworkChanged()
+		select {
+		case host.restart <- struct{}{}:
+		default:
+		}
+	}
+	application.ExitHost = host
+	if err := application.StartExitHost(ctx); err != nil {
+		return err
+	}
+	defer func() { _ = host.SetEnabled(context.Background(), false) }()
 	nodes := newAppNodes(id, network)
 	application.Nodes = nodes
 	if cfg.hooks != nil && cfg.hooks.nodesReady != nil {

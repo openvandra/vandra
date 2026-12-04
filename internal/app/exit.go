@@ -18,7 +18,7 @@ func (a *App) exitServer() exit.Server {
 }
 func (b exitAdapter) Peer(peer keywire.Peer) error {
 	if peer.Role == keywire.RoleGuest {
-		return b.a.checkExitPeer(context.Background(), peer, nil)
+		return forbidden()
 	}
 	if !b.a.networkNode(peer) {
 		return &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes bridge turns"}
@@ -27,7 +27,7 @@ func (b exitAdapter) Peer(peer keywire.Peer) error {
 }
 func (b exitAdapter) Open(peer keywire.Peer, o *apppb.EngineOpen) error {
 	if peer.Role == keywire.RoleGuest {
-		return b.a.checkExitPeer(context.Background(), peer, o)
+		return forbidden()
 	}
 	if !validAgentID(o.GetAgent()) || o.GetProvider() != "" && !validID(o.GetProvider()) || o.GetSession() != "" && !b.a.sessionOf(peer.Node, o.GetSession()) {
 		return invalid("malformed bridge")
@@ -58,4 +58,8 @@ type engineLister struct{ a *App }
 
 func (q engineLister) Query(ctx context.Context, p keywire.Peer, args []byte) ([]byte, error) {
 	return (exit.Lister{Server: q.a.exitServer()}).Query(ctx, p, args)
+}
+
+func (b exitAdapter) Begin(ctx context.Context, _ keywire.Peer, _ *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {
+	return ctx, func(*apppb.BridgeUsage) {}, nil
 }

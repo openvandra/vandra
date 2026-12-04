@@ -26,7 +26,6 @@ message ExitGrant {
 message CreateExitOffer {
   repeated ExitEntry entries = 1;
   int64 expires_ms = 2;
-  bytes invite_key = 3;
   string label = 4;
 }
 

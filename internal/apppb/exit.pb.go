@@ -194,7 +194,6 @@ type CreateExitOffer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Entries       []*ExitEntry           `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
 	ExpiresMs     int64                  `protobuf:"varint,2,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
-	InviteKey     []byte                 `protobuf:"bytes,3,opt,name=invite_key,json=inviteKey,proto3" json:"invite_key,omitempty"`
 	Label         string                 `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -242,13 +241,6 @@ func (x *CreateExitOffer) GetExpiresMs() int64 {
 		return x.ExpiresMs
 	}
 	return 0
-}
-
-func (x *CreateExitOffer) GetInviteKey() []byte {
-	if x != nil {
-		return x.InviteKey
-	}
-	return nil
 }
 
 func (x *CreateExitOffer) GetLabel() string {
@@ -973,13 +965,11 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\finput_tokens\x18\b \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\t \x01(\x03R\foutputTokens\x12\x14\n" +
 	"\x05label\x18\n" +
-	" \x01(\tR\x05label\"\x99\x01\n" +
+	" \x01(\tR\x05label\"z\n" +
 	"\x0fCreateExitOffer\x122\n" +
 	"\aentries\x18\x01 \x03(\v2\x18.vandra.app.v1.ExitEntryR\aentries\x12\x1d\n" +
 	"\n" +
-	"expires_ms\x18\x02 \x01(\x03R\texpiresMs\x12\x1d\n" +
-	"\n" +
-	"invite_key\x18\x03 \x01(\fR\tinviteKey\x12\x14\n" +
+	"expires_ms\x18\x02 \x01(\x03R\texpiresMs\x12\x14\n" +
 	"\x05label\x18\x04 \x01(\tR\x05label\"\xa2\x01\n" +
 	"\tExitOffer\x12\x16\n" +
 	"\x06invite\x18\x01 \x01(\fR\x06invite\x12\x18\n" +

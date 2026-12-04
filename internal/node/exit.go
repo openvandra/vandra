@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/nodekit"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -33,13 +35,15 @@ type ExitServices struct {
 	Server exit.Server
 	Status func(context.Context) (string, error)
 	Close  func()
+	Reload func() error
 }
 
 type ExitRequest struct {
-	Command string
-	Label   string
-	Entries []*apppb.ExitEntry
-	Days    int
+	Command   string
+	Label     string
+	Entries   []*apppb.ExitEntry
+	Days      int
+	ExpiresMs int64
 }
 
 // RunExit reuses the Node's identity and reachability managers, with only
@@ -55,7 +59,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		return err
 	}
 	defer func() { _ = control.Close() }()
-	id, err := loadIdentity(cfg.Dir)
+	id, err := loadIdentityFor(cfg.Dir, nodekit.Self{Name: "Exit"})
 	if err != nil {
 		return err
 	}
@@ -106,11 +110,25 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			stream.Reset(keywire.CodeCancel)
 		}
 	}()
-	ln, err := net.Listen("tcp", cfg.Listen)
+	listen := cfg.Listen
+	listenFile := filepath.Join(cfg.Dir, "listen")
+	if cfg.Listen == "127.0.0.1:0" {
+		if b, err := os.ReadFile(listenFile); err == nil {
+			listen = string(b)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = ln.Close() }()
+	if cfg.Listen == "127.0.0.1:0" {
+		if err := writeFile(listenFile, []byte(ln.Addr().String())); err != nil {
+			return err
+		}
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/ws", network)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
@@ -143,7 +161,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		if len(bases) > 16 {
 			bases = bases[:16]
 		}
-		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: reach.Relays, Name: id.name()}, nil
+		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: reach.Relays, Name: "Exit"}, nil
 	}
 	errs := make(chan error, 1)
 	go func() {
@@ -154,7 +172,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			}
 		}
 	}()
-	go serveExitControl(ctx, control, host, services.Status, endpoints.notify)
+	go serveExitControl(ctx, control, host, services.Status, services.Reload, endpoints.notify)
 	go endpoints.run(ctx)
 	cfg.Log.Info("Exit is serving", "address", ln.Addr().String())
 	select {

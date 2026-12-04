@@ -54,12 +54,7 @@ func (a *App) guestConnection(ctx context.Context, peer keywire.Peer, path strin
 	if peer.Guest == nil || peer.Role != keywire.RoleGuest {
 		return forbidden()
 	}
-	if a.isExitGrant(ctx, peer.Guest.Share) {
-		if !connected {
-			return nil
-		}
-		return a.checkExitPeer(ctx, peer, nil)
-	}
+
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, r, err := loadShare(tx, hex.EncodeToString(peer.Guest.Share[:]))
 		if err != nil {

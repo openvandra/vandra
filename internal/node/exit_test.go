@@ -31,9 +31,9 @@ func (e standaloneEngine) Engine(string) bridge.Engine { return e }
 func (e standaloneEngine) Offered() []exit.Offered {
 	return []exit.Offered{{ID: "synthetic", Name: "Synthetic"}}
 }
-func (e standaloneEngine) Available(context.Context, string) (bool, bool) { return true, true }
-func (e standaloneEngine) Models() map[string][]*apppb.Model              { return nil }
-func (e standaloneEngine) Stored(context.Context) []*apppb.Provider       { return nil }
+func (e standaloneEngine) Available(context.Context, string) (bool, bool)   { return true, true }
+func (e standaloneEngine) Models(context.Context) map[string][]*apppb.Model { return nil }
+func (e standaloneEngine) Stored(context.Context) []*apppb.Provider         { return nil }
 func (e standaloneEngine) BridgeLimits(string, *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
 	return nil
 }

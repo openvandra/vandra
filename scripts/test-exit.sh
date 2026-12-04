@@ -108,6 +108,7 @@ docker run -d --rm --name "$host" --hostname standalone-exit --network "$network
 for target in "$a" "$b"; do
   # shellcheck disable=SC2086
   docker run -d --rm --init --name "$target" --hostname "$target" --network "$network" $bins \
+    -e ANTHROPIC_BASE_URL=http://models:8080/own -e ANTHROPIC_API_KEY=sk-ant-synthetic-node \
     -e DISABLE_AUTOUPDATER=1 -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 "$runner_image" sleep infinity >/dev/null
   docker exec "$target" mkdir -p /tmp/caller-work
   docker exec -d "$target" sh -c 'vandra node --dir /tmp/vandra --listen 127.0.0.1:7985 --lan --agents codex --network-name "$1" >/tmp/node.out 2>&1' sh "$target"

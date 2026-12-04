@@ -121,3 +121,8 @@ func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 	}
 	return proto.Marshal(out)
 }
+
+func saturatedTokens(total, used int64) int64 {
+	used = max(0, used)
+	return total + min(used, math.MaxInt64-total)
+}

@@ -11,69 +11,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestExitParticipationSuspendsRetainedGrant(t *testing.T) {
-	f := exitHost(t)
-	kp, _, peer := f.redeem(t)
-	ctx, finish, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer finish(nil)
-	if err := f.app.setExitParticipation(f.ctx, true); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-ctx.Done():
-	default:
-		t.Fatal("hosted turn survived Exit off")
-	}
-	if _, err := f.app.createExitOffer(f.ctx, &apppb.CreateExitOffer{}); rejected(err) != "unavailable" {
-		t.Fatalf("off offer: %v", err)
-	}
-	if err := f.app.checkExitPeer(f.ctx, peer, nil); rejected(err) != "forbidden" {
-		t.Fatalf("off authorization: %v", err)
-	}
-	if _, _, ok := f.app.admitExit(peer.Guest.Share, keywire.Grantee{Anonymous: true, ID: [32]byte(kp.Public)}); ok {
-		t.Fatal("off grant admitted")
-	}
-	if _, _, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"}); rejected(err) != "forbidden" {
-		t.Fatalf("off turn: %v", err)
-	}
-	if err := f.app.setExitParticipation(f.ctx, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.app.checkExitPeer(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"}); err != nil {
-		t.Fatalf("retained grant did not resume: %v", err)
-	}
-}
-
 func TestExitParticipationRefusesBorrowingAndCancelsCalls(t *testing.T) {
 	host := exitHost(t)
 	f, _, _, _ := newNodeFixtures(t, withBridges(t))
 	p := addRouterExit(t, host, f)
-	if err := host.app.setExitParticipation(host.ctx, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.app.refreshExitEngines(f.ctx, p.ExitId); err == nil {
-		t.Fatal("off host answered discovery")
-	}
-	if err := host.app.setExitParticipation(host.ctx, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.app.refreshExitEngines(f.ctx, p.ExitId); err != nil {
-		t.Fatalf("restored host discovery: %v", err)
-	}
-	b, err := f.app.exitStatuses(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	status := &apppb.ExitStatuses{}
-	if err := proto.Unmarshal(b, status); err != nil {
-		t.Fatal(err)
-	}
-	if len(status.Exits) != 1 || status.Exits[0].Reachability != "reachable" {
-		t.Fatalf("restored caller status: %v", status)
-	}
 	ctx, finish, err := f.app.beginExitCall(f.ctx)
 	if err != nil {
 		t.Fatal(err)

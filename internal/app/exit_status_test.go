@@ -82,7 +82,7 @@ func TestExitCallerRecordsTerminalGrantEvidence(t *testing.T) {
 				_, _ = caller.app.refreshExitEngines(caller.ctx, e.Id)
 			} else {
 				e.ChangedMs = time.Now().UnixMilli()
-				e.Share, err = host.app.ShareTokens.SignShare(token.Share, token.Grantee, token.Grant, time.Now().Add(20*time.Millisecond))
+				e.Share, err = host.net.SignShare(token.Share, token.Grantee, token.Grant, time.Now().Add(20*time.Millisecond))
 				if err != nil {
 					t.Fatal(err)
 				}

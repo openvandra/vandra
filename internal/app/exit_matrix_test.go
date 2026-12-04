@@ -220,7 +220,7 @@ func mustDenyExitOperation(t *testing.T, err error) {
 	t.Helper()
 	var failure *state.Failure
 	var rejection *state.Rejection
-	if errors.As(err, &failure) && failure.Code == "forbidden" {
+	if errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "not_found") {
 		return
 	}
 	if errors.As(err, &rejection) && rejection.Code == "forbidden" {

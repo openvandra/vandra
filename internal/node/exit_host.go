@@ -1,0 +1,239 @@
+package node
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// hostedExit owns only a child's lifecycle and its owner-only control socket.
+type hostedExit struct {
+	mu        sync.Mutex
+	lifecycle sync.Mutex
+	configure sync.Mutex
+	dir, exe  string
+	relays    func() []string
+	cancel    context.CancelFunc
+	done      chan struct{}
+	restart   chan struct{}
+}
+
+func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
+	h.lifecycle.Lock()
+	defer h.lifecycle.Unlock()
+	h.mu.Lock()
+	if enabled {
+		if h.cancel == nil {
+			run, cancel := context.WithCancel(context.WithoutCancel(ctx))
+			h.cancel, h.done = cancel, make(chan struct{})
+			go h.run(run, h.done)
+		}
+		h.mu.Unlock()
+		return nil
+	}
+	cancel, done := h.cancel, h.done
+	h.cancel, h.done = nil, nil
+	if cancel != nil {
+		cancel()
+	}
+	h.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+	return nil
+}
+
+func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
+	defer close(done)
+	for ctx.Err() == nil {
+		args := []string{"exit", "--node-hosted", "--stdin-tether", "--dir", h.dir, "--listen", "127.0.0.1:0", "--lan", "--providers", filepath.Join(h.dir, "providers.json")}
+		for _, relay := range h.relays() {
+			args = append(args, "--relay", relay)
+		}
+		read, write, err := os.Pipe()
+		if err == nil {
+			run, stop := context.WithCancel(ctx)
+			cmd := exec.CommandContext(run, h.exe, args...)
+			cmd.Dir = h.dir
+			cmd.Stdin = read
+			cmd.Cancel = func() error { return write.Close() }
+			cmd.WaitDelay = 5 * time.Second
+			err = cmd.Start()
+			_ = read.Close()
+			if err == nil {
+				wait := make(chan struct{})
+				go func() { _ = cmd.Wait(); close(wait) }()
+				select {
+				case <-wait:
+				case <-h.restart:
+					stop()
+					<-wait
+				case <-ctx.Done():
+					stop()
+					<-wait
+				}
+			}
+			stop()
+			_ = write.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
+	b, err := json.Marshal(q)
+	if err != nil {
+		return "", err
+	}
+	h.mu.Lock()
+	enabled := h.cancel != nil
+	h.mu.Unlock()
+	if !enabled {
+		return "", errors.New("exits are off for this Node")
+	}
+	// Startup can include native account probes; retry only until the socket
+	// starts answering, under the caller's deadline.
+	for {
+		h.mu.Lock()
+		enabled = h.cancel != nil
+		h.mu.Unlock()
+		if !enabled {
+			return "", errors.New("exits are off for this Node")
+		}
+		answer, err := AskExit(h.dir, string(b))
+		if err == nil {
+			return answer, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) && !isControlUnavailable(err) {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func isControlUnavailable(err error) bool {
+	var op *os.PathError
+	return errors.As(err, &op) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
+func (h *hostedExit) syncProviders(ctx context.Context, providers []app.ExitProvider) error {
+	h.configure.Lock()
+	defer h.configure.Unlock()
+	if len(providers) > 32 {
+		return errors.New("too many lent providers")
+	}
+	entries := slices.Clone(providers)
+	keep := map[string]bool{}
+	for i := range entries {
+		p := &entries[i].Provider
+		if p.SecretFile != "" {
+			f, err := os.Open(p.SecretFile)
+			if err != nil {
+				return err
+			}
+			secret, err := io.ReadAll(io.LimitReader(f, 8193))
+			_ = f.Close()
+			if err != nil {
+				return err
+			}
+			if len(secret) > 8192 {
+				return errors.New("provider key is too large")
+			}
+			path := filepath.Join(h.dir, "keys", entries[i].Agent+"-"+p.ID)
+			if err := writeFile(path, secret); err != nil {
+				return err
+			}
+			p.SecretFile = path
+			keep[filepath.Base(path)] = true
+		}
+	}
+	b, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(h.dir, "providers.json")
+	old, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if slices.Equal(b, old) {
+		return nil
+	}
+	if err := writeFile(path, b); err != nil {
+		return err
+	}
+	_, err = h.ask(ctx, ExitRequest{Command: "reload"})
+	if err != nil {
+		return err
+	}
+	files, err := os.ReadDir(filepath.Join(h.dir, "keys"))
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if !keep[file.Name()] {
+			if err := os.Remove(filepath.Join(h.dir, "keys", file.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (h *hostedExit) Engines(ctx context.Context, p []app.ExitProvider) (*apppb.Engines, error) {
+	if err := h.syncProviders(ctx, p); err != nil {
+		return nil, err
+	}
+	s, err := h.ask(ctx, ExitRequest{Command: "engines"})
+	if err != nil {
+		return nil, err
+	}
+	b, err := base64.RawStdEncoding.DecodeString(s)
+	if err != nil {
+		return nil, err
+	}
+	out := &apppb.Engines{}
+	return out, proto.Unmarshal(b, out)
+}
+func (h *hostedExit) Offer(ctx context.Context, q *apppb.CreateExitOffer, p []app.ExitProvider) ([]byte, error) {
+	if err := h.syncProviders(ctx, p); err != nil {
+		return nil, err
+	}
+	s, err := h.ask(ctx, ExitRequest{Command: "offer", Label: q.Label, Entries: q.Entries, ExpiresMs: q.ExpiresMs})
+	return []byte(s), err
+}
+func (h *hostedExit) Grants(ctx context.Context) ([]*apppb.ExitGrant, error) {
+	s, err := h.ask(ctx, ExitRequest{Command: "grants"})
+	if err != nil {
+		return nil, err
+	}
+	var out []*apppb.ExitGrant
+	err = json.Unmarshal([]byte(s), &out)
+	return out, err
+}
+func (h *hostedExit) Revoke(ctx context.Context, id []byte) error {
+	_, err := h.ask(ctx, ExitRequest{Command: "revoke", Label: hex.EncodeToString(id)})
+	return err
+}

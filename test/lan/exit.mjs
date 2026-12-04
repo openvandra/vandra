@@ -24,7 +24,7 @@ try {
   }
   await page.goto(`${new URL(link).origin}/#/settings/exits`);
   await page.getByRole("heading", { name: "Exits", exact: true }).waitFor();
-  await page.getByText("standalone-exit", { exact: true }).waitFor();
+  await page.getByText("caller-a", { exact: true }).waitFor();
   await delay(2000);
   const state = process.env.SCREEN_ONLY ? "revoked" : "reachable";
   await page.screenshot({ path: `/shots/exits-${state}-desktop.png`, fullPage: true });
@@ -50,6 +50,20 @@ try {
       await page
         .locator(`[role=switch][aria-labelledby=exit-participation-label][aria-checked=${!off}]`)
         .waitFor();
+      if (!off) {
+        await page
+          .getByRole("button", { name: "Let someone use this machine", exact: true })
+          .click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByLabel("For", { exact: true }).fill("Synthetic borrower");
+        await dialog.getByRole("checkbox").first().click();
+        await dialog
+          .getByRole("button", { name: "Let someone use this machine", exact: true })
+          .click();
+        await dialog.locator("#lending-offer").waitFor();
+        await capture("exit-lending-offer");
+        await page.keyboard.press("Escape");
+      }
       await capture(`exit-machine-${off ? "off" : "on"}`);
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.goto(`${origin}/#/new/none`);

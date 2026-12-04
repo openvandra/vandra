@@ -144,7 +144,7 @@ func TestExitSeedErrorWritesNoDiagnosticFrame(t *testing.T) {
 	}, state.Guests); err != nil {
 		t.Fatal(err)
 	}
-	network, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: f.pair.network, Keypair: f.pair.k1, Signer: f.pair.s1, Roster: f.pair.roster, Guests: f.app, AnonymousGuestsOnly: true, Extensions: []keywire.Extension{server.Extension()}})
+	network, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: f.pair.network, Keypair: f.pair.k1, Signer: f.pair.s1, Roster: f.pair.roster, Guests: f.host, AnonymousGuestsOnly: true, Extensions: []keywire.Extension{server.Extension()}})
 	if err != nil {
 		t.Fatal(err)
 	}

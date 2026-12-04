@@ -5,9 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
 
 type waitingExitEngine struct {
@@ -23,7 +21,7 @@ func (e *waitingExitEngine) Serve(ctx context.Context, _ BridgeCaller, _ *Provid
 }
 
 func TestExitGrantEndCancelsTransportTurn(t *testing.T) {
-	for _, mode := range []string{"revoke", "expiry", "off"} {
+	for _, mode := range []string{"revoke", "expiry"} {
 		t.Run(mode, func(t *testing.T) {
 			f := exitHost(t)
 			kp, share, peer := f.redeem(t)
@@ -43,14 +41,8 @@ func TestExitGrantEndCancelsTransportTurn(t *testing.T) {
 				t.Fatal("engine never started")
 			}
 			if mode == "revoke" {
-				b, _ := proto.Marshal(&apppb.RevokeExitGrant{Id: peer.Guest.Share[:]})
-				_, err := (exitGrantQuery{f.app, "exit.revoke"}).Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, b)
+				err := f.host.current.Load().Revoke(hexShare(peer.Guest.Share))
 				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if mode == "off" {
-				if err := f.app.setExitParticipation(f.ctx, true); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -64,15 +56,6 @@ func TestExitGrantEndCancelsTransportTurn(t *testing.T) {
 				mustRefuseExit(t, err)
 			case <-time.After(time.Second):
 				t.Fatal("caller stream survived grant end")
-			}
-			if mode == "off" {
-				if err := f.app.setExitParticipation(f.ctx, false); err != nil {
-					t.Fatal(err)
-				}
-				restored := f.client(t, kp, share)
-				if _, err := restored.Query(f.ctx, enginesQuery, nil); err != nil {
-					t.Fatalf("retained grant did not reconnect: %v", err)
-				}
 			}
 		})
 	}

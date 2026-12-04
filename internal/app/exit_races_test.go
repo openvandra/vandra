@@ -9,7 +9,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
+	"github.com/Bowl42/vandra/internal/exit"
 )
 
 func TestExitOfferTransportRacesAndForgery(t *testing.T) {
@@ -72,7 +72,7 @@ func TestExitRevokeRacesTurnAndReconnect(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		ctx, finish, err := (exitAdapter{f.app}).Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
+		ctx, finish, err := f.host.Begin(f.ctx, peer, &apppb.EngineOpen{Agent: "gate"})
 		if err == nil {
 			defer finish(nil)
 			select {
@@ -96,8 +96,7 @@ func TestExitRevokeRacesTurnAndReconnect(t *testing.T) {
 		}
 	}()
 	close(start)
-	b, _ := proto.Marshal(&apppb.RevokeExitGrant{Id: peer.Guest.Share[:]})
-	_, err = (exitGrantQuery{f.app, "exit.revoke"}).Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, b)
+	err = f.host.current.Load().Revoke(hexShare(peer.Guest.Share))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,16 +123,16 @@ func TestExitExactExpiryBoundary(t *testing.T) {
 	// The persisted millisecond is exclusive, including sub-millisecond times.
 	for _, delta := range []time.Duration{-time.Nanosecond, 0, time.Nanosecond} {
 		g := &apppb.ExitGrant{Caller: kp.Public[:], ExpiresMs: deadline.UnixMilli()}
-		if activeExit(g, deadline.Add(delta)) != (delta < 0) {
+		if exit.ActiveGrant(g, deadline.Add(delta)) != (delta < 0) {
 			t.Fatalf("expiry boundary at %s", delta)
 		}
 	}
 	f.change(t, peer, func(g *apppb.ExitGrant) { g.ExpiresMs = time.Now().UnixMilli() })
-	_, _, ok := f.app.Admit(peer.Guest.Share, keywire.Grantee{ID: [32]byte(kp.Public), Anonymous: true})
+	_, _, ok := f.host.Admit(peer.Guest.Share, keywire.Grantee{ID: [32]byte(kp.Public), Anonymous: true})
 	if ok {
 		t.Fatal("admitted at expiry")
 	}
-	_, _, err := (exitAdapter{f.app}).Begin(context.Background(), peer, &apppb.EngineOpen{Agent: "gate"})
+	_, _, err := f.host.Begin(context.Background(), peer, &apppb.EngineOpen{Agent: "gate"})
 	mustRefuseExit(t, err)
 }
 

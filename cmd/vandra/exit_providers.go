@@ -12,6 +12,8 @@ import (
 )
 
 func (e *exitEngines) Resolve(_ context.Context, agent, id string) (*bridge.Provider, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	for _, entry := range e.providers {
 		if entry.Agent == agent && entry.Provider.ID == id {
 			p := entry.Provider
@@ -36,6 +38,8 @@ func (e *exitEngines) With(agent string, p *apppb.Provider) (*bridge.Provider, e
 	return e.Resolve(context.Background(), agent, p.Id)
 }
 func (e *exitEngines) Stored(context.Context) []*apppb.Provider {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	out := []*apppb.Provider{}
 	seen := map[string]bool{}
 	for _, entry := range e.providers {

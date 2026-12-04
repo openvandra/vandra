@@ -22,9 +22,6 @@ import (
 func defaultExitDir() string { return filepath.Join(defaultDir(), "exit") }
 
 func runExit(args []string) error {
-	if runtime.GOOS == "windows" {
-		return errors.New("standalone Exit hosting is not supported on Windows")
-	}
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		return runExitCommand(args[0], args[1:])
 	}
@@ -33,9 +30,14 @@ func runExit(args []string) error {
 	// agent discovery, admission, browser or update options.
 	opts := nodeOptions{dir: fl.String("dir", defaultExitDir(), "directory for the Exit's identity and grants"), listen: fl.String("listen", "127.0.0.1:7879", "address to serve on"), lan: fl.Bool("lan", false, "serve the local network over plain HTTP"), httpsListen: fl.String("https-listen", "", "additional HTTPS address"), tlsCert: fl.String("tls-cert", "", "PEM certificate chain"), tlsKey: fl.String("tls-key", "", "PEM private key"), relays: new(stringFlags)}
 	fl.Var(opts.relays, "relay", "relay registration URL (repeatable)")
+	personal := fl.Bool("node-hosted", false, "use personal agent homes for Node lending")
+	tethered := fl.Bool("stdin-tether", false, "stop when the supervising Node exits")
 	providers := fl.String("providers", "", "JSON file of endpoint provider descriptors; secrets stay in the named files")
 	if err := fl.Parse(args); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" && !*personal {
+		return errors.New("standalone Exit hosting is not supported on Windows")
 	}
 	if fl.NArg() != 0 {
 		return errors.New("usage: vandra exit [transport flags]")
@@ -53,13 +55,16 @@ func runExit(args []string) error {
 	}
 	ctx, stop := stopContext()
 	defer stop(nil)
+	if *tethered {
+		go func() { stop(tether(os.Stdin)) }()
+	}
 	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Listen: *opts.listen, LAN: *opts.lan, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
-		engines, err := openExitEngines(ctx, *opts.dir, *providers)
+		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal)
 		if err != nil {
 			return node.ExitServices{}, err
 		}
 		go engines.refreshLoop(ctx)
-		return node.ExitServices{Server: engines.server(), Status: engines.status, Close: engines.close}, nil
+		return node.ExitServices{Server: engines.server(), Status: engines.status, Close: engines.close, Reload: func() error { return engines.reload(*providers) }}, nil
 	}})
 }
 

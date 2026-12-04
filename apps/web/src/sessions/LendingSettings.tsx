@@ -10,7 +10,7 @@ import {
   ExitEntrySchema,
   ExitGrantSchema,
   ExitParticipationSchema,
-  listEngines,
+  hostedExitEngines,
   revokeExitGrant,
   setExitParticipation,
 } from "@vandra/app";
@@ -68,7 +68,12 @@ export function LendingSettings({ client }: { client: Remote }) {
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
-    void listEngines(client)
+    if (!enabled) {
+      setEngines([]);
+      return;
+    }
+    setError("");
+    void hostedExitEngines(client)
       .then((value) => {
         if (live) setEngines(value);
       })
@@ -78,7 +83,7 @@ export function LendingSettings({ client }: { client: Remote }) {
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, enabled]);
   const entries = engines.flatMap((e) => [
     ...(e.own
       ? [
@@ -173,7 +178,7 @@ export function LendingSettings({ client }: { client: Remote }) {
             <ItemActions>
               <Button
                 variant="outline"
-                disabled={busy || g.revoked}
+                disabled={busy || g.revoked || !enabled}
                 onClick={() => void run(() => revokeExitGrant(client, g.id))}
               >
                 {t("lending.revoke")}

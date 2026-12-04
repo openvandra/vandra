@@ -2,28 +2,36 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { createExitOffer, decodeExitOffer } from "./exits.ts";
 import {
+  AddExitSchema,
   CreateExitOfferSchema,
   ExitEntrySchema,
   ExitOfferSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
 
 describe("Exit offers", () => {
-  it("carries the one-use invitation key without a caller identity", async () => {
+  it("preserves the isolated host’s offer and invitation key", async () => {
     const offer = create(ExitOfferSchema, {
       invite: new Uint8Array([1, 2, 3]),
       network: new Uint8Array(32),
       hostKey: new Uint8Array(32),
       name: "Synthetic Exit",
     });
-    let publicKey: Uint8Array = new Uint8Array();
+    const invitation = create(AddExitSchema, { offer, invitePrivate: new Uint8Array(64).fill(7) });
+    const hostCode = `vandra-exit:${btoa(
+      String.fromCharCode(...toBinary(AddExitSchema, invitation)),
+    )
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "")}`;
     const code = await createExitOffer(
       {
         query: async (name, args) => {
           expect(name).toBe("exit.offer");
           const q = fromBinary(CreateExitOfferSchema, args!);
           expect(q.entries).toHaveLength(1);
-          publicKey = q.inviteKey;
-          return toBinary(ExitOfferSchema, offer);
+          expect(q.label).toBe("Alice");
+          expect(q.expiresMs).toBe(100n);
+          return new TextEncoder().encode(hostCode);
         },
       },
       [create(ExitEntrySchema, { agent: "synthetic" })],
@@ -33,7 +41,8 @@ describe("Exit offers", () => {
     const parsed = decodeExitOffer(code);
     expect(parsed.offer).toEqual(offer);
     expect(parsed.invitePrivate).toHaveLength(64);
-    expect(parsed.invitePrivate.slice(32)).toEqual(publicKey);
+    expect(parsed.invitePrivate).toEqual(invitation.invitePrivate);
+    expect(code).toBe(hostCode);
   });
   it.each(["", "vandra-exit:", "!bad", "a".repeat(32769)])(
     "refuses malformed or oversized codes",

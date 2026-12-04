@@ -59,14 +59,8 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 	if a.exitFixed {
 		return &state.Rejection{Code: "unavailable", Message: "Exits were set when the Node started"}
 	}
-	var grants [][16]byte
-	if off && a.ShareTokens != nil {
-		if err := a.eachEntity(ctx, exitGrants, func(b []byte) {
-			g := &apppb.ExitGrant{}
-			if proto.Unmarshal(b, g) == nil {
-				grants = append(grants, [16]byte(g.Id))
-			}
-		}); err != nil {
+	if a.ExitHost != nil {
+		if err := a.ExitHost.SetEnabled(ctx, !off); err != nil {
 			return err
 		}
 	}
@@ -78,6 +72,9 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 		return putMessage(tx, exitParticipation, "node", row)
 	})
 	if err != nil {
+		if a.ExitHost != nil {
+			_ = a.ExitHost.SetEnabled(context.WithoutCancel(ctx), !a.exitOff.Load())
+		}
 		return err
 	}
 	a.exitOff.Store(off)
@@ -85,18 +82,10 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 	signal(a.exitDiscovery.wake)
 	a.exitDiscovery.mu.Unlock()
 	if off {
-		for _, turns := range a.exitTurns {
-			for turn := range turns {
-				turn.cancel()
-			}
-		}
 		for call := range a.exitCalls {
 			call.cancel()
 		}
-		// Close idle grant connections too; retained grants can reconnect on enable.
-		for _, id := range grants {
-			a.ShareTokens.CloseGuests(id)
-		}
+
 	}
 	return nil
 }

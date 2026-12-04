@@ -1,0 +1,119 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
+	"google.golang.org/protobuf/proto"
+)
+
+const exitGrants = "exit-grants"
+const maxExitEntries = exit.MaxEntries
+
+// ExitProvider is an explicitly lent endpoint, never an agent credential.
+type ExitProvider struct {
+	Agent    string
+	Provider Provider
+}
+
+// ExitHost is the Node's owner-only connection to its isolated Exit process.
+type ExitHost interface {
+	SetEnabled(context.Context, bool) error
+	Engines(context.Context, []ExitProvider) (*apppb.Engines, error)
+	Offer(context.Context, *apppb.CreateExitOffer, []ExitProvider) ([]byte, error)
+	Grants(context.Context) ([]*apppb.ExitGrant, error)
+	Revoke(context.Context, []byte) error
+}
+
+func (a *App) exitProviders(ctx context.Context) ([]ExitProvider, error) {
+	var out []ExitProvider
+	list := a.engines(ctx)
+	for _, e := range list.Engines {
+		if e.Agent != "claude" && e.Agent != "codex" {
+			continue
+		}
+		for _, p := range e.Providers {
+			_, resolved, err := a.engine(ctx, e.Agent, p.Id)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, ExitProvider{e.Agent, *resolved})
+		}
+	}
+	if len(out) > maxExitEntries {
+		return nil, busy()
+	}
+	return out, nil
+}
+
+func (a *App) refreshExitGrants(ctx context.Context) error {
+	if a.ExitHost == nil || a.exitOff.Load() {
+		return nil
+	}
+	rows, err := a.ExitHost.Grants(ctx)
+	if err != nil {
+		return err
+	}
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		for _, g := range rows {
+			if err := putMessage(tx, exitGrants, hexShare([16]byte(g.Id)), g); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (a *App) exitHostLoop(ctx context.Context) {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		if a.ExitHost != nil && !a.exitOff.Load() {
+			_ = a.refreshExitGrants(ctx)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]byte, error) {
+	a.exitMu.Lock()
+	defer a.exitMu.Unlock()
+	if a.exitOff.Load() || a.ExitHost == nil {
+		return nil, exitUnavailable()
+	}
+	providers, err := a.exitProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	code, err := a.ExitHost.Offer(ctx, q, providers)
+	if err == nil {
+		err = a.refreshExitGrants(ctx)
+	}
+	return code, err
+}
+
+func (a *App) hostedExitEngines(ctx context.Context) ([]byte, error) {
+	if a.exitOff.Load() || a.ExitHost == nil {
+		return nil, exitUnavailable()
+	}
+	providers, err := a.exitProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	engines, err := a.ExitHost.Engines(ctx, providers)
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(engines)
+}
+
+func (a *App) StartExitHost(ctx context.Context) error {
+	return a.ExitHost.SetEnabled(ctx, !a.exitOff.Load())
+}

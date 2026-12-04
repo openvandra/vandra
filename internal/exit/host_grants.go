@@ -17,7 +17,15 @@ import (
 )
 
 func (h *Host) Offer(ctx context.Context, label string, entries []*apppb.ExitEntry, days int) (string, error) {
-	if !keywire.ValidName(label) || strings.TrimSpace(label) == "" || days < 1 || days > 366 || len(entries) == 0 || len(entries) > MaxEntries {
+	if days < 1 || days > 366 {
+		return "", errors.New("choose 1 to 366 days")
+	}
+	return h.OfferUntil(ctx, label, entries, time.Now().Add(time.Duration(days)*24*time.Hour))
+}
+
+func (h *Host) OfferUntil(ctx context.Context, label string, entries []*apppb.ExitEntry, expires time.Time) (string, error) {
+	now := time.Now()
+	if !keywire.ValidName(label) || strings.TrimSpace(label) == "" || !expires.After(now) || expires.After(now.Add(366*24*time.Hour)) || len(entries) == 0 || len(entries) > MaxEntries {
 		return "", errors.New("choose a label, 1 to 32 entries and 1 to 366 days")
 	}
 	seen := map[string]bool{}
@@ -53,8 +61,7 @@ func (h *Host) Offer(ctx context.Context, label string, entries []*apppb.ExitEnt
 	if _, err = rand.Read(id[:]); err != nil {
 		return "", err
 	}
-	now := time.Now()
-	g := &apppb.ExitGrant{Id: id[:], Label: label, Entries: entries, ExpiresMs: now.Add(time.Duration(days) * 24 * time.Hour).UnixMilli(), RedeemByMs: now.Add(15 * time.Minute).UnixMilli()}
+	g := &apppb.ExitGrant{Id: id[:], Label: label, Entries: entries, ExpiresMs: expires.UnixMilli(), RedeemByMs: now.Add(15 * time.Minute).UnixMilli()}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.tokens == nil {
@@ -78,6 +85,7 @@ func (h *Host) Offer(ctx context.Context, label string, entries []*apppb.ExitEnt
 		delete(h.records, key)
 		return "", err
 	}
+	offer.Name = label
 	offer.Invite = token
 	b, err := proto.Marshal(&apppb.AddExit{Offer: offer, InvitePrivate: private})
 	return "vandra-exit:" + base64.RawURLEncoding.EncodeToString(b), err
