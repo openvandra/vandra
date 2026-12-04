@@ -43,7 +43,9 @@ func init() {
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
 	e := standaloneEngine{Providers: fixtureExitProviders{dir: dir}, entered: make(chan struct{}), ended: make(chan struct{})}
 	err := RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
-		return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) { return `[]`, nil }, Close: func() {}}, nil
+		return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) {
+			return fmt.Sprintf(`{"nativeToken":%t}`, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") == "synthetic-native-token"), nil
+		}, Close: func() {}}, nil
 	}})
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
@@ -54,6 +56,7 @@ func init() {
 
 func TestHostedExitIsolationAndRestart(t *testing.T) {
 	t.Setenv("VANDRA_SYNTHETIC_SECRET", "must-not-reach-child")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-native-token")
 	dir, err := os.MkdirTemp("", "host-exit-")
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +91,10 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	code, err := h.Offer(ctx, &apppb.CreateExitOffer{Label: "Lent engines", Entries: []*apppb.ExitEntry{{Agent: "synthetic", Provider: providerID}}, ExpiresMs: expiry}, providers)
 	if err != nil {
 		t.Fatal(err)
+	}
+	status, err := h.ask(ctx, ExitRequest{Command: "status"})
+	if err != nil || status != `{"nativeToken":true}` {
+		t.Fatalf("native token did not reach child: %v", err)
 	}
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(string(code), "vandra-exit:"))
 	if err != nil {
