@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -42,12 +43,23 @@ func (b exitAdapter) Stored(ctx context.Context) []*apppb.Provider {
 }
 func (b exitAdapter) Models(ctx context.Context) map[string][]*apppb.Model {
 	models := make(map[string][]*apppb.Model)
-	_ = b.a.eachEntity(ctx, agents, func(data []byte) {
-		row := &apppb.Agent{}
-		if proto.Unmarshal(data, row) == nil {
-			models[row.GetId()] = row.GetModels()
+	err := b.a.srv.Update(ctx, func(tx state.Tx) error {
+		b.a.mu.Lock()
+		source := maps.Clone(b.a.models)
+		providers := maps.Clone(b.a.ownProviders)
+		b.a.mu.Unlock()
+		for agent, list := range source {
+			hidden, err := hiddenOwnProviders(tx, agent)
+			if err != nil {
+				return err
+			}
+			models[agent] = visibleOwnModels(list, providers[agent], hidden)
 		}
+		return nil
 	})
+	if err != nil {
+		return nil
+	}
 	return models
 }
 func (b exitAdapter) Offered() []exit.Offered {

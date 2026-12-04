@@ -67,7 +67,7 @@ func TestExitRouterCandidatesRequireLiveGrant(t *testing.T) {
 			_, _ = asking.app.refreshExitEngines(asking.ctx, p.ExitId)
 			previous := &apppb.TurnVia{Node: p.Node, Agent: p.Engine, Provider: p.EngineProvider, Model: "synthetic-model", ExitId: p.ExitId}
 			candidates, choices := asking.app.routerCandidates(asking.ctx, p, "synthetic-model", previous)
-			want := mode == "active" || mode == "unknown catalog"
+			want := mode == "active"
 			id := candidateOf(p, "synthetic-model").ID
 			seen := false
 			for _, c := range candidates {

@@ -11,6 +11,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // Exercise the registered application surface with a real redeemed identity.
@@ -227,4 +228,37 @@ func mustDenyExitOperation(t *testing.T, err error) {
 		return
 	}
 	t.Fatalf("wanted permission refusal, got %v", err)
+}
+
+func TestExitHiddenAndUnknownOwnModelsRefused(t *testing.T) {
+	for _, hidden := range []bool{false, true} {
+		name := "unknown catalog"
+		if hidden {
+			name = "all own providers hidden"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := exitHost(t)
+			f.app.mu.Lock()
+			if hidden {
+				f.app.ownProviders["gate"] = []*apppb.AgentOwnProvider{{Id: "synthetic", Models: []string{"synthetic-model", "claude-x"}}}
+			} else {
+				delete(f.app.models, "gate")
+			}
+			f.app.mu.Unlock()
+			if hidden {
+				data, _ := proto.Marshal(&apppb.ModelIds{Ids: []string{"synthetic"}})
+				if err := f.app.srv.Update(f.ctx, func(tx state.Tx) error { return tx.Put(ownHidden, "gate", data) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			kp, share, _ := f.redeem(t)
+			cl := f.client(t, kp, share)
+			text := ""
+			err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, nil, &apppb.BridgeTurn{Model: "synthetic-model", Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error { text += e.GetText(); return nil }, func(err error) error { return err })
+			mustRefuseExit(t, err)
+			if text != "" {
+				t.Fatal("hidden or unknown model ran")
+			}
+		})
+	}
 }

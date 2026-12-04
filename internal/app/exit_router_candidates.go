@@ -42,24 +42,17 @@ func (a *App) exitRouterCandidates(ctx context.Context, pick *apppb.Provider, mo
 					continue
 				}
 				models := []string{}
-				allowed, unscoped := e.Own, false
+				allowed := e.Own
 				if p.EngineProvider == "" {
 					for _, m := range e.Models {
 						models = append(models, m.Id)
 					}
-					unscoped = len(models) == 0
 				} else {
 					allowed = false
 					for _, provider := range e.Providers {
 						if provider.Id == p.EngineProvider {
 							allowed = true
 							models = provider.Models
-							unscoped = len(models) == 0
-							if unscoped {
-								for _, m := range e.Catalog {
-									models = append(models, m.Id)
-								}
-							}
 							break
 						}
 					}
@@ -68,10 +61,10 @@ func (a *App) exitRouterCandidates(ctx context.Context, pick *apppb.Provider, mo
 					continue
 				}
 				ids := append([]string{""}, models...)
-				if p.ExitId == pick.GetExitId() && p.Engine == pick.GetEngine() && p.EngineProvider == pick.GetEngineProvider() && (unscoped || slices.Contains(ids, model)) {
+				if p.ExitId == pick.GetExitId() && p.Engine == pick.GetEngine() && p.EngineProvider == pick.GetEngineProvider() && slices.Contains(ids, model) {
 					ids = append(ids, model)
 				}
-				if previous.GetExitId() == p.ExitId && previous.GetAgent() == p.Engine && previous.GetProvider() == p.EngineProvider && (unscoped || slices.Contains(ids, previous.GetModel())) {
+				if previous.GetExitId() == p.ExitId && previous.GetAgent() == p.Engine && previous.GetProvider() == p.EngineProvider && slices.Contains(ids, previous.GetModel()) {
 					ids = append(ids, previous.GetModel())
 				}
 				reachable := true

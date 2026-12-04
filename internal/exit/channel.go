@@ -40,15 +40,15 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	if err := proto.Unmarshal(b, turn); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed turn"}
 	}
-	// Own sign-in models are bounded by the advertised catalog. Endpoint
-	// providers may accept arbitrary model IDs when they declare no model list.
+	// A grantee may name only an advertised model. An unknown or empty
+	// catalog grants no model authority, including for endpoint providers.
 	if peer.Role == keywire.RoleGuest && turn.Model != "" {
 		offered := false
 		if engine == nil {
 			models := h.Catalog.Models(ctx)[open.Agent]
-			offered = len(models) == 0 || slices.ContainsFunc(models, func(m *apppb.Model) bool { return m.Id == turn.Model })
+			offered = slices.ContainsFunc(models, func(m *apppb.Model) bool { return m.Id == turn.Model })
 		} else {
-			offered = len(engine.Models) == 0 || slices.Contains(engine.Models, turn.Model)
+			offered = slices.Contains(engine.Models, turn.Model)
 		}
 		if !offered {
 			return &state.Rejection{Code: "forbidden", Message: "model is not offered"}
