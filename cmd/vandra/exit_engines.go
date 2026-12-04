@@ -30,15 +30,17 @@ type exitProvider struct {
 	Provider bridge.Provider
 }
 type exitEngines struct {
-	plugins   map[string]*agentplugin.Plugin
-	providers []exitProvider
-	models    map[string][]*apppb.Model
-	mu        sync.Mutex
-	states    map[string]exitAgentStatus
+	plugins    map[string]*agentplugin.Plugin
+	providers  []exitProvider
+	models     map[string][]*apppb.Model
+	mu         sync.Mutex
+	states     map[string]exitAgentStatus
+	nodeHosted bool
+	policy     map[string]exit.LendingPolicy
 }
 
 func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
-	e := &exitEngines{plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
+	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
 	var err error
 	e.providers, err = loadExitProviders(providers)
 	if err != nil {
@@ -149,6 +151,10 @@ func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := e.states[id]
+	if e.nodeHosted {
+		p := e.policy[id]
+		return s.Allowed && p.Bridges, s.Own && p.Bridges && p.Own
+	}
 	return s.Allowed, s.Own
 }
 func (e *exitEngines) Engine(id string) bridge.Engine {
@@ -217,6 +223,26 @@ func (e *exitEngines) reload(file string) error {
 	}
 	e.mu.Lock()
 	e.providers = entries
+	e.mu.Unlock()
+	return nil
+}
+
+func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
+	if len(rows) > 2 {
+		return errors.New("too many lending policies")
+	}
+	next := map[string]exit.LendingPolicy{}
+	for _, p := range rows {
+		if p.Agent != "claude" && p.Agent != "codex" {
+			return errors.New("unknown lending agent")
+		}
+		if _, ok := next[p.Agent]; ok {
+			return errors.New("duplicate lending agent")
+		}
+		next[p.Agent] = p
+	}
+	e.mu.Lock()
+	e.policy = next
 	e.mu.Unlock()
 	return nil
 }

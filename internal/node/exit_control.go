@@ -16,7 +16,7 @@ import (
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
-func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, endpointsChanged func()) {
+func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, policy func([]exit.LendingPolicy) error, endpointsChanged func()) {
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -68,6 +68,13 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 				var b []byte
 				b, err = proto.Marshal(host.Server.List(callCtx))
 				answer = base64.RawStdEncoding.EncodeToString(b)
+			case "policy":
+				if policy == nil {
+					err = errors.New("lending policy unavailable")
+				} else {
+					err = policy(q.Policy)
+				}
+				answer = "ok"
 			case "reload":
 				if reload != nil {
 					err = reload()

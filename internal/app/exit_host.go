@@ -134,8 +134,8 @@ func (a *App) syncExitProviders(ctx context.Context) error {
 	return a.ExitHost.SyncProviders(ctx, providers)
 }
 
-func (a *App) exitProvidersLoop(ctx context.Context) {
-	sub, err := a.srv.Watch(ctx, providers, nil)
+func (a *App) exitLendingLoop(ctx context.Context, collection string) {
+	sub, err := a.srv.Watch(ctx, collection, nil)
 	if err != nil {
 		return
 	}
@@ -146,4 +146,20 @@ func (a *App) exitProvidersLoop(ctx context.Context) {
 		}
 		_ = a.syncExitProviders(ctx)
 	}
+}
+
+func (a *App) ExitPolicy(ctx context.Context) []exit.LendingPolicy {
+	rows := make([]exit.LendingPolicy, 0, 2)
+	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+		for _, id := range []string{"claude", "codex"} {
+			p := exit.LendingPolicy{Agent: id}
+			if a.agent(id) != nil {
+				p.Bridges = mayUse(tx, id, apppb.AgentUse_AGENT_USE_BRIDGE) == nil
+				p.Own = p.Bridges && mayRunOwn(tx, id, "") == nil
+			}
+			rows = append(rows, p)
+		}
+		return nil
+	})
+	return rows
 }

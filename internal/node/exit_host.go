@@ -17,6 +17,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -25,12 +26,14 @@ type hostedExit struct {
 	mu        sync.Mutex
 	lifecycle sync.Mutex
 	configure sync.Mutex
+	policyMu  sync.Mutex
 	dir, exe  string
 	relays    func() []string
 	cancel    context.CancelFunc
 	done      chan struct{}
 	restart   chan struct{}
 	providers func(context.Context) ([]app.ExitProvider, error)
+	policy    func(context.Context) []exit.LendingPolicy
 }
 
 func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
@@ -62,11 +65,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	for ctx.Err() == nil {
 		if h.providers != nil {
-			providers, err := h.providers(ctx)
-			if err != nil {
-				providers = nil
-			}
-			if err := h.writeProviders(providers); err != nil {
+			if err := h.writeProviders(ctx, nil); err != nil {
 				select {
 				case <-ctx.Done():
 					return
@@ -90,6 +89,8 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 			err = cmd.Start()
 			_ = read.Close()
 			if err == nil {
+				policyDone := make(chan struct{})
+				go func() { _ = h.syncPolicy(run); close(policyDone) }()
 				wait := make(chan struct{})
 				go func() { _ = cmd.Wait(); close(wait) }()
 				select {
@@ -101,6 +102,8 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 					stop()
 					<-wait
 				}
+				stop()
+				<-policyDone
 			}
 			stop()
 			_ = write.Close()
@@ -154,7 +157,7 @@ func isControlUnavailable(err error) bool {
 }
 
 func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProvider) error {
-	if err := h.writeProviders(providers); err != nil {
+	if err := h.writeProviders(ctx, providers); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -162,14 +165,24 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	h.mu.Unlock()
 	if enabled {
 		_, err := h.ask(ctx, ExitRequest{Command: "reload"})
-		return err
+		if err != nil {
+			return err
+		}
+		return h.syncPolicy(ctx)
 	}
 	return nil
 }
 
-func (h *hostedExit) writeProviders(providers []app.ExitProvider) error {
+func (h *hostedExit) writeProviders(ctx context.Context, providers []app.ExitProvider) error {
 	h.configure.Lock()
 	defer h.configure.Unlock()
+	if h.providers != nil {
+		current, err := h.providers(ctx)
+		if err != nil {
+			current = nil
+		}
+		providers = current
+	}
 	if len(providers) > 32 {
 		return errors.New("too many lent providers")
 	}
@@ -260,5 +273,15 @@ func (h *hostedExit) Grants(ctx context.Context) ([]*apppb.ExitGrant, error) {
 }
 func (h *hostedExit) Revoke(ctx context.Context, id []byte) error {
 	_, err := h.ask(ctx, ExitRequest{Command: "revoke", Label: hex.EncodeToString(id)})
+	return err
+}
+
+func (h *hostedExit) syncPolicy(ctx context.Context) error {
+	h.policyMu.Lock()
+	defer h.policyMu.Unlock()
+	if h.policy == nil {
+		return nil
+	}
+	_, err := h.ask(ctx, ExitRequest{Command: "policy", Policy: h.policy(ctx)})
 	return err
 }

@@ -64,7 +64,7 @@ func runExit(args []string) error {
 			return node.ExitServices{}, err
 		}
 		go engines.refreshLoop(ctx)
-		return node.ExitServices{Server: engines.server(), Status: engines.status, Close: engines.close, Reload: func() error { return engines.reload(*providers) }}, nil
+		return node.ExitServices{Server: engines.server(), Status: engines.status, Close: engines.close, Policy: engines.setPolicy, Reload: func() error { return engines.reload(*providers) }}, nil
 	}})
 }
 

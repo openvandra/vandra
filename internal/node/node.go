@@ -445,7 +445,7 @@ func Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 	}
-	host := &hostedExit{dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), providers: application.ExitProviders}
+	host := &hostedExit{dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)
 		network.NetworkChanged()

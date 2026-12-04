@@ -911,7 +911,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.exitsLoop(ctx) })
 	a.turns.Go(func() { a.exitDiscoveryLoop(ctx) })
 	a.turns.Go(func() { a.exitHostLoop(ctx) })
-	a.turns.Go(func() { a.exitProvidersLoop(ctx) })
+	for _, collection := range []string{providers, agents, ownsOff} {
+		a.turns.Go(func() { a.exitLendingLoop(ctx, collection) })
+	}
 	a.turns.Go(func() { a.warmTranscripts(ctx) })
 	a.turns.Go(func() { a.historyLoop(ctx) })
 	a.turns.Go(func() { a.elsewhereLoop(ctx) })

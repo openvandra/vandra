@@ -36,6 +36,7 @@ type ExitServices struct {
 	Status func(context.Context) (string, error)
 	Close  func()
 	Reload func() error
+	Policy func([]exit.LendingPolicy) error
 }
 
 type ExitRequest struct {
@@ -44,6 +45,7 @@ type ExitRequest struct {
 	Entries   []*apppb.ExitEntry
 	Days      int
 	ExpiresMs int64
+	Policy    []exit.LendingPolicy
 }
 
 // RunExit reuses the Node's identity and reachability managers, with only
@@ -172,7 +174,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			}
 		}
 	}()
-	go serveExitControl(ctx, control, host, services.Status, services.Reload, endpoints.notify)
+	go serveExitControl(ctx, control, host, services.Status, services.Reload, services.Policy, endpoints.notify)
 	go endpoints.run(ctx)
 	cfg.Log.Info("Exit is serving", "address", ln.Addr().String())
 	select {
