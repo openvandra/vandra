@@ -45,14 +45,13 @@ export function draftChoices(
   const remembered = kept.model ?? ofProvider.find((u) => !hidden?.has(u.model))?.model;
   // Through a provider a model is named, never the agent's default; a
   // bridge's models are its engine's, whose default is one.
-  const model =
-    ownUnavailable
-      ? ""
-      : provider?.kind === ProviderKind.BRIDGE
-        ? (remembered ?? "")
-        : provider
-          ? remembered || models[0]?.id || ""
-          : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
+  const model = ownUnavailable
+    ? ""
+    : provider?.kind === ProviderKind.BRIDGE
+      ? (remembered ?? "")
+      : provider
+        ? remembered || models[0]?.id || ""
+        : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
   const effort = kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "";
   const permission = picked.permission ?? ofAgent[0]?.permission;
   return {
