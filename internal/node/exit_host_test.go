@@ -30,6 +30,9 @@ func init() {
 	if len(os.Args) < 3 || os.Args[1] != "exit" || os.Args[2] != "--node-hosted" {
 		return
 	}
+	if os.Getenv("VANDRA_SYNTHETIC_SECRET") != "" {
+		os.Exit(2)
+	}
 	var dir string
 	for i, arg := range os.Args {
 		if arg == "--dir" {
@@ -50,6 +53,7 @@ func init() {
 }
 
 func TestHostedExitIsolationAndRestart(t *testing.T) {
+	t.Setenv("VANDRA_SYNTHETIC_SECRET", "must-not-reach-child")
 	dir, err := os.MkdirTemp("", "host-exit-")
 	if err != nil {
 		t.Fatal(err)

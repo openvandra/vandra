@@ -110,7 +110,13 @@ for target in "$a" "$b"; do
   docker run -d --rm --init --name "$target" --hostname "$target" --network "$network" $bins \
     -e ANTHROPIC_BASE_URL=http://models:8080/own -e ANTHROPIC_API_KEY=sk-ant-synthetic-node \
     -e DISABLE_AUTOUPDATER=1 -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 "$runner_image" sleep infinity >/dev/null
-  docker exec "$target" mkdir -p /tmp/caller-work
+  docker exec "$target" mkdir -p /tmp/caller-work /root/.codex
+  # A synthetic native sign-in survives the Exit's restricted environment.
+  docker exec -i "$target" sh -s <<'NODE_HOME'
+printf '%s\n' '{"OPENAI_API_KEY":"sk-synthetic-node"}' >/root/.codex/auth.json
+printf '%s\n' 'model = "fake-model"' 'model_provider = "synthetic"' '[model_providers.synthetic]' 'name = "Synthetic"' 'base_url = "http://models:8080/codex/v1"' 'wire_api = "responses"' 'requires_openai_auth = true' >/root/.codex/config.toml
+chmod 600 /root/.codex/auth.json
+NODE_HOME
   docker exec -d "$target" sh -c 'vandra node --dir /tmp/vandra --listen 127.0.0.1:7985 --lan --agents codex --network-name "$1" >/tmp/node.out 2>&1' sh "$target"
   poll 30 "caller Node did not start" node_ready "$target"
 done
