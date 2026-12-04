@@ -19,7 +19,7 @@ final class WebServerTests: XCTestCase {
 
         // Connect the entire burst before sending headers. Requests beyond
         // the handling limit must wait and still receive their complete body.
-        let sockets = try (0..<33).map { _ in try connect() }
+        let sockets = try (0..<48).map { _ in try connect() }
         let request = Array("GET /chunk.js HTTP/1.1\r\nHost: localhost\r\n\r\n".utf8)
         for socket in sockets {
             XCTAssertEqual(Darwin.send(socket, request, request.count, 0), request.count)
