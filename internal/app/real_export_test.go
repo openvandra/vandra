@@ -73,6 +73,9 @@ func NewRealNodePair(t *testing.T, ctx context.Context, dirOne, dirTwo string, o
 	two = &RealNode{t: t, ctx: ctx, dir: dirTwo, store: memStore(), nodes: n2}
 	one.start(offerOne)
 	two.start(offerTwo)
+	// Keep the role feeds alive until both apps have stopped, including
+	// when wiring fails. Use the current stop after a possible Restart.
+	defer t.Cleanup(func() { one.stop(nil); two.stop(nil) })
 	pair.wire(n1, n2, one.srv, two.srv)
 	return one, two
 }

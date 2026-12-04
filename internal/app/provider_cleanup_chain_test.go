@@ -66,6 +66,8 @@ func newCleanupChain(t *testing.T) (a, b, c *fixture, toA, toB *testNodes, membe
 	a = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = fromA; a.Secrets = t.TempDir() })
 	b = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = members; a.Secrets = t.TempDir() })
 	c = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = toB; a.Secrets = t.TempDir() })
+	// Stop every app before closing any of the Networks serving its State.
+	defer t.Cleanup(func() { a.stop(); b.stop(); c.stop() })
 	urls := []string{
 		ab.serve(fromA, a.srv, ab.k1, ab.s1),
 		ab.serve(toA, b.srv, ab.k2, ab.s2),

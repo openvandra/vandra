@@ -162,8 +162,31 @@ func newNodeFixtures(t *testing.T, setup ...func(*App)) (one, two *fixture, oneN
 	oneNodes, twoNodes = pair.nodes()
 	one, _ = newMessagingFixture(t, append([]func(*App){func(a *App) { a.Nodes = oneNodes }}, setup...)...)
 	two, _ = newMessagingFixture(t, append([]func(*App){func(a *App) { a.Nodes = twoNodes }}, setup...)...)
+	// Register last, even if wiring fails: the apps need their role feeds
+	// until Run returns, before the Networks below are closed.
+	defer t.Cleanup(func() { one.stop(); two.stop() })
 	pair.wire(oneNodes, twoNodes, one.srv, two.srv)
 	return one, two, oneNodes, twoNodes
+}
+
+func TestNodeFixtureShutdownKeepsNetworksUntilAppsStop(t *testing.T) {
+	one, two, oneNodes, twoNodes := newNodeFixtures(t)
+	for i, f := range []*fixture{one, two} {
+		n := []*testNodes{oneNodes, twoNodes}[i]
+		var ctx context.Context
+		f.eventually("app starts", func() bool {
+			f.app.mu.Lock()
+			ctx = f.app.runCtx
+			f.app.mu.Unlock()
+			return ctx != nil
+		})
+		f.app.turns.Go(func() {
+			<-ctx.Done()
+			if !n.net.Connected(n.key) {
+				t.Error("Network closed before the app finished stopping")
+			}
+		})
+	}
 }
 
 func TestAskReachesASessionOnAnotherNode(t *testing.T) {
