@@ -21,6 +21,7 @@ final class HTTPConnection {
     func start(finished: @escaping () -> Void) {
         self.finished = finished
         connection.stateUpdateHandler = { [weak self] state in
+            if case .waiting = state { self?.close() }
             if case .failed = state { self?.close() }
             if case .cancelled = state { self?.close() }
         }
@@ -86,7 +87,7 @@ final class HTTPConnection {
         header.removeAll(keepingCapacity: false)
         let response = "HTTP/1.1 \(status)\r\nContent-Length: \(length)\r\nConnection: close\r\n\(headers)\r\n"
         connection.send(content: Data(response.utf8), completion: .contentProcessed { [weak self] error in
-            guard let self else { return }
+            guard let self, self.finished != nil else { return }
             if error != nil || !body { self.close() } else { self.sendFile() }
         })
     }

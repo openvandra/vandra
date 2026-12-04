@@ -350,6 +350,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.load(URLRequest(url: url))
     }
 
+    func reloadAfterServerRecovery() {
+        web?.reload()
+    }
+
     func failed(_ message: String) {
         loadViewIfNeeded()
         navigationController?.setNavigationBarHidden(false, animated: false)

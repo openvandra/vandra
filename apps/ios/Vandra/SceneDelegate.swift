@@ -26,10 +26,30 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.server = server
         server.start(ready: { [weak self] in
             guard let self else { return }
+            if !ready || pending != nil {
+                controller.open(pending ?? LocalOrigin.url)
+            } else {
+                controller.reloadAfterServerRecovery()
+            }
             ready = true
-            controller.open(pending ?? LocalOrigin.url)
             pending = nil
-        }, failed: { controller.failed($0) })
+        }, failed: { [weak self] message in
+            self?.ready = false
+            controller.failed(message)
+        })
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        server?.stop()
+        ready = false
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        server?.suspend()
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        server?.checkServing()
     }
 
     /// Links opened with the app go to the page as they are; it reads them.
