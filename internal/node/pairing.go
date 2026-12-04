@@ -52,17 +52,22 @@ func newPairingHub(waiting *pairings, password *entry, devs *devices, log *slog.
 	wrapped := h.gate.Wrap(h.answered)
 	h.approve = func(ctx context.Context, p keywire.Pairing) keywire.Approval {
 		if p.Method == keywire.PairKnock {
-			if p.Request.Kind != keywire.PairDevice && ctx.Value(trustedPairingRequest{}) != nil {
-				return keywire.Approval{}
-			}
 			if id, subject, allow := h.admission.verify(ctx, p); allow {
 				h.log.Info("let in by admission plugin", "plugin", id, "key", p.Key.String())
+				if p.Request.Kind == keywire.PairNode {
+					// An owner signs its own Node metadata after pairing.
+					h.admitted()
+					return keywire.Approval{Allow: true}
+				}
 				meta := deviceMetadata{OS: decodePairData(p.Request.Data).OS, AdmissionPlugin: id, AdmissionSubject: subject}
 				encoded := encodeDeviceMeta(meta)
 				if len(encoded) <= keywire.MaxMeta {
 					h.admitted()
 					return keywire.Approval{Allow: true, Meta: encoded}
 				}
+			}
+			if p.Request.Kind != keywire.PairDevice && ctx.Value(trustedPairingRequest{}) != nil {
+				return keywire.Approval{}
 			}
 		}
 		// A handoff lets one device in without a person: the owner

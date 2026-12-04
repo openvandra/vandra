@@ -15,6 +15,7 @@ import (
 )
 
 type pendingLogin struct {
+	NodeName  string `json:"node_name,omitempty"`
 	State     string `json:"state"`
 	Nonce     string `json:"nonce"`
 	Verifier  string `json:"verifier"`

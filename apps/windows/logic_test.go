@@ -57,6 +57,13 @@ func TestSetupReadsWhatJoinSays(t *testing.T) {
 	if c, ok := codeIn("Asking...\nCode: 123456\n"); !ok || c != "123456" {
 		t.Fatalf("code %q %v", c, ok)
 	}
+	const link = "https://node.example.test/auth/oidc/node?challenge=synthetic"
+	if _, ok := codeIn("Sign in: " + link); ok {
+		t.Fatal("partial URL became clickable")
+	}
+	if got, ok := codeIn("Sign in: " + link + "\n"); !ok || got != link {
+		t.Fatal("missing sign-in prompt")
+	}
 	if joinReason("noise\nvandra: the Node refused\n") != "the Node refused" || joinReason("") != "the join failed" {
 		t.Fatal("reason")
 	}

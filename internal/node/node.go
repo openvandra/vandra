@@ -475,9 +475,19 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	mux.Handle("/ws", pairingWebSocket(network, localMayKnock, trustedPairing))
 	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
-	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing))
+	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing, settings))
 	registerAdmissionHTTP(mux, id, hub.admission)
-	mux.Handle("/", webui.Handler(cfg.Web))
+	web := webui.Handler(cfg.Web)
+	mux.HandleFunc("GET /join-node", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Cache-Control", "no-store")
+		r = r.Clone(r.Context())
+		r.URL.Path = "/"
+		r.URL.RawPath = ""
+		web.ServeHTTP(w, r)
+	})
+	mux.Handle("/", web)
 	// Waiting pairings end with the Node rather than with Shutdown's timeout.
 	base := func(net.Listener) context.Context { return ctx }
 	httpSrv := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: base}
@@ -502,7 +512,7 @@ func Run(ctx context.Context, cfg Config) error {
 	mayKnock := func(r *http.Request) bool { return lanMayKnock(r, publisher.Pages, names) }
 	lanMux := http.NewServeMux()
 	lanMux.Handle("/ws", pairingWebSocket(network, mayKnock, trustedPairing))
-	lanMux.Handle("/vandra", nodeProbe(id, password, mayKnock, trustedPairing))
+	lanMux.Handle("/vandra", nodeProbe(id, password, mayKnock, trustedPairing, settings))
 	lanMux.Handle("/", mux)
 	adv := &advertiser{
 		name: id.name(), network: id.Network, key: id.Keypair.Public, log: cfg.Log,

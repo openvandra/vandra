@@ -24,7 +24,7 @@ func runJoin(args []string) error {
 		return err
 	}
 	if fl.NArg() > 1 {
-		return errors.New("usage: vandra join [--dir DIR] [--name NAME] [--force] ['<invite link>']")
+		return errors.New("usage: vandra join [--dir DIR] [--name NAME] [--force] ['<invite link or HTTPS Node address>']")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

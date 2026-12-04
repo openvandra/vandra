@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/Bowl42/vandra/internal/admission"
+	"golang.org/x/oauth2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -92,12 +93,13 @@ func TestProviderDiscoveryBoundsAndCancellation(t *testing.T) {
 func TestEvidenceExpiryAndConcurrentConsumption(t *testing.T) {
 	a := &oidcPairing{flows: map[string]oidcFlow{}}
 	origin := "https://web.example.test"
-	v := admission.Verification{Origin: origin, Evidence: []byte("synthetic")}
-	a.save("synthetic", oidcFlow{client: origin, subject: "work:member", expires: time.Now().Add(-time.Second)})
+	token := oauth2.GenerateVerifier()
+	v := admission.Verification{Origin: origin, Evidence: []byte(token)}
+	a.save(token, oidcFlow{client: origin, subject: "work:member", expires: time.Now().Add(-time.Second)})
 	if a.verify(v).Allow {
 		t.Fatal("expired evidence accepted")
 	}
-	a.save("synthetic", oidcFlow{client: origin, subject: "work:member", expires: time.Now().Add(time.Minute)})
+	a.save(token, oidcFlow{client: origin, subject: "work:member", expires: time.Now().Add(time.Minute)})
 	var admitted atomic.Int32
 	var group sync.WaitGroup
 	for range 16 {

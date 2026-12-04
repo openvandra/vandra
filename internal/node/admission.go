@@ -34,10 +34,18 @@ type admissions struct {
 }
 
 func (a *admissions) verify(ctx context.Context, p keywire.Pairing) (string, string, bool) {
-	if p.Request.Kind != keywire.PairDevice {
+	data := decodePairData(p.Request.Data)
+	nodeName := ""
+	origin, _ := ctx.Value(pairingOrigin{}).(string)
+	if p.Request.Kind == keywire.PairNode {
+		origin, _ = ctx.Value(nodeEnrollmentOrigin{}).(string)
+		if origin == "" || data.Admission != "oidc" || data.Password != "" || p.Request.Name == "" || cleanNodeName(p.Request.Name) != p.Request.Name {
+			return "", "", false
+		}
+		nodeName = p.Request.Name
+	} else if p.Request.Kind != keywire.PairDevice {
 		return "", "", false
 	}
-	data := decodePairData(p.Request.Data)
 	id, evidence := data.Admission, data.Evidence
 	if data.Password != "" {
 		id, evidence = "password", []byte(data.Password)
@@ -71,9 +79,8 @@ func (a *admissions) verify(ctx context.Context, p keywire.Pairing) (string, str
 	a.tries++
 	chosen.tries++
 	a.mu.Unlock()
-	origin, _ := ctx.Value(pairingOrigin{}).(string)
 	version := chosen.plugin.ConfigurationVersion()
-	decision, err := chosen.plugin.Verify(ctx, admission.Verification{Evidence: evidence, DevicePublicKey: p.Key.String(), Origin: origin})
+	decision, err := chosen.plugin.Verify(ctx, admission.Verification{Evidence: evidence, DevicePublicKey: p.Key.String(), Origin: origin, NodeName: nodeName})
 	if err != nil || !decision.Allow || !chosen.enabled() || !chosen.plugin.ConfigurationCurrent(version) {
 		return "", "", false
 	}

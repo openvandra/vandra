@@ -233,3 +233,27 @@ func TestAdmissionInitializationFailureKeepsHumanApproval(t *testing.T) {
 		t.Fatal("unavailable plugin disabled human approval")
 	}
 }
+
+func TestOIDCOwnerApproval(t *testing.T) {
+	const origin = "https://target.example.test"
+	plugin := admissionFixture(t, "oidc", "normal")
+	waiting := &pairings{}
+	waiting.init()
+	h := newPairingHub(waiting, nil, nil, slog.New(slog.DiscardHandler), func() {}, nil)
+	h.admission.plugins = []*admissionVerifier{{plugin: plugin, enabled: func() bool { return true }}}
+	attempt := fixturePair("oidc", "allow")
+	attempt.Request.Kind = keywire.PairNode
+	ctx := context.WithValue(t.Context(), trustedPairingRequest{}, true)
+	if h.approve(ctx, attempt).Allow {
+		t.Fatal("browser socket admitted a Node")
+	}
+	ctx = context.WithValue(ctx, nodeEnrollmentOrigin{}, origin)
+	approval := h.approve(ctx, attempt)
+	if !approval.Allow || len(approval.Meta) > 0 {
+		t.Fatal("owner must sign its own metadata")
+	}
+	attempt.Request.Data = encodePairData(pairData{Password: "allow"})
+	if h.approve(ctx, attempt).Allow {
+		t.Fatal("password admitted a Node")
+	}
+}

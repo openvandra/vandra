@@ -23,7 +23,7 @@ const usage = `usage:
   vandra node [flags]                 run a Node; an interrupt stops it and its
                                      turns, SIGTERM leaves the turns running
                                      for the next start to follow
-  vandra join [--dir DIR] [--name NAME] [--force] [<invite link>]
+  vandra join [--dir DIR] [--name NAME] [--force] [<invite link or HTTPS Node address>]
                                      join another Node, by default one found
                                      on the local network
   vandra discover [--json] [--wait DURATION]

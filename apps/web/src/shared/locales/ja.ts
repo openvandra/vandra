@@ -54,7 +54,8 @@ export const ja = {
   "joining.subjects": "許可するサブジェクト",
   "joining.clientSecret": "クライアントシークレット",
   "joining.originsHint": "HTTPS オリジンをカンマで区切って入力",
-  "joining.subjectsHint": "サブジェクト ID をカンマで区切って入力",
+  "joining.subjectsHint":
+    "ブラウザーのペアリングとネットワーク所有者ノードの追加を許可するサブジェクト ID（カンマ区切り）",
 
   "joining.title": "参加",
   "joining.approval": "手動承認",
@@ -248,10 +249,10 @@ export const ja = {
   "add.open": "そこで Vandra を開き、「ネットワークに参加」を選択してください",
   "add.nearby":
     "同じネットワーク上にあれば、あなたのネットワークを自動で検出します。検出されない場合は、この招待リンクをそのマシンの「招待リンク」欄に貼り付けてください:",
-  "add.approve": "このデバイスが要求した際に、表示されたコードを許可します",
+  "add.approve": "設定済みのプロバイダーでサインインするか、表示されたコードを承認します",
   "add.run": "そこでターミナルで実行してください",
   "add.runNote": "Vandra をインストールし、ネットワークに参加してログイン時に起動します。",
-  "add.approvePrinted": "このデバイスが要求した際に、出力されたコードを許可します",
+  "add.approvePrinted": "サインインリンクを開くか、出力されたコードを承認します",
   "add.until": "招待は {time} まで有効です。",
   "add.expired": "招待の有効期限が切れました。",
   "add.newInvite": "新しい招待",
@@ -1120,7 +1121,12 @@ export const ja = {
   "first.notFoundLocal":
     "同じネットワーク内でも、Vandra がローカルネットワークでの利用を許可されていない場合があります。",
   "first.link": "招待リンク",
-  "first.linkPlaceholder": "招待リンクを貼り付けてください",
+  "first.enrollTitle": "{name} をこのネットワークに追加",
+  "first.enrollOwner":
+    "サインインすると、このマシンがネットワークの所有者になります。そのマシンで参加を開始した場合のみ続行してください。",
+  "first.enrollUnavailable": "サインインできません。新しいマシンからもう一度参加してください。",
+  "first.signInNode": "サインインしてこのネットワークに参加",
+  "first.linkPlaceholder": "招待リンクまたはノードの HTTPS アドレスを貼り付け",
   "first.joinLink": "参加",
   "first.badLink": "これは招待リンクではありません。",
   "first.failed": "参加できませんでした：{error}",

@@ -135,6 +135,7 @@ func pairingPort(port, scheme string) uint64 {
 
 type trustedPairingRequest struct{}
 type pairingOrigin struct{}
+type nodeEnrollmentOrigin struct{}
 
 func pairingWebSocket(network *keywire.Network, local func(*http.Request) bool, trusted trustedPairingHosts) http.Handler {
 	knocks := network.Knocks()
@@ -143,6 +144,9 @@ func pairingWebSocket(network *keywire.Network, local func(*http.Request) bool, 
 			ctx := context.WithValue(r.Context(), pairingOrigin{}, r.Header.Get("Origin"))
 			if pairingOverHTTPS(r) {
 				ctx = context.WithValue(ctx, trustedPairingRequest{}, true)
+				if r.Header.Get("Origin") == "" {
+					ctx = context.WithValue(ctx, nodeEnrollmentOrigin{}, "https://"+strings.TrimSuffix(strings.ToLower(r.Host), ":443"))
+				}
 			}
 			knocks.ServeHTTP(w, r.WithContext(ctx))
 			return

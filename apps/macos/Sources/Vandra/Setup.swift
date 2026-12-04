@@ -79,6 +79,11 @@ final class Setup {
             guard let text = String(data: h.availableData, encoding: .utf8), !text.isEmpty else { return }
             DispatchQueue.main.async {
                 said += text
+                if let line = said.split(separator: "\n", omittingEmptySubsequences: false).dropLast().first(where: { $0.hasPrefix("Sign in: https://") }) {
+                    self?.code?(.success(String(line.dropFirst("Sign in: ".count))))
+                    self?.code = nil
+                    return
+                }
                 if let range = said.range(of: #"Code: (\d{6})"#, options: .regularExpression) {
                     let digits = said[range].suffix(6)
                     self?.code?(.success(String(digits)))

@@ -27,6 +27,7 @@ type Identity struct {
 // Verification contains the knock's evidence, authenticated public key and
 // HTTP Origin (empty for a transport without one). Evidence is base64 in JSON.
 type Verification struct {
+	NodeName        string `json:"node_name,omitempty"`
 	Evidence        []byte `json:"evidence"`
 	DevicePublicKey string `json:"device_public_key"`
 	Origin          string `json:"origin"`

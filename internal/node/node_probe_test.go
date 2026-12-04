@@ -39,7 +39,7 @@ func TestNodeProbeTellsOnlyItsOwnPageWhichNode(t *testing.T) {
 		if lan {
 			knocking = func(r *http.Request) bool { return lanMayKnock(r, noPages, lanNamesOf) }
 		}
-		nodeProbe(id, password, knocking, trustedPairingHosts{}).ServeHTTP(w, r)
+		nodeProbe(id, password, knocking, trustedPairingHosts{}, nil).ServeHTTP(w, r)
 		var answer probeAnswer
 		if err := json.NewDecoder(w.Body).Decode(&answer); err != nil || answer.Vandra != "node" {
 			t.Fatalf("answer %+v: %v", answer, err)

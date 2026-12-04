@@ -51,7 +51,7 @@ type Step =
   | { kind: "starting" }
   | { kind: "complete" }
   | { kind: "blocked"; link: string; peer: string }
-  | { kind: "joining"; peer: string; code?: string; approved?: boolean };
+  | { kind: "joining"; peer: string; code?: string; signIn?: string; approved?: boolean };
 
 // FirstLaunch is the macOS app's first page: start a new Network on this
 // Mac, or join one found on the local network or by an invite link.
@@ -129,10 +129,11 @@ export function FirstLaunch() {
     setCancelled(false);
     setStep({ kind: "joining", peer });
     try {
-      const code = await firstLaunch.join(link);
-      setStep({ kind: "joining", peer, code });
+      const prompt = await firstLaunch.join(link);
+      const auth = prompt.startsWith("https://") ? { signIn: prompt } : { code: prompt };
+      setStep({ kind: "joining", peer, ...auth });
       await firstLaunch.joined();
-      setStep({ kind: "joining", peer, code, approved: true });
+      setStep({ kind: "joining", peer, ...auth, approved: true });
       await firstLaunch.node();
       setStep({ kind: "complete" });
     } catch (e) {
@@ -202,6 +203,11 @@ export function FirstLaunch() {
           code={shown.code}
           approved={!!shown.approved}
         />
+        {shown.signIn && !shown.approved && (
+          <Button render={<a href={shown.signIn} target="_blank" rel="noreferrer" />}>
+            {t("first.signInNode")}
+          </Button>
+        )}
         <p className="h-5 text-muted-foreground text-sm">
           {shown.approved ? (
             <span className={styles.tick}>{t("first.allowed")}</span>
@@ -419,8 +425,18 @@ function LinkField({ onJoin, onBad }: { onJoin: (link: string) => void; onBad: (
   );
 }
 
-// inviteLink says whether s is an invite's link or its twin, to join by.
-const inviteLink = (s: string): boolean => invitePeer(s) !== undefined;
+// A Node can also join by signing in at the target’s HTTPS origin.
+function inviteLink(value: string): boolean {
+  if (invitePeer(value)) return true;
+  if (!URL.canParse(value)) return false;
+  const site = new URL(value);
+  return (
+    site.protocol === "https:" &&
+    site.href === `${site.origin}/` &&
+    !site.username &&
+    !site.password
+  );
+}
 
 // forget takes a link the app was opened with out of the page's address.
 function forget() {

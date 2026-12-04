@@ -48,6 +48,16 @@ func (a *admissionSettings) enabled(id string) bool {
 	defer a.mu.Unlock()
 	return a.stored[id].Enabled && a.ready[id]
 }
+func (a *admissionSettings) oidcOrigin() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	settings := a.stored["oidc"]
+	if !settings.Enabled || !a.ready["oidc"] {
+		return ""
+	}
+	origin, _ := settings.Values["origin"].(string)
+	return origin
+}
 func (a *admissionSettings) info(id string) app.AdmissionInfo {
 	p := a.plugins[id]
 	s := a.stored[id]

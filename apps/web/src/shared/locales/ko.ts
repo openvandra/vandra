@@ -54,7 +54,8 @@ export const ko = {
   "joining.subjects": "허용된 주체",
   "joining.clientSecret": "클라이언트 비밀 키",
   "joining.originsHint": "쉼표로 구분한 HTTPS 출처",
-  "joining.subjectsHint": "쉼표로 구분한 주체 ID",
+  "joining.subjectsHint":
+    "브라우저를 페어링하고 네트워크 소유자 노드를 추가할 수 있는 주체 ID를 쉼표로 구분",
 
   "joining.title": "참여",
   "joining.approval": "직접 승인",
@@ -246,10 +247,10 @@ export const ko = {
   "add.open": "그곳에서 Vandra 를 열고 '네트워크 참여'를 선택하세요",
   "add.nearby":
     "같은 네트워크에서 자동으로 찾습니다. 찾지 못하면 이 초대 링크를 해당 기기의 '초대 링크' 필드에 붙여넣으세요:",
-  "add.approve": "이 장치가 요청할 때 표시된 코드를 허용하세요",
+  "add.approve": "설정한 공급자로 로그인하거나 표시된 코드를 승인하세요",
   "add.run": "터미널에서 실행하세요",
   "add.runNote": "Vandra 를 설치하고 네트워크에 참여하며 로그인 시 자동으로 실행됩니다.",
-  "add.approvePrinted": "이 장치가 요청할 때 출력된 코드를 허용하세요",
+  "add.approvePrinted": "로그인 링크를 열거나 출력된 코드를 승인하세요",
   "add.until": "초대 링크는 {time} 까지 유효합니다.",
   "add.expired": "초대 링크가 만료되었습니다.",
   "add.newInvite": "새 초대 링크",
@@ -1105,7 +1106,12 @@ export const ko = {
   "first.notFoundLocal":
     "같은 네트워크에 있다면 Vandra에 로컬 네트워크 접근이 허용되지 않았을 수 있습니다.",
   "first.link": "초대 링크",
-  "first.linkPlaceholder": "초대 링크 붙여넣기",
+  "first.enrollTitle": "이 네트워크에 {name} 추가",
+  "first.enrollOwner":
+    "로그인하면 이 컴퓨터가 네트워크 소유자가 됩니다. 해당 컴퓨터에서 직접 요청한 경우에만 계속하세요.",
+  "first.enrollUnavailable": "로그인할 수 없습니다. 새 컴퓨터에서 다시 가입을 시작하세요.",
+  "first.signInNode": "로그인하여 이 노드를 네트워크에 추가",
+  "first.linkPlaceholder": "초대 링크 또는 노드의 HTTPS 주소 붙여넣기",
   "first.joinLink": "참여",
   "first.badLink": "유효한 초대 링크가 아닙니다.",
   "first.failed": "참여할 수 없습니다: {error}",

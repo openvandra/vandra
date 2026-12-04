@@ -95,6 +95,14 @@ machine B and select **Pair with** an identity provider. B handles the
 OIDC callback and grants A's browser ordinary device membership in B's
 Network without a six-digit code.
 
+On a new machine, run `vandra join https://node.example.com` or paste the
+target Node's HTTPS address into desktop setup. Open the sign-in link,
+check the machine name, and sign in with one of the target's providers.
+The same allowed subjects can **add a Network owner** this way. The machine
+that started the join keeps the credential and completes pairing. The sign-in
+link can be opened on another device for a headless Node. Use `vandra nodes`
+and `vandra nodes remove <key prefix>` on an existing Node to remove an owner.
+
 Existing paired devices can reconnect without an identity provider. To
 remove a paired browser's access, revoke it in Devices. Removing a
 subject from the provider configuration prevents future pairings for

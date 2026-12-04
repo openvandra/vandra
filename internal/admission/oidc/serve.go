@@ -57,6 +57,7 @@ func Serve(in io.Reader, out io.Writer) error {
 			secrets = next
 			status = result
 			a.flows = map[string]oidcFlow{}
+			a.denied = nil
 			return status, nil
 		case "configuration.status":
 			return status, nil

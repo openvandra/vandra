@@ -30,7 +30,7 @@ type HTTPResponse struct {
 }
 
 var requestHeaders = []string{"Origin", "Cookie", "Content-Type"}
-var responseHeaders = []string{"Content-Type", "Location", "Set-Cookie", "Cache-Control", "Referrer-Policy", "Vary", "Access-Control-Allow-Origin", "Access-Control-Allow-Methods", "Access-Control-Allow-Private-Network"}
+var responseHeaders = []string{"Content-Type", "Location", "Set-Cookie", "Cache-Control", "Referrer-Policy", "Vary", "Access-Control-Allow-Origin", "Access-Control-Allow-Methods", "Access-Control-Allow-Private-Network", "Vandra-Node-Enrollment"}
 
 func boundedHeaders(h http.Header, allowed []string) bool {
 	size := 0

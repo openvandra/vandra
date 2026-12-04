@@ -28,7 +28,7 @@ const (
 type oidcFlow struct {
 	nonce, verifier   string
 	client, challenge string
-	subject           string
+	subject, nodeName string
 	expires           time.Time
 }
 
@@ -39,10 +39,13 @@ type oidcPairing struct {
 	mu       sync.Mutex
 	flows    map[string]oidcFlow
 	consumed map[string]time.Time
+	denied   []nodeDenial
 	cookies  cipher.AEAD
 }
 
 func (a *oidcPairing) register(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+oidcPrefix+"/node/start", a.onOrigin(a.startNode))
+	mux.HandleFunc("POST "+oidcPrefix+"/node/redeem", a.onOrigin(a.redeemNode))
 	mux.HandleFunc("GET "+oidcPrefix+"/providers", a.onOrigin(a.frontend("GET", a.providers)))
 	mux.HandleFunc("GET "+oidcPrefix+"/{provider}/start", a.onOrigin(a.start))
 	mux.HandleFunc("GET "+oidcPrefix+"/{provider}/callback", a.onOrigin(a.callback))
@@ -88,6 +91,7 @@ func (a *oidcPairing) frontend(method string, next http.HandlerFunc) http.Handle
 }
 
 func (a *oidcPairing) providers(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Vandra-Node-Enrollment", "1")
 	type choice struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -107,8 +111,11 @@ func (a *oidcPairing) start(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	query := r.URL.Query()
-	client, challenge := query.Get("client"), query.Get("challenge")
+	a.begin(w, r, provider, r.URL.Query().Get("client"), r.URL.Query().Get("challenge"), "")
+}
+
+func (a *oidcPairing) begin(w http.ResponseWriter, r *http.Request, provider, client, challenge, nodeName string) {
+	p := a.cfg.providers[provider]
 	if !a.cfg.clients[client] || !validOIDCNonce(challenge) {
 		oidcFailed(w)
 		return
@@ -120,7 +127,7 @@ func (a *oidcPairing) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := oauth2.GenerateVerifier()
-	f := pendingLogin{State: state, Provider: provider, Nonce: oauth2.GenerateVerifier(), Verifier: oauth2.GenerateVerifier(), Client: client, Challenge: challenge, Expires: time.Now().Add(oidcFlowTTL).Unix()}
+	f := pendingLogin{NodeName: nodeName, State: state, Provider: provider, Nonce: oauth2.GenerateVerifier(), Verifier: oauth2.GenerateVerifier(), Client: client, Challenge: challenge, Expires: time.Now().Add(oidcFlowTTL).Unix()}
 	cookie, err := a.seal(f)
 	if err != nil {
 		oidcReturn(w, r, client, "failed")
@@ -140,7 +147,7 @@ func (a *oidcPairing) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	pending, ok := a.pending(r, provider)
-	if !ok || a.wasConsumed(pending.State) {
+	if !ok || a.wasConsumed(pending.State) || (pending.NodeName != "" && a.nodeDenied(pending.Challenge)) {
 		oidcFailed(w)
 		return
 	}
@@ -148,14 +155,32 @@ func (a *oidcPairing) callback(w http.ResponseWriter, r *http.Request) {
 	code := query.Get("code")
 	if code == "" || query.Get("error") != "" || (query.Has("iss") && query.Get("iss") != p.issuer) ||
 		!a.authorize(r, p, code, provider, &f) {
+		if pending.NodeName != "" {
+			a.denyNode(pending)
+			oidcFailed(w)
+			return
+		}
 		oidcReturn(w, r, f.client, "failed")
 		return
 	}
 	if !a.consume(pending.State, time.Unix(pending.Expires, 0)) {
+		if pending.NodeName != "" {
+			a.denyNode(pending)
+		}
 		oidcFailed(w)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	if pending.NodeName != "" {
+		if !a.save("node:"+f.challenge, oidcFlow{subject: provider + ":" + f.subject, nodeName: pending.NodeName, client: f.client, expires: time.Now().Add(oidcGrantTTL)}) {
+			a.denyNode(pending)
+			oidcFailed(w)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "Sign-in complete. Return to the joining Node.")
+		return
+	}
 	receipt := oauth2.GenerateVerifier()
 	if !a.save(receipt, oidcFlow{client: f.client, challenge: f.challenge, subject: provider + ":" + f.subject, expires: time.Now().Add(oidcGrantTTL)}) {
 		oidcReturn(w, r, f.client, "failed")
@@ -189,7 +214,12 @@ func (a *oidcPairing) redeem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *oidcPairing) verify(v admission.Verification) admission.Decision {
-	f, ok := a.take(string(v.Evidence), func(f oidcFlow) bool { return f.challenge == "" && f.client == v.Origin })
+	if !validOIDCNonce(string(v.Evidence)) {
+		return admission.Decision{}
+	}
+	f, ok := a.take(string(v.Evidence), func(f oidcFlow) bool {
+		return f.challenge == "" && f.client == v.Origin && f.nodeName == v.NodeName
+	})
 	return admission.Decision{Allow: ok, Subject: f.subject}
 }
 

@@ -105,6 +105,9 @@ func TestOIDCPairing(t *testing.T) {
 			r.AddCookie(cookie)
 		}
 		r.Header.Set("Origin", origin)
+		if method == "POST" && strings.HasPrefix(path, oidcPrefix+"/node/start") {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
 		return w
@@ -225,12 +228,82 @@ func TestOIDCPairing(t *testing.T) {
 		t.Fatal("evidence accepted for another origin")
 	}
 	v.Origin = clientOrigin
+	v.NodeName = "Studio"
+	if a.verify(v).Allow {
+		t.Fatal("browser evidence admitted a Node")
+	}
+	v.NodeName = ""
 	if d := a.verify(v); !d.Allow || d.Subject != "work:member-one" {
 		t.Fatalf("evidence denied: %+v", d)
 	}
 	if a.verify(v).Allow {
 		t.Fatal("evidence accepted twice")
 	}
+	t.Run("Node enrollment", func(t *testing.T) {
+		startNode := func() (string, *http.Cookie, string) {
+			t.Helper()
+			verifier := oauth2.GenerateVerifier()
+			body := url.Values{"provider": {"work"}, "name": {"Studio"}, "challenge": {oauth2.S256ChallengeFromVerifier(verifier)}}.Encode()
+			if res := send("POST", oidcPrefix+"/node/start", nil, untrusted, body); res.Code != 400 {
+				t.Fatal("foreign form accepted")
+			}
+			res := send("POST", oidcPrefix+"/node/start", nil, nodeOrigin, body)
+			if res.Code != 303 {
+				t.Fatalf("start: %d", res.Code)
+			}
+			login, err := url.Parse(res.Header().Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := login.Query()
+			issued.Store(&claims{q.Get("nonce"), q.Get("code_challenge")})
+			return verifier, res.Result().Cookies()[0], oidcPrefix + "/work/callback?state=" + q.Get("state")
+		}
+		redeem := func(secret string) *httptest.ResponseRecorder {
+			return send("POST", oidcPrefix+"/node/redeem", nil, "", secret)
+		}
+		for _, result := range []string{"&code=wrong-subject", "&error=access_denied"} {
+			verifier, cookie, callback := startNode()
+			if res := send("GET", callback+result, nil, "", ""); res.Code != 400 || redeem(verifier).Code != 202 {
+				t.Fatal("unbound callback changed the Node's pending state")
+			}
+			if res := send("GET", callback+result, cookie, "", ""); res.Code != 400 || redeem(verifier).Code != 403 {
+				t.Fatal("denial did not reach the joining Node")
+			}
+			if res := send("GET", callback+"&code=verified", cookie, "", ""); res.Code != 400 || redeem(oauth2.GenerateVerifier()).Code != 202 {
+				t.Fatal("denial was replayed or affected another verifier")
+			}
+		}
+		verifier, cookie, callback := startNode()
+		if res := send("GET", callback+"&code=verified", cookie, "", ""); res.Code != 200 {
+			t.Fatalf("callback: %d", res.Code)
+		}
+		if res := redeem(oauth2.GenerateVerifier()); res.Code != 202 {
+			t.Fatal("unrelated verifier redeemed")
+		}
+		if a.verify(admission.Verification{Evidence: []byte("node:" + oauth2.S256ChallengeFromVerifier(verifier)), NodeName: "Studio", Origin: nodeOrigin}).Allow {
+			t.Fatal("public challenge accepted as evidence")
+		}
+		res := redeem(verifier)
+		var evidence string
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &evidence) != nil {
+			t.Fatal("missing Node evidence")
+		}
+		if res := redeem(verifier); res.Code != 202 {
+			t.Fatal("Node authorization redeemed twice")
+		}
+		attempt := admission.Verification{Origin: nodeOrigin, Evidence: []byte(evidence)}
+		for _, name := range []string{"", "Other"} {
+			attempt.NodeName = name
+			if a.verify(attempt).Allow {
+				t.Fatal("evidence accepted for wrong role or Node")
+			}
+		}
+		attempt.NodeName = "Studio"
+		if !a.verify(attempt).Allow || a.verify(attempt).Allow {
+			t.Fatal("expected exactly one Node admission")
+		}
+	})
 	state, cookie = start()
 	for len(a.consumed) < maxOIDCFlows {
 		a.consumed[oauth2.GenerateVerifier()] = time.Now().Add(oidcFlowTTL)

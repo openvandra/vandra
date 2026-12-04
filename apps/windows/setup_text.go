@@ -8,14 +8,14 @@ import (
 
 // joinCode is the code `vandra join` printed for the Node asked to show,
 // once it has.
-var joinCode = regexp.MustCompile(`Code: (\d{6})`)
+var joinPrompt = regexp.MustCompile(`(?m)^(?:Code: (\d{6})(?:\.|\r?\n)|Sign in: (https://[^\s]+)\r?\n)`)
 
 func codeIn(said string) (string, bool) {
-	m := joinCode.FindStringSubmatch(said)
+	m := joinPrompt.FindStringSubmatch(said)
 	if m == nil {
 		return "", false
 	}
-	return m[1], true
+	return m[1] + m[2], true
 }
 
 // joinReason is the error vandra printed, without its prefix.

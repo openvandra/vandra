@@ -1,6 +1,6 @@
 # Admission plugins
 
-An explicitly enabled plugin vouches for an ordinary member knock. The Node
+External admission plugins vouch for ordinary member knocks. The Node
 retains the keywire handshake, authenticated device identity, origin policy,
 invites, human approval, roster records and revocation. Plugin replies cannot
 select a role, grant expiry, temporary membership or an invite. Plugins receive
@@ -145,7 +145,7 @@ allowlists on configure; no environment or secret-file configuration is read.
 Cleared secrets leave their provider unavailable until replaced. Configuration
 changes discard outstanding receipts and evidence. The plugin gets no keys or Network state.
 
-OIDC returns to the initiating web client with a one-minute receipt. That client
+For browser pairing, OIDC returns to the initiating web client with a one-minute receipt. That client
 redeems it with its saved S256 verifier and receives one-minute, single-use
 knock evidence. `verify` consumes that evidence only for its bound browser
 origin and returns `provider:subject`. The Node grants ordinary membership
@@ -164,3 +164,13 @@ share their own 64-slot pool. Provider bodies are capped at 1 MiB, provider
 requests time out, and each HTTP operation has a 2.5-second plugin deadline.
 ID tokens must have an iat no more than thirty seconds in the future, as well
 as passing issuer, audience, signature, expiry, nonce and subject checks.
+
+For Node enrollment the joining process keeps its own random verifier and
+displays the HTTPS sign-in URL containing its S256 challenge. The sign-in form
+names the machine being added as an owner. The built-in OIDC plugin binds that
+name to the provider login and releases single-use evidence to the process that
+presents the verifier. The Node supplies the requested owner name in
+`verify.node_name` only for a native HTTPS Node knock. The plugin checks both
+the name and the destination origin. Ordinary browser evidence and password or
+external plugin decisions cannot authorize an owner. Keywire verifies the
+joining owner's signing key and the owner publishes its own Node metadata.

@@ -22,8 +22,9 @@ type JoinConfig struct {
 
 // Join pairs fresh Node keys, pulls the roster, and writes the identity last.
 func Join(ctx context.Context, cfg JoinConfig, link string) error {
+	base := enrollmentOrigin(link)
 	invite, err := parseJoinInvite(link)
-	if err != nil {
+	if err != nil && base == "" {
 		return err
 	}
 	name := cfg.Name
@@ -47,10 +48,17 @@ func Join(ctx context.Context, cfg JoinConfig, link string) error {
 	if err := guardJoin(cfg); err != nil {
 		return err
 	}
+	invite, evidence, err := joinWithOIDC(ctx, invite, base, name, cfg.Out)
+	if err != nil {
+		return err
+	}
 	_, err = nodekit.Join(ctx, &identityStore{dir: cfg.Dir, name: &cfg.Name}, &rosterFile{path: filepath.Join(cfg.Dir, "roster.json")}, nodekit.JoinOptions{Domain: app.Domain,
-		App: appName, URL: invite.url, Remote: invite.remote, Network: invite.network, Secret: invite.secret,
+		App: appName, URL: invite.url, Remote: invite.remote, Network: invite.network, Secret: invite.secret, Data: evidence,
 		Self: nodekit.Self{Name: name, Meta: osMeta(nodeOS())}, Limits: keywire.DefaultLimits(), Force: cfg.Force,
 		Code: func(code string) {
+			if len(evidence) > 0 {
+				return
+			}
 			_, _ = fmt.Fprintf(cfg.Out, "Code: %s. Allow it in Vandra or with `vandra pair allow %s` on the other Node.\n", code, code)
 		},
 	})

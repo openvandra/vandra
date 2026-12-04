@@ -54,7 +54,8 @@ export const en = {
   "joining.subjects": "Allowed subjects",
   "joining.clientSecret": "Client secret",
   "joining.originsHint": "Comma-separated HTTPS origins",
-  "joining.subjectsHint": "Comma-separated subject IDs",
+  "joining.subjectsHint":
+    "Comma-separated subject IDs allowed to pair browsers and add Network owners",
 
   "joining.title": "Joining",
   "joining.approval": "Human approval",
@@ -247,10 +248,10 @@ export const en = {
   "add.open": "Open Vandra there and choose Join your network",
   "add.nearby":
     "It finds yours on the same network. If it does not, paste this invite link into its Invite link field:",
-  "add.approve": "Allow the code it shows, when this device asks",
+  "add.approve": "Sign in with the configured provider, or approve the displayed code",
   "add.run": "Run this in a terminal on it",
   "add.runNote": "It installs Vandra, joins your network and runs it at login.",
-  "add.approvePrinted": "Allow the code it prints, when this device asks",
+  "add.approvePrinted": "Open the sign-in link, or approve the printed code",
   "add.until": "The invite works until {time}.",
   "add.expired": "The invite has expired.",
   "add.newInvite": "New invite",
@@ -1103,7 +1104,12 @@ export const en = {
   "first.notFoundPaste": "Paste it below and choose Join",
   "first.notFoundLocal": "On the same network, Vandra may not be allowed on the local network.",
   "first.link": "Invite link",
-  "first.linkPlaceholder": "Paste invite link",
+  "first.enrollTitle": "Add {name} to this Network",
+  "first.enrollOwner":
+    "Sign in to make this machine a Network owner. Continue only if you started the request on that machine.",
+  "first.enrollUnavailable": "Sign-in is unavailable. Start the join again from the new machine.",
+  "first.signInNode": "Sign in to join this Network",
+  "first.linkPlaceholder": "Paste an invite link or HTTPS Node address",
   "first.joinLink": "Join",
   "first.badLink": "That is not an invite link.",
   "first.failed": "Could not join: {error}",
