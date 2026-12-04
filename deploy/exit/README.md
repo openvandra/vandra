@@ -43,6 +43,11 @@ docker exec exit-account-one vandra exit offer --for laptop --entry claude --day
 Paste the printed offer into the caller Network's **Settings → Exits** within
 15 minutes. Offers are single use. Sign-in status refreshes every 30 seconds.
 
+Callers refuse to dial loopback and private addresses named in an offer. If
+the caller reaches this Exit on its own LAN or machine, it enters those exact
+IP:port pairs in the local addresses field when adding the offer; otherwise
+give the Exit a public endpoint or a relay.
+
 ```sh
 docker exec exit-account-one vandra exit grants
 docker exec exit-account-one vandra exit revoke laptop
