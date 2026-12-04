@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { importRecovery, isImportFailure } from "./importRecovery.ts";
+import { expect, it, vi } from "vitest";
+import { importRecovery, isImportFailure, reloadReachablePage } from "./importRecovery.ts";
 
 it("reloads once across concurrent failures and replacement documents, then permits a later recovery", () => {
   const values = new Map<string, string>();
@@ -12,7 +12,10 @@ it("reloads once across concurrent failures and replacement documents, then perm
   const make = () =>
     importRecovery(
       storage,
-      () => reloads++,
+      async () => {
+        reloads++;
+        return true;
+      },
       () => time,
     );
   const recover = make();
@@ -23,6 +26,53 @@ it("reloads once across concurrent failures and replacement documents, then perm
   time += 60_001;
   expect(make()()).toBe(true);
   expect(reloads).toBe(2);
+});
+
+it("reloads a reachable origin without using a cached page or sending the route fragment", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null));
+  const reload = vi.fn();
+  expect(await reloadReachablePage("https://page.example/#/c/synthetic", reload, request)).toBe(
+    true,
+  );
+  expect(request).toHaveBeenCalledWith("https://page.example/", {
+    method: "HEAD",
+    cache: "no-store",
+    signal: expect.any(AbortSignal),
+  });
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it("keeps the current document when its origin is unreachable or serves an error", async () => {
+  const reload = vi.fn();
+  const offline = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("Failed to fetch"));
+  const unavailable = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }));
+  expect(await reloadReachablePage("https://page.example/", reload, offline)).toBe(false);
+  expect(await reloadReachablePage("https://page.example/", reload, unavailable)).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it("coalesces a pending origin probe and permits a later attempt after an offline failure", async () => {
+  const values = new Map<string, string>();
+  let time = 100_000;
+  const probe = Promise.withResolvers<boolean>();
+  const reload = vi.fn().mockReturnValue(probe.promise);
+  const recover = importRecovery(
+    {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => void values.set(key, value),
+    },
+    reload,
+    () => time,
+  );
+  expect(recover()).toBe(true);
+  expect(recover()).toBe(true);
+  expect(reload).toHaveBeenCalledOnce();
+  probe.resolve(false);
+  await probe.promise;
+  expect(recover()).toBe(false);
+  time += 60_001;
+  expect(recover()).toBe(true);
+  expect(reload).toHaveBeenCalledTimes(2);
 });
 
 it("does not navigate when storage is unavailable", () => {

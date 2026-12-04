@@ -127,31 +127,36 @@ import { useProjectActions } from "./useProjectActions.tsx";
 import { useSharedCatalog } from "./useSharedRows.ts";
 import { WorkspaceRail } from "./WorkspaceRail.tsx";
 
+// Share warming and route rendering's imports, including both usage views.
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return () =>
+    (pending ??= load().catch((error: unknown) => {
+      pending = undefined;
+      throw error;
+    }));
+}
+
+const guestModule = once(() => import("./GuestConversation.tsx"));
+const terminalModule = once(() => import("./NativeTerminal.tsx"));
+const sessionModule = once(() => import("./SessionView.tsx"));
+const subagentModule = once(() => import("./SubagentView.tsx"));
+const usageModule = once(() => import("./UsagePage.tsx"));
+const workspaceModules = [guestModule, terminalModule, sessionModule, subagentModule, usageModule];
+
 const GuestConversation = lazy(() =>
-  import("./GuestConversation.tsx").then(({ GuestConversation }) => ({
-    default: GuestConversation,
-  })),
+  guestModule().then(({ GuestConversation }) => ({ default: GuestConversation })),
 );
-const NativeTerminal = lazy(() => import("./NativeTerminal.tsx"));
+const NativeTerminal = lazy(terminalModule);
 const SessionView = lazy(() =>
-  import("./SessionView.tsx").then(({ SessionView }) => ({
-    default: SessionView,
-  })),
+  sessionModule().then(({ SessionView }) => ({ default: SessionView })),
 );
 const SubagentView = lazy(() =>
-  import("./SubagentView.tsx").then(({ SubagentView }) => ({
-    default: SubagentView,
-  })),
+  subagentModule().then(({ SubagentView }) => ({ default: SubagentView })),
 );
-const UsagePage = lazy(() =>
-  import("./UsagePage.tsx").then(({ UsagePage }) => ({
-    default: UsagePage,
-  })),
-);
+const UsagePage = lazy(() => usageModule().then(({ UsagePage }) => ({ default: UsagePage })));
 const AllUsagePage = lazy(() =>
-  import("./UsagePage.tsx").then(({ AllUsagePage }) => ({
-    default: AllUsagePage,
-  })),
+  usageModule().then(({ AllUsagePage }) => ({ default: AllUsagePage })),
 );
 
 // barSidebarWidth is the sidebar's width beside the iOS app's vertical bar
@@ -179,6 +184,14 @@ export function Workspace({
   networkName: string | undefined;
   network: Uint8Array;
 }) {
+  useEffect(() => {
+    // Yield the first paint, then fetch routes while the page origin is
+    // reachable: a relay carries the protocol, not HTTP module requests.
+    const warm = setTimeout(() => {
+      for (const load of workspaceModules) void load().catch(() => {});
+    }, 100);
+    return () => clearTimeout(warm);
+  }, []);
   const route = useRoute();
   const models = useNodeModels(nodes, ownKey);
   const bridgeNodes = useMemo(() => ({ nodes, models, network }), [nodes, models, network]);

@@ -14,7 +14,7 @@ export function isImportFailure(error: unknown): boolean {
 // and a missing chunk may still be missing in the replacement document.
 export function importRecovery(
   storage: Pick<Storage, "getItem" | "setItem">,
-  reload: () => void,
+  reload: () => Promise<boolean>,
   now = Date.now,
 ) {
   let reloading = false;
@@ -30,7 +30,14 @@ export function importRecovery(
       return false;
     }
     reloading = true;
-    reload();
+    void reload().then(
+      (navigated) => {
+        if (!navigated) reloading = false;
+      },
+      () => {
+        reloading = false;
+      },
+    );
     return true;
   };
 }
@@ -39,10 +46,33 @@ export function recoverImport(): boolean {
   return recover();
 }
 
+export async function reloadReachablePage(
+  page: string,
+  reload: () => void,
+  request: typeof fetch = fetch,
+): Promise<boolean> {
+  const at = new URL(page);
+  at.hash = "";
+  try {
+    const response = await request(at.href, {
+      method: "HEAD",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return false;
+  } catch {
+    // A relay connection does not make the page's HTTP origin reachable.
+    // Keep the loaded document instead of replacing it with a failed load.
+    return false;
+  }
+  reload();
+  return true;
+}
+
 const recover = importRecovery(
   {
     getItem: (key) => sessionStorage.getItem(key),
     setItem: (key, value) => sessionStorage.setItem(key, value),
   },
-  () => location.reload(),
+  () => reloadReachablePage(location.href, () => location.reload()),
 );
