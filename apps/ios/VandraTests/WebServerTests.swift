@@ -17,8 +17,8 @@ final class WebServerTests: XCTestCase {
         server.start(ready: { onReady() }, failed: { XCTFail($0) })
         wait(for: [ready], timeout: 5)
 
-        // Hold the sockets open before sending headers so all 33 imports
-        // occupy slots together, even on a fast loopback interface.
+        // Connect the entire burst before sending headers. Requests beyond
+        // the handling limit must wait and still receive their complete body.
         let sockets = try (0..<33).map { _ in try connect() }
         let request = Array("GET /chunk.js HTTP/1.1\r\nHost: localhost\r\n\r\n".utf8)
         for socket in sockets {
@@ -44,12 +44,30 @@ final class WebServerTests: XCTestCase {
         XCTAssertTrue(read(afterDisconnects).starts(with: Data("HTTP/1.1 200 OK".utf8)))
         Darwin.close(afterDisconnects)
 
-        let idle = try (0..<64).map { _ in try connect() }
-        let overflow = try connect()
-        XCTAssertTrue(read(overflow).isEmpty)
-        Darwin.close(overflow)
+        let idle = try (0..<16).map { _ in try connect() }
+        let firstWaiting = try connect()
+        let secondWaiting = try connect()
+        let partial = Array("GET /chunk.js HTTP/1.1\r\n".utf8)
+        _ = Darwin.send(firstWaiting, partial, partial.count, 0)
+        _ = Darwin.send(secondWaiting, request, request.count, 0)
+        assertWaiting(secondWaiting)
+
+        // Free one slot. FIFO admission must give it to the incomplete first
+        // request, leaving the complete second request waiting behind it.
+        Darwin.shutdown(idle[0], SHUT_WR)
+        XCTAssertTrue(read(idle[0]).isEmpty)
+        Darwin.close(idle[0])
+        assertWaiting(secondWaiting)
+        let rest = Array("Host: localhost\r\n\r\n".utf8)
+        _ = Darwin.send(firstWaiting, rest, rest.count, 0)
+        for socket in [firstWaiting, secondWaiting] {
+            let response = read(socket)
+            let separator = try XCTUnwrap(response.range(of: Data("\r\n\r\n".utf8)))
+            XCTAssertEqual(response[separator.upperBound...], body)
+            Darwin.close(socket)
+        }
         server.suspend()
-        for socket in idle {
+        for socket in idle.dropFirst() {
             XCTAssertTrue(read(socket).isEmpty)
             Darwin.close(socket)
         }
@@ -126,6 +144,11 @@ final class WebServerTests: XCTestCase {
             throw POSIXError(.ECONNREFUSED)
         }
         return fd
+    }
+
+    private func assertWaiting(_ socket: Int32) {
+        var pending = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+        XCTAssertEqual(Darwin.poll(&pending, 1, 200), 0, "Queued connection responded or closed before its turn")
     }
 
     private func read(_ socket: Int32) -> Data {

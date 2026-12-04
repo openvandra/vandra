@@ -7,9 +7,8 @@ final class WebServer {
     private let queue = DispatchQueue(label: "dev.vandra.ios.web")
     private var listener: NWListener?
     private var connections: [UUID: HTTPConnection] = [:]
-    // Leave bounded room for asset bursts and speculative sockets.
-    // Refusing a connection turns its pending module import into a failure.
-    private static let connectionLimit = 64
+    private var admissionPending = false
+    private static let connectionLimit = 16
     private var probe: URLSession?
     private var ready: (() -> Void)?
     private var failed: ((String) -> Void)?
@@ -38,6 +37,10 @@ final class WebServer {
             parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
             let listener = try NWListener(using: parameters)
             self.listener = listener
+            // Exhausted admission credits pause acceptance. Excess sockets
+            // wait in the system backlog instead of being cancelled here.
+            admissionPending = true
+            listener.newConnectionLimit = 1
             listener.stateUpdateHandler = { [weak self, weak listener] state in
                 guard let self, self.listener === listener else { return }
                 switch state {
@@ -56,14 +59,20 @@ final class WebServer {
                 }
             }
             listener.newConnectionHandler = { [weak self, weak listener] connection in
-                guard let self, self.listener === listener, self.connections.count < Self.connectionLimit else {
+                guard let self, let listener, self.listener === listener else {
                     connection.cancel()
                     return
                 }
+                self.admissionPending = false
                 let id = UUID()
                 let request = HTTPConnection(connection: connection, root: self.root, queue: self.queue)
                 self.connections[id] = request
-                request.start { [weak self] in self?.connections.removeValue(forKey: id) }
+                request.start { [weak self, weak listener] in
+                    guard let self else { return }
+                    self.connections.removeValue(forKey: id)
+                    if let listener { self.admitNext(listener) }
+                }
+                self.admitNext(listener)
             }
             listener.start(queue: queue)
         } catch {
@@ -71,6 +80,16 @@ final class WebServer {
                 self.failed?("The local web server could not start on port \(self.port). Close the app using it, then reopen Vandra.")
             }
         }
+    }
+
+    private func admitNext(_ listener: NWListener) {
+        guard self.listener === listener, !admissionPending,
+              connections.count < Self.connectionLimit else { return }
+        // Count an accepted-but-not-delivered callback as occupying a slot.
+        // One outstanding credit avoids racing a read/modify/write of the
+        // framework's counter while it accepts sockets on its own threads.
+        admissionPending = true
+        listener.newConnectionLimit = 1
     }
 
     func suspend() {
