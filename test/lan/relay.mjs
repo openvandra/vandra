@@ -61,6 +61,25 @@ try {
   context.setDefaultTimeout(15_000);
   page = await context.newPage();
   page.on("pageerror", (error) => console.error(`relay: page error: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") console.error(`relay: console error: ${message.text()}`);
+  });
+  page.on("requestfailed", (request) => {
+    const at = new URL(request.url());
+    if (request.resourceType() === "script" || request.isNavigationRequest()) {
+      console.error(
+        `relay: failed ${request.resourceType()} ${at.origin}${at.pathname}: ${request.failure()?.errorText}`,
+      );
+    }
+  });
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) {
+      const at = new URL(frame.url());
+      console.log(
+        `relay: document ${at.origin}${at.pathname}${at.hash.startsWith("#/networks/") ? " (pairing)" : at.hash}`,
+      );
+    }
+  });
   await page.goto(link);
   const output = page.locator('[role=img][aria-label^="Pairing code"]');
   await output.waitFor();
@@ -86,6 +105,13 @@ try {
   await page.getByText("You said: Away from home", { exact: true }).waitFor({ timeout: 30_000 });
   console.log("relay: away from home, the agent answered through the Relay");
 
+  // The connection mark belongs to the machine page, not its conversation.
+  // Keep it visible while observing the move back to the direct path.
+  await page.evaluate(() => {
+    location.hash = "#/new";
+  });
+  await status("Connected · relayed").waitFor();
+
   // From here on, any reconnect shown is a failure.
   await page.evaluate(() => {
     const seen = [];
@@ -97,15 +123,12 @@ try {
   await report("away", "1");
   assert.equal(await waitFor("back"), "1\n");
   // Probes run every 30 s (±10 %) while relayed.
-  await status("Connected").waitFor({ timeout: 60_000 });
+  await status("Connected(?: · peer to peer)?").waitFor({ timeout: 60_000 });
   const seen = await page.evaluate(() => window.__statuses);
   assert.ok(
     !seen.some((text) => /Reconnecting|Connecting/.test(text)),
     `showed a reconnect while moving back: ${seen.join(", ")}`,
   );
-  await page.evaluate(() => {
-    location.hash = "#/new";
-  });
   await page.getByRole("textbox", { name: "Message the agent", exact: true }).fill("Back home");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByText("You said: Back home", { exact: true }).waitFor({ timeout: 30_000 });
