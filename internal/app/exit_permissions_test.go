@@ -35,6 +35,7 @@ type exitFixture struct {
 	rawCancel   context.CancelFunc
 	host        *fixtureExitHost
 	hostDir     string
+	web         *httptest.Server
 	nextOffer   int
 }
 
@@ -82,6 +83,9 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if err := srv.HandleChannel(bridgeChannel, active.Server.ServeRemote, state.Guests); err != nil {
 		t.Fatal(err)
 	}
+	if err := srv.HandleQuery("exit.addresses", exit.ReachQuery{Host: active}, state.Guests); err != nil {
+		t.Fatal(err)
+	}
 	ext := srv.Extension()
 	connected := ext.Connected
 	ext.Connected = func(c *keywire.Conn, dialer bool) {
@@ -117,7 +121,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if len(entries) == 0 {
 		entries = []*apppb.ExitEntry{{Agent: "gate"}}
 	}
-	result := &exitFixture{fixture: f, net: net, pair: pair, connections: connections, relayURL: relayURL, rawDone: rawDone, rawCancel: rawCancel, host: host, hostDir: hostDir}
+	result := &exitFixture{fixture: f, net: net, pair: pair, connections: connections, relayURL: relayURL, rawDone: rawDone, rawCancel: rawCancel, host: host, hostDir: hostDir, web: web}
 	result.offer = result.offerFor(t, entries...)
 	return result
 }

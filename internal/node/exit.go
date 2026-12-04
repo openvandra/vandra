@@ -90,48 +90,26 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	if err = srv.HandleChannel("bridge.turn", host.Server.ServeRemote, state.Guests); err != nil {
 		return err
 	}
+	if err = srv.HandleQuery("exit.addresses", exit.ReachQuery{Host: host}, state.Guests); err != nil {
+		return err
+	}
 	relays, err := newRelaysManager(cfg.Dir, cfg.Relays)
 	if err != nil {
 		return err
 	}
 	endpoints := newEndpointPublisher(cfg.Dir, id, cfg.Log)
 	endpoints.setRelays(relays.URLs())
-	network, err := keywire.New(keywire.Config{Domain: app.Domain, App: appName, Network: id.Network, Keypair: id.Keypair, Signer: id.Signer, Roster: id.Roster, Guests: host, AnonymousGuestsOnly: true, MapPorts: true, STUN: publicSTUN, Relays: relays.URLs, Extensions: []keywire.Extension{srv.Extension()}})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = network.Close() }()
-	host.Bind(network)
-	go func() {
-		for {
-			stream, err := network.AcceptStream(ctx)
-			if err != nil {
-				return
-			}
-			stream.Reset(keywire.CodeCancel)
-		}
-	}()
 	ln, err := listenExit(cfg.Dir, cfg.Listen)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = ln.Close() }()
-
 	mux := http.NewServeMux()
-	mux.Handle("/ws", network)
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
 	https := newHTTPSManager(ctx, cfg.Dir, mux, cfg.Log, endpoints.setHTTPS)
 	defer https.Close()
-	if err = https.start(cfg.HTTPS); err != nil {
-		return err
-	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	lan := newLANManager(ctx, cfg.Dir, port, mux, cfg.Log, endpoints.setLAN)
-	lan.networkChanged = network.NetworkChanged
 	defer lan.Close()
-	if err = lan.start(cfg.LAN); err != nil {
-		return err
-	}
 	host.Reach = func() (*apppb.ExitOffer, error) {
 		if err := endpoints.flush(); err != nil {
 			return nil, err
@@ -151,6 +129,30 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		}
 		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: reach.Relays, Name: "Exit"}, nil
 	}
+	network, err := keywire.New(keywire.Config{Domain: app.Domain, App: appName, Network: id.Network, Keypair: id.Keypair, Signer: id.Signer, Roster: id.Roster, Guests: host, AnonymousGuestsOnly: true, MapPorts: true, STUN: publicSTUN, Relays: relays.URLs, Extensions: []keywire.Extension{srv.Extension()}})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = network.Close() }()
+	host.Bind(network)
+	go func() {
+		for {
+			stream, err := network.AcceptStream(ctx)
+			if err != nil {
+				return
+			}
+			stream.Reset(keywire.CodeCancel)
+		}
+	}()
+	mux.Handle("/ws", network)
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
+	lan.networkChanged = network.NetworkChanged
+	if err = https.start(cfg.HTTPS); err != nil {
+		return err
+	}
+	if err = lan.start(cfg.LAN); err != nil {
+		return err
+	}
 	errs := make(chan error, 1)
 	go func() {
 		if err := server.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
@@ -160,7 +162,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			}
 		}
 	}()
-	go serveExitControl(ctx, control, host, services.Status, services.Reload, services.Policy, endpoints.notify)
+	go serveExitControl(ctx, control, host, exitReachStatus(cfg.Dir, host, relays.URLs, services.Status), services.Reload, services.Policy, endpoints.notify)
 	go endpoints.run(ctx)
 	cfg.Log.Info("Exit is serving", "address", ln.Addr().String())
 	select {

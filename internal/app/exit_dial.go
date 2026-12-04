@@ -143,9 +143,12 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 		_ = c.Close()
 		return nil, nil, err
 	}
+	a.refreshExitAddresses(ctx, cl, e)
+	refreshCtx, stopRefresh := context.WithCancel(ctx)
+	go a.exitAddressesLoop(refreshCtx, cl, e)
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	success = true
-	return cl, func() { stop(); _ = c.Close(); finish() }, nil
+	return cl, func() { stopRefresh(); stop(); _ = c.Close(); finish() }, nil
 }
 
 func refuseExitQueries(c *keywire.Conn) {

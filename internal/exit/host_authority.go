@@ -79,7 +79,7 @@ func (h *Host) Open(p keywire.Peer, o *apppb.EngineOpen) error {
 	return err
 }
 func (h *Host) Authorize(ctx context.Context, r state.AuthRequest) error {
-	if r.Kind == state.KindQuery && r.Name == "bridges.engines" || r.Kind == state.KindOpenChannel && r.Name == "bridge.turn" {
+	if r.Kind == state.KindQuery && (r.Name == "bridges.engines" || r.Name == "exit.addresses") || r.Kind == state.KindOpenChannel && r.Name == "bridge.turn" {
 		return h.Peer(r.Peer)
 	}
 	return refused()

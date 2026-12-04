@@ -23,6 +23,13 @@ func listenExit(dir, requested string) (net.Listener, error) {
 	ln, err := net.Listen("tcp", address)
 	if err != nil && ephemeral && address != requested && errors.Is(err, syscall.EADDRINUSE) {
 		ln, err = net.Listen("tcp", requested)
+		if err == nil {
+			// Keep this across restarts: older direct-only grants still have the old port.
+			if saveErr := writeFile(filepath.Join(dir, "port-changed"), []byte("true")); saveErr != nil {
+				_ = ln.Close()
+				return nil, fmt.Errorf("exit listener: %w", saveErr)
+			}
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("exit listener: %w", err)

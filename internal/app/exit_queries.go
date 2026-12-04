@@ -140,6 +140,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
 		return saveIDs(tx, exits, append(list, e.Id))
 	})
 	if err == nil {
+		a.refreshExitAddresses(ctx, cl, e)
 		a.finishExitDiscovery(e.Id, engines, 0, nil)
 	}
 	return err
