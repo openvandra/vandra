@@ -1,7 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import {
   AgentSchema,
-  type Engine,
   EngineSchema,
   ModelSchema,
   ProviderKind,
@@ -37,7 +36,7 @@ const relay = create(ProviderSchema, {
 const model = (id: string, family = "", efforts = [] as string[]) =>
   create(ModelSchema, { id, name: id, family, efforts: efforts.map((id) => ({ id, name: id })) });
 
-const codex = {
+const codex = create(EngineSchema, {
   agent: "codex",
   name: "Codex",
   models: [
@@ -49,7 +48,7 @@ const codex = {
   providers: [
     { id: "or", name: "OpenRouter", kind: ProviderKind.ENDPOINT, models: ["z/b", "a/c"] },
   ],
-} as unknown as Engine;
+});
 
 describe("bridges", () => {
   it("inherits named models in catalog order without offering a disabled own sign-in", () => {
@@ -191,7 +190,9 @@ describe("bridges", () => {
     const on = { node: "n2", engine: "claude", engineProvider: "acct" };
     const group = chosenBridgeGroup(on, "opus", "Tower · Claude Code", [claude]);
     expect(group.label).toBe("Tower · Claude Code");
-    expect(group.models).toEqual([{ id: bridgeValue(on, "opus"), label: "Opus 5.5" }]);
+    expect(group.models).toEqual([
+      { id: bridgeValue(on, "opus"), label: "Opus 5.5", disabled: true },
+    ]);
     // A model this machine does not know keeps its id.
     expect(chosenBridgeGroup(on, "opus-x", "Tower", [claude]).models[0]?.label).toBe("opus-x");
   });
