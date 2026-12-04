@@ -6,16 +6,20 @@ import {
   TerminalScreenSchema,
 } from "./gen/vandra/app/v1/terminal_pb.ts";
 
-export async function openWorkspaceTerminal(
+export function openWorkspaceTerminal(
   client: Remote,
   session: string,
   terminal: string,
   start: boolean,
 ) {
-  const args = toBinary(
-    TerminalOpenSchema,
-    create(TerminalOpenSchema, { session, terminal, start }),
-  );
+  return openTerminal(client, { session, terminal, start });
+}
+
+export async function openTerminal(
+  client: Remote,
+  target: MessageInitShape<typeof TerminalOpenSchema>,
+) {
+  const args = toBinary(TerminalOpenSchema, create(TerminalOpenSchema, target));
   const ch = await client.openChannel("terminal.view", args);
   return {
     async next() {

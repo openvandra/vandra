@@ -11,16 +11,29 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
+func (a *App) terminalDevice(peer keywire.Peer) bool {
 	if !device(peer) || a.Devices == nil {
-		return terminalForbidden()
+		return false
 	}
 	member, temporary := a.Devices.Standing(peer.Key.String())
-	if !member || temporary {
+	return member && !temporary
+}
+
+func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
+	if !a.terminalDevice(peer) {
 		return terminalForbidden()
 	}
 	var q apppb.TerminalOpen
-	if proto.Unmarshal(payload, &q) != nil || !validID(q.GetSession()) {
+	if proto.Unmarshal(payload, &q) != nil {
+		return invalid("invalid terminal request")
+	}
+	if q.Agent != "" {
+		if q.Session != "" || q.Terminal != "" || q.Start || checkAgentID(q.Agent) != nil {
+			return invalid("invalid terminal agent")
+		}
+		return a.openAgentTerminal(ctx, q.Agent, ch)
+	}
+	if !validID(q.GetSession()) {
 		return invalid("invalid terminal session")
 	}
 	if (q.Terminal != "" || q.Start) && !validID(q.Terminal) {
@@ -99,42 +112,58 @@ func sendScreen(ctx context.Context, ch state.Channel, msg *apppb.TerminalScreen
 }
 
 func (s *shell) receive(ctx context.Context, ch state.Channel) error {
-	for {
-		b, err := ch.Recv(ctx)
-		if err != nil {
-			return err
-		}
+	return receiveTerminal(ctx, ch, func(in *apppb.TerminalInput) error {
 		if s == nil {
 			return invalid("no terminal selected")
 		}
-		var in apppb.TerminalInput
-		if len(b) > (16<<10)+8 || proto.Unmarshal(b, &in) != nil {
-			return invalid("invalid terminal input")
-		}
 		switch act := in.GetAction().(type) {
 		case *apppb.TerminalInput_Data:
-			if len(act.Data) > 16<<10 {
-				return invalid("terminal input too large")
-			}
+
 			select {
 			case s.input <- act.Data:
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-s.done:
-				continue
+			}
+		case *apppb.TerminalInput_Size:
+			cols, rows := act.Size.GetCols(), act.Size.GetRows()
+
+			if err := s.pty.Resize(int(cols), int(rows)); err != nil {
+				return err
+			}
+		case *apppb.TerminalInput_Stop:
+			s.stop()
+		}
+		return nil
+	})
+}
+
+func receiveTerminal(ctx context.Context, ch state.Channel, handle func(*apppb.TerminalInput) error) error {
+	for {
+		b, err := ch.Recv(ctx)
+		if err != nil {
+			return err
+		}
+		var in apppb.TerminalInput
+		if len(b) > (16<<10)+8 || proto.Unmarshal(b, &in) != nil {
+			return invalid("invalid terminal input")
+		}
+		switch act := in.Action.(type) {
+		case *apppb.TerminalInput_Data:
+			if len(act.Data) > 16<<10 {
+				return invalid("terminal input too large")
 			}
 		case *apppb.TerminalInput_Size:
 			cols, rows := act.Size.GetCols(), act.Size.GetRows()
 			if cols < 1 || rows < 1 || cols > 1000 || rows > 1000 {
 				return invalid("invalid terminal size")
 			}
-			if err := s.pty.Resize(int(cols), int(rows)); err != nil {
-				return err
-			}
 		case *apppb.TerminalInput_Stop:
-			s.stop()
 		default:
 			return invalid("unknown terminal input")
+		}
+		if err := handle(&in); err != nil {
+			return err
 		}
 	}
 }

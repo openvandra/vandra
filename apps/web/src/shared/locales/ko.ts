@@ -66,6 +66,7 @@ export const ko = {
   "joining.secretNotSet": "설정 안 됨",
   "joining.save": "저장",
   "joining.invalid": "{field} 확인",
+  "terminal.title": "{name} 터미널",
   "guest.shares": "{name} 의 공유",
   "guest.limit":
     "이 브라우저는 최대 64 개의 공유를 유지합니다. 다른 공유를 열기 전에 하나를 제거하세요.",

@@ -11,6 +11,7 @@ import (
 // and that many bytes.
 const (
 	// From the Node.
+	frameResize    = 'z' // changes a PTY's columns and rows
 	frameWritePart = 'a' // buffered input, committed by the following frameWrite
 	frameWrite     = 'w' // bytes for the agent's input
 	frameMark      = 'm' // the logs start again here, as a turn starts

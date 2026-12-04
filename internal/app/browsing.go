@@ -362,14 +362,14 @@ const heldSocket = "held-*.sock"
 
 // hold is how the browser is held, if it may be: on a socket of its own
 // each time, as a holder let go of may not have gone yet. With no
-// BrowserHolder, the holder runs within the Node, as in tests.
+// Holder, the holder runs within the Node, as in tests.
 func (bs *browsing) hold() func() *browser.Hold {
 	if len(bs.a.BrowserPipe) == 0 {
 		return nil
 	}
 	return func() *browser.Hold {
 		name := strings.Replace(heldSocket, "*", newTabID()[:8], 1)
-		return &browser.Hold{Holder: bs.a.BrowserHolder, Pipe: bs.a.BrowserPipe, Socket: filepath.Join(bs.dir(), name)}
+		return &browser.Hold{Holder: bs.a.Holder, Pipe: bs.a.BrowserPipe, Socket: filepath.Join(bs.dir(), name)}
 	}
 }
 

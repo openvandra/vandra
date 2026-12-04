@@ -122,8 +122,10 @@ type PluginInfo struct {
 	InlineFiles bool `protobuf:"varint,6,opt,name=inline_files,json=inlineFiles,proto3" json:"inline_files,omitempty"`
 	// bridge_global_instructions says bridged turns inherit the machine's global instructions.
 	BridgeGlobalInstructions bool `protobuf:"varint,9,opt,name=bridge_global_instructions,json=bridgeGlobalInstructions,proto3" json:"bridge_global_instructions,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Absolute executable for an interactive PTY, with no arguments, if supported.
+	TerminalProgram string `protobuf:"bytes,10,opt,name=terminal_program,json=terminalProgram,proto3" json:"terminal_program,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PluginInfo) Reset() {
@@ -210,6 +212,13 @@ func (x *PluginInfo) GetBridgeGlobalInstructions() bool {
 		return x.BridgeGlobalInstructions
 	}
 	return false
+}
+
+func (x *PluginInfo) GetTerminalProgram() string {
+	if x != nil {
+		return x.TerminalProgram
+	}
+	return ""
 }
 
 type PluginEmpty struct {
@@ -4333,7 +4342,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\bprotocol\x18\x01 \x01(\rR\bprotocol\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x18\n" +
 	"\aprogram\x18\x03 \x01(\tR\aprogram\x12\x12\n" +
-	"\x04path\x18\x04 \x03(\tR\x04path\"\xe1\x02\n" +
+	"\x04path\x18\x04 \x03(\tR\x04path\"\x8c\x03\n" +
 	"\n" +
 	"PluginInfo\x12\x1a\n" +
 	"\bprotocol\x18\x01 \x01(\rR\bprotocol\x12\"\n" +
@@ -4343,7 +4352,9 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x11provider_dialects\x18\a \x03(\tR\x10providerDialects\x12%\n" +
 	"\x0eclaude_account\x18\b \x01(\bR\rclaudeAccount\x12!\n" +
 	"\finline_files\x18\x06 \x01(\bR\vinlineFiles\x12<\n" +
-	"\x1abridge_global_instructions\x18\t \x01(\bR\x18bridgeGlobalInstructionsJ\x04\b\x05\x10\x06\"\r\n" +
+	"\x1abridge_global_instructions\x18\t \x01(\bR\x18bridgeGlobalInstructions\x12)\n" +
+	"\x10terminal_program\x18\n" +
+	" \x01(\tR\x0fterminalProgramJ\x04\b\x05\x10\x06\"\r\n" +
 	"\vPluginEmpty\"\xea\x02\n" +
 	"\x10PluginSessionRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +

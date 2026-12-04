@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/apppb"
-	pty "github.com/aymanbagabas/go-pty"
 )
 
 const terminalHistory = 64 << 10
@@ -32,7 +32,7 @@ type terminalKey struct{ session, id string }
 type shell struct {
 	id      string
 	number  uint32
-	pty     pty.Pty
+	pty     *agentprocess.PTY
 	stream  io.ReadWriteCloser
 	name    string
 	stop    func()
@@ -60,30 +60,12 @@ func (ts *terminals) open(key terminalKey, dir, name string) (*shell, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, invalid("the session has no working directory")
 	}
-	p, err := pty.New()
-	if err != nil {
-		return nil, err
-	}
-	stream, err := terminalIO(p)
-	if err != nil {
-		_ = p.Close()
-		return nil, err
-	}
-	cmd := p.Command(name)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	env := append(os.Environ(), "TERM=xterm-256color")
 	if runtime.GOOS != "windows" {
-		cmd.Env = append(cmd.Env, "SHELL="+name)
+		env = append(env, "SHELL="+name)
 	}
-	var stop, cleanup func()
-	if err = p.Resize(80, 24); err == nil {
-		stop, cleanup, err = startTerminal(cmd)
-	}
+	p, err := agentprocess.StartPTY(name, nil, dir, env)
 	if err != nil {
-		if stream != p {
-			_ = stream.Close()
-		}
-		_ = p.Close()
 		return nil, err
 	}
 	var used [maxTerminals + 1]bool
@@ -95,7 +77,7 @@ func (ts *terminals) open(key terminalKey, dir, name string) (*shell, error) {
 	number := slices.Index(used[1:], false) + 1
 	s := &shell{
 		id: key.id, number: uint32(number), name: filepath.Base(name),
-		pty: p, stream: stream, stop: stop,
+		pty: p, stream: p.Stream, stop: p.Kill,
 		input: make(chan []byte, 8), done: make(chan struct{}), changed: make(chan struct{}),
 	}
 	if ts.shells == nil {
@@ -112,10 +94,8 @@ func (ts *terminals) open(key terminalKey, dir, name string) (*shell, error) {
 	written := make(chan struct{})
 	go func() { defer close(written); s.write(stopInput) }()
 	go func() {
-		_ = cmd.Wait()
+		_ = p.Wait(drained)
 		close(stopInput)
-		cleanup()
-		drainTerminal(p, stream, drained)
 		<-written
 		ts.mu.Lock()
 		delete(ts.shells, key)

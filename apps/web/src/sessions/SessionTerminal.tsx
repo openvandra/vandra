@@ -13,16 +13,18 @@ type Connection = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
 export default function SessionTerminal({
   connect,
   onScreen,
+  native = false,
 }: {
   connect: () => Promise<Connection>;
-  onScreen: (screen: Awaited<ReturnType<Connection["next"]>>) => void;
+  native?: boolean;
+  onScreen?: (screen: Awaited<ReturnType<Connection["next"]>>) => void;
 }) {
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<"connecting" | "running" | "closed" | "error">("connecting");
   const [error, setError] = useState("");
   const [shell, setShell] = useState("");
   const attach = useCallback(
-    (terminal: Terminal) => {
+    (terminal: Terminal, onInput: Terminal["onData"]) => {
       let live = true;
       let conn: Connection | undefined;
       let pending = 0;
@@ -46,7 +48,7 @@ export default function SessionTerminal({
           .catch(fail)
           .finally(() => pending--);
       };
-      const input = terminal.onData((data) => {
+      const input = onInput((data) => {
         const bytes = new TextEncoder().encode(data);
         for (let i = 0; i < bytes.length; i += 16384)
           send({ case: "data", value: bytes.subarray(i, i + 16384) });
@@ -63,7 +65,7 @@ export default function SessionTerminal({
           while (live) {
             const screen = await conn.next();
             if (!live) return;
-            onScreen(screen);
+            onScreen?.(screen);
             if (screen.restart) terminal.reset();
             if (screen.data.length)
               await new Promise<void>((resolve) => terminal.write(screen.data, resolve));
@@ -71,6 +73,10 @@ export default function SessionTerminal({
             terminal.options.disableStdin = !screen.running;
             setShell(screen.shell);
             setState(screen.running ? "running" : "closed");
+            if (native && !screen.running) {
+              conn.end();
+              return;
+            }
             if (first && screen.running) {
               first = false;
               send({ case: "size", value: { cols: terminal.cols, rows: terminal.rows } });
@@ -88,7 +94,7 @@ export default function SessionTerminal({
         input.dispose();
       };
     },
-    [connect, onScreen],
+    [connect, onScreen, native],
   );
   const status =
     state === "error"
@@ -97,15 +103,15 @@ export default function SessionTerminal({
         ? t("command.running")
         : state === "connecting"
           ? t("terminal.connecting")
-          : t("terminal.closed");
+          : t(native ? "command.exited" : "terminal.closed");
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="min-h-0 flex-1 overflow-hidden">
         <TerminalSurface
           key={retry}
-          scrollback={1500}
-          maxCols={1000}
-          maxRows={1000}
+          scrollback={native ? 0 : 1500}
+          maxCols={native ? 320 : 1000}
+          maxRows={native ? 120 : 1000}
           onReady={attach}
         />
       </div>
@@ -121,7 +127,7 @@ export default function SessionTerminal({
           {shell && <span className="font-mono text-foreground">{shell}</span>}
           <ViewerStatusText className="px-0">{status}</ViewerStatusText>
         </span>
-        {state === "error" && (
+        {(state === "error" || (native && state === "closed")) && (
           <ViewerStatusButton className="ms-auto" onClick={() => setRetry((n) => n + 1)}>
             <HugeiconsIcon icon={PlayIcon} strokeWidth={2} />
             {t("terminal.reconnect")}

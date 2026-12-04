@@ -229,7 +229,7 @@ func runNode(args []string) error {
 	if *invite {
 		cfg.Out = os.Stdout
 	}
-	if cfg.BrowserHolder, err = holder(); err != nil {
+	if cfg.Holder, err = holder(); err != nil {
 		return err
 	}
 	if cfg.BrowserPipe, err = browserPipe(); err != nil {

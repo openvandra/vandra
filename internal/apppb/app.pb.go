@@ -3367,8 +3367,10 @@ type Agent struct {
 	// between its own providers and the model ids they offer.
 	OwnProvidersSupported bool                `protobuf:"varint,26,opt,name=own_providers_supported,json=ownProvidersSupported,proto3" json:"own_providers_supported,omitempty"`
 	OwnProviders          []*AgentOwnProvider `protobuf:"bytes,27,rep,name=own_providers,json=ownProviders,proto3" json:"own_providers,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The plugin offers its native interactive terminal.
+	Terminal      bool `protobuf:"varint,28,opt,name=terminal,proto3" json:"terminal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -3581,6 +3583,13 @@ func (x *Agent) GetOwnProviders() []*AgentOwnProvider {
 		return x.OwnProviders
 	}
 	return nil
+}
+
+func (x *Agent) GetTerminal() bool {
+	if x != nil {
+		return x.Terminal
+	}
+	return false
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with
@@ -20803,7 +20812,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11AppliedPermission\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xed\a\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\x89\b\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12@\n" +
@@ -20834,7 +20843,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04fork\x18\x18 \x01(\bR\x04fork\x120\n" +
 	"\x14own_hidden_providers\x18\x19 \x03(\tR\x12ownHiddenProviders\x126\n" +
 	"\x17own_providers_supported\x18\x1a \x01(\bR\x15ownProvidersSupported\x12D\n" +
-	"\rown_providers\x18\x1b \x03(\v2\x1f.vandra.app.v1.AgentOwnProviderR\fownProvidersJ\x04\b\x05\x10\x06\"N\n" +
+	"\rown_providers\x18\x1b \x03(\v2\x1f.vandra.app.v1.AgentOwnProviderR\fownProviders\x12\x1a\n" +
+	"\bterminal\x18\x1c \x01(\bR\bterminalJ\x04\b\x05\x10\x06\"N\n" +
 	"\x10AgentOwnProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +

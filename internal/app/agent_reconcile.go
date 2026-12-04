@@ -330,7 +330,7 @@ func (m *manager) run(ctx context.Context, c *apppb.AgentConfig, found []agentfi
 	m.mu.Lock()
 	m.launched[id] = launched{installation: pick.Installation.GetId(), path: pick.Installation.GetPath(), fingerprint: pick.Fingerprint}
 	m.mu.Unlock()
-	m.a.offerAgent(ctx, Offered{ID: id, Name: c.GetName(), Agent: agent}, pick.Installation.GetId(), true)
+	m.a.offerAgent(ctx, Offered{ID: id, Name: c.GetName(), Agent: agent, searchPath: l.Path}, pick.Installation.GetId(), true)
 	return ""
 }
 

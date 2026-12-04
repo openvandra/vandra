@@ -218,6 +218,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 	info := p.about()
 	has := func(name string) bool { return slices.Contains(info.GetCapabilities(), name) }
 	switch c {
+	case reflect.TypeFor[app.TerminalAgent]():
+		return info.GetTerminalProgram() != ""
 	case reflect.TypeFor[app.Modeled]():
 		return has(capModels)
 	case reflect.TypeFor[app.ModelCataloger]():
@@ -346,6 +348,8 @@ func (p *Plugin) History(ctx context.Context, limit int) ([]app.Past, error) {
 }
 
 func (p *Plugin) Permissions() []*apppb.PermissionLevel { return p.about().GetPermissions() }
+
+func (p *Plugin) TerminalProgram() string { return p.about().GetTerminalProgram() }
 
 func (p *Plugin) Resume() string { return p.about().GetResume() }
 

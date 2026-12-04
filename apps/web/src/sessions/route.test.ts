@@ -5,6 +5,7 @@ describe("routes", () => {
   it("round-trip through the address", () => {
     const routes: Route[] = [
       { kind: "home" },
+      { kind: "terminal", agent: "agy" },
       { kind: "shared", id: "09".repeat(16) },
       { kind: "conversation", id: "0123abcd" },
       { kind: "conversation", id: "0123abcd", subagent: "toolu_01/a/b c" },

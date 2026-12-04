@@ -35,6 +35,7 @@ import {
 } from "@/components/agent-app/agent-app-sidebar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
@@ -131,6 +132,7 @@ const GuestConversation = lazy(() =>
     default: GuestConversation,
   })),
 );
+const NativeTerminal = lazy(() => import("./NativeTerminal.tsx"));
 const SessionView = lazy(() =>
   import("./SessionView.tsx").then(({ SessionView }) => ({
     default: SessionView,
@@ -561,6 +563,7 @@ export function Workspace({
     [],
   );
 
+  const terminals = temporary ? [] : agents.filter((agent) => agent.terminal && !agent.ownOff);
   let main: React.ReactNode;
   // The app opens on a new conversation, ready for a message.
   if (!key) {
@@ -572,6 +575,23 @@ export function Workspace({
             <EmptyDescription>{t("sessions.missing")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
+      </>
+    );
+  } else if (route.kind === "terminal") {
+    const agent = terminals.find((a) => a.id === route.agent);
+    main = agent ? (
+      <Suspense fallback={<AgentAppHeader />}>
+        <NativeTerminal
+          key={scopedId(selected.entry.key, agent.id)}
+          client={client}
+          agent={agent.id}
+          name={agent.name}
+        />
+      </Suspense>
+    ) : (
+      <>
+        <AgentAppHeader />
+        <EmptyNote label={model.synced ? t("sessions.missing") : t("connection.connecting")} />
       </>
     );
   } else if (route.kind === "open") {
@@ -882,6 +902,30 @@ export function Workspace({
               onSearch={() => setSearching(true)}
               header={sidebarHeader}
               projects={sidebarProjects}
+              footer={
+                terminals.length > 0 ? (
+                  <div className="flex flex-col">
+                    {terminals.map((a) => (
+                      <Button
+                        key={a.id}
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start"
+                        render={
+                          <a
+                            href={routeHref({ kind: "terminal", agent: a.id, ...routeNode })}
+                            aria-current={
+                              route.kind === "terminal" && route.agent === a.id ? "page" : undefined
+                            }
+                          />
+                        }
+                      >
+                        {t("terminal.title", { name: a.name })}
+                      </Button>
+                    ))}
+                  </div>
+                ) : undefined
+              }
               // Each project opens to its conversations; those in no project
               // follow.
               layout="tree"

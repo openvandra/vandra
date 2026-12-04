@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 
@@ -44,6 +45,7 @@ type Config struct {
 
 // Agent is agy as an app.Agent.
 type Agent struct {
+	terminalProgram string
 	*acpagent.Agent
 	*acpagent.KeptModels
 	settings string
@@ -80,9 +82,10 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		env = os.Environ()
 	}
 	a := &Agent{
-		KeptModels: acpagent.NewKeptModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption),
-		settings:   filepath.Join(cfg.Home, "settings.json"),
-		keySet:     hasKey(env),
+		terminalProgram: cfg.Path,
+		KeptModels:      acpagent.NewKeptModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption),
+		settings:        filepath.Join(cfg.Home, "settings.json"),
+		keySet:          hasKey(env),
 	}
 	inner, err := acpagent.New(ctx, acpagent.Config{
 		Name:    "Antigravity",
@@ -164,3 +167,9 @@ func (a *Agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestr
 
 // RestrictsUses: a Google account permits only a person's turns.
 func (a *Agent) RestrictsUses() {}
+
+// TerminalProgram is the same installation the ACP plugin runs.
+func (a *Agent) TerminalProgram() string {
+	p, _ := exec.LookPath(a.terminalProgram)
+	return p
+}

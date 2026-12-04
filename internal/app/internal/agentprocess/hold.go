@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"slices"
 	"sync"
 	"time"
@@ -58,12 +57,13 @@ var (
 
 // Spec is what a holder runs, and where it serves.
 type Spec struct {
-	Socket string          `json:"socket"`
-	Name   string          `json:"name"`
-	Args   []string        `json:"args"`
-	Env    []string        `json:"env"`
-	Dir    string          `json:"dir"`
-	Tag    json.RawMessage `json:"tag,omitempty"`
+	Terminal bool            `json:"terminal,omitempty"`
+	Socket   string          `json:"socket"`
+	Name     string          `json:"name"`
+	Args     []string        `json:"args"`
+	Env      []string        `json:"env"`
+	Dir      string          `json:"dir"`
+	Tag      json.RawMessage `json:"tag,omitempty"`
 	// WriteTimeout bounds the agent taking a frame of input; one that
 	// takes none for that long is wedged, and killed. Zero is ten seconds.
 	WriteTimeout time.Duration `json:"writeTimeout,omitempty"`
@@ -92,11 +92,15 @@ type Exit struct {
 }
 
 type holder struct {
+	terminal *terminalScreen
 	// unlisten stops taking Nodes, once one has let the holder go.
-	unlisten func()
-	tree     *Tree
-	cmd      *agent
-	stdin    *os.File
+	unlisten        func()
+	pty             *PTY
+	kill, terminate func()
+	wait            func() error
+	pid             int
+	stderr          *tail.Buffer
+	stdin           io.WriteCloser
 	// input holds frames for the agent, nil for closing its input.
 	input        chan []byte
 	writeTimeout time.Duration
@@ -130,12 +134,6 @@ type holder struct {
 type pin struct {
 	key  string
 	data []byte
-}
-
-// agent is the held agent's command, with the end of its stderr.
-type agent struct {
-	*exec.Cmd
-	stderr *tail.Buffer
 }
 
 // RunHolder reads a Spec from spec and holds its agent, telling ready
@@ -180,11 +178,24 @@ func Serve(s Spec, ready func(error)) error {
 		return err
 	}
 	// Nothing the agent started outlives its holder.
-	defer h.tree.Kill()
 	h.unlisten = sync.OnceFunc(func() { _ = ln.Close() })
 	ready(nil)
-	go h.write()
-	go h.pump(out)
+	if h.terminal != nil {
+		go h.terminalReplies()
+		pumped := make(chan struct{})
+		go func() { defer close(pumped); h.pump(out) }()
+		defer func() {
+			h.kill()
+			<-pumped
+			h.closeTerminal()
+		}()
+	} else {
+		defer h.kill()
+		go h.pump(out)
+	}
+	writerDone := make(chan struct{})
+	defer close(writerDone)
+	go h.write(writerDone)
 	go h.accept(ln)
 	tick := time.NewTicker(min(h.orphanAfter/4, time.Minute))
 	defer tick.Stop()
@@ -211,12 +222,23 @@ func listen(socket string) (net.Listener, error) {
 }
 
 func startHeld(s Spec) (*holder, io.ReadCloser, error) {
+	stderr := tail.New(maxStderr)
+	h := &holder{stderr: stderr, input: make(chan []byte, inputQueue), writeTimeout: cmp.Or(s.WriteTimeout, sendTimeout),
+		quit: make(chan struct{}), lastSeen: time.Now(), tag: s.Tag, orphanAfter: orphanAfter, maxOut: cmp.Or(s.MaxOutput, maxOutLog)}
+	if s.Terminal {
+		p, err := StartPTY(s.Name, s.Args, s.Dir, s.Env)
+		if err != nil {
+			return nil, nil, err
+		}
+		h.pty, h.stdin, h.kill, h.terminate, h.pid = p, p.Stream, p.Kill, p.Kill, p.cmd.Process.Pid
+		h.terminal = newTerminalScreen()
+		return h, p.Stream, nil
+	}
 	cmd, err := Command(s.Name, s.Args...)
 	if err != nil {
 		return nil, nil, err
 	}
 	cmd.Dir, cmd.Env = s.Dir, s.Env
-	stderr := tail.New(maxStderr)
 	cmd.Stderr = stderr
 	cmd.WaitDelay = time.Second
 	stdin, in, err := os.Pipe()
@@ -235,15 +257,20 @@ func startHeld(s Spec) (*holder, io.ReadCloser, error) {
 		_, _ = in.Close(), out.Close()
 		return nil, nil, fmt.Errorf("hold: start: %w", err)
 	}
-	h := &holder{tree: tree, cmd: &agent{cmd, stderr}, stdin: in, input: make(chan []byte, inputQueue), writeTimeout: cmp.Or(s.WriteTimeout, sendTimeout),
-		quit: make(chan struct{}), lastSeen: time.Now(), tag: s.Tag, orphanAfter: orphanAfter, maxOut: cmp.Or(s.MaxOutput, maxOutLog)}
+	h.kill, h.terminate, h.stdin, h.wait, h.pid = tree.Kill, tree.Terminate, in, cmd.Wait, cmd.Process.Pid
 	return h, out, nil
 }
 
 // write passes input on to the agent, apart from the Node's frames, so
 // that a wedged agent cannot hold up being killed.
-func (h *holder) write() {
-	for b := range h.input {
+func (h *holder) write(done <-chan struct{}) {
+	for {
+		var b []byte
+		select {
+		case <-done:
+			return
+		case b = <-h.input:
+		}
 		if b == nil {
 			_ = h.stdin.Close()
 			continue
@@ -276,37 +303,51 @@ func (h *holder) fail(why string) {
 		h.failed = why
 	}
 	h.mu.Unlock()
-	h.tree.Kill()
+	h.kill()
 }
 
 // pump passes the agent's output on, keeping it for the next Node.
 func (h *holder) pump(out io.Reader) {
+	var err error
+	if h.pty != nil {
+		drained := make(chan struct{})
+		go func() { defer close(drained); h.readOutput(out) }()
+		err = h.pty.Wait(drained)
+	} else {
+		h.readOutput(out)
+		err = h.wait()
+	}
+	h.finish(err)
+}
+
+func (h *holder) readOutput(out io.Reader) {
 	buf := make([]byte, readChunk)
 	for {
 		n, err := out.Read(buf)
 		if n > 0 {
-			h.mu.Lock()
-			h.keepOut(buf[:n])
-			if h.conn != nil {
-				h.send(frameOutput, buf[:n])
-			}
-			h.mu.Unlock()
+			h.output(buf[:n])
 		}
 		if err != nil {
 			break
 		}
 	}
+}
+
+func (h *holder) finish(err error) {
 	status := ""
-	if err := h.cmd.Wait(); err != nil {
+	if err != nil {
 		status = err.Error()
 	}
 	h.mu.Lock()
 	if h.failed != "" {
 		status = h.failed
 	}
-	exit := &Exit{Status: status, Stderr: h.cmd.stderr.Last(maxStderr)}
+	exit := &Exit{Status: status, Stderr: h.stderr.Last(maxStderr)}
 	b, _ := json.Marshal(exit)
 	h.exit = exit
+	if h.conn != nil && h.terminal != nil && h.terminal.dirty {
+		h.send(frameOutput, h.terminal.paint(false))
+	}
 	if h.conn != nil {
 		h.send(frameExit, b)
 	}
@@ -417,15 +458,19 @@ func (h *holder) attach(c net.Conn) {
 	if h.node != nil {
 		h.dropLocked(h.node)
 	}
-	out := len(h.out)
-	b, _ := json.Marshal(hello{Version: holdVersion, Pid: h.cmd.Process.Pid, Lost: h.lost, Input: len(h.in), Output: &out, Tag: h.tag, Parts: true})
+	output := h.out
+	if h.terminal != nil {
+		output = h.terminal.paint(true)
+	}
+	out := len(output)
+	b, _ := json.Marshal(hello{Version: holdVersion, Pid: h.pid, Lost: h.lost, Input: len(h.in), Output: &out, Tag: h.tag, Parts: true})
 	h.node, h.conn = c, c
 	h.send(frameHello, b)
 	if len(h.in) > 0 && h.conn == c {
 		h.send(frameInput, h.in)
 	}
-	if len(h.out) > 0 && h.conn == c {
-		h.send(frameOutput, h.out)
+	if len(output) > 0 && h.conn == c {
+		h.send(frameOutput, output)
 	}
 	if h.exit != nil && h.conn == c {
 		b, _ := json.Marshal(h.exit)
@@ -476,9 +521,13 @@ func (h *holder) serve(c net.Conn, served chan struct{}) {
 			}
 
 			h.mu.Lock()
-			h.keepIn(b)
+			if h.terminal == nil {
+				h.keepIn(b)
+			}
 			h.mu.Unlock()
 			h.queue(b)
+		case frameResize:
+			h.resizeTerminal(b)
 		case frameMark:
 			h.mu.Lock()
 			h.in, h.out, h.lost, h.inLost, h.pins, h.pinned = nil, nil, false, false, nil, 0
@@ -498,9 +547,9 @@ func (h *holder) serve(c net.Conn, served chan struct{}) {
 		case frameClose:
 			h.queue(nil)
 		case frameTerm:
-			h.tree.Terminate()
+			h.terminate()
 		case frameKill:
-			h.tree.Kill()
+			h.kill()
 		case frameQuit:
 			// Unlistened before the Node is hung up on, so that no Node
 			// attaches to a holder that is going.

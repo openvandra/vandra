@@ -1,6 +1,6 @@
 //go:build !windows && !linux && !darwin
 
-package app
+package agentprocess
 
 import (
 	"bufio"

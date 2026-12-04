@@ -477,6 +477,9 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(stops, capStops)
 	_, forking := a.(app.Forking)
 	has(forking, capFork)
+	if t, ok := a.(app.TerminalAgent); ok {
+		out.TerminalProgram = t.TerminalProgram()
+	}
 	if r, ok := a.(app.Resumable); ok {
 		out.Resume = r.Resume()
 	}

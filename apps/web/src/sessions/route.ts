@@ -14,6 +14,7 @@ export type SharingView = (typeof sharingViews)[number];
 
 type PageRoute =
   | { kind: "home" }
+  | { kind: "terminal"; agent: string }
   | { kind: "shared"; id: string }
   // subagent: the call of one of its agent's subagents, opened to read.
   | { kind: "conversation"; id: string; subagent?: string }
@@ -50,7 +51,16 @@ export function resolveNode(
 }
 
 // nodeRoutes are the pages of one Node, which may be another than the entry.
-const nodeRoutes = ["conversation", "project", "new", "nodes", "providers", "devices", "usage"];
+const nodeRoutes = [
+  "terminal",
+  "conversation",
+  "project",
+  "new",
+  "nodes",
+  "providers",
+  "devices",
+  "usage",
+];
 
 export function parseRoute(hash: string): Route {
   try {
@@ -68,6 +78,7 @@ export function parseRoute(hash: string): Route {
 // pageWords begin the app's own routes; any other first word in the
 // address begins a link's twin, "#/<path>?<fragment>".
 const pageWords = new Set([
+  "terminal",
   "shared",
   "c",
   "p",
@@ -123,6 +134,10 @@ function parsePageRoute(hash: string): PageRoute {
   switch (kind) {
     case "shared":
       return /^[0-9a-f]{32}$/.test(arg) ? { kind: "shared", id: arg } : { kind: "home" };
+    case "terminal":
+      return /^[a-z][a-z0-9-]{0,31}$/.test(arg)
+        ? { kind: "terminal", agent: arg }
+        : { kind: "home" };
     case "c": {
       // Each part is encoded, so "/a/" only ever separates them.
       const [id = "", call] = rest.split(/\/a\/(.*)/s).map(decodeURIComponent);
@@ -188,6 +203,8 @@ function pageHref(r: PageRoute): string {
   switch (r.kind) {
     case "home":
       return "#/";
+    case "terminal":
+      return `#/terminal/${r.agent}`;
     case "shared":
       return `#/shared/${r.id}`;
     case "conversation":

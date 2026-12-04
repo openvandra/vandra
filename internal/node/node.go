@@ -72,9 +72,9 @@ type Config struct {
 	LANByDefault bool
 	// Agents are the agents sessions can run with.
 	Agents []app.Offered
-	// BrowserHolder and BrowserPipe hold the browser while the Node
+	// Holder and BrowserPipe hold the browser while the Node
 	// restarts; see app.App.
-	BrowserHolder, BrowserPipe []string
+	Holder, BrowserPipe []string
 	// Missing are the agents it looked for and did not find installed.
 	Missing []app.Missing
 	// ManageAgents, if set, has the Node manage the agents it runs, beside
@@ -204,7 +204,8 @@ func Run(ctx context.Context, cfg Config) error {
 	application.Uploads = UploadsDir(cfg.Dir)
 	application.Favicons = filepath.Join(cfg.Dir, "favicons")
 	application.Browser = filepath.Join(cfg.Dir, "browser")
-	application.BrowserHolder, application.BrowserPipe = cfg.BrowserHolder, cfg.BrowserPipe
+	application.Holder, application.BrowserPipe = cfg.Holder, cfg.BrowserPipe
+	application.TerminalHolds = HoldsDir(cfg.Dir)
 	if cache, err := transcriptcache.Open(filepath.Join(cfg.Dir, "cache.db")); err != nil {
 		cfg.Log.Error("opening the transcript cache failed; search is off", "err", err)
 	} else {

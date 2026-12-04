@@ -1,4 +1,4 @@
-package app
+package agentprocess
 
 import "golang.org/x/sys/unix"
 

@@ -451,6 +451,8 @@ message Agent {
   // between its own providers and the model ids they offer.
   bool own_providers_supported = 26;
   repeated AgentOwnProvider own_providers = 27;
+  // The plugin offers its native interactive terminal.
+  bool terminal = 28;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with

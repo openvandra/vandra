@@ -340,9 +340,10 @@ type Tokens struct {
 
 // Offered is an agent a Node runs sessions with, under a stable id.
 type Offered struct {
-	ID    string
-	Name  string
-	Agent Agent
+	searchPath []string
+	ID         string
+	Name       string
+	Agent      Agent
 }
 
 // Missing is an agent the Node knows how to run but did not find installed.
@@ -509,12 +510,15 @@ type App struct {
 	// profile, and one fetched for a machine with none; without it there
 	// is no browser. Set it before the Node serves.
 	Browser string
-	// BrowserHolder runs a holder, and BrowserPipe a browser on its stdin
+	// Holder runs a process holder, and BrowserPipe a browser on its stdin
 	// and stdout, as the vandra command does with arguments; with both,
 	// the browser and its pages carry on while the Node restarts. Set
 	// them before the Node serves.
-	BrowserHolder, BrowserPipe []string
-	browse                     *browsing
+	Holder, BrowserPipe []string
+	// TerminalHolds keeps the private sockets for native agent terminals.
+	TerminalHolds   string
+	terminalViewers sync.Map
+	browse          *browsing
 	// SearchIndex keeps what was said in sessions; without it there is no
 	// search. Set it before the Node serves.
 	SearchIndex SearchIndex
@@ -1029,6 +1033,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 			_, running := as[Running](o.Agent)
 			_, stops := as[Stopping](o.Agent)
 			_, fork := as[Forking](o.Agent)
+			terminal, _ := as[TerminalAgent](o.Agent)
 			state, problem := cur.GetState(), cur.GetProblem()
 			if _, ok := as[Accounted](o.Agent); !ok {
 				// Nothing to ask: it is ready as offered.
@@ -1044,7 +1049,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
-				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork})
+				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: a.TerminalHolds != "" && a.Scratch != "" && terminalAvailable(terminal)})
 			if err != nil {
 				return err
 			}

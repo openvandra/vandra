@@ -9,6 +9,8 @@ message TerminalOpen {
   string session = 1;
   bool start = 2;
   string terminal = 3;
+  // Opens the plugin executable instead of a workspace shell. Exclusive with session, terminal and start.
+  string agent = 4;
 }
 message TerminalSize {
   uint32 cols = 1;

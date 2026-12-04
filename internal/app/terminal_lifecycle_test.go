@@ -7,11 +7,13 @@ import (
 	"net"
 	"os"
 	ossignal "os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -138,5 +140,59 @@ func TestTerminalProcessLifecycle(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHeldTerminalReapsJobsAfterLeaderExit(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("Unix agent terminal")
+	}
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("", "vh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	h, err := agentprocess.Hold(t.Context(), nil, agentprocess.Spec{
+		Terminal: true, Socket: filepath.Join(dir, "socket"), Name: "/bin/sh", Dir: dir,
+		Args: []string{"-c", `set -m; "$1" -test.run=^TestTerminalChild$ & read line`, "sh", exe},
+		Env:  append(os.Environ(), "VANDRA_TEST_TERMINAL_CHILD="+listener.Addr().String()),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Forget()
+	defer h.Kill()
+	go func() { _, _ = io.Copy(io.Discard, h.Output()) }()
+	if err := listener.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	child, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = child.Close() }()
+	if err := h.Write([]byte("exit\r")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("holder waited for a background job before reaping the leader")
+	}
+	if err := child.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var b [1]byte
+	if _, err := child.Read(b[:]); !errors.Is(err, io.EOF) {
+		t.Fatalf("terminal job survived leader exit: %v", err)
 	}
 }

@@ -207,6 +207,9 @@ func (a *App) lifted(agent string) {
 // Node stopping for a while leaves an agent that can between turns to
 // the next, with what it has at work in the background.
 func (a *App) closeOwned(cause error) {
+	if !errors.Is(cause, ErrDetached) {
+		a.stopTerminals()
+	}
 	for _, gen := range a.gens.all() {
 		if !gen.owned {
 			continue
