@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { isImportFailure, recoverImport } from "./importRecovery.ts";
 import { t } from "./messages.ts";
 import { describeError, reportError } from "./shell.ts";
 
@@ -15,6 +16,7 @@ export class CatchCrash extends Component<{ children: ReactNode }, { error?: unk
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
+    if (isImportFailure(error) && recoverImport()) return;
     reportError(`${describeError(error)}${info.componentStack ?? ""}`);
   }
 
