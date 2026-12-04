@@ -1,0 +1,37 @@
+package node
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"syscall"
+)
+
+func listenExit(dir, requested string) (net.Listener, error) {
+	address := requested
+	path := filepath.Join(dir, "listen")
+	ephemeral := requested == "127.0.0.1:0"
+	if ephemeral {
+		if b, err := os.ReadFile(path); err == nil {
+			address = string(b)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("exit listener: %w", err)
+		}
+	}
+	ln, err := net.Listen("tcp", address)
+	if err != nil && ephemeral && address != requested && errors.Is(err, syscall.EADDRINUSE) {
+		ln, err = net.Listen("tcp", requested)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("exit listener: %w", err)
+	}
+	if ephemeral {
+		if err := writeFile(path, []byte(ln.Addr().String())); err != nil {
+			_ = ln.Close()
+			return nil, fmt.Errorf("exit listener: %w", err)
+		}
+	}
+	return ln, nil
+}

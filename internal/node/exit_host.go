@@ -27,6 +27,7 @@ type hostedExit struct {
 	lifecycle sync.Mutex
 	configure sync.Mutex
 	policyMu  sync.Mutex
+	failure   string
 	dir, exe  string
 	relays    func() []string
 	cancel    context.CancelFunc
@@ -82,17 +83,34 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 		if err == nil {
 			run, stop := context.WithCancel(ctx)
 			cmd := exec.CommandContext(run, h.exe, args...)
+			diagnostics := &exitHostErrors{}
+			cmd.Stderr = diagnostics
 			cmd.Dir = h.dir
 			cmd.Stdin = read
 			cmd.Cancel = func() error { return write.Close() }
 			cmd.WaitDelay = 5 * time.Second
+			h.mu.Lock()
+			h.failure = ""
+			h.mu.Unlock()
 			err = cmd.Start()
 			_ = read.Close()
 			if err == nil {
 				policyDone := make(chan struct{})
 				go func() { _ = h.syncPolicy(run); close(policyDone) }()
 				wait := make(chan struct{})
-				go func() { _ = cmd.Wait(); close(wait) }()
+				go func() {
+					_ = cmd.Wait()
+					if run.Err() == nil {
+						message := diagnostics.listenerFailure()
+						if message == "" {
+							message = "exit host stopped before it could answer"
+						}
+						h.mu.Lock()
+						h.failure = message
+						h.mu.Unlock()
+					}
+					close(wait)
+				}()
 				select {
 				case <-wait:
 				case <-h.restart:
@@ -104,6 +122,11 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 				}
 				stop()
 				<-policyDone
+			}
+			if err != nil {
+				h.mu.Lock()
+				h.failure = "exit host could not start: " + err.Error()
+				h.mu.Unlock()
 			}
 			stop()
 			_ = write.Close()
@@ -140,6 +163,12 @@ func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 		if err == nil {
 			return answer, nil
 		}
+		h.mu.Lock()
+		failure := h.failure
+		h.mu.Unlock()
+		if failure != "" {
+			return "", errors.New(failure)
+		}
 		if !errors.Is(err, os.ErrNotExist) && !isControlUnavailable(err) {
 			return "", err
 		}
@@ -153,7 +182,7 @@ func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 
 func isControlUnavailable(err error) bool {
 	var op *os.PathError
-	return errors.As(err, &op) || errors.Is(err, syscall.ECONNREFUSED)
+	return errors.As(err, &op) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProvider) error {

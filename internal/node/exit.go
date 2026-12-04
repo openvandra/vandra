@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -112,25 +111,12 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			stream.Reset(keywire.CodeCancel)
 		}
 	}()
-	listen := cfg.Listen
-	listenFile := filepath.Join(cfg.Dir, "listen")
-	if cfg.Listen == "127.0.0.1:0" {
-		if b, err := os.ReadFile(listenFile); err == nil {
-			listen = string(b)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	ln, err := net.Listen("tcp", listen)
+	ln, err := listenExit(cfg.Dir, cfg.Listen)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = ln.Close() }()
-	if cfg.Listen == "127.0.0.1:0" {
-		if err := writeFile(listenFile, []byte(ln.Addr().String())); err != nil {
-			return err
-		}
-	}
+
 	mux := http.NewServeMux()
 	mux.Handle("/ws", network)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
