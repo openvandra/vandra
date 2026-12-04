@@ -58,7 +58,11 @@ func loadIdentityFor(dir string, self nodekit.Self) (identity, error) {
 	if err != nil {
 		return identity{}, fmt.Errorf("node: identity is not an owner of its roster's network: %w", err)
 	}
-	return identity{Kit: n, Keypair: n.Identity.Keypair, Signer: n.Identity.Signer(), Network: n.Identity.Network, Roster: n.Roster, Name: ids.extra.Name}, nil
+	name := ids.extra.Name
+	if name == "" {
+		name = self.Name
+	}
+	return identity{Kit: n, Keypair: n.Identity.Keypair, Signer: n.Identity.Signer(), Network: n.Identity.Network, Roster: n.Roster, Name: name}, nil
 }
 
 func nodeName() string {

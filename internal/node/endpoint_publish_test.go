@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/nodekit"
 	"github.com/Bowl42/vandra/internal/app"
 )
 
@@ -85,5 +86,26 @@ func TestEndpointPublicationAddsMissingOS(t *testing.T) {
 	}
 	if owner := p.id.Roster.Owners()[0]; metaOS(owner.Meta) != nodeOS() {
 		t.Fatalf("published OS = %q, want %q", metaOS(owner.Meta), nodeOS())
+	}
+}
+
+func TestExitEndpointRefreshKeepsNeutralIdentity(t *testing.T) {
+	dir := t.TempDir()
+	if err := AddEndpoint(dir, "http://synthetic.test:7878/"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		id, err := loadIdentityFor(dir, nodekit.Self{Name: "Exit"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := newEndpointPublisher(dir, id, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err := p.flush(); err != nil {
+			t.Fatal(err)
+		}
+		owner := id.Roster.Owners()[0]
+		if owner.Name != "Exit" || len(owner.Endpoints) != 1 {
+			t.Fatalf("published self: %+v", owner)
+		}
 	}
 }
