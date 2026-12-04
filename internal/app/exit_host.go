@@ -22,13 +22,14 @@ type ExitProvider struct {
 // ExitHost is the Node's owner-only connection to its isolated Exit process.
 type ExitHost interface {
 	SetEnabled(context.Context, bool) error
+	SyncProviders(context.Context, []ExitProvider) error
 	Engines(context.Context, []ExitProvider) (*apppb.Engines, error)
 	Offer(context.Context, *apppb.CreateExitOffer, []ExitProvider) ([]byte, error)
 	Grants(context.Context) ([]*apppb.ExitGrant, error)
 	Revoke(context.Context, []byte) error
 }
 
-func (a *App) exitProviders(ctx context.Context) ([]ExitProvider, error) {
+func (a *App) ExitProviders(ctx context.Context) ([]ExitProvider, error) {
 	var out []ExitProvider
 	list := a.engines(ctx)
 	for _, e := range list.Engines {
@@ -72,6 +73,7 @@ func (a *App) exitHostLoop(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		if a.ExitHost != nil && !a.exitOff.Load() {
+			_ = a.syncExitProviders(ctx)
 			_ = a.refreshExitGrants(ctx)
 		}
 		select {
@@ -88,7 +90,7 @@ func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]
 	if a.exitOff.Load() || a.ExitHost == nil {
 		return nil, exitUnavailable()
 	}
-	providers, err := a.exitProviders(ctx)
+	providers, err := a.ExitProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +105,7 @@ func (a *App) hostedExitEngines(ctx context.Context) ([]byte, error) {
 	if a.exitOff.Load() || a.ExitHost == nil {
 		return nil, exitUnavailable()
 	}
-	providers, err := a.exitProviders(ctx)
+	providers, err := a.ExitProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -116,4 +118,32 @@ func (a *App) hostedExitEngines(ctx context.Context) ([]byte, error) {
 
 func (a *App) StartExitHost(ctx context.Context) error {
 	return a.ExitHost.SetEnabled(ctx, !a.exitOff.Load())
+}
+
+// syncExitProviders also clears stale lending material when resolution fails.
+func (a *App) syncExitProviders(ctx context.Context) error {
+	a.exitMu.Lock()
+	defer a.exitMu.Unlock()
+	if a.ExitHost == nil {
+		return nil
+	}
+	providers, err := a.ExitProviders(ctx)
+	if err != nil {
+		providers = nil
+	}
+	return a.ExitHost.SyncProviders(ctx, providers)
+}
+
+func (a *App) exitProvidersLoop(ctx context.Context) {
+	sub, err := a.srv.Watch(ctx, providers, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = sub.Close() }()
+	for {
+		if _, err := sub.Next(ctx); err != nil {
+			return
+		}
+		_ = a.syncExitProviders(ctx)
+	}
 }

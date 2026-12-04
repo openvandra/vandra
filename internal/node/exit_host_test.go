@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -35,7 +37,7 @@ func init() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
-	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
+	e := standaloneEngine{Providers: fixtureExitProviders{dir: dir}, entered: make(chan struct{}), ended: make(chan struct{})}
 	err := RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
 		return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) { return `[]`, nil }, Close: func() {}}, nil
 	}})
@@ -70,8 +72,14 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	if err := h.SetEnabled(ctx, true); err != nil {
 		t.Fatal(err)
 	}
+	secret := filepath.Join(dir, "source-key")
+	if err := os.WriteFile(secret, []byte("synthetic-key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const providerID = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	providers := []app.ExitProvider{{Agent: "synthetic", Provider: app.Provider{ID: providerID, SecretFile: secret}}}
 	expiry := time.Now().Add(time.Hour).UnixMilli()
-	code, err := h.Offer(ctx, &apppb.CreateExitOffer{Label: "Lent engines", Entries: []*apppb.ExitEntry{{Agent: "synthetic"}}, ExpiresMs: expiry}, nil)
+	code, err := h.Offer(ctx, &apppb.CreateExitOffer{Label: "Lent engines", Entries: []*apppb.ExitEntry{{Agent: "synthetic", Provider: providerID}}, ExpiresMs: expiry}, providers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +126,7 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, _ := proto.Marshal(&apppb.EngineOpen{Agent: "synthetic"})
+	head, _ := proto.Marshal(&apppb.EngineOpen{Agent: "synthetic", Provider: providerID})
 	ch, err := cl.OpenChannel(ctx, "bridge.turn", head)
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +136,22 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := bridge.ReadChunked(ctx, ch, 4096); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SyncProviders(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(child, "keys", "synthetic-"+providerID)); !os.IsNotExist(err) {
+		t.Fatalf("deleted provider key retained: %v", err)
+	}
+	if next, err := cl.OpenChannel(ctx, "bridge.turn", head); err == nil {
+		// Channel refusal can arrive on the first read.
+		_ = bridge.WriteChunked(ctx, next, turn)
+		if _, err := bridge.ReadChunked(ctx, next, 4096); err == nil {
+			t.Fatal("deleted provider answered next turn")
+		}
+	}
+	if err := h.SyncProviders(ctx, providers); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.SetEnabled(ctx, false); err != nil {
@@ -162,4 +186,26 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	if _, err := restored.Query(ctx, "sessions.list", nil); err == nil {
 		t.Fatal("Exit exposed sessions")
 	}
+}
+
+type fixtureExitProviders struct {
+	exit.Providers
+	dir string
+}
+
+func (p fixtureExitProviders) Resolve(_ context.Context, agent, id string) (*bridge.Provider, error) {
+	b, err := os.ReadFile(filepath.Join(p.dir, "providers.json"))
+	if err != nil {
+		return nil, err
+	}
+	var entries []app.ExitProvider
+	if err := json.Unmarshal(b, &entries); err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if e.Agent == agent && e.Provider.ID == id {
+			return &e.Provider, nil
+		}
+	}
+	return nil, errors.New("provider removed")
 }

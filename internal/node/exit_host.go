@@ -30,6 +30,7 @@ type hostedExit struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	restart   chan struct{}
+	providers func(context.Context) ([]app.ExitProvider, error)
 }
 
 func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
@@ -60,6 +61,20 @@ func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
 func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	for ctx.Err() == nil {
+		if h.providers != nil {
+			providers, err := h.providers(ctx)
+			if err != nil {
+				providers = nil
+			}
+			if err := h.writeProviders(providers); err != nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Second):
+				}
+				continue
+			}
+		}
 		args := []string{"exit", "--node-hosted", "--stdin-tether", "--dir", h.dir, "--listen", "127.0.0.1:0", "--lan", "--providers", filepath.Join(h.dir, "providers.json")}
 		for _, relay := range h.relays() {
 			args = append(args, "--relay", relay)
@@ -138,7 +153,21 @@ func isControlUnavailable(err error) bool {
 	return errors.As(err, &op) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
-func (h *hostedExit) syncProviders(ctx context.Context, providers []app.ExitProvider) error {
+func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProvider) error {
+	if err := h.writeProviders(providers); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	enabled := h.cancel != nil
+	h.mu.Unlock()
+	if enabled {
+		_, err := h.ask(ctx, ExitRequest{Command: "reload"})
+		return err
+	}
+	return nil
+}
+
+func (h *hostedExit) writeProviders(providers []app.ExitProvider) error {
 	h.configure.Lock()
 	defer h.configure.Unlock()
 	if len(providers) > 32 {
@@ -174,18 +203,7 @@ func (h *hostedExit) syncProviders(ctx context.Context, providers []app.ExitProv
 		return err
 	}
 	path := filepath.Join(h.dir, "providers.json")
-	old, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if slices.Equal(b, old) {
-		return nil
-	}
 	if err := writeFile(path, b); err != nil {
-		return err
-	}
-	_, err = h.ask(ctx, ExitRequest{Command: "reload"})
-	if err != nil {
 		return err
 	}
 	files, err := os.ReadDir(filepath.Join(h.dir, "keys"))
@@ -199,11 +217,12 @@ func (h *hostedExit) syncProviders(ctx context.Context, providers []app.ExitProv
 			}
 		}
 	}
+
 	return nil
 }
 
 func (h *hostedExit) Engines(ctx context.Context, p []app.ExitProvider) (*apppb.Engines, error) {
-	if err := h.syncProviders(ctx, p); err != nil {
+	if err := h.SyncProviders(ctx, p); err != nil {
 		return nil, err
 	}
 	s, err := h.ask(ctx, ExitRequest{Command: "engines"})
@@ -218,7 +237,13 @@ func (h *hostedExit) Engines(ctx context.Context, p []app.ExitProvider) (*apppb.
 	return out, proto.Unmarshal(b, out)
 }
 func (h *hostedExit) Offer(ctx context.Context, q *apppb.CreateExitOffer, p []app.ExitProvider) ([]byte, error) {
-	if err := h.syncProviders(ctx, p); err != nil {
+	h.mu.Lock()
+	enabled := h.cancel != nil
+	h.mu.Unlock()
+	if !enabled {
+		return nil, errors.New("exits are off for this Node")
+	}
+	if err := h.SyncProviders(ctx, p); err != nil {
 		return nil, err
 	}
 	s, err := h.ask(ctx, ExitRequest{Command: "offer", Label: q.Label, Entries: q.Entries, ExpiresMs: q.ExpiresMs})

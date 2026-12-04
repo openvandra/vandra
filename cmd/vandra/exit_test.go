@@ -179,3 +179,20 @@ func TestExitProviderFilePermissions(t *testing.T) {
 		}
 	})
 }
+
+func TestExitProviderDeletionRefusesNextResolve(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix fixture permissions")
+	}
+	path := filepath.Join(t.TempDir(), "providers.json")
+	e := &exitEngines{providers: []exitProvider{{Agent: "claude", Provider: bridge.Provider{ID: "deleted"}}}}
+	if err := os.WriteFile(path, []byte("[]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.reload(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Resolve(context.Background(), "claude", "deleted"); err == nil {
+		t.Fatal("deleted provider still serves turns")
+	}
+}
