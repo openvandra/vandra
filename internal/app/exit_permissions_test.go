@@ -132,7 +132,7 @@ func (f *exitFixture) redeem(t *testing.T) (keywire.Keypair, []byte, keywire.Pee
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := dialExit(f.ctx, f.offer, kp, f.offer.Invite, f.private)
+	conn, err := dialExit(f.ctx, f.offer, kp, f.offer.Invite, f.private, f.dialAddresses(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func (f *exitFixture) redeem(t *testing.T) (keywire.Keypair, []byte, keywire.Pee
 }
 func (f *exitFixture) client(t *testing.T, kp keywire.Keypair, share []byte) *state.Client {
 	t.Helper()
-	conn, err := dialExit(f.ctx, f.offer, kp, share, nil)
+	conn, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,13 +336,13 @@ func TestExitGuestPermissionsOnTransport(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	other, _ := keywire.GenerateKeypair()
-	conn, err := dialExit(f.ctx, f.offer, other, share, nil)
+	conn, err := dialExit(f.ctx, f.offer, other, share, nil, f.dialAddresses(t))
 	if conn != nil {
 		_ = conn.Close()
 	}
 	mustRefuseExit(t, err)
 	// This unshared anonymous connection may only redeem, never use state.
-	conn, err = dialExit(f.ctx, f.offer, other, nil, nil)
+	conn, err = dialExit(f.ctx, f.offer, other, nil, nil, f.dialAddresses(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestExitOfferReplayExpiryAndRevocation(t *testing.T) {
 				f.change(t, peer, func(g *apppb.ExitGrant) { g.Revoked = true })
 			}
 			kp, _ := keywire.GenerateKeypair()
-			conn, err := dialExit(f.ctx, f.offer, kp, f.offer.Invite, f.private)
+			conn, err := dialExit(f.ctx, f.offer, kp, f.offer.Invite, f.private, f.dialAddresses(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -388,7 +388,7 @@ func TestExitOfferReplayExpiryAndRevocation(t *testing.T) {
 func TestExitCallerStoresPrivateIdentityOutsideState(t *testing.T) {
 	f := exitHost(t)
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
-	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}); err != nil {
+	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
 		t.Fatal(err)
 	}
 	var e *apppb.Exit
@@ -541,7 +541,7 @@ func TestExitRelayRedemptionAndDiscovery(t *testing.T) {
 func TestExitConfigSyncAndRemovalStayWithinCallerNetwork(t *testing.T) {
 	host := exitHost(t)
 	one, two, oneNodes, twoNodes := newNodeFixtures(t, withBridges(t))
-	if err := one.app.addExit(one.ctx, &apppb.AddExit{Offer: host.offer, InvitePrivate: host.private}); err != nil {
+	if err := one.app.addExit(one.ctx, &apppb.AddExit{Offer: host.offer, InvitePrivate: host.private}, host.dialAddresses(t)); err != nil {
 		t.Fatal(err)
 	}
 	peer := keywire.Peer{Role: keywire.RoleOwner, Node: twoNodes.self}

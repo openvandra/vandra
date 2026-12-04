@@ -154,7 +154,7 @@ func TestExitSeedErrorWritesNoDiagnosticFrame(t *testing.T) {
 	offer := proto.CloneOf(f.offer)
 	offer.Endpoints = []string{httpServer.URL}
 	offer.Relays = nil
-	connection, err := dialExit(f.ctx, offer, kp, share, nil)
+	connection, err := dialExit(f.ctx, offer, kp, share, nil, exitTestAddresses(t, httpServer.URL))
 	if err != nil {
 		t.Fatal(err)
 	}

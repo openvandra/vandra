@@ -29,6 +29,9 @@ export const zhHans = {
   "exits.usage": "此节点：{turns} 轮 · 输入 {input} token · 输出 {output} token",
   "exits.offer": "邀请代码",
   "exits.disclosure": "主机可明文查看桥接轮次。",
+  "exits.dialAddresses": "本地 Exit 地址（可选）",
+  "exits.dialDescription":
+    "仅当你确定此 Exit 位于局域网或本机上时，输入最多 16 个 IP:端口，以逗号分隔。这些例外仅适用于所选 Node；其他私有地址会被阻止。",
   "exits.remove": "移除",
   "exits.entry": "{count} 个条目",
   "exits.entries": "{count} 个条目",

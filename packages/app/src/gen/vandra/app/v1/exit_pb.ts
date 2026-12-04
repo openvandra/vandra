@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/exit.proto.
  */
 export const file_vandra_app_v1_exit: GenFile = /*@__PURE__*/
-  fileDesc("Chh2YW5kcmEvYXBwL3YxL2V4aXQucHJvdG8SDXZhbmRyYS5hcHAudjEiLAoJRXhpdEVudHJ5Eg0KBWFnZW50GAEgASgJEhAKCHByb3ZpZGVyGAIgASgJItgBCglFeGl0R3JhbnQSCgoCaWQYASABKAwSKQoHZW50cmllcxgCIAMoCzIYLnZhbmRyYS5hcHAudjEuRXhpdEVudHJ5EhIKCmV4cGlyZXNfbXMYAyABKAMSFAoMcmVkZWVtX2J5X21zGAQgASgDEg4KBmNhbGxlchgFIAEoDBIPCgdyZXZva2VkGAYgASgIEg0KBXR1cm5zGAcgASgEEhQKDGlucHV0X3Rva2VucxgIIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAkgASgDEg0KBWxhYmVsGAogASgJIl8KD0NyZWF0ZUV4aXRPZmZlchIpCgdlbnRyaWVzGAEgAygLMhgudmFuZHJhLmFwcC52MS5FeGl0RW50cnkSEgoKZXhwaXJlc19tcxgCIAEoAxINCgVsYWJlbBgEIAEoCSJvCglFeGl0T2ZmZXISDgoGaW52aXRlGAEgASgMEg8KB25ldHdvcmsYAiABKAwSEAoIaG9zdF9rZXkYAyABKAwSEQoJZW5kcG9pbnRzGAQgAygJEg4KBnJlbGF5cxgFIAMoCRIMCgRuYW1lGAYgASgJIh0KD1Jldm9rZUV4aXRHcmFudBIKCgJpZBgBIAEoDCKeAQoERXhpdBIKCgJpZBgBIAEoCRImCgRob3N0GAIgASgLMhgudmFuZHJhLmFwcC52MS5FeGl0T2ZmZXISDQoFc2hhcmUYAyABKAwSEgoKY2hhbmdlZF9tcxgEIAEoAxIPCgdyZW1vdmVkGAUgASgIEi4KCXByb3ZpZGVycxgGIAMoCzIbLnZhbmRyYS5hcHAudjEuRXhpdFByb3ZpZGVyIjsKDEV4aXRQcm92aWRlchIKCgJpZBgBIAEoCRINCgVhZ2VudBgCIAEoCRIQCghwcm92aWRlchgDIAEoCSJKCgdBZGRFeGl0EicKBW9mZmVyGAEgASgLMhgudmFuZHJhLmFwcC52MS5FeGl0T2ZmZXISFgoOaW52aXRlX3ByaXZhdGUYAiABKAwiGAoKUmVtb3ZlRXhpdBIKCgJpZBgBIAEoCSI3CgtTaGFyZWRFeGl0cxIoCgVleGl0cxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuU2hhcmVkRXhpdCJECgpTaGFyZWRFeGl0EiEKBGV4aXQYASABKAsyEy52YW5kcmEuYXBwLnYxLkV4aXQSEwoLcHJpdmF0ZV9rZXkYAiABKAwifgoKRXhpdFN0YXR1cxIKCgJpZBgBIAEoCRINCgV0dXJucxgCIAEoBBIUCgxpbnB1dF90b2tlbnMYAyABKAMSFQoNb3V0cHV0X3Rva2VucxgEIAEoAxIUCgxyZWFjaGFiaWxpdHkYBSABKAkSEgoKY2hlY2tlZF9tcxgGIAEoAyI4CgxFeGl0U3RhdHVzZXMSKAoFZXhpdHMYASADKAsyGS52YW5kcmEuYXBwLnYxLkV4aXRTdGF0dXMiLwoRRXhpdFBhcnRpY2lwYXRpb24SCwoDb2ZmGAEgASgIEg0KBWZpeGVkGAIgASgIIiMKFFNldEV4aXRQYXJ0aWNpcGF0aW9uEgsKA29mZhgBIAEoCEIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
+  fileDesc("Chh2YW5kcmEvYXBwL3YxL2V4aXQucHJvdG8SDXZhbmRyYS5hcHAudjEiLAoJRXhpdEVudHJ5Eg0KBWFnZW50GAEgASgJEhAKCHByb3ZpZGVyGAIgASgJItgBCglFeGl0R3JhbnQSCgoCaWQYASABKAwSKQoHZW50cmllcxgCIAMoCzIYLnZhbmRyYS5hcHAudjEuRXhpdEVudHJ5EhIKCmV4cGlyZXNfbXMYAyABKAMSFAoMcmVkZWVtX2J5X21zGAQgASgDEg4KBmNhbGxlchgFIAEoDBIPCgdyZXZva2VkGAYgASgIEg0KBXR1cm5zGAcgASgEEhQKDGlucHV0X3Rva2VucxgIIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAkgASgDEg0KBWxhYmVsGAogASgJIl8KD0NyZWF0ZUV4aXRPZmZlchIpCgdlbnRyaWVzGAEgAygLMhgudmFuZHJhLmFwcC52MS5FeGl0RW50cnkSEgoKZXhwaXJlc19tcxgCIAEoAxINCgVsYWJlbBgEIAEoCSJvCglFeGl0T2ZmZXISDgoGaW52aXRlGAEgASgMEg8KB25ldHdvcmsYAiABKAwSEAoIaG9zdF9rZXkYAyABKAwSEQoJZW5kcG9pbnRzGAQgAygJEg4KBnJlbGF5cxgFIAMoCRIMCgRuYW1lGAYgASgJIh0KD1Jldm9rZUV4aXRHcmFudBIKCgJpZBgBIAEoDCKeAQoERXhpdBIKCgJpZBgBIAEoCRImCgRob3N0GAIgASgLMhgudmFuZHJhLmFwcC52MS5FeGl0T2ZmZXISDQoFc2hhcmUYAyABKAwSEgoKY2hhbmdlZF9tcxgEIAEoAxIPCgdyZW1vdmVkGAUgASgIEi4KCXByb3ZpZGVycxgGIAMoCzIbLnZhbmRyYS5hcHAudjEuRXhpdFByb3ZpZGVyIjsKDEV4aXRQcm92aWRlchIKCgJpZBgBIAEoCRINCgVhZ2VudBgCIAEoCRIQCghwcm92aWRlchgDIAEoCSJKCgdBZGRFeGl0EicKBW9mZmVyGAEgASgLMhgudmFuZHJhLmFwcC52MS5FeGl0T2ZmZXISFgoOaW52aXRlX3ByaXZhdGUYAiABKAwiUAoKUmVkZWVtRXhpdBIqCgppbnZpdGF0aW9uGAEgASgLMhYudmFuZHJhLmFwcC52MS5BZGRFeGl0EhYKDmRpYWxfYWRkcmVzc2VzGAIgAygJIhgKClJlbW92ZUV4aXQSCgoCaWQYASABKAkiNwoLU2hhcmVkRXhpdHMSKAoFZXhpdHMYASADKAsyGS52YW5kcmEuYXBwLnYxLlNoYXJlZEV4aXQiRAoKU2hhcmVkRXhpdBIhCgRleGl0GAEgASgLMhMudmFuZHJhLmFwcC52MS5FeGl0EhMKC3ByaXZhdGVfa2V5GAIgASgMIn4KCkV4aXRTdGF0dXMSCgoCaWQYASABKAkSDQoFdHVybnMYAiABKAQSFAoMaW5wdXRfdG9rZW5zGAMgASgDEhUKDW91dHB1dF90b2tlbnMYBCABKAMSFAoMcmVhY2hhYmlsaXR5GAUgASgJEhIKCmNoZWNrZWRfbXMYBiABKAMiOAoMRXhpdFN0YXR1c2VzEigKBWV4aXRzGAEgAygLMhkudmFuZHJhLmFwcC52MS5FeGl0U3RhdHVzIi8KEUV4aXRQYXJ0aWNpcGF0aW9uEgsKA29mZhgBIAEoCBINCgVmaXhlZBgCIAEoCCIjChRTZXRFeGl0UGFydGljaXBhdGlvbhILCgNvZmYYASABKAhCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
 
 /**
  * ExitEntry lends an agent's own sign-in (empty provider), or a host provider.
@@ -279,6 +279,31 @@ export const AddExitSchema: GenMessage<AddExit> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_exit, 7);
 
 /**
+ * @generated from message vandra.app.v1.RedeemExit
+ */
+export type RedeemExit = Message<"vandra.app.v1.RedeemExit"> & {
+  /**
+   * @generated from field: vandra.app.v1.AddExit invitation = 1;
+   */
+  invitation?: AddExit | undefined;
+
+  /**
+   * Borrower-entered IP:port exceptions, local to the receiving Node.
+   * Kept outside the lender's encoded AddExit invitation.
+   *
+   * @generated from field: repeated string dial_addresses = 2;
+   */
+  dialAddresses: string[];
+};
+
+/**
+ * Describes the message vandra.app.v1.RedeemExit.
+ * Use `create(RedeemExitSchema)` to create a new message.
+ */
+export const RedeemExitSchema: GenMessage<RedeemExit> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_exit, 8);
+
+/**
  * @generated from message vandra.app.v1.RemoveExit
  */
 export type RemoveExit = Message<"vandra.app.v1.RemoveExit"> & {
@@ -293,7 +318,7 @@ export type RemoveExit = Message<"vandra.app.v1.RemoveExit"> & {
  * Use `create(RemoveExitSchema)` to create a new message.
  */
 export const RemoveExitSchema: GenMessage<RemoveExit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 8);
+  messageDesc(file_vandra_app_v1_exit, 9);
 
 /**
  * SharedExits is exchanged only between authenticated Nodes of one Network.
@@ -312,7 +337,7 @@ export type SharedExits = Message<"vandra.app.v1.SharedExits"> & {
  * Use `create(SharedExitsSchema)` to create a new message.
  */
 export const SharedExitsSchema: GenMessage<SharedExits> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 9);
+  messageDesc(file_vandra_app_v1_exit, 10);
 
 /**
  * @generated from message vandra.app.v1.SharedExit
@@ -334,7 +359,7 @@ export type SharedExit = Message<"vandra.app.v1.SharedExit"> & {
  * Use `create(SharedExitSchema)` to create a new message.
  */
 export const SharedExitSchema: GenMessage<SharedExit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 10);
+  messageDesc(file_vandra_app_v1_exit, 11);
 
 /**
  * ExitStatus is this caller Node's usage and last verified host reachability.
@@ -379,7 +404,7 @@ export type ExitStatus = Message<"vandra.app.v1.ExitStatus"> & {
  * Use `create(ExitStatusSchema)` to create a new message.
  */
 export const ExitStatusSchema: GenMessage<ExitStatus> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 11);
+  messageDesc(file_vandra_app_v1_exit, 12);
 
 /**
  * @generated from message vandra.app.v1.ExitStatuses
@@ -396,7 +421,7 @@ export type ExitStatuses = Message<"vandra.app.v1.ExitStatuses"> & {
  * Use `create(ExitStatusesSchema)` to create a new message.
  */
 export const ExitStatusesSchema: GenMessage<ExitStatuses> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 12);
+  messageDesc(file_vandra_app_v1_exit, 13);
 
 /**
  * ExitParticipation is this Node's setting, never shared across the Network.
@@ -420,7 +445,7 @@ export type ExitParticipation = Message<"vandra.app.v1.ExitParticipation"> & {
  * Use `create(ExitParticipationSchema)` to create a new message.
  */
 export const ExitParticipationSchema: GenMessage<ExitParticipation> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 13);
+  messageDesc(file_vandra_app_v1_exit, 14);
 
 /**
  * @generated from message vandra.app.v1.SetExitParticipation
@@ -437,5 +462,5 @@ export type SetExitParticipation = Message<"vandra.app.v1.SetExitParticipation">
  * Use `create(SetExitParticipationSchema)` to create a new message.
  */
 export const SetExitParticipationSchema: GenMessage<SetExitParticipation> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 14);
+  messageDesc(file_vandra_app_v1_exit, 15);
 

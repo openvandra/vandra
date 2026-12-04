@@ -29,6 +29,9 @@ export const en = {
   "exits.usage": "This Node: {turns} turns · {input} input tokens · {output} output tokens",
   "exits.offer": "Offer code",
   "exits.disclosure": "The host sees bridged turns in clear.",
+  "exits.dialAddresses": "Local Exit addresses (optional)",
+  "exits.dialDescription":
+    "Only if you know this Exit is on your LAN or this machine: enter up to 16 IP:port pairs, separated by commas. These exceptions apply only on the selected Node; other private addresses are blocked.",
   "exits.remove": "Remove",
   "exits.entry": "{count} entry",
   "exits.entries": "{count} entries",

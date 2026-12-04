@@ -18,7 +18,7 @@ func TestExitRawFloodPreservesExtensionsAndStops(t *testing.T) {
 		t.Run(shutdown, func(t *testing.T) {
 			f := exitHost(t)
 			kp, share, _ := f.redeem(t)
-			c, err := dialExit(f.ctx, f.offer, kp, share, nil)
+			c, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +97,7 @@ func TestExitHostCannotOperateCallerMatrix(t *testing.T) {
 		}
 	}
 drained:
-	c, err := dialExit(f.ctx, f.offer, kp, share, nil)
+	c, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,11 +1,12 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { createExitOffer, decodeExitOffer } from "./exits.ts";
+import { addExit, createExitOffer, decodeExitOffer } from "./exits.ts";
 import {
   AddExitSchema,
   CreateExitOfferSchema,
   ExitEntrySchema,
   ExitOfferSchema,
+  RedeemExitSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
 
 describe("Exit offers", () => {
@@ -50,4 +51,30 @@ describe("Exit offers", () => {
       expect(() => decodeExitOffer(code)).toThrow();
     },
   );
+  it("uses only separately entered dial exceptions, never the lender's code", async () => {
+    const untrusted = new TextEncoder().encode("127.0.0.1:80");
+    // Simulate an old client preserving a lender's unknown field 3.
+    const raw = new Uint8Array([0x1a, untrusted.length, ...untrusted]);
+    const code = btoa(String.fromCharCode(...raw))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "");
+    expect(toBinary(AddExitSchema, decodeExitOffer(code))).toEqual(raw);
+    const sent: { route: string; allowed: string[] }[] = [];
+    const client = {
+      query: async (route: string, args?: Uint8Array) => {
+        sent.push({
+          route,
+          allowed: route === "exit.redeem" ? fromBinary(RedeemExitSchema, args!).dialAddresses : [],
+        });
+        return new Uint8Array();
+      },
+    };
+    await addExit(client, code);
+    await addExit(client, code, ["192.168.1.10:7879"]);
+    expect(sent).toEqual([
+      { route: "exit.add", allowed: [] },
+      { route: "exit.redeem", allowed: ["192.168.1.10:7879"] },
+    ]);
+  });
 });

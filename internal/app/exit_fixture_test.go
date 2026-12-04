@@ -6,9 +6,29 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/exit"
+	"net/url"
 	"sync/atomic"
+	"testing"
 	"time"
 )
+
+func exitTestAddresses(t *testing.T, urls ...string) []string {
+	t.Helper()
+	var addresses []string
+	for _, address := range urls {
+		u, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addresses = append(addresses, u.Host)
+	}
+	return addresses
+}
+
+func (f *exitFixture) dialAddresses(t *testing.T) []string {
+	t.Helper()
+	return exitTestAddresses(t, append(append([]string{}, f.offer.Endpoints...), f.offer.Relays...)...)
+}
 
 type fixtureExitEngines struct{ exitAdapter }
 

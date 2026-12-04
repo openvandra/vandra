@@ -29,6 +29,9 @@ export const ja = {
   "exits.usage": "このノード: {turns} ターン · 入力 {input} トークン · 出力 {output} トークン",
   "exits.offer": "招待コード",
   "exits.disclosure": "ホストはブリッジされたターンを平文で閲覧できます。",
+  "exits.dialAddresses": "ローカルExitアドレス（任意）",
+  "exits.dialDescription":
+    "このExitがLAN内またはこのマシン上にあると分かっている場合のみ、IP:ポートをカンマ区切りで最大16件入力してください。例外は選択したNodeのみに適用され、他のプライベートアドレスはブロックされます。",
   "exits.remove": "削除",
   "exits.entry": "{count} 件",
   "exits.entries": "{count} 件",

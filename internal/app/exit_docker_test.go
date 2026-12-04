@@ -135,8 +135,11 @@ func TestExitDevice(t *testing.T) {
 		return
 	}
 	if action == "redeem" {
-		b, _ := proto.Marshal(exitOfferFile(t))
-		if _, err = cl.Query(ctx, "exit.add", b); err != nil {
+		// The harness enters its known container address separately from the
+		// opaque lender code, just as the borrower does for a LAN Exit.
+		request := &apppb.RedeemExit{Invitation: exitOfferFile(t), DialAddresses: []string{os.Getenv("EXIT_DIAL_ADDRESS")}}
+		b, _ := proto.Marshal(request)
+		if _, err = cl.Query(ctx, "exit.redeem", b); err != nil {
 			t.Fatal(err)
 		}
 		sub, err := cl.Subscribe(ctx, "exits", nil)

@@ -77,6 +77,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		"exit.offer",
 		"exit.revoke",
 		"exit.add",
+		"exit.redeem",
 		"exit.remove",
 		"exit.engines",
 		"exits.shared",
@@ -157,7 +158,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 	}
 	_, err := cl.Outcome(f.ctx, [16]byte{255})
 	mustDenyExitOperation(t, err)
-	conn, err := dialExit(f.ctx, f.offer, kp, share, nil)
+	conn, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 	if err != nil {
 		t.Fatal(err)
 	}

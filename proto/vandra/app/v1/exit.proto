@@ -64,6 +64,13 @@ message AddExit {
   bytes invite_private = 2;
 }
 
+message RedeemExit {
+  AddExit invitation = 1;
+  // Borrower-entered IP:port exceptions, local to the receiving Node.
+  // Kept outside the lender's encoded AddExit invitation.
+  repeated string dial_addresses = 2;
+}
+
 message RemoveExit {
   string id = 1;
 }

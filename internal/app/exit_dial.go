@@ -49,7 +49,11 @@ func checkExitOffer(o *apppb.ExitOffer, kind keywire.TokenKind) (keywire.Token, 
 	return t, nil
 }
 
-func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey) (*keywire.Conn, error) {
+func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey, addresses []string) (*keywire.Conn, error) {
+	ctx, err := exitDialContext(ctx, addresses)
+	if err != nil {
+		return nil, err
+	}
 	var last error
 	for _, endpoint := range o.Endpoints {
 		at := strings.TrimRight(endpoint, "/")
@@ -123,7 +127,16 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 		}
 	}()
 	var e *apppb.Exit
-	err = a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err })
+	var addresses []string
+	err = a.srv.Update(ctx, func(tx state.Tx) error {
+		var err error
+		e, err = loadExit(tx, id)
+		if err != nil {
+			return err
+		}
+		addresses, err = loadExitDialAddresses(tx, id)
+		return err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -134,7 +147,13 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 	if err != nil {
 		return nil, nil, err
 	}
-	c, err := dialExit(ctx, e.Host, kp, e.Share, nil)
+	// Background address refreshes retain this policy; every reconnect loads
+	// this Node's exceptions again rather than trusting the refreshed offer.
+	ctx, err = exitDialContext(ctx, addresses)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := dialExit(ctx, e.Host, kp, e.Share, nil, addresses)
 	if err != nil {
 		return nil, nil, err
 	}

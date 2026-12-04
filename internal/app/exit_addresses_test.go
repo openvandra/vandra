@@ -25,8 +25,11 @@ func TestRedeemedExitRefreshesAddressesThroughRelay(t *testing.T) {
 	offer := proto.Clone(f.offer).(*apppb.ExitOffer)
 	offer.Relays = []string{f.relayURL}
 	current.Store(offer)
+	replacement := httptest.NewServer(f.net)
+	defer replacement.Close()
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
-	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: offer, InvitePrivate: f.private}); err != nil {
+	allowed := exitTestAddresses(t, append(append([]string{replacement.URL}, offer.Endpoints...), offer.Relays...)...)
+	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: offer, InvitePrivate: f.private}, allowed); err != nil {
 		t.Fatal(err)
 	}
 	var e *apppb.Exit
@@ -34,8 +37,6 @@ func TestRedeemedExitRefreshesAddressesThroughRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Replace the direct listener while keeping the authenticated relay available.
-	replacement := httptest.NewServer(f.net)
-	defer replacement.Close()
 	updated := proto.Clone(f.offer).(*apppb.ExitOffer)
 	updated.Endpoints = []string{replacement.URL}
 	updated.Relays = nil

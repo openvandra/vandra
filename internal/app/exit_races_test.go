@@ -20,7 +20,7 @@ func TestExitOfferTransportRacesAndForgery(t *testing.T) {
 			conns := make([]*keywire.Conn, 2)
 			for i := range keys {
 				keys[i], _ = keywire.GenerateKeypair()
-				c, err := dialExit(f.ctx, f.offer, keys[i], f.offer.Invite, f.private)
+				c, err := dialExit(f.ctx, f.offer, keys[i], f.offer.Invite, f.private, f.dialAddresses(t))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -61,7 +61,7 @@ func TestExitOfferTransportRacesAndForgery(t *testing.T) {
 func TestExitRevokeRacesTurnAndReconnect(t *testing.T) {
 	f := exitHost(t)
 	kp, share, peer := f.redeem(t)
-	first, err := dialExit(f.ctx, f.offer, kp, share, nil)
+	first, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestExitRevokeRacesTurnAndReconnect(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		c, err := dialExit(f.ctx, f.offer, kp, share, nil)
+		c, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 		if err == nil {
 			defer func() { _ = c.Close() }()
 			select {
@@ -107,7 +107,7 @@ func TestExitRevokeRacesTurnAndReconnect(t *testing.T) {
 		t.Fatal("existing connection survived revoke")
 	}
 	for range 3 {
-		c, err := dialExit(f.ctx, f.offer, kp, share, nil)
+		c, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 		if c != nil {
 			_ = c.Close()
 		}
@@ -146,7 +146,7 @@ func TestExitConnectionSlotsRecover(t *testing.T) {
 		}
 	}()
 	for range keywire.DefaultLimits().GuestConnsPerNetwork {
-		c, err := dialExit(f.ctx, f.offer, kp, share, nil)
+		c, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func TestExitConnectionSlotsRecover(t *testing.T) {
 		}
 		conns = append(conns, c)
 	}
-	c, err := dialExit(f.ctx, f.offer, kp, share, nil)
+	c, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 	if c != nil {
 		cl, _ := state.NewClient(c, state.ClientOptions{})
 		_, err = cl.Query(f.ctx, enginesQuery, nil)
@@ -166,7 +166,7 @@ func TestExitConnectionSlotsRecover(t *testing.T) {
 	mustRefuseExit(t, err)
 	_ = conns[0].Close()
 	f.eventually("connection slot recovery", func() bool {
-		c, err := dialExit(f.ctx, f.offer, kp, share, nil)
+		c, err := dialExit(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
 		if err != nil {
 			return false
 		}

@@ -30,7 +30,7 @@ func TestExitSameCallerRedeemsUnlinkableGrants(t *testing.T) {
 	observed := []exitObservedIdentity{}
 	for range 2 {
 		f.offer = f.offerFor(t, &apppb.ExitEntry{Agent: "gate"})
-		if err := asking.app.addExit(asking.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}); err != nil {
+		if err := asking.app.addExit(asking.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
 			t.Fatal(err)
 		}
 		var added *apppb.Exit

@@ -132,7 +132,7 @@ poll 40 "Exit agents did not become available" exit_ready
 # The listening address 0.0.0.0 is not a dial address. Publish the container's direct address.
 docker exec "$host" vandra endpoint add --dir /home/vandra/exit "http://$(ip_of "$host"):7879" >/dev/null
 docker exec "$host" vandra exit offer --dir /home/vandra/exit --for caller-a --entry claude --entry codex:aaaaaaaaaaaaaaaaaaaaaaaaaa --days 1 >"$work/io/offer"
-device_do "$a" redeem >"$work/redeem.log"
+device_do "$a" redeem -e EXIT_DIAL_ADDRESS="$(ip_of "$host"):7879" >"$work/redeem.log"
 cat "$work/redeem.log"
 device_do "$b" refuse
 for agent in claude codex; do

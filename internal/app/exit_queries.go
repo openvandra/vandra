@@ -40,7 +40,13 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 		if proto.Unmarshal(args, req) != nil {
 			return nil, invalid("malformed Exit")
 		}
-		return nil, q.a.addExit(ctx, req)
+		return nil, q.a.addExit(ctx, req, nil)
+	case "exit.redeem":
+		req := &apppb.RedeemExit{}
+		if proto.Unmarshal(args, req) != nil || req.Invitation == nil {
+			return nil, invalid("malformed Exit redemption")
+		}
+		return nil, q.a.addExit(ctx, req.Invitation, req.DialAddresses)
 	case "exit.remove":
 		req := &apppb.RemoveExit{}
 		if proto.Unmarshal(args, req) != nil || !validID(req.Id) {
@@ -52,6 +58,9 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 				return err
 			}
 			e.Removed, e.ChangedMs = true, time.Now().UnixMilli()
+			if err := tx.Delete(sharePrivate, "exit-dial/"+e.Id); err != nil {
+				return err
+			}
 			return q.a.saveExit(tx, e, nil)
 		})
 		if err == nil {
@@ -68,12 +77,16 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 	return nil, forbidden()
 }
 
-func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
+func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string) error {
 	ctx, finish, err := a.beginExitCall(ctx)
 	if err != nil {
 		return err
 	}
 	defer finish()
+	ctx, err = exitDialContext(ctx, addresses)
+	if err != nil {
+		return err
+	}
 	token, err := checkExitOffer(q.Offer, keywire.TokenInvite)
 	if err != nil {
 		return err
@@ -85,7 +98,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
 	if err != nil {
 		return err
 	}
-	conn, err := dialExit(ctx, q.Offer, kp, q.Offer.Invite, q.InvitePrivate)
+	conn, err := dialExit(ctx, q.Offer, kp, q.Offer.Invite, q.InvitePrivate, addresses)
 	if err != nil {
 		return err
 	}
@@ -94,7 +107,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
 	if err != nil {
 		return err
 	}
-	conn, err = dialExit(ctx, q.Offer, kp, share, nil)
+	conn, err = dialExit(ctx, q.Offer, kp, share, nil, addresses)
 	if err != nil {
 		return err
 	}
@@ -135,6 +148,9 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit) error {
 			return busy()
 		}
 		if err := a.saveExit(tx, e, kp.Private[:]); err != nil {
+			return err
+		}
+		if err := saveExitDialAddresses(tx, e.Id, addresses); err != nil {
 			return err
 		}
 		return saveIDs(tx, exits, append(list, e.Id))

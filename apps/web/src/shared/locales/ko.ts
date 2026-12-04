@@ -29,6 +29,9 @@ export const ko = {
   "exits.usage": "이 노드: {turns}턴 · 입력 토큰 {input}개 · 출력 토큰 {output}개",
   "exits.offer": "초대 코드",
   "exits.disclosure": "호스트는 브리지된 턴을 평문으로 볼 수 있습니다.",
+  "exits.dialAddresses": "로컬 Exit 주소 (선택 사항)",
+  "exits.dialDescription":
+    "이 Exit가 LAN이나 이 컴퓨터에 있는 경우에만 IP:포트 쌍을 쉼표로 구분하여 최대 16개 입력하세요. 예외는 선택한 Node에만 적용되며 다른 사설 주소는 차단됩니다.",
   "exits.remove": "제거",
   "exits.entry": "항목 {count}개",
   "exits.entries": "항목 {count}개",

@@ -47,6 +47,7 @@ export function ExitSettings({
     };
   }, [client]);
   const [code, setCode] = useState("");
+  const [dialAddresses, setDialAddresses] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async (action: () => Promise<unknown>) => {
@@ -76,18 +77,41 @@ export function ExitSettings({
             placeholder="vandra-exit:…"
           />
           <FieldDescription>{t("exits.disclosure")}</FieldDescription>
-          <Button
-            disabled={busy || !code.trim()}
-            onClick={() =>
-              void run(async () => {
-                await addExit(client, code);
-                setCode("");
-              })
-            }
-          >
-            {t("exits.add")}
-          </Button>
         </Field>
+        <Field>
+          <FieldLabel htmlFor="exit-dial-addresses">{t("exits.dialAddresses")}</FieldLabel>
+          <Input
+            id="exit-dial-addresses"
+            aria-describedby="exit-dial-description"
+            value={dialAddresses}
+            onChange={(e) => setDialAddresses(e.target.value)}
+            placeholder="192.168.1.10:7879"
+            maxLength={1024}
+            disabled={busy}
+          />
+          <FieldDescription id="exit-dial-description">
+            {t("exits.dialDescription")}
+          </FieldDescription>
+        </Field>
+        <Button
+          disabled={busy || !code.trim()}
+          onClick={() =>
+            void run(async () => {
+              await addExit(
+                client,
+                code,
+                dialAddresses
+                  .trim()
+                  .split(/[\s,]+/)
+                  .filter(Boolean),
+              );
+              setCode("");
+              setDialAddresses("");
+            })
+          }
+        >
+          {t("exits.add")}
+        </Button>
         <ItemGroup>
           {model.exits
             .filter((e) => !e.removed)
