@@ -201,3 +201,12 @@ func TestDowngradedRelayPrefixCannotReplaceFullList(t *testing.T) {
 		t.Fatal("new legacy edit lost")
 	}
 }
+
+func TestAnOlderNodesCopyKeepsAWorkersOtherNetworks(t *testing.T) {
+	url := "wss://worker.example/"
+	full := SharedRelays{URLs: []string{url}, ChangedMs: 42, Cloudflare: map[string]CloudflareSource{url: {Account: "a", Script: "s", Networks: []string{strings.Repeat("ab", 32)}}}}
+	older := SharedRelays{URLs: full.URLs, ChangedMs: full.ChangedMs, Cloudflare: map[string]CloudflareSource{url: {Account: "a", Script: "s"}}}
+	if relaysNewer(older, full) || !relaysNewer(full, older) {
+		t.Fatal("a copy without the Worker's other Networks won an equal revision")
+	}
+}

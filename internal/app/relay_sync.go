@@ -87,7 +87,19 @@ func relaysNewer(x, y SharedRelays) bool {
 	if len(x.URLs) != len(y.URLs) {
 		return len(x.URLs) > len(y.URLs)
 	}
+	// So does an older Node, which keeps no other Networks of a Worker.
+	if a, b := workerNetworkCount(x), workerNetworkCount(y); a != b {
+		return a > b
+	}
 	return bytes.Compare(relaysSum(x), relaysSum(y)) > 0
+}
+
+func workerNetworkCount(r SharedRelays) int {
+	n := 0
+	for _, c := range r.Cloudflare {
+		n += len(c.Networks)
+	}
+	return n
 }
 
 func sameRelays(x, y SharedRelays) bool {
