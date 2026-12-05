@@ -4,8 +4,8 @@ go 1.27
 
 require (
 	github.com/Bowl42/hark v0.0.0-20261123115619-5bd6654a59c6
-	github.com/Bowl42/keywire/go v0.6.1
-	github.com/Bowl42/keywire/go/state/sqlitestore v0.6.1
+	github.com/Bowl42/keywire/go v0.6.2
+	github.com/Bowl42/keywire/go/state/sqlitestore v0.6.2
 	github.com/Bowl42/modelwire v0.4.0
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/charmbracelet/x/ansi v0.11.7

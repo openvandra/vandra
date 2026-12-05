@@ -5,5 +5,5 @@ allowBuilds:
   esbuild: false
   workerd: false
 minimumReleaseAgeExclude:
-  - "@bowl42/keywire-relay-cloudflare@0.6.1"
-  - "@bowl42/keywire@0.6.1"
+  - "@bowl42/keywire-relay-cloudflare@0.6.2"
+  - "@bowl42/keywire@0.6.2"

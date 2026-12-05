@@ -24,18 +24,18 @@ importers:
   apps/relay-worker:
     dependencies:
       '@bowl42/keywire':
-        specifier: 0.6.1
-        version: 0.6.1
+        specifier: 0.6.2
+        version: 0.6.2
       '@bowl42/keywire-relay-cloudflare':
-        specifier: 0.6.1
-        version: 0.6.1(@bowl42/keywire@0.6.1)
+        specifier: 0.6.2
+        version: 0.6.2(@bowl42/keywire@0.6.2)
     devDependencies:
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6
       wrangler:
         specifier: ^4.164.0
-        version: 4.164.0(@cloudflare/workers-types@5.20261117.1)(@types/node@26.6.6)
+        version: 4.164.0(@types/node@26.6.6)
 
   apps/web:
     dependencies:
@@ -43,8 +43,8 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@bowl42/keywire':
-        specifier: 0.6.1
-        version: 0.6.1
+        specifier: 0.6.2
+        version: 0.6.2
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -155,8 +155,8 @@ importers:
   packages/app:
     dependencies:
       '@bowl42/keywire':
-        specifier: 0.6.1
-        version: 0.6.1
+        specifier: 0.6.2
+        version: 0.6.2
       '@bufbuild/protobuf':
         specifier: ^2.16.0
         version: 2.16.0
@@ -404,13 +404,13 @@ packages:
   '@blazediff/core@1.10.0':
     resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
 
-  '@bowl42/keywire-relay-cloudflare@0.6.1':
-    resolution: {integrity: sha512-5WGH8Vdhu/uiGjMmo6qvU5W5sA78hrSAZlzzYSltCO2Ni45BI9N8RutGnYXSkOwIvUC7jkFT5wK5CZYxHyS0DA==}
+  '@bowl42/keywire-relay-cloudflare@0.6.2':
+    resolution: {integrity: sha512-J2820YeSC6NcL7sci0rxTt8mGUhtc0fPr/EXAJnPRWXPMoSMqNYKaHl9r583Gul1tMJRiv8zfM/KwwQhNF6VGQ==}
     peerDependencies:
-      '@bowl42/keywire': ^0.6.1
+      '@bowl42/keywire': ^0.6.2
 
-  '@bowl42/keywire@0.6.1':
-    resolution: {integrity: sha512-HwpiSM/yTevwomi8Qr558brjntFTf1slKilS2pySUxdE7nddskvqevg5NvO/BptRopAKFSjR96IoOziVHbHuzg==}
+  '@bowl42/keywire@0.6.2':
+    resolution: {integrity: sha512-nDS9tT7/T0C0VEwdlr4x77jXnzzYtPVIJfPC2ZNEzsXox045mnKvBtPF5eqNjuUHvdAtQb0g0/hbY19Zx27Hwg==}
 
   '@bufbuild/protobuf@2.16.0':
     resolution: {integrity: sha512-FWa0sPlqYGJgpTs6OxBRcL/AW4JT0OIO+W1ajerluoTVh8CV0B7XM1qsNCRgnkSCkRCgOICKHRQlY17jrsm0+Q==}
@@ -470,9 +470,6 @@ packages:
     engines: {node: '>=16'}
     cpu: [x64]
     os: [win32]
-
-  '@cloudflare/workers-types@5.20261117.1':
-    resolution: {integrity: sha512-0Qg3kAn8DPRQLaT8ZkqCm6+2/ctc61zdWZqN/1JtlrXV+Db1fNwnjHBLz+/GB/yX+/JgdDAFs+fr8vYyC0w9aw==}
 
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
@@ -3772,11 +3769,11 @@ snapshots:
   '@blazediff/core@1.10.0':
     optional: true
 
-  '@bowl42/keywire-relay-cloudflare@0.6.1(@bowl42/keywire@0.6.1)':
+  '@bowl42/keywire-relay-cloudflare@0.6.2(@bowl42/keywire@0.6.2)':
     dependencies:
-      '@bowl42/keywire': 0.6.1
+      '@bowl42/keywire': 0.6.2
 
-  '@bowl42/keywire@0.6.1':
+  '@bowl42/keywire@0.6.2':
     dependencies:
       '@bufbuild/protobuf': 2.16.0
       '@noble/ciphers': 2.4.0
@@ -3822,9 +3819,6 @@ snapshots:
     optional: true
 
   '@cloudflare/workerd-windows-64@1.20261117.1':
-    optional: true
-
-  '@cloudflare/workers-types@5.20261117.1':
     optional: true
 
   '@cspotcode/source-map-support@0.8.1':
@@ -6808,7 +6802,7 @@ snapshots:
       '@cloudflare/workerd-linux-arm64': 1.20261117.1
       '@cloudflare/workerd-windows-64': 1.20261117.1
 
-  wrangler@4.164.0(@cloudflare/workers-types@5.20261117.1)(@types/node@26.6.6):
+  wrangler@4.164.0(@types/node@26.6.6):
     dependencies:
       '@cloudflare/kv-asset-handler': 0.5.0
       '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261117.1)
@@ -6820,7 +6814,6 @@ snapshots:
       unenv: 2.0.0-rc.24
       workerd: 1.20261117.1
     optionalDependencies:
-      '@cloudflare/workers-types': 5.20261117.1
       fsevents: 2.3.3
     transitivePeerDependencies:
       - '@types/node'
