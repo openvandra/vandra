@@ -1,5 +1,5 @@
 import type { Remote } from "@bowl42/keywire/state";
-import { type Agent, type Engine, exitEngines, listEngines, type Provider } from "@vandra/app";
+import { type Agent, type Engine, type ExitEngines, listEngines, type Provider } from "@vandra/app";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -23,6 +23,9 @@ export interface BridgeMachine {
   // mirrors it: how each is signed in.
   agents?: Agent[];
   limits: PlanLimits;
+  // known is whether it has said what it offers: an Exit once the
+  // Network has listed it, a machine once it has answered.
+  known: boolean;
 }
 
 export interface Bridging {
@@ -68,6 +71,21 @@ export function askEngines(
   ).then(() => undefined);
 }
 
+// exitMachine is Exit id as the picker shows a machine: what it lends and
+// its plans' limits, as the Network last listed them; nothing, and not
+// known, before it has.
+export function exitMachine(id: string, name: string, listed?: ExitEngines): BridgeMachine {
+  return {
+    node: `exit:${id}`,
+    name,
+    os: undefined,
+    engines: listed?.engines?.engines ?? [],
+    agents: [],
+    limits: new Map((listed?.engines?.limits ?? []).map((row) => [row.provider, row])),
+    known: listed?.engines !== undefined,
+  };
+}
+
 // useBridging is how a conversation on Node key bridges to the Network's
 // agents; undefined outside the Network's own workspace.
 export function useBridging(key: string | undefined): Bridging | undefined {
@@ -85,27 +103,13 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       .filter((n) => n.entry.state === "connected")
       .map((n) => ({ key: n.entry.key, client: n.client }));
     setLoading(true);
-    const exitRequests = (
-      models.get(key ?? "")?.exitParticipation?.off === false
-        ? (models.get(key ?? "")?.exits ?? [])
-        : []
-    )
-      .filter((e) => !e.removed)
-      .map(async (e) => {
-        const here = nodes.find((n) => n.entry.key === key);
-        if (!here) return;
-        const list = await exitEngines(here.client, e.id).catch(() => []);
-        if (turn.current === mine) setEngines((now) => new Map(now).set(`exit:${e.id}`, list));
-      });
-    void Promise.all([
-      Promise.all(exitRequests),
-      askEngines(clients, (key, list) => {
-        if (turn.current === mine) setEngines((now) => new Map(now).set(key, list));
-      }),
-    ]).then(() => {
+    // An Exit's offer is not asked here: the Network's Nodes keep it.
+    void askEngines(clients, (key, list) => {
+      if (turn.current === mine) setEngines((now) => new Map(now).set(key, list));
+    }).then(() => {
       if (turn.current === mine) setLoading(false);
     });
-  }, [nodes, models, key]);
+  }, [nodes]);
   const forget = useCallback(() => {
     asked.current = false;
     turn.current++;
@@ -114,7 +118,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
   const here = nodes.find((n) => n.entry.key === key);
   const model = key === undefined ? undefined : models.get(key);
   if (!here || !model) return undefined;
-  const machines = nodes
+  const machines: BridgeMachine[] = nodes
     .filter((n) => n.entry.node)
     .toSorted(
       (a, b) => Number(b === here) - Number(a === here) || a.entry.name.localeCompare(b.entry.name),
@@ -124,6 +128,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       name: entry.name,
       os: entry.os,
       engines: engines.get(entry.key) ?? [],
+      known: engines.has(entry.key),
       agents: models.get(entry.key)?.agents ?? [],
       // An account is one plan wherever it ran; the sign-in stays this machine's.
       limits: networkLimits(
@@ -132,14 +137,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       ),
     }));
   for (const e of model.exits.filter((e) => model.exitParticipation?.off === false && !e.removed)) {
-    machines.push({
-      node: `exit:${e.id}`,
-      name: e.host?.name ?? "Exit",
-      os: undefined,
-      engines: engines.get(`exit:${e.id}`) ?? [],
-      agents: [],
-      limits: new Map(),
-    });
+    machines.push(exitMachine(e.id, e.host?.name ?? "Exit", model.exitEngines.get(e.id)));
   }
   return {
     node: here.entry.node ?? "",

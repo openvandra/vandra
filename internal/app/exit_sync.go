@@ -31,6 +31,10 @@ func (a *App) sharedExits(ctx context.Context, peer keywire.Peer) ([]byte, error
 			if err != nil {
 				return
 			}
+			_ = a.srv.Update(ctx, func(tx state.Tx) error {
+				record.Engines, err = loadExitOffer(tx, e.Id)
+				return err
+			})
 		}
 		out.Exits = append(out.Exits, record)
 	})
@@ -51,10 +55,17 @@ func validateSharedExit(s *apppb.SharedExit) error {
 		}
 	}
 	if e.Removed {
-		if len(s.PrivateKey) != 0 {
+		if len(s.PrivateKey) != 0 || s.Engines != nil {
 			return invalid("removed Exit carries an identity")
 		}
 		return nil
+	}
+	if s.Engines != nil {
+		engines, err := checkSharedExitOffer(e.Id, s.Engines, time.Now())
+		if err != nil {
+			return err
+		}
+		s.Engines = engines
 	}
 	if err := checkExitAddress(e.Host); err != nil {
 		return err
@@ -105,7 +116,16 @@ func (a *App) mergeExit(ctx context.Context, s *apppb.SharedExit) error {
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		e := s.Exit
 		old, err := loadExit(tx, e.Id)
-		if err == nil && (old.Removed || old.ChangedMs >= e.ChangedMs) {
+		if err == nil && old.Removed {
+			return nil
+		}
+		// The listing goes with any copy of the Exit, newer or not.
+		if s.Engines != nil && !e.Removed {
+			if err := mergeExitOffer(tx, s.Engines); err != nil {
+				return err
+			}
+		}
+		if err == nil && old.ChangedMs >= e.ChangedMs {
 			return nil
 		}
 		list, err := ids(tx, exits)
@@ -117,6 +137,11 @@ func (a *App) mergeExit(ctx context.Context, s *apppb.SharedExit) error {
 				return busy()
 			}
 			if err := saveIDs(tx, exits, append(list, e.Id)); err != nil {
+				return err
+			}
+		}
+		if e.Removed {
+			if err := tx.Delete(exitOffers, e.Id); err != nil {
 				return err
 			}
 		}

@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import {
   AgentSchema,
   EngineSchema,
+  ExitEnginesSchema,
   ModelSchema,
   ProviderKind,
   ProviderLimitsSchema,
@@ -18,7 +19,7 @@ import {
   fromBridgeValue,
 } from "./ModelPicker.tsx";
 import { modelsWith } from "./providers.ts";
-import { askEngines } from "./useBridging.ts";
+import { askEngines, exitMachine } from "./useBridging.ts";
 
 const bridge = create(ProviderSchema, {
   id: "r",
@@ -131,7 +132,7 @@ describe("bridges", () => {
 
   it("lists each machine's engines, and picks a bridge to one", () => {
     const groups = bridgeGroups(
-      [{ node: "n2", name: "Tower", engines: [codex], limits: new Map() }],
+      [{ node: "n2", name: "Tower", engines: [codex], limits: new Map(), known: true }],
       { bridge: { node: "n2", engine: "codex", engineProvider: "or" }, model: "x/typed" },
     );
     expect(groups.map((g) => [g.place, g.section, g.label, g.models.map((m) => m.label)])).toEqual([
@@ -161,14 +162,14 @@ describe("bridges", () => {
 
   it("names an agent's own sign-in as its machine does, else by the agent", () => {
     const signedIn = create(AgentSchema, { id: "codex", account: { label: "ChatGPT Plus" } });
-    const machine = { node: "n2", name: "Tower", engines: [codex], limits: new Map() };
+    const machine = { node: "n2", name: "Tower", engines: [codex], limits: new Map(), known: true };
     expect(bridgeGroups([{ ...machine, agents: [signedIn] }])[0]?.label).toBe("ChatGPT Plus");
     expect(bridgeGroups([machine])[0]?.label).toBe("Codex");
   });
 
   it("takes no typed model id for a machine's agent: a bridge runs only what it offers", () => {
     const [own, viaOr] = bridgeGroups([
-      { node: "n2", name: "Tower", engines: [codex], limits: new Map() },
+      { node: "n2", name: "Tower", engines: [codex], limits: new Map(), known: true },
     ]);
     const here = { agent: "claude", provider: "" };
     expect(customTarget({ group: own!.id }, here)).toBe(undefined);
@@ -191,6 +192,21 @@ describe("bridges", () => {
     ]);
     // A model this machine does not know keeps its id.
     expect(chosenBridgeGroup(on, "opus-x", "Tower", [claude]).models[0]?.label).toBe("opus-x");
+  });
+
+  it("shows an Exit's plan as the Network listed it, and nothing known before", () => {
+    const own = create(ProviderLimitsSchema, { provider: "home:claude" });
+    const listed = create(ExitEnginesSchema, {
+      exitId: "x1",
+      engines: { engines: [codex], limits: [own] },
+    });
+    const exit = exitMachine("x1", "Lender", listed);
+    expect(exit.known).toBe(true);
+    expect(
+      bridgeLimits(exit.limits, { node: exit.node, engine: "claude", engineProvider: "" }),
+    ).toBe(own);
+    const unlisted = exitMachine("x1", "Lender");
+    expect([unlisted.known, unlisted.engines, unlisted.limits.size]).toEqual([false, [], 0]);
   });
 
   it("reads a bridge's plan from what its answering machine saw", () => {

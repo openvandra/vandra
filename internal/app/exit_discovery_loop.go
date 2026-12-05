@@ -2,15 +2,22 @@ package app
 
 import (
 	"context"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
-// Discovery timing is independent of routed turns. Three workers bound both
-// concurrent connections and pending work, including unreachable hosts.
+// exitDiscoveryEvery is how often this Node looks whether an Exit is due
+// to be listed; it asks only those that are, and the looking is local.
+const exitDiscoveryEvery = 10 * time.Second
+
+// exitDiscoveryLoop keeps the Network's listings of its Exits fresh: each
+// is asked by one Node for all, as exitDue elects. Three workers bound
+// both concurrent connections and pending work, unreachable hosts too.
 func (a *App) exitDiscoveryLoop(ctx context.Context) {
 	d := &a.exitDiscovery
 	d.mu.Lock()
@@ -36,11 +43,14 @@ func (a *App) exitDiscoveryLoop(ctx context.Context) {
 		for range 3 {
 			workers.Go(func() {
 				for id := range jobs {
-					_, _ = a.refreshExitEngines(ctx, id)
+					_ = a.refreshExitEngines(ctx, id)
 				}
 			})
 		}
 		for _, id := range list {
+			if !a.claimExitListing(ctx, id) {
+				continue
+			}
 			select {
 			case jobs <- id:
 			case <-ctx.Done():
@@ -50,19 +60,12 @@ func (a *App) exitDiscoveryLoop(ctx context.Context) {
 		workers.Wait()
 		d.mu.Lock()
 		for id := range d.entries {
-			found := false
-			for _, live := range list {
-				if live == id {
-					found = true
-					break
-				}
-			}
-			if !found {
+			if !slices.Contains(list, id) {
 				delete(d.entries, id)
 			}
 		}
 		d.mu.Unlock()
-		timer := time.NewTimer(2*time.Minute + time.Duration(rand.Int64N(int64(time.Minute))))
+		timer := time.NewTimer(exitDiscoveryEvery + rand.N(exitDiscoveryEvery/2))
 	wait:
 		for {
 			select {
@@ -73,7 +76,9 @@ func (a *App) exitDiscoveryLoop(ctx context.Context) {
 				timer.Stop()
 				break wait
 			case id := <-refresh:
-				_, _ = a.refreshExitEngines(ctx, id)
+				if a.claimExitListing(ctx, id) {
+					_ = a.refreshExitEngines(ctx, id)
+				}
 			case <-timer.C:
 				break wait
 			}

@@ -61,18 +61,15 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 			if err := tx.Delete(sharePrivate, "exit-dial/"+e.Id); err != nil {
 				return err
 			}
+			if err := tx.Delete(exitOffers, e.Id); err != nil {
+				return err
+			}
 			return q.a.saveExit(tx, e, nil)
 		})
 		if err == nil {
 			_ = os.Remove(q.a.exitKeyPath(req.Id))
 		}
 		return nil, err
-	case "exit.engines":
-		req := &apppb.RemoveExit{}
-		if proto.Unmarshal(args, req) != nil || !validID(req.Id) {
-			return nil, invalid("invalid Exit id")
-		}
-		return q.a.refreshExitEngines(ctx, req.Id)
 	}
 	return nil, forbidden()
 }
@@ -116,13 +113,18 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 	if err != nil {
 		return err
 	}
+	asked := time.Now()
 	b, err := cl.Query(ctx, enginesQuery, nil)
 	if err != nil {
 		return err
 	}
-	engines := &apppb.Engines{}
-	if proto.Unmarshal(b, engines) != nil || len(engines.Engines) > maxExitEntries {
+	listed := &apppb.Engines{}
+	if len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil {
 		return invalid("invalid Exit engines")
+	}
+	engines, err := checkExitEngines(listed, time.Now())
+	if err != nil {
+		return err
 	}
 	e := &apppb.Exit{Id: uri.NewID().String(), Host: q.Offer, Share: share, ChangedMs: time.Now().UnixMilli()}
 	for _, engine := range engines.Engines {
@@ -130,9 +132,6 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 			e.Providers = append(e.Providers, &apppb.ExitProvider{Id: exitProviderID(e.Id, engine.Agent, ""), Agent: engine.Agent})
 		}
 		for _, p := range engine.Providers {
-			if p.Kind == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
-				return invalid("Exit offered a bridge")
-			}
 			e.Providers = append(e.Providers, &apppb.ExitProvider{Id: exitProviderID(e.Id, engine.Agent, p.Id), Agent: engine.Agent, Provider: p.Id})
 		}
 	}
@@ -153,11 +152,13 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 		if err := saveExitDialAddresses(tx, e.Id, addresses); err != nil {
 			return err
 		}
+		if err := putMessage(tx, exitOffers, e.Id, &apppb.ExitEngines{ExitId: e.Id, Engines: engines, FetchedMs: asked.UnixMilli(), TriedMs: asked.UnixMilli()}); err != nil {
+			return err
+		}
 		return saveIDs(tx, exits, append(list, e.Id))
 	})
 	if err == nil {
 		a.refreshExitAddresses(ctx, cl, e)
-		a.finishExitDiscovery(e.Id, engines, 0, nil)
 	}
 	return err
 }

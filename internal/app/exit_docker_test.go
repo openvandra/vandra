@@ -162,14 +162,24 @@ func TestExitDevice(t *testing.T) {
 				}
 			}
 		}
-		query, _ := proto.Marshal(&apppb.RemoveExit{Id: host.Id})
-		b, err = cl.Query(ctx, "exit.engines", query)
+		// One of the Network's Nodes lists the Exit for all.
+		listings, err := cl.Subscribe(ctx, exitOffers, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		engines := &apppb.Engines{}
-		if err = proto.Unmarshal(b, engines); err != nil {
-			t.Fatal(err)
+		defer listings.Close()
+		var engines *apppb.Engines
+		for engines == nil {
+			batch, err := listings.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range batch.Rows {
+				rec := &apppb.ExitEngines{}
+				if !row.Deleted && proto.Unmarshal(row.Data, rec) == nil && rec.ExitId == host.Id && rec.Engines != nil {
+					engines = rec.Engines
+				}
+			}
 		}
 		for _, p := range host.Providers {
 			model := ""

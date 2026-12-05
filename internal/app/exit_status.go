@@ -96,22 +96,23 @@ func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 			if err != nil {
 				return err
 			}
-			d := &a.exitDiscovery
-			d.mu.Lock()
-			entry := d.entries[id]
-			d.mu.Unlock()
 			if row.Reachability == "revoked" || row.Reachability == "expired" {
 				out.Exits = append(out.Exits, row)
 				continue
 			}
-			row.Reachability = "unknown"
-			if !entry.checked.IsZero() {
-				row.CheckedMs = entry.checked.UnixMilli()
-				row.Reachability = "unreachable"
+			rec, err := loadExitOffer(tx, id)
+			if err != nil {
+				return err
 			}
-			if entry.verified && time.Since(entry.success) < exitDiscoveryTTL {
-				row.Reachability = "reachable"
-				row.Via = entry.via
+			entry := a.exitEntry(id)
+			fetched := time.UnixMilli(rec.GetFetchedMs())
+			switch {
+			case rec.GetEngines() != nil && time.Since(fetched) < exitDiscoveryTTL && fetched.After(entry.invalid):
+				row.Reachability, row.CheckedMs, row.Via = "reachable", rec.FetchedMs, entry.via
+			case !entry.invalid.IsZero() || rec.GetTriedMs() > 0:
+				row.Reachability, row.CheckedMs = "unreachable", max(entry.invalid.UnixMilli(), rec.GetTriedMs())
+			default:
+				row.Reachability = "unknown"
 			}
 			out.Exits = append(out.Exits, row)
 		}

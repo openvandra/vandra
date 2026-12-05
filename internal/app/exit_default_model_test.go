@@ -57,9 +57,9 @@ func TestATurnThroughAnExitAsksForTheExitsDefault(t *testing.T) {
 		t.Fatalf("runs %q, refused %q", s.GetModel(), refused)
 	}
 	s.Model = ""
-	asking.app.exitDiscovery.mu.Lock()
-	delete(asking.app.exitDiscovery.entries, p.ExitId)
-	asking.app.exitDiscovery.mu.Unlock()
+	if err := asking.srv.Update(asking.ctx, func(tx state.Tx) error { return tx.Delete(exitOffers, p.ExitId) }); err != nil {
+		t.Fatal(err)
+	}
 	if refused := start(); !strings.Contains(refused, "has not said") || s.GetModel() != "" {
 		t.Fatalf("unlisted Exit runs %q, refused %q", s.GetModel(), refused)
 	}

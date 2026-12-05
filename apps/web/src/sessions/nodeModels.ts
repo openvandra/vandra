@@ -20,9 +20,11 @@ import {
   decodeSession,
   decodeSessionUsage,
   decodeShare,
+  EXIT_ENGINES,
   EXIT_GRANTS,
   EXIT_PARTICIPATION,
   EXITS,
+  ExitEnginesSchema,
   ExitGrantSchema,
   ExitParticipationSchema,
   ExitSchema,
@@ -57,6 +59,7 @@ import { nodeSync } from "./nodeSync.ts";
 const decodeExitParticipation = (b: Uint8Array) => fromBinary(ExitParticipationSchema, b);
 const decodeExit = (b: Uint8Array) => fromBinary(ExitSchema, b);
 const decodeExitGrant = (b: Uint8Array) => fromBinary(ExitGrantSchema, b);
+const decodeExitEngines = (b: Uint8Array) => fromBinary(ExitEnginesSchema, b);
 
 // emptyNodeModel is a model of a Node yet to be mirrored. Given the Node's
 // key, the messages written to it are kept until it takes them.
@@ -87,6 +90,9 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
     exitParticipation: undefined as ReturnType<typeof decodeExitParticipation> | undefined,
     exits: [] as ReturnType<typeof decodeExit>[],
     exitGrants: [] as ReturnType<typeof decodeExitGrant>[],
+    // exitEngines are what each Exit lends, by its id, as the Network
+    // last listed it; an Exit missing is not listed yet.
+    exitEngines: new Map<string, ReturnType<typeof decodeExitEngines>>(),
     shares: [] as ReturnType<typeof decodeShare>[],
     reviews: [] as ReturnType<typeof decodeReview>[],
     audit: [] as ReturnType<typeof decodeAuditEvent>[],
@@ -135,6 +141,16 @@ function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: str
     ],
     [EXITS, (rows) => (model.exits = rows.map(decodeExit))],
     [EXIT_GRANTS, (rows) => (model.exitGrants = rows.map(decodeExitGrant))],
+    [
+      EXIT_ENGINES,
+      (rows) =>
+        (model.exitEngines = new Map(
+          rows.map((data) => {
+            const row = decodeExitEngines(data);
+            return [row.exitId, row];
+          }),
+        )),
+    ],
     [SHARES, (rows) => (model.shares = rows.map(decodeShare))],
     [REVIEWS, (rows) => (model.reviews = rows.map(decodeReview))],
     [AUDIT, (rows) => (model.audit = rows.map(decodeAuditEvent))],

@@ -15,6 +15,8 @@ import {
 export * from "./gen/vandra/app/v1/exit_pb.ts";
 export const EXITS = "exits";
 export const EXIT_GRANTS = "exit-grants";
+// EXIT_ENGINES holds what each Exit lends, as the Network last listed it.
+export const EXIT_ENGINES = "exit-engines";
 
 export async function createExitOffer(
   client: Pick<Remote, "query">,
@@ -62,16 +64,6 @@ export async function revokeExitGrant(client: Pick<Remote, "query">, id: Uint8Ar
     toBinary(RevokeExitGrantSchema, create(RevokeExitGrantSchema, { id })),
   );
 }
-export async function exitEngines(client: Pick<Remote, "query">, id: string) {
-  return fromBinary(
-    EnginesSchema,
-    await client.query(
-      "exit.engines",
-      toBinary(RemoveExitSchema, create(RemoveExitSchema, { id })),
-    ),
-  ).engines;
-}
-
 export async function exitStatuses(client: Pick<Remote, "query">) {
   return fromBinary(ExitStatusesSchema, await client.query("exit.status", new Uint8Array())).exits;
 }

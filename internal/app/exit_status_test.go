@@ -41,7 +41,7 @@ func TestExitCallerStatusTracksOnlyItsUsageAndVerifiedReachability(t *testing.T)
 		t.Fatalf("usage: %v", got)
 	}
 	// A failed reachability probe preserves usage and names the evidence time.
-	caller.app.finishExitDiscovery(p.ExitId, nil, 0, errors.New("synthetic offline host"))
+	caller.app.exitFailing(p.ExitId)
 	if got := status(); got.Reachability != "unreachable" || got.CheckedMs == 0 || got.Turns != 1 {
 		t.Fatalf("offline: %v", got)
 	}
@@ -79,7 +79,7 @@ func TestExitCallerRecordsTerminalGrantEvidence(t *testing.T) {
 			}
 			if want == "revoked" {
 				host.change(t, keywire.Peer{Guest: &keywire.GuestPeer{Share: token.Share}}, func(g *apppb.ExitGrant) { g.Revoked = true })
-				_, _ = caller.app.refreshExitEngines(caller.ctx, e.Id)
+				_ = caller.app.refreshExitEngines(caller.ctx, e.Id)
 			} else {
 				e.ChangedMs = time.Now().UnixMilli()
 				e.Share, err = host.net.SignShare(token.Share, token.Grantee, token.Grant, time.Now().Add(20*time.Millisecond))
@@ -92,7 +92,7 @@ func TestExitCallerRecordsTerminalGrantEvidence(t *testing.T) {
 			// A later failed probe and usage update cannot erase terminal evidence.
 			caller.app.recordExitGrantState(caller.ctx, e, errors.New("offline"))
 			caller.app.recordExitUsage(e.Id, &apppb.BridgeUsage{Output: 1})
-			caller.app.finishExitDiscovery(e.Id, nil, 0, errors.New("offline"))
+			caller.app.exitFailing(e.Id)
 			b, err := caller.app.exitStatuses(caller.ctx)
 			if err != nil {
 				t.Fatal(err)

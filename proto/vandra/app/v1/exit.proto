@@ -4,6 +4,8 @@ package vandra.app.v1;
 
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
+import "vandra/app/v1/bridge.proto";
+
 // ExitEntry lends an agent's own sign-in (empty provider), or a host provider.
 message ExitEntry {
   string agent = 1;
@@ -83,6 +85,25 @@ message SharedExits {
 message SharedExit {
   Exit exit = 1;
   bytes private_key = 2;
+  // engines is what the Network last learned the Exit lends; absent
+  // until a Node has asked it.
+  ExitEngines engines = 3;
+}
+
+// ExitEngines is what an Exit lends, as one of the borrowing Network's
+// Nodes last had it listed: kept in collection "exit-engines" under the
+// Exit's id and shared among the Network's Nodes, so that one asks the
+// Exit for all.
+message ExitEngines {
+  string exit_id = 1;
+  // engines are as the Exit listed them, checked; with its plan limits.
+  Engines engines = 2;
+  // fetched_ms is when the listing that gave engines was asked for; zero
+  // while none has succeeded.
+  int64 fetched_ms = 3;
+  // tried_ms is when a Node last set out to ask: the others leave the
+  // Exit to it for a while.
+  int64 tried_ms = 4;
 }
 
 // ExitStatus is this caller Node's usage and last verified host reachability.

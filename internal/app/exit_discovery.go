@@ -11,14 +11,33 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const exitDiscoveryTTL = 5 * time.Minute
+const (
+	// exitDiscoveryTTL is how long a listing is routed to.
+	exitDiscoveryTTL = 5 * time.Minute
+	// exitOfferFresh is how long a listing is not asked for again.
+	exitOfferFresh = 2 * time.Minute
+	// exitTryHold is how long the others leave an Exit to the Node that
+	// set out to ask it, and how long after a failed attempt the next is.
+	exitTryHold = time.Minute
+	// exitRankStagger is how much longer each Node in an Exit's order
+	// waits than the one before it, so that the first's attempt reaches
+	// the others before they would make theirs. Past maxExitRank, all
+	// wait alike.
+	exitRankStagger = 30 * time.Second
+	maxExitRank     = 8
+	// exitListTimeout bounds one listing, connecting included: a slow
+	// link takes seconds to connect.
+	exitListTimeout = 20 * time.Second
+)
 
+// exitDiscoveryEntry is this Node's own view of an Exit, which the
+// Network's shared listing does not carry.
 type exitDiscoveryEntry struct {
-	engines    *apppb.Engines
-	success    time.Time
-	checked    time.Time
-	verified   bool
-	generation uint64
+	// invalid is when this Node last found the Exit failing: a listing
+	// asked for before is not routed to from here.
+	invalid time.Time
+	// nudged is when this Node last needed a newer listing at once.
+	nudged time.Time
 	// via is the relay the last connection went through; empty if direct.
 	via string
 }
@@ -31,97 +50,44 @@ type exitDiscovery struct {
 	wake    chan struct{}
 }
 
+// cachedExitEngines is Exit id's listing while it is routed to: fresh,
+// and not asked for before this Node last found the Exit failing.
 func (a *App) cachedExitEngines(ctx context.Context, id string) *apppb.Engines {
 	if a.exitOff.Load() {
 		return nil
 	}
 	var e *apppb.Exit
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err }); err != nil || e.Removed {
+	var rec *apppb.ExitEngines
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		var err error
+		if e, err = loadExit(tx, id); err != nil {
+			return err
+		}
+		rec, err = loadExitOffer(tx, id)
+		return err
+	}); err != nil || e.Removed || rec.GetEngines() == nil {
 		return nil
 	}
 	if _, err := keywire.VerifyToken(e.Share, keywire.NetworkID(e.Host.Network), time.Now(), Domain); err != nil {
 		return nil
 	}
-	d := &a.exitDiscovery
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	c := d.entries[id]
-	if !c.verified || time.Since(c.success) >= exitDiscoveryTTL {
+	fetched := time.UnixMilli(rec.FetchedMs)
+	if time.Since(fetched) >= exitDiscoveryTTL || !fetched.After(a.exitEntry(id).invalid) {
 		return nil
 	}
-	return c.engines
+	return rec.Engines
 }
 
-func (a *App) invalidateExitDiscovery(id string) {
+func (a *App) exitEntry(id string) exitDiscoveryEntry {
 	d := &a.exitDiscovery
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.entries == nil {
-		return
-	}
-	c, ok := d.entries[id]
-	if !ok {
-		return
-	}
-	c.verified = false
-	c.generation++
-	d.entries[id] = c
-	if d.refresh != nil {
-		select {
-		case d.refresh <- id:
-		default:
-		}
-	}
+	return d.entries[id]
 }
 
-func (a *App) refreshExitEngines(ctx context.Context, id string) ([]byte, error) {
-	if a.exitOff.Load() {
-		return nil, exitUnavailable()
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	var e *apppb.Exit
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err }); err != nil {
-		return nil, err
-	}
-	if e.Removed {
-		a.invalidateExitDiscovery(id)
-		return nil, forbidden()
-	}
-	d := &a.exitDiscovery
-	d.mu.Lock()
-	if d.slots == nil {
-		d.slots = make(chan struct{}, 3)
-	}
-	slots := d.slots
-	generation := d.entries[id].generation
-	d.mu.Unlock()
-	select {
-	case slots <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	defer func() { <-slots }()
-	cl, closeConn, err := a.exitClient(ctx, id)
-	var b []byte
-	if err == nil {
-		b, err = cl.Query(ctx, enginesQuery, nil)
-		closeConn()
-	}
-	engines := &apppb.Engines{}
-	if err == nil {
-		err = proto.Unmarshal(b, engines)
-		if err == nil && len(engines.Engines) > maxExitEntries {
-			err = invalid("invalid Exit engines")
-		}
-	}
-	a.recordExitGrantState(ctx, e, err)
-	a.finishExitDiscovery(id, engines, generation, err)
-	return b, err
-}
-
-// noteExitVia records the path the last connection to Exit id took.
-func (a *App) noteExitVia(id, via string) {
+// changeExitEntry changes this Node's view of Exit id; the views stay
+// bounded as Exits are added and removed between the loop's prunings.
+func (a *App) changeExitEntry(id string, change func(*exitDiscoveryEntry)) {
 	d := &a.exitDiscovery
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -130,35 +96,170 @@ func (a *App) noteExitVia(id, via string) {
 	}
 	c, ok := d.entries[id]
 	if !ok && len(d.entries) >= maxExits {
-		return
+		for old := range d.entries {
+			delete(d.entries, old)
+			break
+		}
 	}
-	c.via = via
+	change(&c)
 	d.entries[id] = c
 }
 
-func (a *App) finishExitDiscovery(id string, engines *apppb.Engines, generation uint64, err error) {
+// exitFailing stops routing to Exit id on a listing asked for before now.
+func (a *App) exitFailing(id string) {
+	now := time.Now()
+	a.changeExitEntry(id, func(c *exitDiscoveryEntry) { c.invalid = now })
+}
+
+// invalidateExitDiscovery stops routing to Exit id on its listing, and
+// has it listed again soon.
+func (a *App) invalidateExitDiscovery(id string) {
+	now := time.Now()
+	a.changeExitEntry(id, func(c *exitDiscoveryEntry) { c.invalid, c.nudged = now, now })
+	a.askExitModels(id)
+}
+
+// askExitModels has Exit id listed again soon, without waiting for it,
+// unless another Node is already asking.
+func (a *App) askExitModels(id string) {
+	now := time.Now()
+	a.changeExitEntry(id, func(c *exitDiscoveryEntry) { c.nudged = now })
 	d := &a.exitDiscovery
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.entries == nil {
-		d.entries = make(map[string]exitDiscoveryEntry)
+	if d.refresh != nil {
+		select {
+		case d.refresh <- id:
+		default:
+		}
 	}
-	c := d.entries[id]
-	if c.generation == generation {
-		c.verified = err == nil
-		c.checked = time.Now()
+}
+
+// noteExitVia records the path the last connection to Exit id took.
+func (a *App) noteExitVia(id, via string) {
+	a.changeExitEntry(id, func(c *exitDiscoveryEntry) { c.via = via })
+}
+
+// exitDue says whether this Node, rank-th in Exit's order for rec,
+// asks the Exit now: once no listing is fresh, or none is newer than
+// this Node's need (nudged), unless another attempt still has its time.
+// born is when the Exit was added, from when one never listed is due.
+func exitDue(rec *apppb.ExitEngines, born, nudged time.Time, rank int, now time.Time) bool {
+	tried := time.UnixMilli(rec.GetTriedMs())
+	pending := rec.GetTriedMs() > rec.GetFetchedMs()
+	if pending && now.Before(tried.Add(exitTryHold)) && !nudged.After(tried) {
+		return false
+	}
+	if !nudged.IsZero() && nudged.UnixMilli() >= rec.GetFetchedMs() && nudged.After(tried) {
+		return true
+	}
+	stale := born
+	if rec.GetFetchedMs() > 0 {
+		stale = time.UnixMilli(rec.FetchedMs).Add(exitOfferFresh)
+	}
+	if pending && tried.Add(exitTryHold).After(stale) {
+		stale = tried.Add(exitTryHold)
+	}
+	return !now.Before(stale.Add(time.Duration(min(rank, maxExitRank)) * exitRankStagger))
+}
+
+// claimExitListing says whether this Node asks Exit id now, and if so
+// tells the Network it does.
+func (a *App) claimExitListing(ctx context.Context, id string) bool {
+	self, others := "", []string(nil)
+	if a.Nodes != nil {
+		_, node := a.Nodes.Self()
+		self = node.String()
+		for _, n := range a.Nodes.Others() {
+			others = append(others, n.ID.String())
+		}
+	}
+	nudged := a.exitEntry(id).nudged
+	claimed := false
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		e, err := loadExit(tx, id)
+		if err != nil || e.Removed {
+			return err
+		}
+		rec, err := loadExitOffer(tx, id)
+		if err != nil {
+			return err
+		}
+		if rec == nil {
+			rec = &apppb.ExitEngines{ExitId: id}
+		}
+		// The order changes with each attempt, so that a Node that cannot
+		// reach the Exit is not always the first to try.
+		rank := exitRank(id+"/"+time.UnixMilli(rec.TriedMs).String(), self, others)
+		now := time.Now()
+		if !exitDue(rec, time.UnixMilli(e.ChangedMs), nudged, rank, now) {
+			return nil
+		}
+		claimed = true
+		rec.TriedMs = now.UnixMilli()
+		return putMessage(tx, exitOffers, id, rec)
+	})
+	return err == nil && claimed
+}
+
+// refreshExitEngines asks Exit id what it lends, and keeps it for the
+// Network.
+func (a *App) refreshExitEngines(ctx context.Context, id string) error {
+	if a.exitOff.Load() {
+		return exitUnavailable()
+	}
+	ctx, cancel := context.WithTimeout(ctx, exitListTimeout)
+	defer cancel()
+	var e *apppb.Exit
+	if err := a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err }); err != nil {
+		return err
+	}
+	if e.Removed {
+		return forbidden()
+	}
+	d := &a.exitDiscovery
+	d.mu.Lock()
+	if d.slots == nil {
+		d.slots = make(chan struct{}, 3)
+	}
+	slots := d.slots
+	d.mu.Unlock()
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-slots }()
+	asked := time.Now()
+	cl, closeConn, err := a.exitClient(ctx, id)
+	var engines *apppb.Engines
+	if err == nil {
+		var b []byte
+		b, err = cl.Query(ctx, enginesQuery, nil)
+		closeConn()
+		listed := &apppb.Engines{}
+		if err == nil && (len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil) {
+			err = invalid("invalid Exit engines")
+		}
 		if err == nil {
-			c.engines = engines
-			c.success = time.Now()
+			engines, err = checkExitEngines(listed, time.Now())
 		}
-		// Removed entries are pruned by the loop; keep the cache bounded even
-		// across repeated add/remove operations between timer ticks.
-		if _, ok := d.entries[id]; !ok && len(d.entries) >= maxExits {
-			for old := range d.entries {
-				delete(d.entries, old)
-				break
-			}
-		}
-		d.entries[id] = c
 	}
+	a.recordExitGrantState(ctx, e, err)
+	if err != nil {
+		a.exitFailing(id)
+		return err
+	}
+	return a.keepExitOffer(ctx, id, engines, asked)
+}
+
+// keepExitOffer keeps engines as Exit id listed them when asked, unless
+// a listing asked for later is kept already.
+func (a *App) keepExitOffer(ctx context.Context, id string, engines *apppb.Engines, asked time.Time) error {
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		if e, err := loadExit(tx, id); err != nil || e.Removed {
+			return err
+		}
+		return mergeExitOffer(tx, &apppb.ExitEngines{ExitId: id, Engines: engines, FetchedMs: asked.UnixMilli(), TriedMs: asked.UnixMilli()})
+	})
 }

@@ -32,7 +32,7 @@ func TestExitParticipationRefusesBorrowingAndCancelsCalls(t *testing.T) {
 	if _, _, err := f.app.exitClient(f.ctx, p.ExitId); rejected(err) != "unavailable" {
 		t.Fatalf("off dial: %v", err)
 	}
-	if _, err := f.app.refreshExitEngines(f.ctx, p.ExitId); rejected(err) != "unavailable" {
+	if err := f.app.refreshExitEngines(f.ctx, p.ExitId); rejected(err) != "unavailable" {
 		t.Fatalf("off discovery: %v", err)
 	}
 	if _, err := f.app.openBridge(f.ctx, &apppb.OpenBridge{Node: "exit:" + p.ExitId, Engine: p.Engine}); rejected(err) != "unavailable" {

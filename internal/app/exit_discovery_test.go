@@ -23,17 +23,21 @@ func TestExitRoutingUsesDiscoverySnapshot(t *testing.T) {
 			// discovery loop to contact the host in the background.
 			asking.stop()
 			p := addRouterExit(t, f, asking)
-			d := &asking.app.exitDiscovery
-			d.mu.Lock()
-			c := d.entries[p.ExitId]
 			switch mode {
 			case "unverified":
-				c.verified = false
+				asking.app.exitFailing(p.ExitId)
 			case "stale":
-				c.success = time.Now().Add(-exitDiscoveryTTL)
+				if err := asking.srv.Update(asking.ctx, func(tx state.Tx) error {
+					rec, err := loadExitOffer(tx, p.ExitId)
+					if err != nil {
+						return err
+					}
+					rec.FetchedMs = time.Now().Add(-exitDiscoveryTTL).UnixMilli()
+					return putMessage(tx, exitOffers, p.ExitId, rec)
+				}); err != nil {
+					t.Fatal(err)
+				}
 			}
-			d.entries[p.ExitId] = c
-			d.mu.Unlock()
 			// A successfully discovered but now unreachable host cannot delay routing.
 			// Any query made by routing would fail, excluding the verified candidate.
 			var queries atomic.Int32
@@ -105,7 +109,7 @@ func TestExitDiscoveryFailureInvalidatesSnapshot(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(asking.ctx, 100*time.Millisecond)
 	defer cancel()
-	if _, err := asking.app.refreshExitEngines(ctx, p.ExitId); err == nil {
+	if err := asking.app.refreshExitEngines(ctx, p.ExitId); err == nil {
 		t.Fatal("unreachable host verified")
 	}
 	if asking.app.cachedExitEngines(asking.ctx, p.ExitId) != nil {

@@ -127,7 +127,11 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		if p.GetExitId() != "" {
 			// Only what the Exit offers, once it has said: a bridge runs no
 			// model it does not list.
-			if offered, known := a.exitOffered(p); known {
+			offered, known, err := exitOffered(tx, p)
+			if err != nil {
+				return err
+			}
+			if known {
 				if model == "" {
 					model = namedDefault(offered)
 				}

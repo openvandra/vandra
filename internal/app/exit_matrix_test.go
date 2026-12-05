@@ -79,7 +79,6 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		"exit.add",
 		"exit.redeem",
 		"exit.remove",
-		"exit.engines",
 		"exits.shared",
 		"share.invite",
 		"share.revoke",
