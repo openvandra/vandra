@@ -53,7 +53,7 @@ it("manages the Worker of the token this Node holds", () => {
 
 it("offers to connect only with room on the list and no working Worker held", () => {
   expect(cloudflareOffer(relays([]))).toEqual({ connect: true, unlisted: false, pending: false });
-  expect(cloudflareOffer(relays([manual, manual, manual])).connect).toBe(false);
+  expect(cloudflareOffer(relays([manual, manual])).connect).toBe(false);
   expect(cloudflareOffer(relays([], { available: false })).connect).toBe(false);
   expect(
     cloudflareOffer(relays([worker(here)], { connected: true, state: CloudflareState.DONE })),
@@ -65,7 +65,7 @@ it("offers to connect only with room on the list and no working Worker held", ()
   // A revoked token can be replaced, even with the list full of its Worker and others.
   expect(
     cloudflareOffer(
-      relays([manual, manual, worker(here)], { connected: true, state: CloudflareState.FAILED }),
+      relays([manual, worker(here)], { connected: true, state: CloudflareState.FAILED }),
     ).connect,
   ).toBe(true);
   // A Worker removed from the list on another Node can still be disconnected here.

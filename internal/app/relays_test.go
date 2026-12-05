@@ -98,7 +98,7 @@ func TestRelaysQueries(t *testing.T) {
 func TestRelaysQueriesRejectMalformedAndUnavailable(t *testing.T) {
 	r := &testRelays{}
 	a := &App{Relays: r}
-	many, _ := proto.Marshal(&apppb.SetRelays{Urls: []string{"ws://a", "ws://b", "ws://c", "ws://d"}})
+	many, _ := proto.Marshal(&apppb.SetRelays{Urls: []string{"ws://a", "ws://b", "ws://c"}})
 	for _, args := range [][]byte{{0xff}, many} {
 		if _, err := (relayQuery{a: a, set: true}).Query(context.Background(), keywire.Peer{}, args); err == nil {
 			t.Fatal("invalid query accepted")

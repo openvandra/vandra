@@ -91,7 +91,7 @@ func TestRelaysFromAnotherNodeAreBounded(t *testing.T) {
 	worker := relaySourceRecord(map[string]CloudflareSource{"ws://c": testWorker}, "ws://c")
 	relay := func(url string) *apppb.SharedRelay { return &apppb.SharedRelay{Url: url, Source: manual} }
 	for name, m := range map[string]*apppb.SharedRelays{
-		"too many":            {Relays: []*apppb.SharedRelay{relay("ws://a"), relay("ws://b"), relay("ws://c"), relay("ws://d")}},
+		"too many":            {Relays: []*apppb.SharedRelay{relay("ws://a"), relay("ws://b"), relay("ws://c")}},
 		"too long":            {Relays: []*apppb.SharedRelay{relay("wss://" + strings.Repeat("a", 115))}},
 		"unknown source":      {Relays: []*apppb.SharedRelay{{Url: "ws://a"}}},
 		"a hand-added Worker": {Relays: []*apppb.SharedRelay{{Url: "ws://a", Source: &apppb.RelaySource{Kind: manual.Kind, Cloudflare: worker.Cloudflare}}}},
@@ -107,7 +107,7 @@ func TestRelaysFromAnotherNodeAreBounded(t *testing.T) {
 			t.Errorf("took a list %s", name)
 		}
 	}
-	b, _ := proto.Marshal(&apppb.SharedRelays{Relays: []*apppb.SharedRelay{relay("ws://a"), relay("ws://b"), {Url: "ws://c", Source: worker}}, ChangedMs: now.UnixMilli()})
+	b, _ := proto.Marshal(&apppb.SharedRelays{Relays: []*apppb.SharedRelay{relay("ws://a"), {Url: "ws://c", Source: worker}}, ChangedMs: now.UnixMilli()})
 	if s, err := readSharedRelays(b, now); err != nil || len(s.Cloudflare) != 1 || s.Cloudflare["ws://c"] != testWorker {
 		t.Fatal(s, err)
 	}
@@ -118,9 +118,8 @@ var testWorker = CloudflareSource{Account: strings.Repeat("0a", 16), Script: "va
 func TestADeviceNeitherForgesNorStripsAWorker(t *testing.T) {
 	r := &testRelays{info: RelaysInfo{URLs: []string{"wss://w.example/", "wss://a.example/"}, Cloudflare: map[string]CloudflareSource{"wss://w.example/": testWorker}}}
 	f := &fixture{app: &App{Relays: r, relaysChanged: make(chan struct{}, 1)}, ctx: context.Background()}
-	// Reordered and joined by another: the Worker stays one, the new relay is
-	// added by hand, and a hand-added relay never becomes a Worker.
-	if err := f.setRelays("wss://a.example/", "wss://w.example/", "wss://b.example/"); err != nil {
+	// Reordering retains the Worker source and the hand-added source.
+	if err := f.setRelays("wss://a.example/", "wss://w.example/"); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.RelaysInfo().Cloudflare; len(got) != 1 || got["wss://w.example/"] != testWorker {
@@ -128,7 +127,7 @@ func TestADeviceNeitherForgesNorStripsAWorker(t *testing.T) {
 	}
 	b, _ := relayQuery{a: f.app}.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, nil)
 	var row apppb.Relays
-	if err := proto.Unmarshal(b, &row); err != nil || len(row.Sources) != 3 || row.Sources[1].GetCloudflare().GetAccount() != testWorker.Account || row.Sources[2].GetKind() != apppb.RelaySourceKind_RELAY_SOURCE_KIND_MANUAL {
+	if err := proto.Unmarshal(b, &row); err != nil || len(row.Sources) != 2 || row.Sources[1].GetCloudflare().GetAccount() != testWorker.Account {
 		t.Fatalf("sources shown %v", row.Sources)
 	}
 	// Removed and added back, it is a relay added by hand.

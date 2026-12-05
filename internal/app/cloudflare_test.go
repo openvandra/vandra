@@ -413,7 +413,7 @@ func TestARevokedTokenShowsAndNeverLeaks(t *testing.T) {
 }
 
 func TestConnectRefusalsDeployNothing(t *testing.T) {
-	full := &testRelays{info: RelaysInfo{URLs: []string{"ws://a.example/", "ws://b.example/", "ws://c.example/"}}}
+	full := &testRelays{info: RelaysInfo{URLs: []string{"ws://a.example/", "ws://b.example/"}}}
 	fake := &fakeDeployer{}
 	a := cloudflareNode(t, full, fake)
 	runCloudflare(t, a)

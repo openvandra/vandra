@@ -32,7 +32,7 @@ import {
 import { networkBack } from "./devicesBack.ts";
 import { RelayAddButton, RelayWays } from "./RelayAdd.tsx";
 import { RelaySourceBadge, WorkerRemove } from "./RelayCloudflare.tsx";
-import { moveUp, relayDuration, relayLink, sameRelay } from "./relays.ts";
+import { MAX_RELAYS, moveUp, relayDuration, relayLink, sameRelay } from "./relays.ts";
 import { addLayout } from "./relayWays.ts";
 import { useRoute } from "./route.ts";
 import { useRelays } from "./useRelays.ts";
@@ -55,7 +55,9 @@ export function RelayPage({ client }: { client: Remote }) {
   useEffect(() => {
     if (known) knownItem.current?.scrollIntoView({ block: "nearest" });
   }, [known]);
-  const layout = relays ? addLayout(urls.length + (offer.unlisted ? 1 : 0), 3, fixed) : "none";
+  const layout = relays
+    ? addLayout(urls.length + (offer.unlisted ? 1 : 0), MAX_RELAYS, fixed)
+    : "none";
   const addProps = {
     urls,
     disabled,

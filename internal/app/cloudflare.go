@@ -473,7 +473,7 @@ func withWorker(held SharedRelays, url string, source CloudflareSource, add bool
 		if !add {
 			return held, false, nil
 		}
-		if len(next.URLs) >= maxRelays {
+		if len(next.URLs) >= MaxRelays {
 			return held, false, errRelayListFull
 		}
 		next.URLs = append(next.URLs, url)

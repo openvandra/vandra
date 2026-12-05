@@ -1,4 +1,6 @@
 import { formatNumber } from "../shared/format.ts";
+export const MAX_RELAYS = 2;
+
 export function urlHost(value: string, port = false): string {
   const url = new URL(value);
   return port ? url.host : url.hostname;

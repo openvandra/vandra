@@ -9,6 +9,7 @@ import {
   type Relays,
 } from "@vandra/app";
 import type { MessageKey } from "../shared/messages.ts";
+import { MAX_RELAYS } from "./relays.ts";
 
 // RelayOrigin is where a relay of the list comes from: added by hand, or
 // the Network's Worker. The Worker is managed here when this Node holds the
@@ -41,7 +42,7 @@ export function cloudflareOffer(relays: Relays | undefined): CloudflareOffer {
   });
   if (cf.state === CloudflareState.DEPLOYING)
     return { connect: false, unlisted: false, pending: !listed };
-  const room = relays.urls.length < 3 || listed;
+  const room = relays.urls.length < MAX_RELAYS || listed;
   return {
     connect: cf.available && room && (!cf.connected || cf.state === CloudflareState.FAILED),
     unlisted: cf.connected && !listed,

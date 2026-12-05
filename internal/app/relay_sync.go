@@ -96,8 +96,8 @@ func readSharedRelays(b []byte, now time.Time) (SharedRelays, error) {
 	if m.GetChangedMs() < 0 || m.GetChangedMs() > now.Add(maxRelaySkew).UnixMilli() {
 		return SharedRelays{}, invalid("relay list changed at an impossible time")
 	}
-	if len(m.GetRelays()) > maxRelays {
-		return SharedRelays{}, invalid("at most 3 relay URLs are allowed")
+	if len(m.GetRelays()) > MaxRelays {
+		return SharedRelays{}, invalid("at most 2 relay URLs are allowed")
 	}
 	s := SharedRelays{ChangedMs: m.GetChangedMs()}
 	for _, r := range m.GetRelays() {

@@ -43,7 +43,7 @@ func (q cloudflareConnector) Query(ctx context.Context, peer keywire.Peer, args 
 	if err != nil {
 		return nil, &state.Rejection{Code: "unavailable", Message: "this Node's relays are fixed"}
 	}
-	if len(held.URLs) >= maxRelays && !hasWorker(held) {
+	if len(held.URLs) >= MaxRelays && !hasWorker(held) {
 		return nil, invalid("the relay list is full")
 	}
 	if !a.cf.claim() {

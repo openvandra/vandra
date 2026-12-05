@@ -102,7 +102,7 @@ func TestRelaysFixedAndPersistenceFailure(t *testing.T) {
 
 func TestRelaysValidation(t *testing.T) {
 	for _, urls := range [][]string{
-		{"ws://a", "ws://b", "ws://c", "ws://d"},
+		{"ws://a", "ws://b", "ws://c"},
 		{"https://relay.example/"}, {"ws://"}, {"ws://a b"}, {"ws://é"},
 		{"wss://" + strings.Repeat("a", 115)}, {"ws://relay.example/", "ws://relay.example/"},
 		{"ws://user:password@relay.example/"}, {"ws://relay.example/#fragment"},
@@ -150,5 +150,36 @@ func TestRelaysPublishedAndReplaced(t *testing.T) {
 		if !reflect.DeepEqual(p.id.Roster.Records(), records) {
 			t.Fatal("unchanged relay setting signed again")
 		}
+	}
+}
+
+func TestPreviouslyAcceptedThreeRelaysKeepFirstTwo(t *testing.T) {
+	dir := t.TempDir()
+	third := "wss://third.example/"
+	data := `{"urls":["wss://first.example/","wss://second.example/","wss://third.example/"],"changed_ms":7,"cloudflare":{"wss://third.example/":{"account":"synthetic","script":"relay"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "relays.json"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := newRelaysManager(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.URLs(); !slices.Equal(got, []string{"wss://first.example/", "wss://second.example/"}) {
+		t.Fatalf("recovered relays: %v", got)
+	}
+	held, err := m.SharedRelays()
+	if err != nil || held.ChangedMs != 7 || len(held.Cloudflare) != 0 {
+		t.Fatalf("recovered metadata: %+v, %v", held, err)
+	}
+	if _, err = m.SetRelays(app.SharedRelays{URLs: append(m.URLs(), third)}); err == nil || !strings.Contains(err.Error(), "at most 2") {
+		t.Fatalf("third relay accepted: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "relays.json"))
+	if err != nil || strings.Contains(string(b), third) {
+		t.Fatalf("third relay retained on disk: %s, %v", b, err)
+	}
+	restarted, err := newRelaysManager(dir, nil)
+	if err != nil || !slices.Equal(restarted.URLs(), m.URLs()) {
+		t.Fatalf("restart lost recovered list: %v", err)
 	}
 }

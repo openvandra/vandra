@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,8 +33,8 @@ type cloudflareRelay struct {
 
 // ValidateRelays validates external relay URLs, in dialing order.
 func ValidateRelays(urls []string) ([]string, error) {
-	if len(urls) > 3 {
-		return nil, errors.New("at most 3 relay URLs are allowed")
+	if len(urls) > app.MaxRelays {
+		return nil, errors.New("at most 2 relay URLs are allowed")
 	}
 	out := make([]string, 0, len(urls))
 	for _, raw := range urls {
@@ -79,6 +80,15 @@ func loadRelays(dir string) (app.SharedRelays, error) {
 	if settings.ChangedMs < 0 {
 		return app.SharedRelays{}, errors.New("node: malformed relay settings: negative change time")
 	}
+	// Recover the previously accepted three-relay setting before publishing it:
+	// keywire otherwise rejects the whole list and registers at no relays.
+	trimmed := len(settings.URLs) == 3
+	if trimmed {
+		for _, url := range settings.URLs[app.MaxRelays:] {
+			delete(settings.Cloudflare, url)
+		}
+		settings.URLs = settings.URLs[:app.MaxRelays]
+	}
 	urls, err := ValidateRelays(settings.URLs)
 	if err != nil {
 		return app.SharedRelays{}, err
@@ -92,6 +102,12 @@ func loadRelays(dir string) (app.SharedRelays, error) {
 			shared.Cloudflare = map[string]app.CloudflareSource{}
 		}
 		shared.Cloudflare[url] = app.CloudflareSource{Account: c.Account, Script: c.Script}
+	}
+	if trimmed {
+		if err := saveRelays(dir, shared); err != nil {
+			return app.SharedRelays{}, fmt.Errorf("saving two-relay limit: %w", err)
+		}
+		slog.Warn("Relay list exceeded keywire's two-relay limit; kept the first two and saved the setting")
 	}
 	return shared, nil
 }
