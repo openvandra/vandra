@@ -27,6 +27,7 @@ type ExitHost interface {
 	Offer(context.Context, *apppb.CreateExitOffer, []ExitProvider) ([]byte, error)
 	Grants(context.Context) ([]*apppb.ExitGrant, error)
 	Revoke(context.Context, []byte) error
+	SetExpiry(context.Context, *apppb.SetExitGrantExpiry) error
 }
 
 func (a *App) ExitProviders(ctx context.Context) ([]ExitProvider, error) {
@@ -85,6 +86,9 @@ func (a *App) exitHostLoop(ctx context.Context) {
 }
 
 func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]byte, error) {
+	if q.NoExpiry && q.ExpiresMs != 0 {
+		return nil, invalid("an offer with no expiry names no end")
+	}
 	a.exitMu.Lock()
 	defer a.exitMu.Unlock()
 	if a.exitOff.Load() || a.ExitHost == nil {
@@ -99,6 +103,23 @@ func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]
 		err = a.refreshExitGrants(ctx)
 	}
 	return code, err
+}
+
+// setExitGrantExpiry has an existing grant end then, or not until revoked.
+func (a *App) setExitGrantExpiry(ctx context.Context, q *apppb.SetExitGrantExpiry) error {
+	now := time.Now()
+	if len(q.Id) != 16 || q.NoExpiry && q.ExpiresMs != 0 || !q.NoExpiry && (q.ExpiresMs <= now.UnixMilli() || q.ExpiresMs > now.Add(exit.MaxGrantLifetime).UnixMilli()) {
+		return invalid("choose 1 to 366 days or no expiry")
+	}
+	a.exitMu.Lock()
+	defer a.exitMu.Unlock()
+	if a.exitOff.Load() || a.ExitHost == nil {
+		return exitUnavailable()
+	}
+	if err := a.ExitHost.SetExpiry(ctx, q); err != nil {
+		return err
+	}
+	return a.refreshExitGrants(ctx)
 }
 
 func (a *App) hostedExitEngines(ctx context.Context) ([]byte, error) {

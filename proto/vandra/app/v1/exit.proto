@@ -15,6 +15,8 @@ message ExitEntry {
 message ExitGrant {
   bytes id = 1;
   repeated ExitEntry entries = 2;
+  // expires_ms is when the grant ends; the largest int64 for a grant the
+  // lender chose to have none, which an older reader takes as far off.
   int64 expires_ms = 3;
   int64 redeem_by_ms = 4;
   bytes caller = 5;
@@ -27,8 +29,20 @@ message ExitGrant {
 
 message CreateExitOffer {
   repeated ExitEntry entries = 1;
+  // expires_ms is when the grant ends, unless no_expiry.
   int64 expires_ms = 2;
   string label = 4;
+  // no_expiry is the lender's choice of a grant that does not end until
+  // revoked; expires_ms is then zero.
+  bool no_expiry = 5;
+}
+
+// Query "exit.expiry" sets when an existing grant ends, in place: its
+// borrower keeps it without being invited again.
+message SetExitGrantExpiry {
+  bytes id = 1;
+  int64 expires_ms = 2;
+  bool no_expiry = 3;
 }
 
 message ExitOffer {
@@ -118,6 +132,9 @@ message ExitStatus {
   // via is, while reachable, the relay this Node's last connection to the
   // Exit went through; empty when it went direct.
   string via = 7;
+  // expires_ms is when the grant ends as its share says; the largest
+  // int64 when it does not, zero when not known.
+  int64 expires_ms = 8;
 }
 
 message ExitStatuses {

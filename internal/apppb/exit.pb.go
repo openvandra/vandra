@@ -75,17 +75,19 @@ func (x *ExitEntry) GetProvider() string {
 }
 
 type ExitGrant struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Entries       []*ExitEntry           `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
-	ExpiresMs     int64                  `protobuf:"varint,3,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
-	RedeemByMs    int64                  `protobuf:"varint,4,opt,name=redeem_by_ms,json=redeemByMs,proto3" json:"redeem_by_ms,omitempty"`
-	Caller        []byte                 `protobuf:"bytes,5,opt,name=caller,proto3" json:"caller,omitempty"`
-	Revoked       bool                   `protobuf:"varint,6,opt,name=revoked,proto3" json:"revoked,omitempty"`
-	Turns         uint64                 `protobuf:"varint,7,opt,name=turns,proto3" json:"turns,omitempty"`
-	InputTokens   int64                  `protobuf:"varint,8,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	OutputTokens  int64                  `protobuf:"varint,9,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	Label         string                 `protobuf:"bytes,10,opt,name=label,proto3" json:"label,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Id      []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Entries []*ExitEntry           `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	// expires_ms is when the grant ends; the largest int64 for a grant the
+	// lender chose to have none, which an older reader takes as far off.
+	ExpiresMs     int64  `protobuf:"varint,3,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
+	RedeemByMs    int64  `protobuf:"varint,4,opt,name=redeem_by_ms,json=redeemByMs,proto3" json:"redeem_by_ms,omitempty"`
+	Caller        []byte `protobuf:"bytes,5,opt,name=caller,proto3" json:"caller,omitempty"`
+	Revoked       bool   `protobuf:"varint,6,opt,name=revoked,proto3" json:"revoked,omitempty"`
+	Turns         uint64 `protobuf:"varint,7,opt,name=turns,proto3" json:"turns,omitempty"`
+	InputTokens   int64  `protobuf:"varint,8,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens  int64  `protobuf:"varint,9,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	Label         string `protobuf:"bytes,10,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -191,10 +193,14 @@ func (x *ExitGrant) GetLabel() string {
 }
 
 type CreateExitOffer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       []*ExitEntry           `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
-	ExpiresMs     int64                  `protobuf:"varint,2,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
-	Label         string                 `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Entries []*ExitEntry           `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// expires_ms is when the grant ends, unless no_expiry.
+	ExpiresMs int64  `protobuf:"varint,2,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
+	Label     string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
+	// no_expiry is the lender's choice of a grant that does not end until
+	// revoked; expires_ms is then zero.
+	NoExpiry      bool `protobuf:"varint,5,opt,name=no_expiry,json=noExpiry,proto3" json:"no_expiry,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -250,6 +256,75 @@ func (x *CreateExitOffer) GetLabel() string {
 	return ""
 }
 
+func (x *CreateExitOffer) GetNoExpiry() bool {
+	if x != nil {
+		return x.NoExpiry
+	}
+	return false
+}
+
+// Query "exit.expiry" sets when an existing grant ends, in place: its
+// borrower keeps it without being invited again.
+type SetExitGrantExpiry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            []byte                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ExpiresMs     int64                  `protobuf:"varint,2,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
+	NoExpiry      bool                   `protobuf:"varint,3,opt,name=no_expiry,json=noExpiry,proto3" json:"no_expiry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetExitGrantExpiry) Reset() {
+	*x = SetExitGrantExpiry{}
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetExitGrantExpiry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetExitGrantExpiry) ProtoMessage() {}
+
+func (x *SetExitGrantExpiry) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetExitGrantExpiry.ProtoReflect.Descriptor instead.
+func (*SetExitGrantExpiry) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SetExitGrantExpiry) GetId() []byte {
+	if x != nil {
+		return x.Id
+	}
+	return nil
+}
+
+func (x *SetExitGrantExpiry) GetExpiresMs() int64 {
+	if x != nil {
+		return x.ExpiresMs
+	}
+	return 0
+}
+
+func (x *SetExitGrantExpiry) GetNoExpiry() bool {
+	if x != nil {
+		return x.NoExpiry
+	}
+	return false
+}
+
 type ExitOffer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Invite        []byte                 `protobuf:"bytes,1,opt,name=invite,proto3" json:"invite,omitempty"`
@@ -264,7 +339,7 @@ type ExitOffer struct {
 
 func (x *ExitOffer) Reset() {
 	*x = ExitOffer{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -276,7 +351,7 @@ func (x *ExitOffer) String() string {
 func (*ExitOffer) ProtoMessage() {}
 
 func (x *ExitOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -289,7 +364,7 @@ func (x *ExitOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExitOffer.ProtoReflect.Descriptor instead.
 func (*ExitOffer) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{3}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ExitOffer) GetInvite() []byte {
@@ -343,7 +418,7 @@ type RevokeExitGrant struct {
 
 func (x *RevokeExitGrant) Reset() {
 	*x = RevokeExitGrant{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -355,7 +430,7 @@ func (x *RevokeExitGrant) String() string {
 func (*RevokeExitGrant) ProtoMessage() {}
 
 func (x *RevokeExitGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -368,7 +443,7 @@ func (x *RevokeExitGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeExitGrant.ProtoReflect.Descriptor instead.
 func (*RevokeExitGrant) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{4}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RevokeExitGrant) GetId() []byte {
@@ -394,7 +469,7 @@ type Exit struct {
 
 func (x *Exit) Reset() {
 	*x = Exit{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -406,7 +481,7 @@ func (x *Exit) String() string {
 func (*Exit) ProtoMessage() {}
 
 func (x *Exit) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -419,7 +494,7 @@ func (x *Exit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Exit.ProtoReflect.Descriptor instead.
 func (*Exit) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{5}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Exit) GetId() string {
@@ -475,7 +550,7 @@ type ExitProvider struct {
 
 func (x *ExitProvider) Reset() {
 	*x = ExitProvider{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -487,7 +562,7 @@ func (x *ExitProvider) String() string {
 func (*ExitProvider) ProtoMessage() {}
 
 func (x *ExitProvider) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -500,7 +575,7 @@ func (x *ExitProvider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExitProvider.ProtoReflect.Descriptor instead.
 func (*ExitProvider) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{6}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ExitProvider) GetId() string {
@@ -534,7 +609,7 @@ type AddExit struct {
 
 func (x *AddExit) Reset() {
 	*x = AddExit{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -546,7 +621,7 @@ func (x *AddExit) String() string {
 func (*AddExit) ProtoMessage() {}
 
 func (x *AddExit) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -559,7 +634,7 @@ func (x *AddExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddExit.ProtoReflect.Descriptor instead.
 func (*AddExit) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{7}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AddExit) GetOffer() *ExitOffer {
@@ -588,7 +663,7 @@ type RedeemExit struct {
 
 func (x *RedeemExit) Reset() {
 	*x = RedeemExit{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -600,7 +675,7 @@ func (x *RedeemExit) String() string {
 func (*RedeemExit) ProtoMessage() {}
 
 func (x *RedeemExit) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -613,7 +688,7 @@ func (x *RedeemExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedeemExit.ProtoReflect.Descriptor instead.
 func (*RedeemExit) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{8}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RedeemExit) GetInvitation() *AddExit {
@@ -639,7 +714,7 @@ type RemoveExit struct {
 
 func (x *RemoveExit) Reset() {
 	*x = RemoveExit{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -651,7 +726,7 @@ func (x *RemoveExit) String() string {
 func (*RemoveExit) ProtoMessage() {}
 
 func (x *RemoveExit) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -664,7 +739,7 @@ func (x *RemoveExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveExit.ProtoReflect.Descriptor instead.
 func (*RemoveExit) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{9}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RemoveExit) GetId() string {
@@ -684,7 +759,7 @@ type SharedExits struct {
 
 func (x *SharedExits) Reset() {
 	*x = SharedExits{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -696,7 +771,7 @@ func (x *SharedExits) String() string {
 func (*SharedExits) ProtoMessage() {}
 
 func (x *SharedExits) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -709,7 +784,7 @@ func (x *SharedExits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedExits.ProtoReflect.Descriptor instead.
 func (*SharedExits) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{10}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SharedExits) GetExits() []*SharedExit {
@@ -732,7 +807,7 @@ type SharedExit struct {
 
 func (x *SharedExit) Reset() {
 	*x = SharedExit{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -744,7 +819,7 @@ func (x *SharedExit) String() string {
 func (*SharedExit) ProtoMessage() {}
 
 func (x *SharedExit) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -757,7 +832,7 @@ func (x *SharedExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedExit.ProtoReflect.Descriptor instead.
 func (*SharedExit) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{11}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SharedExit) GetExit() *Exit {
@@ -802,7 +877,7 @@ type ExitEngines struct {
 
 func (x *ExitEngines) Reset() {
 	*x = ExitEngines{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -814,7 +889,7 @@ func (x *ExitEngines) String() string {
 func (*ExitEngines) ProtoMessage() {}
 
 func (x *ExitEngines) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -827,7 +902,7 @@ func (x *ExitEngines) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExitEngines.ProtoReflect.Descriptor instead.
 func (*ExitEngines) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{12}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ExitEngines) GetExitId() string {
@@ -870,14 +945,17 @@ type ExitStatus struct {
 	CheckedMs    int64                  `protobuf:"varint,6,opt,name=checked_ms,json=checkedMs,proto3" json:"checked_ms,omitempty"`
 	// via is, while reachable, the relay this Node's last connection to the
 	// Exit went through; empty when it went direct.
-	Via           string `protobuf:"bytes,7,opt,name=via,proto3" json:"via,omitempty"`
+	Via string `protobuf:"bytes,7,opt,name=via,proto3" json:"via,omitempty"`
+	// expires_ms is when the grant ends as its share says; the largest
+	// int64 when it does not, zero when not known.
+	ExpiresMs     int64 `protobuf:"varint,8,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ExitStatus) Reset() {
 	*x = ExitStatus{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -889,7 +967,7 @@ func (x *ExitStatus) String() string {
 func (*ExitStatus) ProtoMessage() {}
 
 func (x *ExitStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -902,7 +980,7 @@ func (x *ExitStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExitStatus.ProtoReflect.Descriptor instead.
 func (*ExitStatus) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{13}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ExitStatus) GetId() string {
@@ -954,6 +1032,13 @@ func (x *ExitStatus) GetVia() string {
 	return ""
 }
 
+func (x *ExitStatus) GetExpiresMs() int64 {
+	if x != nil {
+		return x.ExpiresMs
+	}
+	return 0
+}
+
 type ExitStatuses struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Exits         []*ExitStatus          `protobuf:"bytes,1,rep,name=exits,proto3" json:"exits,omitempty"`
@@ -963,7 +1048,7 @@ type ExitStatuses struct {
 
 func (x *ExitStatuses) Reset() {
 	*x = ExitStatuses{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -975,7 +1060,7 @@ func (x *ExitStatuses) String() string {
 func (*ExitStatuses) ProtoMessage() {}
 
 func (x *ExitStatuses) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -988,7 +1073,7 @@ func (x *ExitStatuses) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExitStatuses.ProtoReflect.Descriptor instead.
 func (*ExitStatuses) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{14}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ExitStatuses) GetExits() []*ExitStatus {
@@ -1009,7 +1094,7 @@ type ExitParticipation struct {
 
 func (x *ExitParticipation) Reset() {
 	*x = ExitParticipation{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1021,7 +1106,7 @@ func (x *ExitParticipation) String() string {
 func (*ExitParticipation) ProtoMessage() {}
 
 func (x *ExitParticipation) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1034,7 +1119,7 @@ func (x *ExitParticipation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExitParticipation.ProtoReflect.Descriptor instead.
 func (*ExitParticipation) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{15}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ExitParticipation) GetOff() bool {
@@ -1060,7 +1145,7 @@ type SetExitParticipation struct {
 
 func (x *SetExitParticipation) Reset() {
 	*x = SetExitParticipation{}
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1072,7 +1157,7 @@ func (x *SetExitParticipation) String() string {
 func (*SetExitParticipation) ProtoMessage() {}
 
 func (x *SetExitParticipation) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_exit_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_exit_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1085,7 +1170,7 @@ func (x *SetExitParticipation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetExitParticipation.ProtoReflect.Descriptor instead.
 func (*SetExitParticipation) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{16}
+	return file_vandra_app_v1_exit_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SetExitParticipation) GetOff() bool {
@@ -1116,12 +1201,18 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\finput_tokens\x18\b \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\t \x01(\x03R\foutputTokens\x12\x14\n" +
 	"\x05label\x18\n" +
-	" \x01(\tR\x05label\"z\n" +
+	" \x01(\tR\x05label\"\x97\x01\n" +
 	"\x0fCreateExitOffer\x122\n" +
 	"\aentries\x18\x01 \x03(\v2\x18.vandra.app.v1.ExitEntryR\aentries\x12\x1d\n" +
 	"\n" +
 	"expires_ms\x18\x02 \x01(\x03R\texpiresMs\x12\x14\n" +
-	"\x05label\x18\x04 \x01(\tR\x05label\"\xa2\x01\n" +
+	"\x05label\x18\x04 \x01(\tR\x05label\x12\x1b\n" +
+	"\tno_expiry\x18\x05 \x01(\bR\bnoExpiry\"`\n" +
+	"\x12SetExitGrantExpiry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\fR\x02id\x12\x1d\n" +
+	"\n" +
+	"expires_ms\x18\x02 \x01(\x03R\texpiresMs\x12\x1b\n" +
+	"\tno_expiry\x18\x03 \x01(\bR\bnoExpiry\"\xa2\x01\n" +
 	"\tExitOffer\x12\x16\n" +
 	"\x06invite\x18\x01 \x01(\fR\x06invite\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\fR\anetwork\x12\x19\n" +
@@ -1168,7 +1259,7 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\aengines\x18\x02 \x01(\v2\x16.vandra.app.v1.EnginesR\aengines\x12\x1d\n" +
 	"\n" +
 	"fetched_ms\x18\x03 \x01(\x03R\tfetchedMs\x12\x19\n" +
-	"\btried_ms\x18\x04 \x01(\x03R\atriedMs\"\xcf\x01\n" +
+	"\btried_ms\x18\x04 \x01(\x03R\atriedMs\"\xee\x01\n" +
 	"\n" +
 	"ExitStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1178,7 +1269,9 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\freachability\x18\x05 \x01(\tR\freachability\x12\x1d\n" +
 	"\n" +
 	"checked_ms\x18\x06 \x01(\x03R\tcheckedMs\x12\x10\n" +
-	"\x03via\x18\a \x01(\tR\x03via\"?\n" +
+	"\x03via\x18\a \x01(\tR\x03via\x12\x1d\n" +
+	"\n" +
+	"expires_ms\x18\b \x01(\x03R\texpiresMs\"?\n" +
 	"\fExitStatuses\x12/\n" +
 	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.ExitStatusR\x05exits\";\n" +
 	"\x11ExitParticipation\x12\x10\n" +
@@ -1199,39 +1292,40 @@ func file_vandra_app_v1_exit_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_exit_proto_rawDescData
 }
 
-var file_vandra_app_v1_exit_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_vandra_app_v1_exit_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_vandra_app_v1_exit_proto_goTypes = []any{
 	(*ExitEntry)(nil),            // 0: vandra.app.v1.ExitEntry
 	(*ExitGrant)(nil),            // 1: vandra.app.v1.ExitGrant
 	(*CreateExitOffer)(nil),      // 2: vandra.app.v1.CreateExitOffer
-	(*ExitOffer)(nil),            // 3: vandra.app.v1.ExitOffer
-	(*RevokeExitGrant)(nil),      // 4: vandra.app.v1.RevokeExitGrant
-	(*Exit)(nil),                 // 5: vandra.app.v1.Exit
-	(*ExitProvider)(nil),         // 6: vandra.app.v1.ExitProvider
-	(*AddExit)(nil),              // 7: vandra.app.v1.AddExit
-	(*RedeemExit)(nil),           // 8: vandra.app.v1.RedeemExit
-	(*RemoveExit)(nil),           // 9: vandra.app.v1.RemoveExit
-	(*SharedExits)(nil),          // 10: vandra.app.v1.SharedExits
-	(*SharedExit)(nil),           // 11: vandra.app.v1.SharedExit
-	(*ExitEngines)(nil),          // 12: vandra.app.v1.ExitEngines
-	(*ExitStatus)(nil),           // 13: vandra.app.v1.ExitStatus
-	(*ExitStatuses)(nil),         // 14: vandra.app.v1.ExitStatuses
-	(*ExitParticipation)(nil),    // 15: vandra.app.v1.ExitParticipation
-	(*SetExitParticipation)(nil), // 16: vandra.app.v1.SetExitParticipation
-	(*Engines)(nil),              // 17: vandra.app.v1.Engines
+	(*SetExitGrantExpiry)(nil),   // 3: vandra.app.v1.SetExitGrantExpiry
+	(*ExitOffer)(nil),            // 4: vandra.app.v1.ExitOffer
+	(*RevokeExitGrant)(nil),      // 5: vandra.app.v1.RevokeExitGrant
+	(*Exit)(nil),                 // 6: vandra.app.v1.Exit
+	(*ExitProvider)(nil),         // 7: vandra.app.v1.ExitProvider
+	(*AddExit)(nil),              // 8: vandra.app.v1.AddExit
+	(*RedeemExit)(nil),           // 9: vandra.app.v1.RedeemExit
+	(*RemoveExit)(nil),           // 10: vandra.app.v1.RemoveExit
+	(*SharedExits)(nil),          // 11: vandra.app.v1.SharedExits
+	(*SharedExit)(nil),           // 12: vandra.app.v1.SharedExit
+	(*ExitEngines)(nil),          // 13: vandra.app.v1.ExitEngines
+	(*ExitStatus)(nil),           // 14: vandra.app.v1.ExitStatus
+	(*ExitStatuses)(nil),         // 15: vandra.app.v1.ExitStatuses
+	(*ExitParticipation)(nil),    // 16: vandra.app.v1.ExitParticipation
+	(*SetExitParticipation)(nil), // 17: vandra.app.v1.SetExitParticipation
+	(*Engines)(nil),              // 18: vandra.app.v1.Engines
 }
 var file_vandra_app_v1_exit_proto_depIdxs = []int32{
 	0,  // 0: vandra.app.v1.ExitGrant.entries:type_name -> vandra.app.v1.ExitEntry
 	0,  // 1: vandra.app.v1.CreateExitOffer.entries:type_name -> vandra.app.v1.ExitEntry
-	3,  // 2: vandra.app.v1.Exit.host:type_name -> vandra.app.v1.ExitOffer
-	6,  // 3: vandra.app.v1.Exit.providers:type_name -> vandra.app.v1.ExitProvider
-	3,  // 4: vandra.app.v1.AddExit.offer:type_name -> vandra.app.v1.ExitOffer
-	7,  // 5: vandra.app.v1.RedeemExit.invitation:type_name -> vandra.app.v1.AddExit
-	11, // 6: vandra.app.v1.SharedExits.exits:type_name -> vandra.app.v1.SharedExit
-	5,  // 7: vandra.app.v1.SharedExit.exit:type_name -> vandra.app.v1.Exit
-	12, // 8: vandra.app.v1.SharedExit.engines:type_name -> vandra.app.v1.ExitEngines
-	17, // 9: vandra.app.v1.ExitEngines.engines:type_name -> vandra.app.v1.Engines
-	13, // 10: vandra.app.v1.ExitStatuses.exits:type_name -> vandra.app.v1.ExitStatus
+	4,  // 2: vandra.app.v1.Exit.host:type_name -> vandra.app.v1.ExitOffer
+	7,  // 3: vandra.app.v1.Exit.providers:type_name -> vandra.app.v1.ExitProvider
+	4,  // 4: vandra.app.v1.AddExit.offer:type_name -> vandra.app.v1.ExitOffer
+	8,  // 5: vandra.app.v1.RedeemExit.invitation:type_name -> vandra.app.v1.AddExit
+	12, // 6: vandra.app.v1.SharedExits.exits:type_name -> vandra.app.v1.SharedExit
+	6,  // 7: vandra.app.v1.SharedExit.exit:type_name -> vandra.app.v1.Exit
+	13, // 8: vandra.app.v1.SharedExit.engines:type_name -> vandra.app.v1.ExitEngines
+	18, // 9: vandra.app.v1.ExitEngines.engines:type_name -> vandra.app.v1.Engines
+	14, // 10: vandra.app.v1.ExitStatuses.exits:type_name -> vandra.app.v1.ExitStatus
 	11, // [11:11] is the sub-list for method output_type
 	11, // [11:11] is the sub-list for method input_type
 	11, // [11:11] is the sub-list for extension type_name
@@ -1251,7 +1345,7 @@ func file_vandra_app_v1_exit_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_exit_proto_rawDesc), len(file_vandra_app_v1_exit_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -236,6 +236,9 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) error {
 	if err == nil {
 		var b []byte
 		b, err = cl.Query(ctx, enginesQuery, nil)
+		if err == nil {
+			a.renewExitShare(ctx, cl, e)
+		}
 		closeConn()
 		listed := &apppb.Engines{}
 		if err == nil && (len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil) {

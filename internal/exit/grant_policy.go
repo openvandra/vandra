@@ -3,6 +3,7 @@ package exit
 import (
 	"bytes"
 	"encoding/base32"
+	"math"
 	"strings"
 	"time"
 
@@ -11,6 +12,33 @@ import (
 )
 
 const GrantMarker = "vandra.exit.v1"
+
+// NoExpiry is ExpiresMs of a grant the lender chose to have no end: an
+// older reader takes it as far off, never as past.
+const NoExpiry = math.MaxInt64
+
+// MaxGrantLifetime bounds a grant that has an end.
+const MaxGrantLifetime = 366 * 24 * time.Hour
+
+// GrantEnd is when g ends, as a share token says it: zero for none.
+func GrantEnd(g *apppb.ExitGrant) time.Time {
+	if g.ExpiresMs == NoExpiry {
+		return time.Time{}
+	}
+	return time.UnixMilli(g.ExpiresMs)
+}
+
+// validEnd says whether a grant may be set to end at end, zero for none.
+func validEnd(end, now time.Time) bool {
+	return end.IsZero() || end.After(now) && !end.After(now.Add(MaxGrantLifetime))
+}
+
+func endMs(end time.Time) int64 {
+	if end.IsZero() {
+		return NoExpiry
+	}
+	return end.UnixMilli()
+}
 
 // ActiveGrant includes the caller binding: an unredeemed offer grants nothing.
 func ActiveGrant(g *apppb.ExitGrant, now time.Time) bool {

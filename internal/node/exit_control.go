@@ -52,11 +52,29 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			var answer string
 			switch q.Command {
 			case "offer":
-				if q.ExpiresMs != 0 {
+				switch {
+				case q.NoExpiry:
+					answer, err = host.OfferUntil(callCtx, q.Label, q.Entries, time.Time{})
+				case q.ExpiresMs != 0:
 					answer, err = host.OfferUntil(callCtx, q.Label, q.Entries, time.UnixMilli(q.ExpiresMs))
-				} else {
+				default:
 					answer, err = host.Offer(callCtx, q.Label, q.Entries, q.Days)
 				}
+			case "expiry":
+				var end time.Time
+				switch {
+				case q.NoExpiry:
+				case q.ExpiresMs != 0:
+					end = time.UnixMilli(q.ExpiresMs)
+				case q.Days >= 1 && q.Days <= 366:
+					end = time.Now().Add(time.Duration(q.Days) * 24 * time.Hour)
+				default:
+					err = errors.New("choose 1 to 366 days or no expiry")
+				}
+				if err == nil {
+					err = host.SetExpiry(q.Label, end)
+				}
+				answer = "ok"
 			case "grants":
 				var b []byte
 				b, err = json.Marshal(host.Grants())

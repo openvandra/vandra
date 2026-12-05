@@ -301,8 +301,12 @@ func (h *hostedExit) Offer(ctx context.Context, q *apppb.CreateExitOffer, p []ap
 	if err := h.SyncProviders(ctx, p); err != nil {
 		return nil, err
 	}
-	s, err := h.ask(ctx, ExitRequest{Command: "offer", Label: q.Label, Entries: q.Entries, ExpiresMs: q.ExpiresMs})
+	s, err := h.ask(ctx, ExitRequest{Command: "offer", Label: q.Label, Entries: q.Entries, ExpiresMs: q.ExpiresMs, NoExpiry: q.NoExpiry})
 	return []byte(s), err
+}
+func (h *hostedExit) SetExpiry(ctx context.Context, q *apppb.SetExitGrantExpiry) error {
+	_, err := h.ask(ctx, ExitRequest{Command: "expiry", Label: hex.EncodeToString(q.Id), ExpiresMs: q.ExpiresMs, NoExpiry: q.NoExpiry})
+	return err
 }
 func (h *hostedExit) Grants(ctx context.Context) ([]*apppb.ExitGrant, error) {
 	s, err := h.ask(ctx, ExitRequest{Command: "grants"})

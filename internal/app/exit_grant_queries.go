@@ -11,7 +11,7 @@ import (
 
 func (a *App) registerExitGrants(add func(error)) {
 	add(a.srv.HandleQuery("exit.participation.set", exitParticipationSetter{a}, state.Members))
-	for _, name := range []string{"exit.offer", "exit.revoke", "exit.host.engines"} {
+	for _, name := range []string{"exit.offer", "exit.revoke", "exit.expiry", "exit.host.engines"} {
 		add(a.srv.HandleQuery(name, exitGrantQuery{a, name}, state.Members))
 	}
 	for _, name := range []string{"exit.add", "exit.redeem", "exit.remove", "exit.status"} {
@@ -38,6 +38,13 @@ func (q exitGrantQuery) Query(ctx context.Context, peer keywire.Peer, args []byt
 			return nil, invalid("malformed Exit offer")
 		}
 		return q.a.createExitOffer(ctx, req)
+	}
+	if q.name == "exit.expiry" {
+		req := &apppb.SetExitGrantExpiry{}
+		if proto.Unmarshal(args, req) != nil {
+			return nil, invalid("malformed Exit grant expiry")
+		}
+		return nil, q.a.setExitGrantExpiry(ctx, req)
 	}
 	req := &apppb.RevokeExitGrant{}
 	if proto.Unmarshal(args, req) != nil || len(req.Id) != 16 {

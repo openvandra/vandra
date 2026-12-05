@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 	"github.com/Bowl42/vandra/internal/node"
 )
 
@@ -82,19 +83,25 @@ func runExitCommand(command string, args []string) error {
 	entries := new(stringFlags)
 	fl.Var(entries, "entry", "agent[:provider] to lend (repeatable)")
 	days := fl.Int("days", 30, "grant lifetime, 1 to 366 days")
+	never := fl.Bool("no-expiry", false, "the grant does not end until revoked")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
-	q := node.ExitRequest{Command: command, Label: *label, Days: *days}
+	q := node.ExitRequest{Command: command, Label: *label, Days: *days, NoExpiry: *never}
 	switch command {
 	case "offer":
 		if fl.NArg() != 0 {
-			return errors.New("usage: vandra exit offer --for LABEL --entry AGENT[:PROVIDER] [--days N]")
+			return errors.New("usage: vandra exit offer --for LABEL --entry AGENT[:PROVIDER] [--days N | --no-expiry]")
 		}
 		for _, entry := range *entries {
 			agent, provider, _ := strings.Cut(entry, ":")
 			q.Entries = append(q.Entries, &apppb.ExitEntry{Agent: agent, Provider: provider})
 		}
+	case "expiry":
+		if fl.NArg() != 1 {
+			return errors.New("usage: vandra exit expiry [--dir DIR] [--days N | --no-expiry] <label|id>")
+		}
+		q.Label = fl.Arg(0)
 	case "revoke":
 		if fl.NArg() != 1 {
 			return errors.New("usage: vandra exit revoke [--dir DIR] <label|id>")
@@ -105,7 +112,7 @@ func runExitCommand(command string, args []string) error {
 			return errors.New("unexpected arguments")
 		}
 	default:
-		return errors.New("usage: vandra exit [offer|grants|revoke|signin|status]")
+		return errors.New("usage: vandra exit [offer|grants|expiry|revoke|signin|status]")
 	}
 	b, err := json.Marshal(q)
 	if err != nil {
@@ -157,7 +164,11 @@ func runExitCommand(command string, args []string) error {
 				}
 				names = append(names, entry)
 			}
-			_, _ = fmt.Fprintf(w, "%x\t%s\t%s\t%d\t%d\t%d\t%s\t%s\n", g.Id, g.Label, strings.Join(names, ","), g.Turns, g.InputTokens, g.OutputTokens, time.UnixMilli(g.ExpiresMs).UTC().Format(time.RFC3339), state)
+			expires := "never"
+			if g.ExpiresMs != exit.NoExpiry {
+				expires = time.UnixMilli(g.ExpiresMs).UTC().Format(time.RFC3339)
+			}
+			_, _ = fmt.Fprintf(w, "%x\t%s\t%s\t%d\t%d\t%d\t%s\t%s\n", g.Id, g.Label, strings.Join(names, ","), g.Turns, g.InputTokens, g.OutputTokens, expires, state)
 		}
 	}
 	return w.Flush()

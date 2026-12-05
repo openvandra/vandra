@@ -23,10 +23,12 @@ func (h *Host) Offer(ctx context.Context, label string, entries []*apppb.ExitEnt
 	return h.OfferUntil(ctx, label, entries, time.Now().Add(time.Duration(days)*24*time.Hour))
 }
 
+// OfferUntil offers a grant ending at expires, or, zero, one that does
+// not end until revoked.
 func (h *Host) OfferUntil(ctx context.Context, label string, entries []*apppb.ExitEntry, expires time.Time) (string, error) {
 	now := time.Now()
-	if !keywire.ValidName(label) || strings.TrimSpace(label) == "" || !expires.After(now) || expires.After(now.Add(366*24*time.Hour)) || len(entries) == 0 || len(entries) > MaxEntries {
-		return "", errors.New("choose a label, 1 to 32 entries and 1 to 366 days")
+	if !keywire.ValidName(label) || strings.TrimSpace(label) == "" || !validEnd(expires, now) || len(entries) == 0 || len(entries) > MaxEntries {
+		return "", errors.New("choose a label, 1 to 32 entries and 1 to 366 days or no expiry")
 	}
 	seen := map[string]bool{}
 	for _, e := range entries {
@@ -61,7 +63,7 @@ func (h *Host) OfferUntil(ctx context.Context, label string, entries []*apppb.Ex
 	if _, err = rand.Read(id[:]); err != nil {
 		return "", err
 	}
-	g := &apppb.ExitGrant{Id: id[:], Label: label, Entries: entries, ExpiresMs: expires.UnixMilli(), RedeemByMs: now.Add(15 * time.Minute).UnixMilli()}
+	g := &apppb.ExitGrant{Id: id[:], Label: label, Entries: entries, ExpiresMs: endMs(expires), RedeemByMs: now.Add(15 * time.Minute).UnixMilli()}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.tokens == nil {
@@ -106,19 +108,53 @@ func (h *Host) Grants() []*apppb.ExitGrant {
 	slices.SortFunc(out, func(a, b *apppb.ExitGrant) int { return strings.Compare(a.Label, b.Label) })
 	return out
 }
-func (h *Host) Revoke(label string) error {
-	h.mu.Lock()
-	var id string
+
+// grantKey is the key of the grant named by its id in hex or its label.
+func (h *Host) grantKey(label string) string {
 	if _, ok := h.records[label]; ok {
-		id = label
-	} else {
-		for key, r := range h.records {
-			if r.Grant.Label == label {
-				id = key
-				break
-			}
+		return label
+	}
+	for key, r := range h.records {
+		if r.Grant.Label == label {
+			return key
 		}
 	}
+	return ""
+}
+
+// SetExpiry has the grant named by label (or id) end at expires, or,
+// zero, not until revoked; its borrower renews its share without being
+// invited again. A grant revoked or already ended stays so.
+func (h *Host) SetExpiry(label string, expires time.Time) error {
+	now := time.Now()
+	if !validEnd(expires, now) {
+		return errors.New("choose 1 to 366 days or no expiry")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id := h.grantKey(label)
+	if id == "" {
+		return errors.New("no such Exit grant")
+	}
+	g := h.records[id].Grant
+	if g.Revoked {
+		return errors.New("the Exit grant is revoked")
+	}
+	if now.UnixMilli() >= g.ExpiresMs {
+		return errors.New("the Exit grant has ended; offer a new one")
+	}
+	old := g.ExpiresMs
+	g.ExpiresMs = endMs(expires)
+	if err := h.file.save(h.records); err != nil {
+		g.ExpiresMs = old
+		return err
+	}
+	return nil
+}
+
+func (h *Host) Revoke(label string) error {
+	h.mu.Lock()
+	id := h.grantKey(label)
 	if id == "" {
 		h.mu.Unlock()
 		return errors.New("no such Exit grant")

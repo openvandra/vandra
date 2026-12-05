@@ -24,6 +24,10 @@ func (h *authorityExitHost) Offer(context.Context, *apppb.CreateExitOffer, []Exi
 }
 func (h *authorityExitHost) Revoke(context.Context, []byte) error               { h.calls++; return nil }
 func (h *authorityExitHost) Grants(context.Context) ([]*apppb.ExitGrant, error) { return nil, nil }
+func (h *authorityExitHost) SetExpiry(context.Context, *apppb.SetExitGrantExpiry) error {
+	h.calls++
+	return nil
+}
 
 func TestExitLendingRequiresCurrentPermanentStanding(t *testing.T) {
 	f := newFixture(t)
@@ -36,10 +40,11 @@ func TestExitLendingRequiresCurrentPermanentStanding(t *testing.T) {
 	devices.standings[permanent.Key.String()] = "member"
 	devices.standings[temporary.Key.String()] = "temporary"
 	revoke, _ := proto.Marshal(&apppb.RevokeExitGrant{Id: make([]byte, 16)})
+	expiry, _ := proto.Marshal(&apppb.SetExitGrantExpiry{Id: make([]byte, 16), NoExpiry: true})
 	for _, q := range []struct {
 		name string
 		data []byte
-	}{{"exit.offer", nil}, {"exit.host.engines", nil}, {"exit.revoke", revoke}} {
+	}{{"exit.offer", nil}, {"exit.host.engines", nil}, {"exit.revoke", revoke}, {"exit.expiry", expiry}} {
 		handler := exitGrantQuery{f.app, q.name}
 		if _, err := handler.Query(f.ctx, temporary, q.data); rejected(err) != "forbidden" {
 			t.Fatalf("temporary %s: %v", q.name, err)
@@ -53,7 +58,7 @@ func TestExitLendingRequiresCurrentPermanentStanding(t *testing.T) {
 			t.Fatalf("lost standing %s: %v", q.name, err)
 		}
 	}
-	if host.calls != 3 {
+	if host.calls != 4 {
 		t.Fatalf("unauthorized host calls: %d", host.calls)
 	}
 }

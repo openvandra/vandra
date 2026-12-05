@@ -13,7 +13,9 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import { getMessageLocale } from "../shared/messages.ts";
 import { useMessages } from "../shared/useMessages.ts";
+import { grantEnd } from "./grantExpiry.ts";
 import type { NodeModel } from "./nodeModels.ts";
 
 export function ExitSettings({
@@ -118,6 +120,7 @@ export function ExitSettings({
             .map((e) => {
               const status = statuses.find((row) => row.id === e.id);
               const reachability = status?.reachability ?? "unknown";
+              const end = status && grantEnd(status.expiresMs);
               return (
                 <Item key={e.id}>
                   <ItemContent>
@@ -140,6 +143,15 @@ export function ExitSettings({
                                 : "exits.unknown",
                       )}
                     </ItemDescription>
+                    {end && (
+                      <ItemDescription>
+                        {end === "none"
+                          ? t("lending.noExpiry")
+                          : t("lending.expires", {
+                              date: end.toLocaleDateString(getMessageLocale()),
+                            })}
+                      </ItemDescription>
+                    )}
                     {status && (
                       <ItemDescription>
                         {t("exits.usage", {

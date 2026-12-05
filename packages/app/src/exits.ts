@@ -9,6 +9,7 @@ import {
   RedeemExitSchema,
   RemoveExitSchema,
   RevokeExitGrantSchema,
+  SetExitGrantExpirySchema,
   SetExitParticipationSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
 
@@ -18,18 +19,39 @@ export const EXIT_GRANTS = "exit-grants";
 // EXIT_ENGINES holds what each Exit lends, as the Network last listed it.
 export const EXIT_ENGINES = "exit-engines";
 
+// EXIT_NO_EXPIRY is a grant's expiresMs when the lender chose no end.
+export const EXIT_NO_EXPIRY = 9223372036854775807n;
+
+// createExitOffer offers entries until expiresMs; undefined, until revoked.
 export async function createExitOffer(
   client: Pick<Remote, "query">,
   entries: ExitEntry[],
-  expiresMs: bigint,
+  expiresMs: bigint | undefined,
   label: string,
 ) {
+  const offer = create(CreateExitOfferSchema, {
+    entries,
+    expiresMs: expiresMs ?? 0n,
+    noExpiry: expiresMs === undefined,
+    label,
+  });
   return new TextDecoder().decode(
-    await client.query(
-      "exit.offer",
-      toBinary(CreateExitOfferSchema, create(CreateExitOfferSchema, { entries, expiresMs, label })),
-    ),
+    await client.query("exit.offer", toBinary(CreateExitOfferSchema, offer)),
   );
+}
+// setExitGrantExpiry has grant id end at expiresMs; undefined, not until
+// revoked. Its borrower keeps it.
+export async function setExitGrantExpiry(
+  client: Pick<Remote, "query">,
+  id: Uint8Array,
+  expiresMs: bigint | undefined,
+) {
+  const q = create(SetExitGrantExpirySchema, {
+    id,
+    expiresMs: expiresMs ?? 0n,
+    noExpiry: expiresMs === undefined,
+  });
+  await client.query("exit.expiry", toBinary(SetExitGrantExpirySchema, q));
 }
 export function decodeExitOffer(code: string) {
   const value = code.trim().replace(/^vandra-exit:/, "");

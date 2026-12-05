@@ -21,7 +21,7 @@ func (h *Host) Accept(ctx context.Context, q keywire.AcceptRequest) ([]byte, err
 	if h.tokens == nil || r == nil || !GrantAcceptance(r.Grant, r.Spent, r.InviteKey, []byte(GrantMarker), q, time.Now()) {
 		return nil, keywire.ErrRefused
 	}
-	token, err := h.tokens.SignShare(q.Share, q.Grantee, []byte(GrantMarker), time.UnixMilli(r.Grant.ExpiresMs))
+	token, err := h.tokens.SignShare(q.Share, q.Grantee, []byte(GrantMarker), GrantEnd(r.Grant))
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (h *Host) Admit(id [16]byte, g keywire.Grantee) ([]byte, time.Time, bool) {
 	if r == nil || !r.Spent || !ActiveGrant(r.Grant, time.Now()) || !g.Anonymous || !bytes.Equal(r.Grant.Caller, g.ID[:]) {
 		return nil, time.Time{}, false
 	}
-	return []byte(GrantMarker), time.UnixMilli(r.Grant.ExpiresMs), true
+	return []byte(GrantMarker), GrantEnd(r.Grant), true
 }
 func (h *Host) check(peer keywire.Peer, o *apppb.EngineOpen) (*hostGrant, error) {
 	if peer.Guest == nil {
@@ -66,6 +66,22 @@ func (h *Host) check(peer keywire.Peer, o *apppb.EngineOpen) (*hostGrant, error)
 	}
 	return nil, refused()
 }
+
+// Renew signs the share of the grant peer holds again, ending as the
+// grant now does: what a borrower keeps when its grant's end changed.
+func (h *Host) Renew(p keywire.Peer) ([]byte, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, err := h.check(p, nil)
+	if err != nil {
+		return nil, err
+	}
+	if h.tokens == nil {
+		return nil, refused()
+	}
+	return h.tokens.SignShare(p.Guest.Share, keywire.Grantee{ID: [32]byte(r.Grant.Caller), Anonymous: true}, []byte(GrantMarker), GrantEnd(r.Grant))
+}
+
 func (h *Host) Peer(p keywire.Peer) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -79,7 +95,7 @@ func (h *Host) Open(p keywire.Peer, o *apppb.EngineOpen) error {
 	return err
 }
 func (h *Host) Authorize(ctx context.Context, r state.AuthRequest) error {
-	if r.Kind == state.KindQuery && (r.Name == "bridges.engines" || r.Name == "exit.addresses") || r.Kind == state.KindOpenChannel && r.Name == "bridge.turn" {
+	if r.Kind == state.KindQuery && (r.Name == "bridges.engines" || r.Name == "exit.addresses" || r.Name == "exit.share") || r.Kind == state.KindOpenChannel && r.Name == "bridge.turn" {
 		return h.Peer(r.Peer)
 	}
 	return refused()

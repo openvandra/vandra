@@ -10,6 +10,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -95,6 +96,12 @@ func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 			row, err := loadExitUsage(tx, id)
 			if err != nil {
 				return err
+			}
+			if token, err := keywire.VerifyToken(e.Share, keywire.NetworkID(e.Host.Network), time.UnixMilli(e.ChangedMs), Domain); err == nil {
+				row.ExpiresMs = exit.NoExpiry
+				if !token.Expires.IsZero() {
+					row.ExpiresMs = token.Expires.UnixMilli()
+				}
 			}
 			if row.Reachability == "revoked" || row.Reachability == "expired" {
 				out.Exits = append(out.Exits, row)

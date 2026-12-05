@@ -47,8 +47,10 @@ type ExitRequest struct {
 	Entries   []*apppb.ExitEntry
 	Days      int
 	ExpiresMs int64
-	Policy    []exit.LendingPolicy
-	Name      string
+	// NoExpiry asks for a grant that does not end until revoked.
+	NoExpiry bool
+	Policy   []exit.LendingPolicy
+	Name     string
 }
 
 // RunExit reuses the Node's identity and reachability managers, with only
@@ -102,6 +104,9 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		return err
 	}
 	if err = srv.HandleQuery("exit.addresses", exit.ReachQuery{Host: host}, state.Guests); err != nil {
+		return err
+	}
+	if err = srv.HandleQuery("exit.share", exit.ShareQuery{Host: host}, state.Guests); err != nil {
 		return err
 	}
 	relays, err := newRelaysManager(cfg.Dir, cfg.Relays)

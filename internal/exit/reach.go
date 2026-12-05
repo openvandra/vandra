@@ -65,3 +65,14 @@ func (q ReachQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 	}
 	return json.Marshal(a)
 }
+
+// ShareQuery gives a borrower holding an active grant its share signed
+// again, ending as the grant now does.
+type ShareQuery struct{ Host *Host }
+
+func (q ShareQuery) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if len(args) != 0 {
+		return nil, refused()
+	}
+	return q.Host.Renew(peer)
+}

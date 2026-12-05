@@ -52,8 +52,13 @@ manually when adding an offer, including loopback for a same-machine Exit.
 
 ```sh
 docker exec exit-account-one vandra exit grants
+docker exec exit-account-one vandra exit expiry --days 90 laptop
 docker exec exit-account-one vandra exit revoke laptop
 ```
+
+`--no-expiry`, with `offer` or `expiry`, lends until revoked. `expiry` changes
+a grant's end in place, while it has not ended: the caller's Network picks up
+the new end on its next check of the Exit, without a new offer.
 
 Revocation cancels active turns and closes the caller's connections. Expiry
 also ends active turns. The Exit keeps usage counters, not conversations.

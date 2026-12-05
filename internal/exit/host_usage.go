@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"math"
-	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -35,7 +34,12 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 		r.Grant.Turns = old
 		return nil, nil, err
 	}
-	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(r.Grant.ExpiresMs))
+	var cancel context.CancelFunc
+	if end := GrantEnd(r.Grant); end.IsZero() {
+		ctx, cancel = context.WithCancel(ctx)
+	} else {
+		ctx, cancel = context.WithDeadline(ctx, end)
+	}
 	turn := &hostTurn{cancel}
 	if turns == nil {
 		turns = map[*hostTurn]struct{}{}

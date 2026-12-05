@@ -12,6 +12,7 @@ import {
   ExitParticipationSchema,
   hostedExitEngines,
   revokeExitGrant,
+  setExitGrantExpiry,
   setExitParticipation,
 } from "@vandra/app";
 import { useEffect, useState } from "react";
@@ -49,6 +50,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCollection } from "../node/hooks.ts";
 import { getMessageLocale } from "../shared/messages.ts";
 import { useMessages } from "../shared/useMessages.ts";
+import { expiryFrom, grantEnd, maxGrantDays } from "./grantExpiry.ts";
 
 export function LendingSettings({ client }: { client: Remote }) {
   const t = useMessages();
@@ -63,6 +65,9 @@ export function LendingSettings({ client }: { client: Remote }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [label, setLabel] = useState("");
   const [days, setDays] = useState("7");
+  const [never, setNever] = useState(false);
+  // The grant whose end is being changed, by its id's hex.
+  const [editing, setEditing] = useState<string>();
   const [offer, setOffer] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -122,6 +127,33 @@ export function LendingSettings({ client }: { client: Remote }) {
     }
   };
   if (!participation) return null;
+  const hex = (id: Uint8Array) => Array.from(id, (b) => b.toString(16).padStart(2, "0")).join("");
+  const chosen = expiryFrom(days, never);
+  const expiryFields = (id: string) => (
+    <>
+      <Field orientation="horizontal">
+        <Checkbox
+          id={`${id}-never`}
+          checked={never}
+          onCheckedChange={(on) => setNever(on === true)}
+        />
+        <FieldLabel htmlFor={`${id}-never`}>{t("lending.noExpiry")}</FieldLabel>
+      </Field>
+      <Field orientation="responsive">
+        <FieldLabel htmlFor={`${id}-days`}>{t("lending.days")}</FieldLabel>
+        <Input
+          id={`${id}-days`}
+          type="number"
+          min="1"
+          max={String(maxGrantDays)}
+          disabled={never}
+          value={days}
+          onChange={(e) => setDays(e.target.value)}
+        />
+      </Field>
+    </>
+  );
+  const edited = grants.find((g) => hex(g.id) === editing);
   return (
     <AgentAppProjectSection title={t("lending.title")}>
       <ItemGroup>
@@ -144,53 +176,97 @@ export function LendingSettings({ client }: { client: Remote }) {
             </Tooltip>
           </ItemActions>
         </Item>
-        {grants.map((g) => (
-          <Item key={Array.from(g.id).join("-")}>
-            <ItemContent>
-              <ItemTitle>{g.label}</ItemTitle>
-              <ItemDescription>
-                {g.entries
-                  .map(
-                    (e) =>
-                      entries.find((p) => p.key === `${e.agent}/${e.provider}`)?.label ??
-                      `${e.agent} · ${e.provider || t("lending.own")}`,
-                  )
-                  .join(", ")}
-              </ItemDescription>
-              <ItemDescription>
-                {t("lending.usage", {
-                  turns: g.turns,
-                  input: g.inputTokens,
-                  output: g.outputTokens,
-                })}
-              </ItemDescription>
-              <ItemDescription>
-                {t(
-                  g.revoked
-                    ? "lending.revoked"
-                    : Number(g.expiresMs) <= Date.now()
-                      ? "lending.expired"
-                      : g.caller.length
-                        ? "lending.active"
-                        : "lending.pending",
-                )}{" "}
-                ·{" "}
-                {t("lending.expires", {
-                  date: new Date(Number(g.expiresMs)).toLocaleDateString(getMessageLocale()),
-                })}
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <Button
-                variant="outline"
-                disabled={busy || g.revoked || !enabled}
-                onClick={() => void run(() => revokeExitGrant(client, g.id))}
-              >
-                {t("lending.revoke")}
-              </Button>
-            </ItemActions>
-          </Item>
-        ))}
+        {grants.map((g) => {
+          const end = grantEnd(g.expiresMs);
+          const ended = Number(g.expiresMs) <= Date.now();
+          return (
+            <Item key={Array.from(g.id).join("-")}>
+              <ItemContent>
+                <ItemTitle>{g.label}</ItemTitle>
+                <ItemDescription>
+                  {g.entries
+                    .map(
+                      (e) =>
+                        entries.find((p) => p.key === `${e.agent}/${e.provider}`)?.label ??
+                        `${e.agent} · ${e.provider || t("lending.own")}`,
+                    )
+                    .join(", ")}
+                </ItemDescription>
+                <ItemDescription>
+                  {t("lending.usage", {
+                    turns: g.turns,
+                    input: g.inputTokens,
+                    output: g.outputTokens,
+                  })}
+                </ItemDescription>
+                <ItemDescription>
+                  {t(
+                    g.revoked
+                      ? "lending.revoked"
+                      : ended
+                        ? "lending.expired"
+                        : g.caller.length
+                          ? "lending.active"
+                          : "lending.pending",
+                  )}{" "}
+                  ·{" "}
+                  {end === "none"
+                    ? t("lending.noExpiry")
+                    : t("lending.expires", {
+                        date: end?.toLocaleDateString(getMessageLocale()) ?? "",
+                      })}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  variant="outline"
+                  disabled={busy || g.revoked || ended || !enabled}
+                  onClick={() => {
+                    setNever(end === "none");
+                    setDays("30");
+                    setError("");
+                    setEditing(hex(g.id));
+                  }}
+                >
+                  {t("lending.changeExpiry")}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy || g.revoked || !enabled}
+                  onClick={() => void run(() => revokeExitGrant(client, g.id))}
+                >
+                  {t("lending.revoke")}
+                </Button>
+              </ItemActions>
+            </Item>
+          );
+        })}
+        <Dialog open={edited !== undefined} onOpenChange={(next) => !next && setEditing(undefined)}>
+          <DialogContent closeLabel={t("markdown.close")}>
+            <DialogHeader>
+              <DialogTitle>{t("lending.changeExpiry")}</DialogTitle>
+            </DialogHeader>
+            <FieldGroup>
+              {expiryFields("lending-edit")}
+              <Field>
+                <Button
+                  disabled={busy || chosen === null || !edited}
+                  onClick={() =>
+                    void run(async () => {
+                      const end = expiryFrom(days, never);
+                      if (!edited || end === null) return;
+                      await setExitGrantExpiry(client, edited.id, end);
+                      setEditing(undefined);
+                    })
+                  }
+                >
+                  {t("lending.save")}
+                </Button>
+              </Field>
+              {error && <FieldError>{error}</FieldError>}
+            </FieldGroup>
+          </DialogContent>
+        </Dialog>
         {enabled && entries.length > 0 && (
           <Dialog
             open={open}
@@ -200,6 +276,7 @@ export function LendingSettings({ client }: { client: Remote }) {
                 setLabel("");
                 setSelected([]);
                 setDays("7");
+                setNever(false);
                 setOffer("");
                 setError("");
               }
@@ -250,29 +327,15 @@ export function LendingSettings({ client }: { client: Remote }) {
                     </FieldContent>
                   </Field>
                 ))}
-                <Field orientation="responsive">
-                  <FieldLabel htmlFor="lending-days">{t("lending.days")}</FieldLabel>
-                  <Input
-                    id="lending-days"
-                    type="number"
-                    min="1"
-                    max="366"
-                    value={days}
-                    onChange={(e) => setDays(e.target.value)}
-                  />
-                </Field>
+                {expiryFields("lending")}
                 <Field>
                   <Button
-                    disabled={
-                      busy ||
-                      !label.trim() ||
-                      !selected.length ||
-                      !Number.isInteger(Number(days)) ||
-                      Number(days) < 1 ||
-                      Number(days) > 366
-                    }
+                    disabled={busy || !label.trim() || !selected.length || chosen === null}
                     onClick={() =>
-                      void run(async () =>
+                      void run(async () => {
+                        // Read when pressed: a no-expiry grant only by its own choice.
+                        const end = expiryFrom(days, never);
+                        if (end === null) return;
                         setOffer(
                           await createExitOffer(
                             client,
@@ -281,11 +344,11 @@ export function LendingSettings({ client }: { client: Remote }) {
                               .map((e) =>
                                 create(ExitEntrySchema, { agent: e.agent, provider: e.provider }),
                               ),
-                            BigInt(Date.now() + Number(days) * 86400000),
+                            end,
                             label.trim(),
                           ),
-                        ),
-                      )
+                        );
+                      })
                     }
                   >
                     {t("lending.create")}
@@ -305,7 +368,7 @@ export function LendingSettings({ client }: { client: Remote }) {
           </Dialog>
         )}
       </ItemGroup>
-      {!open && error && <FieldError>{error}</FieldError>}
+      {!open && !edited && error && <FieldError>{error}</FieldError>}
     </AgentAppProjectSection>
   );
 }

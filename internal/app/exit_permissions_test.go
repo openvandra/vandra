@@ -89,6 +89,9 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if err := srv.HandleQuery("exit.addresses", exit.ReachQuery{Host: active}, state.Guests); err != nil {
 		t.Fatal(err)
 	}
+	if err := srv.HandleQuery("exit.share", exit.ShareQuery{Host: active}, state.Guests); err != nil {
+		t.Fatal(err)
+	}
 	ext := srv.Extension()
 	connected := ext.Connected
 	ext.Connected = func(c *keywire.Conn, dialer bool) {
