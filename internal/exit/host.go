@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -24,9 +25,11 @@ type Host struct {
 	// before the process restarts for an update.
 	draining bool
 	// name is what borrowers call this Exit: the lending machine's name.
-	name   string
-	Server Server
-	Reach  func() (*apppb.ExitOffer, error)
+	name string
+	// hideErrors keeps the engine's own words of a failure from borrowers.
+	hideErrors atomic.Bool
+	Server     Server
+	Reach      func() (*apppb.ExitOffer, error)
 }
 type hostTurn struct{ cancel context.CancelFunc }
 
@@ -71,6 +74,12 @@ func (h *Host) SetName(name string) error {
 	h.name = name
 	return nil
 }
+
+// SetHideEngineErrors chooses whether borrowers are told a failure only
+// in the Exit's own words, from their next event on.
+func (h *Host) SetHideEngineErrors(hide bool) { h.hideErrors.Store(hide) }
+
+func (h *Host) HidesEngineErrors() bool { return h.hideErrors.Load() }
 
 func (h *Host) Name() string { h.mu.Lock(); defer h.mu.Unlock(); return h.name }
 

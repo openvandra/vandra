@@ -75,6 +75,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	server.Grants = host
 	active.Server = server
 	active.Server.Engines = fixtureExitEngines{exitAdapter{f.app}}
+	active.Server.HideEngineErrors = active.HidesEngineErrors
 	srv, err := state.Open(f.ctx, state.Options{Store: memStore(), Authorize: host.Authorize})
 	if err != nil {
 		t.Fatal(err)

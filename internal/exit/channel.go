@@ -48,8 +48,12 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 			if !errors.As(err, &unoffered) {
 				return err
 			}
-			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.GuestFailure(&apppb.BridgeError{
-				Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Reason: apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED})}})
+			failure := &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED,
+				Reason: apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED, Message: unoffered.Message}
+			if h.hides() {
+				failure = bridge.GuestFailure(failure)
+			}
+			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: failure}})
 			if err != nil {
 				return err
 			}
@@ -82,7 +86,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	}
 	err = e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
 		if peer.Role == keywire.RoleGuest {
-			ev = guestEngineEvent(ev)
+			ev = guestEngineEvent(ev, h.hides())
 		}
 		if ev.GetUsage() != nil {
 			usage = proto.CloneOf(ev.GetUsage())
@@ -98,22 +102,31 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		return bridge.WriteChunked(ctx, ch, b)
 	})
 	if err != nil && peer.Role == keywire.RoleGuest {
-		return &state.Rejection{Code: "failed", Message: "the Exit engine could not answer this turn"}
+		message := "the Exit engine could not answer this turn"
+		if !h.hides() {
+			message = bridge.Bound(err.Error(), bridge.MaxFailureMessage)
+		}
+		return &state.Rejection{Code: "failed", Message: message}
 	}
 	return err
 }
 
-// Engine diagnostics may contain host paths, endpoints or credentials. A
-// grantee is told a failure only as bridge.GuestFailure words it, and only
-// the declared usage fields.
-func guestEngineEvent(event *apppb.BridgeEvent) *apppb.BridgeEvent {
+// guestEngineEvent is event as a grantee sees it: only its declared
+// fields, and a failure as bridge.LentFailure passes it on or, when the
+// lender hides its engine's words, as bridge.GuestFailure words it.
+func guestEngineEvent(event *apppb.BridgeEvent, hide bool) *apppb.BridgeEvent {
 	event = proto.CloneOf(event)
 	event.ProtoReflect().SetUnknown(nil)
 	if usage := event.GetUsage(); usage != nil {
 		usage.ProtoReflect().SetUnknown(nil)
 	}
 	if failure := event.GetError(); failure != nil {
-		event.Kind = &apppb.BridgeEvent_Error{Error: bridge.GuestFailure(failure)}
+		if hide {
+			failure = bridge.GuestFailure(failure)
+		} else {
+			failure = bridge.LentFailure(failure)
+		}
+		event.Kind = &apppb.BridgeEvent_Error{Error: failure}
 	}
 	return event
 }

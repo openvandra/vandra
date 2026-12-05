@@ -54,6 +54,9 @@ func (e *diagnosticExitEngine) Serve(ctx context.Context, by BridgeCaller, _ *Pr
 	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END}}})
 }
 
+// With the lender hiding its engines' errors, nothing of an engine's own
+// words reaches a borrower; usage's undeclared fields and the borrower's
+// own seed failure never cross either way.
 func TestExitDiagnosticSecretsStayOffWireAndLogs(t *testing.T) {
 	for _, mode := range []string{"seed", "error", "rejection", "event", "usage"} {
 		t.Run(mode, func(t *testing.T) {
@@ -62,6 +65,7 @@ func TestExitDiagnosticSecretsStayOffWireAndLogs(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 			defer slog.SetDefault(previous)
 			f := exitHost(t)
+			f.host.current.Load().SetHideEngineErrors(true)
 			engine := &diagnosticExitEngine{f.app.agent("gate").(*caller), mode, make(chan string, 1)}
 			f.app.gens.register(Offered{ID: "gate", Name: "Synthetic diagnostic engine", Agent: engine}, "")
 			kp, share, _ := f.redeem(t)

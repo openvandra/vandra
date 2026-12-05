@@ -45,4 +45,9 @@ type Server struct {
 	Catalog   Catalog
 	// Windows, when set, keeps the windows its engines report.
 	Windows *Windows
+	// HideEngineErrors, when set and true, tells borrowers a failure only
+	// in the Exit's own words; otherwise they see the engine's.
+	HideEngineErrors func() bool
 }
+
+func (h Server) hides() bool { return h.HideEngineErrors != nil && h.HideEngineErrors() }

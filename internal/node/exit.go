@@ -24,12 +24,15 @@ type ExitConfig struct {
 	Dir, Listen string
 	// Name is what borrowers call the Exit; empty is this machine's name.
 	// A supervising Node tells its own over the control socket.
-	Name   string
-	LAN    bool
-	HTTPS  *HTTPSConfig
-	Relays *[]string
-	Start  func(context.Context) (ExitServices, error)
-	Log    *slog.Logger
+	Name string
+	// HideEngineErrors starts the Exit telling borrowers a failure only in
+	// its own words; a supervising Node may change it over the socket.
+	HideEngineErrors bool
+	LAN              bool
+	HTTPS            *HTTPSConfig
+	Relays           *[]string
+	Start            func(context.Context) (ExitServices, error)
+	Log              *slog.Logger
 }
 
 // ExitServices are started only once the process owns its state directory.
@@ -51,6 +54,8 @@ type ExitRequest struct {
 	NoExpiry bool
 	Policy   []exit.LendingPolicy
 	Name     string
+	// HideEngineErrors is the "errors" command's choice.
+	HideEngineErrors bool
 }
 
 // RunExit reuses the Node's identity and reachability managers, with only
@@ -86,8 +91,10 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	if err = host.SetName(name); err != nil {
 		return err
 	}
+	host.SetHideEngineErrors(cfg.HideEngineErrors)
 	host.Server = services.Server
 	host.Server.Grants = host
+	host.Server.HideEngineErrors = host.HidesEngineErrors
 	memory, err := state.NewMemStore(state.MemLimits{Rows: 1, Bytes: 4096, Collections: 1})
 	if err != nil {
 		return err

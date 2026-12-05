@@ -102,6 +102,9 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			case "name":
 				err = host.SetName(q.Name)
 				answer = "ok"
+			case "errors":
+				host.SetHideEngineErrors(q.HideEngineErrors)
+				answer = "ok"
 			case "reload":
 				if reload != nil {
 					err = reload()

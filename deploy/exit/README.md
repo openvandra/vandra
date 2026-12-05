@@ -63,6 +63,12 @@ the new end on its next check of the Exit, without a new offer.
 Revocation cancels active turns and closes the caller's connections. Expiry
 also ends active turns. The Exit keeps usage counters, not conversations.
 
+When a turn fails, the caller sees the failure as the Exit's engine reported
+it: its kind, numbers and own message, which may name this machine's paths or
+endpoints. Start the Exit with `--hide-engine-errors` to tell callers only a
+general reason instead. A conversation too long and a usage limit's reset
+reach the caller's agent either way, so it can compact or wait.
+
 The default command listens on port 7879. Direct and LAN addresses use the
 Node's endpoint configuration. For a public endpoint behind a proxy, use
 `vandra endpoint add --dir /home/vandra/.config/vandra/exit https://exit.example`

@@ -32,6 +32,7 @@ func runExit(args []string) error {
 	opts := nodeOptions{dir: fl.String("dir", defaultExitDir(), "directory for the Exit's identity and grants"), listen: fl.String("listen", "127.0.0.1:7879", "address to serve on"), lan: fl.Bool("lan", false, "serve the local network over plain HTTP"), httpsListen: fl.String("https-listen", "", "additional HTTPS address"), tlsCert: fl.String("tls-cert", "", "PEM certificate chain"), tlsKey: fl.String("tls-key", "", "PEM private key"), relays: new(stringFlags)}
 	fl.Var(opts.relays, "relay", "relay registration URL (repeatable)")
 	name := fl.String("name", "", "name borrowers see the Exit by (default: this machine's name)")
+	hideErrors := fl.Bool("hide-engine-errors", false, "tell borrowers a failure only in the Exit's own words, not its engine's")
 	personal := fl.Bool("node-hosted", false, "use personal agent homes for Node lending")
 	tethered := fl.Bool("stdin-tether", false, "stop when the supervising Node exits")
 	providers := fl.String("providers", "", "JSON file of endpoint provider descriptors; secrets stay in the named files")
@@ -60,7 +61,7 @@ func runExit(args []string) error {
 	if *tethered {
 		go func() { stop(tether(os.Stdin)) }()
 	}
-	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Name: *name, Listen: *opts.listen, LAN: *opts.lan, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
+	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Name: *name, HideEngineErrors: *hideErrors, Listen: *opts.listen, LAN: *opts.lan, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
 		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal)
 		if err != nil {
 			return node.ExitServices{}, err
