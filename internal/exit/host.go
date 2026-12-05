@@ -20,6 +20,9 @@ type Host struct {
 	records map[string]*hostGrant
 	turns   map[string]map[*hostTurn]struct{}
 	tokens  *keywire.Network
+	// draining refuses new runs, as busy, while those running finish
+	// before the process restarts for an update.
+	draining bool
 	// name is what borrowers call this Exit: the lending machine's name.
 	name   string
 	Server Server

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,6 +83,11 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			case "revoke":
 				err = host.Revoke(q.Label)
 				answer = "revoked"
+			case "drain":
+				answer = strconv.Itoa(host.Drain())
+			case "resume":
+				host.Resume()
+				answer = "ok"
 			case "engines":
 				var b []byte
 				b, err = proto.Marshal(host.Server.List(callCtx))

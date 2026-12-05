@@ -340,3 +340,28 @@ func (h *hostedExit) syncPolicy(ctx context.Context) error {
 	_, err := h.ask(ctx, ExitRequest{Command: "policy", Policy: h.policy(ctx)})
 	return err
 }
+
+// drainPoll is how often a drain asks whether the Exit's runs are done.
+const drainPoll = time.Second
+
+// Drain has the Exit refuse new runs, as busy, and waits, until ctx ends,
+// for those running to finish: as the Node is about to restart for an
+// update. resume takes runs again, should the Node not restart after all.
+func (h *hostedExit) Drain(ctx context.Context) (resume func()) {
+	resume = func() {
+		ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
+		defer cancel()
+		_, _ = h.ask(ctx, ExitRequest{Command: "resume"})
+	}
+	for {
+		s, err := h.ask(ctx, ExitRequest{Command: "drain"})
+		if err != nil || s == "0" {
+			return resume
+		}
+		select {
+		case <-ctx.Done():
+			return resume
+		case <-time.After(drainPoll):
+		}
+	}
+}

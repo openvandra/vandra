@@ -17,6 +17,11 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 	if err != nil {
 		return nil, nil, err
 	}
+	if h.draining {
+		// Busy, not refused: the borrower tries again, and finds the
+		// restarted Exit.
+		return nil, nil, keywire.ErrBusy
+	}
 	id := hex.EncodeToString(r.Grant.Id)
 	turns := h.turns[id]
 	total := 0
@@ -66,3 +71,22 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 	}, nil
 }
 func saturate(total, used int64) int64 { return total + min(max(0, used), math.MaxInt64-total) }
+
+// Drain refuses new runs from now, as busy, and says how many are still
+// running; Resume takes runs again.
+func (h *Host) Drain() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.draining = true
+	total := 0
+	for _, live := range h.turns {
+		total += len(live)
+	}
+	return total
+}
+
+func (h *Host) Resume() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.draining = false
+}

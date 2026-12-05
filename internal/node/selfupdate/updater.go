@@ -38,6 +38,19 @@ type Updater struct {
 	Codesign Codesign
 	// Unpack unpacks a macOS app's zip into dir; nil uses ditto.
 	Unpack func(ctx context.Context, zip, dir string) error
+	// Ready, when set, is called once a release is downloaded and checked,
+	// just before it takes the running build's place, after which the Node
+	// restarts: what must end first ends there. resume undoes it when the
+	// release does not take that place after all.
+	Ready func(ctx context.Context) (resume func())
+}
+
+// ready calls Ready, if set, and gives what undoes it.
+func (u *Updater) ready(ctx context.Context) (resume func()) {
+	if u.Ready == nil {
+		return func() {}
+	}
+	return u.Ready(ctx)
 }
 
 // Unsupported says why this build cannot install releases itself, or ""

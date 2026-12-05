@@ -579,6 +579,9 @@ func Run(ctx context.Context, cfg Config) error {
 		})
 		updates.audit = func(version string) error { return application.AuditRequiredUpdate(ctx, version) }
 		updates.reserve = func() (func(), error) { return application.ReserveUpdate(ctx) }
+		if exits, ok := application.ExitHost.(*hostedExit); ok {
+			updates.drain = exits.Drain
+		}
 		application.Updates = updates
 		defer updates.Close()
 	}

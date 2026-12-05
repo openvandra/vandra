@@ -57,7 +57,7 @@ func (u *Updater) installBinary(ctx context.Context, f File) error {
 	next := filepath.Join(dir, binaryName)
 	if strings.HasPrefix(u.Platform, "windows-") {
 		if app, ok := appBeside(u.Exe); ok {
-			return u.installWindowsApp(archive, dir, app)
+			return u.installWindowsApp(ctx, archive, dir, app)
 		}
 		err = unpackZip(archive, u.limit(), map[string]string{windowsName: next})
 	} else {
@@ -66,24 +66,30 @@ func (u *Updater) installBinary(ctx context.Context, f File) error {
 	if err != nil {
 		return err
 	}
-	_, err = replace(next, u.Exe)
+	resume := u.ready(ctx)
+	if _, err = replace(next, u.Exe); err != nil {
+		resume()
+	}
 	return err
 }
 
 // installWindowsApp puts the app and its Node from the archive in place of
 // app and the running Node, both or neither.
-func (u *Updater) installWindowsApp(archive, dir, app string) error {
+func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app string) error {
 	nextApp, nextNode := filepath.Join(dir, "app"), filepath.Join(dir, "node")
 	if err := unpackZip(archive, u.limit(), map[string]string{windowsApp: nextApp, windowsAppNode: nextNode}); err != nil {
 		return err
 	}
+	resume := u.ready(ctx)
 	aside, err := replace(nextApp, app)
 	if err != nil {
+		resume()
 		return err
 	}
 	if _, err := replace(nextNode, u.Exe); err != nil {
 		_ = os.Remove(app)
 		_ = os.Rename(aside, app)
+		resume()
 		return err
 	}
 	return nil

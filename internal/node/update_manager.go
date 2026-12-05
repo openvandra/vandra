@@ -25,6 +25,12 @@ const (
 	// updateRestartDelay lets the answer to the install, and the row
 	// saying it is ready, reach clients before the Node goes.
 	updateRestartDelay = 2 * time.Second
+	// updateDrainLimit bounds how long the Node waits, before restarting
+	// for an update, for the runs it answers for others to finish.
+	updateDrainLimit = 3 * time.Minute
+	// updateRelaunchLimit is how long a drained Node waits for its app to
+	// relaunch it before it takes runs again.
+	updateRelaunchLimit = 2 * time.Minute
 )
 
 // UpdateConfig has the Node look for signed releases of itself, and
@@ -60,8 +66,13 @@ type updateManager struct {
 	// updates, which its restart would cut off: none may be under way, and
 	// none starts until release. Nil reserves nothing.
 	reserve func() (release func(), err error)
+	// drain, when set, refuses new runs for others and waits, until ctx
+	// ends, for those running to finish; resume takes them again.
+	drain func(ctx context.Context) (resume func())
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// resume takes runs for others again after a drain; nil when none.
+	resume  func()
 	info    app.UpdateInfo
 	working bool // a check or install is under way
 }
@@ -91,7 +102,7 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 	if err != nil {
 		log.Error("reading update settings failed; checking for releases", "err", err)
 	}
-	return &updateManager{
+	m := &updateManager{
 		ctx: ctx, updater: u, dir: dir, log: log, publish: publish, restart: cfg.Restart,
 		now: time.Now, first: updateFirstCheck, every: updateEvery,
 		info: app.UpdateInfo{
@@ -100,6 +111,26 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 			OSVersion: osVersion(),
 		},
 	}
+	if m.info.Restarts {
+		// Only a restart for the update waits: a person's quit stops at once.
+		u.Ready = m.ready
+	}
+	return m
+}
+
+// ready lets runs others have here finish, a while at most, before the
+// release takes the running build's place and the Node restarts.
+func (m *updateManager) ready(ctx context.Context) (resume func()) {
+	if m.drain == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithTimeout(ctx, updateDrainLimit)
+	defer cancel()
+	resume = sync.OnceFunc(m.drain(ctx))
+	m.mu.Lock()
+	m.resume = resume
+	m.mu.Unlock()
+	return resume
 }
 
 // run checks after a while and then once a day, while checks are on.
@@ -286,6 +317,18 @@ func (m *updateManager) installRelease(required bool, release func()) {
 		case <-m.ctx.Done():
 		case <-time.After(updateRestartDelay):
 			m.restart()
+		}
+	}
+	m.mu.Lock()
+	resume := m.resume
+	m.resume = nil
+	m.mu.Unlock()
+	if err == nil && m.restart == nil && resume != nil {
+		// The app relaunches the Node; should it not, runs are taken again.
+		select {
+		case <-m.ctx.Done():
+		case <-time.After(updateRelaunchLimit):
+			resume()
 		}
 	}
 }

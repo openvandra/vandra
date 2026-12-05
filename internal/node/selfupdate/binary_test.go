@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,34 @@ func TestInstallBinaryLeavesWorkingExecutable(t *testing.T) {
 		t.Fatalf("updated executable's mode = %v, %v", info.Mode(), err)
 	}
 	assertOnly(t, filepath.Dir(exe), "vandra")
+}
+
+// What must end before the Node restarts ends once the release is checked
+// and just before it replaces the running one, and not for a release that
+// fails its check.
+func TestInstallReadiesJustBeforeReplacing(t *testing.T) {
+	for _, tampered := range []bool{false, true} {
+		s := newReleaseServer(t, targz(t, map[string]string{"./vandra": "#!/bin/sh\necho new\n"}))
+		if tampered {
+			s.body = []byte("not the release")
+		}
+		exe := writeFile(t, filepath.Join(t.TempDir(), "vandra"), "old")
+		u := s.updater("linux-amd64", exe)
+		readied, resumed := 0, 0
+		u.Ready = func(context.Context) func() {
+			readied++
+			assertFile(t, exe, "old")
+			return func() { resumed++ }
+		}
+		r, _, err := u.Check(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = u.Install(t.Context(), r)
+		if tampered != (err != nil) || readied != map[bool]int{false: 1, true: 0}[tampered] || resumed != 0 {
+			t.Fatalf("tampered %v: install %v, readied %d, resumed %d", tampered, err, readied, resumed)
+		}
+	}
 }
 
 func TestInstallBinaryRefusesOtherArchives(t *testing.T) {

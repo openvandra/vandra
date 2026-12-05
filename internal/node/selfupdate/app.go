@@ -67,7 +67,12 @@ func (u *Updater) installApp(ctx context.Context, f File, bundle string) error {
 	if err := sign.Verify(ctx, next, want); err != nil {
 		return fmt.Errorf("release app's signature: %w", err)
 	}
-	return swap(bundle, next, filepath.Join(dir, "old.app"))
+	resume := u.ready(ctx)
+	if err := swap(bundle, next, filepath.Join(dir, "old.app")); err != nil {
+		resume()
+		return err
+	}
+	return nil
 }
 
 // swap moves bundle aside to old and next into its place, moving it back
