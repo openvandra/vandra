@@ -43,10 +43,12 @@ docker exec exit-account-one vandra exit offer --for laptop --entry claude --day
 Paste the printed offer into the caller Network's **Settings → Exits** within
 15 minutes. Offers are single use. Sign-in status refreshes every 30 seconds.
 
-Callers refuse to dial loopback and private addresses named in an offer. If
-the caller reaches this Exit on its own LAN or machine, it enters those exact
-IP:port pairs in the local addresses field when adding the offer; otherwise
-give the Exit a public endpoint or a relay.
+Borrowing Nodes first look for the pinned Exit on their own LAN. A fresh signed
+unicast challenge must prove the observed source address and listener port before
+they dial that private address at `/ws`. Offers and address refreshes alone never
+grant private dial permission. Discovery is best effort; public direct endpoints
+and relays remain the fallback. Exact local IP:port pairs can still be entered
+manually when adding an offer, including loopback for a same-machine Exit.
 
 ```sh
 docker exec exit-account-one vandra exit grants

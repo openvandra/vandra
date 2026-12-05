@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/locality"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/exit"
@@ -50,10 +51,29 @@ func checkExitOffer(o *apppb.ExitOffer, kind keywire.TokenKind) (keywire.Token, 
 }
 
 func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey, addresses []string) (*keywire.Conn, error) {
-	ctx, err := exitDialContext(ctx, addresses)
+	public, err := exitDialContext(ctx, addresses)
 	if err != nil {
 		return nil, err
 	}
+	// The lender supplies identity, never the private destination permission.
+	localCtx, stopLocal := context.WithTimeout(ctx, 150*time.Millisecond)
+	proof, localErr := locality.Find(localCtx, Domain, keywire.NetworkID(o.Network), keywire.Key(o.HostKey))
+	stopLocal()
+	if localErr == nil {
+		share := token
+		if len(inviteKey) != 0 {
+			share = nil
+		}
+		c, dialErr := proof.DialAnonymous(ctx, "vandra", kp, share)
+		if dialErr == nil {
+			go refuseExitQueries(c)
+			return c, nil
+		}
+		if errors.Is(dialErr, keywire.ErrShareEnded) {
+			return nil, dialErr
+		}
+	}
+	ctx = public
 	var last error
 	for _, endpoint := range o.Endpoints {
 		at := strings.TrimRight(endpoint, "/")
@@ -147,9 +167,9 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 	if err != nil {
 		return nil, nil, err
 	}
-	// Background address refreshes retain this policy; every reconnect loads
-	// this Node's exceptions again rather than trusting the refreshed offer.
-	ctx, err = exitDialContext(ctx, addresses)
+	// Every reconnect rebuilds this Node's policy; refreshed lender addresses
+	// never grant an exception. Locality is proved independently in dialExit.
+	_, err = exitDialContext(ctx, addresses)
 	if err != nil {
 		return nil, nil, err
 	}

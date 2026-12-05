@@ -83,7 +83,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 		return err
 	}
 	defer finish()
-	ctx, err = exitDialContext(ctx, addresses)
+	_, err = exitDialContext(ctx, addresses)
 	if err != nil {
 		return err
 	}

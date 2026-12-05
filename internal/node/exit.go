@@ -153,6 +153,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	if err = lan.start(cfg.LAN); err != nil {
 		return err
 	}
+	startExitLocality(ctx, id, ln, lan.Info().Enabled, cfg.Log)
 	errs := make(chan error, 1)
 	go func() {
 		if err := server.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
