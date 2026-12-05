@@ -2,3 +2,17 @@
    render with Tailwind, which Tailwind does not scan in node_modules. */
 @import "./styles.css";
 @source "../node_modules/streamdown/dist/*.js";
+
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (any-pointer: coarse) {
+    /* WebKit samples the background of fixed boxes taller than 10px.
+       Clipping it to the empty text leaves the title and its controls visible. */
+    .standalone-status-bar {
+      @apply pointer-events-none fixed inset-x-0 top-0 z-50 h-3 bg-background bg-clip-text;
+    }
+
+    [data-slot="agent-app"] {
+      height: var(--app-viewport-height, 100dvh);
+    }
+  }
+}

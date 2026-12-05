@@ -6,6 +6,7 @@ import { CatchCrash } from "./shared/Crashed.tsx";
 import { initializeLanguage } from "./shared/language.ts";
 import "./shared/pageState.ts";
 import { appPage, describeError, reportError } from "./shared/shell.ts";
+import { followStandaloneViewport } from "./shared/standaloneViewport.ts";
 import "./shared/theme.ts";
 import { followUpdates } from "./shared/update.ts";
 import "./app.css";
@@ -18,6 +19,7 @@ for (const el of [document.documentElement, document.body]) {
   el.style.overscrollBehavior = "none";
 }
 
+followStandaloneViewport();
 followUpdates();
 addEventListener("error", (e) => reportError(describeError(e.error ?? e.message)));
 addEventListener("unhandledrejection", (e) => reportError(describeError(e.reason)));
