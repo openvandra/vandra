@@ -139,33 +139,29 @@ const passwordOf = (value: unknown) => (value as { password?: unknown }).passwor
 
 const maxNearby = 16;
 
-// NearbyNetwork is a Network with Nodes nearby: this browser joins it by
-// knocking on one of them, and any device of the Network lets it in.
-export interface NearbyNetwork {
-  // name is the Network's, if a Node proved it.
-  name?: string;
-  // nodes are its Nodes nearby, as the relay lists them.
-  nodes: NearbyNode[];
-  // door is the Node knocked on: one that takes a password, if any does.
-  door: NearbyNode;
+// NearbyChoice is a Node nearby to knock on, by the name it is shown by.
+export interface NearbyChoice {
+  node: NearbyNode;
+  label: string;
 }
 
-// byNetwork groups nearby Nodes by their Network, in the relay's order.
-export function byNetwork(nodes: NearbyNode[]): NearbyNetwork[] {
-  const groups = new Map<string, NearbyNode[]>();
-  for (const node of nodes) {
-    const id = node.network.join(",");
-    groups.set(id, [...(groups.get(id) ?? []), node]);
-  }
-  return [...groups.values()].map((group) => {
-    const name = group.find((n) => n.networkName)?.networkName;
-    return {
-      ...(name && { name }),
-      nodes: group,
-      door: group.find((n) => n.password) ?? group[0]!,
-    };
+// nearbyChoices is each Node nearby, this computer's first, named by its
+// own name: the Nodes of one Network are not one door, as an address one
+// of them advertises may reach another computer, or none. Where two have
+// the same name, each also names its Network, or else its key.
+export function nearbyChoices(nodes: NearbyNode[]): NearbyChoice[] {
+  const ordered = [...nodes.filter((n) => n.here), ...nodes.filter((n) => !n.here)];
+  const named = (n: NearbyNode) => ordered.filter((m) => m.name === n.name);
+  return ordered.map((node) => {
+    const same = named(node);
+    if (same.length === 1) return { node, label: node.name };
+    const byNetwork = same.filter((m) => m.networkName === node.networkName).length === 1;
+    const tag = byNetwork && node.networkName ? node.networkName : keyHex(node.key).slice(0, 6);
+    return { node, label: `${node.name} · ${tag}` };
   });
 }
+
+const keyHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 // RelayAnswer is what a relay said to this page: its nearby Nodes; or,
 // refused, that it answers but not this page, as an older relay, or one

@@ -152,7 +152,7 @@ try {
     // Another Node on the local network is listed. Given by a name this
     // https page may not dial, it is offered to open; by its address,
     // which the browser lets the page dial, it is knocked on from here.
-    await page.locator("button[title=desk]").waitFor();
+    await page.getByRole("button", { name: "desk", exact: true }).waitFor();
     await give("desk");
     const open = page.getByRole("link", { name: "Open http://desk:7878 to pair there" });
     assert.equal(await open.getAttribute("href"), "http://desk:7878/");

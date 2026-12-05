@@ -8,10 +8,10 @@ import { readLink } from "../node/invite.ts";
 import { findHere, type LocalAccess, localAccess } from "../node/localAccess.ts";
 import {
   askRelay,
-  byNetwork,
   fetchLocal,
   localNode,
   type NearbyNode,
+  nearbyChoices,
   parseFound,
   type RelayAnswer,
   reachesLocal,
@@ -93,18 +93,18 @@ export function Unpaired({
   const nearby = [...(addressed ? [addressed] : []), ...local.nodes, ...found, ...relayed].filter(
     (n, i, all) => all.findIndex((m) => sameKey(m, n)) === i,
   );
-  const networks = byNetwork(nearby);
-  const only = networks.length === 1 && networks[0]!.door.password ? networks[0]!.door : undefined;
+  const choices = nearbyChoices(nearby);
+  const only = choices.length === 1 && choices[0]!.node.password ? choices[0]!.node : undefined;
   const oidc = input.state.kind === "oidc" ? input.state.target : undefined;
   const entering = chosen ?? (!error && !refused && !oidc ? only : undefined);
-  const lookingPhase = useWaitPhase(networks.length ? "idle" : "pending");
+  const lookingPhase = useWaitPhase(choices.length ? "idle" : "pending");
   if (entering)
     return (
       <PasswordEntry
         node={entering}
         oidc={entering.url === nodeURL() ? input.ownOIDC : undefined}
         onKnock={onKnock}
-        onBack={chosen && networks.length > 1 ? () => setChosen(undefined) : undefined}
+        onBack={chosen && choices.length > 1 ? () => setChosen(undefined) : undefined}
       />
     );
   const linkError =
@@ -169,19 +169,19 @@ export function Unpaired({
                 : t("pair.relay", { host: new URL(relay).host })}
           </p>
         )}
-        {(looks || networks.length > 0) && (
+        {(looks || choices.length > 0) && (
           <>
             <FieldSeparator className="w-full">{t("pair.join")}</FieldSeparator>
-            {networks.length ? (
-              // One for each Network: knocking on any of its Nodes joins it.
+            {choices.length ? (
+              // One for each Node: knocking on it joins its Network.
               <ul className="flex flex-wrap justify-center gap-4">
-                {networks.map(({ name, nodes, door }, i) => (
-                  <li key={hex(door.network)} className={styles.pop}>
+                {choices.map(({ node, label }, i) => (
+                  <li key={hex(node.key)} className={styles.pop}>
                     <button
                       type="button"
-                      title={nodes.map((n) => n.name).join("\n")}
+                      title={node.networkName}
                       className={`${styles.wiggles} flex w-36 flex-col items-center gap-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50`}
-                      onClick={() => knock(door)}
+                      onClick={() => knock(node)}
                     >
                       <DoodleBox
                         width={144}
@@ -192,10 +192,8 @@ export function Unpaired({
                       >
                         <HugeiconsIcon icon={ComputerIcon} size={32} strokeWidth={2} />
                       </DoodleBox>
-                      <span className="max-w-full truncate font-medium">
-                        {name ?? nodes.map((n) => n.name).join(", ")}
-                      </span>
-                      {door.here && (
+                      <span className="max-w-full truncate font-medium">{label}</span>
+                      {node.here && (
                         <span className="text-muted-foreground text-sm">{t("pair.here")}</span>
                       )}
                     </button>

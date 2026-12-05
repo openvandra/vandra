@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
   askRelay,
-  byNetwork,
   findReach,
+  nearbyChoices,
   parseFound,
   parseLocal,
   probeNode,
@@ -65,13 +65,23 @@ test("a relay that answers its host but not the lookup refuses this page", async
   expect(await askRelay(relay)).toEqual({ kind: "unreachable" });
 });
 
-test("groups Networks and chooses the password door", () => {
-  const base = { network: new Uint8Array(32).fill(1), key: new Uint8Array(32), name: "First" };
-  const door = { ...base, name: "Door", password: true as const, networkName: "Home" };
-  const groups = byNetwork([base, door, { ...base, network: new Uint8Array(32).fill(2) }]);
-  expect(groups.map((g) => g.nodes.length)).toEqual([2, 1]);
-  expect(groups[0]?.door).toBe(door);
-  expect(groups[0]?.name).toBe("Home");
+test("offers each Node of a Network by its own name, at its own address", () => {
+  const net = new Uint8Array(32).fill(1);
+  const node = (name: string, fill: number, extra = {}) => ({
+    network: net,
+    key: new Uint8Array(32).fill(fill),
+    name,
+    networkName: "Home",
+    url: `ws://192.0.2.${fill}:7878/ws`,
+    ...extra,
+  });
+  const other = node("Studio", 3, { network: new Uint8Array(32).fill(2), networkName: "Work" });
+  const choices = nearbyChoices([node("Studio", 1), node("Desk", 2, { here: true }), other]);
+  expect(choices.map((c) => [c.label, c.node.url])).toEqual([
+    ["Desk", "ws://192.0.2.2:7878/ws"],
+    ["Studio · Home", "ws://192.0.2.1:7878/ws"],
+    ["Studio · Work", "ws://192.0.2.3:7878/ws"],
+  ]);
 });
 
 test("accepts only plain IPv4 local discoveries", () => {
