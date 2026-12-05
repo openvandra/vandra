@@ -25,9 +25,9 @@ import (
 // are closed first to make room. A variable for tests.
 var maxProcesses = 16
 
-// errCarriesWork refuses a turn with another model, effort or provider
-// than those of a Claude Code an earlier Node left with work not known
-// done, which runs the session until it is.
+// errCarriesWork refuses a turn with another effort or provider than
+// those of a Claude Code an earlier Node left with work not known done,
+// which runs the session until it is; another model it is switched to.
 // errNoRoom refuses a turn needing a Claude Code of its own while as many
 // run as may, none known done with its work: busy, with work in the
 // background, or not yet confirmed idle. Ending one could end its work.
@@ -277,6 +277,18 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider)) && sameNative
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
+		case carries && !sameRun && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider)) && sameNative:
+			// Only its model differs: Claude Code switches a running
+			// session's model when asked, and goes on with the work it
+			// carries.
+			cur.busy = true
+			p, aliasOf := cur.proc, a.aliases[s.Model]
+			a.mu.Unlock()
+			if err := switchModel(ctx, p, s, aliasOf); err != nil {
+				a.release(s)
+				return nil, nil, fmt.Errorf("%w: %v", errCarriesWork, err)
+			}
+			return p, nil, nil
 		case carries && !sameRun:
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork

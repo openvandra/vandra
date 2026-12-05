@@ -168,6 +168,26 @@ func settingsArgs(s app.SessionRef) []string {
 	return args
 }
 
+// switchModel asks p, running, to answer with s's model from its next
+// turn, as its picker would, and confirms it does.
+func switchModel(ctx context.Context, p *process, s app.SessionRef, aliasOf string) error {
+	req := map[string]any{"subtype": "set_model"}
+	if s.Model != "" {
+		req["model"] = s.Model
+	}
+	if _, err := p.control(ctx, req); err != nil {
+		return err
+	}
+	if err := checkSettings(ctx, p, s, aliasOf); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.model = s.Model
+	p.mu.Unlock()
+	p.keep()
+	return nil
+}
+
 // checkSettings confirms that p uses the model and effort s chose, as
 // Claude Code says it applied them. A model chosen by one of Claude Code's
 // aliases, as saved before models were listed by id, runs as Claude Code

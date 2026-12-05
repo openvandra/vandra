@@ -17,10 +17,38 @@ func aliveProc(a *Agent, id string) bool {
 	return cur != nil && cur.proc != nil && cur.proc.alive()
 }
 
-// An idle holder can be found by a message using a replacement model even
+// A process carrying work from an earlier Node switches to a model picked
+// since, going on in the same process rather than refusing the turn.
+func TestAnInheritedProcessSwitchesToAModelPickedSince(t *testing.T) {
+	retireAt(t, time.Hour, time.Hour)
+	h := heldHarness(t)
+	h.agent.PruneAround(known(true))
+	if _, err := h.turn(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.Detach()
+	next := h.nextNode()
+	next.PruneAround(func(string) (bool, bool) { return false, false })
+	other := h.ref
+	other.Model = "another"
+	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.launches(); n != 1 {
+		t.Fatalf("launched %d times", n)
+	}
+	next.mu.Lock()
+	runs := next.procs[sid].proc.model
+	next.mu.Unlock()
+	if runs != "another" {
+		t.Fatalf("runs %q", runs)
+	}
+}
+
+// An idle holder can be found by a message with other settings even
 // before the Node knows its task state. Once that state is known, it retires
-// without needing another turn on the old provider.
-func TestAnIdleInheritedProcessAllowsAReplacementModel(t *testing.T) {
+// without needing another turn on the old settings.
+func TestAnIdleInheritedProcessAllowsReplacementSettings(t *testing.T) {
 	retireAt(t, 5*time.Millisecond, 30*time.Millisecond)
 	h := heldHarness(t)
 	h.agent.PruneAround(known(true))
@@ -32,7 +60,7 @@ func TestAnIdleInheritedProcessAllowsAReplacementModel(t *testing.T) {
 	var read atomic.Bool
 	next.PruneAround(func(string) (bool, bool) { return false, read.Load() })
 	other := h.ref
-	other.Model = "another"
+	other.Effort = "high"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
 		t.Fatalf("before tasks are known: %v", err)
 	}
@@ -95,7 +123,7 @@ func TestAnInheritedProcessCanBeStoppedToReplaceAnUnavailableProvider(t *testing
 
 // A turn that finds an earlier Node's Claude Code itself, with no Node
 // having taken it on first, treats it as one taken on: one asking another
-// model is refused rather than ending it, and one that can run on it does,
+// effort is refused rather than ending it, and one that can run on it does,
 // though its program has changed since.
 func TestATurnFindingALeftoverKeepsItsWork(t *testing.T) {
 	retireAt(t, time.Hour, time.Hour)
@@ -109,9 +137,9 @@ func TestATurnFindingALeftoverKeepsItsWork(t *testing.T) {
 	next.PruneAround(func(string) (bool, bool) { return false, false })
 	h.agent = next
 	other := h.ref
-	other.Model = "another"
+	other.Effort = "high"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
-		t.Fatalf("with another model: %v", err)
+		t.Fatalf("with another effort: %v", err)
 	}
 	if !aliveProc(next, sid) {
 		t.Fatal("ended what it carried")
@@ -129,7 +157,7 @@ func TestATurnFindingALeftoverKeepsItsWork(t *testing.T) {
 
 // A turn followed again after the Node restarted ran on an earlier Node's
 // Claude Code: once it ends, that one is kept as any taken on, not
-// replaced by the next turn asking another model.
+// replaced by the next turn asking another effort.
 func TestAReattachedProcessIsKeptAsTakenOn(t *testing.T) {
 	retireAt(t, time.Hour, time.Hour)
 	h := heldHarness(t)
@@ -141,9 +169,9 @@ func TestAReattachedProcessIsKeptAsTakenOn(t *testing.T) {
 	}
 	h.agent = next
 	other := h.ref
-	other.Model = "another"
+	other.Effort = "high"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
-		t.Fatalf("with another model: %v", err)
+		t.Fatalf("with another effort: %v", err)
 	}
 	if !aliveProc(next, sid) {
 		t.Fatal("ended what it carried")

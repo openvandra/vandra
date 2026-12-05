@@ -351,7 +351,7 @@ func processes(a *Agent) int {
 
 // A Claude Code taken on with its work not known done is the session's
 // one process: a turn runs on it though the program or tools have changed
-// since it started, as after an update; one asking another model is
+// since it started, as after an update; one asking another effort is
 // refused with a reason to send it again, and neither ends it.
 func TestAProcessCarryingWorkIsKeptForTheTurn(t *testing.T) {
 	retireAt(t, time.Hour, time.Hour)
@@ -370,9 +370,9 @@ func TestAProcessCarryingWorkIsKeptForTheTurn(t *testing.T) {
 	next.mu.Unlock()
 	h.agent = next
 	other := h.ref
-	other.Model = "another"
+	other.Effort = "high"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
-		t.Fatalf("with another model: %v", err)
+		t.Fatalf("with another effort: %v", err)
 	}
 	changed := h.ref
 	changed.Tools = []app.Tool{{Name: "echo", Description: "Echoes.", Schema: json.RawMessage(`{"type":"object"}`)}}
