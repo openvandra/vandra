@@ -163,7 +163,7 @@ func TestExitDevice(t *testing.T) {
 			}
 		}
 		// One of the Network's Nodes lists the Exit for all.
-		listings, err := cl.Subscribe(ctx, exitOffers, nil)
+		listings, err := cl.Subscribe(ctx, "exit-engines", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
