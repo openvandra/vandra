@@ -23,6 +23,7 @@ import {
   remarkRefs,
 } from "./refMarkdown.ts";
 import { SentMention } from "./SentMention.tsx";
+import { remarkUriLinks } from "./uriLinks.ts";
 import { codePage } from "./viewers.tsx";
 
 const Link = defaultComponents.a;
@@ -106,6 +107,8 @@ export const Markdown = memo(function Markdown({
   const remarkPlugins = useMemo(
     (): NonNullable<ComponentProps<typeof Rendered>["remarkPlugins"]> => [
       ...Object.values(defaultRemarkPlugins),
+      // Before tags are put back, so a tag's own words stay as written.
+      remarkUriLinks,
       [remarkRefs, { nonce }],
     ],
     [nonce],
@@ -118,7 +121,7 @@ export const Markdown = memo(function Markdown({
         components={components}
         linkSafety={noLinkCheck}
         linkProtocols={appLinks}
-        {...(masked.spans.length ? { remarkPlugins } : {})}
+        remarkPlugins={remarkPlugins}
         {...markdownProps()}
         {...(show
           ? { onOpenCode: ({ code, language, title }) => show(codePage(code, language, title)) }

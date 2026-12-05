@@ -1,4 +1,5 @@
 import { type RefTag, refLabel, refPrefix, scanRefs } from "@vandra/app";
+import { holdUriEnd } from "./uriLinks.ts";
 
 // Tags in Markdown. Before Markdown sees a text, each tag, each span that
 // only looked like one, and each private-use character used here is
@@ -33,9 +34,11 @@ export const newNonce = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join("");
 
 // maskRefs masks text's tags for Markdown. While it streams, an end that
-// could still become a tag is held back until it can no longer.
+// could still become a tag or another link is held back until it can no
+// longer.
 export function maskRefs(text: string, nonce: string, streaming: boolean): Masked {
   if (streaming) {
+    text = holdUriEnd(text);
     const at = text.lastIndexOf("<");
     if (at >= 0 && refPrefix(text.slice(at))) text = text.slice(0, at);
   }
@@ -66,7 +69,7 @@ export function maskRefs(text: string, nonce: string, streaming: boolean): Maske
 }
 
 // The parts of a Markdown tree remarkRefs reads.
-type MdNode = {
+export type MdNode = {
   type: string;
   value?: string;
   url?: string;
