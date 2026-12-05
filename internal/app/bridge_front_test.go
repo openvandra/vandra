@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
@@ -206,24 +207,28 @@ func TestFrontNamespaceRoundTrip(t *testing.T) {
 	}
 }
 
-// A Messages request names the model with its long-context beta: Claude
-// Code sends "X[1m]" as model X and the beta, and the turn carries the id
-// the person picked; without the beta, plain X.
-func TestClaudeRequestWithLongContextNamesTheModelPicked(t *testing.T) {
-	for _, c := range []struct{ betas, want string }{
-		{"interleaved-thinking-2025-05-14," + bridgewire.LongContextBeta, "claude-synthetic[1m]"},
-		{"interleaved-thinking-2025-05-14", "claude-synthetic"},
+// A Messages request names the model as picked, with its long-context
+// beta: a bridged Claude Code sends "opus" as "opus", untranslated, and
+// "opus[1m]" as "opus" and the beta; a background request "haiku". The
+// turn carries each as the person or Claude Code named it.
+func TestClaudeRequestNamesTheModelPicked(t *testing.T) {
+	for _, c := range []struct{ model, betas, want string }{
+		{"opus", "interleaved-thinking-2025-05-14", "opus"},
+		{"opus", "interleaved-thinking-2025-05-14," + bridgewire.LongContextBeta, "opus[1m]"},
+		{"haiku", "", "haiku"},
+		{"claude-synthetic", bridgewire.LongContextBeta, "claude-synthetic[1m]"},
 	} {
 		r := httptest.NewRequest("POST", "/v1/messages", nil)
 		r.Header.Set("anthropic-beta", c.betas)
 		var got string
 		f, _ := frontFor("/v1/messages", r)
-		f.serve(httptest.NewRecorder(), r, []byte(claudeRequest), func(_ context.Context, in *apppb.BridgeTurn, _ func(*apppb.BridgeEvent) error) error {
+		body := strings.Replace(claudeRequest, `"model":"claude-synthetic"`, `"model":"`+c.model+`"`, 1)
+		f.serve(httptest.NewRecorder(), r, []byte(body), func(_ context.Context, in *apppb.BridgeTurn, _ func(*apppb.BridgeEvent) error) error {
 			got = in.GetModel()
 			return nil
 		})
 		if got != c.want {
-			t.Errorf("betas %q: model %q, want %q", c.betas, got, c.want)
+			t.Errorf("%s with betas %q: model %q, want %q", c.model, c.betas, got, c.want)
 		}
 	}
 }

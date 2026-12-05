@@ -112,6 +112,42 @@ func TestABridgedClaudeCodeSendsNoTelemetryFromThisNode(t *testing.T) {
 	}
 }
 
+// A bridged Claude Code names each of its aliases as itself, over the
+// Node's environment and the user's settings alike, so that a request
+// carries "opus" as picked and a background one "haiku"; no small-model
+// name of the Node's goes before them. One calling an endpoint from here
+// keeps the user's.
+func TestABridgedClaudeCodeSendsItsAliasesAsPicked(t *testing.T) {
+	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, "vs-session-key")
+	node := append(slices.Clone(nodeEnv), "ANTHROPIC_DEFAULT_OPUS_MODEL=claude-node-opus", "ANTHROPIC_SMALL_FAST_MODEL=claude-node-small")
+	settingsEnv := func() map[string]string {
+		var settings struct {
+			Env map[string]string `json:"env"`
+		}
+		if err := json.Unmarshal([]byte(providerArgs(p)[1]), &settings); err != nil {
+			t.Fatal(err)
+		}
+		return settings.Env
+	}
+	if _, set := settingsEnv()["ANTHROPIC_DEFAULT_OPUS_MODEL"]; set {
+		t.Fatal("an endpoint called from here had its aliases named")
+	}
+	p.Bridged = true
+	env, err := providerEnv(node, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, alias := range []string{"opus", "sonnet", "haiku", "fable"} {
+		k := "ANTHROPIC_DEFAULT_" + strings.ToUpper(alias) + "_MODEL"
+		if !slices.Contains(env, k+"="+alias) || slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") && e != k+"="+alias }) || settingsEnv()[k] != alias {
+			t.Fatalf("%s not %s: env %v, settings %v", k, alias, env, settingsEnv())
+		}
+	}
+	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "ANTHROPIC_SMALL_FAST_MODEL=") }) {
+		t.Fatalf("the Node's small model kept: %v", env)
+	}
+}
+
 func TestAnIdleProcessStartedUnquietedIsNotUsedForABridge(t *testing.T) {
 	p := &app.Provider{ID: "bridge", BaseURL: "http://127.0.0.1:1/bridges/bridge", SecretFile: "/k"}
 	before := providerKey(p)

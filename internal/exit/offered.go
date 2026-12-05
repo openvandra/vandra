@@ -13,9 +13,10 @@ import (
 const maxNamedModel = 128
 
 // offers refuses model unless agent, through engine's provider or its own
-// sign-in for nil, offers it by that very id. An agent lists its models by
-// the ids its requests name, so none is translated: an alias it does not
-// list is refused like any other name.
+// sign-in for nil, offers it by that very name. An agent lists its models
+// by the names its own picker gives them, as "opus", and a borrower's
+// requests name the one picked, so none is translated: what that name
+// means is the agent's here, and a name it does not list is refused.
 func (h Server) offers(ctx context.Context, agent string, engine *bridge.Provider, model string) error {
 	if engine != nil {
 		if !slices.Contains(engine.Models, model) {
@@ -23,7 +24,7 @@ func (h Server) offers(ctx context.Context, agent string, engine *bridge.Provide
 		}
 		return nil
 	}
-	models := h.offeredModels(ctx)[agent]
+	models := h.Catalog.Models(ctx)[agent]
 	if len(models) == 0 {
 		return noModels(agent)
 	}

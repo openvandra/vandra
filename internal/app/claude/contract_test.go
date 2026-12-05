@@ -47,6 +47,8 @@ type mockAPI struct {
 	keys []string
 	// betas is each Messages request's anthropic-beta.
 	betas []string
+	// bounds is each Messages request's max_tokens.
+	bounds []int
 	// images are the media types of the images sent with the last prompt.
 	images []string
 	// prompt is the last prompt's message, block by block: its texts, and
@@ -75,8 +77,9 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		OutputConfig struct {
 			Effort string `json:"effort"`
 		} `json:"output_config"`
-		Stream bool `json:"stream"`
-		Tools  []struct {
+		Stream    bool `json:"stream"`
+		MaxTokens int  `json:"max_tokens"`
+		Tools     []struct {
 			Name string `json:"name"`
 		} `json:"tools"`
 		Messages []struct {
@@ -90,6 +93,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Lock()
 	m.asked = append(m.asked, req.Model+"/"+req.OutputConfig.Effort)
+	m.bounds = append(m.bounds, req.MaxTokens)
 	m.mu.Unlock()
 	// The prompt is the last "P:" block; tool results count only after it,
 	// since each request repeats the history.
@@ -155,8 +159,13 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	text := "You said: " + last
 	var blocks []map[string]any
-	stop := "end_turn"
+	stop, written := "end_turn", 5
 	switch {
+	case strings.Contains(last, "write long"):
+		// An answer past the 32k Claude Code assumes for a model it does
+		// not know, ended by the model.
+		blocks = []map[string]any{{"type": "text", "text": "long:" + strings.Repeat("x", 200_000)}}
+		written = 60_000
 	case strings.Contains(final, "<summary> block"):
 		// Claude Code compacting the conversation.
 		blocks = []map[string]any{{"type": "text", "text": "<analysis>Short.</analysis>\n<summary>The user said " + last + "</summary>"}}
@@ -272,7 +281,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		send("content_block_stop", map[string]any{"index": i})
 	}
-	send("message_delta", map[string]any{"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 5}})
+	send("message_delta", map[string]any{"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": written}})
 	send("message_stop", map[string]any{})
 }
 
@@ -981,21 +990,120 @@ func TestContractPlansBecomePlanItems(t *testing.T) {
 	}
 }
 
-// An Exit's engine asked for "X[1m]" sends its API model X with the
-// long-context beta, which is how that API names the same model.
-func TestContractEngineAsksForTheLongContextByItsBeta(t *testing.T) {
+// An engine asked for Claude Code's own "opus" or "opus[1m]" runs it as
+// this Claude Code means it: its Opus, by the API's name for it, with the
+// long context as it asks for that model, a beta or none for one that has
+// it natively. The alias's meaning is the lender's.
+func TestContractEngineRunsTheAliasAsItMeansIt(t *testing.T) {
 	h, mock := contractHarness(t)
-	turn := &apppb.BridgeTurn{Model: "claude-mock[1m]", Items: []*apppb.BridgeItem{user("P:long context")}}
-	if err := h.agent.Serve(contractCtx(t), app.BridgeCaller{Node: "node-a", Session: "session-a"}, nil, turn, func(*apppb.BridgeEvent) error { return nil }); err != nil {
+	for _, model := range []string{"opus", "opus[1m]"} {
+		mock.mu.Lock()
+		mock.asked, mock.betas = nil, nil
+		mock.mu.Unlock()
+		turn := &apppb.BridgeTurn{Model: model, Items: []*apppb.BridgeItem{user("P:" + model)}}
+		if err := h.agent.Serve(contractCtx(t), app.BridgeCaller{Node: "node-a", Session: "session-" + strings.Trim(model, "[]")}, nil, turn, func(*apppb.BridgeEvent) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		mock.mu.Lock()
+		asked, betas := slices.Clone(mock.asked), slices.Clone(mock.betas)
+		mock.mu.Unlock()
+		t.Logf("%s: asked %q with betas %q", model, asked, betas)
+		if !slices.ContainsFunc(asked, func(a string) bool { return strings.HasPrefix(a, "claude-opus-") }) || slices.ContainsFunc(asked, func(a string) bool { return strings.Contains(a, "[1m]") }) {
+			t.Fatalf("%s: asked %q", model, asked)
+		}
+	}
+}
+
+// A bridged session's Claude Code sends the model as picked, "opus" as
+// "opus" and "opus[1m]" as "opus" with the long-context beta, at its
+// effort, for the engine answering to say which model that is.
+func TestContractABridgedSessionSendsTheModelAsPicked(t *testing.T) {
+	h, _ := contractHarness(t)
+	bridge := &mockAPI{}
+	srv := httptest.NewServer(bridge)
+	t.Cleanup(srv.Close)
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte("vs-session-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.ref.Provider = &app.Provider{ID: "bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, BaseURL: srv.URL, SecretFile: key, Bridged: true}
+	for _, c := range []struct {
+		model string
+		long  bool
+	}{{"opus", false}, {"opus[1m]", true}} {
+		bridge.mu.Lock()
+		bridge.asked, bridge.betas = nil, nil
+		bridge.mu.Unlock()
+		h.ref.Model, h.ref.Effort = c.model, "high"
+		if _, err := h.turn(contractCtx(t), "P:"+c.model); err != nil {
+			t.Fatal(err)
+		}
+		bridge.mu.Lock()
+		asked, betas := slices.Clone(bridge.asked), slices.Clone(bridge.betas)
+		bridge.mu.Unlock()
+		t.Logf("%s: asked %q with betas %q", c.model, asked, betas)
+		i := slices.Index(asked, "opus/high")
+		if i < 0 || slices.ContainsFunc(asked, func(a string) bool { return strings.HasPrefix(a, "claude-") }) {
+			t.Fatalf("%s: asked %q", c.model, asked)
+		}
+		if long := i < len(betas) && slices.Contains(strings.Split(betas[i], ","), bridgewire.LongContextBeta); long != c.long {
+			t.Fatalf("%s: betas %q", c.model, betas)
+		}
+	}
+}
+
+// A bridged session asks for the bound Claude Code assumes for a name it
+// does not know, and takes a longer answer the engine ended as one: it
+// stays one request, its text whole.
+func TestContractABridgedSessionTakesAnAnswerPastItsBound(t *testing.T) {
+	h, _ := contractHarness(t)
+	bridge := &mockAPI{}
+	srv := httptest.NewServer(bridge)
+	t.Cleanup(srv.Close)
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte("vs-session-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.ref.Provider = &app.Provider{ID: "bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, BaseURL: srv.URL, SecretFile: key, Bridged: true}
+	h.ref.Model = "opus"
+	events, err := h.turn(contractCtx(t), "P:write long")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge.mu.Lock()
+	bounds := slices.Clone(bridge.bounds)
+	bridge.mu.Unlock()
+	long := slices.ContainsFunc(events, func(e string) bool { return strings.Contains(e, strings.Repeat("x", 200_000)) })
+	t.Logf("bounds %v, whole answer %v, %d events", bounds, long, len(events))
+	if len(bounds) != 1 || !long {
+		t.Fatalf("bounds %v, whole answer %v", bounds, long)
+	}
+}
+
+// An engine answers within its own Claude Code's bound for the model, not
+// the 32k a requester's Claude Code assumes for a name it does not know:
+// a long answer comes back whole, ended, in one request.
+func TestContractEngineAnswersWithinItsOwnBound(t *testing.T) {
+	h, mock := contractHarness(t)
+	turn := &apppb.BridgeTurn{Model: "opus", MaxTokens: 32_000, Items: []*apppb.BridgeItem{user("P:write long")}}
+	var text string
+	var stop apppb.BridgeStopReason
+	if err := h.agent.Serve(contractCtx(t), app.BridgeCaller{Node: "node-a", Session: "session-long"}, nil, turn, func(e *apppb.BridgeEvent) error {
+		switch k := e.GetKind().(type) {
+		case *apppb.BridgeEvent_Text:
+			text += k.Text
+		case *apppb.BridgeEvent_Stop:
+			stop = k.Stop.GetReason()
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	mock.mu.Lock()
-	defer mock.mu.Unlock()
-	long := false
-	for i, a := range mock.asked {
-		long = long || i < len(mock.betas) && strings.HasPrefix(a, "claude-mock/") && slices.Contains(strings.Split(mock.betas[i], ","), bridgewire.LongContextBeta)
-	}
-	if !long || slices.ContainsFunc(mock.asked, func(a string) bool { return strings.Contains(a, "[1m]") }) {
-		t.Fatalf("asked %q with betas %q", mock.asked, mock.betas)
+	bounds := slices.Clone(mock.bounds)
+	mock.mu.Unlock()
+	t.Logf("engine bounds %v, stop %v, %d characters", bounds, stop, len(text))
+	if len(bounds) != 1 || bounds[0] <= 32_000 || stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || !strings.Contains(text, strings.Repeat("x", 200_000)) {
+		t.Fatalf("bounds %v, stop %v, %d characters", bounds, stop, len(text))
 	}
 }

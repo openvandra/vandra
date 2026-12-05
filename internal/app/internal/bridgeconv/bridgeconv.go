@@ -22,10 +22,11 @@ func hash(b []byte) string {
 }
 
 // Settings digests how turn asks to be answered: a run started otherwise
-// is restarted, to go on as asked.
+// is restarted, to go on as asked. The bound on the answer is not one of
+// them: an engine answers within its own model's.
 func Settings(turn *apppb.BridgeTurn) string {
 	h := sha256.New()
-	h.Write([]byte(turn.GetModel() + "\x00" + turn.GetEffort() + "\x00" + strconv.Itoa(int(turn.GetMaxTokens())) + "\x00" + turn.GetSystem() + "\x00"))
+	h.Write([]byte(turn.GetModel() + "\x00" + turn.GetEffort() + "\x00" + turn.GetSystem() + "\x00"))
 	for _, t := range turn.GetTools() {
 		b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(t)
 		h.Write(b)

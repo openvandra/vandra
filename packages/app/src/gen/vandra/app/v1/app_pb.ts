@@ -1860,8 +1860,8 @@ export type Model = Message$1<"vandra.app.v1.Model"> & {
    * resolved is the one model id runs as on its Node when id is an alias
    * the agent resolves itself, as Claude Code's "claude-opus-5-5" for
    * "opus"; for the default, the model the configuration chooses. Empty
-   * when id is that model already, or unknown. An alias means what it does
-   * only on its Node: an Exit offers each model by this id instead.
+   * when id is that model already, or unknown. It says the model's family;
+   * a model is always asked for, offered and compared by its id.
    *
    * @generated from field: string resolved = 9;
    */

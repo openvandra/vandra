@@ -49,7 +49,7 @@ func (h Server) List(ctx context.Context) *apppb.Engines {
 	slices.SortFunc(stored, func(x, y *apppb.Provider) int {
 		return strings.Compare(x.GetName()+"\x00"+x.GetId(), y.GetName()+"\x00"+y.GetId())
 	})
-	models := h.offeredModels(ctx)
+	models := h.Catalog.Models(ctx)
 	out := &apppb.Engines{}
 	for _, o := range h.Engines.Offered() {
 		if h.Engines.Engine(o.ID) == nil {

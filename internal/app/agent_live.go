@@ -115,24 +115,14 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 				catalog := list[0]
 				a.models[o.ID] = catalog.GetModels()
 				a.ownProviders[o.ID] = catalog.GetOwnProviders()
-				same := keepOffers(catalogs, o.ID, list)
-				if !same {
-					a.revertConcreteIDsLater(ctx, o.ID, catalog.GetModels())
-				}
-				return same
+				return keepOffers(catalogs, o.ID, list)
 			})
 		})
 	} else if m, ok := as[Modeled](o.Agent); ok {
 		a.turns.Go(func() {
 			offerLoop(ctx, a, gen, m.Models, func(list []*apppb.Model) []*apppb.Model {
 				return a.withFamilies(bounded(list))
-			}, func(list []*apppb.Model) bool {
-				same := keepOffers(a.models, o.ID, list)
-				if !same {
-					a.revertConcreteIDsLater(ctx, o.ID, list)
-				}
-				return same
-			})
+			}, func(list []*apppb.Model) bool { return keepOffers(a.models, o.ID, list) })
 		})
 	}
 	if c, ok := as[Commanded](o.Agent); ok {

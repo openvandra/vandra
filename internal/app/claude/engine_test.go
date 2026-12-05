@@ -420,8 +420,9 @@ func TestEngineAsksToCompactWhatItsModelCannotHold(t *testing.T) {
 	}
 }
 
-// A model asked runs exactly as named, a long-context "[1m]" id as it is,
-// or the turn is refused; only none asked takes a default.
+// A model asked runs exactly as named, Claude Code's own "opus" and a
+// long-context "opus[1m]" as they are, or the turn is refused; only none
+// asked takes a default.
 func TestEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 	listing := &app.Provider{Name: "Endpoint", Models: []string{"claude-a-1", "claude-b-1"}}
 	open := &app.Provider{Name: "Open"}
@@ -434,10 +435,13 @@ func TestEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 		{p: listing, asked: "", want: "claude-a-1"},
 		{p: listing, asked: "claude-c-1", refusal: "provider Endpoint does not list model claude-c-1"},
 		{p: open, asked: "glm-4.6", want: "glm-4.6"},
+		{p: nil, asked: "opus", want: "opus"},
+		{p: nil, asked: "opus[1m]", want: "opus[1m]"},
+		{p: nil, asked: "haiku", want: "haiku"},
 		{p: nil, asked: "claude-x-1[1m]", want: "claude-x-1[1m]"},
 		{p: nil, asked: "", want: ""},
-		{p: nil, asked: "gpt-5", refusal: "Claude Code's own sign-in does not list model gpt-5"},
-		{p: nil, asked: "--settings", refusal: "does not list model --settings"},
+		{p: nil, asked: "--settings", refusal: "Claude Code's own sign-in does not list model --settings"},
+		{p: listing, asked: "opus", refusal: "provider Endpoint does not list model opus"},
 	} {
 		got, refused := engineModel(c.p, c.asked)
 		switch {
@@ -448,8 +452,8 @@ func TestEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 		}
 	}
 	// The refusal is the turn's answer, as the requester's agent shows it.
-	got := serve(t, newEngine(t), &apppb.BridgeTurn{Model: "gpt-5", Items: []*apppb.BridgeItem{user("hello")}})
-	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED || !strings.Contains(got.err.GetMessage(), "does not list model gpt-5") || got.text != "" {
+	got := serve(t, newEngine(t), &apppb.BridgeTurn{Model: "-x", Items: []*apppb.BridgeItem{user("hello")}})
+	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED || !strings.Contains(got.err.GetMessage(), "does not list model -x") || got.text != "" {
 		t.Fatalf("answer %+v", got)
 	}
 }

@@ -36,6 +36,20 @@ var quietVars = []string{
 	"CLAUDE_CODE_ENABLE_TELEMETRY=0",
 }
 
+// pickedVars have a bridged Claude Code send each of its own names for a
+// model as picked: "opus" goes out as "opus", not the version this Node's
+// Claude Code would take it for, so that the engine answering, which
+// lists it, says which model it means. Its background requests, on
+// "haiku", likewise.
+var pickedVars = []string{
+	"ANTHROPIC_DEFAULT_OPUS_MODEL=opus", "ANTHROPIC_DEFAULT_SONNET_MODEL=sonnet",
+	"ANTHROPIC_DEFAULT_HAIKU_MODEL=haiku", "ANTHROPIC_DEFAULT_FABLE_MODEL=fable",
+}
+
+// smallFastVar would name the background requests' model above
+// ANTHROPIC_DEFAULT_HAIKU_MODEL.
+const smallFastVar = "ANTHROPIC_SMALL_FAST_MODEL"
+
 // providerEnv is the environment for a process of s: env without what a
 // parent Claude Code set, and with s's provider, without the Node's way to
 // sign in. An account's token can only go in the environment.
@@ -49,11 +63,11 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 		return slices.Contains(authVars, k)
 	})
 	if p.Bridged {
-		for _, q := range quietVars {
+		for _, q := range slices.Concat(quietVars, pickedVars, []string{smallFastVar}) {
 			k, _, _ := strings.Cut(q, "=")
 			env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
 		}
-		env = append(env, quietVars...)
+		env = slices.Concat(env, quietVars, pickedVars)
 	}
 	if p.ContextWindow > 0 {
 		// Compacting within the window of the model answering, where it is
@@ -91,8 +105,9 @@ func providerSettings(p *app.Provider) map[string]any {
 		env[k] = ""
 	}
 	if p.Bridged {
-		// Above the user's own settings, which may turn them back on.
-		for _, q := range quietVars {
+		// Above the user's own settings, which may turn them back on or
+		// name a model for an alias.
+		for _, q := range slices.Concat(quietVars, pickedVars) {
 			k, v, _ := strings.Cut(q, "=")
 			env[k] = v
 		}
@@ -108,16 +123,17 @@ func providerSettings(p *app.Provider) map[string]any {
 }
 
 // providerKey says which provider a process runs with, where and with
-// which key file, whether quieted for a bridge, and the context window it
-// compacts within: a process whose URL or key file a save replaced, or
-// started before it was quieted, is not used again.
+// which key file, whether quieted for a bridge and sending its aliases as
+// picked, and the context window it compacts within: a process whose URL
+// or key file a save replaced, or started before it was bridged so, is
+// not used again.
 func providerKey(p *app.Provider) string {
 	if p == nil {
 		return ""
 	}
 	key := p.ID + "\x00" + p.BaseURL + "\x00" + p.SecretFile
 	if p.Bridged {
-		key += "\x00quiet"
+		key += "\x00quiet\x00picked"
 	}
 	if p.ContextWindow > 0 {
 		return key + "/" + strconv.FormatInt(p.ContextWindow, 10)

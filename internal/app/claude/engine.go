@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -206,11 +205,10 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 	if err != nil {
 		return fail(err)
 	}
+	// No bound of the requester's on the answer: its Claude Code assumes
+	// one for a model it knows only by name, as "opus", where this Claude
+	// Code knows the model's own, as a session of its own would use.
 	env = append(env, engineVars...)
-	if n := turn.GetMaxTokens(); n > 0 {
-		// The bound on the answer the requester asked.
-		env = append(env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS="+strconv.Itoa(int(n)))
-	}
 	// Within this process: a run ends with the Node, its requester's
 	// conversation resuming it in another.
 	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, from), env, work, tools, true)
@@ -276,9 +274,11 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, a
 }
 
 // engineModel is the model to answer with: the one asked, exactly, if p
-// lists it, or for p's sign-in or a provider listing none, if Claude Code
-// can take it; refused otherwise. Only none asked takes a default: p's
-// first, else Claude Code's own.
+// lists it, or for Claude Code's own sign-in, an account or a provider
+// listing none, if Claude Code can take it as an argument; refused
+// otherwise. Its own names, as "opus", mean here what they mean to this
+// Claude Code. Only none asked takes a default: p's first, else Claude
+// Code's own.
 func engineModel(p *app.Provider, asked string) (string, *bridgeconv.Refusal) {
 	switch {
 	case p != nil && len(p.Models) != 0 && asked == "":
@@ -288,9 +288,7 @@ func engineModel(p *app.Provider, asked string) (string, *bridgeconv.Refusal) {
 			return asked, nil
 		}
 		return "", bridgeconv.Unlisted("provider "+p.Name, asked)
-	case asked == "":
-		return "", nil
-	case validModelArg(asked) && (p != nil || strings.HasPrefix(asked, "claude-")):
+	case asked == "" || validModelArg(asked):
 		return asked, nil
 	case p != nil:
 		return "", bridgeconv.Unlisted("provider "+p.Name, asked)
