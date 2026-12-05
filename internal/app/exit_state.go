@@ -53,7 +53,7 @@ func (b exitAdapter) Models(ctx context.Context) map[string][]*apppb.Model {
 			if err != nil {
 				return err
 			}
-			models[agent] = withoutAliases(visibleOwnModels(list, providers[agent], hidden))
+			models[agent] = visibleOwnModels(list, providers[agent], hidden)
 		}
 		return nil
 	})

@@ -23,7 +23,7 @@ func (h Server) offers(ctx context.Context, agent string, engine *bridge.Provide
 		}
 		return nil
 	}
-	models := h.Catalog.Models(ctx)[agent]
+	models := h.offeredModels(ctx)[agent]
 	if len(models) == 0 {
 		return noModels(agent)
 	}

@@ -10,7 +10,7 @@ import (
 
 func TestModelChangeStartsClaudeCodeAgainWithIt(t *testing.T) {
 	h := newHarness(t)
-	h.ref.Model, h.ref.Effort = "claude-sonnet-5-5", "low"
+	h.ref.Model, h.ref.Effort = "sonnet", "low"
 	for _, p := range []string{"one", "two"} {
 		if _, err := h.turn(ctx(t), p); err != nil {
 			t.Fatal(err)
@@ -21,7 +21,7 @@ func TestModelChangeStartsClaudeCodeAgainWithIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := h.logLines()
-	if len(log) != 2 || !strings.Contains(log[0], "--model claude-sonnet-5-5 --effort low") ||
+	if len(log) != 2 || !strings.Contains(log[0], "--model sonnet --effort low") ||
 		strings.Contains(log[1], "--model") || !strings.Contains(log[1], "--effort high --resume=") {
 		t.Fatalf("launches %q", log)
 	}
@@ -39,11 +39,10 @@ func TestTurnFailsUnlessClaudeCodeUsesTheModelChosen(t *testing.T) {
 	}
 }
 
-// Models are listed by the id Claude Code sends, with the aliases its
-// picker names them by, and the default by none: what is picked is passed unchanged. Every
-// one model Claude Code lists is, its small Haiku too, so that an Exit
-// offers it; rows that run no one model are left out.
-func TestModelsAreListedByTheIdClaudeCodeSends(t *testing.T) {
+// Models are listed as Claude Code's own picker names them, "swift"
+// standing for its latest Swift, each with the model it runs as now; the
+// default by none. Rows that run no one model are left out.
+func TestModelsAreListedByClaudeCodesOwnNames(t *testing.T) {
 	h := newHarness(t)
 	models, err := h.agent.Models(ctx(t))
 	if err != nil {
@@ -51,20 +50,18 @@ func TestModelsAreListedByTheIdClaudeCodeSends(t *testing.T) {
 	}
 	var ids []string
 	for _, m := range models {
-		ids = append(ids, m.GetId()+"="+m.GetName()+strings.Join(append([]string{""}, m.GetAliases()...), "/"))
+		ids = append(ids, m.GetId()+"="+m.GetName()+">"+m.GetResolved())
 	}
-	if strings.Join(ids, " ") != "=Default model-swift=Swift/swift/swift-latest model-haiku=Haiku/haiku" || models[0].GetStandsFor() != "Swift" {
+	if strings.Join(ids, " ") != "=Default>model-swift swift=Swift>model-swift swift-latest=Swift latest>model-swift haiku=Haiku>model-haiku" || models[0].GetStandsFor() != "Swift" {
 		t.Fatalf("models %q, default standing for %q", ids, models[0].GetStandsFor())
 	}
 }
 
-// A session saved with an alias, before models were listed by id, still
-// runs: the alias is passed as it is and Claude Code resolves it.
-func TestSavedAliasRunsAsClaudeCodeResolvesIt(t *testing.T) {
+// A session that picked an alias runs it as Claude Code resolves it, even
+// on a turn before any listing: the alias is passed unchanged, and the
+// model Claude Code reports running is the one its own list resolves it to.
+func TestAliasRunsAsClaudeCodeResolvesIt(t *testing.T) {
 	h := newHarness(t)
-	if _, err := h.agent.Models(ctx(t)); err != nil {
-		t.Fatal(err)
-	}
 	h.ref.Model = "swift"
 	if _, err := h.turn(ctx(t), "one"); err != nil {
 		t.Fatal(err)

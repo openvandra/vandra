@@ -668,11 +668,12 @@ message Model {
   // family is the line of models it belongs to, as the prices name it,
   // e.g. "claude-opus" or "gpt-codex"; empty if unknown.
   string family = 8;
-  // aliases are other names the agent's own picker gives this model on
-  // its Node, as Claude Code's "opus", at most 16. The Node only uses them
-  // to correct what it saved under them once; a model is always asked for
-  // and compared by its id.
-  repeated string aliases = 9;
+  // resolved is the one model id runs as on its Node when id is an alias
+  // the agent resolves itself, as Claude Code's "claude-opus-5-5" for
+  // "opus"; for the default, the model the configuration chooses. Empty
+  // when id is that model already, or unknown. An alias means what it does
+  // only on its Node: an Exit offers each model by this id instead.
+  string resolved = 9;
 }
 
 message Effort {

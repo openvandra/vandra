@@ -117,7 +117,7 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 				a.ownProviders[o.ID] = catalog.GetOwnProviders()
 				same := keepOffers(catalogs, o.ID, list)
 				if !same {
-					a.correctAliasesLater(ctx, o.ID, catalog.GetModels())
+					a.revertConcreteIDsLater(ctx, o.ID, catalog.GetModels())
 				}
 				return same
 			})
@@ -129,7 +129,7 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 			}, func(list []*apppb.Model) bool {
 				same := keepOffers(a.models, o.ID, list)
 				if !same {
-					a.correctAliasesLater(ctx, o.ID, list)
+					a.revertConcreteIDsLater(ctx, o.ID, list)
 				}
 				return same
 			})

@@ -723,17 +723,11 @@ func TestContractModelAndEffort(t *testing.T) {
 		ids = append(ids, m.GetId())
 	}
 	t.Logf("models %q, the default standing for %q", ids, models[0].GetStandsFor())
-	// Listed by the ids Claude Code sends, not by its aliases.
-	of := func(prefix string) string {
-		i := slices.IndexFunc(ids, func(id string) bool { return strings.HasPrefix(id, prefix) })
-		if i < 0 {
-			t.Fatalf("models %q lack %s", ids, prefix)
-		}
-		return ids[i]
-	}
-	haiku := of("claude-haiku-")
-	if !slices.Contains(ids, "") || slices.Contains(ids, "haiku") {
-		t.Fatalf("models %q lack the default or list an alias", ids)
+	// Listed as Claude Code's picker names them, each with the model it
+	// resolves to.
+	i := slices.Index(ids, "haiku")
+	if !slices.Contains(ids, "") || i < 0 || !strings.HasPrefix(models[i].GetResolved(), "claude-haiku-") {
+		t.Fatalf("models %q lack the default or haiku as resolved", ids)
 	}
 	if models[0].GetId() != "" || models[0].GetStandsFor() == "" {
 		t.Fatalf("the default %v says not what it stands for", models[0])
@@ -744,7 +738,7 @@ func TestContractModelAndEffort(t *testing.T) {
 	for _, m := range models {
 		defaults[m.GetId()] = m.GetDefaultEffort()
 	}
-	if defaults[of("claude-opus-")] != "medium" || defaults[of("claude-fable-")] != "high" {
+	if defaults["opus"] != "medium" || defaults["fable"] != "high" {
 		t.Fatalf("default efforts %q", defaults)
 	}
 	asked := func() string {
@@ -755,11 +749,11 @@ func TestContractModelAndEffort(t *testing.T) {
 		return a
 	}
 
-	h.ref.Model, h.ref.Effort = haiku, "low"
+	h.ref.Model, h.ref.Effort = "haiku", "low"
 	if _, err := h.turn(contractCtx(t), "P:one"); err != nil {
 		t.Fatal(err)
 	}
-	if got := asked(); got != haiku+"/low" {
+	if got := asked(); got != models[i].GetResolved()+"/low" {
 		t.Fatalf("first turn asked %s", got)
 	}
 	proc := func() *process {

@@ -9,11 +9,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// What was saved under an agent's alias before its models were listed by
-// id names the model's id once the list comes, on its own sign-in or one
-// of its accounts; another provider's is left as it is, its ids being its
-// own, and correcting again changes nothing.
-func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
+// What the rewrite of 2026-12-05 moved from an alias to its concrete id
+// names the alias again once the list comes, on the agent's own sign-in or
+// one of its accounts; another provider's is left as it is, its ids being
+// its own, and reverting again writes nothing.
+func TestConcreteIdsSavedForAnAliasAreRevertedOnce(t *testing.T) {
 	f := newFixture(t)
 	const (
 		own      = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -23,12 +23,12 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 		onAcct   = "eeeeeeeeeeeeeeeeeeeeeeeeee"
 		project  = "/synthetic/project"
 	)
-	byAlias := &apppb.ChildDefaults{ChangedMs: 1, Agents: []*apppb.AgentDefault{{Agent: "gate", Model: &apppb.DefaultModel{Model: "opus"}}}}
+	byID := &apppb.ChildDefaults{ChangedMs: 1, Agents: []*apppb.AgentDefault{{Agent: "gate", Model: &apppb.DefaultModel{Model: "claude-opus-5-5"}}}}
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		for _, s := range []*apppb.Session{
-			{Id: own, Agent: "gate", Model: "opus", CustomModel: true},
-			{Id: provided, Agent: "gate", Provider: provider, Model: "opus", CustomModel: true},
-			{Id: onAcct, Agent: "gate", Provider: account, Model: "opus", CustomModel: true},
+			{Id: own, Agent: "gate", Model: "claude-opus-5-5"},
+			{Id: provided, Agent: "gate", Provider: provider, Model: "claude-opus-5-5"},
+			{Id: onAcct, Agent: "gate", Provider: account, Model: "claude-opus-5-5"},
 		} {
 			if err := saveSession(tx, s); err != nil {
 				return err
@@ -37,25 +37,25 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 		if err := putMessage(tx, providers, account, &apppb.Provider{Id: account, Name: "synthetic", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}); err != nil {
 			return err
 		}
-		if err := putMessage(tx, childDefaults, childDefaultsID, byAlias); err != nil {
+		if err := putMessage(tx, childDefaults, childDefaultsID, byID); err != nil {
 			return err
 		}
-		return putMessage(tx, projectDefaults, project, byAlias)
+		return putMessage(tx, projectDefaults, project, byID)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	list := []*apppb.Model{{Name: "Default"}, {Id: "claude-opus-5-5", Aliases: []string{"opus"}}}
-	if err := f.app.correctAliases(f.ctx, "gate", list); err != nil {
+	list := []*apppb.Model{{Name: "Default", Resolved: "claude-opus-5-5"}, {Id: "opus", Resolved: "claude-opus-5-5"}}
+	if err := f.app.revertConcreteIDs(f.ctx, "gate", list); err != nil {
 		t.Fatal(err)
 	}
-	if s := f.session(own); s.GetModel() != "claude-opus-5-5" || s.GetCustomModel() {
+	if s := f.session(own); s.GetModel() != "opus" || s.GetCustomModel() {
 		t.Fatalf("own sign-in: %q, custom %v", s.GetModel(), s.GetCustomModel())
 	}
-	if s := f.session(onAcct); s.GetModel() != "claude-opus-5-5" || s.GetCustomModel() {
+	if s := f.session(onAcct); s.GetModel() != "opus" || s.GetCustomModel() {
 		t.Fatalf("on an account: %q, custom %v", s.GetModel(), s.GetCustomModel())
 	}
-	if s := f.session(provided); s.GetModel() != "opus" || !s.GetCustomModel() {
-		t.Fatalf("on a provider: %q, custom %v", s.GetModel(), s.GetCustomModel())
+	if s := f.session(provided); s.GetModel() != "claude-opus-5-5" {
+		t.Fatalf("on a provider: %q", s.GetModel())
 	}
 	defaults := func(collection, id string) *apppb.ChildDefaults {
 		d := &apppb.ChildDefaults{}
@@ -65,14 +65,14 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 		return d
 	}
 	network := defaults(childDefaults, childDefaultsID)
-	if got := network.GetAgents()[0].GetModel().GetModel(); got != "claude-opus-5-5" || network.GetChangedMs() <= 1 {
+	if got := network.GetAgents()[0].GetModel().GetModel(); got != "opus" || network.GetChangedMs() <= 1 {
 		t.Fatalf("Network default %q changed at %d", got, network.GetChangedMs())
 	}
-	if got := defaults(projectDefaults, project).GetAgents()[0].GetModel().GetModel(); got != "claude-opus-5-5" {
+	if got := defaults(projectDefaults, project).GetAgents()[0].GetModel().GetModel(); got != "opus" {
 		t.Fatalf("project default %q", got)
 	}
 
-	// Nothing it corrected is written again. Sessions on providers are
+	// Nothing it reverted is written again. Sessions on providers are
 	// left out: the Node's own reactions to them may write them meanwhile.
 	versions := func() map[string]uint64 {
 		out := map[string]uint64{}
@@ -90,7 +90,7 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 		return out
 	}
 	before := versions()
-	if err := f.app.correctAliases(f.ctx, "gate", list); err != nil {
+	if err := f.app.revertConcreteIDs(f.ctx, "gate", list); err != nil {
 		t.Fatal(err)
 	}
 	if after := versions(); !maps.Equal(before, after) {

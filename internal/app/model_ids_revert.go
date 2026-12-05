@@ -10,24 +10,22 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// maxAliases bounds the other names an agent gives one model.
-const maxAliases = 16
-
-// Sessions and defaults saved before an agent's models were listed by id
-// name them by its picker's aliases, as Claude Code's "opus". Once the
-// agent lists its models, correctAliases rewrites what this Node keeps
-// under one of them to the id the alias names on this Node, once: what is
-// corrected no longer names an alias. Only what runs on the agent's own
-// sign-in, or one of its accounts, is, as another provider's ids are its
-// own. The aliases are never used
-// to translate what a turn asks for, nor at an Exit, which only ever
-// compares ids.
-func (a *App) correctAliases(ctx context.Context, agent string, list []*apppb.Model) error {
-	ids, listed := aliasIDs(list)
+// A build of 2026-12-05 listed Claude's models by their concrete ids and
+// rewrote the aliases sessions and defaults had saved, as "opus", to them,
+// as "claude-opus-5-5". A model is again what the agent's own picker
+// names, so that "opus" stays its latest Opus. revertConcreteIDs undoes
+// that rewrite once the agent lists its models: what this Node keeps under
+// the id exactly one listed row resolves to, and no row lists as its own,
+// names that row again. Only what runs on the agent's own sign-in, or one
+// of its accounts, is, as another provider's ids, an Exit's included, are
+// its own. What it reverts no longer names such an id, so a second run
+// writes nothing.
+func (a *App) revertConcreteIDs(ctx context.Context, agent string, list []*apppb.Model) error {
+	ids, listed := concreteIDs(list)
 	if len(ids) == 0 {
 		return nil
 	}
-	if err := a.correctSessionAliases(ctx, agent, ids, listed); err != nil {
+	if err := a.revertSessionIDs(ctx, agent, ids, listed); err != nil {
 		return err
 	}
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
@@ -35,7 +33,7 @@ func (a *App) correctAliases(ctx context.Context, agent string, list []*apppb.Mo
 		if err != nil {
 			return err
 		}
-		if changed, err := correctDefaults(tx, d, agent, ids); err != nil || !changed {
+		if changed, err := revertDefaults(tx, d, agent, ids); err != nil || !changed {
 			return err
 		}
 		// Later than any Node's, so that the Network takes it.
@@ -51,52 +49,55 @@ func (a *App) correctAliases(ctx context.Context, agent string, list []*apppb.Mo
 		if err != nil {
 			return err
 		}
-		if changed, err := correctDefaults(tx, d, agent, ids); err != nil || !changed {
+		if changed, err := revertDefaults(tx, d, agent, ids); err != nil || !changed {
 			return err
 		}
 		return putMessage(tx, projectDefaults, path, d)
 	})
 }
 
-// correctAliasesLater has correctAliases run outside the locks the offer
-// loop holds, when agent's list changed.
-func (a *App) correctAliasesLater(ctx context.Context, agent string, list []*apppb.Model) {
-	a.turns.Go(func() { _ = a.correctAliases(ctx, agent, list) })
+// revertConcreteIDsLater has revertConcreteIDs run outside the locks the
+// offer loop holds, when agent's list changed.
+func (a *App) revertConcreteIDsLater(ctx context.Context, agent string, list []*apppb.Model) {
+	a.turns.Go(func() { _ = a.revertConcreteIDs(ctx, agent, list) })
 }
 
-// aliasIDs maps each alias in list to its model's id, and says which ids
-// are listed.
-func aliasIDs(list []*apppb.Model) (map[string]string, map[string]bool) {
-	ids, listed := map[string]string{}, map[string]bool{}
+// concreteIDs maps each concrete id one row of list resolves to, to that
+// row's id, and says which ids are listed. An id two rows resolve to, or
+// one listed as itself, names no single row and is left out.
+func concreteIDs(list []*apppb.Model) (map[string]string, map[string]bool) {
+	ids, listed, twice := map[string]string{}, map[string]bool{}, map[string]bool{}
 	for _, m := range list {
 		if m.GetId() == "" {
 			continue
 		}
 		listed[m.GetId()] = true
-		for _, alias := range m.GetAliases() {
-			if alias != "" && alias != m.GetId() {
-				ids[alias] = m.GetId()
-			}
+		r := m.GetResolved()
+		if r == "" || r == m.GetId() {
+			continue
 		}
+		if _, ok := ids[r]; ok {
+			twice[r] = true
+		}
+		ids[r] = m.GetId()
 	}
-	// An alias that is itself a listed id names that model, not another.
-	for alias := range ids {
-		if listed[alias] {
-			delete(ids, alias)
+	for r := range ids {
+		if twice[r] || listed[r] {
+			delete(ids, r)
 		}
 	}
 	return ids, listed
 }
 
-// correctSessionAliases rewrites agent's sessions on its own sign-in, a
-// page per transaction, re-reading each in it.
-func (a *App) correctSessionAliases(ctx context.Context, agent string, ids map[string]string, listed map[string]bool) error {
+// revertSessionIDs rewrites agent's sessions on its own sign-in, a page
+// per transaction, re-reading each in it.
+func (a *App) revertSessionIDs(ctx context.Context, agent string, ids map[string]string, listed map[string]bool) error {
 	stale := func(s *apppb.Session) bool {
 		if s.GetAgent() != agent {
 			return false
 		}
-		_, alias := ids[s.GetModel()]
-		return alias || s.GetCustomModel() && listed[s.GetModel()]
+		_, concrete := ids[s.GetModel()]
+		return concrete || s.GetCustomModel() && listed[s.GetModel()]
 	}
 	return a.correctPages(ctx, sessions, func(tx state.Tx, id string, data []byte) error {
 		s := &apppb.Session{}
@@ -167,9 +168,9 @@ func ownSignIn(tx state.Tx, provider string) (bool, error) {
 	return err == nil && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, err
 }
 
-// correctDefaults rewrites d's rows for agent on its own sign-in that name
-// an alias, and says whether any did.
-func correctDefaults(tx state.Tx, d *apppb.ChildDefaults, agent string, ids map[string]string) (bool, error) {
+// revertDefaults rewrites d's rows for agent on its own sign-in that name
+// one of ids, and says whether any did.
+func revertDefaults(tx state.Tx, d *apppb.ChildDefaults, agent string, ids map[string]string) (bool, error) {
 	changed := false
 	for _, r := range d.GetAgents() {
 		m := r.GetModel()
@@ -187,21 +188,4 @@ func correctDefaults(tx state.Tx, d *apppb.ChildDefaults, agent string, ids map[
 		}
 	}
 	return changed, nil
-}
-
-// withoutAliases is list with no model's aliases, for those outside this
-// Node, as an Exit's: an alias means what it does only here.
-func withoutAliases(list []*apppb.Model) []*apppb.Model {
-	if !slices.ContainsFunc(list, func(m *apppb.Model) bool { return len(m.GetAliases()) > 0 }) {
-		return list
-	}
-	out := make([]*apppb.Model, len(list))
-	for i, m := range list {
-		if len(m.GetAliases()) > 0 {
-			m = proto.CloneOf(m)
-			m.Aliases = nil
-		}
-		out[i] = m
-	}
-	return out
 }

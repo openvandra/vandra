@@ -104,12 +104,6 @@ type Agent struct {
 	retirePoke chan struct{}
 	// listed caches History's summaries by transcript path.
 	listed map[string]listing
-	// aliases names the model each of Claude Code's aliases resolved to
-	// when last listed, to confirm a session that names one runs it: the
-	// Node corrects those saved under an alias once it has the list, but a
-	// turn can come first, and one can still be typed as a model of the
-	// user's own.
-	aliases map[string]string
 
 	probeMu sync.Mutex
 	probed  *probeResult
@@ -285,9 +279,9 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			// session's model when asked, and goes on with the work it
 			// carries.
 			cur.busy = true
-			p, aliasOf := cur.proc, a.aliases[s.Model]
+			p := cur.proc
 			a.mu.Unlock()
-			if err := switchModel(ctx, p, s, aliasOf); err != nil {
+			if err := switchModel(ctx, p, s); err != nil {
 				a.release(s)
 				return nil, nil, fmt.Errorf("%w: %v", errCarriesWork, err)
 			}
@@ -322,7 +316,6 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 	slot := &session{busy: true}
 	a.procs[s.ID] = slot
-	aliasOf := a.aliases[s.Model]
 	a.mu.Unlock()
 	if evict != nil {
 		a.finish(evictID, evict)
@@ -368,7 +361,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s), env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
-		if err = checkSettings(ctx, p, s, aliasOf); err != nil {
+		if err = checkSettings(ctx, p, s); err != nil {
 			p.kill()
 		}
 	}

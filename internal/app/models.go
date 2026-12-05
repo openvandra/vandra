@@ -38,10 +38,7 @@ func bounded(list []*apppb.Model) []*apppb.Model {
 	for _, m := range list {
 		m.Id, m.Name, m.Description = truncate(m.GetId(), maxModelText), truncate(m.GetName(), maxModelText), truncate(m.GetDescription(), maxModelText)
 		m.StandsFor, m.Price = truncate(m.GetStandsFor(), maxModelText), truncate(m.GetPrice(), maxModelText)
-		m.Aliases = m.Aliases[:min(len(m.Aliases), maxAliases)]
-		for i, alias := range m.Aliases {
-			m.Aliases[i] = truncate(alias, maxModelText)
-		}
+		m.Resolved = truncate(m.GetResolved(), maxModelText)
 		m.Efforts = m.Efforts[:min(len(m.Efforts), maxEfforts)]
 		for _, e := range m.Efforts {
 			e.Id, e.Name, e.Description = truncate(e.GetId(), maxModelText), truncate(e.GetName(), maxModelText), truncate(e.GetDescription(), maxModelText)
@@ -82,15 +79,15 @@ func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) 
 	return out
 }
 
-// withFamilies sets each model's family from the prices in use, by its id;
-// the agent's default's by the model it stands for.
+// withFamilies sets each model's family from the prices in use, by the
+// model it runs as; the agent's default's by the model it stands for.
 func (a *App) withFamilies(list []*apppb.Model) []*apppb.Model {
 	c := a.prices.Load()
 	for _, m := range list {
-		name := m.GetId()
+		name := cmp.Or(m.GetResolved(), m.GetId())
 		if name == "" && m.GetStandsFor() != "" {
 			if i := slices.IndexFunc(list, func(o *apppb.Model) bool { return o.GetId() != "" && o.GetName() == m.GetStandsFor() }); i >= 0 {
-				name = list[i].GetId()
+				name = cmp.Or(list[i].GetResolved(), list[i].GetId())
 			}
 		}
 		m.Family = truncate(c.Family(name), maxModelText)
