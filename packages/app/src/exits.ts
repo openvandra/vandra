@@ -9,6 +9,7 @@ import {
   RedeemExitSchema,
   RemoveExitSchema,
   RevokeExitGrantSchema,
+  SetExitEngineErrorsSchema,
   SetExitGrantExpirySchema,
   SetExitParticipationSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
@@ -95,6 +96,13 @@ export async function setExitParticipation(client: Pick<Remote, "query">, off: b
   await client.query(
     "exit.participation.set",
     toBinary(SetExitParticipationSchema, create(SetExitParticipationSchema, { off })),
+  );
+}
+
+export async function setExitEngineErrors(client: Pick<Remote, "query">, hide: boolean) {
+  await client.query(
+    "exit.errors.set",
+    toBinary(SetExitEngineErrorsSchema, create(SetExitEngineErrorsSchema, { hide })),
   );
 }
 

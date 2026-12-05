@@ -36,6 +36,7 @@ func (a *App) ConfigureExits(ctx context.Context, enabled *bool) error {
 			row.Off = !*enabled
 		}
 		a.exitOff.Store(row.Off)
+		a.exitHideErrors.Store(row.HideEngineErrors)
 		return putMessage(tx, exitParticipation, "node", row)
 	})
 }
@@ -65,7 +66,7 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 		}
 	}
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
-		row := &apppb.ExitParticipation{Off: off}
+		row := &apppb.ExitParticipation{Off: off, HideEngineErrors: a.exitHideErrors.Load()}
 		if err := putMessage(tx, exitPreference, "node", row); err != nil {
 			return err
 		}

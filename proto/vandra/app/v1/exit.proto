@@ -145,8 +145,17 @@ message ExitStatuses {
 message ExitParticipation {
   bool off = 1;
   bool fixed = 2;
+  // hide_engine_errors is the lender's choice to tell borrowers a failure
+  // only in the Exit's own words; by default they see its engine's.
+  bool hide_engine_errors = 3;
 }
 
 message SetExitParticipation {
   bool off = 1;
+}
+
+// Query "exit.errors.set" chooses whether this Node's Exit hides its
+// engines' own words of a failure from borrowers.
+message SetExitEngineErrors {
+  bool hide = 1;
 }

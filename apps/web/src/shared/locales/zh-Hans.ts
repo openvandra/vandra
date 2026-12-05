@@ -21,6 +21,8 @@ export const zhHans = {
   "lending.active": "有效",
   "lending.pending": "尚未兑换",
   "lending.revoke": "撤销",
+  "lending.hideErrors": "向借用者隐藏引擎错误",
+  "lending.hideErrorsDescription": "借用者只看到回合失败的大致原因。",
   "exits.through": "经由 {machine}",
   "exits.offNodes": "Off on: {nodes}",
   "exits.machineOn": "Use and lend Exits on this machine.",

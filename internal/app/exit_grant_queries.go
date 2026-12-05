@@ -11,6 +11,7 @@ import (
 
 func (a *App) registerExitGrants(add func(error)) {
 	add(a.srv.HandleQuery("exit.participation.set", exitParticipationSetter{a}, state.Members))
+	add(a.srv.HandleQuery("exit.errors.set", exitErrorsSetter{a}, state.Members))
 	for _, name := range []string{"exit.offer", "exit.revoke", "exit.expiry", "exit.host.engines"} {
 		add(a.srv.HandleQuery(name, exitGrantQuery{a, name}, state.Members))
 	}

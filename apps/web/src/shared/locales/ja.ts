@@ -21,6 +21,8 @@ export const ja = {
   "lending.active": "有効",
   "lending.pending": "未引き換え",
   "lending.revoke": "取り消す",
+  "lending.hideErrors": "借りる人にエンジンのエラーを見せない",
+  "lending.hideErrorsDescription": "借りる人にはターンが失敗した大まかな理由だけが表示されます。",
   "exits.through": "{machine} 経由",
   "exits.offNodes": "Off on: {nodes}",
   "exits.machineOn": "Use and lend Exits on this machine.",

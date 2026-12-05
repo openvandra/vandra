@@ -373,9 +373,12 @@ type App struct {
 	engineWindows exit.Windows
 	exitMu        sync.Mutex
 	exitOff       atomic.Bool
-	exitFixed     bool
-	exitCalls     map[*exitCall]struct{}
-	ExitHost      ExitHost
+	// exitHideErrors is the lender's choice that its Exit tell borrowers
+	// a failure only in its own words.
+	exitHideErrors atomic.Bool
+	exitFixed      bool
+	exitCalls      map[*exitCall]struct{}
+	ExitHost       ExitHost
 
 	srv *state.State
 	// gens holds the agents registered now, each as its current

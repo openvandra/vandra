@@ -21,6 +21,8 @@ export const ko = {
   "lending.active": "활성",
   "lending.pending": "미사용",
   "lending.revoke": "취소",
+  "lending.hideErrors": "빌리는 사람에게 엔진 오류 숨기기",
+  "lending.hideErrorsDescription": "빌리는 사람에게는 턴이 실패한 대략적인 이유만 표시됩니다.",
   "exits.through": "{machine} 경유",
   "exits.offNodes": "Off on: {nodes}",
   "exits.machineOn": "Use and lend Exits on this machine.",

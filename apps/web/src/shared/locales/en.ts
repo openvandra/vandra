@@ -21,6 +21,8 @@ export const en = {
   "lending.active": "Active",
   "lending.pending": "Not redeemed",
   "lending.revoke": "Revoke",
+  "lending.hideErrors": "Hide engine errors from borrowers",
+  "lending.hideErrorsDescription": "Borrowers see only a general reason a turn failed.",
   "exits.through": "Through {machine}",
   "exits.offNodes": "Off on: {nodes}",
   "exits.machineOn": "Use and lend Exits on this machine.",

@@ -12,6 +12,7 @@ import {
   ExitParticipationSchema,
   hostedExitEngines,
   revokeExitGrant,
+  setExitEngineErrors,
   setExitGrantExpiry,
   setExitParticipation,
 } from "@vandra/app";
@@ -174,6 +175,20 @@ export function LendingSettings({ client }: { client: Remote }) {
               </TooltipTrigger>
               {participation.fixed && <TooltipContent>{t("relay.fixed")}</TooltipContent>}
             </Tooltip>
+          </ItemActions>
+        </Item>
+        <Item>
+          <ItemContent>
+            <ItemTitle id="exit-hide-errors-label">{t("lending.hideErrors")}</ItemTitle>
+            <ItemDescription>{t("lending.hideErrorsDescription")}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Switch
+              aria-labelledby="exit-hide-errors-label"
+              checked={participation.hideEngineErrors}
+              disabled={busy}
+              onCheckedChange={(on) => void run(() => setExitEngineErrors(client, on))}
+            />
           </ItemActions>
         </Item>
         {grants.map((g) => {

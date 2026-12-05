@@ -37,6 +37,9 @@ type hostedExit struct {
 	policy    func(context.Context) []exit.LendingPolicy
 	// name is the Node's current name, which the Exit lends under.
 	name func() string
+	// hideErrors is the lender's choice to tell borrowers a failure only
+	// in the Exit's own words.
+	hideErrors func() bool
 }
 
 func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
@@ -80,6 +83,9 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 		args := []string{"exit", "--node-hosted", "--stdin-tether", "--dir", h.dir, "--listen", "127.0.0.1:0", "--lan", "--providers", filepath.Join(h.dir, "providers.json")}
 		for _, relay := range h.relays() {
 			args = append(args, "--relay", relay)
+		}
+		if h.hideErrors != nil && h.hideErrors() {
+			args = append(args, "--hide-engine-errors")
 		}
 		read, write, err := os.Pipe()
 		if err == nil {
@@ -322,8 +328,8 @@ func (h *hostedExit) Revoke(ctx context.Context, id []byte) error {
 	return err
 }
 
-// syncPolicy tells the child the Node's lending policy and name, which
-// either may have changed since it started.
+// syncPolicy tells the child the Node's lending policy, name and choice
+// to hide engine errors, which any may have changed since it started.
 func (h *hostedExit) syncPolicy(ctx context.Context) error {
 	h.policyMu.Lock()
 	defer h.policyMu.Unlock()
@@ -332,6 +338,11 @@ func (h *hostedExit) syncPolicy(ctx context.Context) error {
 			if _, err := h.ask(ctx, ExitRequest{Command: "name", Name: name}); err != nil {
 				return err
 			}
+		}
+	}
+	if h.hideErrors != nil {
+		if _, err := h.ask(ctx, ExitRequest{Command: "errors", HideEngineErrors: h.hideErrors()}); err != nil {
+			return err
 		}
 	}
 	if h.policy == nil {
