@@ -14,7 +14,7 @@ it("tells a link, a code and an address apart, a link first", () => {
   expect(readPairInput("abcd-2345")).toEqual({ kind: "code", code: "ABCD2345" });
   expect(readPairInput("192.168.1.10")).toMatchObject({
     kind: "address",
-    address: { page: "http://192.168.1.10/" },
+    address: { page: "http://192.168.1.10:7878/" },
   });
   // Too long for a code, so an address.
   expect(readPairInput("abcd23456")?.kind).toBe("address");

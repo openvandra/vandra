@@ -45,8 +45,8 @@ const askFor = 120_000;
 // usePairInput is what a person typed to pair by, nothing of it stored. A
 // link is opened as the page opens one; a code is looked up at relay; at
 // an address, a relay's Nodes are looked up there, a Node elsewhere is
-// gone to, to pair from its own page, and this page's own Node is knocked
-// on here. A Node on the local network this https page may not open is
+// gone to, to pair from its own page, but knocked on from here in the
+// phone app, and this page's own Node is knocked on here. A Node on the local network this https page may not open is
 // knocked on directly where the browser lets the page dial it, as Chrome
 // does once the person allows it; else it is offered to open. The page's
 // own address, but the official web app's, is tried
@@ -132,6 +132,12 @@ export function usePairInput({
           return onRelay(at.relay);
         }
         if (found === "node") {
+          // The phone app keeps its device at its own page, which going
+          // to the Node's would leave: it knocks from here instead.
+          if (other && shellPairing() && node?.node) {
+            setState({ kind: "idle" });
+            return onFound({ ...node.node, url: socketOf(at.page) });
+          }
           if (other) return location.assign(at.page);
           if (node?.node) {
             setState({ kind: "idle" });
@@ -145,7 +151,7 @@ export function usePairInput({
       if (open) return setState({ kind: "blocked", page: open.page, ...(denied && { denied }) });
       setState(quiet ? { kind: "idle" } : { kind: "none", host: address.host });
     },
-    [onRelay, onNode, dial],
+    [onRelay, onNode, onFound, dial],
   );
   const submit = async () => {
     const input = readPairInput(typed);

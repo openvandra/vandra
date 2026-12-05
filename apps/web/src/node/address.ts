@@ -30,8 +30,12 @@ function plainHost(host: string): boolean {
 // readAddress reads what a person typed: a URL of any of http, https, ws
 // and wss, or a bare host with or without a port. A bare IP address or
 // .local name is tried over plain HTTP, any other name over https and
-// then plain HTTP; without a port, then at a Node's port, over plain
-// HTTP as a Node serves it. Undefined if it is no address.
+// then plain HTTP. Without a port, it is tried at a Node's port too, over
+// plain HTTP as a Node serves it: first for an IP address or .local name,
+// as one on the local network is likeliest a Node, and any other web
+// server its computer runs on the default port would answer as a relay
+// refusing the page does; last for any other name.
+// Undefined if it is no address.
 export function readAddress(typed: string): Address | undefined {
   const value = typed.trim();
   if (!value || value.length > maxAddress || /[\s\\]/.test(value)) return undefined;
@@ -40,8 +44,12 @@ export function readAddress(typed: string): Address | undefined {
   const rest = value.slice(hostPort.length);
   const hasPort = /:\d+$/.test(hostPort);
   const host = hostPort.replace(/:\d+$/, "").toLowerCase();
-  const tries = plainHost(host) ? [`http://${value}`] : [`https://${value}`, `http://${value}`];
-  if (!hasPort) tries.push(`http://${hostPort}:${nodePort}${rest}`);
+  const atNode = `http://${hostPort}:${nodePort}${rest}`;
+  const tries = plainHost(host)
+    ? hasPort
+      ? [`http://${value}`]
+      : [atNode, `http://${value}`]
+    : [`https://${value}`, `http://${value}`, ...(hasPort ? [] : [atNode])];
   const addresses = tries.map(read);
   if (addresses.some((a) => !a)) return undefined;
   return addresses.reduceRight<Address | undefined>(

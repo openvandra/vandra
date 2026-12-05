@@ -23,10 +23,12 @@ it("adds a scheme and, without a port, a Node's port to a bare address", () => {
   ]);
   expect(readAddress("vandra.example.com")?.relay).toBe("wss://vandra.example.com/");
   // An IP address or a .local name: plain HTTP alone.
-  expect(chain("192.168.1.10")).toEqual(["http://192.168.1.10/", "http://192.168.1.10:7878/"]);
+  // A bare local address is a Node's before whatever else serves its
+  // default port, which would answer as a relay refusing the page.
+  expect(chain("192.168.1.10")).toEqual(["http://192.168.1.10:7878/", "http://192.168.1.10/"]);
   expect(chain("192.168.1.10:7000")).toEqual(["http://192.168.1.10:7000/"]);
   expect(chain("studio.local:7878")).toEqual(["http://studio.local:7878/"]);
-  expect(chain("[fe80::1]")).toEqual(["http://[fe80::1]/", "http://[fe80::1]:7878/"]);
+  expect(chain("[fe80::1]")).toEqual(["http://[fe80::1]:7878/", "http://[fe80::1]/"]);
   // A name with a port: both schemes, there.
   expect(chain("desk:7878")).toEqual(["https://desk:7878/", "http://desk:7878/"]);
   // A URL is taken as it is; a relay's keeps its path.
