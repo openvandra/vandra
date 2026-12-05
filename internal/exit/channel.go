@@ -2,7 +2,6 @@ package exit
 
 import (
 	"context"
-	"slices"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -43,15 +42,8 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	// A grantee may name only an advertised model. An unknown or empty
 	// catalog grants no model authority, including for endpoint providers.
 	if peer.Role == keywire.RoleGuest && turn.Model != "" {
-		offered := false
-		if engine == nil {
-			models := h.Catalog.Models(ctx)[open.Agent]
-			offered = slices.ContainsFunc(models, func(m *apppb.Model) bool { return m.Id == turn.Model })
-		} else {
-			offered = slices.Contains(engine.Models, turn.Model)
-		}
-		if !offered {
-			return &state.Rejection{Code: "forbidden", Message: "model is not offered"}
+		if err := h.offers(ctx, open.GetAgent(), engine, turn.Model); err != nil {
+			return err
 		}
 	}
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),

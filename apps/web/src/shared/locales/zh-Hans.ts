@@ -6,6 +6,7 @@ export const zhHans = {
   "lending.labelPlaceholder": "Alice",
   "lending.noEngines": "目前没有代理可响应桥接请求。",
   "lending.own": "自身登录",
+  "lending.noModels": "未列出模型",
   "lending.global": "此机器的全局 AGENTS.md 会包含在对方的轮次中。",
   "lending.days": "有效天数",
   "lending.create": "让他人使用此机器",

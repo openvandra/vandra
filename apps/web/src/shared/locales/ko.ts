@@ -6,6 +6,7 @@ export const ko = {
   "lending.labelPlaceholder": "Alice",
   "lending.noEngines": "현재 브리지에 응답하는 에이전트가 없습니다.",
   "lending.own": "자체 로그인",
+  "lending.noModels": "나열된 모델 없음",
   "lending.global": "이 컴퓨터의 전역 AGENTS.md가 상대방의 턴에 포함됩니다.",
   "lending.days": "유효 기간(일)",
   "lending.create": "다른 사람이 이 컴퓨터를 사용하도록 허용",

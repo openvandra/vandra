@@ -129,6 +129,9 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		// what that is depends on the account answering, which the Node
 		// does not know, so a default would show one model and run another.
 		// A bridge's is the answering Node's to know, as it lists them.
+		if model == "" && p.GetExitId() != "" {
+			model = a.exitDefaultModel(p)
+		}
 		if model == "" && p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
 			if model = namedDefault(list); model == "" {
 				return invalid("name a model for provider " + p.GetName())

@@ -89,7 +89,12 @@ export function LendingSettings({ client }: { client: Remote }) {
       ? [
           {
             key: `${e.agent}/`,
-            label: `${e.name} · ${t("lending.own")}`,
+            // With no models listed, no guest can name one.
+            label: [
+              e.name,
+              t("lending.own"),
+              ...(e.models.length ? [] : [t("lending.noModels")]),
+            ].join(" · "),
             agent: e.agent,
             provider: "",
             global: e.bridgeGlobalInstructions,

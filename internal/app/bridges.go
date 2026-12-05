@@ -261,11 +261,12 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		}
 		return exchangeBridge(ctx, cl, open, caller.Seed, turn, countedSend, func(err error) error {
 			var failure *state.Failure
-			kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED
+			kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()
 			if errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused") {
-				kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED
+				// The Exit's own words, which the agent shows as they are.
+				kind, msg = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, "Exit: "+failure.Message
 			}
-			return send(bridgeEvent(kind, err.Error()))
+			return send(bridgeEvent(kind, msg))
 		})
 	}
 	if a.Nodes != nil {

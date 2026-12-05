@@ -125,7 +125,11 @@ func runExitCommand(command string, args []string) error {
 			return err
 		}
 		for _, r := range rows {
-			_, _ = fmt.Fprintf(w, "%s\t%s\n", r.Agent, r.State)
+			state := r.State
+			if r.NoModels {
+				state += " · lists no models, so guests cannot name one"
+			}
+			_, _ = fmt.Fprintf(w, "%s\t%s\n", r.Agent, state)
 		}
 	} else {
 		var grants []*apppb.ExitGrant

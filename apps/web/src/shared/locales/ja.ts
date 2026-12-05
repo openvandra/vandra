@@ -6,6 +6,7 @@ export const ja = {
   "lending.labelPlaceholder": "Alice",
   "lending.noEngines": "現在ブリッジに応答するエージェントはありません。",
   "lending.own": "自身のログイン",
+  "lending.noModels": "モデルが一覧にありません",
   "lending.global": "このマシンのグローバル AGENTS.md が相手のターンに含まれます。",
   "lending.days": "有効日数",
   "lending.create": "このマシンを他の人に貸す",

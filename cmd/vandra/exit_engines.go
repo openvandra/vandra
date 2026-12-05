@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"reflect"
@@ -24,6 +25,9 @@ import (
 type exitAgentStatus struct {
 	Agent, State string
 	Allowed, Own bool
+	// NoModels says its own sign-in lists no models, so that no guest can
+	// name one.
+	NoModels bool `json:",omitempty"`
 }
 type exitProvider struct {
 	Agent    string
@@ -32,15 +36,16 @@ type exitProvider struct {
 type exitEngines struct {
 	plugins    map[string]*agentplugin.Plugin
 	providers  []exitProvider
-	models     map[string][]*apppb.Model
 	mu         sync.Mutex
+	models     map[string][]*apppb.Model
+	resolved   map[string]map[string]string
 	states     map[string]exitAgentStatus
 	nodeHosted bool
 	policy     map[string]exit.LendingPolicy
 }
 
 func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
-	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
+	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, resolved: map[string]map[string]string{}, states: map[string]exitAgentStatus{}}
 	var err error
 	e.providers, err = loadExitProviders(providers)
 	if err != nil {
@@ -85,14 +90,6 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 			}
 		}
 		e.plugins[id] = p
-		if p.Declares(reflect.TypeFor[app.Modeled]()) {
-			probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-			models, err := p.Models(probe)
-			cancel()
-			if err == nil {
-				e.models[id] = models
-			}
-		}
 	}
 	e.refresh(ctx)
 	return e, nil
@@ -102,8 +99,39 @@ func (e *exitEngines) close() {
 		p.Close()
 	}
 }
+
+// probeModels lists id's models and what each stands for, unless already
+// listed: a probe that failed or found none is tried again.
+func (e *exitEngines) probeModels(ctx context.Context, id string, p *agentplugin.Plugin) {
+	e.mu.Lock()
+	listed := len(e.models[id]) > 0
+	e.mu.Unlock()
+	if listed || !p.Declares(reflect.TypeFor[app.Modeled]()) {
+		return
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	models, err := p.Models(probe)
+	cancel()
+	if err != nil {
+		slog.Warn("Exit agent lists no models", "agent", id, "err", err)
+		return
+	}
+	resolved := map[string]string{}
+	if p.Declares(reflect.TypeFor[app.Resolver]()) {
+		for _, m := range models {
+			if r := p.Resolve(m.GetId()); r != "" {
+				resolved[m.GetId()] = r
+			}
+		}
+	}
+	e.mu.Lock()
+	e.models[id], e.resolved[id] = models, resolved
+	e.mu.Unlock()
+}
+
 func (e *exitEngines) refresh(ctx context.Context) {
 	for id, p := range e.plugins {
+		e.probeModels(ctx, id, p)
 		probe, cancel := context.WithTimeout(ctx, 4*time.Second)
 		account, restrictions, err := p.Account(probe)
 		cancel()
@@ -121,6 +149,7 @@ func (e *exitEngines) refresh(ctx context.Context) {
 			row.Own = true
 		}
 		e.mu.Lock()
+		row.NoModels = row.Own && len(e.models[id]) == 0
 		e.states[id] = row
 		e.mu.Unlock()
 	}
@@ -172,7 +201,16 @@ func (e *exitEngines) Offered() []exit.Offered {
 	}
 	return out
 }
-func (e *exitEngines) Models(_ context.Context) map[string][]*apppb.Model { return e.models }
+func (e *exitEngines) Models(_ context.Context) map[string][]*apppb.Model {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return maps.Clone(e.models)
+}
+func (e *exitEngines) ResolveModel(agent, id string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.resolved[agent][id]
+}
 
 func loadExitProviders(providers string) ([]exitProvider, error) {
 	var entries []exitProvider

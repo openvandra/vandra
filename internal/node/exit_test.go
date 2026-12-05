@@ -33,6 +33,7 @@ func (e standaloneEngine) Offered() []exit.Offered {
 }
 func (e standaloneEngine) Available(context.Context, string) (bool, bool)   { return true, true }
 func (e standaloneEngine) Models(context.Context) map[string][]*apppb.Model { return nil }
+func (e standaloneEngine) ResolveModel(string, string) string               { return "" }
 func (e standaloneEngine) Stored(context.Context) []*apppb.Provider         { return nil }
 func (e standaloneEngine) BridgeLimits(string, *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
 	return nil

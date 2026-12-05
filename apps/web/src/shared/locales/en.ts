@@ -6,6 +6,7 @@ export const en = {
   "lending.labelPlaceholder": "Alice",
   "lending.noEngines": "No agents currently answer bridges.",
   "lending.own": "own sign-in",
+  "lending.noModels": "no models listed",
   "lending.global": "This machine's global AGENTS.md is included in their turns.",
   "lending.days": "Expires after (days)",
   "lending.create": "Let someone use this machine",
