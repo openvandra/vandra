@@ -29,3 +29,7 @@ export class Latency {
 export function useRtt(latency: Latency, key: string): number {
   return useSyncExternalStore(latency.subscribe, () => latency.rtt(key));
 }
+
+// rttText says a round-trip time as the app shows it, a whole millisecond
+// at least.
+export const rttText = (rtt: number): string => `${Math.max(1, Math.round(rtt))} ms`;

@@ -207,6 +207,7 @@ export function NetworkPage({
             >
               <MachineRows
                 graph={graph}
+                latency={nodes[0]?.latency}
                 machine={machineName}
                 appName={(key) => appName(key) ?? t("network.noApp")}
                 open={(key) => routeHref(machineRoute(key))}

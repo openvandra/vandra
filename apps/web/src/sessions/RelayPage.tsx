@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { rttText } from "../node/latency.ts";
 import { t } from "../shared/messages.ts";
 import { CloudflareConnectDialog } from "./CloudflareConnectDialog.tsx";
 import {
@@ -94,7 +95,7 @@ export function RelayPage({ client }: { client: Remote }) {
                       ? [
                           t("relay.connected"),
                           relayDuration(state.sinceMs),
-                          state.rttMs ? `${state.rttMs} ms` : "",
+                          state.rttMs ? rttText(state.rttMs) : "",
                         ]
                           .filter(Boolean)
                           .join(" · ")

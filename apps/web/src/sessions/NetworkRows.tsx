@@ -26,6 +26,7 @@ import {
   ItemMeta,
   ItemTitle,
 } from "@/components/ui/item";
+import { Latency, rttText, useRtt } from "../node/latency.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { relayOrigin } from "./cloudflare.ts";
@@ -49,14 +50,43 @@ function host(url: string) {
   }
 }
 
+// unmeasured stands in while no Node is listed, when no machine is either.
+const unmeasured = new Latency();
+
+// MachineState is a machine's status: this device's round trip to it once
+// measured, else whether it is online.
+function MachineState({
+  latency,
+  nodeKey,
+  online,
+  here,
+}: {
+  latency: Latency;
+  nodeKey: string;
+  online: boolean;
+  here: boolean;
+}) {
+  const rtt = useRtt(latency, nodeKey);
+  const word = t(online ? "devices.online" : "devices.offline");
+  return (
+    <>
+      <StatusMark tone={online ? "success" : "neutral"} label={word} />
+      {online && !here && rtt > 0 ? rttText(rtt) : word}
+    </>
+  );
+}
+
 // MachineRows lists each machine once, its desktop app a part of it.
 export function MachineRows({
   graph,
+  latency,
   machine,
   appName,
   open,
 }: {
   graph: NetworkGraph;
+  // latency holds this device's round trip to each machine it reaches.
+  latency: Latency | undefined;
   machine: (key: string) => string;
   appName: (key: string) => string;
   open: (key: string) => string;
@@ -89,11 +119,12 @@ export function MachineRows({
             <RouteText label={machineRoute(graph, m.key)} machine={machine} />
           </ItemMeta>
           <ItemMeta className="flex items-center justify-end gap-2">
-            <StatusMark
-              tone={m.online ? "success" : "neutral"}
-              label={t(m.online ? "devices.online" : "devices.offline")}
+            <MachineState
+              latency={latency ?? unmeasured}
+              nodeKey={m.key}
+              online={m.online}
+              here={m.here}
             />
-            {t(m.online ? "devices.online" : "devices.offline")}
           </ItemMeta>
           {/* The way to the machine's page, its agents first: a row that
               did not look like one went untapped. */}
@@ -125,6 +156,9 @@ export function RelayRows({
     <ItemGroup columns={3}>
       {graph.relays.map((r) => {
         const up = r.registered.length > 0;
+        // The round trip is the entry Node's, as it reports it.
+        const rtt = relays?.states.find((s) => s.url === r.url && s.connected)?.rttMs ?? 0;
+        const word = t(up ? "relay.connected" : "devices.offline");
         return (
           <Item key={r.url} role="listitem" aria-label={host(r.url)} size="compact">
             <ItemMedia variant="icon" className="text-muted-foreground">
@@ -141,11 +175,8 @@ export function RelayRows({
               <RouteText label={relayRoute(r)} machine={(key) => key} />
             </ItemMeta>
             <ItemMeta className="flex items-center justify-end gap-2">
-              <StatusMark
-                tone={up ? "success" : "neutral"}
-                label={t(up ? "relay.connected" : "devices.offline")}
-              />
-              {t(up ? "relay.connected" : "devices.offline")}
+              <StatusMark tone={up ? "success" : "neutral"} label={word} />
+              {up && rtt > 0 ? rttText(rtt) : word}
             </ItemMeta>
             <ItemActions>
               <DropdownMenu>
