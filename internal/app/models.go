@@ -38,6 +38,10 @@ func bounded(list []*apppb.Model) []*apppb.Model {
 	for _, m := range list {
 		m.Id, m.Name, m.Description = truncate(m.GetId(), maxModelText), truncate(m.GetName(), maxModelText), truncate(m.GetDescription(), maxModelText)
 		m.StandsFor, m.Price = truncate(m.GetStandsFor(), maxModelText), truncate(m.GetPrice(), maxModelText)
+		m.Aliases = m.Aliases[:min(len(m.Aliases), maxAliases)]
+		for i, alias := range m.Aliases {
+			m.Aliases[i] = truncate(alias, maxModelText)
+		}
 		m.Efforts = m.Efforts[:min(len(m.Efforts), maxEfforts)]
 		for _, e := range m.Efforts {
 			e.Id, e.Name, e.Description = truncate(e.GetId(), maxModelText), truncate(e.GetName(), maxModelText), truncate(e.GetDescription(), maxModelText)

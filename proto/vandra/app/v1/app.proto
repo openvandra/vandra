@@ -668,6 +668,11 @@ message Model {
   // family is the line of models it belongs to, as the prices name it,
   // e.g. "claude-opus" or "gpt-codex"; empty if unknown.
   string family = 8;
+  // aliases are other names the agent's own picker gives this model on
+  // its Node, as Claude Code's "opus", at most 16. The Node only uses them
+  // to correct what it saved under them once; a model is always asked for
+  // and compared by its id.
+  repeated string aliases = 9;
 }
 
 message Effort {

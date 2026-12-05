@@ -37,8 +37,9 @@ func (a *Agent) Models(ctx context.Context) ([]*apppb.Model, error) {
 
 // models lists each model by the id Claude Code sends for it, so that the
 // one picked is the one asked for wherever it runs; an alias is only a
-// label. The default, empty, names none and leaves the choice to the
-// user's own configuration. Rows naming one model twice are listed once.
+// label, reported with the model it names. The default, empty, names none
+// and leaves the choice to the user's own configuration. Rows naming one
+// model twice are listed once.
 func (a *Agent) models(ctx context.Context, p *process) ([]*apppb.Model, error) {
 	var init struct {
 		Models []nativeModel `json:"models"`
@@ -56,25 +57,34 @@ func (a *Agent) models(ctx context.Context, p *process) ([]*apppb.Model, error) 
 			continue
 		}
 		id := m.ResolvedModel
-		if m.Value != "default" && m.Value != id {
+		alias := m.Value != "default" && m.Value != id
+		if alias {
 			aliases[m.Value] = id
+		}
+		if m.Value != "default" && seen[id] {
+			if i := slices.IndexFunc(out, func(o *apppb.Model) bool { return o.GetId() == id }); alias && !slices.Contains(out[i].Aliases, m.Value) {
+				out[i].Aliases = append(out[i].Aliases, m.Value)
+			}
+			continue
 		}
 		name, about, price := described(m.DisplayName, m.Description)
 		model := &apppb.Model{Name: name, Description: about, Price: price}
 		for _, e := range m.Efforts {
 			model.Efforts = append(model.Efforts, &apppb.Effort{Id: e, Name: cmp.Or(effortNames[e], e)})
 		}
-		switch {
-		case m.Value == "default":
+		if m.Value == "default" {
 			if own == nil {
 				own, ownModel = model, m.ResolvedModel
 				out = append(out, own)
 			}
-		case !seen[id]:
-			seen[id] = true
-			model.Id = id
-			out = append(out, model)
+			continue
 		}
+		seen[id] = true
+		model.Id = id
+		if alias {
+			model.Aliases = []string{m.Value}
+		}
+		out = append(out, model)
 	}
 	// The default stands for the model it resolves to, by that one's name;
 	// one listed under no other row is listed by its own id.

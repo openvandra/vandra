@@ -39,8 +39,8 @@ func TestTurnFailsUnlessClaudeCodeUsesTheModelChosen(t *testing.T) {
 	}
 }
 
-// Models are listed by the id Claude Code sends, the alias only naming
-// them, and the default by none: what is picked is passed unchanged. Every
+// Models are listed by the id Claude Code sends, with the aliases its
+// picker names them by, and the default by none: what is picked is passed unchanged. Every
 // one model Claude Code lists is, its small Haiku too, so that an Exit
 // offers it; rows that run no one model are left out.
 func TestModelsAreListedByTheIdClaudeCodeSends(t *testing.T) {
@@ -51,9 +51,9 @@ func TestModelsAreListedByTheIdClaudeCodeSends(t *testing.T) {
 	}
 	var ids []string
 	for _, m := range models {
-		ids = append(ids, m.GetId()+"="+m.GetName())
+		ids = append(ids, m.GetId()+"="+m.GetName()+strings.Join(append([]string{""}, m.GetAliases()...), "/"))
 	}
-	if strings.Join(ids, " ") != "=Default model-swift=Swift model-haiku=Haiku" || models[0].GetStandsFor() != "Swift" {
+	if strings.Join(ids, " ") != "=Default model-swift=Swift/swift/swift-latest model-haiku=Haiku/haiku" || models[0].GetStandsFor() != "Swift" {
 		t.Fatalf("models %q, default standing for %q", ids, models[0].GetStandsFor())
 	}
 }

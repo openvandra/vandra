@@ -4560,7 +4560,12 @@ type Model struct {
 	Price string `protobuf:"bytes,7,opt,name=price,proto3" json:"price,omitempty"`
 	// family is the line of models it belongs to, as the prices name it,
 	// e.g. "claude-opus" or "gpt-codex"; empty if unknown.
-	Family        string `protobuf:"bytes,8,opt,name=family,proto3" json:"family,omitempty"`
+	Family string `protobuf:"bytes,8,opt,name=family,proto3" json:"family,omitempty"`
+	// aliases are other names the agent's own picker gives this model on
+	// its Node, as Claude Code's "opus", at most 16. The Node only uses them
+	// to correct what it saved under them once; a model is always asked for
+	// and compared by its id.
+	Aliases       []string `protobuf:"bytes,9,rep,name=aliases,proto3" json:"aliases,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4649,6 +4654,13 @@ func (x *Model) GetFamily() string {
 		return x.Family
 	}
 	return ""
+}
+
+func (x *Model) GetAliases() []string {
+	if x != nil {
+		return x.Aliases
+	}
+	return nil
 }
 
 type Effort struct {
@@ -20929,7 +20941,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x17.vandra.app.v1.ModelIdsR\x05value:\x028\x01\x1a;\n" +
 	"\rFamiliesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\a\x10\b\"\xf2\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\a\x10\b\"\x8c\x02\n" +
 	"\x05Model\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -20939,7 +20951,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"stands_for\x18\x06 \x01(\tR\tstandsFor\x12\x14\n" +
 	"\x05price\x18\a \x01(\tR\x05price\x12\x16\n" +
-	"\x06family\x18\b \x01(\tR\x06family\"N\n" +
+	"\x06family\x18\b \x01(\tR\x06family\x12\x18\n" +
+	"\aaliases\x18\t \x03(\tR\aaliases\"N\n" +
 	"\x06Effort\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +

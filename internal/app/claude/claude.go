@@ -105,7 +105,10 @@ type Agent struct {
 	// listed caches History's summaries by transcript path.
 	listed map[string]listing
 	// aliases names the model each of Claude Code's aliases resolved to
-	// when last listed, to confirm a session that names one runs it.
+	// when last listed, to confirm a session that names one runs it: the
+	// Node corrects those saved under an alias once it has the list, but a
+	// turn can come first, and one can still be typed as a model of the
+	// user's own.
 	aliases map[string]string
 
 	probeMu sync.Mutex
