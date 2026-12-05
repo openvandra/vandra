@@ -179,19 +179,23 @@ describe("bridges", () => {
     expect(customTarget({}, { bridge })).toBe(undefined);
   });
 
-  it("names the bridge chosen by this machine's agent before its machine answers", () => {
+  it("names the bridge chosen by this machine's agent, warning only once its machine has answered", () => {
     const claude = create(AgentSchema, {
       id: "claude",
       models: [create(ModelSchema, { id: "opus", name: "Opus 5.5" })],
     });
     const on = { node: "n2", engine: "claude", engineProvider: "acct" };
-    const group = chosenBridgeGroup(on, "opus", "Tower · Claude Code", [claude]);
+    const group = chosenBridgeGroup(on, "opus", "Tower · Claude Code", [claude], true);
     expect(group.label).toBe("Tower · Claude Code");
     expect(group.models).toEqual([
       { id: bridgeValue(on, "opus"), label: "Opus 5.5", disabled: true },
     ]);
+    // Not yet listed: the choice stands, unwarned.
+    expect(chosenBridgeGroup(on, "opus", "Tower", [claude], false).models[0]?.disabled).toBe(false);
     // A model this machine does not know keeps its id.
-    expect(chosenBridgeGroup(on, "opus-x", "Tower", [claude]).models[0]?.label).toBe("opus-x");
+    expect(chosenBridgeGroup(on, "opus-x", "Tower", [claude], true).models[0]?.label).toBe(
+      "opus-x",
+    );
   });
 
   it("shows an Exit's plan as the Network listed it, and nothing known before", () => {

@@ -280,13 +280,16 @@ export function bridgeGroups(
 }
 
 // chosenBridgeGroup is the bridge a session is on, as the picker shows it
-// before its machine says what it offers: named, as bridgeGroups names
-// an older Node's models, by this machine's same agent.
+// when its machine does not list it: named, as bridgeGroups names an
+// older Node's models, by this machine's same agent. While the machine
+// has not said what it offers (said) the choice stands; once it has, it
+// is not offered, and the picker warns.
 export function chosenBridgeGroup(
   bridge: Bridge,
   model: string,
   name: string | undefined,
   known: Agent[],
+  said: boolean,
 ): ModelGroup {
   const id = bridgeValue(bridge, model);
   const agent = known.find((a) => a.id === bridge.engine);
@@ -298,7 +301,7 @@ export function chosenBridgeGroup(
     section: agent?.name || bridge.engine,
     sectionIcon: agentIcon(bridge.engine),
     place: bridge.node,
-    models: [{ id, label: named?.name || model || t("model.default"), disabled: true }],
+    models: [{ id, label: named?.name || model || t("model.default"), disabled: said }],
   };
 }
 
@@ -534,7 +537,8 @@ export function ModelPicker({
     const bridged = bridgeGroups(machines, on, known, runner.id);
     const shown =
       on && bridged.some((g) => g.models.some((m) => m.id === bridgeValue(on.bridge, on.model)));
-    // The bridge chosen, while its machine has not said yet.
+    // The bridge chosen, while its machine has not said yet or no longer
+    // offers it.
     const waiting =
       on && !shown
         ? [
@@ -543,6 +547,7 @@ export function ModelPicker({
               on.model,
               providers.find((p) => p.id === value.provider)?.name,
               known,
+              machineOf(on.bridge.node)?.known ?? false,
             ),
           ]
         : [];
@@ -578,7 +583,7 @@ export function ModelPicker({
     label: m.node.startsWith("exit:") ? t("exits.through", { machine: m.name }) : m.name,
     icon: <NodeIcon os={m.os} />,
     ...(m.node === here ? { dot: true } : {}),
-    ...(bridging.loading && !groups.some((g) => g.place === m.node && inScope(g))
+    ...((bridging.loading || !m.known) && !groups.some((g) => g.place === m.node && inScope(g))
       ? { loading: true }
       : {}),
   }));
