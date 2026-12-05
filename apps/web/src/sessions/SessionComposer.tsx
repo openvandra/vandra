@@ -322,7 +322,14 @@ function SessionComposerBox({
       {notice && <FieldError>{notice}</FieldError>}
       {above}
       <ComposerTakeover
-        request={request}
+        request={
+          request && (
+            // Leave room for the shell, takeover bar and dock outside the scroll area.
+            <div className="min-h-0 max-h-[calc(100dvh_-_--spacing(32)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
+              {request}
+            </div>
+          )
+        }
         status={requestStatus}
         {...(onStop ? { onStop } : {})}
         {...(onAsideChange ? { aside, onAsideChange } : {})}
