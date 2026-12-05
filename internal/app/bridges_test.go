@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 // Serve makes the test agent an engine: it says who asked, with which
 // provider, and what.
 func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	c.served.Add(1)
 	items := turn.GetItems()
 	from := by.Node
 	if turn.Conversation != "" {
@@ -44,6 +46,10 @@ func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *ap
 	}
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Text{Text: "served " + from + ": " + items[len(items)-1].GetUser()}}); err != nil {
 		return err
+	}
+	if items[len(items)-1].GetUser() == "drop" {
+		// Some of the answer, then the run ends as a lost connection would.
+		return errors.New("synthetic drop")
 	}
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: &apppb.BridgeUsage{Output: 1, ContextWindow: engineWindow}}}); err != nil {
 		return err

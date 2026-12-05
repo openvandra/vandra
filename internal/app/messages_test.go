@@ -23,6 +23,8 @@ type caller struct {
 	*gate
 	hold chan struct{}
 	n    atomic.Int64
+	// served counts the bridged runs it answered.
+	served atomic.Int64
 	// failedOnce is set once a "fail once" turn failed; failAll fails
 	// every turn of B as a busy service would.
 	failedOnce, failAll atomic.Bool

@@ -1,0 +1,92 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// exitRetryLimit bounds how long a run through an Exit that cannot be
+	// reached, or that ends before answering, is tried again: as long as
+	// a lender's restart for an update takes.
+	exitRetryLimit = 2 * time.Minute
+	exitRetryFirst = time.Second
+	exitRetryMost  = 10 * time.Second
+)
+
+// answerThroughExit has Exit exit answer turn. Until any of its answer has
+// reached the agent, an Exit that cannot be reached, is busy or ends the
+// answer is tried again, for exitRetryLimit at most, so that a lender's
+// short outage only slows the answer; once any has, a failure ends it.
+func (a *App) answerThroughExit(ctx context.Context, exit string, open *apppb.EngineOpen, seed func(context.Context) (*apppb.BridgeSeed, error), turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	until := time.Now().Add(exitRetryLimit)
+	wait := exitRetryFirst
+	for {
+		again, err := a.tryExit(ctx, exit, open, seed, turn, send, time.Now().Add(wait).Before(until))
+		if !again {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, exitRetryMost)
+	}
+}
+
+// tryExit makes one attempt; again says it failed before answering in a
+// way worth trying again, which may allows.
+func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, seed func(context.Context) (*apppb.BridgeSeed, error), turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, may bool) (again bool, _ error) {
+	retry := func() bool { return may && ctx.Err() == nil }
+	cl, closeConn, err := a.exitClient(ctx, exit)
+	if err != nil {
+		var rejection *state.Rejection
+		if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || errors.As(err, &rejection) {
+			return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, err.Error()))
+		}
+		if retry() {
+			return true, nil
+		}
+		return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
+	}
+	defer closeConn()
+	var usage *apppb.BridgeUsage
+	defer func() { a.recordExitUsage(exit, usage) }()
+	sent := false
+	counted := func(event *apppb.BridgeEvent) error {
+		// Busy before any answer is the Exit not taking runs now.
+		if !sent && event.GetError().GetKind() == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY && retry() {
+			again = true
+			return nil
+		}
+		sent = true
+		if event.GetUsage() != nil {
+			usage = proto.CloneOf(event.GetUsage())
+		}
+		return send(event)
+	}
+	err = exchangeBridge(ctx, cl, open, seed, turn, counted, func(err error) error {
+		var failure *state.Failure
+		refused := errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused")
+		// A refusal or a malformed turn would be the same again.
+		final := refused || failure != nil && failure.Code == "invalid"
+		if !sent && !final && retry() {
+			again = true
+			return nil
+		}
+		kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()
+		if refused {
+			// The Exit's own words, which the agent shows as they are.
+			kind, msg = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, "Exit: "+failure.Message
+		}
+		return counted(bridgeEvent(kind, msg))
+	})
+	return again && err == nil, err
+}

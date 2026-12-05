@@ -7,6 +7,7 @@ import (
 	"math"
 
 	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -20,7 +21,7 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 	if h.draining {
 		// Busy, not refused: the borrower tries again, and finds the
 		// restarted Exit.
-		return nil, nil, keywire.ErrBusy
+		return nil, nil, Restarting()
 	}
 	id := hex.EncodeToString(r.Grant.Id)
 	turns := h.turns[id]
@@ -89,4 +90,10 @@ func (h *Host) Resume() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.draining = false
+}
+
+// Restarting is the refusal of a run while the Exit restarts for an
+// update: busy, which a borrower tries again.
+func Restarting() error {
+	return &state.Rejection{Code: "busy", Message: "this Exit is restarting for an update; try again shortly"}
 }

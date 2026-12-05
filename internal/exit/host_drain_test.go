@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -29,7 +30,8 @@ func TestDrainingExitRefusesNewRunsAndCountsRunning(t *testing.T) {
 	if n := h.Drain(); n != 1 {
 		t.Fatalf("running while draining: %d", n)
 	}
-	if _, _, err := h.Begin(t.Context(), peer, open); !errors.Is(err, keywire.ErrBusy) {
+	var busy *state.Rejection
+	if _, _, err := h.Begin(t.Context(), peer, open); !errors.As(err, &busy) || busy.Code != "busy" {
 		t.Fatalf("a new run while draining: %v", err)
 	}
 	finish(&apppb.BridgeUsage{})

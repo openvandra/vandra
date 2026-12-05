@@ -241,34 +241,7 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		open.Session = exitConversation(kp, "session", open.Session)
 		turn = proto.CloneOf(turn)
 		turn.Conversation = exitConversation(kp, "conversation", turn.Conversation)
-		cl, closeConn, err := a.exitClient(ctx, p.ExitId)
-		if err != nil {
-			kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
-			var rejection *state.Rejection
-			if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || errors.As(err, &rejection) {
-				kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED
-			}
-			return send(bridgeEvent(kind, err.Error()))
-		}
-		defer closeConn()
-
-		var exitUsage *apppb.BridgeUsage
-		defer func() { a.recordExitUsage(p.ExitId, exitUsage) }()
-		countedSend := func(event *apppb.BridgeEvent) error {
-			if event.GetUsage() != nil {
-				exitUsage = proto.CloneOf(event.GetUsage())
-			}
-			return send(event)
-		}
-		return exchangeBridge(ctx, cl, open, caller.Seed, turn, countedSend, func(err error) error {
-			var failure *state.Failure
-			kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()
-			if errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused") {
-				// The Exit's own words, which the agent shows as they are.
-				kind, msg = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, "Exit: "+failure.Message
-			}
-			return send(bridgeEvent(kind, msg))
-		})
+		return a.answerThroughExit(ctx, p.ExitId, open, caller.Seed, turn, send)
 	}
 	if a.Nodes != nil {
 		_, self := a.Nodes.Self()
