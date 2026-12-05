@@ -81,23 +81,27 @@ func (a *App) bridgeCaller(p *apppb.Provider, r *http.Request) (session string, 
 	return "", subtle.ConstantTimeCompare([]byte(got), secret) == 1
 }
 
-// learnBridgeWindow keeps the context window bridge id's engine said its
-// model has, for the agents using the bridge to compact within.
-func (a *App) learnBridgeWindow(id string, n int64) {
+// learnBridgeWindow keeps the context window bridge id's engine said
+// model has, for the agents using the bridge with it to compact within.
+func (a *App) learnBridgeWindow(id, model string, n int64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.bridgeWindows == nil {
 		a.bridgeWindows = map[string]int64{}
 	}
-	if _, ok := a.bridgeWindows[id]; ok || len(a.bridgeWindows) < maxProviders {
-		a.bridgeWindows[id] = n
+	// Under the model, and as the bridge's latest, for a session that
+	// picked none and so asks for whatever the agent defaults to.
+	for _, k := range []string{id + "\x00" + model, id + "\x00"} {
+		if _, ok := a.bridgeWindows[k]; ok || len(a.bridgeWindows) < 2*maxProviders {
+			a.bridgeWindows[k] = n
+		}
 	}
 }
 
-// bridgeWindow is the context window bridge id's engine said last; 0 if
-// none yet.
-func (a *App) bridgeWindow(id string) int64 {
+// bridgeWindow is the context window bridge id's engine said model has,
+// for "" the latest it said; 0 if not known.
+func (a *App) bridgeWindow(id, model string) int64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.bridgeWindows[id]
+	return a.bridgeWindows[id+"\x00"+model]
 }

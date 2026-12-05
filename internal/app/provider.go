@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"math"
 	"os"
 	"path/filepath"
@@ -105,9 +106,20 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 		if err != nil {
 			return nil, false, err
 		}
+		// The window of the model picked, as the Exit lists it before any
+		// turn, else as an answer said: the agent compacts within it from
+		// the start. Unknown, the agent is told nothing.
+		window := a.bridgeWindow(p.GetId(), s.GetModel())
+		if p.GetExitId() != "" {
+			n, err := exitWindow(tx, p, s.GetModel())
+			if err != nil {
+				return nil, false, err
+			}
+			window = cmp.Or(n, window)
+		}
 		// To the agent, a bridge is an endpoint on this Node.
 		return &Provider{ID: p.GetId(), Name: p.GetName(), Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Dialect: d, BaseURL: base, SecretFile: key,
-			ContextWindow: a.bridgeWindow(p.GetId()), Bridged: true}, false, nil
+			ContextWindow: window, Bridged: true}, false, nil
 	}
 	out, err := a.reached(p, d)
 	return out, false, err

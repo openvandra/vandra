@@ -43,4 +43,6 @@ type Server struct {
 	Providers Providers
 	Limits    Limits
 	Catalog   Catalog
+	// Windows, when set, keeps the windows its engines report.
+	Windows *Windows
 }

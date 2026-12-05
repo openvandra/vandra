@@ -20,6 +20,8 @@ const (
 	maxExitListing = 256 << 10
 	// maxExitModels bounds each list of models an Exit names.
 	maxExitModels = 256
+	// maxExitWindow bounds a context window an Exit names, in tokens.
+	maxExitWindow = 1 << 40
 )
 
 func loadExitOffer(tx state.Tx, id string) (*apppb.ExitEngines, error) {
@@ -51,6 +53,13 @@ func checkExitEngines(in *apppb.Engines, now time.Time) (*apppb.Engines, error) 
 		}
 		if e.GetOwn() {
 			lenders["home:"+e.Agent] = append(lenders["home:"+e.Agent], e.Agent)
+		}
+		// Windows it cannot vouch for are dropped, not the listing.
+		e.Windows = slices.DeleteFunc(slices.Clone(e.GetWindows()), func(w *apppb.EngineWindow) bool {
+			return w.GetWindow() <= 0 || w.GetWindow() > maxExitWindow || w.GetProvider() != "" && !validID(w.GetProvider()) || w.GetModel() != "" && !validModel(w.GetModel())
+		})
+		if len(e.Windows) > maxExitModels {
+			e.Windows = e.Windows[:maxExitModels]
 		}
 		for _, p := range e.GetProviders() {
 			if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
@@ -169,4 +178,24 @@ func exitRank(id, self string, others []string) int {
 
 func exitRankKey(id, node string) string {
 	return exitProviderID(id, "rank", strings.ToLower(node))
+}
+
+// exitWindow is the context window Exit bridge p's model has, as the Exit
+// listed it; 0 if not known.
+func exitWindow(tx state.Tx, p *apppb.Provider, model string) (int64, error) {
+	rec, err := loadExitOffer(tx, p.GetExitId())
+	if err != nil || rec == nil {
+		return 0, err
+	}
+	for _, e := range rec.GetEngines().GetEngines() {
+		if e.GetAgent() != p.GetEngine() {
+			continue
+		}
+		for _, w := range e.GetWindows() {
+			if w.GetProvider() == p.GetEngineProvider() && w.GetModel() == model {
+				return w.GetWindow(), nil
+			}
+		}
+	}
+	return 0, nil
 }

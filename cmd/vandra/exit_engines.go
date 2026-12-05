@@ -43,6 +43,8 @@ type exitEngines struct {
 	policy     map[string]exit.LendingPolicy
 	// limits are the plans' windows its agents reported, by limits row id.
 	limits map[string]*apppb.ProviderLimits
+	// windows are the context windows of the models its agents answered.
+	windows exit.Windows
 }
 
 func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
@@ -166,7 +168,7 @@ func (e *exitEngines) status(ctx context.Context) (string, error) {
 	return string(b), err
 }
 func (e *exitEngines) server() exit.Server {
-	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e}
+	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e, Windows: &e.windows}
 }
 func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	e.mu.Lock()

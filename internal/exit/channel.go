@@ -86,6 +86,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 		if ev.GetUsage() != nil {
 			usage = proto.CloneOf(ev.GetUsage())
+			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), ev.GetUsage().GetContextWindow())
 		}
 		if err := ctx.Err(); err != nil {
 			return err

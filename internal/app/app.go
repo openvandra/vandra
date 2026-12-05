@@ -18,6 +18,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 	"github.com/Bowl42/vandra/internal/router"
 	"google.golang.org/protobuf/proto"
 )
@@ -367,11 +368,14 @@ type App struct {
 	guestNotice      time.Duration
 	shareAccept      chan struct{}
 	exitDiscovery    exitDiscovery
-	exitMu           sync.Mutex
-	exitOff          atomic.Bool
-	exitFixed        bool
-	exitCalls        map[*exitCall]struct{}
-	ExitHost         ExitHost
+	// engineWindows are the windows of the models this Node's agents
+	// answered bridges with, as they reported them.
+	engineWindows exit.Windows
+	exitMu        sync.Mutex
+	exitOff       atomic.Bool
+	exitFixed     bool
+	exitCalls     map[*exitCall]struct{}
+	ExitHost      ExitHost
 
 	srv *state.State
 	// gens holds the agents registered now, each as its current
@@ -497,8 +501,8 @@ type App struct {
 	// bridgeUsers are, by session id, the engines its agent used through
 	// bridges; guarded by mu.
 	bridgeUsers map[string]map[usedEngine]struct{}
-	// bridgeWindows are, by bridge, the context window its engine's model
-	// has, as it said last; guarded by mu.
+	// bridgeWindows are, by bridge and model, the context window its
+	// engine said the model has.
 	bridgeWindows map[string]int64
 	// Uploads holds the files clients send with messages; without it they
 	// send none. Set it before the Node serves.

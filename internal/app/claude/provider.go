@@ -71,8 +71,12 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 	}
 	if p.ContextWindow > 0 {
 		// Compacting within the window of the model answering, where it is
-		// smaller than the one Claude Code believes.
-		env = append(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+strconv.FormatInt(p.ContextWindow, 10))
+		// smaller than the one Claude Code believes. Claude Code documents
+		// both: the auto-compact window for a model it recognizes, as an
+		// alias such as "opus" is, and the context window it assumes for an
+		// ID it does not, as a provider's own model ID.
+		n := strconv.FormatInt(p.ContextWindow, 10)
+		env = append(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+n, "CLAUDE_CODE_MAX_CONTEXT_TOKENS="+n)
 	}
 	if p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
 		token, err := os.ReadFile(p.SecretFile)

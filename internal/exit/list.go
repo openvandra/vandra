@@ -38,6 +38,13 @@ func (q Lister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]by
 			if !e.Own && len(e.Providers) == 0 {
 				e.Catalog = nil
 			}
+			// Only the windows of what is lent.
+			e.Windows = slices.DeleteFunc(e.Windows, func(w *apppb.EngineWindow) bool {
+				if w.Provider == "" {
+					return !e.Own
+				}
+				return !slices.ContainsFunc(e.Providers, func(p *apppb.EngineProvider) bool { return p.Id == w.Provider })
+			})
 		}
 		out.Engines = slices.DeleteFunc(out.Engines, func(e *apppb.Engine) bool { return !e.Own && len(e.Providers) == 0 })
 		// Who borrows sees the plans of what it borrows, as a Node of the
@@ -62,7 +69,7 @@ func (h Server) List(ctx context.Context) *apppb.Engines {
 		if !allowed {
 			continue
 		}
-		e := &apppb.Engine{Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID], BridgeGlobalInstructions: o.GlobalInstructions}
+		e := &apppb.Engine{Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID], BridgeGlobalInstructions: o.GlobalInstructions, Windows: h.Windows.of(o.ID)}
 		if own {
 			e.Models = models[o.ID]
 		}

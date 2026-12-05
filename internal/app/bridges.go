@@ -148,9 +148,10 @@ func (a *App) serveBridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.serve(w, r, body, func(ctx context.Context, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+		model := turn.GetModel()
 		return a.answerBridge(ctx, p, session, turn, func(e *apppb.BridgeEvent) error {
 			if n := e.GetUsage().GetContextWindow(); n > 0 {
-				a.learnBridgeWindow(id, n)
+				a.learnBridgeWindow(id, model, n)
 			}
 			return send(e)
 		})

@@ -14,7 +14,7 @@ type exitAdapter struct{ a *App }
 
 func (a *App) exitServer() exit.Server {
 	b := exitAdapter{a}
-	return exit.Server{Grants: b, Engines: b, Providers: b, Limits: b, Catalog: b}
+	return exit.Server{Grants: b, Engines: b, Providers: b, Limits: b, Catalog: b, Windows: &a.engineWindows}
 }
 func (b exitAdapter) Peer(peer keywire.Peer) error {
 	if peer.Role == keywire.RoleGuest {

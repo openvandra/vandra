@@ -160,3 +160,33 @@ func TestAnIdleProcessStartedUnquietedIsNotUsedForABridge(t *testing.T) {
 		t.Fatal("quieting named another provider")
 	}
 }
+
+// A bridged Claude Code is told the window of the model answering, both
+// ways Claude Code documents (for a name it recognizes and one it does
+// not), and none when it is not known; another window is another process.
+func TestABridgedClaudeCodeCompactsWithinTheAnsweringModelsWindow(t *testing.T) {
+	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, "vs-session-key")
+	p.Bridged = true
+	env, err := providerEnv(nodeEnv, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(env, func(e string) bool {
+		return strings.HasPrefix(e, "CLAUDE_CODE_MAX_CONTEXT_TOKENS=") || strings.HasPrefix(e, "CLAUDE_CODE_AUTO_COMPACT_WINDOW=")
+	}) {
+		t.Fatalf("an unknown window was set: %v", env)
+	}
+	unknown := providerKey(p)
+	p.ContextWindow = 200000
+	if env, err = providerEnv(nodeEnv, p); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"} {
+		if !slices.Contains(env, want) {
+			t.Fatalf("%s not set: %v", want, env)
+		}
+	}
+	if providerKey(p) == unknown {
+		t.Fatal("a process started without the window would be used with it")
+	}
+}
