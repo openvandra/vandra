@@ -147,6 +147,62 @@ func (BridgeErrorKind) EnumDescriptor() ([]byte, []int) {
 	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{1}
 }
 
+// BridgeErrorReason says more of some failures, for the requester's agent
+// to act on as its own API's error would have it: to compact, or to pick
+// another model.
+type BridgeErrorReason int32
+
+const (
+	BridgeErrorReason_BRIDGE_ERROR_REASON_UNSPECIFIED BridgeErrorReason = 0
+	// CONTEXT_LENGTH is a conversation longer than the model's context
+	// window, of kind INVALID: tokens and window say by how much, when known.
+	BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH BridgeErrorReason = 1
+	// MODEL_NOT_OFFERED is a model the engine does not offer, of kind
+	// REFUSED.
+	BridgeErrorReason_BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED BridgeErrorReason = 2
+)
+
+// Enum value maps for BridgeErrorReason.
+var (
+	BridgeErrorReason_name = map[int32]string{
+		0: "BRIDGE_ERROR_REASON_UNSPECIFIED",
+		1: "BRIDGE_ERROR_REASON_CONTEXT_LENGTH",
+		2: "BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED",
+	}
+	BridgeErrorReason_value = map[string]int32{
+		"BRIDGE_ERROR_REASON_UNSPECIFIED":       0,
+		"BRIDGE_ERROR_REASON_CONTEXT_LENGTH":    1,
+		"BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED": 2,
+	}
+)
+
+func (x BridgeErrorReason) Enum() *BridgeErrorReason {
+	p := new(BridgeErrorReason)
+	*p = x
+	return p
+}
+
+func (x BridgeErrorReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (BridgeErrorReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_vandra_app_v1_bridge_proto_enumTypes[2].Descriptor()
+}
+
+func (BridgeErrorReason) Type() protoreflect.EnumType {
+	return &file_vandra_app_v1_bridge_proto_enumTypes[2]
+}
+
+func (x BridgeErrorReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use BridgeErrorReason.Descriptor instead.
+func (BridgeErrorReason) EnumDescriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{2}
+}
+
 // BridgeTurn is one model request: the whole conversation so far, the
 // tools the model may call and how to answer.
 type BridgeTurn struct {
@@ -1077,10 +1133,15 @@ func (x *BridgeStop) GetReason() BridgeStopReason {
 }
 
 type BridgeError struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          BridgeErrorKind        `protobuf:"varint,1,opt,name=kind,proto3,enum=vandra.app.v1.BridgeErrorKind" json:"kind,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	ResetMs       int64                  `protobuf:"varint,3,opt,name=reset_ms,json=resetMs,proto3" json:"reset_ms,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Kind    BridgeErrorKind        `protobuf:"varint,1,opt,name=kind,proto3,enum=vandra.app.v1.BridgeErrorKind" json:"kind,omitempty"`
+	Message string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	ResetMs int64                  `protobuf:"varint,3,opt,name=reset_ms,json=resetMs,proto3" json:"reset_ms,omitempty"`
+	Reason  BridgeErrorReason      `protobuf:"varint,4,opt,name=reason,proto3,enum=vandra.app.v1.BridgeErrorReason" json:"reason,omitempty"`
+	// tokens and window are, for CONTEXT_LENGTH, the conversation's length
+	// and the model's window, in tokens; zero when not known.
+	Tokens        int64 `protobuf:"varint,5,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	Window        int64 `protobuf:"varint,6,opt,name=window,proto3" json:"window,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1132,6 +1193,27 @@ func (x *BridgeError) GetMessage() string {
 func (x *BridgeError) GetResetMs() int64 {
 	if x != nil {
 		return x.ResetMs
+	}
+	return 0
+}
+
+func (x *BridgeError) GetReason() BridgeErrorReason {
+	if x != nil {
+		return x.Reason
+	}
+	return BridgeErrorReason_BRIDGE_ERROR_REASON_UNSPECIFIED
+}
+
+func (x *BridgeError) GetTokens() int64 {
+	if x != nil {
+		return x.Tokens
+	}
+	return 0
+}
+
+func (x *BridgeError) GetWindow() int64 {
+	if x != nil {
+		return x.Window
 	}
 	return 0
 }
@@ -1709,11 +1791,14 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"_reasoning\"E\n" +
 	"\n" +
 	"BridgeStop\x127\n" +
-	"\x06reason\x18\x01 \x01(\x0e2\x1f.vandra.app.v1.BridgeStopReasonR\x06reason\"v\n" +
+	"\x06reason\x18\x01 \x01(\x0e2\x1f.vandra.app.v1.BridgeStopReasonR\x06reason\"\xe0\x01\n" +
 	"\vBridgeError\x122\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1e.vandra.app.v1.BridgeErrorKindR\x04kind\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x19\n" +
-	"\breset_ms\x18\x03 \x01(\x03R\aresetMs\"X\n" +
+	"\breset_ms\x18\x03 \x01(\x03R\aresetMs\x128\n" +
+	"\x06reason\x18\x04 \x01(\x0e2 .vandra.app.v1.BridgeErrorReasonR\x06reason\x12\x16\n" +
+	"\x06tokens\x18\x05 \x01(\x03R\x06tokens\x12\x16\n" +
+	"\x06window\x18\x06 \x01(\x03R\x06window\"X\n" +
 	"\n" +
 	"EngineOpen\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1a\n" +
@@ -1760,7 +1845,11 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x16BRIDGE_ERROR_KIND_AUTH\x10\x03\x12\x1a\n" +
 	"\x16BRIDGE_ERROR_KIND_BUSY\x10\x04\x12\x1d\n" +
 	"\x19BRIDGE_ERROR_KIND_REFUSED\x10\x05\x12\x1c\n" +
-	"\x18BRIDGE_ERROR_KIND_FAILED\x10\x06B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x18BRIDGE_ERROR_KIND_FAILED\x10\x06*\x8b\x01\n" +
+	"\x11BridgeErrorReason\x12#\n" +
+	"\x1fBRIDGE_ERROR_REASON_UNSPECIFIED\x10\x00\x12&\n" +
+	"\"BRIDGE_ERROR_REASON_CONTEXT_LENGTH\x10\x01\x12)\n" +
+	"%BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED\x10\x02B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_bridge_proto_rawDescOnce sync.Once
@@ -1774,61 +1863,63 @@ func file_vandra_app_v1_bridge_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_bridge_proto_rawDescData
 }
 
-var file_vandra_app_v1_bridge_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_vandra_app_v1_bridge_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_vandra_app_v1_bridge_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_vandra_app_v1_bridge_proto_goTypes = []any{
 	(BridgeStopReason)(0),    // 0: vandra.app.v1.BridgeStopReason
 	(BridgeErrorKind)(0),     // 1: vandra.app.v1.BridgeErrorKind
-	(*BridgeTurn)(nil),       // 2: vandra.app.v1.BridgeTurn
-	(*BridgeItem)(nil),       // 3: vandra.app.v1.BridgeItem
-	(*BridgeThinking)(nil),   // 4: vandra.app.v1.BridgeThinking
-	(*BridgeToolCall)(nil),   // 5: vandra.app.v1.BridgeToolCall
-	(*BridgeToolResult)(nil), // 6: vandra.app.v1.BridgeToolResult
-	(*BridgeImage)(nil),      // 7: vandra.app.v1.BridgeImage
-	(*BridgeTool)(nil),       // 8: vandra.app.v1.BridgeTool
-	(*BridgeEvent)(nil),      // 9: vandra.app.v1.BridgeEvent
-	(*BridgeSeed)(nil),       // 10: vandra.app.v1.BridgeSeed
-	(*BridgeUsage)(nil),      // 11: vandra.app.v1.BridgeUsage
-	(*BridgeStop)(nil),       // 12: vandra.app.v1.BridgeStop
-	(*BridgeError)(nil),      // 13: vandra.app.v1.BridgeError
-	(*EngineOpen)(nil),       // 14: vandra.app.v1.EngineOpen
-	(*ReleaseBridge)(nil),    // 15: vandra.app.v1.ReleaseBridge
-	(*ListEngines)(nil),      // 16: vandra.app.v1.ListEngines
-	(*Engines)(nil),          // 17: vandra.app.v1.Engines
-	(*Engine)(nil),           // 18: vandra.app.v1.Engine
-	(*EngineProvider)(nil),   // 19: vandra.app.v1.EngineProvider
-	(*OpenBridge)(nil),       // 20: vandra.app.v1.OpenBridge
-	(*BridgeOpened)(nil),     // 21: vandra.app.v1.BridgeOpened
-	(*ProviderLimits)(nil),   // 22: vandra.app.v1.ProviderLimits
-	(*Model)(nil),            // 23: vandra.app.v1.Model
-	(ProviderKind)(0),        // 24: vandra.app.v1.ProviderKind
+	(BridgeErrorReason)(0),   // 2: vandra.app.v1.BridgeErrorReason
+	(*BridgeTurn)(nil),       // 3: vandra.app.v1.BridgeTurn
+	(*BridgeItem)(nil),       // 4: vandra.app.v1.BridgeItem
+	(*BridgeThinking)(nil),   // 5: vandra.app.v1.BridgeThinking
+	(*BridgeToolCall)(nil),   // 6: vandra.app.v1.BridgeToolCall
+	(*BridgeToolResult)(nil), // 7: vandra.app.v1.BridgeToolResult
+	(*BridgeImage)(nil),      // 8: vandra.app.v1.BridgeImage
+	(*BridgeTool)(nil),       // 9: vandra.app.v1.BridgeTool
+	(*BridgeEvent)(nil),      // 10: vandra.app.v1.BridgeEvent
+	(*BridgeSeed)(nil),       // 11: vandra.app.v1.BridgeSeed
+	(*BridgeUsage)(nil),      // 12: vandra.app.v1.BridgeUsage
+	(*BridgeStop)(nil),       // 13: vandra.app.v1.BridgeStop
+	(*BridgeError)(nil),      // 14: vandra.app.v1.BridgeError
+	(*EngineOpen)(nil),       // 15: vandra.app.v1.EngineOpen
+	(*ReleaseBridge)(nil),    // 16: vandra.app.v1.ReleaseBridge
+	(*ListEngines)(nil),      // 17: vandra.app.v1.ListEngines
+	(*Engines)(nil),          // 18: vandra.app.v1.Engines
+	(*Engine)(nil),           // 19: vandra.app.v1.Engine
+	(*EngineProvider)(nil),   // 20: vandra.app.v1.EngineProvider
+	(*OpenBridge)(nil),       // 21: vandra.app.v1.OpenBridge
+	(*BridgeOpened)(nil),     // 22: vandra.app.v1.BridgeOpened
+	(*ProviderLimits)(nil),   // 23: vandra.app.v1.ProviderLimits
+	(*Model)(nil),            // 24: vandra.app.v1.Model
+	(ProviderKind)(0),        // 25: vandra.app.v1.ProviderKind
 }
 var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
-	3,  // 0: vandra.app.v1.BridgeTurn.items:type_name -> vandra.app.v1.BridgeItem
-	8,  // 1: vandra.app.v1.BridgeTurn.tools:type_name -> vandra.app.v1.BridgeTool
-	4,  // 2: vandra.app.v1.BridgeItem.thinking:type_name -> vandra.app.v1.BridgeThinking
-	5,  // 3: vandra.app.v1.BridgeItem.call:type_name -> vandra.app.v1.BridgeToolCall
-	6,  // 4: vandra.app.v1.BridgeItem.result:type_name -> vandra.app.v1.BridgeToolResult
-	7,  // 5: vandra.app.v1.BridgeItem.image:type_name -> vandra.app.v1.BridgeImage
-	7,  // 6: vandra.app.v1.BridgeToolResult.images:type_name -> vandra.app.v1.BridgeImage
-	4,  // 7: vandra.app.v1.BridgeEvent.thinking:type_name -> vandra.app.v1.BridgeThinking
-	5,  // 8: vandra.app.v1.BridgeEvent.call:type_name -> vandra.app.v1.BridgeToolCall
-	11, // 9: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
-	12, // 10: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
-	13, // 11: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
+	4,  // 0: vandra.app.v1.BridgeTurn.items:type_name -> vandra.app.v1.BridgeItem
+	9,  // 1: vandra.app.v1.BridgeTurn.tools:type_name -> vandra.app.v1.BridgeTool
+	5,  // 2: vandra.app.v1.BridgeItem.thinking:type_name -> vandra.app.v1.BridgeThinking
+	6,  // 3: vandra.app.v1.BridgeItem.call:type_name -> vandra.app.v1.BridgeToolCall
+	7,  // 4: vandra.app.v1.BridgeItem.result:type_name -> vandra.app.v1.BridgeToolResult
+	8,  // 5: vandra.app.v1.BridgeItem.image:type_name -> vandra.app.v1.BridgeImage
+	8,  // 6: vandra.app.v1.BridgeToolResult.images:type_name -> vandra.app.v1.BridgeImage
+	5,  // 7: vandra.app.v1.BridgeEvent.thinking:type_name -> vandra.app.v1.BridgeThinking
+	6,  // 8: vandra.app.v1.BridgeEvent.call:type_name -> vandra.app.v1.BridgeToolCall
+	12, // 9: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
+	13, // 10: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
+	14, // 11: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
 	0,  // 12: vandra.app.v1.BridgeStop.reason:type_name -> vandra.app.v1.BridgeStopReason
 	1,  // 13: vandra.app.v1.BridgeError.kind:type_name -> vandra.app.v1.BridgeErrorKind
-	18, // 14: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
-	22, // 15: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
-	23, // 16: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
-	19, // 17: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
-	23, // 18: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
-	24, // 19: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	2,  // 14: vandra.app.v1.BridgeError.reason:type_name -> vandra.app.v1.BridgeErrorReason
+	19, // 15: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
+	23, // 16: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
+	24, // 17: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
+	20, // 18: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
+	24, // 19: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
+	25, // 20: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_bridge_proto_init() }
@@ -1861,7 +1952,7 @@ func file_vandra_app_v1_bridge_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_bridge_proto_rawDesc), len(file_vandra_app_v1_bridge_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,

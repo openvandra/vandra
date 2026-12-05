@@ -2,6 +2,7 @@ package exit
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -43,7 +44,16 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	// catalog grants no model authority, including for endpoint providers.
 	if peer.Role == keywire.RoleGuest && turn.Model != "" {
 		if err := h.offers(ctx, open.GetAgent(), engine, turn.Model); err != nil {
-			return err
+			var unoffered modelNotOffered
+			if !errors.As(err, &unoffered) {
+				return err
+			}
+			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.GuestFailure(&apppb.BridgeError{
+				Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Reason: apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED})}})
+			if err != nil {
+				return err
+			}
+			return bridge.WriteChunked(ctx, ch, b)
 		}
 	}
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
@@ -92,8 +102,9 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	return err
 }
 
-// Engine diagnostics may contain host paths, endpoints or credentials. Keep
-// errors generic for grantees and carry only the declared usage fields.
+// Engine diagnostics may contain host paths, endpoints or credentials. A
+// grantee is told a failure only as bridge.GuestFailure words it, and only
+// the declared usage fields.
 func guestEngineEvent(event *apppb.BridgeEvent) *apppb.BridgeEvent {
 	event = proto.CloneOf(event)
 	event.ProtoReflect().SetUnknown(nil)
@@ -101,8 +112,7 @@ func guestEngineEvent(event *apppb.BridgeEvent) *apppb.BridgeEvent {
 		usage.ProtoReflect().SetUnknown(nil)
 	}
 	if failure := event.GetError(); failure != nil {
-		failure.ProtoReflect().SetUnknown(nil)
-		failure.Message = "the Exit engine could not answer this turn"
+		event.Kind = &apppb.BridgeEvent_Error{Error: bridge.GuestFailure(failure)}
 	}
 	return event
 }

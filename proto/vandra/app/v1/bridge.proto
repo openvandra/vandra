@@ -154,10 +154,28 @@ enum BridgeErrorKind {
   BRIDGE_ERROR_KIND_FAILED = 6;
 }
 
+// BridgeErrorReason says more of some failures, for the requester's agent
+// to act on as its own API's error would have it: to compact, or to pick
+// another model.
+enum BridgeErrorReason {
+  BRIDGE_ERROR_REASON_UNSPECIFIED = 0;
+  // CONTEXT_LENGTH is a conversation longer than the model's context
+  // window, of kind INVALID: tokens and window say by how much, when known.
+  BRIDGE_ERROR_REASON_CONTEXT_LENGTH = 1;
+  // MODEL_NOT_OFFERED is a model the engine does not offer, of kind
+  // REFUSED.
+  BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED = 2;
+}
+
 message BridgeError {
   BridgeErrorKind kind = 1;
   string message = 2;
   int64 reset_ms = 3;
+  BridgeErrorReason reason = 4;
+  // tokens and window are, for CONTEXT_LENGTH, the conversation's length
+  // and the model's window, in tokens; zero when not known.
+  int64 tokens = 5;
+  int64 window = 6;
 }
 
 // EngineOpen opens a bridged turn on the Node whose agent answers it: the

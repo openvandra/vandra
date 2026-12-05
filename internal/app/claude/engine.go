@@ -94,7 +94,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if err != nil {
 		var refused *bridgeconv.Refusal
 		if errors.As(err, &refused) {
-			return send(bridgeError(refused.Kind, refused.Error()))
+			return send(refused.Event())
 		}
 		return err
 	}

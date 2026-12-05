@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 // maxCallArguments bounds the arguments of one call as they stream in.
@@ -28,7 +29,8 @@ func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*ap
 			return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, r.p.err.Error())
 		case f := <-r.frames:
 			stop, err := a.frame(f)
-			if err != nil || stop != 0 {
+			// A failure told ends the answer: nothing more comes for it.
+			if err != nil || stop != 0 || a.failed {
 				return a.emitted, stop, err
 			}
 			if a.ended != 0 {
@@ -57,6 +59,8 @@ type answering struct {
 	reset int64
 	// model is the model answering, as it says.
 	model string
+	// failed is set once a failure was told.
+	failed bool
 }
 
 // learn keeps the context window a result says the model answering has.
@@ -126,6 +130,11 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 		if msg == "" {
 			msg = string(f.Errors)
 		}
+		if tokens, window, ok := bridge.ParseTooLong(msg); ok {
+			// The requester's agent compacts on this, as on its own API's.
+			a.failed = true
+			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}})
+		}
 		low := strings.ToLower(msg)
 		switch {
 		case a.reset != 0 || strings.Contains(low, "limit"):
@@ -141,6 +150,7 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 }
 
 func (a *answering) fail(kind apppb.BridgeErrorKind, msg string) error {
+	a.failed = true
 	e := bridgeError(kind, truncate(msg, 4096))
 	if kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA && a.reset != 0 {
 		e.GetError().ResetMs = a.reset * 1000

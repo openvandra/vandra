@@ -123,6 +123,12 @@ func fakeEngine() {
 				}})
 				continue
 			}
+			if strings.Contains(text, "too long") {
+				// The API's refusal of a prompt over the window, as
+				// Claude Code reports it.
+				emit(map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "API Error: 400 Prompt is too long: 1234 tokens > 1000 maximum"})
+				continue
+			}
 			limits := func() {
 				var info any
 				_ = json.Unmarshal([]byte(limitEvent), &info)
@@ -279,6 +285,16 @@ func TestEngineReportsWhatItSeesOfItsPlansLimits(t *testing.T) {
 	}
 }
 
+// A prompt over the model's window is told as such, with its numbers, so
+// that the requester's agent compacts rather than retries.
+func TestEngineReportsAPromptTooLong(t *testing.T) {
+	got := serve(t, newEngine(t), &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("this is too long")}})
+	if e := got.err; e.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID || e.GetReason() != apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH ||
+		e.GetTokens() != 1234 || e.GetWindow() != 1000 {
+		t.Fatalf("failure %v", e)
+	}
+}
+
 func TestEngineReportsLimitsSaidAfterTheModelStopped(t *testing.T) {
 	a := newEngine(t)
 	var seen []*apppb.LimitWindow
@@ -415,7 +431,7 @@ func TestEngineAsksToCompactWhatItsModelCannotHold(t *testing.T) {
 	// A conversation new to the engine, longer than that, is not told.
 	long := []*apppb.BridgeItem{user(strings.Repeat("word ", 4*fakeWindow)), assistant("ok"), user("next")}
 	got := serveAs(t, a, app.BridgeCaller{Node: "node-a", Session: "session-b"}, &apppb.BridgeTurn{Items: long})
-	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID || !strings.Contains(got.err.GetMessage(), "compact") {
+	if got.err.GetReason() != apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH || got.err.GetWindow() != fakeWindow || !strings.HasPrefix(got.err.GetMessage(), "prompt is too long") {
 		t.Fatalf("a conversation over the window: %+v", got)
 	}
 }

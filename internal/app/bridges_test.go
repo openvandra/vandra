@@ -19,6 +19,14 @@ import (
 func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	c.served.Add(1)
 	items := turn.GetItems()
+	// An engine's own failures, in words naming what is the lender's.
+	switch items[len(items)-1].GetUser() {
+	case "too long":
+		return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID,
+			Reason: apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH, Tokens: 227000, Window: 200000, Message: lenderSecret + ": prompt is too long: 227000 tokens > 200000 maximum"}}})
+	case "fail raw":
+		return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH, Message: lenderSecret + " is signed out"}}})
+	}
 	from := by.Node
 	if turn.Conversation != "" {
 		from += " conversation " + turn.Conversation
@@ -56,6 +64,10 @@ func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *ap
 	}
 	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END}}})
 }
+
+// lenderSecret stands for what an engine's own words may name of its
+// machine: paths, endpoints, accounts.
+const lenderSecret = "/home/lender/.claude via https://lender.example.invalid as lender@example.invalid"
 
 // engineWindow is the context window the test engine's model has.
 const engineWindow = 4242

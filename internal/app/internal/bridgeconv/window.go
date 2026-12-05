@@ -1,10 +1,10 @@
 package bridgeconv
 
 import (
-	"fmt"
 	"sync"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 // maxWindows bounds the models whose context window an engine keeps.
@@ -77,11 +77,11 @@ func EstimateItems(items []*apppb.BridgeItem) int64 {
 
 // Fits refuses a conversation of about tokens a new run would be given
 // that is longer than window, where it is known: the requester is to
-// compact first.
+// compact first, as its agent does when told the prompt is too long.
 func Fits(tokens, window int64) error {
 	if window <= 0 || tokens <= window {
 		return nil
 	}
-	return &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, Msg: fmt.Sprintf(
-		"the conversation, about %d tokens, is longer than the %d-token context window of the model answering this bridge: compact it first", tokens, window)}
+	f := bridge.TooLong(tokens, window)
+	return &Refusal{Kind: f.Kind, Msg: f.Message, Reason: f.Reason, Tokens: f.Tokens, Window: f.Window}
 }

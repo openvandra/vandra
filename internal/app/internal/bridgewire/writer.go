@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Bowl42/modelwire/dialect"
 	"github.com/Bowl42/modelwire/dialect/anthropic"
@@ -175,6 +176,9 @@ func (w *Writer) Send(ev *apppb.BridgeEvent) (err error) {
 	return nil
 }
 func (w *Writer) writeError(e *neutral.Error) error {
+	if e.RetryAfter > 0 {
+		w.w.Header().Set("Retry-After", strconv.FormatInt(int64((e.RetryAfter+time.Second-1)/time.Second), 10))
+	}
 	status, body := w.api.EncodeError(w.w.Header(), e)
 	w.w.WriteHeader(status)
 	_, err := w.w.Write(body)

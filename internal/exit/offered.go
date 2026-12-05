@@ -42,5 +42,11 @@ func notOffered(model string) error {
 	if len(model) > maxNamedModel {
 		model = model[:maxNamedModel]
 	}
-	return &state.Rejection{Code: "forbidden", Message: "this Exit does not offer model " + model}
+	return modelNotOffered{&state.Rejection{Code: "forbidden", Message: "this Exit does not offer model " + model}}
 }
+
+// modelNotOffered is a refusal of a model the Exit does not offer, which a
+// borrower is told as such, for its agent to pick another.
+type modelNotOffered struct{ *state.Rejection }
+
+func (e modelNotOffered) Unwrap() error { return e.Rejection }

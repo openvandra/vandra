@@ -203,13 +203,23 @@ func TestExitUnlistedModelRefused(t *testing.T) {
 	cl := f.client(t, kp, share)
 	for _, model := range []string{"synthetic-model", "unlisted-model"} {
 		text := ""
-		err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, nil, &apppb.BridgeTurn{Model: model, Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error { text += e.GetText(); return nil }, func(err error) error { return err })
+		var refused *apppb.BridgeError
+		err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, nil, &apppb.BridgeTurn{Model: model, Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error {
+			text += e.GetText()
+			if e.GetError() != nil {
+				refused = e.GetError()
+			}
+			return nil
+		}, func(err error) error { return err })
 		if model == "synthetic-model" {
 			if err != nil || text == "" {
 				t.Fatalf("listed model refused: %v", err)
 			}
 		} else {
-			mustRefuseExit(t, err)
+			// Refused as a model not offered, for the agent to pick another.
+			if err != nil || refused.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED || refused.GetReason() != apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED {
+				t.Fatalf("unlisted model: %v, %v", err, refused)
+			}
 			if text != "" {
 				t.Fatal("unlisted model ran")
 			}

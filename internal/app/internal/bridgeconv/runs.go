@@ -26,9 +26,17 @@ func RunKey(session, route string, turn *apppb.BridgeTurn) string {
 type Refusal struct {
 	Kind apppb.BridgeErrorKind
 	Msg  string
+	// Reason, Tokens and Window say more, as BridgeError does.
+	Reason         apppb.BridgeErrorReason
+	Tokens, Window int64
 }
 
 func (e *Refusal) Error() string { return e.Msg }
+
+// Event is the refusal as the requester is told it.
+func (e *Refusal) Event() *apppb.BridgeEvent {
+	return &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: e.Kind, Message: e.Msg, Reason: e.Reason, Tokens: e.Tokens, Window: e.Window}}}
+}
 
 // maxNamedModel bounds the requester's model name echoed in a refusal.
 const maxNamedModel = 128
@@ -40,7 +48,7 @@ func Unlisted(by, model string) *Refusal {
 	if len(model) > maxNamedModel {
 		model = model[:maxNamedModel]
 	}
-	return &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Msg: by + " does not list model " + model}
+	return &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Reason: apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED, Msg: by + " does not list model " + model}
 }
 
 // Run is an engine's live answer to one bridged conversation.
@@ -101,7 +109,7 @@ func (t *Runs[R]) Claim(ctx context.Context, key, session string, turn *apppb.Br
 	if h != nil && h.busy {
 		t.mu.Unlock()
 		closeAll(drop)
-		return r, in, &Refusal{apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the conversation is answering another request"}
+		return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, Msg: "the conversation is answering another request"}
 	}
 	if h != nil {
 		if in, ok := h.run.Conv().Follows(turn); ok && h.run.Alive() && fits(h.run) {
@@ -123,7 +131,7 @@ func (t *Runs[R]) Claim(ctx context.Context, key, session string, turn *apppb.Br
 		if oldest == "" {
 			t.mu.Unlock()
 			closeAll(drop)
-			return r, in, &Refusal{apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "too many conversations are being answered"}
+			return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, Msg: "too many conversations are being answered"}
 		}
 		drop = append(drop, t.runs[oldest].run)
 		delete(t.runs, oldest)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 const maxCallArguments = 4 << 20
@@ -216,6 +217,10 @@ func (a *answering) fail(ctx context.Context, failure engineFailure) error {
 		kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID
 	}
 	e := bridgeError(kind, failure.Message)
+	if info == "contextWindowExceeded" {
+		tokens, window, _ := bridge.ParseTooLong(failure.Message)
+		e = &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}}
+	}
 	if kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA {
 		e.GetError().ResetMs = a.r.quotaReset(ctx)
 	}
