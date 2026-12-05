@@ -67,6 +67,8 @@ func TestShownFilesArePreparedOnlyWhenAskedAndBounded(t *testing.T) {
 		2: apppb.PreparePhase_PREPARE_PHASE_QUEUED, 3: apppb.PreparePhase_PREPARE_PHASE_HASHING,
 		4: apppb.PreparePhase_PREPARE_PHASE_QUEUED,
 	}, blob)
+	// A file shows as hashing just before its hashing starts.
+	f.eventually("files hashed at once", func() bool { return started.Load() >= maxPreparing })
 	if n := started.Load(); n != maxPreparing {
 		t.Fatalf("%d files hashed at once", n)
 	}
