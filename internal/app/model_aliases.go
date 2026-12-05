@@ -18,7 +18,8 @@ const maxAliases = 16
 // agent lists its models, correctAliases rewrites what this Node keeps
 // under one of them to the id the alias names on this Node, once: what is
 // corrected no longer names an alias. Only what runs on the agent's own
-// sign-in is, as a provider's ids are its own. The aliases are never used
+// sign-in, or one of its accounts, is, as another provider's ids are its
+// own. The aliases are never used
 // to translate what a turn asks for, nor at an Exit, which only ever
 // compares ids.
 func (a *App) correctAliases(ctx context.Context, agent string, list []*apppb.Model) error {
@@ -31,7 +32,10 @@ func (a *App) correctAliases(ctx context.Context, agent string, list []*apppb.Mo
 	}
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
 		d, err := loadChildDefaults(tx, childDefaults, childDefaultsID)
-		if err != nil || !correctDefaults(d, agent, ids) {
+		if err != nil {
+			return err
+		}
+		if changed, err := correctDefaults(tx, d, agent, ids); err != nil || !changed {
 			return err
 		}
 		// Later than any Node's, so that the Network takes it.
@@ -44,7 +48,10 @@ func (a *App) correctAliases(ctx context.Context, agent string, list []*apppb.Mo
 	// At most a few hundred, each read again in its transaction.
 	return a.correctPages(ctx, projectDefaults, func(tx state.Tx, path string, _ []byte) error {
 		d, err := loadChildDefaults(tx, projectDefaults, path)
-		if err != nil || !correctDefaults(d, agent, ids) {
+		if err != nil {
+			return err
+		}
+		if changed, err := correctDefaults(tx, d, agent, ids); err != nil || !changed {
 			return err
 		}
 		return putMessage(tx, projectDefaults, path, d)
@@ -85,7 +92,7 @@ func aliasIDs(list []*apppb.Model) (map[string]string, map[string]bool) {
 // page per transaction, re-reading each in it.
 func (a *App) correctSessionAliases(ctx context.Context, agent string, ids map[string]string, listed map[string]bool) error {
 	stale := func(s *apppb.Session) bool {
-		if s.GetAgent() != agent || s.GetProvider() != "" {
+		if s.GetAgent() != agent {
 			return false
 		}
 		_, alias := ids[s.GetModel()]
@@ -101,6 +108,9 @@ func (a *App) correctSessionAliases(ctx context.Context, agent string, ids map[s
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if own, err := ownSignIn(tx, s.GetProvider()); err != nil || !own {
 			return err
 		}
 		if id, ok := ids[s.GetModel()]; ok {
@@ -144,20 +154,39 @@ func (a *App) correctPages(ctx context.Context, collection string, fix func(tx s
 	}
 }
 
+// ownSignIn says whether provider runs the agent on its own sign-in, as
+// none does, or one of its accounts, which lists the agent's own models.
+func ownSignIn(tx state.Tx, provider string) (bool, error) {
+	if provider == "" {
+		return true, nil
+	}
+	p, err := loadProvider(tx, provider)
+	if isNotFound(err) {
+		return false, nil
+	}
+	return err == nil && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, err
+}
+
 // correctDefaults rewrites d's rows for agent on its own sign-in that name
 // an alias, and says whether any did.
-func correctDefaults(d *apppb.ChildDefaults, agent string, ids map[string]string) bool {
+func correctDefaults(tx state.Tx, d *apppb.ChildDefaults, agent string, ids map[string]string) (bool, error) {
 	changed := false
 	for _, r := range d.GetAgents() {
 		m := r.GetModel()
-		if r.GetAgent() != agent || m.GetProvider() != "" {
+		if r.GetAgent() != agent {
+			continue
+		}
+		if own, err := ownSignIn(tx, m.GetProvider()); err != nil || !own {
+			if err != nil {
+				return false, err
+			}
 			continue
 		}
 		if id, ok := ids[m.GetModel()]; ok {
 			m.Model, changed = id, true
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 // withoutAliases is list with no model's aliases, for those outside this

@@ -10,14 +10,17 @@ import (
 )
 
 // What was saved under an agent's alias before its models were listed by
-// id names the model's id once the list comes; a provider's is left as it
-// is, its ids being its own, and correcting again changes nothing.
+// id names the model's id once the list comes, on its own sign-in or one
+// of its accounts; another provider's is left as it is, its ids being its
+// own, and correcting again changes nothing.
 func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 	f := newFixture(t)
 	const (
 		own      = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
 		provided = "bbbbbbbbbbbbbbbbbbbbbbbbbb"
 		provider = "cccccccccccccccccccccccccc"
+		account  = "dddddddddddddddddddddddddd"
+		onAcct   = "eeeeeeeeeeeeeeeeeeeeeeeeee"
 		project  = "/synthetic/project"
 	)
 	byAlias := &apppb.ChildDefaults{ChangedMs: 1, Agents: []*apppb.AgentDefault{{Agent: "gate", Model: &apppb.DefaultModel{Model: "opus"}}}}
@@ -25,10 +28,14 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 		for _, s := range []*apppb.Session{
 			{Id: own, Agent: "gate", Model: "opus", CustomModel: true},
 			{Id: provided, Agent: "gate", Provider: provider, Model: "opus", CustomModel: true},
+			{Id: onAcct, Agent: "gate", Provider: account, Model: "opus", CustomModel: true},
 		} {
 			if err := saveSession(tx, s); err != nil {
 				return err
 			}
+		}
+		if err := putMessage(tx, providers, account, &apppb.Provider{Id: account, Name: "synthetic", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}); err != nil {
+			return err
 		}
 		if err := putMessage(tx, childDefaults, childDefaultsID, byAlias); err != nil {
 			return err
@@ -43,6 +50,9 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 	}
 	if s := f.session(own); s.GetModel() != "claude-opus-5-5" || s.GetCustomModel() {
 		t.Fatalf("own sign-in: %q, custom %v", s.GetModel(), s.GetCustomModel())
+	}
+	if s := f.session(onAcct); s.GetModel() != "claude-opus-5-5" || s.GetCustomModel() {
+		t.Fatalf("on an account: %q, custom %v", s.GetModel(), s.GetCustomModel())
 	}
 	if s := f.session(provided); s.GetModel() != "opus" || !s.GetCustomModel() {
 		t.Fatalf("on a provider: %q, custom %v", s.GetModel(), s.GetCustomModel())
@@ -62,7 +72,8 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 		t.Fatalf("project default %q", got)
 	}
 
-	// Nothing is written again.
+	// Nothing it corrected is written again. Sessions on providers are
+	// left out: the Node's own reactions to them may write them meanwhile.
 	versions := func() map[string]uint64 {
 		out := map[string]uint64{}
 		for _, c := range []string{sessions, childDefaults, projectDefaults} {
@@ -71,7 +82,9 @@ func TestSavedAliasesAreCorrectedOnceTheModelsAreListed(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, r := range page.Rows {
-				out[c+"/"+r.ID] = r.Version
+				if c != sessions || r.ID == own {
+					out[c+"/"+r.ID] = r.Version
+				}
 			}
 		}
 		return out
