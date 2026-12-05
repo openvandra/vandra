@@ -184,3 +184,28 @@ func TestExitDialRelayAllowsTenSecondHandshake(t *testing.T) {
 		}
 	})
 }
+
+// A connection says the relay it went through, and none when direct, for
+// the Network map to draw it where it goes.
+func TestExitDialSaysItsRelay(t *testing.T) {
+	f := exitHost(t)
+	kp, share, _ := f.redeem(t)
+	relayed := proto.Clone(f.offer).(*apppb.ExitOffer)
+	relayed.Endpoints, relayed.Relays = nil, []string{f.relayURL}
+	c, via, err := dialExitVia(f.ctx, relayed, kp, share, nil, exitTestAddresses(t, f.relayURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+	if via != f.relayURL {
+		t.Fatalf("relayed connection said %q", via)
+	}
+	c, via, err = dialExitVia(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+	if via != "" {
+		t.Fatalf("direct connection said %q", via)
+	}
+}

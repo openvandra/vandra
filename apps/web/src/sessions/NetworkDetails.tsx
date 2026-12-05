@@ -5,7 +5,14 @@ import { PopoverDescription, PopoverHeader, PopoverTitle } from "@/components/ui
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { routeText } from "./NetworkRoute.tsx";
 import { removable } from "./NetworkRows.tsx";
-import { deviceRoute, isPhone, machineRoute, type NetworkGraph, relayRoute } from "./network.ts";
+import {
+  deviceRoute,
+  exitRoute,
+  isPhone,
+  machineRoute,
+  type NetworkGraph,
+  relayRoute,
+} from "./network.ts";
 import { relayId } from "./networkLayout.ts";
 import { relative } from "./PastSessions.tsx";
 import { urlHost } from "./relays.ts";
@@ -76,6 +83,38 @@ export function NetworkDetails({
             {t("network.open")}
           </a>
         </div>
+      </>
+    );
+  const e = graph.exits.find((n) => n.id === id);
+  if (e)
+    return (
+      <>
+        <PopoverHeader>
+          <PopoverTitle>{e.name}</PopoverTitle>
+          <PopoverDescription>{t("network.borrowed")}</PopoverDescription>
+        </PopoverHeader>
+        <Facts
+          facts={[
+            [t("network.status"), t(e.online ? "exits.reachable" : "exits.unknown")],
+            [t("network.connects"), routeText(exitRoute(graph, e.id), machine)],
+          ]}
+        />
+      </>
+    );
+  const l = graph.lent.find((n) => n.id === id);
+  if (l)
+    return (
+      <>
+        <PopoverHeader>
+          <PopoverTitle>{l.name}</PopoverTitle>
+          <PopoverDescription>{t("network.lent")}</PopoverDescription>
+        </PopoverHeader>
+        <Facts
+          facts={[
+            [t("network.status"), t(l.redeemed ? "lending.active" : "lending.pending")],
+            [t("network.machine"), machine(l.machine)],
+          ]}
+        />
       </>
     );
   const relay = graph.relays.find((r) => relayId(r.url) === id);

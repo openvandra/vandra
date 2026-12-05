@@ -75,6 +75,9 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 					err = policy(q.Policy)
 				}
 				answer = "ok"
+			case "name":
+				err = host.SetName(q.Name)
+				answer = "ok"
 			case "reload":
 				if reload != nil {
 					err = reload()

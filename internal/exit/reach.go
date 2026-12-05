@@ -10,13 +10,19 @@ import (
 	"github.com/Bowl42/keywire/go"
 )
 
-// Addresses is the only host information a redeemed grantee may refresh.
+// Addresses is the only host information a redeemed grantee may refresh:
+// where the Exit is, and the name of the machine lending it.
 type Addresses struct {
 	Endpoints []string `json:"endpoints"`
 	Relays    []string `json:"relays"`
+	// Name is empty until the Exit has one.
+	Name string `json:"name,omitempty"`
 }
 
 func (a Addresses) Validate() error {
+	if a.Name != "" && !keywire.ValidName(a.Name) {
+		return errors.New("invalid Exit name")
+	}
 	if len(a.Endpoints)+len(a.Relays) == 0 || len(a.Endpoints)+len(a.Relays) > 16 {
 		return errors.New("invalid Exit addresses")
 	}
@@ -53,7 +59,7 @@ func (q ReachQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 	if err != nil {
 		return nil, err
 	}
-	a := Addresses{Endpoints: reach.Endpoints, Relays: reach.Relays}
+	a := Addresses{Endpoints: reach.Endpoints, Relays: reach.Relays, Name: q.Host.Name()}
 	if err := a.Validate(); err != nil {
 		return nil, err
 	}

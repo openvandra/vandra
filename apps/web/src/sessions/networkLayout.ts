@@ -43,7 +43,14 @@ export function networkLayout(graph: NetworkGraph, width: number): NetworkLayout
   const columns: [NodeKind, string[]][] = [
     ["device", devices.map((d) => d.device.key)],
     ["relay", graph.relays.map((r) => relayId(r.url))],
-    ["machine", graph.machines.map((m) => m.key)],
+    [
+      "machine",
+      [
+        ...graph.machines.map((m) => m.key),
+        ...graph.exits.map((e) => e.id),
+        ...graph.lent.map((l) => l.id),
+      ],
+    ],
   ];
   const rows = Math.max(1, ...columns.map(([, ids]) => ids.length));
   const height = headRoom + rows * rowStep + footRoom - rowStep / 2;

@@ -94,6 +94,9 @@ message ExitStatus {
   int64 output_tokens = 4;
   string reachability = 5;
   int64 checked_ms = 6;
+  // via is, while reachable, the relay this Node's last connection to the
+  // Exit went through; empty when it went direct.
+  string via = 7;
 }
 
 message ExitStatuses {

@@ -19,6 +19,8 @@ type exitDiscoveryEntry struct {
 	checked    time.Time
 	verified   bool
 	generation uint64
+	// via is the relay the last connection went through; empty if direct.
+	via string
 }
 
 type exitDiscovery struct {
@@ -116,6 +118,22 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) ([]byte, error)
 	a.recordExitGrantState(ctx, e, err)
 	a.finishExitDiscovery(id, engines, generation, err)
 	return b, err
+}
+
+// noteExitVia records the path the last connection to Exit id took.
+func (a *App) noteExitVia(id, via string) {
+	d := &a.exitDiscovery
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.entries == nil {
+		d.entries = make(map[string]exitDiscoveryEntry)
+	}
+	c, ok := d.entries[id]
+	if !ok && len(d.entries) >= maxExits {
+		return
+	}
+	c.via = via
+	d.entries[id] = c
 }
 
 func (a *App) finishExitDiscovery(id string, engines *apppb.Engines, generation uint64, err error) {

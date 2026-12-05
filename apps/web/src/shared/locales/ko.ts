@@ -910,6 +910,8 @@ export const ko = {
   "network.here": "이 기기",
   "network.machine": "머신",
   "network.relay": "릴레이",
+  "network.borrowed": "빌림",
+  "network.lent": "빌려줌",
   "network.phone": "휴대전화",
   "network.browser": "브라우저",
   "network.appMac": "Mac 앱",

@@ -909,6 +909,8 @@ export const en = {
   "network.here": "This device",
   "network.machine": "Machine",
   "network.relay": "Relay",
+  "network.borrowed": "Borrowed",
+  "network.lent": "Lent",
   "network.phone": "Phone",
   "network.browser": "Browser",
   "network.appMac": "Mac app",

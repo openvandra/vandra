@@ -74,7 +74,7 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe, _ := os.Executable()
-	h := &hostedExit{dir: child, exe: exe, relays: func() []string { return nil }}
+	h := &hostedExit{dir: child, exe: exe, relays: func() []string { return nil }, name: func() string { return "Synthetic Node" }}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	defer func() { _ = h.SetEnabled(context.Background(), false) }()
@@ -105,7 +105,8 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := offer.Offer
-	if o.Name != "Lent engines" {
+	// The borrower sees the lending Node, not the lender's label for them.
+	if o.Name != "Synthetic Node" {
 		t.Fatalf("offer name: %q", o.Name)
 	}
 	// Compare against the Node's persisted identity, without lending its transport.

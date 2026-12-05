@@ -1,4 +1,5 @@
 import type { Remote } from "@bowl42/keywire/state";
+import { fromBinary } from "@bufbuild/protobuf";
 import type { Device } from "@vandra/app";
 import {
   type AppCommands,
@@ -6,6 +7,10 @@ import {
   DEVICES,
   decodeConnection,
   decodeDevice,
+  EXIT_GRANTS,
+  EXITS,
+  ExitGrantSchema,
+  ExitSchema,
 } from "@vandra/app";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
@@ -33,6 +38,7 @@ import { RevokeDeviceDialog } from "./RevokeDeviceDialog.tsx";
 import { type Route, routeHref } from "./route.ts";
 import { ownTemporary } from "./temporary.ts";
 import { useDeviceArrivals } from "./useDeviceArrivals.ts";
+import { useExitStatuses } from "./useExitStatuses.ts";
 import { useRelays } from "./useRelays.ts";
 
 // tellText says what tells a device apart from those of its name.
@@ -94,6 +100,10 @@ export function NetworkPage({
     nodes.map((n) => n.client),
     CONNECTIONS,
   );
+  const clients = useMemo(() => nodes.map((n) => n.client), [nodes]);
+  const exitRows = useCollections(clients, EXITS);
+  const grantRows = useCollections(clients, EXIT_GRANTS);
+  const statuses = useExitStatuses(clients);
   const { relays, save } = useRelays(client);
   const [revoking, setRevoking] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
@@ -120,8 +130,23 @@ export function NetworkPage({
           }),
         ),
         own: ownKey,
+        exits: new Map(
+          nodes.map((n, i) => [
+            n.entry.key,
+            {
+              exits: (exitRows[i] ?? []).map((r) => fromBinary(ExitSchema, r.data)),
+              statuses: statuses[i] ?? [],
+            },
+          ]),
+        ),
+        grants: new Map(
+          nodes.map((n, i) => [
+            n.entry.key,
+            (grantRows[i] ?? []).map((r) => fromBinary(ExitGrantSchema, r.data)),
+          ]),
+        ),
       }),
-    [nodes, devices, relays, connectionRows, ownKey],
+    [nodes, devices, relays, connectionRows, ownKey, exitRows, grantRows, statuses],
   );
   useEffect(() => {
     if (section && deviceRows)

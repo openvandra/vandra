@@ -922,6 +922,8 @@ export const ja = {
   "network.here": "このデバイス",
   "network.machine": "マシン",
   "network.relay": "リレー",
+  "network.borrowed": "借用",
+  "network.lent": "貸出",
   "network.phone": "スマートフォン",
   "network.browser": "ブラウザ",
   "network.appMac": "Mac アプリ",

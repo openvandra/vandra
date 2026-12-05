@@ -1,7 +1,21 @@
 import { create } from "@bufbuild/protobuf";
-import { ConnectionPath, ConnectionSchema, DeviceSchema } from "@vandra/app";
+import {
+  ConnectionPath,
+  ConnectionSchema,
+  DeviceSchema,
+  ExitGrantSchema,
+  ExitSchema,
+  ExitStatusSchema,
+} from "@vandra/app";
 import { expect, it } from "vitest";
-import { deviceRoute, machineRoute, networkGraph, twinTells } from "./network.ts";
+import {
+  deviceRoute,
+  exitId,
+  exitRoute,
+  machineRoute,
+  networkGraph,
+  twinTells,
+} from "./network.ts";
 
 const [m1, m2, m3] = ["1".repeat(64), "2".repeat(64), "3".repeat(64)];
 const relay = "wss://relay.example/";
@@ -104,4 +118,56 @@ it("says how this device reaches a machine that reports no connections", () => {
     route: { kind: "relayed", relay },
     count: 1,
   });
+});
+
+it("shows a borrowed Exit once, linked the way each machine last reached it", () => {
+  const exit = create(ExitSchema, { id: "x1", host: { name: "Lending Mac" } });
+  const gone = create(ExitSchema, { id: "x2", host: { name: "Old" }, removed: true });
+  const reached = (via: string) =>
+    create(ExitStatusSchema, { id: "x1", reachability: "reachable", via });
+  const graph = networkGraph({
+    machines,
+    devices: [],
+    relays: [relay],
+    connections: new Map(),
+    own: "p1",
+    exits: new Map([
+      [m1, { exits: [exit, gone], statuses: [reached("")] }],
+      [m2, { exits: [exit], statuses: [create(ExitStatusSchema, { id: "x1" })] }],
+      [m3, { exits: [exit], statuses: [reached(relay)] }],
+    ]),
+  });
+  expect(graph.exits).toEqual([{ id: exitId("x1"), name: "Lending Mac", online: true }]);
+  expect(exitRoute(graph, exitId("x1"))).toEqual({
+    kind: "mixed",
+    routes: [{ kind: "direct" }, { kind: "relayed", relay }],
+  });
+});
+
+it("shows only the grants a machine lends that may still be used", () => {
+  const grant = (id: number, more: object) =>
+    create(ExitGrantSchema, { id: new Uint8Array([id]), expiresMs: 2000n, ...more });
+  const graph = networkGraph({
+    machines,
+    devices: [],
+    relays: [],
+    connections: new Map(),
+    own: "p1",
+    now: 1000,
+    grants: new Map([
+      [
+        m1,
+        [
+          grant(1, { label: "Alice", caller: new Uint8Array(32) }),
+          grant(2, { label: "Bob", revoked: true }),
+          grant(3, { label: "Carol", expiresMs: 1000n }),
+          grant(4, { label: "Dan" }),
+        ],
+      ],
+    ]),
+  });
+  expect(graph.lent).toEqual([
+    { id: "lent 01", name: "Alice", machine: m1, redeemed: true },
+    { id: "lent 04", name: "Dan", machine: m1, redeemed: false },
+  ]);
 });

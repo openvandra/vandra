@@ -67,6 +67,9 @@ func (h *Host) OfferUntil(ctx context.Context, label string, entries []*apppb.Ex
 	if h.tokens == nil {
 		return "", errors.New("exit transport is not ready")
 	}
+	if h.name == "" {
+		return "", errors.New("exit has no name yet")
+	}
 	token, err := h.tokens.SignInvite(id, public, []byte(GrantMarker), time.UnixMilli(g.RedeemByMs))
 	if err != nil {
 		return "", err
@@ -85,7 +88,9 @@ func (h *Host) OfferUntil(ctx context.Context, label string, entries []*apppb.Ex
 		delete(h.records, key)
 		return "", err
 	}
-	offer.Name = label
+	// The label is the lender's note of whom it lent to; the borrower sees
+	// the lending machine.
+	offer.Name = h.name
 	offer.Invite = token
 	b, err := proto.Marshal(&apppb.AddExit{Offer: offer, InvitePrivate: private})
 	return "vandra-exit:" + base64.RawURLEncoding.EncodeToString(b), err

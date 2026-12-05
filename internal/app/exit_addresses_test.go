@@ -87,8 +87,8 @@ func TestExitAddressesRequireActiveGrantAndStayBounded(t *testing.T) {
 	if err := json.Unmarshal(b, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if len(fields) != 2 || fields["endpoints"] == nil || fields["relays"] == nil {
-		t.Fatal("address query exposed non-address information")
+	if len(fields) != 3 || fields["endpoints"] == nil || fields["relays"] == nil || string(fields["name"]) != `"Synthetic Exit"` {
+		t.Fatal("address query exposed more than addresses and the Exit's name")
 	}
 	if _, err := cl.Query(f.ctx, "exit.addresses", []byte("unexpected")); err == nil {
 		t.Fatal("arguments accepted")
@@ -137,5 +137,76 @@ func TestExitAddressRejectsDuplicateRelays(t *testing.T) {
 		return urls
 	}()}).Validate(); err == nil {
 		t.Fatal("combined bound exceeded")
+	}
+}
+
+// An Exit is named after the machine lending it, never the lender's label
+// for the borrower, and an Exit added under another name follows the
+// lender's as the borrower connects; a provider renamed by hand keeps its.
+func TestExitNameFollowsLenderNotLabel(t *testing.T) {
+	f := exitHost(t)
+	if f.offer.Name != "Synthetic Exit" {
+		t.Fatalf("offer named %q, not after the lending machine", f.offer.Name)
+	}
+	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
+	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
+		t.Fatal(err)
+	}
+	var e *apppb.Exit
+	if err := caller.app.eachEntity(caller.ctx, exits, func(b []byte) { e = &apppb.Exit{}; _ = proto.Unmarshal(b, e) }); err != nil {
+		t.Fatal(err)
+	}
+	host := f.host.current.Load()
+	if host.SetName("bad\nname") == nil || host.SetName(" ") == nil {
+		t.Fatal("invalid Exit name accepted")
+	}
+	if (exit.Addresses{Relays: []string{"wss://relay.example/"}, Name: "bad\nname"}).Validate() == nil {
+		t.Fatal("invalid refreshed name accepted")
+	}
+	ctx, cancel := context.WithTimeout(caller.ctx, 10*time.Second)
+	defer cancel()
+	// lendAs renames the lending machine and has the borrower connect.
+	lendAs := func(name string) (*apppb.Exit, *apppb.Provider) {
+		t.Helper()
+		if err := host.SetName(name); err != nil {
+			t.Fatal(err)
+		}
+		_, closeConn, err := caller.app.exitClient(ctx, e.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeConn()
+		var saved *apppb.Exit
+		var p *apppb.Provider
+		if err := caller.app.srv.Update(ctx, func(tx state.Tx) error {
+			var err error
+			if saved, err = loadExit(tx, e.Id); err != nil {
+				return err
+			}
+			p, err = loadProvider(tx, e.Providers[0].Id)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if saved.Host.Name != name {
+			t.Fatalf("Exit named %q, not %q", saved.Host.Name, name)
+		}
+		return saved, p
+	}
+	if _, p := lendAs("Lending Mac"); p.Name != exitProviderName("Lending Mac", e.Providers[0].Agent) {
+		t.Fatalf("provider named %q", p.Name)
+	}
+	if err := caller.app.srv.Update(ctx, func(tx state.Tx) error {
+		row, err := loadProvider(tx, e.Providers[0].Id)
+		if err != nil {
+			return err
+		}
+		row.Name = "Renamed by hand"
+		return putMessage(tx, providers, row.Id, row)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, p := lendAs("Other Mac"); p.Name != "Renamed by hand" {
+		t.Fatal("a provider renamed by hand was renamed")
 	}
 }

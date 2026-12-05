@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -47,11 +48,18 @@ func checkExitOffer(o *apppb.ExitOffer, kind keywire.TokenKind) (keywire.Token, 
 }
 
 func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey, addresses []string) (*keywire.Conn, error) {
+	c, _, err := dialExitVia(ctx, o, kp, token, inviteKey, addresses)
+	return c, err
+}
+
+// dialExitVia dials as dialExit does, and says which relay the connection
+// goes through; empty when it goes direct.
+func dialExitVia(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey, addresses []string) (*keywire.Conn, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	public, err := exitDialContext(ctx, addresses)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// A proved LAN path races the advertised paths without inheriting their
 	// public-destination restriction; its own proof and caller policy still apply.
@@ -87,16 +95,25 @@ func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token
 			return keywire.DialAnonymous(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, share, Domain)
 		})
 	}
+	// through is the relay each connection made through one went through.
+	var through sync.Map
 	for _, at := range o.Relays {
 		relays = append(relays, func(ctx context.Context) (*keywire.Conn, error) {
-			return keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
+			c, err := keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
+			if err == nil {
+				through.Store(c, at)
+			}
+			return c, err
 		})
 	}
 	c, err := raceExit(public, endpoints, relays)
-	if err == nil {
-		go refuseExitQueries(c)
+	if err != nil {
+		return c, "", err
 	}
-	return c, err
+	go refuseExitQueries(c)
+	via, _ := through.Load(c)
+	relay, _ := via.(string)
+	return c, relay, nil
 }
 
 func (a *App) exitKeyPath(id string) string { return filepath.Join(a.Secrets, "exits", id) }
@@ -160,10 +177,11 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 	if err != nil {
 		return nil, nil, err
 	}
-	c, err := dialExit(ctx, e.Host, kp, e.Share, nil, addresses)
+	c, via, err := dialExitVia(ctx, e.Host, kp, e.Share, nil, addresses)
 	if err != nil {
 		return nil, nil, err
 	}
+	a.noteExitVia(id, via)
 	cl, err := state.NewClient(c, state.ClientOptions{})
 	if err != nil {
 		_ = c.Close()

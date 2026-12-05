@@ -22,11 +22,14 @@ import (
 // ExitConfig deliberately has no application, session, web or admission configuration.
 type ExitConfig struct {
 	Dir, Listen string
-	LAN         bool
-	HTTPS       *HTTPSConfig
-	Relays      *[]string
-	Start       func(context.Context) (ExitServices, error)
-	Log         *slog.Logger
+	// Name is what borrowers call the Exit; empty is this machine's name.
+	// A supervising Node tells its own over the control socket.
+	Name   string
+	LAN    bool
+	HTTPS  *HTTPSConfig
+	Relays *[]string
+	Start  func(context.Context) (ExitServices, error)
+	Log    *slog.Logger
 }
 
 // ExitServices are started only once the process owns its state directory.
@@ -45,6 +48,7 @@ type ExitRequest struct {
 	Days      int
 	ExpiresMs int64
 	Policy    []exit.LendingPolicy
+	Name      string
 }
 
 // RunExit reuses the Node's identity and reachability managers, with only
@@ -71,6 +75,13 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	defer services.Close()
 	host, err := exit.OpenHost(cfg.Dir)
 	if err != nil {
+		return err
+	}
+	name := cfg.Name
+	if name == "" {
+		name = nodeName()
+	}
+	if err = host.SetName(name); err != nil {
 		return err
 	}
 	host.Server = services.Server
@@ -128,7 +139,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			bases = bases[:16]
 		}
 		bases, offeredRelays := exitOfferAddresses(bases, relays.URLs())
-		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: offeredRelays, Name: "Exit"}, nil
+		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: offeredRelays}, nil
 	}
 	network, err := keywire.New(keywire.Config{Domain: app.Domain, App: appName, Network: id.Network, Keypair: id.Keypair, Signer: id.Signer, Roster: id.Roster, Guests: host, AnonymousGuestsOnly: true, MapPorts: true, STUN: publicSTUN, Relays: relays.URLs, Extensions: []keywire.Extension{srv.Extension()}})
 	if err != nil {

@@ -896,6 +896,8 @@ export const zhHans = {
   "network.here": "此设备",
   "network.machine": "机器",
   "network.relay": "中继",
+  "network.borrowed": "借用",
+  "network.lent": "借出",
   "network.phone": "手机",
   "network.browser": "浏览器",
   "network.appMac": "Mac 应用",

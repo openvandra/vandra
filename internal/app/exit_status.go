@@ -111,6 +111,7 @@ func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 			}
 			if entry.verified && time.Since(entry.success) < exitDiscoveryTTL {
 				row.Reachability = "reachable"
+				row.Via = entry.via
 			}
 			out.Exits = append(out.Exits, row)
 		}

@@ -774,13 +774,16 @@ func (x *SharedExit) GetPrivateKey() []byte {
 // ExitStatus is this caller Node's usage and last verified host reachability.
 // It is read locally; host grant counters never replace caller counters.
 type ExitStatus struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Turns         uint64                 `protobuf:"varint,2,opt,name=turns,proto3" json:"turns,omitempty"`
-	InputTokens   int64                  `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	OutputTokens  int64                  `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	Reachability  string                 `protobuf:"bytes,5,opt,name=reachability,proto3" json:"reachability,omitempty"`
-	CheckedMs     int64                  `protobuf:"varint,6,opt,name=checked_ms,json=checkedMs,proto3" json:"checked_ms,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Turns        uint64                 `protobuf:"varint,2,opt,name=turns,proto3" json:"turns,omitempty"`
+	InputTokens  int64                  `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens int64                  `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	Reachability string                 `protobuf:"bytes,5,opt,name=reachability,proto3" json:"reachability,omitempty"`
+	CheckedMs    int64                  `protobuf:"varint,6,opt,name=checked_ms,json=checkedMs,proto3" json:"checked_ms,omitempty"`
+	// via is, while reachable, the relay this Node's last connection to the
+	// Exit went through; empty when it went direct.
+	Via           string `protobuf:"bytes,7,opt,name=via,proto3" json:"via,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -855,6 +858,13 @@ func (x *ExitStatus) GetCheckedMs() int64 {
 		return x.CheckedMs
 	}
 	return 0
+}
+
+func (x *ExitStatus) GetVia() string {
+	if x != nil {
+		return x.Via
+	}
+	return ""
 }
 
 type ExitStatuses struct {
@@ -1064,7 +1074,7 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"SharedExit\x12'\n" +
 	"\x04exit\x18\x01 \x01(\v2\x13.vandra.app.v1.ExitR\x04exit\x12\x1f\n" +
 	"\vprivate_key\x18\x02 \x01(\fR\n" +
-	"privateKey\"\xbd\x01\n" +
+	"privateKey\"\xcf\x01\n" +
 	"\n" +
 	"ExitStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1073,7 +1083,8 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\routput_tokens\x18\x04 \x01(\x03R\foutputTokens\x12\"\n" +
 	"\freachability\x18\x05 \x01(\tR\freachability\x12\x1d\n" +
 	"\n" +
-	"checked_ms\x18\x06 \x01(\x03R\tcheckedMs\"?\n" +
+	"checked_ms\x18\x06 \x01(\x03R\tcheckedMs\x12\x10\n" +
+	"\x03via\x18\a \x01(\tR\x03via\"?\n" +
 	"\fExitStatuses\x12/\n" +
 	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.ExitStatusR\x05exits\";\n" +
 	"\x11ExitParticipation\x12\x10\n" +

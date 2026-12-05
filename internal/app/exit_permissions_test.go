@@ -67,6 +67,9 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := active.SetName("Synthetic Exit"); err != nil {
+		t.Fatal(err)
+	}
 	host.current.Store(active)
 	server := f.app.exitServer()
 	server.Grants = host
@@ -210,6 +213,9 @@ func (f *exitFixture) change(t *testing.T, peer keywire.Peer, change func(*apppb
 			t.Fatal(err)
 		}
 		replacement.Server, replacement.Reach = current.Server, current.Reach
+		if err := replacement.SetName(current.Name()); err != nil {
+			t.Fatal(err)
+		}
 		replacement.Bind(f.net)
 		f.host.current.Store(replacement)
 		return

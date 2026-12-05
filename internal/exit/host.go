@@ -2,7 +2,9 @@ package exit
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -18,8 +20,10 @@ type Host struct {
 	records map[string]*hostGrant
 	turns   map[string]map[*hostTurn]struct{}
 	tokens  *keywire.Network
-	Server  Server
-	Reach   func() (*apppb.ExitOffer, error)
+	// name is what borrowers call this Exit: the lending machine's name.
+	name   string
+	Server Server
+	Reach  func() (*apppb.ExitOffer, error)
 }
 type hostTurn struct{ cancel context.CancelFunc }
 
@@ -53,5 +57,18 @@ func (h *Host) Available(ctx context.Context, agent string) (bool, bool) {
 	}
 	return false, false
 }
+
+// SetName sets the name offers carry and borrowers are told on refresh.
+func (h *Host) SetName(name string) error {
+	if !keywire.ValidName(name) || strings.TrimSpace(name) == "" {
+		return errors.New("invalid Exit name")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.name = name
+	return nil
+}
+
+func (h *Host) Name() string { h.mu.Lock(); defer h.mu.Unlock(); return h.name }
 
 func (h *Host) Bind(network *keywire.Network) { h.mu.Lock(); defer h.mu.Unlock(); h.tokens = network }

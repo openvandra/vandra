@@ -1,4 +1,11 @@
-import { type Connection, ConnectionPath, type Device } from "@vandra/app";
+import {
+  type Connection,
+  ConnectionPath,
+  type Device,
+  type Exit,
+  type ExitGrant,
+  type ExitStatus,
+} from "@vandra/app";
 import { deviceKind } from "./devices.ts";
 
 // The Network as its Nodes say it is connected: its machines, the phones
@@ -27,6 +34,13 @@ export interface NetworkInput {
   connections: ReadonlyMap<string, readonly Connection[]>;
   // own is this device's key.
   own: string;
+  // exits are the Exits each machine borrows, by its key, with how it
+  // last reached each.
+  exits?: ReadonlyMap<string, { exits: readonly Exit[]; statuses: readonly ExitStatus[] }>;
+  // grants are the Exit grants each machine lends, by its key.
+  grants?: ReadonlyMap<string, readonly ExitGrant[]>;
+  // now is when lent grants are judged expired.
+  now?: number;
 }
 
 // A Route is the path one connection takes.
@@ -62,6 +76,25 @@ interface DeviceNode {
   tell?: Tell | undefined;
 }
 
+// An ExitNode is an Exit borrowed from outside the Network, named after
+// the machine that lends it.
+export interface ExitNode {
+  id: string;
+  name: string;
+  // online says a machine reached it at its last check.
+  online: boolean;
+}
+
+// A LentNode is an Exit grant a machine lends, named after whom it is
+// lent to.
+export interface LentNode {
+  id: string;
+  name: string;
+  machine: string;
+  // redeemed says the one it is lent to has taken it up.
+  redeemed: boolean;
+}
+
 export interface RelayNode {
   url: string;
   // registered are the machines registered at it now.
@@ -75,8 +108,11 @@ export interface NetworkGraph {
   devices: DeviceNode[];
   temporary: DeviceNode[];
   relays: RelayNode[];
-  // links run from a device to a machine; machineLinks between two
-  // machines, once for each pair.
+  // exits are those borrowed, lent the grants lent.
+  exits: ExitNode[];
+  lent: LentNode[];
+  // links run from a device to a machine, or a machine to an Exit it
+  // borrows; machineLinks between two machines, once for each pair.
   links: Link[];
   machineLinks: Link[];
   // here is what this device is in the graph: a device's key, or the
@@ -172,6 +208,8 @@ export function networkGraph(input: NetworkInput): NetworkGraph {
     here: d.key === input.own,
     tell: tells.get(d.key),
   });
+  const borrowed = borrowedExits(input, machineKeys, links);
+  const lent = lentGrants(input, machineKeys);
   const relays = [
     ...input.relays,
     ...[...registrations.keys()].filter((r) => !input.relays.includes(r)),
@@ -188,10 +226,57 @@ export function networkGraph(input: NetworkInput): NetworkGraph {
     devices: people.filter((d) => !d.temporary).map(deviceNode),
     temporary: people.filter((d) => d.temporary).map(deviceNode),
     relays: relays.map((url) => ({ url, registered: [...(registrations.get(url) ?? [])] })),
+    exits: borrowed,
+    lent,
     links,
     machineLinks: [...pairs.values()].map((p) => p.link),
     here,
   };
+}
+
+export const exitId = (id: string) => `exit ${id}`;
+
+// borrowedExits are the Exits the machines borrow, each once, and a link
+// from each machine that reached one to it, the way it went.
+function borrowedExits(
+  input: NetworkInput,
+  machineKeys: ReadonlySet<string>,
+  links: Link[],
+): ExitNode[] {
+  const exits = new Map<string, ExitNode>();
+  for (const [machine, held] of input.exits ?? []) {
+    if (!machineKeys.has(machine)) continue;
+    for (const e of held.exits) {
+      if (e.removed || !e.host) continue;
+      const id = exitId(e.id);
+      const status = held.statuses.find((s) => s.id === e.id);
+      const reached = status?.reachability === "reachable";
+      const known = exits.get(id);
+      exits.set(id, { id, name: known?.name ?? e.host.name, online: !!known?.online || reached });
+      if (reached)
+        links.push({
+          a: machine,
+          b: id,
+          route: status.via ? { kind: "relayed", relay: status.via } : { kind: "direct" },
+        });
+    }
+  }
+  return [...exits.values()];
+}
+
+// lentGrants are the grants the machines lend that may still be used.
+function lentGrants(input: NetworkInput, machineKeys: ReadonlySet<string>): LentNode[] {
+  const now = input.now ?? Date.now();
+  const lent: LentNode[] = [];
+  for (const [machine, grants] of input.grants ?? []) {
+    if (!machineKeys.has(machine)) continue;
+    for (const g of grants) {
+      if (g.revoked || Number(g.expiresMs) <= now) continue;
+      const hex = [...g.id].map((b) => b.toString(16).padStart(2, "0")).join("");
+      lent.push({ id: `lent ${hex}`, name: g.label, machine, redeemed: g.caller.length > 0 });
+    }
+  }
+  return lent;
 }
 
 export type Tell = "date" | "time" | "key";
@@ -250,6 +335,10 @@ export function machineRoute(graph: NetworkGraph, key: string): RouteLabel {
   if (key === graph.here) return { kind: "here" };
   return summarize(linksOf(graph, key).filter((l) => l.a === graph.here || l.b === graph.here));
 }
+
+// exitRoute is how the machines that borrow an Exit reach it.
+export const exitRoute = (graph: NetworkGraph, id: string): RouteLabel =>
+  summarize(graph.links.filter((l) => l.b === id));
 
 export const relayRoute = (relay: RelayNode): RouteLabel => ({
   kind: "relay",

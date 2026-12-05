@@ -20,6 +20,8 @@ interface Shown {
   online: boolean;
   here: boolean;
   tile: "round" | "pill" | "tall";
+  // outside marks an Exit: lent across Networks, not one of this one's.
+  outside?: boolean;
 }
 
 function hostOf(url: string) {
@@ -63,6 +65,26 @@ function shownNodes(graph: NetworkGraph, appName: (key: string) => string | unde
       online: m.online,
       here: m.here,
       tile: "round",
+    });
+  for (const e of graph.exits)
+    shown.set(e.id, {
+      icon: <NodeIcon className="size-4" />,
+      name: e.name,
+      sub: t("network.borrowed"),
+      online: e.online,
+      here: false,
+      tile: "round",
+      outside: true,
+    });
+  for (const l of graph.lent)
+    shown.set(l.id, {
+      icon: <NodeIcon className="size-4" />,
+      name: l.name,
+      sub: t("network.lent"),
+      online: false,
+      here: false,
+      tile: "round",
+      outside: true,
     });
   return shown;
 }
@@ -248,6 +270,7 @@ function MapNode({
             shown.here
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-card group-hover:border-foreground",
+            shown.outside && "border-dashed",
             !shown.online && !shown.here && "text-muted-foreground",
           )}
         >

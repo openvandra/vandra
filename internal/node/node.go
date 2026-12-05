@@ -446,7 +446,8 @@ func Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 	}
-	host := &hostedExit{dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy}
+	nodes := newAppNodes(id, network)
+	host := &hostedExit{dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)
 		network.NetworkChanged()
@@ -460,7 +461,6 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer func() { _ = host.SetEnabled(context.Background(), false) }()
-	nodes := newAppNodes(id, network)
 	application.Nodes = nodes
 	if cfg.hooks != nil && cfg.hooks.nodesReady != nil {
 		cfg.hooks.nodesReady(nodes)

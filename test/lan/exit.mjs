@@ -24,11 +24,19 @@ try {
   }
   await page.goto(`${new URL(link).origin}/#/settings/exits`);
   await page.getByRole("heading", { name: "Exits", exact: true }).waitFor();
-  await page.getByText("caller-a", { exact: true }).waitFor();
+  // Named after the machine lending it, not the lender's label for us.
+  await page.getByText("standalone-exit", { exact: true }).waitFor();
   await delay(2000);
   const state = process.env.SCREEN_ONLY ? "revoked" : "reachable";
   await page.screenshot({ path: `/shots/exits-${state}-desktop.png`, fullPage: true });
+  await page.goto(`${new URL(link).origin}/#/devices`);
+  await page.getByRole("button", { name: "standalone-exit" }).waitFor();
+  await delay(2000);
+  await page.screenshot({ path: `/shots/network-${state}-desktop.png`, fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${new URL(link).origin}/#/settings/exits`);
+  await page.getByRole("heading", { name: "Exits", exact: true }).waitFor();
+  await delay(1000);
   await page.screenshot({ path: `/shots/exits-${state}-mobile.png`, fullPage: true });
   console.log(`exit: captured ${state} list`);
   if (!process.env.SCREEN_ONLY) {

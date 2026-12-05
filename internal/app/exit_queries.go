@@ -162,6 +162,34 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 	return err
 }
 
+// exitProviderName is the name a borrowed provider is given, which follows
+// the Exit's until changed by hand.
+func exitProviderName(exit, agent string) string {
+	return truncate(exit+" · "+agent+" (Exit)", maxProviderName)
+}
+
+// renameExitProviders gives e's providers still named after the Exit's
+// old name the name that follows its current one.
+func renameExitProviders(tx state.Tx, e *apppb.Exit, old string) error {
+	for _, p := range e.Providers {
+		row, err := loadProvider(tx, p.Id)
+		if isNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if row.Name != exitProviderName(old, p.Agent) {
+			continue
+		}
+		row.Name = exitProviderName(e.Host.Name, p.Agent)
+		if err := putMessage(tx, providers, row.Id, row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func exitProviderID(id, agent, provider string) string {
 	sum := sha256.Sum256([]byte(id + "/" + agent + "/" + provider))
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:16]))
@@ -173,6 +201,15 @@ func (a *App) saveExit(tx state.Tx, e *apppb.Exit, private []byte) error {
 			return err
 		}
 		if err := writeFile(dirOf(a.exitKeyPath(e.Id)), a.exitKeyPath(e.Id), private); err != nil {
+			return err
+		}
+	}
+	// Providers still under the name they were given follow the Exit's,
+	// as it changes here or on another Node.
+	if b, ok, err := tx.Get(exits, e.Id); err != nil {
+		return err
+	} else if old := (&apppb.Exit{}); ok && !e.Removed && proto.Unmarshal(b, old) == nil && old.GetHost().GetName() != e.Host.Name {
+		if err := renameExitProviders(tx, e, old.Host.Name); err != nil {
 			return err
 		}
 	}
@@ -193,7 +230,7 @@ func (a *App) saveExit(tx state.Tx, e *apppb.Exit, private []byte) error {
 		}
 		_, err := loadProvider(tx, p.Id)
 		if isNotFound(err) {
-			if err := a.saveProvider(tx, &apppb.SaveProvider{Id: p.Id, Name: truncate(e.Host.Name+" · "+p.Agent+" (Exit)", maxProviderName), Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: hostNode.String(), Engine: p.Agent, EngineProvider: p.Provider}); err != nil {
+			if err := a.saveProvider(tx, &apppb.SaveProvider{Id: p.Id, Name: exitProviderName(e.Host.Name, p.Agent), Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: hostNode.String(), Engine: p.Agent, EngineProvider: p.Provider}); err != nil {
 				return err
 			}
 		} else if err != nil {

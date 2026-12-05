@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -32,10 +33,12 @@ func (a *App) refreshExitAddresses(ctx context.Context, cl *state.Client, connec
 		if e.Removed || !bytes.Equal(e.Share, connected.Share) || !bytes.Equal(e.Host.HostKey, connected.Host.HostKey) || !bytes.Equal(e.Host.Network, connected.Host.Network) {
 			return nil
 		}
-		if slices.Equal(e.Host.Endpoints, reach.Endpoints) && slices.Equal(e.Host.Relays, reach.Relays) {
+		// An Exit that has no name yet leaves the one it had.
+		name := cmp.Or(reach.Name, e.Host.Name)
+		if slices.Equal(e.Host.Endpoints, reach.Endpoints) && slices.Equal(e.Host.Relays, reach.Relays) && name == e.Host.Name {
 			return nil
 		}
-		e.Host.Endpoints, e.Host.Relays = reach.Endpoints, reach.Relays
+		e.Host.Endpoints, e.Host.Relays, e.Host.Name = reach.Endpoints, reach.Relays, name
 		e.ChangedMs = max(time.Now().UnixMilli(), e.ChangedMs+1)
 		return a.saveExit(tx, e, nil)
 	})

@@ -35,6 +35,8 @@ type hostedExit struct {
 	restart   chan struct{}
 	providers func(context.Context) ([]app.ExitProvider, error)
 	policy    func(context.Context) []exit.LendingPolicy
+	// name is the Node's current name, which the Exit lends under.
+	name func() string
 }
 
 func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
@@ -316,9 +318,18 @@ func (h *hostedExit) Revoke(ctx context.Context, id []byte) error {
 	return err
 }
 
+// syncPolicy tells the child the Node's lending policy and name, which
+// either may have changed since it started.
 func (h *hostedExit) syncPolicy(ctx context.Context) error {
 	h.policyMu.Lock()
 	defer h.policyMu.Unlock()
+	if h.name != nil {
+		if name := h.name(); name != "" {
+			if _, err := h.ask(ctx, ExitRequest{Command: "name", Name: name}); err != nil {
+				return err
+			}
+		}
+	}
 	if h.policy == nil {
 		return nil
 	}
