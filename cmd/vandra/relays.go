@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -25,9 +26,14 @@ func (o nodeOptions) relayConfig() (*[]string, error) {
 
 // runRelays lists or changes the Network's relays through the running Node.
 func runRelays(args []string) error {
-	verb := ""
-	if len(args) > 0 && (args[0] == "add" || args[0] == "remove") {
-		verb, args = args[0], args[1:]
+	verb, operands := "", 0
+	if len(args) > 0 {
+		switch args[0] {
+		case "add", "remove":
+			verb, operands, args = args[0], 1, args[1:]
+		case "allow", "disallow":
+			verb, operands, args = args[0], 2, args[1:]
+		}
 	}
 	fl := flag.NewFlagSet("relays", flag.ContinueOnError)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
@@ -37,15 +43,18 @@ func runRelays(args []string) error {
 	request := "relays"
 	switch {
 	case verb == "" && fl.NArg() == 0:
-	case verb != "" && fl.NArg() == 1:
+	case verb != "" && fl.NArg() == operands:
 		// Normalized as the Node keeps its list, so the same relay matches.
-		urls, err := node.ValidateRelays(fl.Args())
+		urls, err := node.ValidateRelays(fl.Args()[:1])
 		if err != nil {
 			return err
 		}
 		request += " " + verb + " " + urls[0]
+		if operands == 2 {
+			request += " " + strings.ToLower(fl.Arg(1))
+		}
 	default:
-		return errors.New("usage: vandra relays [add|remove <url>] [--dir DIR]")
+		return errors.New("usage: vandra relays [add|remove <url> | allow|disallow <url> <network>] [--dir DIR]")
 	}
 	answer, err := node.Ask(*dir, request)
 	if err != nil {
@@ -71,6 +80,13 @@ func runRelays(args []string) error {
 		kind := ""
 		if r.Cloudflare {
 			kind = "cloudflare"
+		}
+		short := make([]string, len(r.Networks))
+		for i, n := range r.Networks {
+			short[i] = n[:min(len(n), 12)]
+		}
+		if len(short) > 0 {
+			kind += " +" + strings.Join(short, ",")
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", r.URL, kind, state)
 	}

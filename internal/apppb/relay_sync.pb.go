@@ -279,7 +279,11 @@ type CloudflareSource struct {
 	// account is the account id, 32 lowercase hex digits.
 	Account string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
 	// script is the Worker's name, a lowercase host label.
-	Script        string `protobuf:"bytes,2,opt,name=script,proto3" json:"script,omitempty"`
+	Script string `protobuf:"bytes,2,opt,name=script,proto3" json:"script,omitempty"`
+	// networks are the other Networks the Worker serves besides this one,
+	// at most 32 distinct ids of 64 lowercase hex digits, none this
+	// Network's: as for an Exit lent from another Network.
+	Networks      []string `protobuf:"bytes,4,rep,name=networks,proto3" json:"networks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -326,6 +330,13 @@ func (x *CloudflareSource) GetScript() string {
 		return x.Script
 	}
 	return ""
+}
+
+func (x *CloudflareSource) GetNetworks() []string {
+	if x != nil {
+		return x.Networks
+	}
+	return nil
 }
 
 // Query "relays.changed" tells a Node that the asking one's list changed,
@@ -557,10 +568,11 @@ const file_vandra_app_v1_relay_sync_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1e.vandra.app.v1.RelaySourceKindR\x04kind\x12?\n" +
 	"\n" +
 	"cloudflare\x18\x02 \x01(\v2\x1f.vandra.app.v1.CloudflareSourceR\n" +
-	"cloudflare\"J\n" +
+	"cloudflare\"f\n" +
 	"\x10CloudflareSource\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x16\n" +
-	"\x06script\x18\x02 \x01(\tR\x06scriptJ\x04\b\x03\x10\x04\"\x0f\n" +
+	"\x06script\x18\x02 \x01(\tR\x06script\x12\x1a\n" +
+	"\bnetworks\x18\x04 \x03(\tR\bnetworksJ\x04\b\x03\x10\x04\"\x0f\n" +
 	"\rRelaysChanged\"\x15\n" +
 	"\x13GetSharedCloudflare\"\xbb\x01\n" +
 	"\x10SharedCloudflare\x12\x14\n" +

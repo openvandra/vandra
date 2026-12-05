@@ -11,14 +11,17 @@ import (
 type RelayStatus struct {
 	URL        string `json:"url"`
 	Cloudflare bool   `json:"cloudflare,omitempty"`
-	Connected  bool   `json:"connected"`
-	RTTMs      int64  `json:"rtt_ms,omitempty"`
-	Error      string `json:"error,omitempty"`
+	// Networks are the other Networks a Worker serves.
+	Networks  []string `json:"networks,omitempty"`
+	Connected bool     `json:"connected"`
+	RTTMs     int64    `json:"rtt_ms,omitempty"`
+	Error     string   `json:"error,omitempty"`
 }
 
-// relaysControl answers "relays", "relays add <url>" and
-// "relays remove <url>", the URL normalized by the command. A change
-// becomes the Network's list, as one made in Settings does.
+// relaysControl answers "relays", "relays add <url>", "relays remove
+// <url>", "relays allow <url> <network>" and "relays disallow <url>
+// <network>", the URL normalized by the command. A change becomes the
+// Network's list, as one made in Settings does.
 func (a *App) relaysControl(f []string) (string, error) {
 	if a.Relays == nil {
 		return "", errors.New("this Node manages no relay settings")
@@ -51,6 +54,14 @@ func (a *App) relaysControl(f []string) (string, error) {
 			return held, true, nil
 		})
 		return relaysChange(err, "removed "+f[2])
+	case len(f) == 4 && (f[1] == "allow" || f[1] == "disallow"):
+		allow := f[1] == "allow"
+		err := a.allowNetwork(f[2], f[3], allow)
+		done := "the relay serves " + f[3] + " too"
+		if !allow {
+			done = "the relay no longer serves " + f[3]
+		}
+		return relaysChange(err, done)
 	}
 	return "", errors.New("unknown request")
 }
@@ -66,7 +77,8 @@ func relayStatuses(info RelaysInfo) []RelayStatus {
 	list := make([]RelayStatus, 0, len(info.URLs))
 	for _, url := range info.URLs {
 		s := RelayStatus{URL: url}
-		_, s.Cloudflare = info.Cloudflare[url]
+		c, ok := info.Cloudflare[url]
+		s.Cloudflare, s.Networks = ok, c.Networks
 		for _, st := range info.States {
 			if st.URL == url {
 				s.Connected, s.Error = st.Connected, st.LastError

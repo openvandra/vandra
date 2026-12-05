@@ -15,8 +15,10 @@ type Options struct {
 	Domain string
 	// Account is the account id; empty if the token reaches only one.
 	Account string
-	// Network is the hex id of the Network the Worker serves.
+	// Network is the hex id of the Network the Worker serves, and Others
+	// those of the other Networks it serves too, at most MaxOthers.
 	Network string
+	Others  []string
 	// Page is the http or https URL of the pairing page; empty for none.
 	Page string
 	// Origins are the scheme://host[:port] of other pages that may look up
@@ -107,9 +109,10 @@ func (c *client) deploy(ctx context.Context, opts Options) (Deployment, error) {
 	// running.
 	opts.reached(StageUploading)
 	origins := opts.origins()
-	want := deployment(version(c.module), opts.Script, serving(opts.Page, origins, opts.Network))
-	if !existing.same(c.module, opts.Page, origins, opts.Network) {
-		if err := c.upload(ctx, account, opts.Script, existing.MigrationTag, opts.Page, origins, opts.Network, opts.Built, opts.Domain); err != nil {
+	networks := opts.networks()
+	want := deployment(version(c.module), opts.Script, serving(opts.Page, origins, networks))
+	if !existing.same(c.module, opts.Page, origins, networks) {
+		if err := c.upload(ctx, account, opts.Script, existing.MigrationTag, opts.Page, origins, networks, opts.Built, opts.Domain); err != nil {
 			return Deployment{}, err
 		}
 	}
@@ -165,6 +168,14 @@ func validate(opts Options) error {
 	if !networkID.MatchString(opts.Network) {
 		return fmt.Errorf("cloudflare: Network id %q is not lowercase hex", opts.Network)
 	}
+	if len(opts.Others) > MaxOthers {
+		return fmt.Errorf("cloudflare: at most %d other Networks", MaxOthers)
+	}
+	for i, n := range opts.Others {
+		if !networkID.MatchString(n) || n == opts.Network || slices.Contains(opts.Others[:i], n) {
+			return fmt.Errorf("cloudflare: other Network id %q is not lowercase hex, or not distinct", n)
+		}
+	}
 	if opts.Host != "" && (!zoneID.MatchString(opts.Zone) || !validHost(opts.Host)) {
 		return fmt.Errorf("cloudflare: host %q or zone %q is malformed", opts.Host, opts.Zone)
 	}
@@ -183,6 +194,15 @@ func validate(opts Options) error {
 		}
 	}
 	return nil
+}
+
+// MaxOthers bounds the Networks a Worker serves besides its own.
+const MaxOthers = 32
+
+// networks are the Networks the Worker serves, as its NETWORKS takes them:
+// its own, then the others. validate has checked them.
+func (opts Options) networks() string {
+	return strings.Join(append([]string{opts.Network}, opts.Others...), ",")
 }
 
 // maxOrigins bounds the origins the Worker's discovery takes.

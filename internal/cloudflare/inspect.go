@@ -18,6 +18,14 @@ type Worker struct {
 	// Healthy is whether it answered a health check: at workers.dev, or as
 	// itself at a host of its own.
 	Healthy bool
+	// serves is what it was uploaded serving, as servesTag records it.
+	serves string
+}
+
+// Serves tells whether the Worker serves what opts say: their page,
+// origins and Networks.
+func (w Worker) Serves(opts Options) bool {
+	return w.serves == serving(opts.Page, opts.origins(), opts.networks())
 }
 
 // Inspect reports the Worker named script, or DefaultScript if empty, in
@@ -40,7 +48,7 @@ func (c *client) inspect(ctx context.Context, account, name string) (Worker, err
 	if err != nil || !ok {
 		return Worker{}, err
 	}
-	w := Worker{Exists: true, Built: s.built(), Current: s.version() == version(c.module)}
+	w := Worker{Exists: true, Built: s.built(), Current: s.version() == version(c.module), serves: s.tag(servesTag)}
 	var got struct {
 		Subdomain string `json:"subdomain"`
 	}

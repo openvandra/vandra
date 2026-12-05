@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -99,6 +100,10 @@ func TestRelaysFromAnotherNodeAreBounded(t *testing.T) {
 			Cloudflare: &apppb.CloudflareSource{Account: worker.Cloudflare.Account, Script: "-x"}}}}},
 		"a Worker in no account": {Relays: []*apppb.SharedRelay{{Url: "ws://a", Source: &apppb.RelaySource{Kind: worker.Kind,
 			Cloudflare: &apppb.CloudflareSource{Account: "../x", Script: worker.Cloudflare.Script}}}}},
+		"a Worker serving a malformed Network": {Relays: []*apppb.SharedRelay{{Url: "ws://a", Source: &apppb.RelaySource{Kind: worker.Kind,
+			Cloudflare: &apppb.CloudflareSource{Account: worker.Cloudflare.Account, Script: worker.Cloudflare.Script, Networks: []string{strings.Repeat("AB", 32)}}}}}},
+		"a Worker serving too many Networks": {Relays: []*apppb.SharedRelay{{Url: "ws://a", Source: &apppb.RelaySource{Kind: worker.Kind,
+			Cloudflare: &apppb.CloudflareSource{Account: worker.Cloudflare.Account, Script: worker.Cloudflare.Script, Networks: manyNetworks(MaxWorkerNetworks + 1)}}}}},
 		"far ahead": {Relays: []*apppb.SharedRelay{relay("ws://a")}, ChangedMs: now.Add(maxRelaySkew + time.Minute).UnixMilli()},
 		"before 0":  {ChangedMs: -1},
 	} {
@@ -108,12 +113,21 @@ func TestRelaysFromAnotherNodeAreBounded(t *testing.T) {
 		}
 	}
 	b, _ := proto.Marshal(&apppb.SharedRelays{Relays: []*apppb.SharedRelay{relay("ws://a"), {Url: "ws://c", Source: worker}}, ChangedMs: now.UnixMilli()})
-	if s, err := readSharedRelays(b, now); err != nil || len(s.Cloudflare) != 1 || s.Cloudflare["ws://c"] != testWorker {
+	if s, err := readSharedRelays(b, now); err != nil || len(s.Cloudflare) != 1 || !s.Cloudflare["ws://c"].equal(testWorker) {
 		t.Fatal(s, err)
 	}
 }
 
-var testWorker = CloudflareSource{Account: strings.Repeat("0a", 16), Script: "vandra-relay"}
+// testWorker serves another Network too, which goes wherever it goes.
+var testWorker = CloudflareSource{Account: strings.Repeat("0a", 16), Script: "vandra-relay", Networks: []string{strings.Repeat("ef", 32)}}
+
+func manyNetworks(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("%064x", i+1)
+	}
+	return out
+}
 
 func TestADeviceNeitherForgesNorStripsAWorker(t *testing.T) {
 	r := &testRelays{info: RelaysInfo{URLs: []string{"wss://w.example/", "wss://a.example/"}, Cloudflare: map[string]CloudflareSource{"wss://w.example/": testWorker}}}
@@ -122,7 +136,7 @@ func TestADeviceNeitherForgesNorStripsAWorker(t *testing.T) {
 	if err := f.setRelays("wss://a.example/", "wss://w.example/"); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.RelaysInfo().Cloudflare; len(got) != 1 || got["wss://w.example/"] != testWorker {
+	if got := r.RelaysInfo().Cloudflare; len(got) != 1 || !got["wss://w.example/"].equal(testWorker) {
 		t.Fatalf("sources after reorder: %v", got)
 	}
 	b, _ := relayQuery{a: f.app}.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, nil)

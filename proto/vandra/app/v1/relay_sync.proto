@@ -50,6 +50,10 @@ message CloudflareSource {
   // script is the Worker's name, a lowercase host label.
   string script = 2;
   reserved 3;
+  // networks are the other Networks the Worker serves besides this one,
+  // at most 32 distinct ids of 64 lowercase hex digits, none this
+  // Network's: as for an Exit lent from another Network.
+  repeated string networks = 4;
 }
 
 // Query "relays.changed" tells a Node that the asking one's list changed,

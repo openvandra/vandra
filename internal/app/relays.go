@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -34,10 +35,17 @@ type SharedRelays struct {
 	ChangedMs  int64
 }
 
-// CloudflareSource is a relay Worker in a Cloudflare account.
+// CloudflareSource is a relay Worker in a Cloudflare account, and the
+// other Networks it serves besides this one, as checked by
+// CheckWorkerNetworks. Networks is replaced, never changed in place.
 type CloudflareSource struct {
-	Account string
-	Script  string
+	Account  string
+	Script   string
+	Networks []string
+}
+
+func (c CloudflareSource) equal(d CloudflareSource) bool {
+	return c.Account == d.Account && c.Script == d.Script && slices.Equal(c.Networks, d.Networks)
 }
 
 // Relays manages the Node's registrations with external relays: those of

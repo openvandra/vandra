@@ -27,7 +27,7 @@ func TestRelaysSettingsLiveAndRestart(t *testing.T) {
 		return []keywire.RelayState{{URL: "wss://relay.example/", Connected: true}}
 	}
 	urls := []string{"wss://relay.example/", "ws://backup.example/ws"}
-	worker := app.CloudflareSource{Account: strings.Repeat("0a", 16), Script: "vandra-relay"}
+	worker := app.CloudflareSource{Account: strings.Repeat("0a", 16), Script: "vandra-relay", Networks: []string{strings.Repeat("cd", 32)}}
 	info, err := m.SetRelays(app.SharedRelays{URLs: urls, ChangedMs: 7, Cloudflare: map[string]app.CloudflareSource{urls[0]: worker, "wss://gone.example/": worker}})
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestRelaysSettingsLiveAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if held, _ := restarted.SharedRelays(); !reflect.DeepEqual(held.URLs, m.URLs()) || held.ChangedMs != 7 || len(held.Cloudflare) != 1 || held.Cloudflare["wss://relay.example/"] != worker {
+	if held, _ := restarted.SharedRelays(); !reflect.DeepEqual(held.URLs, m.URLs()) || held.ChangedMs != 7 || len(held.Cloudflare) != 1 || !reflect.DeepEqual(held.Cloudflare["wss://relay.example/"], worker) {
 		t.Fatalf("settings not retained: %+v", held)
 	}
 	if _, err := m.SetRelays(app.SharedRelays{ChangedMs: 8}); err != nil {

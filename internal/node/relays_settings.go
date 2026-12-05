@@ -26,8 +26,9 @@ type relaySettings struct {
 
 // cloudflareRelay is the Worker behind one of the URLs.
 type cloudflareRelay struct {
-	Account string `json:"account"`
-	Script  string `json:"script"`
+	Account  string   `json:"account"`
+	Script   string   `json:"script"`
+	Networks []string `json:"networks,omitempty"`
 }
 
 // ValidateRelays validates external relay URLs, in dialing order.
@@ -113,7 +114,10 @@ func readRelays(path string) (app.SharedRelays, error) {
 		if shared.Cloudflare == nil {
 			shared.Cloudflare = map[string]app.CloudflareSource{}
 		}
-		shared.Cloudflare[url] = app.CloudflareSource{Account: c.Account, Script: c.Script}
+		shared.Cloudflare[url] = app.CloudflareSource{Account: c.Account, Script: c.Script, Networks: c.Networks}
+	}
+	if err := app.CheckWorkerNetworks(shared.Cloudflare); err != nil {
+		return app.SharedRelays{}, fmt.Errorf("node: malformed relay settings: %w", err)
 	}
 	return shared, nil
 }
@@ -124,7 +128,7 @@ func saveRelays(dir string, shared app.SharedRelays) error {
 		if settings.Cloudflare == nil {
 			settings.Cloudflare = map[string]cloudflareRelay{}
 		}
-		settings.Cloudflare[url] = cloudflareRelay{Account: c.Account, Script: c.Script}
+		settings.Cloudflare[url] = cloudflareRelay{Account: c.Account, Script: c.Script, Networks: c.Networks}
 	}
 	b, err := json.Marshal(settings)
 	if err != nil {

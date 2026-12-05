@@ -40,7 +40,7 @@ func relaySourceRecord(cloudflare map[string]CloudflareSource, url string) *appp
 		return &apppb.RelaySource{Kind: apppb.RelaySourceKind_RELAY_SOURCE_KIND_MANUAL}
 	}
 	return &apppb.RelaySource{Kind: apppb.RelaySourceKind_RELAY_SOURCE_KIND_CLOUDFLARE,
-		Cloudflare: &apppb.CloudflareSource{Account: c.Account, Script: c.Script}}
+		Cloudflare: &apppb.CloudflareSource{Account: c.Account, Script: c.Script, Networks: c.Networks}}
 }
 
 var (
@@ -60,7 +60,7 @@ func readRelaySource(m *apppb.RelaySource) (CloudflareSource, bool, error) {
 		if !cloudflareAccount.MatchString(c.GetAccount()) || !cloudflareScript.MatchString(c.GetScript()) {
 			return CloudflareSource{}, false, invalid("malformed Cloudflare relay")
 		}
-		return CloudflareSource{Account: c.GetAccount(), Script: c.GetScript()}, true, nil
+		return CloudflareSource{Account: c.GetAccount(), Script: c.GetScript(), Networks: c.GetNetworks()}, true, nil
 	}
 	return CloudflareSource{}, false, invalid("unknown relay source")
 }
@@ -91,7 +91,7 @@ func relaysNewer(x, y SharedRelays) bool {
 }
 
 func sameRelays(x, y SharedRelays) bool {
-	return x.ChangedMs == y.ChangedMs && slices.Equal(x.URLs, y.URLs) && maps.Equal(x.Cloudflare, y.Cloudflare)
+	return x.ChangedMs == y.ChangedMs && slices.Equal(x.URLs, y.URLs) && maps.EqualFunc(x.Cloudflare, y.Cloudflare, CloudflareSource.equal)
 }
 
 // readSharedRelays reads the list another Node sent, within the bounds a
@@ -120,6 +120,9 @@ func readSharedRelays(b []byte, now time.Time) (SharedRelays, error) {
 			s.Cloudflare[r.GetUrl()] = c
 		}
 		s.URLs = append(s.URLs, r.GetUrl())
+	}
+	if err := CheckWorkerNetworks(s.Cloudflare); err != nil {
+		return SharedRelays{}, invalid(err.Error())
 	}
 	return s, boundRelays(s.URLs)
 }
@@ -160,6 +163,7 @@ func (a *App) editRelays(edit func(SharedRelays) (SharedRelays, bool, error)) (R
 	info, err := a.Relays.SetRelays(next)
 	if err == nil {
 		signal(a.relaysChanged)
+		a.workerNetworksMoved(held, next)
 	}
 	return info, err
 }
@@ -177,6 +181,7 @@ func (a *App) takeRelays(theirs SharedRelays) error {
 	}
 	if now, err := a.Relays.SharedRelays(); err == nil && !sameRelays(now, held) {
 		signal(a.relaysChanged)
+		a.workerNetworksMoved(held, now)
 	}
 	return nil
 }

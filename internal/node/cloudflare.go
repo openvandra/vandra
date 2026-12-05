@@ -43,30 +43,35 @@ func (cloudflareDeployer) Zones(ctx context.Context, token, account string) ([]a
 	return out, nil
 }
 
-func (cloudflareDeployer) Deploy(ctx context.Context, token string, at app.CloudflareTarget, network string, built int64, progress func(app.CloudflareStage)) (app.CloudflareDeployment, error) {
+// workerOptions are what the Worker serves: networks, this Network's
+// first, and the web app's lookups.
+func workerOptions(networks []string) cloudflare.Options {
+	return cloudflare.Options{Domain: app.Domain.String(), Network: networks[0], Others: networks[1:], Origins: []string{app.WebApp}}
+}
+
+func (cloudflareDeployer) Deploy(ctx context.Context, token string, at app.CloudflareTarget, networks []string, built int64, progress func(app.CloudflareStage)) (app.CloudflareDeployment, error) {
 	stages := map[cloudflare.Stage]app.CloudflareStage{
 		cloudflare.StageChecking:  app.CloudflareChecking,
 		cloudflare.StageUploading: app.CloudflareUploading,
 		cloudflare.StageRouting:   app.CloudflareRouting,
 		cloudflare.StageAnswering: app.CloudflareAnswering,
 	}
-	d, err := cloudflare.Deploy(ctx, token, cloudflare.Options{Domain: app.Domain.String(),
-		Account: at.Account, Network: network, Script: at.Script, Built: built, Zone: at.Zone, Host: at.Host,
-		Origins:  []string{app.WebApp},
-		Progress: func(s cloudflare.Stage) { progress(stages[s]) },
-	})
+	opts := workerOptions(networks)
+	opts.Account, opts.Script, opts.Built, opts.Zone, opts.Host = at.Account, at.Script, built, at.Zone, at.Host
+	opts.Progress = func(s cloudflare.Stage) { progress(stages[s]) }
+	d, err := cloudflare.Deploy(ctx, token, opts)
 	if err != nil {
 		return app.CloudflareDeployment{}, cloudflareError(err)
 	}
 	return app.CloudflareDeployment{URL: d.URL, Account: d.Account, Script: d.Script, Unreached: d.Unreached}, nil
 }
 
-func (cloudflareDeployer) Inspect(ctx context.Context, token, account, script string) (app.CloudflareWorker, error) {
+func (cloudflareDeployer) Inspect(ctx context.Context, token, account, script string, networks []string) (app.CloudflareWorker, error) {
 	w, err := cloudflare.Inspect(ctx, token, account, script)
 	if err != nil {
 		return app.CloudflareWorker{}, cloudflareError(err)
 	}
-	return app.CloudflareWorker{Exists: w.Exists, Current: w.Current, Healthy: w.Healthy, Built: w.Built}, nil
+	return app.CloudflareWorker{Exists: w.Exists, Current: w.Current, Serving: w.Serves(workerOptions(networks)), Healthy: w.Healthy, Built: w.Built}, nil
 }
 
 func (cloudflareDeployer) Remove(ctx context.Context, token, account, script string) error {

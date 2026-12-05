@@ -44,8 +44,10 @@ type fakeDeployer struct {
 	unreached bool
 	fail      error
 	worker    CloudflareWorker
-	deploys   []string
-	removed   int
+	// served are the Networks the Worker serves; nil for any asked.
+	served  []string
+	deploys []string
+	removed int
 	// during runs inside a deploy, as something else happening meanwhile.
 	during func()
 }
@@ -75,7 +77,7 @@ func (f *fakeDeployer) Zones(_ context.Context, token, _ string) ([]CloudflareZo
 	return slices.Clone(f.zones), f.echo(token)
 }
 
-func (f *fakeDeployer) Deploy(ctx context.Context, token string, at CloudflareTarget, network string, built int64, progress func(CloudflareStage)) (CloudflareDeployment, error) {
+func (f *fakeDeployer) Deploy(ctx context.Context, token string, at CloudflareTarget, networks []string, built int64, progress func(CloudflareStage)) (CloudflareDeployment, error) {
 	progress(CloudflareUploading)
 	f.mu.Lock()
 	hang := f.hang
@@ -89,8 +91,9 @@ func (f *fakeDeployer) Deploy(ctx context.Context, token string, at CloudflareTa
 	if err := f.echo(token); err != nil {
 		return CloudflareDeployment{}, err
 	}
-	f.deploys = append(f.deploys, fmt.Sprintf("%s %s %d", at.Account, network, built))
+	f.deploys = append(f.deploys, fmt.Sprintf("%s %s %d", at.Account, strings.Join(networks, ","), built))
 	f.worker = CloudflareWorker{Exists: true, Current: true, Healthy: true, Built: built}
+	f.served = slices.Clone(networks)
 	if f.during != nil {
 		f.during()
 	}
@@ -108,10 +111,12 @@ func orDefault(s, otherwise string) string {
 	return s
 }
 
-func (f *fakeDeployer) Inspect(_ context.Context, token, _, _ string) (CloudflareWorker, error) {
+func (f *fakeDeployer) Inspect(_ context.Context, token, _, _ string, networks []string) (CloudflareWorker, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.worker, f.echo(token)
+	w := f.worker
+	w.Serving = f.served == nil || slices.Equal(f.served, networks)
+	return w, f.echo(token)
 }
 
 func (f *fakeDeployer) Remove(_ context.Context, token, _, _ string) error {
@@ -219,7 +224,7 @@ func TestTheTokenReachesEveryNodeAndADisconnectOnEitherRemovesIt(t *testing.T) {
 		}
 	}
 	want := CloudflareSource{Account: testAccount, Script: "vandra-relay"}
-	two.eventually("two takes the Worker", func() bool { return two.relays().RelaysInfo().Cloudflare[workerURL] == want })
+	two.eventually("two takes the Worker", func() bool { return two.relays().RelaysInfo().Cloudflare[workerURL].equal(want) })
 	if got := two.relays().urls(); !slices.Equal(got, []string{"wss://a.example/", workerURL}) {
 		t.Fatalf("two holds %v", got)
 	}

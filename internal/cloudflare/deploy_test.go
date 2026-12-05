@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -55,7 +56,7 @@ func TestDeployRedeployAndRemove(t *testing.T) {
 		t.Fatalf("migrations %s", migration)
 	}
 
-	if w, err := c.inspect(ctx, fakeAccount, ""); err != nil || w != (Worker{Exists: true, Built: 1_800_000_000, Current: true, Healthy: true}) {
+	if w, err := c.inspect(ctx, fakeAccount, ""); err != nil || w != (Worker{Exists: true, Built: 1_800_000_000, Current: true, Healthy: true, serves: first.meta.Tags[2][len(servesTag):]}) {
 		t.Fatalf("inspected %+v, %v right after deploy", w, err)
 	}
 	c.module = append(c.module, "// next release\n"...)
@@ -195,5 +196,40 @@ func TestDeployUpgradesTheReleasedWorker(t *testing.T) {
 	}
 	if f.scripts[DefaultScript].MigrationTag != migrationTag {
 		t.Fatalf("left at migration %q", f.scripts[DefaultScript].MigrationTag)
+	}
+}
+
+// Another Network let in, or let out again, reaches the Worker: a change
+// uploads it again and an inspection tells it no longer serves what it did.
+func TestDeployServesOtherNetworks(t *testing.T) {
+	f, c := newFake(t)
+	ctx := context.Background()
+	other := strings.Repeat("ab", 32)
+	opts := Options{Network: fakeNetwork, Others: []string{other}}
+	if _, err := c.deploy(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range f.uploads[0].meta.Bindings {
+		if b.Name == networksVar && *b.Text != fakeNetwork+","+other {
+			t.Fatalf("NETWORKS %q", *b.Text)
+		}
+	}
+	w, err := c.inspect(ctx, fakeAccount, "")
+	if err != nil || !w.Serves(opts) || w.Serves(Options{Network: fakeNetwork}) {
+		t.Fatalf("inspected %+v, %v", w, err)
+	}
+	opts.Others = nil
+	if _, err := c.deploy(ctx, opts); err != nil || len(f.uploads) != 2 {
+		t.Fatalf("%d uploads, %v after letting the other Network out", len(f.uploads), err)
+	}
+
+	var many []string
+	for i := range MaxOthers + 1 {
+		many = append(many, fmt.Sprintf("%064x", i+1))
+	}
+	for _, others := range [][]string{{fakeNetwork}, {other, other}, {"AB" + other[2:]}, many} {
+		if _, err := c.deploy(ctx, Options{Network: fakeNetwork, Others: others}); err == nil {
+			t.Fatalf("deployed serving %q too", others)
+		}
 	}
 }

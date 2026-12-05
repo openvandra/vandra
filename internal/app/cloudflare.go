@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"log/slog"
 	"maps"
@@ -27,13 +26,13 @@ type Cloudflare interface {
 	// Zones lists the account's domains, where the Worker can answer at a
 	// host of its own.
 	Zones(ctx context.Context, token, account string) ([]CloudflareZone, error)
-	// Deploy uploads the Worker serving network to at, marked with the
-	// build stamp built, and waits until it answers, telling progress each
-	// stage it reaches.
-	Deploy(ctx context.Context, token string, at CloudflareTarget, network string, built int64, progress func(CloudflareStage)) (CloudflareDeployment, error)
+	// Deploy uploads the Worker serving networks, this Network's id first,
+	// to at, marked with the build stamp built, and waits until it answers,
+	// telling progress each stage it reaches.
+	Deploy(ctx context.Context, token string, at CloudflareTarget, networks []string, built int64, progress func(CloudflareStage)) (CloudflareDeployment, error)
 	// Inspect reports the Worker named script, or the default if empty, in
-	// account.
-	Inspect(ctx context.Context, token, account, script string) (CloudflareWorker, error)
+	// account, and whether it serves networks as Deploy takes them.
+	Inspect(ctx context.Context, token, account, script string, networks []string) (CloudflareWorker, error)
 	// Remove deletes the Worker; one already gone is not an error.
 	Remove(ctx context.Context, token, account, script string) error
 	// WorkersDevMisdirected tells whether this machine's resolver gives
@@ -69,10 +68,11 @@ type CloudflareDeployment struct {
 
 // CloudflareWorker is the Worker as the account holds it: whether it is
 // there, the build stamp it was deployed from, whether it is the one this
-// Node carries, and whether it answers.
+// Node carries, whether it serves the Networks asked, and whether it
+// answers.
 type CloudflareWorker struct {
-	Exists, Current, Healthy bool
-	Built                    int64
+	Exists, Current, Serving, Healthy bool
+	Built                             int64
 }
 
 var (
@@ -284,7 +284,7 @@ func (a *App) cloudflareChore(ctx context.Context) {
 	if !held.live() || !a.leads(ctx, workerChore) || !a.cf.claim() {
 		return
 	}
-	w, err := a.Cloudflare.Inspect(ctx, held.Token, held.Account, held.Script)
+	w, err := a.Cloudflare.Inspect(ctx, held.Token, held.Account, held.Script, a.workerNetworks(held.Account, held.Script))
 	if err != nil {
 		a.cloudflareFailed(cloudflareProblem(err))
 		return
@@ -321,9 +321,9 @@ func (a *App) relayUp(held cloudflareToken) bool {
 
 // redeploys tells whether a Node whose build stamp is built deploys over
 // w: when it is gone, when the Node's build is newer and carries another
-// Worker, or, if repair, to repair one that does not answer. It never
-// replaces a newer build's Worker, and a build without a stamp replaces
-// none.
+// Worker, when it serves other Networks than the list says, or, if
+// repair, to repair one that does not answer. It never replaces a newer
+// build's Worker, and a build without a stamp replaces none.
 func redeploys(built int64, w CloudflareWorker, repair bool) bool {
 	switch {
 	case !w.Exists:
@@ -331,6 +331,8 @@ func redeploys(built int64, w CloudflareWorker, repair bool) bool {
 	case built == 0 || built < w.Built:
 		return false
 	case built > w.Built && !w.Current:
+		return true
+	case !w.Serving:
 		return true
 	}
 	return repair
@@ -349,7 +351,7 @@ func (a *App) deployCloudflare(parent context.Context, job cloudflareJob) {
 	// Only where a deploy got to is logged, never the token.
 	slog.Info("relay Worker deploying", "account", job.account, "script", job.script, "host", job.host, "connect", job.add)
 	if job.add {
-		w, err := a.Cloudflare.Inspect(ctx, job.token, job.account, job.script)
+		w, err := a.Cloudflare.Inspect(ctx, job.token, job.account, job.script, a.workerNetworks(job.account, job.script))
 		if err == nil && w.Exists && w.Built > a.Build {
 			err = errCloudflareNewer
 		}
@@ -365,9 +367,9 @@ func (a *App) deployCloudflare(parent context.Context, job cloudflareJob) {
 		a.cf.settle(apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0)
 		return
 	}
-	network, _ := a.Nodes.Self()
-	slog.Info("relay Worker uploading", "account", job.account)
-	d, err := a.Cloudflare.Deploy(ctx, job.token, CloudflareTarget{Account: job.account, Script: job.script, Zone: job.zone, Host: job.host}, hex.EncodeToString(network[:]), a.Build, a.cf.reached)
+	networks := a.workerNetworks(job.account, job.script)
+	slog.Info("relay Worker uploading", "account", job.account, "networks", len(networks))
+	d, err := a.Cloudflare.Deploy(ctx, job.token, CloudflareTarget{Account: job.account, Script: job.script, Zone: job.zone, Host: job.host}, networks, a.Build, a.cf.reached)
 	if err != nil {
 		a.deployEnded(ctx, parent, err)
 		return
@@ -452,13 +454,15 @@ func cloudflareProblem(err error) apppb.CloudflareProblem {
 
 // withWorker puts the Worker at url in the list: in place of the Worker
 // there before, as the source of the same URL added by hand, or, if add,
-// at the end. The Network has one Worker, deployed with its one token.
+// at the end. The Network has one Worker, deployed with its one token: the
+// other Networks the one before served, it serves too.
 func withWorker(held SharedRelays, url string, source CloudflareSource, add bool) (SharedRelays, bool, error) {
 	next := SharedRelays{URLs: slices.Clone(held.URLs), Cloudflare: maps.Clone(held.Cloudflare)}
 	if next.Cloudflare == nil {
 		next.Cloudflare = map[string]CloudflareSource{}
 	}
 	if i := slices.IndexFunc(next.URLs, func(u string) bool { _, ok := next.Cloudflare[u]; return ok }); i >= 0 {
+		source.Networks = next.Cloudflare[next.URLs[i]].Networks
 		delete(next.Cloudflare, next.URLs[i])
 		next.URLs[i] = url
 		seen := false
@@ -479,7 +483,7 @@ func withWorker(held SharedRelays, url string, source CloudflareSource, add bool
 		next.URLs = append(next.URLs, url)
 	}
 	next.Cloudflare[url] = source
-	return next, !slices.Equal(next.URLs, held.URLs) || !maps.Equal(next.Cloudflare, held.Cloudflare), nil
+	return next, !slices.Equal(next.URLs, held.URLs) || !maps.EqualFunc(next.Cloudflare, held.Cloudflare, CloudflareSource.equal), nil
 }
 
 // withoutWorkers drops the Workers from the list.
