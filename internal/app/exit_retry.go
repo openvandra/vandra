@@ -82,9 +82,12 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 			return nil
 		}
 		kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()
-		if refused {
+		if failure != nil {
 			// The Exit's own words, which the agent shows as they are.
-			kind, msg = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, "Exit: "+failure.Message
+			msg = "Exit: " + failure.Message
+		}
+		if refused {
+			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED
 		}
 		return counted(bridgeEvent(kind, msg))
 	})
