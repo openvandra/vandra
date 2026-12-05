@@ -127,7 +127,8 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		if len(bases) > 16 {
 			bases = bases[:16]
 		}
-		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: reach.Relays, Name: "Exit"}, nil
+		bases, offeredRelays := exitOfferAddresses(bases, relays.URLs())
+		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: offeredRelays, Name: "Exit"}, nil
 	}
 	network, err := keywire.New(keywire.Config{Domain: app.Domain, App: appName, Network: id.Network, Keypair: id.Keypair, Signer: id.Signer, Roster: id.Roster, Guests: host, AnonymousGuestsOnly: true, MapPorts: true, STUN: publicSTUN, Relays: relays.URLs, Extensions: []keywire.Extension{srv.Extension()}})
 	if err != nil {
@@ -175,4 +176,10 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	defer stop()
 	_ = server.Shutdown(shutdown)
 	return err
+}
+
+// Offers remain readable by clients predating complete Network relay lists.
+func exitOfferAddresses(endpoints, relays []string) ([]string, []string) {
+	endpoints = endpoints[:min(len(endpoints), 16-min(2, len(relays)))]
+	return endpoints, relays[:min(len(relays), 16-len(endpoints))]
 }

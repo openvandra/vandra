@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"sync/atomic"
@@ -101,5 +102,40 @@ func TestExitAddressesRequireActiveGrantAndStayBounded(t *testing.T) {
 	}
 	if _, err := cl.Query(f.ctx, "exit.addresses", nil); err == nil {
 		t.Fatal("revoked grant read addresses")
+	}
+}
+
+func TestExitAddressKeepsLegacyBound(t *testing.T) {
+	offer := &apppb.ExitOffer{Network: make([]byte, 32), HostKey: make([]byte, 32), Name: "Synthetic Exit"}
+	for i := 0; i < 16; i++ {
+		offer.Relays = append(offer.Relays, fmt.Sprintf("wss://relay-%d.example/", i))
+	}
+	if err := checkExitAddress(offer); err != nil {
+		t.Fatal(err)
+	}
+	if err := (exit.Addresses{Relays: offer.Relays}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	offer.Relays = append(offer.Relays, "wss://overflow.example/")
+	if err := checkExitAddress(offer); err == nil {
+		t.Fatal("unbounded Exit relays")
+	}
+	if err := (exit.Addresses{Relays: offer.Relays}).Validate(); err == nil {
+		t.Fatal("unbounded refreshed Exit relays")
+	}
+}
+
+func TestExitAddressRejectsDuplicateRelays(t *testing.T) {
+	if err := (exit.Addresses{Relays: []string{"wss://relay.example/", "wss://relay.example/"}}).Validate(); err == nil {
+		t.Fatal("duplicate relay accepted")
+	}
+	if err := (exit.Addresses{Endpoints: []string{"https://node.example/"}, Relays: func() []string {
+		var urls []string
+		for i := range 16 {
+			urls = append(urls, fmt.Sprintf("wss://relay-%d.example/", i))
+		}
+		return urls
+	}()}).Validate(); err == nil {
+		t.Fatal("combined bound exceeded")
 	}
 }

@@ -5,8 +5,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
-	"errors"
-	"net/url"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,14 +26,11 @@ var exitGrantMarker = []byte(exit.GrantMarker)
 const maxExits = 32
 
 func checkExitAddress(o *apppb.ExitOffer) error {
-	if o == nil || len(o.Network) != 32 || len(o.HostKey) != 32 || len(o.Endpoints)+len(o.Relays) == 0 || len(o.Endpoints)+len(o.Relays) > 16 || !keywire.ValidName(o.Name) {
+	if o == nil || len(o.Network) != 32 || len(o.HostKey) != 32 || !keywire.ValidName(o.Name) {
 		return invalid("invalid Exit address")
 	}
-	for _, at := range append(append([]string{}, o.Endpoints...), o.Relays...) {
-		u, err := url.Parse(at)
-		if err != nil || len(at) > 2048 || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http" && u.Scheme != "wss" && u.Scheme != "ws") {
-			return invalid("invalid Exit endpoint")
-		}
+	if err := (exit.Addresses{Endpoints: o.Endpoints, Relays: o.Relays}).Validate(); err != nil {
+		return invalid(err.Error())
 	}
 	return nil
 }
@@ -51,65 +47,56 @@ func checkExitOffer(o *apppb.ExitOffer, kind keywire.TokenKind) (keywire.Token, 
 }
 
 func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey, addresses []string) (*keywire.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	public, err := exitDialContext(ctx, addresses)
 	if err != nil {
 		return nil, err
 	}
-	// The lender supplies identity, never the private destination permission.
-	localCtx, stopLocal := context.WithTimeout(ctx, 150*time.Millisecond)
-	proof, localErr := locality.Find(localCtx, Domain, keywire.NetworkID(o.Network), keywire.Key(o.HostKey))
-	stopLocal()
-	if localErr == nil {
+	// A proved LAN path races the advertised paths without inheriting their
+	// public-destination restriction; its own proof and caller policy still apply.
+	endpoints := []exitDialAttempt{func(attempt context.Context) (*keywire.Conn, error) {
+		localCtx, stopLocal := context.WithCancel(ctx)
+		defer stopLocal()
+		stopAttempt := context.AfterFunc(attempt, stopLocal)
+		defer stopAttempt()
+		discovery, stopDiscovery := context.WithTimeout(localCtx, 150*time.Millisecond)
+		proof, err := locality.Find(discovery, Domain, keywire.NetworkID(o.Network), keywire.Key(o.HostKey))
+		stopDiscovery()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", errExitDiscovery, err)
+		}
 		share := token
 		if len(inviteKey) != 0 {
 			share = nil
 		}
-		c, dialErr := proof.DialAnonymous(ctx, "vandra", kp, share)
-		if dialErr == nil {
-			go refuseExitQueries(c)
-			return c, nil
-		}
-		if errors.Is(dialErr, keywire.ErrShareEnded) {
-			return nil, dialErr
-		}
-	}
-	ctx = public
-	var last error
+		return proof.DialAnonymous(localCtx, "vandra", kp, share)
+	}}
+	var relays []exitDialAttempt
 	for _, endpoint := range o.Endpoints {
 		at := strings.TrimRight(endpoint, "/")
 		at = strings.Replace(strings.Replace(at, "https://", "wss://", 1), "http://", "ws://", 1)
 		if !strings.HasSuffix(at, "/ws") {
 			at += "/ws"
 		}
-		share := token
-		if len(inviteKey) != 0 {
-			share = nil
-		}
-		c, err := keywire.DialAnonymous(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, share, Domain)
-		if err == nil {
-			go refuseExitQueries(c)
-			return c, nil
-		}
-		if errors.Is(err, keywire.ErrShareEnded) {
-			return nil, err
-		}
-		last = err
+		endpoints = append(endpoints, func(ctx context.Context) (*keywire.Conn, error) {
+			share := token
+			if len(inviteKey) != 0 {
+				share = nil
+			}
+			return keywire.DialAnonymous(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, share, Domain)
+		})
 	}
 	for _, at := range o.Relays {
-		c, err := keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
-		if err == nil {
-			go refuseExitQueries(c)
-			return c, nil
-		}
-		if errors.Is(err, keywire.ErrShareEnded) {
-			return nil, err
-		}
-		last = err
+		relays = append(relays, func(ctx context.Context) (*keywire.Conn, error) {
+			return keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
+		})
 	}
-	if last == nil {
-		last = errors.New("exit has no endpoints")
+	c, err := raceExit(public, endpoints, relays)
+	if err == nil {
+		go refuseExitQueries(c)
 	}
-	return nil, last
+	return c, err
 }
 
 func (a *App) exitKeyPath(id string) string { return filepath.Join(a.Secrets, "exits", id) }

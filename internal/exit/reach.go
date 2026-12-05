@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 
 	"github.com/Bowl42/keywire/go"
 )
@@ -18,6 +19,14 @@ type Addresses struct {
 func (a Addresses) Validate() error {
 	if len(a.Endpoints)+len(a.Relays) == 0 || len(a.Endpoints)+len(a.Relays) > 16 {
 		return errors.New("invalid Exit addresses")
+	}
+	if len(slices.Compact(slices.Sorted(slices.Values(a.Relays)))) != len(a.Relays) {
+		return errors.New("duplicate Exit relay")
+	}
+	for _, relay := range a.Relays {
+		if !keywire.ValidEndpoint(relay) {
+			return errors.New("invalid Exit relay")
+		}
 	}
 	for _, group := range [][]string{a.Endpoints, a.Relays} {
 		for _, at := range group {

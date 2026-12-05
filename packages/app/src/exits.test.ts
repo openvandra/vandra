@@ -45,6 +45,19 @@ describe("Exit offers", () => {
     expect(parsed.invitePrivate).toEqual(invitation.invitePrivate);
     expect(code).toBe(hostCode);
   });
+  it("round trips an offer containing the legacy address bound", () => {
+    const relays = Array.from({ length: 16 }, (_, i) => {
+      const base = `wss://relay-${i}.example/`;
+      return base + "a".repeat(128 - base.length);
+    });
+    const invitation = create(AddExitSchema, { offer: create(ExitOfferSchema, { relays }) });
+    const code = btoa(String.fromCharCode(...toBinary(AddExitSchema, invitation)))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "");
+    expect(code.length).toBeLessThan(32768);
+    expect(decodeExitOffer(code).offer?.relays).toEqual(relays);
+  });
   it.each(["", "vandra-exit:", "!bad", "a".repeat(32769)])(
     "refuses malformed or oversized codes",
     (code) => {
