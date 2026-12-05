@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -98,7 +99,13 @@ func TestRelaysQueries(t *testing.T) {
 func TestRelaysQueriesRejectMalformedAndUnavailable(t *testing.T) {
 	r := &testRelays{}
 	a := &App{Relays: r}
-	many, _ := proto.Marshal(&apppb.SetRelays{Urls: []string{"ws://a", "ws://b", "ws://c"}})
+	many, _ := proto.Marshal(&apppb.SetRelays{Urls: func() []string {
+		urls := make([]string, MaxRelays+1)
+		for i := range urls {
+			urls[i] = fmt.Sprintf("wss://relay-%d.example/", i)
+		}
+		return urls
+	}()})
 	for _, args := range [][]byte{{0xff}, many} {
 		if _, err := (relayQuery{a: a, set: true}).Query(context.Background(), keywire.Peer{}, args); err == nil {
 			t.Fatal("invalid query accepted")

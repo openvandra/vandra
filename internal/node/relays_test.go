@@ -1,7 +1,9 @@
 package node
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -102,7 +104,6 @@ func TestRelaysFixedAndPersistenceFailure(t *testing.T) {
 
 func TestRelaysValidation(t *testing.T) {
 	for _, urls := range [][]string{
-		{"ws://a", "ws://b", "ws://c"},
 		{"https://relay.example/"}, {"ws://"}, {"ws://a b"}, {"ws://é"},
 		{"wss://" + strings.Repeat("a", 115)}, {"ws://relay.example/", "ws://relay.example/"},
 		{"ws://user:password@relay.example/"}, {"ws://relay.example/#fragment"},
@@ -153,33 +154,60 @@ func TestRelaysPublishedAndReplaced(t *testing.T) {
 	}
 }
 
-func TestPreviouslyAcceptedThreeRelaysKeepFirstTwo(t *testing.T) {
+func TestManyRelaysPersistWithReadableBootstrapFile(t *testing.T) {
 	dir := t.TempDir()
-	third := "wss://third.example/"
-	data := `{"urls":["wss://first.example/","wss://second.example/","wss://third.example/"],"changed_ms":7,"cloudflare":{"wss://third.example/":{"account":"synthetic","script":"relay"}}}`
-	if err := os.WriteFile(filepath.Join(dir, "relays.json"), []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
+	urls := []string{"wss://first.example/", "wss://second.example/", "wss://third.example/", "wss://fourth.example/", "wss://fifth.example/"}
 	m, err := newRelaysManager(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := m.URLs(); !slices.Equal(got, []string{"wss://first.example/", "wss://second.example/"}) {
-		t.Fatalf("recovered relays: %v", got)
-	}
-	held, err := m.SharedRelays()
-	if err != nil || held.ChangedMs != 7 || len(held.Cloudflare) != 0 {
-		t.Fatalf("recovered metadata: %+v, %v", held, err)
-	}
-	if _, err = m.SetRelays(app.SharedRelays{URLs: append(m.URLs(), third)}); err == nil || !strings.Contains(err.Error(), "at most 2") {
-		t.Fatalf("third relay accepted: %v", err)
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "relays.json"))
-	if err != nil || strings.Contains(string(b), third) {
-		t.Fatalf("third relay retained on disk: %s, %v", b, err)
+	if _, err := m.SetRelays(app.SharedRelays{URLs: urls, ChangedMs: 7}); err != nil {
+		t.Fatal(err)
 	}
 	restarted, err := newRelaysManager(dir, nil)
-	if err != nil || !slices.Equal(restarted.URLs(), m.URLs()) {
-		t.Fatalf("restart lost recovered list: %v", err)
+	if err != nil || !slices.Equal(restarted.URLs(), urls) {
+		t.Fatalf("restart: %v", err)
+	}
+	legacy, err := readRelays(filepath.Join(dir, "relays.json"))
+	if err != nil || !slices.Equal(legacy.URLs, urls[:2]) {
+		t.Fatalf("bootstrap: %+v, %v", legacy, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "relays.json"), []byte(`{"urls":["wss://changed.example/"],"changed_ms":8}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := newRelaysManager(dir, nil)
+	if err != nil || !slices.Equal(changed.URLs(), []string{"wss://changed.example/"}) {
+		t.Fatalf("downgrade change: %v", err)
+	}
+	tooMany := make([]string, keywire.MaxRelays+1)
+	if _, err := ValidateRelays(tooMany); err == nil {
+		t.Fatal("unbounded relay list")
+	}
+}
+
+func TestRelaysValidationAcceptsTransportBound(t *testing.T) {
+	urls := make([]string, keywire.MaxRelays)
+	for i := range urls {
+		urls[i] = fmt.Sprintf("wss://relay-%d.example/", i)
+	}
+	if got, err := ValidateRelays(urls); err != nil || !slices.Equal(got, urls) {
+		t.Fatalf("transport bound: %v", err)
+	}
+}
+
+func TestExistingRelayListKeepsEveryURL(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "relays.json")
+	data := []byte(`{"urls":["wss://first.example/","wss://second.example/","wss://third.example/"],"changed_ms":7,"cloudflare":{"wss://third.example/":{"account":"synthetic","script":"relay"}}}`)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := loadRelays(dir)
+	if err != nil || len(shared.URLs) != 3 || len(shared.Cloudflare) != 1 {
+		t.Fatalf("existing list: %+v, %v", shared, err)
+	}
+	kept, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(kept, data) {
+		t.Fatalf("loading rewrote the list: %s, %v", kept, err)
 	}
 }

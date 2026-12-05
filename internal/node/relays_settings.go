@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,7 +14,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 )
 
-const maxRelaysFile = 4096
+const maxRelaysFile = 256 << 10
 
 // relaySettings is the Network's relay list as this Node holds it. A list
 // without changed_ms counts as changed at 0, before any device's change.
@@ -34,7 +33,7 @@ type cloudflareRelay struct {
 // ValidateRelays validates external relay URLs, in dialing order.
 func ValidateRelays(urls []string) ([]string, error) {
 	if len(urls) > app.MaxRelays {
-		return nil, errors.New("at most 2 relay URLs are allowed")
+		return nil, errors.New("at most 256 relay URLs are allowed")
 	}
 	out := make([]string, 0, len(urls))
 	for _, raw := range urls {
@@ -58,7 +57,29 @@ func ValidateRelays(urls []string) ([]string, error) {
 }
 
 func loadRelays(dir string) (app.SharedRelays, error) {
-	f, err := os.Open(filepath.Join(dir, "relays.json"))
+	legacy, err := readRelays(filepath.Join(dir, "relays.json"))
+	if err != nil {
+		return app.SharedRelays{}, err
+	}
+	fullPath := filepath.Join(dir, "relays.full.json")
+	if _, err := os.Stat(fullPath); errors.Is(err, os.ErrNotExist) {
+		return legacy, nil
+	} else if err != nil {
+		return app.SharedRelays{}, err
+	}
+	full, err := readRelays(fullPath)
+	if err != nil {
+		return app.SharedRelays{}, err
+	}
+	// An older binary may have changed the bootstrap list after downgrade.
+	if full.ChangedMs != legacy.ChangedMs || !slices.Equal(full.URLs[:min(len(full.URLs), 2)], legacy.URLs) {
+		return legacy, nil
+	}
+	return full, nil
+}
+
+func readRelays(path string) (app.SharedRelays, error) {
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return app.SharedRelays{}, nil
 	}
@@ -80,15 +101,6 @@ func loadRelays(dir string) (app.SharedRelays, error) {
 	if settings.ChangedMs < 0 {
 		return app.SharedRelays{}, errors.New("node: malformed relay settings: negative change time")
 	}
-	// Recover the previously accepted three-relay setting before publishing it:
-	// keywire otherwise rejects the whole list and registers at no relays.
-	trimmed := len(settings.URLs) == 3
-	if trimmed {
-		for _, url := range settings.URLs[app.MaxRelays:] {
-			delete(settings.Cloudflare, url)
-		}
-		settings.URLs = settings.URLs[:app.MaxRelays]
-	}
 	urls, err := ValidateRelays(settings.URLs)
 	if err != nil {
 		return app.SharedRelays{}, err
@@ -103,12 +115,6 @@ func loadRelays(dir string) (app.SharedRelays, error) {
 		}
 		shared.Cloudflare[url] = app.CloudflareSource{Account: c.Account, Script: c.Script}
 	}
-	if trimmed {
-		if err := saveRelays(dir, shared); err != nil {
-			return app.SharedRelays{}, fmt.Errorf("saving two-relay limit: %w", err)
-		}
-		slog.Warn("Relay list exceeded keywire's two-relay limit; kept the first two and saved the setting")
-	}
 	return shared, nil
 }
 
@@ -121,6 +127,22 @@ func saveRelays(dir string, shared app.SharedRelays) error {
 		settings.Cloudflare[url] = cloudflareRelay{Account: c.Account, Script: c.Script}
 	}
 	b, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	if len(b) > maxRelaysFile {
+		return errors.New("node: relay settings file is too large")
+	}
+	if err := writeFile(filepath.Join(dir, "relays.full.json"), b); err != nil {
+		return err
+	}
+	settings.URLs = settings.URLs[:min(len(settings.URLs), 2)]
+	for url := range settings.Cloudflare {
+		if !slices.Contains(settings.URLs, url) {
+			delete(settings.Cloudflare, url)
+		}
+	}
+	b, err = json.Marshal(settings)
 	if err != nil {
 		return err
 	}

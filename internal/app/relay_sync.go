@@ -79,7 +79,15 @@ func relaysSum(s SharedRelays) []byte {
 
 // relaysNewer tells whether list x replaces y.
 func relaysNewer(x, y SharedRelays) bool {
-	return x.ChangedMs > y.ChangedMs || x.ChangedMs == y.ChangedMs && bytes.Compare(relaysSum(x), relaysSum(y)) > 0
+	if x.ChangedMs != y.ChangedMs {
+		return x.ChangedMs > y.ChangedMs
+	}
+	// A downgraded Node publishes only a bootstrap prefix at the same revision.
+	// Length before hash keeps the complete list and gives ties a total order.
+	if len(x.URLs) != len(y.URLs) {
+		return len(x.URLs) > len(y.URLs)
+	}
+	return bytes.Compare(relaysSum(x), relaysSum(y)) > 0
 }
 
 func sameRelays(x, y SharedRelays) bool {
@@ -97,7 +105,7 @@ func readSharedRelays(b []byte, now time.Time) (SharedRelays, error) {
 		return SharedRelays{}, invalid("relay list changed at an impossible time")
 	}
 	if len(m.GetRelays()) > MaxRelays {
-		return SharedRelays{}, invalid("at most 2 relay URLs are allowed")
+		return SharedRelays{}, invalid("at most 256 relay URLs are allowed")
 	}
 	s := SharedRelays{ChangedMs: m.GetChangedMs()}
 	for _, r := range m.GetRelays() {

@@ -13,8 +13,8 @@ import (
 
 var ErrRelaysFixed = errors.New("app: relay settings were given when the Node started")
 
-// MaxRelays matches keywire v0.6 roster.MaxRelays, which is internal to keywire.
-const MaxRelays = 2
+// MaxRelays is the transport bound for a Network relay list.
+const MaxRelays = keywire.MaxRelays
 
 type RelaysInfo struct {
 	URLs []string
@@ -105,7 +105,7 @@ func (a *App) relaysRow(info RelaysInfo) *apppb.Relays {
 
 func boundRelays(urls []string) error {
 	if len(urls) > MaxRelays {
-		return invalid("at most 2 relay URLs are allowed")
+		return invalid("at most 256 relay URLs are allowed")
 	}
 	for _, url := range urls {
 		if len(url) > 120 {

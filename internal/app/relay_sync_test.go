@@ -91,7 +91,7 @@ func TestRelaysFromAnotherNodeAreBounded(t *testing.T) {
 	worker := relaySourceRecord(map[string]CloudflareSource{"ws://c": testWorker}, "ws://c")
 	relay := func(url string) *apppb.SharedRelay { return &apppb.SharedRelay{Url: url, Source: manual} }
 	for name, m := range map[string]*apppb.SharedRelays{
-		"too many":            {Relays: []*apppb.SharedRelay{relay("ws://a"), relay("ws://b"), relay("ws://c")}},
+		"too many":            {Relays: make([]*apppb.SharedRelay, MaxRelays+1)},
 		"too long":            {Relays: []*apppb.SharedRelay{relay("wss://" + strings.Repeat("a", 115))}},
 		"unknown source":      {Relays: []*apppb.SharedRelay{{Url: "ws://a"}}},
 		"a hand-added Worker": {Relays: []*apppb.SharedRelay{{Url: "ws://a", Source: &apppb.RelaySource{Kind: manual.Kind, Cloudflare: worker.Cloudflare}}}},
@@ -173,5 +173,17 @@ func TestOnlyTheNetworksNodesShareRelays(t *testing.T) {
 	}
 	if got := two.relays().urls(); len(got) != 1 {
 		t.Fatalf("two holds %v", got)
+	}
+}
+
+func TestDowngradedRelayPrefixCannotReplaceFullList(t *testing.T) {
+	full := SharedRelays{URLs: []string{"wss://one.example/", "wss://two.example/", "wss://three.example/", "wss://four.example/", "wss://five.example/"}, ChangedMs: 42}
+	legacy := SharedRelays{URLs: full.URLs[:2], ChangedMs: full.ChangedMs}
+	if relaysNewer(legacy, full) || !relaysNewer(full, legacy) {
+		t.Fatal("bootstrap prefix won equal revision")
+	}
+	legacy.ChangedMs++
+	if !relaysNewer(legacy, full) {
+		t.Fatal("new legacy edit lost")
 	}
 }
