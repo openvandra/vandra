@@ -4,7 +4,7 @@ package app
 // matters: models otherwise message whatever session looks closest.
 
 const listDescription = `List the other agent sessions you can message: on this machine and on the user's other machines (Nodes).
-Each row has the session's uri (use it as "to"), title, project and its directory (cwd), agent, model, node and state (idle or working), the most recently changed first; "self" marks your own session. Its ref is how to mention it in what you write for the user: paste the ref unchanged where you name that session, and the user sees it as a link to it.
+Each row has the session's uri (use it as "to"), title, project and its directory (cwd), agent, model, node and state (idle or working), the most recently changed first; "self" marks your own session. Its ref is how to mention it in what you write for the user: paste the ref unchanged where you name that session, as text and not in backticks or a code block, and the user sees it as a link to it.
 scope: "project" (default) lists sessions in a project with the same name as yours, "node" this machine's, "network" every machine's. query filters by title or project.
 If no session clearly matches what you need, do not message the closest-looking one: tell the user, or ask them which one.`
 
