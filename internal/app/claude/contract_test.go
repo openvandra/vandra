@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -44,6 +45,8 @@ type mockAPI struct {
 	asked []string
 	// keys is each Messages request's x-api-key and Authorization.
 	keys []string
+	// betas is each Messages request's anthropic-beta.
+	betas []string
 	// images are the media types of the images sent with the last prompt.
 	images []string
 	// prompt is the last prompt's message, block by block: its texts, and
@@ -58,6 +61,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.paths = append(m.paths, r.Method+" "+r.URL.Path)
 	if r.URL.Path == "/v1/messages" {
 		m.keys = append(m.keys, r.Header.Get("X-Api-Key")+"|"+r.Header.Get("Authorization"))
+		m.betas = append(m.betas, strings.Join(r.Header.Values("Anthropic-Beta"), ","))
 	}
 	m.mu.Unlock()
 	if r.URL.Path != "/v1/messages" {
@@ -980,5 +984,24 @@ func TestContractPlansBecomePlanItems(t *testing.T) {
 				t.Fatalf("%d plans live, want %d: %q", livePlans, len(tc.want), live)
 			}
 		})
+	}
+}
+
+// An Exit's engine asked for "X[1m]" sends its API model X with the
+// long-context beta, which is how that API names the same model.
+func TestContractEngineAsksForTheLongContextByItsBeta(t *testing.T) {
+	h, mock := contractHarness(t)
+	turn := &apppb.BridgeTurn{Model: "claude-mock[1m]", Items: []*apppb.BridgeItem{user("P:long context")}}
+	if err := h.agent.Serve(contractCtx(t), app.BridgeCaller{Node: "node-a", Session: "session-a"}, nil, turn, func(*apppb.BridgeEvent) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	long := false
+	for i, a := range mock.asked {
+		long = long || i < len(mock.betas) && strings.HasPrefix(a, "claude-mock/") && slices.Contains(strings.Split(mock.betas[i], ","), bridgewire.LongContextBeta)
+	}
+	if !long || slices.ContainsFunc(mock.asked, func(a string) bool { return strings.Contains(a, "[1m]") }) {
+		t.Fatalf("asked %q with betas %q", mock.asked, mock.betas)
 	}
 }

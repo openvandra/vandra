@@ -92,6 +92,9 @@ func serveModelwire(api *bridgewire.API, w http.ResponseWriter, r *http.Request,
 		frontError(api, w, &neutral.Error{Kind: neutral.ErrInvalidRequest, Message: err.Error()})
 		return
 	}
+	if api == anthropic.Messages {
+		turn.Model = bridgewire.MessagesModel(turn.Model, in.Betas())
+	}
 	for _, s := range in.SessionCandidates() {
 		if len(s.ID) <= 256 {
 			turn.Conversation = s.ID

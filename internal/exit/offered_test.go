@@ -19,11 +19,13 @@ func (c syntheticCatalog) Models(context.Context) map[string][]*apppb.Model { re
 
 // An agent's own sign-in offers exactly the ids it lists, which are the
 // ones its requests name: an alias it does not list is refused like any
-// other id, and an empty list says so.
+// other id, a long-context "[1m]" id only as itself, and an empty list says so.
 func TestOffersListedIdsOnly(t *testing.T) {
 	listed := syntheticCatalog{
 		models: map[string][]*apppb.Model{"synthetic": {{Id: "", StandsFor: "Large"}, {Id: "synthetic-large-2", Name: "Large"}, {Id: "synthetic-small-1"}}},
 	}
+	// The long context is its own id, as picked and as the turn names it.
+	long := syntheticCatalog{models: map[string][]*apppb.Model{"synthetic": {{Id: "synthetic-large-2[1m]"}}}}
 	for _, c := range []struct {
 		catalog syntheticCatalog
 		engine  *bridge.Provider
@@ -34,6 +36,9 @@ func TestOffersListedIdsOnly(t *testing.T) {
 		{catalog: listed, model: "large", refusal: "does not offer model large"},
 		{catalog: listed, model: "synthetic-small-1"},
 		{catalog: listed, model: "synthetic-other-3", refusal: "does not offer model synthetic-other-3"},
+		{catalog: listed, model: "synthetic-large-2[1m]", refusal: "does not offer model synthetic-large-2[1m]"},
+		{catalog: long, model: "synthetic-large-2[1m]"},
+		{catalog: long, model: "synthetic-large-2", refusal: "does not offer model synthetic-large-2"},
 		{catalog: syntheticCatalog{}, model: "synthetic-large-2", refusal: "lists no models"},
 		{catalog: listed, engine: &bridge.Provider{Models: []string{"endpoint-model"}}, model: "endpoint-model"},
 		{catalog: listed, engine: &bridge.Provider{Models: []string{"endpoint-model"}}, model: "synthetic-large-2", refusal: "does not offer"},

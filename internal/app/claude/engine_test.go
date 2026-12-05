@@ -419,3 +419,13 @@ func TestEngineAsksToCompactWhatItsModelCannotHold(t *testing.T) {
 		t.Fatalf("a conversation over the window: %+v", got)
 	}
 }
+
+// The long context travels as the id picked, "X[1m]", and the engine's
+// Claude Code is started with it as it is: Claude Code asks its API for
+// X with the long-context beta.
+func TestEngineStartsClaudeCodeWithTheLongContextAsPicked(t *testing.T) {
+	args := engineArgs(nil, &apppb.BridgeTurn{Model: "claude-x-1[1m]"}, "system", false, "session", "")
+	if !strings.Contains(strings.Join(args, " "), "--model claude-x-1[1m]") {
+		t.Fatalf("args %q", args)
+	}
+}

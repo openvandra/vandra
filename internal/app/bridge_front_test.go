@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -201,6 +202,28 @@ func TestFrontNamespaceRoundTrip(t *testing.T) {
 	for i, want := range [][2]string{{"search", "mcp__web"}, {"search", "mcp__docs"}, {"exec", ""}} {
 		if o := resp.Output[i]; o.Name != want[0] || o.Namespace != want[1] {
 			t.Errorf("output %d = %+v, want %v", i, o, want)
+		}
+	}
+}
+
+// A Messages request names the model with its long-context beta: Claude
+// Code sends "X[1m]" as model X and the beta, and the turn carries the id
+// the person picked; without the beta, plain X.
+func TestClaudeRequestWithLongContextNamesTheModelPicked(t *testing.T) {
+	for _, c := range []struct{ betas, want string }{
+		{"interleaved-thinking-2025-05-14," + bridgewire.LongContextBeta, "claude-synthetic[1m]"},
+		{"interleaved-thinking-2025-05-14", "claude-synthetic"},
+	} {
+		r := httptest.NewRequest("POST", "/v1/messages", nil)
+		r.Header.Set("anthropic-beta", c.betas)
+		var got string
+		f, _ := frontFor("/v1/messages", r)
+		f.serve(httptest.NewRecorder(), r, []byte(claudeRequest), func(_ context.Context, in *apppb.BridgeTurn, _ func(*apppb.BridgeEvent) error) error {
+			got = in.GetModel()
+			return nil
+		})
+		if got != c.want {
+			t.Errorf("betas %q: model %q, want %q", c.betas, got, c.want)
 		}
 	}
 }
