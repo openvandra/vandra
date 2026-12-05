@@ -63,7 +63,8 @@ type NewProvider struct {
 //   - "bridges add <node> <agent> [<provider id>]", <node> a Node's name or
 //     the start of its id, the provider one of that Node's;
 //   - "providers";
-//   - "providers add <NewProvider as JSON>".
+//   - "providers add <NewProvider as JSON>";
+//   - "relays", "relays add <url>", "relays remove <url>".
 func (a *App) Control(ctx context.Context, request string) (string, error) {
 	f := strings.Fields(request)
 	switch {
@@ -75,6 +76,8 @@ func (a *App) Control(ctx context.Context, request string) (string, error) {
 			provider = f[4]
 		}
 		return a.addBridge(ctx, f[2], f[3], provider)
+	case f[0] == "relays":
+		return a.relaysControl(f)
 	case len(f) == 1 && f[0] == "providers":
 		return asJSON(a.providersInfo(ctx))
 	case f[0] == "providers" && len(f) >= 3 && f[1] == "add":

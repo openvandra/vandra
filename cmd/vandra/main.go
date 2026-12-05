@@ -42,6 +42,9 @@ const usage = `usage:
                                      revoke a paired device and close its connections
   vandra endpoint add|remove <url> | list [--dir DIR]
                                      manage addresses other Nodes can reach
+  vandra relays [--dir DIR]           list the Network's relays
+  vandra relays add|remove [--dir DIR] <url>
+                                     change the Network's relays, as Settings does
   vandra bridges [--dir DIR]           list the bridges this Node's agents can use
   vandra bridges add [--dir DIR] <node> <agent> [<provider id>]
                                      let this Node's agents use <agent> on <node>, with its own
@@ -84,6 +87,8 @@ func main() {
 		err = runDevices(os.Args[2:])
 	case "endpoint":
 		err = runEndpoint(os.Args[2:])
+	case "relays":
+		err = runRelays(os.Args[2:])
 	case "bridges":
 		err = runBridges(os.Args[2:])
 	case "providers":

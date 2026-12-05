@@ -113,7 +113,7 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 					return
 				}
 				_, _ = fmt.Fprintln(c, answer)
-			case (request == "bridges" || strings.HasPrefix(request, "bridges ") || request == "providers" || strings.HasPrefix(request, "providers ")) && control != nil:
+			case (request == "bridges" || strings.HasPrefix(request, "bridges ") || request == "providers" || strings.HasPrefix(request, "providers ") || request == "relays" || strings.HasPrefix(request, "relays ")) && control != nil:
 				answer, err := control(ctx, request)
 				if err != nil {
 					_, _ = fmt.Fprintln(c, "error: "+err.Error())
