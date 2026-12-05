@@ -103,16 +103,6 @@ func TestOfferedModelTextIsBounded(t *testing.T) {
 	}
 }
 
-// aliased resolves "alias" to a model the prices know.
-type aliased struct{ Agent }
-
-func (aliased) Resolve(id string) string {
-	if id == "alias" {
-		return "claude-x-1"
-	}
-	return ""
-}
-
 func TestModelsTakeTheirFamilyFromThePrices(t *testing.T) {
 	c, err := prices.FromModelsDev([]byte(`{
 		"anthropic":{"models":{"claude-x-1":{"family":"claude-x","cost":{"input":1,"output":2}}}},
@@ -122,8 +112,8 @@ func TestModelsTakeTheirFamilyFromThePrices(t *testing.T) {
 	}
 	a := &App{}
 	a.prices.Store(prices.New(c))
-	got := a.withFamilies(aliased{}, []*apppb.Model{{Id: "alias"}, {Id: "gpt-x"}, {Id: "unknown"}})
-	for i, want := range []string{"claude-x", "gpt", ""} {
+	got := a.withFamilies([]*apppb.Model{{StandsFor: "X 1"}, {Id: "claude-x-1", Name: "X 1"}, {Id: "gpt-x"}, {Id: "unknown"}})
+	for i, want := range []string{"claude-x", "claude-x", "gpt", ""} {
 		if f := got[i].GetFamily(); f != want {
 			t.Errorf("%s: family %q, want %q", got[i].GetId(), f, want)
 		}

@@ -34,10 +34,6 @@ type Limits interface {
 }
 type Catalog interface {
 	Models(context.Context) map[string][]*apppb.Model
-	// ResolveModel names the model agent's listed id stands for, as the agent
-	// names it in its requests ("claude-opus-5-5" for "opus"); empty if
-	// unknown or the id is already one.
-	ResolveModel(agent, id string) string
 }
 type Server struct {
 	Grants    Grants

@@ -12,8 +12,10 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// nativeModel is a model as Claude Code lists it. Its "default" row is
-// whatever the user's configuration chooses.
+// nativeModel is a model as Claude Code lists it: value is how its picker
+// names it, often an alias as "opus", and resolvedModel the model that is,
+// as "claude-opus-5-5". Its "default" row is whatever the user's
+// configuration chooses.
 type nativeModel struct {
 	Value         string   `json:"value"`
 	ResolvedModel string   `json:"resolvedModel"`
@@ -33,14 +35,10 @@ func (a *Agent) Models(ctx context.Context) ([]*apppb.Model, error) {
 	return r.models, nil
 }
 
-// Resolve names the model a listed id resolved to, as "claude-opus-5-5"
-// for "opus".
-func (a *Agent) Resolve(id string) string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.resolved[id]
-}
-
+// models lists each model by the id Claude Code sends for it, so that the
+// one picked is the one asked for wherever it runs; an alias is only a
+// label. The default, empty, names none and leaves the choice to the
+// user's own configuration. Rows naming one model twice are listed once.
 func (a *Agent) models(ctx context.Context, p *process) ([]*apppb.Model, error) {
 	var init struct {
 		Models []nativeModel `json:"models"`
@@ -48,32 +46,45 @@ func (a *Agent) models(ctx context.Context, p *process) ([]*apppb.Model, error) 
 	if err := json.Unmarshal(p.init, &init); err != nil {
 		return nil, fmt.Errorf("claude: models: %w", err)
 	}
-	out := make([]*apppb.Model, 0, len(init.Models))
-	resolved := map[string]string{}
+	out := make([]*apppb.Model, 0, len(init.Models)+1)
+	aliases := map[string]string{}
+	var own *apppb.Model
+	var ownModel string
+	seen := map[string]bool{}
 	for _, m := range init.Models {
-		id := m.Value
-		if id == "default" {
-			id = ""
+		if m.Value != "default" && !oneModel(m) {
+			continue
+		}
+		id := m.ResolvedModel
+		if m.Value != "default" && m.Value != id {
+			aliases[m.Value] = id
 		}
 		name, about, price := described(m.DisplayName, m.Description)
-		model := &apppb.Model{Id: id, Name: name, Description: about, Price: price}
+		model := &apppb.Model{Name: name, Description: about, Price: price}
 		for _, e := range m.Efforts {
 			model.Efforts = append(model.Efforts, &apppb.Effort{Id: e, Name: cmp.Or(effortNames[e], e)})
 		}
-		out = append(out, model)
-		resolved[id] = m.ResolvedModel
-	}
-	// The default stands for the model it resolves to, by that one's name.
-	for _, m := range out {
-		if m.GetId() != "" || resolved[""] == "" {
-			continue
-		}
-		m.StandsFor = resolved[""]
-		for _, o := range out {
-			if o.GetId() != "" && resolved[o.GetId()] == resolved[""] {
-				m.StandsFor = o.GetName()
+		switch {
+		case m.Value == "default":
+			if own == nil {
+				own, ownModel = model, m.ResolvedModel
+				out = append(out, own)
 			}
+		case !seen[id]:
+			seen[id] = true
+			model.Id = id
+			out = append(out, model)
 		}
+	}
+	// The default stands for the model it resolves to, by that one's name;
+	// one listed under no other row is listed by its own id.
+	if own != nil && ownModel != "" {
+		i := slices.IndexFunc(out, func(m *apppb.Model) bool { return m.GetId() == ownModel })
+		if i < 0 {
+			out = append(out, &apppb.Model{Id: ownModel, Name: ownModel, Efforts: own.GetEfforts()})
+			i = len(out) - 1
+		}
+		own.StandsFor = out[i].GetName()
 	}
 	// Each model's effort unless one is chosen is what Claude Code applies
 	// to it: the user's configuration, else the model's own. The default
@@ -92,9 +103,23 @@ func (a *Agent) models(ctx context.Context, p *process) ([]*apppb.Model, error) 
 		}
 	}
 	a.mu.Lock()
-	a.resolved = resolved
+	a.aliases = aliases
 	a.mu.Unlock()
 	return out, nil
+}
+
+// oneModel says whether row m runs exactly one model, the one it names
+// as resolved: Claude Code's rows that switch models, "opusplan" (Opus to
+// plan, Sonnet otherwise) or its lead-and-worker mix ("__MIX_ROW__"), and
+// one that does not say what it resolves to, have no single id to list.
+func oneModel(m nativeModel) bool {
+	switch {
+	case m.ResolvedModel == "", strings.HasPrefix(m.Value, "__"):
+		return false
+	case strings.HasPrefix(strings.ToLower(m.Value), "opusplan"):
+		return false
+	}
+	return true
 }
 
 // described reads Claude Code's description of a model, "Opus 5.5 · Best
@@ -144,8 +169,10 @@ func settingsArgs(s app.SessionRef) []string {
 }
 
 // checkSettings confirms that p uses the model and effort s chose, as
-// Claude Code says it applied them.
-func checkSettings(ctx context.Context, p *process, s app.SessionRef, resolved string) error {
+// Claude Code says it applied them. A model chosen by one of Claude Code's
+// aliases, as saved before models were listed by id, runs as Claude Code
+// resolves it, aliasOf.
+func checkSettings(ctx context.Context, p *process, s app.SessionRef, aliasOf string) error {
 	if s.Model == "" && s.Effort == "" {
 		return nil
 	}
@@ -162,7 +189,7 @@ func checkSettings(ctx context.Context, p *process, s app.SessionRef, resolved s
 	if err := json.Unmarshal(r.Response, &got); err != nil {
 		return fmt.Errorf("claude: settings: %w", err)
 	}
-	if s.Model != "" && got.Applied.Model != s.Model && got.Applied.Model != resolved {
+	if s.Model != "" && got.Applied.Model != s.Model && (aliasOf == "" || got.Applied.Model != aliasOf) {
 		return fmt.Errorf("claude: asked for model %s, runs %s", s.Model, got.Applied.Model)
 	}
 	if s.Effort != "" && got.Applied.Effort != s.Effort {

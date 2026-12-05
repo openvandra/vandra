@@ -104,8 +104,9 @@ type Agent struct {
 	retirePoke chan struct{}
 	// listed caches History's summaries by transcript path.
 	listed map[string]listing
-	// resolved names the model each of Models' ids stood for.
-	resolved map[string]string
+	// aliases names the model each of Claude Code's aliases resolved to
+	// when last listed, to confirm a session that names one runs it.
+	aliases map[string]string
 
 	probeMu sync.Mutex
 	probed  *probeResult
@@ -306,7 +307,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 	slot := &session{busy: true}
 	a.procs[s.ID] = slot
-	resolved := a.resolved[s.Model]
+	aliasOf := a.aliases[s.Model]
 	a.mu.Unlock()
 	if evict != nil {
 		a.finish(evictID, evict)
@@ -352,7 +353,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s), env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
-		if err = checkSettings(ctx, p, s, resolved); err != nil {
+		if err = checkSettings(ctx, p, s, aliasOf); err != nil {
 			p.kill()
 		}
 	}

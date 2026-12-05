@@ -174,8 +174,6 @@ func (testAgent) Serve(_ context.Context, caller app.BridgeCaller, p *app.Provid
 
 func (testAgent) Release(context.Context, string) error { return nil }
 
-func (testAgent) Resolve(id string) string { return "real-" + id }
-
 func (testAgent) SetPermission(_ context.Context, s app.SessionRef) error {
 	if s.Permission == "bad" {
 		return errors.New("no such level")
@@ -433,7 +431,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	t.Cleanup(p.Close)
 
 	for _, c := range []reflect.Type{
-		reflect.TypeFor[app.Resolver](), reflect.TypeFor[app.PermissionChanger](),
+		reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
 		reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
 		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](),
@@ -450,9 +448,6 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		t.Fatalf("prepare rewind of a busy conversation: %v", err)
 	}
 
-	if got := p.Resolve("opus"); got != "real-opus" {
-		t.Fatalf("resolve %q", got)
-	}
 	if got := p.Installed(); got != "claude-1.2.3" {
 		t.Fatalf("installed %q", got)
 	}

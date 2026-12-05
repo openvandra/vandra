@@ -36,8 +36,8 @@ func TestModelsAndCommandsShareProbe(t *testing.T) {
 				t.Fatalf("commands %v", commands)
 			}
 			if len(models) != 2 || models[0].GetId() != "" || models[0].GetStandsFor() != "Swift" || models[0].GetDefaultEffort() != "medium" ||
-				models[1].GetId() != "swift" || models[1].GetDefaultEffort() != "low" || h.agent.resolved["swift"] != "model-swift" {
-				t.Fatalf("models %v, resolved %v", models, h.agent.resolved)
+				models[1].GetId() != "model-swift" || models[1].GetDefaultEffort() != "low" {
+				t.Fatalf("models %v", models)
 			}
 			if log := h.logLines(); len(log) != 1 || !strings.Contains(log[0], "--no-session-persistence") {
 				t.Fatalf("launches %q", log)

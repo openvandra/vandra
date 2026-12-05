@@ -248,8 +248,6 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capEngine)
 	case reflect.TypeFor[app.Engine]():
 		return has(capEngine)
-	case reflect.TypeFor[app.Resolver]():
-		return has(capResolve)
 	case reflect.TypeFor[app.PermissionChanger]():
 		return has(capPermit)
 	case reflect.TypeFor[app.Installed]():
@@ -468,15 +466,6 @@ func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Pro
 
 func (p *Plugin) Release(ctx context.Context, session string) error {
 	return p.call(ctx, "release", &apppb.PluginRelease{Session: session}, nil)
-}
-
-func (p *Plugin) Resolve(id string) string {
-	var got apppb.PluginResolved
-	if err := p.quick("resolve", &apppb.PluginResolve{Id: id}, &got); err != nil {
-		p.log.Warn("agent plugin resolve", "err", err)
-		return ""
-	}
-	return got.GetId()
 }
 
 func (p *Plugin) SetPermission(ctx context.Context, s app.SessionRef) error {

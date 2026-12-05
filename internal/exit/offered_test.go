@@ -12,19 +12,17 @@ import (
 )
 
 type syntheticCatalog struct {
-	models   map[string][]*apppb.Model
-	resolved map[string]string
+	models map[string][]*apppb.Model
 }
 
 func (c syntheticCatalog) Models(context.Context) map[string][]*apppb.Model { return c.models }
-func (c syntheticCatalog) ResolveModel(_, id string) string                 { return c.resolved[id] }
 
-// An agent's own list names aliases while its requests name what each
-// resolves to; both are offered, nothing else is, and an empty list says so.
-func TestOffersAliasOrResolvedOnly(t *testing.T) {
+// An agent's own sign-in offers exactly the ids it lists, which are the
+// ones its requests name: an alias it does not list is refused like any
+// other id, and an empty list says so.
+func TestOffersListedIdsOnly(t *testing.T) {
 	listed := syntheticCatalog{
-		models:   map[string][]*apppb.Model{"synthetic": {{Id: ""}, {Id: "large"}, {Id: "small"}}},
-		resolved: map[string]string{"": "synthetic-large-2", "large": "synthetic-large-2", "small": "synthetic-small-1"},
+		models: map[string][]*apppb.Model{"synthetic": {{Id: "", StandsFor: "Large"}, {Id: "synthetic-large-2", Name: "Large"}, {Id: "synthetic-small-1"}}},
 	}
 	for _, c := range []struct {
 		catalog syntheticCatalog
@@ -32,8 +30,8 @@ func TestOffersAliasOrResolvedOnly(t *testing.T) {
 		model   string
 		refusal string
 	}{
-		{catalog: listed, model: "large"},
 		{catalog: listed, model: "synthetic-large-2"},
+		{catalog: listed, model: "large", refusal: "does not offer model large"},
 		{catalog: listed, model: "synthetic-small-1"},
 		{catalog: listed, model: "synthetic-other-3", refusal: "does not offer model synthetic-other-3"},
 		{catalog: syntheticCatalog{}, model: "synthetic-large-2", refusal: "lists no models"},

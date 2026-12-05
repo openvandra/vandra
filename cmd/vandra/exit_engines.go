@@ -38,14 +38,13 @@ type exitEngines struct {
 	providers  []exitProvider
 	mu         sync.Mutex
 	models     map[string][]*apppb.Model
-	resolved   map[string]map[string]string
 	states     map[string]exitAgentStatus
 	nodeHosted bool
 	policy     map[string]exit.LendingPolicy
 }
 
 func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
-	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, resolved: map[string]map[string]string{}, states: map[string]exitAgentStatus{}}
+	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
 	var err error
 	e.providers, err = loadExitProviders(providers)
 	if err != nil {
@@ -100,8 +99,7 @@ func (e *exitEngines) close() {
 	}
 }
 
-// probeModels lists id's models and what each stands for, unless already
-// listed: a probe that failed or found none is tried again.
+// probeModels lists id's models, unless already listed: a probe that failed or found none is tried again.
 func (e *exitEngines) probeModels(ctx context.Context, id string, p *agentplugin.Plugin) {
 	e.mu.Lock()
 	listed := len(e.models[id]) > 0
@@ -116,16 +114,8 @@ func (e *exitEngines) probeModels(ctx context.Context, id string, p *agentplugin
 		slog.Warn("Exit agent lists no models", "agent", id, "err", err)
 		return
 	}
-	resolved := map[string]string{}
-	if p.Declares(reflect.TypeFor[app.Resolver]()) {
-		for _, m := range models {
-			if r := p.Resolve(m.GetId()); r != "" {
-				resolved[m.GetId()] = r
-			}
-		}
-	}
 	e.mu.Lock()
-	e.models[id], e.resolved[id] = models, resolved
+	e.models[id] = models
 	e.mu.Unlock()
 }
 
@@ -205,11 +195,6 @@ func (e *exitEngines) Models(_ context.Context) map[string][]*apppb.Model {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return maps.Clone(e.models)
-}
-func (e *exitEngines) ResolveModel(agent, id string) string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.resolved[agent][id]
 }
 
 func loadExitProviders(providers string) ([]exitProvider, error) {

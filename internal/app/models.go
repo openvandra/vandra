@@ -24,13 +24,6 @@ type ModelCataloger interface {
 	ModelCatalog(ctx context.Context) (*apppb.PluginModels, error)
 }
 
-// Resolver is a Modeled agent whose model ids are aliases, as "opus".
-type Resolver interface {
-	// Resolve names the model id stood for when last listed, as the
-	// prices know it; empty if unknown.
-	Resolve(id string) string
-}
-
 const (
 	// maxOffered bounds the models an agent offers: one that runs on its own
 	// configuration offers its every provider's, which run past a few dozen.
@@ -85,15 +78,16 @@ func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) 
 	return out
 }
 
-// withFamilies sets each model's family from the prices in use, by the
-// model its id stands for.
-func (a *App) withFamilies(agent Agent, list []*apppb.Model) []*apppb.Model {
+// withFamilies sets each model's family from the prices in use, by its id;
+// the agent's default's by the model it stands for.
+func (a *App) withFamilies(list []*apppb.Model) []*apppb.Model {
 	c := a.prices.Load()
-	r, _ := as[Resolver](agent)
 	for _, m := range list {
 		name := m.GetId()
-		if r != nil {
-			name = cmp.Or(r.Resolve(name), name)
+		if name == "" && m.GetStandsFor() != "" {
+			if i := slices.IndexFunc(list, func(o *apppb.Model) bool { return o.GetId() != "" && o.GetName() == m.GetStandsFor() }); i >= 0 {
+				name = list[i].GetId()
+			}
 		}
 		m.Family = truncate(c.Family(name), maxModelText)
 	}

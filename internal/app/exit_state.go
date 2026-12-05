@@ -62,12 +62,6 @@ func (b exitAdapter) Models(ctx context.Context) map[string][]*apppb.Model {
 	}
 	return models
 }
-func (b exitAdapter) ResolveModel(agent, id string) string {
-	if r, ok := as[Resolver](b.a.agent(agent)); ok {
-		return r.Resolve(id)
-	}
-	return ""
-}
 func (b exitAdapter) Offered() []exit.Offered {
 	var out []exit.Offered
 	for _, o := range b.a.offeredNow() {

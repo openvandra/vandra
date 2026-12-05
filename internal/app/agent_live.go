@@ -105,7 +105,7 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 				if catalog == nil {
 					catalog = &apppb.PluginModels{}
 				}
-				catalog.Models = a.withFamilies(o.Agent, bounded(catalog.GetModels()))
+				catalog.Models = a.withFamilies(bounded(catalog.GetModels()))
 				catalog.OwnProviders = boundedOwnProviders(catalog.GetOwnProviders(), catalog.GetModels())
 				return []*apppb.PluginModels{catalog}, nil
 			}
@@ -121,7 +121,7 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 	} else if m, ok := as[Modeled](o.Agent); ok {
 		a.turns.Go(func() {
 			offerLoop(ctx, a, gen, m.Models, func(list []*apppb.Model) []*apppb.Model {
-				return a.withFamilies(o.Agent, bounded(list))
+				return a.withFamilies(bounded(list))
 			}, func(list []*apppb.Model) bool { return keepOffers(a.models, o.ID, list) })
 		})
 	}

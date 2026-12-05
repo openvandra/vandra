@@ -205,8 +205,12 @@ func fakeClaude() {
 				if effort == "" {
 					effort = "medium"
 				}
-				if applied == "stubborn" {
+				switch applied {
+				case "stubborn":
 					applied = "claude-other"
+				case "swift":
+					// An alias, as Claude Code resolves it.
+					applied = "model-swift"
 				}
 				f.write(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": msg.RequestID,
 					"response": map[string]any{"applied": map[string]any{"model": applied, "effort": effort}}}})

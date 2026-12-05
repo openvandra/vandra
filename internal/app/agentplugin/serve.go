@@ -42,7 +42,6 @@ const (
 	capSubagent      = "subagent"
 	capSubagentState = "subagent-state"
 	capEngine        = "engine"
-	capResolve       = "resolve"
 	capPermit        = "permission"
 	capInstall       = "installed"
 	capShared        = "shared"
@@ -283,14 +282,6 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			}
 			return nil, e.Release(ctx, in.GetSession())
 		}
-	case "resolve":
-		if r, ok := a.(app.Resolver); ok {
-			var in apppb.PluginResolve
-			if err := decode(params, &in); err != nil {
-				return nil, err
-			}
-			return &apppb.PluginResolved{Id: r.Resolve(in.GetId())}, nil
-		}
 	case "set-permission":
 		if pc, ok := a.(app.PermissionChanger); ok {
 			var in apppb.PluginSessionRef
@@ -451,8 +442,6 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(subagentState, capSubagentState)
 	_, engine := a.(app.Engine)
 	has(engine, capEngine)
-	_, resolve := a.(app.Resolver)
-	has(resolve, capResolve)
 	_, permit := a.(app.PermissionChanger)
 	has(permit, capPermit)
 	_, install := a.(app.Installed)

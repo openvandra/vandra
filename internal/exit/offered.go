@@ -13,9 +13,9 @@ import (
 const maxNamedModel = 128
 
 // offers refuses model unless agent, through engine's provider or its own
-// sign-in for nil, offers it. An agent's own list names models its own way,
-// as Claude Code's "opus" or its default, while its requests name the
-// model each stands for: either is offered.
+// sign-in for nil, offers it by that very id. An agent lists its models by
+// the ids its requests name, so none is translated: an alias it does not
+// list is refused like any other name.
 func (h Server) offers(ctx context.Context, agent string, engine *bridge.Provider, model string) error {
 	if engine != nil {
 		if !slices.Contains(engine.Models, model) {
@@ -27,9 +27,7 @@ func (h Server) offers(ctx context.Context, agent string, engine *bridge.Provide
 	if len(models) == 0 {
 		return noModels(agent)
 	}
-	if !slices.ContainsFunc(models, func(m *apppb.Model) bool {
-		return m.GetId() != "" && m.GetId() == model || h.Catalog.ResolveModel(agent, m.GetId()) == model
-	}) {
+	if !slices.ContainsFunc(models, func(m *apppb.Model) bool { return m.GetId() != "" && m.GetId() == model }) {
 		return notOffered(model)
 	}
 	return nil

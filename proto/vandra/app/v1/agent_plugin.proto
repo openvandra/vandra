@@ -34,7 +34,6 @@ import "vandra/app/v1/bridge.proto";
 //                     PluginSubagentResult
 //   serve           PluginServe, PluginEmpty             capability "engine"
 //   release         PluginRelease, PluginEmpty           capability "engine"
-//   resolve         PluginResolve, PluginResolved        capability "resolve"
 //   set-permission  PluginSessionRef, PluginEmpty        capability "permission"
 //   installed       PluginEmpty, PluginInstalled         capability "installed"
 //   elsewhere       PluginEmpty, PluginOutside           capability "shared"
@@ -557,17 +556,6 @@ message PluginRelease {
 message PluginBridgeEvent {
   string out = 1;
   BridgeEvent event = 2;
-}
-
-// PluginResolve names a model id to resolve from an alias.
-message PluginResolve {
-  string id = 1;
-}
-
-// PluginResolved is the model id an alias stood for when last listed, as
-// the prices know it; empty if unknown.
-message PluginResolved {
-  string id = 1;
 }
 
 // PluginInstalled names the program the agent runs as it is installed
