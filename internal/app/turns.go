@@ -289,6 +289,9 @@ func (a *App) turnProvider(tx state.Tx, s *apppb.Session) (_ *Provider, refused 
 	if gone {
 		return nil, "the provider this session uses was removed or no longer serves its agent: choose another", nil
 	}
+	if refused, err := a.exitDefault(tx, s); err != nil || refused != "" {
+		return nil, refused, err
+	}
 	off, err := ownOff(tx, s.GetAgent())
 	if err != nil || provider != nil || !off {
 		return provider, "", err

@@ -1,8 +1,10 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -24,5 +26,41 @@ func TestExitSessionChoosesOnlyOfferedModels(t *testing.T) {
 	asking.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id})
 	if s := asking.session(sidA); s.GetModel() != "synthetic-model" {
 		t.Fatalf("the default names %q", s.GetModel())
+	}
+}
+
+// A turn through an Exit with no model chosen asks for the Exit's own
+// default, not this Node's agent's; before the Exit has listed its models
+// the turn is refused rather than left to this Node's default.
+func TestATurnThroughAnExitAsksForTheExitsDefault(t *testing.T) {
+	f := exitHost(t)
+	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+	p := addRouterExit(t, f, asking)
+	if asking.app.cachedExitEngines(asking.ctx, p.ExitId) == nil {
+		t.Fatal("the Exit's offer was not listed")
+	}
+	s := asking.session(sidA)
+	s.Provider, s.Model = p.Id, ""
+	start := func() string {
+		t.Helper()
+		var refused string
+		if err := asking.srv.Update(asking.ctx, func(tx state.Tx) error {
+			var err error
+			refused, err = asking.app.exitDefault(tx, s)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return refused
+	}
+	if refused := start(); refused != "" || s.GetModel() != "synthetic-model" {
+		t.Fatalf("runs %q, refused %q", s.GetModel(), refused)
+	}
+	s.Model = ""
+	asking.app.exitDiscovery.mu.Lock()
+	delete(asking.app.exitDiscovery.entries, p.ExitId)
+	asking.app.exitDiscovery.mu.Unlock()
+	if refused := start(); !strings.Contains(refused, "has not said") || s.GetModel() != "" {
+		t.Fatalf("unlisted Exit runs %q, refused %q", s.GetModel(), refused)
 	}
 }
