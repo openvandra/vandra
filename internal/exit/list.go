@@ -40,6 +40,9 @@ func (q Lister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]by
 			}
 		}
 		out.Engines = slices.DeleteFunc(out.Engines, func(e *apppb.Engine) bool { return !e.Own && len(e.Providers) == 0 })
+		// Who borrows sees the plans of what it borrows, as a Node of the
+		// Network sees them in its mirrors.
+		out.Limits = q.Server.lentLimits(ctx, out)
 	}
 	return proto.Marshal(out)
 }

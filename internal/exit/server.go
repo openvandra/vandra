@@ -31,6 +31,8 @@ type Providers interface {
 }
 type Limits interface {
 	BridgeLimits(string, *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error
+	// Plans are the kept plan windows of the rows named, those it has.
+	Plans(context.Context, []string) []*apppb.ProviderLimits
 }
 type Catalog interface {
 	Models(context.Context) map[string][]*apppb.Model

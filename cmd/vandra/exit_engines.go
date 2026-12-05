@@ -41,6 +41,8 @@ type exitEngines struct {
 	states     map[string]exitAgentStatus
 	nodeHosted bool
 	policy     map[string]exit.LendingPolicy
+	// limits are the plans' windows its agents reported, by limits row id.
+	limits map[string]*apppb.ProviderLimits
 }
 
 func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {

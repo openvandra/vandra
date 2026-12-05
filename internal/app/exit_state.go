@@ -76,6 +76,23 @@ func (b exitAdapter) Offered() []exit.Offered {
 func (b exitAdapter) BridgeLimits(agent string, p *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
 	return b.a.bridgeLimits(agent, p)
 }
+func (b exitAdapter) Plans(ctx context.Context, ids []string) []*apppb.ProviderLimits {
+	var out []*apppb.ProviderLimits
+	_ = b.a.srv.Update(ctx, func(tx state.Tx) error {
+		for _, id := range ids {
+			row := &apppb.ProviderLimits{}
+			data, ok, err := tx.Get(limits, id)
+			if err != nil {
+				return err
+			}
+			if ok && proto.Unmarshal(data, row) == nil {
+				out = append(out, row)
+			}
+		}
+		return nil
+	})
+	return out
+}
 func (b exitAdapter) AnswersBridges(ctx context.Context, agent string) (bool, bool) {
 	return b.a.answersBridges(ctx, agent)
 }

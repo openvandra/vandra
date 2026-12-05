@@ -1295,8 +1295,13 @@ func (*ListEngines) Descriptor() ([]byte, []int) {
 }
 
 type Engines struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Engines       []*Engine              `protobuf:"bytes,1,rep,name=engines,proto3" json:"engines,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Engines []*Engine              `protobuf:"bytes,1,rep,name=engines,proto3" json:"engines,omitempty"`
+	// limits are, from an Exit, the current plan windows of what it lends:
+	// its agents' own sign-ins ("home:<agent>") and its account providers
+	// (their ids), each with only the lent agents' windows. Empty from a
+	// Network's own Node and from an Exit that reports none.
+	Limits        []*ProviderLimits `protobuf:"bytes,2,rep,name=limits,proto3" json:"limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1334,6 +1339,13 @@ func (*Engines) Descriptor() ([]byte, []int) {
 func (x *Engines) GetEngines() []*Engine {
 	if x != nil {
 		return x.Engines
+	}
+	return nil
+}
+
+func (x *Engines) GetLimits() []*ProviderLimits {
+	if x != nil {
+		return x.Limits
 	}
 	return nil
 }
@@ -1710,9 +1722,10 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\rReleaseBridge\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\"\r\n" +
-	"\vListEngines\":\n" +
+	"\vListEngines\"q\n" +
 	"\aEngines\x12/\n" +
-	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\"\x9d\x02\n" +
+	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\x125\n" +
+	"\x06limits\x18\x02 \x03(\v2\x1d.vandra.app.v1.ProviderLimitsR\x06limits\"\x9d\x02\n" +
 	"\x06Engine\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
@@ -1786,8 +1799,9 @@ var file_vandra_app_v1_bridge_proto_goTypes = []any{
 	(*EngineProvider)(nil),   // 19: vandra.app.v1.EngineProvider
 	(*OpenBridge)(nil),       // 20: vandra.app.v1.OpenBridge
 	(*BridgeOpened)(nil),     // 21: vandra.app.v1.BridgeOpened
-	(*Model)(nil),            // 22: vandra.app.v1.Model
-	(ProviderKind)(0),        // 23: vandra.app.v1.ProviderKind
+	(*ProviderLimits)(nil),   // 22: vandra.app.v1.ProviderLimits
+	(*Model)(nil),            // 23: vandra.app.v1.Model
+	(ProviderKind)(0),        // 24: vandra.app.v1.ProviderKind
 }
 var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
 	3,  // 0: vandra.app.v1.BridgeTurn.items:type_name -> vandra.app.v1.BridgeItem
@@ -1805,15 +1819,16 @@ var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
 	0,  // 12: vandra.app.v1.BridgeStop.reason:type_name -> vandra.app.v1.BridgeStopReason
 	1,  // 13: vandra.app.v1.BridgeError.kind:type_name -> vandra.app.v1.BridgeErrorKind
 	18, // 14: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
-	22, // 15: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
-	19, // 16: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
-	22, // 17: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
-	23, // 18: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	22, // 15: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
+	23, // 16: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
+	19, // 17: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
+	23, // 18: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
+	24, // 19: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_bridge_proto_init() }

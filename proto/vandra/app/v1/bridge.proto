@@ -185,6 +185,11 @@ message ListEngines {}
 
 message Engines {
   repeated Engine engines = 1;
+  // limits are, from an Exit, the current plan windows of what it lends:
+  // its agents' own sign-ins ("home:<agent>") and its account providers
+  // (their ids), each with only the lent agents' windows. Empty from a
+  // Network's own Node and from an Exit that reports none.
+  repeated ProviderLimits limits = 2;
 }
 
 // Engine is an agent that answers bridges, with its own sign-in or with any

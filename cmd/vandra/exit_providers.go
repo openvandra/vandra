@@ -51,10 +51,6 @@ func (e *exitEngines) Stored(context.Context) []*apppb.Provider {
 	}
 	return out
 }
-func (e *exitEngines) BridgeLimits(string, *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
-	return nil
-}
-
 func validExitProvider(entry exitProvider) bool {
 	p := entry.Provider
 	if entry.Agent != "claude" && entry.Agent != "codex" || !exit.ValidProviderID(p.ID) || !keywire.ValidName(p.Name) || p.Name == "" || p.SecretFile == "" || len(p.Models) > 32 {
