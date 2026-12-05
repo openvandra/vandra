@@ -162,6 +162,12 @@ func (a *App) step(ctx context.Context, id string) error {
 				}
 				return a.failStarting(tx, s, q, refusal.Message)
 			}
+			if refused, err := a.exitDefault(tx, s); err != nil || refused != "" {
+				if err != nil {
+					return err
+				}
+				return a.failStarting(tx, s, q, refused)
+			}
 			provider, refused, err := a.turnProvider(tx, s)
 			if err != nil {
 				return err
@@ -288,9 +294,6 @@ func (a *App) turnProvider(tx state.Tx, s *apppb.Session) (_ *Provider, refused 
 	}
 	if gone {
 		return nil, "the provider this session uses was removed or no longer serves its agent: choose another", nil
-	}
-	if refused, err := a.exitDefault(tx, s); err != nil || refused != "" {
-		return nil, refused, err
 	}
 	off, err := ownOff(tx, s.GetAgent())
 	if err != nil || provider != nil || !off {

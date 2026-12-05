@@ -19,6 +19,10 @@ func (a *App) exitDefault(tx state.Tx, s *apppb.Session) (refused string, _ erro
 		return "", nil
 	}
 	p, err := loadProvider(tx, s.GetProvider())
+	if isNotFound(err) {
+		// Gone: the turn fails as for any provider gone.
+		return "", nil
+	}
 	if err != nil || p.GetExitId() == "" {
 		return "", err
 	}
@@ -28,6 +32,7 @@ func (a *App) exitDefault(tx state.Tx, s *apppb.Session) (refused string, _ erro
 		return rejection.Message, nil
 	}
 	if err == nil && s.GetModel() == "" {
+		a.askExitModels(p.GetExitId())
 		return "the Exit has not said yet which models it offers: try again shortly", nil
 	}
 	return "", err
@@ -57,4 +62,17 @@ func (a *App) exitOffered(p *apppb.Provider) (list []*apppb.Model, known bool) {
 		list = append(list, &apppb.Model{Id: id})
 	}
 	return list, true
+}
+
+// askExitModels has Exit id listed again soon, without waiting for it.
+func (a *App) askExitModels(id string) {
+	d := &a.exitDiscovery
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.refresh != nil {
+		select {
+		case d.refresh <- id:
+		default:
+		}
+	}
 }
