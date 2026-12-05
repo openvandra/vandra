@@ -236,11 +236,12 @@ describe("typed model ids", () => {
     expect(customTarget({ group: viaRelay!.id }, here)).toEqual({ agent: "a", provider: "r" });
   });
 
-  it("go to the current choice's source under no group only on its machine", () => {
+  it("go to the current choice's source under no group only on this machine, never a bridge", () => {
     const bridged = { bridge: { node: "n", engine: "c", engineProvider: "" } };
     expect(customTarget({}, here)).toEqual(here);
-    expect(customTarget({ place: "n" }, bridged, "n")).toEqual(bridged);
-    expect(customTarget({ place: "m" }, bridged, "n")).toBe(undefined);
+    expect(customTarget({ place: "here" }, here, "here")).toEqual(here);
+    expect(customTarget({ place: "n" }, here, "here")).toBe(undefined);
+    expect(customTarget({ place: "n" }, bridged, "n")).toBe(undefined);
     // Typed in another agent's scope: its own sign-in, on this machine,
     // not on the machine the current choice bridges to.
     expect(typedTarget({ scope: "b", place: "n" }, "a", bridged, "here")).toBe(undefined);
@@ -248,6 +249,6 @@ describe("typed model ids", () => {
       agent: "b",
       provider: "",
     });
-    expect(typedTarget({ place: "n" }, "a", bridged, "here")).toEqual(bridged);
+    expect(typedTarget({ place: "n" }, "a", bridged, "here")).toBe(undefined);
   });
 });

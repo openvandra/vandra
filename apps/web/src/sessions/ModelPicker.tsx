@@ -324,33 +324,34 @@ function fromScoped(id: string): { scope?: string; id: string } {
   return at < 0 ? { id } : { scope: id.slice(0, at), id: id.slice(at + 1) };
 }
 
-// A source a typed model id goes to: an agent's provider or own sign-in,
-// or a machine's agent to bridge to.
-export type CustomTarget = { agent: string; provider: string } | { bridge: Bridge };
+// A source a typed model id goes to: an agent's provider or own sign-in
+// on this machine.
+export type LocalTarget = { agent: string; provider: string };
+
+// The current choice's source: one on this machine, or a machine's agent
+// it bridges to.
+export type CustomTarget = LocalTarget | { bridge: Bridge };
 
 // customTarget is where a model id typed into the picker goes: the source
 // of the group it was typed under; under none, the current choice's
 // source if it is on the machine shown: a bridge's machine, else this
-// one (`here`).
+// one (`here`). Never a bridge: one runs only the ids its machine offers,
+// each listed.
 export function customTarget(
   place: ModelCustomPlace,
   current: CustomTarget,
   here?: string,
-): CustomTarget | undefined {
-  const at = "bridge" in current ? current.bridge.node : here;
+): LocalTarget | undefined {
   if (place.group === undefined)
-    return place.place === undefined || place.place === at ? current : undefined;
+    return "bridge" in current || (place.place !== undefined && place.place !== here)
+      ? undefined
+      : current;
   const group = fromScoped(place.group).id;
-  const bridged = fromBridgePick(group);
-  const [agent = "", pick = ""] = (bridged?.rest ?? group).split(AGENT);
-  // A group's id ends with its source; the bridge chosen's, before its
-  // machine has said, is its model's.
+  if (fromBridgePick(group)) return undefined;
+  const [agent = "", pick = ""] = group.split(AGENT);
   const source = fromPickId(pick).provider;
   const provider = source === "own" ? "" : source;
-  if (!agent) return undefined;
-  return bridged
-    ? { bridge: { node: bridged.node, engine: agent, engineProvider: provider } }
-    : { agent, provider };
+  return agent ? { agent, provider } : undefined;
 }
 
 // typedTarget is where a model id typed in scope `at.scope` goes: as
@@ -362,14 +363,14 @@ export function typedTarget(
   agent: string,
   current: CustomTarget,
   here: string,
-): CustomTarget | undefined {
+): LocalTarget | undefined {
   const runner = at.scope ?? agent;
   return customTarget(at, runner === agent ? current : { agent: runner, provider: "" }, here);
 }
 
 // A typed model id the picker could not place: the dialog asks to confirm
 // it for a source, the machine's first.
-type Other = { target: CustomTarget; agent: string; name: string; id: string };
+type Other = { target: LocalTarget; name: string; id: string };
 
 // sectionsOpen says which agents' sections of the groups shown are open:
 // as agentFolds has them, then as the reader folded or opened them.
@@ -643,20 +644,13 @@ export function ModelPicker({
       });
     }
   };
-  const canChooseTarget = (target: CustomTarget) =>
-    "bridge" in target
-      ? Boolean(target.bridge.engineProvider) ||
-        !machineOf(target.bridge.node)?.agents?.some(
-          (a) => a.id === target.bridge.engine && a.ownOff,
-        )
-      : Boolean(target.provider) || !choosing.some((a) => a.id === target.agent && a.ownOff);
-  const chooseModel = (target: CustomTarget, id: string, runner: string) => {
+  const canChooseTarget = (target: LocalTarget) =>
+    Boolean(target.provider) || !choosing.some((a) => a.id === target.agent && a.ownOff);
+  const chooseModel = (target: LocalTarget, id: string) => {
     if (!canChooseTarget(target)) return;
-    if ("bridge" in target) return void bridgeTo(target.bridge, id, runner);
     say({ provider: target.provider, model: id, effort: "" }, target.agent);
   };
-  const targetName = (target: CustomTarget) => {
-    if ("bridge" in target) return bridgeLabel(target.bridge);
+  const targetName = (target: LocalTarget) => {
     const to = choosing.find((a) => a.id === target.agent);
     const provider = providers.find((p) => p.id === target.provider);
     return [to?.name || target.agent, provider?.name].filter(Boolean).join(" · ");
@@ -668,13 +662,13 @@ export function ModelPicker({
     if (!modelId.test(id)) return;
     const runner = at.scope ?? agent.id;
     const target = typedTarget(at, agent.id, currentTarget, here);
-    if (target && canChooseTarget(target)) return chooseModel(target, id, runner);
+    if (target && canChooseTarget(target)) return chooseModel(target, id);
     for (const group of groups) {
       if (scopes && group.scope !== runner) continue;
       if (at.place !== undefined && group.place !== at.place) continue;
       const guess = customTarget({ group: group.id }, currentTarget);
       if (!guess || !canChooseTarget(guess)) continue;
-      setOther({ target: guess, agent: runner, name: targetName(guess), id });
+      setOther({ target: guess, name: targetName(guess), id });
       break;
     }
   };
@@ -817,7 +811,7 @@ export function ModelPicker({
         onOpenChange={(open) => !open && setOther(undefined)}
         agent={other?.name ?? ""}
         value={other?.id ?? ""}
-        onChoose={(id) => other && chooseModel(other.target, id, other.agent)}
+        onChoose={(id) => other && chooseModel(other.target, id)}
       />
     </>
   );

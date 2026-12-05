@@ -77,12 +77,16 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if who == "" {
 		who = caller.Node
 	}
+	model, unlisted := engineModel(p, turn.GetModel())
+	if unlisted != nil {
+		return send(bridgeError(unlisted.Kind, unlisted.Error()))
+	}
 	key := bridgeconv.RunKey(who, providerKey(p), turn)
 	settings := bridgeconv.Settings(turn)
 	r, input, err := a.bridgeRuns().Claim(ctx, key, caller.Session, turn,
 		func(r *run) bool { return r.settings == settings },
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
-			r, input, err := a.startRun(ctx, caller, p, turn)
+			r, input, err := a.startRun(ctx, caller, p, turn, model)
 			if err == nil {
 				r.settings = settings
 			}
@@ -130,7 +134,7 @@ func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 }
 
 // startRun starts an ephemeral Claude Code with the caller's conversation.
-func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn) (*run, bridgeconv.Input, error) {
+func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model string) (*run, bridgeconv.Input, error) {
 	a.mu.Lock()
 	if a.Engine != "" {
 		if err := os.MkdirAll(a.Engine, 0o700); err != nil {
@@ -143,7 +147,7 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 	if err != nil {
 		return nil, bridgeconv.Input{}, err
 	}
-	r := &run{claude: newID(), dir: dir, model: engineModel(p, turn.GetModel()), windows: &a.windows}
+	r := &run{claude: newID(), dir: dir, model: model, windows: &a.windows}
 	work, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		r.close()
@@ -209,7 +213,7 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 	}
 	// Within this process: a run ends with the Node, its requester's
 	// conversation resuming it in another.
-	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, system, appended, r.claude, from), env, work, tools, true)
+	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, from), env, work, tools, true)
 	if err != nil {
 		return fail(err)
 	}
@@ -222,7 +226,7 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 }
 
 // engineArgs starts session, optionally forking the caller's seed record.
-func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, system string, appended bool, session, from string) []string {
+func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session, from string) []string {
 	// The user's hooks are for their own sessions, not this one.
 	settings := providerSettings(p)
 	settings["disableAllHooks"] = true
@@ -262,8 +266,8 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, system string, appended
 	default:
 		args = append(args, "--resume", from, "--fork-session", "--session-id", session, "--system-prompt-snapshot", "off")
 	}
-	if m := engineModel(p, turn.GetModel()); m != "" {
-		args = append(args, "--model", m)
+	if model != "" {
+		args = append(args, "--model", model)
 	}
 	if e := turn.GetEffort(); e != "" {
 		args = append(args, "--effort", e)
@@ -271,27 +275,34 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, system string, appended
 	return args
 }
 
-// engineModel is the model to answer with: one p offers, the one asked if
-// it is among them; else the one asked if Claude Code could take it as its
-// own; else Claude Code's choice.
-func engineModel(p *app.Provider, asked string) string {
-	if p != nil && len(p.Models) != 0 {
+// engineModel is the model to answer with: the one asked, exactly, if p
+// lists it, or for p's sign-in or a provider listing none, if Claude Code
+// can take it; refused otherwise. Only none asked takes a default: p's
+// first, else Claude Code's own.
+func engineModel(p *app.Provider, asked string) (string, *bridgeconv.Refusal) {
+	switch {
+	case p != nil && len(p.Models) != 0 && asked == "":
+		return p.Models[0], nil
+	case p != nil && len(p.Models) != 0:
 		if slices.Contains(p.Models, asked) {
-			return asked
+			return asked, nil
 		}
-		return p.Models[0]
+		return "", bridgeconv.Unlisted("provider "+p.Name, asked)
+	case asked == "":
+		return "", nil
+	case validModelArg(asked) && (p != nil || strings.HasPrefix(asked, "claude-")):
+		return asked, nil
+	case p != nil:
+		return "", bridgeconv.Unlisted("provider "+p.Name, asked)
 	}
-	if validModelArg(asked) {
-		return asked
-	}
-	return ""
+	return "", bridgeconv.Unlisted("Claude Code's own sign-in", asked)
 }
 
-// validModelArg keeps a model the requester named to one Claude Code could
-// take as its own.
+// validModelArg keeps a model the requester named to one Claude Code
+// could take as an argument.
 func validModelArg(m string) bool {
-	return strings.HasPrefix(m, "claude-") && len(m) <= 128 && !strings.ContainsFunc(m, func(c rune) bool {
-		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._[]", c)
+	return m != "" && len(m) <= 128 && m[0] != '-' && !strings.ContainsFunc(m, func(c rune) bool {
+		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._[]/:@", c)
 	})
 }
 

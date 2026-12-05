@@ -420,12 +420,36 @@ func TestEngineAsksToCompactWhatItsModelCannotHold(t *testing.T) {
 	}
 }
 
-// The long context travels as the id picked, "X[1m]", and the engine's
-// Claude Code is started with it as it is: Claude Code asks its API for
-// X with the long-context beta.
-func TestEngineStartsClaudeCodeWithTheLongContextAsPicked(t *testing.T) {
-	args := engineArgs(nil, &apppb.BridgeTurn{Model: "claude-x-1[1m]"}, "system", false, "session", "")
-	if !strings.Contains(strings.Join(args, " "), "--model claude-x-1[1m]") {
-		t.Fatalf("args %q", args)
+// A model asked runs exactly as named, a long-context "[1m]" id as it is,
+// or the turn is refused; only none asked takes a default.
+func TestEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
+	listing := &app.Provider{Name: "Endpoint", Models: []string{"claude-a-1", "claude-b-1"}}
+	open := &app.Provider{Name: "Open"}
+	for _, c := range []struct {
+		p           *app.Provider
+		asked, want string
+		refusal     string
+	}{
+		{p: listing, asked: "claude-b-1", want: "claude-b-1"},
+		{p: listing, asked: "", want: "claude-a-1"},
+		{p: listing, asked: "claude-c-1", refusal: "provider Endpoint does not list model claude-c-1"},
+		{p: open, asked: "glm-4.6", want: "glm-4.6"},
+		{p: nil, asked: "claude-x-1[1m]", want: "claude-x-1[1m]"},
+		{p: nil, asked: "", want: ""},
+		{p: nil, asked: "gpt-5", refusal: "Claude Code's own sign-in does not list model gpt-5"},
+		{p: nil, asked: "--settings", refusal: "does not list model --settings"},
+	} {
+		got, refused := engineModel(c.p, c.asked)
+		switch {
+		case c.refusal == "" && (refused != nil || got != c.want):
+			t.Errorf("%q: got %q, %v; want %q", c.asked, got, refused, c.want)
+		case c.refusal != "" && (refused == nil || !strings.Contains(refused.Error(), c.refusal) || refused.Kind != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED):
+			t.Errorf("%q: got %q, %v; want refusal %q", c.asked, got, refused, c.refusal)
+		}
+	}
+	// The refusal is the turn's answer, as the requester's agent shows it.
+	got := serve(t, newEngine(t), &apppb.BridgeTurn{Model: "gpt-5", Items: []*apppb.BridgeItem{user("hello")}})
+	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED || !strings.Contains(got.err.GetMessage(), "does not list model gpt-5") || got.text != "" {
+		t.Fatalf("answer %+v", got)
 	}
 }

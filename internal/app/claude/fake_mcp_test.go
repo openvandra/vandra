@@ -43,6 +43,8 @@ func (f *fake) initialize(id string, raw json.RawMessage) {
 		"response": map[string]any{"account": json.RawMessage(os.Getenv("VANDRA_FAKE_ACCOUNT")), "models": []any{
 			map[string]any{"value": "default", "resolvedModel": "model-swift", "displayName": "Default", "supportedEffortLevels": []string{"low", "medium", "high"}},
 			map[string]any{"value": "swift", "resolvedModel": "model-swift", "displayName": "Swift", "description": "A synthetic model", "supportedEffortLevels": []string{"low", "medium", "high"}},
+			// The small model its background requests name: offered as any other.
+			map[string]any{"value": "haiku", "resolvedModel": "model-haiku", "displayName": "Haiku"},
 			// Rows with no one model to name: never listed.
 			map[string]any{"value": "opusplan", "resolvedModel": "model-swift", "displayName": "Plan"},
 			map[string]any{"value": "__MIX_ROW__", "resolvedModel": "__MIX_ROW__", "displayName": "Mix"},

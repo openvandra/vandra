@@ -35,7 +35,7 @@ func TestModelsAndCommandsShareProbe(t *testing.T) {
 			if !reflect.DeepEqual(commands, initCommands()) {
 				t.Fatalf("commands %v", commands)
 			}
-			if len(models) != 2 || models[0].GetId() != "" || models[0].GetStandsFor() != "Swift" || models[0].GetDefaultEffort() != "medium" ||
+			if len(models) != 3 || models[0].GetId() != "" || models[0].GetStandsFor() != "Swift" || models[0].GetDefaultEffort() != "medium" ||
 				models[1].GetId() != "model-swift" || models[1].GetDefaultEffort() != "low" {
 				t.Fatalf("models %v", models)
 			}

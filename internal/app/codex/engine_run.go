@@ -95,18 +95,29 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 	withProvider(params, p)
 	// A provider's own models are the only ones it may know; Codex's list
 	// is of its own sign-in's.
+	// A model asked runs as named or not at all; only none asked takes a
+	// default: the provider's first, else Codex's configured one.
 	var model *nativeModel
+	asked := turn.GetModel()
 	switch {
-	case p != nil && len(p.Models) != 0:
+	case p != nil && len(p.Models) != 0 && asked == "":
 		params["model"] = p.Models[0]
-		if slices.Contains(p.Models, turn.GetModel()) {
-			params["model"] = turn.GetModel()
+	case p != nil && len(p.Models) != 0:
+		if !slices.Contains(p.Models, asked) {
+			return fail(bridgeconv.Unlisted("provider "+p.Name, asked))
 		}
-	case turn.GetModel() != "" && modelNamed(r.p.models, turn.GetModel()) != nil:
-		model = modelNamed(r.p.models, turn.GetModel())
-		params["model"] = model.Model
-	default:
+		params["model"] = asked
+	case asked == "":
 		model = modelNamed(r.p.models, cfg.Config.Model)
+	case p != nil:
+		// A provider that lists none is asked for what is named.
+		model = modelNamed(r.p.models, asked)
+		params["model"] = asked
+	default:
+		if model = modelNamed(r.p.models, asked); model == nil {
+			return fail(bridgeconv.Unlisted("Codex's own sign-in", asked))
+		}
+		params["model"] = model.Model
 	}
 	if model != nil {
 		for _, e := range model.Efforts {

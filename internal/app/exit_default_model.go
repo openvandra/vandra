@@ -6,27 +6,28 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// exitDefaultModel is the model Exit bridge p offers first, as the Exit
-// last listed it, "" if not yet listed: its provider's first, or for its agent's
-// own sign-in the one its default stands for. A session through an Exit names it
-// rather than leave the model to its own agent, whose default the Exit may
-// not offer.
-func (a *App) exitDefaultModel(p *apppb.Provider) string {
+// exitOffered is what Exit bridge p offers, as the Exit last listed it:
+// its agent's own sign-in's models, or its provider's ids; not known
+// until listed.
+func (a *App) exitOffered(p *apppb.Provider) (list []*apppb.Model, known bool) {
 	d := &a.exitDiscovery
 	d.mu.Lock()
 	engines := d.entries[p.GetExitId()].engines
 	d.mu.Unlock()
 	i := slices.IndexFunc(engines.GetEngines(), func(e *apppb.Engine) bool { return e.GetAgent() == p.GetEngine() })
 	if i < 0 {
-		return ""
+		return nil, false
 	}
 	e := engines.GetEngines()[i]
 	if p.GetEngineProvider() == "" {
-		return namedDefault(e.GetModels())
+		return e.GetModels(), true
 	}
 	j := slices.IndexFunc(e.GetProviders(), func(x *apppb.EngineProvider) bool { return x.GetId() == p.GetEngineProvider() })
-	if j < 0 || len(e.GetProviders()[j].GetModels()) == 0 {
-		return ""
+	if j < 0 {
+		return nil, false
 	}
-	return e.GetProviders()[j].GetModels()[0]
+	for _, id := range e.GetProviders()[j].GetModels() {
+		list = append(list, &apppb.Model{Id: id})
+	}
+	return list, true
 }

@@ -542,3 +542,43 @@ func engineTestProvider(t *testing.T, a *Agent) *app.Provider {
 	}
 	return &app.Provider{ID: "test", Name: "Test", BaseURL: base, SecretFile: secret, Models: []string{"fake-model"}}
 }
+
+// A model asked runs as named or the turn is refused, as the requester's
+// agent shows it, before the model is asked anything; only none asked
+// takes the provider's default.
+func TestRealEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
+	model := &engineModel{}
+	a := realAgentWithModel(t, model.serve)
+	p := engineTestProvider(t, a)
+	for _, c := range []struct {
+		p       *app.Provider
+		asked   string
+		refusal string
+	}{
+		{p: p, asked: "other-model", refusal: "provider Test does not list model other-model"},
+		{p: nil, asked: "other-model", refusal: "Codex's own sign-in does not list model other-model"},
+	} {
+		var refused *apppb.BridgeError
+		turn := &apppb.BridgeTurn{Conversation: "refused", Model: c.asked, Items: []*apppb.BridgeItem{bridgeUser("hello")}}
+		err := a.Serve(t.Context(), app.BridgeCaller{Node: "node-a", Session: "session-r"}, c.p, turn, func(e *apppb.BridgeEvent) error {
+			if e.GetError() != nil {
+				refused = e.GetError()
+			}
+			return nil
+		})
+		if err != nil || refused.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED || !strings.Contains(refused.GetMessage(), c.refusal) {
+			t.Fatalf("%s: err %v, refusal %v", c.refusal, err, refused)
+		}
+	}
+	if n := len(model.snapshot()); n != 0 {
+		t.Fatalf("a refused turn reached the model: %d requests", n)
+	}
+	engineServeWithProvider(t, a, "session-d", &apppb.BridgeTurn{Conversation: "default", Items: []*apppb.BridgeItem{bridgeUser("hello")}}, p)
+	requests := model.snapshot()
+	var body struct {
+		Model string `json:"model"`
+	}
+	if len(requests) == 0 || json.Unmarshal([]byte(requests[len(requests)-1].body), &body) != nil || body.Model != "fake-model" {
+		t.Fatalf("the default asked %q", body.Model)
+	}
+}

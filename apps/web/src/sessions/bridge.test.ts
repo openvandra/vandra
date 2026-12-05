@@ -166,20 +166,16 @@ describe("bridges", () => {
     expect(bridgeGroups([machine])[0]?.label).toBe("Codex");
   });
 
-  it("takes a typed model id for the machine's agent and provider it was typed under", () => {
+  it("takes no typed model id for a machine's agent: a bridge runs only what it offers", () => {
     const [own, viaOr] = bridgeGroups([
       { node: "n2", name: "Tower", engines: [codex], limits: new Map() },
     ]);
     const here = { agent: "claude", provider: "" };
-    expect(customTarget({ group: own!.id }, here)).toEqual({
-      bridge: { node: "n2", engine: "codex", engineProvider: "" },
-    });
-    expect(customTarget({ group: viaOr!.id }, here)).toEqual({
-      bridge: { node: "n2", engine: "codex", engineProvider: "or" },
-    });
-    // The bridge chosen, before its machine has listed it.
+    expect(customTarget({ group: own!.id }, here)).toBe(undefined);
+    expect(customTarget({ group: viaOr!.id }, here)).toBe(undefined);
     const bridge = { node: "n3", engine: "claude", engineProvider: "p" };
-    expect(customTarget({ group: bridgeValue(bridge, "x") }, here)).toEqual({ bridge });
+    expect(customTarget({ group: bridgeValue(bridge, "x") }, here)).toBe(undefined);
+    expect(customTarget({}, { bridge })).toBe(undefined);
   });
 
   it("names the bridge chosen by this machine's agent before its machine answers", () => {

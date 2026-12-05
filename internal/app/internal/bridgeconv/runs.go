@@ -30,6 +30,19 @@ type Refusal struct {
 
 func (e *Refusal) Error() string { return e.Msg }
 
+// maxNamedModel bounds the requester's model name echoed in a refusal.
+const maxNamedModel = 128
+
+// Unlisted refuses a turn naming a model by, its engine's provider or
+// sign-in, does not list: a model picked runs as named or not at all; only
+// none picked takes a default.
+func Unlisted(by, model string) *Refusal {
+	if len(model) > maxNamedModel {
+		model = model[:maxNamedModel]
+	}
+	return &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Msg: by + " does not list model " + model}
+}
+
 // Run is an engine's live answer to one bridged conversation.
 type Run interface {
 	Conv() *Conversation

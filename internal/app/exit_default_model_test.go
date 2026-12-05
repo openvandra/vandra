@@ -6,25 +6,23 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// A session through an Exit with no model chosen names one the Exit
-// offers, not its own agent's default, which the Exit may refuse.
-func TestExitDefaultModelIsOffered(t *testing.T) {
-	a := &App{}
-	a.exitDiscovery.entries = map[string]exitDiscoveryEntry{"exit": {engines: &apppb.Engines{Engines: []*apppb.Engine{{
-		Agent:     "synthetic",
-		Own:       true,
-		Models:    []*apppb.Model{{Id: "", StandsFor: "Small"}, {Id: "large", Name: "Large"}, {Id: "small", Name: "Small"}},
-		Providers: []*apppb.EngineProvider{{Id: "endpoint", Models: []string{"endpoint-model"}}, {Id: "unnamed"}},
-	}}}}}
-	for _, c := range []struct{ engine, provider, want string }{
-		{"synthetic", "", "small"},
-		{"synthetic", "endpoint", "endpoint-model"},
-		{"synthetic", "unnamed", ""},
-		{"other", "", ""},
-	} {
-		p := &apppb.Provider{ExitId: "exit", Engine: c.engine, EngineProvider: c.provider}
-		if got := a.exitDefaultModel(p); got != c.want {
-			t.Errorf("%s/%s: got %q, want %q", c.engine, c.provider, got, c.want)
-		}
+// A session through an Exit chooses only among the ids the Exit offers:
+// another is refused, and none chosen names the Exit's own first rather
+// than leave it to this Node's agent, whose default the Exit may refuse.
+func TestExitSessionChoosesOnlyOfferedModels(t *testing.T) {
+	f := exitHost(t)
+	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+	p := addRouterExit(t, f, asking)
+	if asking.app.cachedExitEngines(asking.ctx, p.ExitId) == nil {
+		t.Fatal("the Exit's offer was not listed")
+	}
+	asking.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-not-offered"})
+	asking.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-x"})
+	if s := asking.session(sidA); s.GetModel() != "claude-x" || s.GetCustomModel() {
+		t.Fatalf("session runs %q, custom %v", s.GetModel(), s.GetCustomModel())
+	}
+	asking.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id})
+	if s := asking.session(sidA); s.GetModel() != "synthetic-model" {
+		t.Fatalf("the default names %q", s.GetModel())
 	}
 }
