@@ -26,6 +26,9 @@ export type Phase =
   // its Nodes up at.
   | { kind: "unpaired"; error?: string; refused?: true; wrongPassword?: true; relay?: string }
   | { kind: "save-failed"; error: string; retry: () => Promise<Phase> }
+  // load-failed: the device this browser keeps could not be read; it is
+  // not taken for none, which would offer to pair over it.
+  | { kind: "load-failed"; error: string }
   // home-screen: an invite opened in an iOS browser, kept for the Home
   // Screen app to pair with, unless the person pairs this browser.
   | { kind: "home-screen"; pairHere: () => Promise<Phase> }
@@ -57,7 +60,8 @@ export async function setUp(
     });
     return oidcSetup;
   }
-  const device = await loadDevice().catch(() => undefined);
+  const kept = await loadKept();
+  const device = "device" in kept ? kept.device : undefined;
   if (invite) {
     const os = browserOS(platform(), navigator.userAgent);
     if (keepForHomeScreen(os, inHomeScreen(), invite)) {
@@ -66,8 +70,31 @@ export async function setUp(
     }
     return openInvite(invite, device, onPairing, signal);
   }
+  if ("error" in kept) return { kind: "load-failed", error: kept.error };
   if (!device) return { kind: "unpaired" };
   return openKnown(device);
+}
+
+// Opening the browser's storage can fail for a moment, as WebKit's does
+// while an app comes back to the foreground: it is tried again before a
+// failure is said.
+const loadTries = 3;
+const loadWaitMs = 500;
+
+// loadKept is the device this browser keeps, undefined only where it keeps
+// none, or why it could not be read. An invite pairs over a device that
+// cannot be read: one that is lost for good is left behind so.
+export async function loadKept(
+  wait = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+): Promise<{ device: Device | undefined } | { error: string }> {
+  for (let i = 1; ; i++) {
+    try {
+      return { device: await loadDevice() };
+    } catch (e) {
+      if (i === loadTries) return { error: (e as Error).message };
+      await wait(loadWaitMs * i);
+    }
+  }
 }
 
 async function openOIDC(

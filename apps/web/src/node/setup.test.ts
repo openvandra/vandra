@@ -4,7 +4,7 @@ import { DOMAIN, encode, formatInvite, twinLink } from "@vandra/app";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as app from "./appDevice.ts";
 import * as devices from "./device.ts";
-import { knock, setUp } from "./setup.ts";
+import { knock, loadKept, setUp } from "./setup.ts";
 
 vi.mock("@bowl42/keywire/nodekit", async (original) => ({
   ...(await original<typeof import("@bowl42/keywire/nodekit")>()),
@@ -217,5 +217,27 @@ it("opens an admitted stored device on its invite without making another key", a
   vi.spyOn(f.device, "standing").mockReturnValue("ok");
   vi.spyOn(devices, "loadDevice").mockResolvedValue(f.device);
   expect(await setUp(vi.fn())).toEqual({ kind: "ready", device: f.device });
+  expect(kit.pairDevice).not.toHaveBeenCalled();
+});
+
+it("keeps a device its storage fails to read for a moment, and never offers to pair over it", async () => {
+  vi.stubGlobal("location", { hash: "" });
+  const f = await paired();
+  vi.spyOn(f.device, "standing").mockReturnValue("ok");
+  const lost = new Error("Connection to Indexed Database server lost");
+  const load = vi
+    .spyOn(devices, "loadDevice")
+    .mockRejectedValueOnce(lost)
+    .mockResolvedValue(f.device);
+  expect(await loadKept(async () => {})).toEqual({ device: f.device });
+  load.mockReset().mockRejectedValue(lost);
+  vi.useFakeTimers();
+  try {
+    const phase = setUp(vi.fn());
+    await vi.runAllTimersAsync();
+    expect(await phase).toEqual({ kind: "load-failed", error: lost.message });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(kit.pairDevice).not.toHaveBeenCalled();
 });

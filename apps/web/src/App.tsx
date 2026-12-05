@@ -1,5 +1,6 @@
 import {
   lazy,
+  type ReactNode,
   Suspense,
   useCallback,
   useEffect,
@@ -119,6 +120,13 @@ export function App() {
       return <Notice text={t("pair.removed")} />;
     case "expired":
       return <Notice text={t("pair.expired")} />;
+    case "load-failed":
+      // Reading the device again on reload, as WebKit's storage needs.
+      return (
+        <Notice text={t("app.openFailed")}>
+          <Button onClick={() => location.reload()}>{t("pair.retry")}</Button>
+        </Notice>
+      );
     case "save-failed":
       return <SaveFailed phase={phase} onPhase={setPhase} />;
     case "home-screen":
@@ -212,7 +220,7 @@ function WaitingForApproval({
 }
 
 // Notice is a device that could not get in, out in the rain.
-function Notice({ text }: { text: string }) {
+function Notice({ text, children }: { text: string; children?: ReactNode }) {
   const own = useOwnIcon();
   return (
     <div
@@ -223,6 +231,7 @@ function Notice({ text }: { text: string }) {
         <p className="text-muted-foreground text-sm" role="status">
           {text}
         </p>
+        {children}
       </div>
     </div>
   );
