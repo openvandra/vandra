@@ -297,6 +297,8 @@ describe("projects", () => {
     expect(sessionStatus(running, new Set())).toBe("running");
     expect(sessionStatus(session("f", "/w", 1, { lastTurn: failed }), waiting)).toBe("error");
     expect(sessionStatus(session("i", "/w", 1), waiting)).toBeUndefined();
+    const tasked = session("b", "/w", 1, { background: [{ task: "t", call: "c" }] });
+    expect(sessionStatus(tasked, new Set())).toBe("running");
   });
 
   it("are named after the first line of the first message", () => {

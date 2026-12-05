@@ -21,7 +21,9 @@ export type Project = AppSidebarProject & { conversations: AppConversation[] };
 
 export function sessionStatus(s: Session, waiting: Set<string>): ConversationStatus | undefined {
   if (waiting.has(s.id)) return "waiting";
-  if (sessionRunning(s)) return "running";
+  // A task its agent left running is work still under way, though no
+  // turn runs: the conversation shows it running, and so does its row.
+  if (sessionRunning(s) || s.background.length > 0) return "running";
   if (s.lastTurn?.status === TurnStatus.FAILED) return "error";
   return undefined;
 }
