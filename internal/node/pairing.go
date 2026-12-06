@@ -51,6 +51,7 @@ func newPairingHub(waiting *pairings, password *entry, devs *devices, log *slog.
 	}
 	wrapped := h.gate.Wrap(h.answered)
 	h.approve = func(ctx context.Context, p keywire.Pairing) keywire.Approval {
+		logPairingAsked(ctx, h.log, p)
 		if p.Method == keywire.PairKnock {
 			if id, subject, allow := h.admission.verify(ctx, p); allow {
 				h.log.Info("let in by admission plugin", "plugin", id, "key", p.Key.String())

@@ -140,6 +140,7 @@ type nodeEnrollmentOrigin struct{}
 func pairingWebSocket(network *keywire.Network, local func(*http.Request) bool, trusted trustedPairingHosts) http.Handler {
 	knocks := network.Knocks()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = withPairingVia(r)
 		if local(r) {
 			ctx := context.WithValue(r.Context(), pairingOrigin{}, r.Header.Get("Origin"))
 			if pairingOverHTTPS(r) {
