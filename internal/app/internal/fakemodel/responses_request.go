@@ -3,6 +3,7 @@ package fakemodel
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -81,4 +82,24 @@ func (r ResponsesRequest) clone() ResponsesRequest {
 		r.Input[i] = slices.Clone(r.Input[i])
 	}
 	return r
+}
+
+// Code-mode models receive tool declarations in developer instructions
+// rather than the Responses tools field.
+var codeTool = regexp.MustCompile(`declare const tools: \{ ([a-zA-Z0-9_]+)\(`)
+
+func (r ResponsesRequest) codeTools() []string {
+	var tools []string
+	for _, raw := range r.Input {
+		var item struct{ Type, Role string }
+		if json.Unmarshal(raw, &item) != nil || item.Role != "developer" || item.Type != "additional_tools" {
+			continue
+		}
+		for _, match := range codeTool.FindAllStringSubmatch(string(raw), -1) {
+			if !slices.Contains(tools, match[1]) {
+				tools = append(tools, match[1])
+			}
+		}
+	}
+	return tools
 }

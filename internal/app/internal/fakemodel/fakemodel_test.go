@@ -185,11 +185,11 @@ func TestRecordingAndBodyLimits(t *testing.T) {
 
 func TestResponsesStreamAndFunctionOutputs(t *testing.T) {
 	fake := fakemodel.NewResponses(t, func(r fakemodel.ResponsesRequest) fakemodel.ResponsesReply {
-		if r.LastUserText() != "say\nhi" || !slices.Equal(r.Tools, []string{"shell"}) {
+		if r.LastUserText() != "say\nhi" || !slices.Equal(r.Tools, []string{"borrower::shell"}) {
 			t.Errorf("request: %+v", r)
 		}
 		if len(r.FunctionOutputs()) == 0 {
-			return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.FunctionCall("call_1", "shell", map[string]string{"cmd": "echo bridges-smoke"})}}
+			return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.FunctionCall("call_1", "borrower::shell", map[string]string{"cmd": "echo bridges-smoke"})}}
 		}
 		if !slices.Equal(r.FunctionOutputs(), []string{"bridges-smoke\nexit 0", "second"}) {
 			t.Errorf("outputs: %q", r.FunctionOutputs())
@@ -198,7 +198,7 @@ func TestResponsesStreamAndFunctionOutputs(t *testing.T) {
 	})
 	input := `{"type":"function_call_output","output":"old"},{"type":"message","role":"user","content":[{"type":"input_text","text":"say"},{"type":"input_text","text":"hi"}]}`
 	request := func(input string) []streamEvent {
-		return events(t, post(t, fake.URL()+"/v1/responses?beta=true", `{"model":"fake-model","instructions":"test","tools":[{"type":"namespace","name":"shell"}],"stream":true,"input":[`+input+`]} `))
+		return events(t, post(t, fake.URL()+"/v1/responses?beta=true", `{"model":"fake-model","instructions":"test","tools":[{"type":"namespace","name":"borrower","tools":[{"type":"function","name":"shell"}]}],"stream":true,"input":[`+input+`]} `))
 	}
 	first := request(input)
 	filter := func(es []streamEvent) []streamEvent {
@@ -213,8 +213,8 @@ func TestResponsesStreamAndFunctionOutputs(t *testing.T) {
 	}
 	first = filter(first)
 	var call struct {
-		ID, Name, Arguments string
-		CallID              string `json:"call_id"`
+		ID, Name, Arguments, Namespace string
+		CallID                         string `json:"call_id"`
 	}
 	if len(first) != 4 || first[0].Type != "response.created" || first[1].Type != "response.output_item.added" || first[2].Type != "response.output_item.done" || first[3].Type != "response.completed" {
 		t.Fatalf("events: %+v", first)
@@ -226,7 +226,7 @@ func TestResponsesStreamAndFunctionOutputs(t *testing.T) {
 	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(call.ID, "fc_") || call.CallID != "call_1" || call.Name != "shell" || args["cmd"] != "echo bridges-smoke" {
+	if !strings.HasPrefix(call.ID, "fc_") || call.CallID != "call_1" || call.Name != "shell" || call.Namespace != "borrower" || args["cmd"] != "echo bridges-smoke" {
 		t.Fatalf("call: %+v, args: %v", call, args)
 	}
 	second := filter(request(input + `,` + string(first[2].Item) + `,{"type":"function_call_output","call_id":"call_1","output":[{"text":"bridges-smoke"},{"text":"exit 0"}]},{"type":"custom_tool_call_output","output":"second"}`))
@@ -243,4 +243,14 @@ func TestResponsesStreamAndFunctionOutputs(t *testing.T) {
 	if !strings.HasPrefix(message.ID, "msg_") || len(message.Content) != 1 || message.Content[0].Text != "done" {
 		t.Fatalf("message: %+v", message)
 	}
+}
+
+func TestResponsesCodeModeTools(t *testing.T) {
+	fake := fakemodel.NewResponses(t, func(r fakemodel.ResponsesRequest) fakemodel.ResponsesReply {
+		if !slices.Equal(r.Tools, []string{"Bash", "t1_0_mcp__echo"}) {
+			t.Errorf("code-mode tools: %v", r.Tools)
+		}
+		return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.FunctionCall("call_1", "Bash", map[string]string{"command": "echo synthetic"})}}
+	})
+	events(t, post(t, fake.URL()+"/v1/responses", `{"model":"synthetic","stream":true,"input":[{"type":"additional_tools","role":"developer","tools":[{"type":"namespace","name":"functions","tools":[{"type":"custom","name":"exec","description":"declare const tools: { Bash(args: {}): Promise<unknown>; };\ndeclare const tools: { t1_0_mcp__echo(args: {}): Promise<unknown>; };"}]}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"declare const tools: { invented(args: {}): Promise<unknown>; };"}]}]}`))
 }

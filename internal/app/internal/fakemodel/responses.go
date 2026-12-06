@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/Bowl42/modelwire/dialect/openai/responses"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -37,7 +38,11 @@ func OutputText(s string) json.RawMessage {
 
 // FunctionCall returns a function call with JSON arguments.
 func FunctionCall(callID, name string, args any) json.RawMessage {
-	return marshal(map[string]any{"type": "function_call", "call_id": callID, "name": name, "arguments": string(marshal(args))})
+	call := map[string]any{"type": "function_call", "call_id": callID, "name": name, "arguments": string(marshal(args))}
+	if namespace, tool, ok := strings.Cut(name, "::"); ok {
+		call["namespace"], call["name"] = namespace, tool
+	}
+	return marshal(call)
 }
 
 // Reasoning returns a reasoning summary item.
@@ -69,7 +74,7 @@ func (s *Responses) respond(w http.ResponseWriter, r *http.Request) {
 		Model        string
 		Instructions string
 		Input        []json.RawMessage
-		Tools        []struct{ Name string }
+		Tools        []json.RawMessage
 		Stream       bool
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
@@ -77,8 +82,26 @@ func (s *Responses) respond(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := ResponsesRequest{Model: wire.Model, Instructions: wire.Instructions, Input: wire.Input, Stream: wire.Stream, Header: r.Header.Clone(), Body: body}
-	for _, tool := range wire.Tools {
-		req.Tools = append(req.Tools, tool.Name)
+	var collect func([]json.RawMessage, string)
+	collect = func(tools []json.RawMessage, namespace string) {
+		for _, raw := range tools {
+			var tool struct {
+				Type, Name string
+				Tools      []json.RawMessage
+			}
+			_ = json.Unmarshal(raw, &tool)
+			if tool.Type == "namespace" {
+				collect(tool.Tools, tool.Name)
+			} else if namespace != "" {
+				req.Tools = append(req.Tools, namespace+"::"+tool.Name)
+			} else {
+				req.Tools = append(req.Tools, tool.Name)
+			}
+		}
+	}
+	collect(wire.Tools, "")
+	if len(req.Tools) == 0 {
+		req.Tools = req.codeTools()
 	}
 	s.record(req)
 	reply := s.script(req)
