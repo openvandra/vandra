@@ -10,6 +10,7 @@ import {
 import { type Components, defaultComponents, defaultRemarkPlugins } from "streamdown";
 import { Markdown as Rendered } from "@/components/markdown";
 import { useMessages } from "../shared/useMessages.ts";
+import { remarkFileLinks } from "./fileLinks.ts";
 import { LocalPathLink, LocalPathShowing } from "./LocalPathLink.tsx";
 import { localLinkPath } from "./localLinkPath.ts";
 import { markdownProps } from "./markdownProps.ts";
@@ -109,6 +110,7 @@ export const Markdown = memo(function Markdown({
       ...Object.values(defaultRemarkPlugins),
       // Before tags are put back, so a tag's own words stay as written.
       remarkUriLinks,
+      remarkFileLinks,
       [remarkRefs, { nonce }],
     ],
     [nonce],
