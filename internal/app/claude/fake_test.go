@@ -47,7 +47,15 @@ func TestMain(m *testing.M) {
 		fakeClaude()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	// No test reads the settings of this machine's Claude Code.
+	config, err := os.MkdirTemp("", "vandra-claude-config-")
+	if err != nil {
+		os.Exit(1)
+	}
+	_ = os.Setenv("CLAUDE_CONFIG_DIR", config)
+	code := m.Run()
+	_ = os.RemoveAll(config)
+	os.Exit(code)
 }
 
 type fake struct {

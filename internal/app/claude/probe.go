@@ -49,7 +49,7 @@ func (a *Agent) probe(ctx context.Context) (*probeResult, error) {
 	holder := a.Holder
 	if a.EngineOnly {
 		args = append(args, "--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "", "--disable-slash-commands", "--settings", `{"disableAllHooks":true,"autoMemoryEnabled":false}`)
-		env = append(env, engineVars...)
+		env = append(settingsNetworkEnv(env), engineVars...)
 		holder = nil
 	}
 	p, err := start(ctx, holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, args, env, dir, nil, false)
