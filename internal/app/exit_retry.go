@@ -12,13 +12,14 @@ import (
 )
 
 const (
-	// exitRetryLimit bounds how long a run through an Exit that cannot be
-	// reached, or that ends before answering, is tried again: as long as
-	// a lender's restart for an update takes.
-	exitRetryLimit = 2 * time.Minute
 	exitRetryFirst = time.Second
 	exitRetryMost  = 10 * time.Second
 )
+
+// exitRetryLimit bounds how long a run through an Exit that cannot be
+// reached, or that ends before answering, is tried again: as long as a
+// lender's restart takes.
+var exitRetryLimit = 2 * time.Minute
 
 // answerThroughExit has Exit exit answer turn. Until any of its answer has
 // reached the agent, an Exit that cannot be reached, is busy or ends the
@@ -48,7 +49,8 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 	cl, closeConn, err := a.exitClient(ctx, exit)
 	if err != nil {
 		var rejection *state.Rejection
-		if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || errors.As(err, &rejection) {
+		turnedAway := errors.As(err, &rejection) && rejection.Code != "busy"
+		if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || turnedAway {
 			return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, err.Error()))
 		}
 		if retry() {
@@ -82,6 +84,11 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 			return nil
 		}
 		kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()
+		if !sent && !final {
+			// Still gone once the wait is over: busy, which agents try
+			// again, rather than a failure they give up on.
+			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
+		}
 		if failure != nil {
 			// The Exit's own words, which the agent shows as they are.
 			msg = "Exit: " + failure.Message

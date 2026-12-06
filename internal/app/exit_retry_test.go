@@ -93,3 +93,78 @@ func TestCancelledRunStopsWaitingForTheExit(t *testing.T) {
 		t.Fatalf("a cancelled turn answered %q", text)
 	}
 }
+
+// dropExit has the Exit turn connections away, as while its Node
+// restarts, and ends those it has.
+func dropExit(f *exitFixture) {
+	f.down.Store(true)
+	for {
+		select {
+		case c := <-f.connections:
+			_ = c.Close()
+		default:
+			return
+		}
+	}
+}
+
+// heldRun starts a turn the Exit's engine holds before answering, and
+// waits until the Exit runs it.
+func heldRun(t *testing.T, f *exitFixture, asking *fixture, p *apppb.Provider, got *exitAnswer) <-chan error {
+	t.Helper()
+	engine := f.app.agent("gate").(*caller)
+	done := make(chan error, 1)
+	go func() { done <- asking.app.answerBridge(asking.ctx, p, "", exitTurn("hold"), got.send) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for engine.served.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the Exit never ran the turn")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return done
+}
+
+// A lender that goes away before answering, as its Node restarts, and
+// comes back is asked again: the agent sees only a slower answer.
+func TestExitRunWaitsForALenderThatRestarts(t *testing.T) {
+	f := exitHost(t)
+	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+	asking.stop()
+	p := addRouterExit(t, f, asking)
+	var got exitAnswer
+	done := heldRun(t, f, asking, p, &got)
+	dropExit(f)
+	close(f.app.agent("gate").(*caller).hold)
+	time.AfterFunc(1500*time.Millisecond, func() { f.down.Store(false) })
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := got.text(); failed || strings.Count(text, "hold") != 1 {
+		t.Fatalf("answer %q, failed %v", text, failed)
+	}
+}
+
+// A lender still gone once the wait is over is busy, which agents try
+// again, not failed, which they give up on.
+func TestExitGoneForTheWholeWaitIsBusy(t *testing.T) {
+	limit := exitRetryLimit
+	// Shorter than the first wait: the drop itself ends the wait.
+	exitRetryLimit = exitRetryFirst / 2
+	t.Cleanup(func() { exitRetryLimit = limit })
+	f := exitHost(t)
+	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+	asking.stop()
+	p := addRouterExit(t, f, asking)
+	var got exitAnswer
+	done := heldRun(t, f, asking, p, &got)
+	dropExit(f)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got.mu.Lock()
+	defer got.mu.Unlock()
+	if len(got.events) != 1 || got.events[0].GetError().GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY {
+		t.Fatalf("answered %v", got.events)
+	}
+}

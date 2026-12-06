@@ -16,7 +16,7 @@ import (
 
 // Serve makes the test agent an engine: it says who asked, with which
 // provider, and what.
-func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+func (c *caller) Serve(ctx context.Context, by BridgeCaller, p *Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	c.served.Add(1)
 	items := turn.GetItems()
 	// An engine's own failures, in words naming what is the lender's.
@@ -26,6 +26,14 @@ func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *ap
 			Reason: apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH, Tokens: 227000, Window: 200000, Message: lenderSecret + ": prompt is too long: 227000 tokens > 200000 maximum"}}})
 	case "fail raw":
 		return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH, Message: lenderSecret + " is signed out"}}})
+	}
+	if items[len(items)-1].GetUser() == "hold" {
+		// Nothing of the answer until the test lets it go.
+		select {
+		case <-c.hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	from := by.Node
 	if items[len(items)-1].GetUser() == "effort" {

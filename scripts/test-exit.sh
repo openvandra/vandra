@@ -196,6 +196,20 @@ for agent in claude codex; do
   done
 done
 
+echo "checks a borrowed turn waits out the lending Node's restart"
+provider=$(awk '$1=="exit:" && $2=="provider" && $3=="codex" {print $4}' "$work/hosted-redeem.log")
+model=$(awk '$1=="exit:" && $2=="provider" && $3=="codex" {print $5}' "$work/hosted-redeem.log")
+lender_running() { docker exec "$b" pgrep -f '^vandra node --dir /tmp/vandra' >/dev/null; }
+lender_gone() { ! lender_running; }
+docker exec "$b" pkill -TERM -f '^vandra node --dir /tmp/vandra'
+poll 20 "lending Node did not stop" lender_gone
+start_command restart-turn device_do "$a" session -e EXIT_AGENT=codex -e EXIT_EFFORT=medium -e EXIT_PROVIDER="$provider" -e EXIT_MODEL="$model" -e EXIT_EXPECT="done codex via $(ip_of "$b") on $a"
+sleep 8
+lender_running && fail "lending Node came back too soon"
+docker exec -d "$b" sh -c 'vandra node --dir /tmp/vandra --listen 127.0.0.1:7985 --lan --agents codex,claude,pi --network-name "$1" >>/tmp/node.out 2>&1' sh "$b"
+poll 30 "lending Node did not start again" node_ready "$b"
+finish_command
+
 echo "checks the Exit home contains no transcript"
 docker exec "$host" sh -c '
   test ! -e /home/vandra/hook-ran

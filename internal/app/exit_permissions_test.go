@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/Bowl42/vandra/internal/exit"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +39,9 @@ type exitFixture struct {
 	hostDir     string
 	web         *httptest.Server
 	nextOffer   int
+	// down has the Exit's endpoint turn every connection away, as while
+	// its Node restarts.
+	down *atomic.Bool
 }
 
 func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
@@ -119,7 +124,14 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	rawCtx, rawCancel := context.WithCancel(f.ctx)
 	t.Cleanup(rawCancel)
 	go func() { RefuseRawStreams(rawCtx, net); close(rawDone) }()
-	web := httptest.NewServer(net)
+	down := new(atomic.Bool)
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.Error(w, "restarting", http.StatusServiceUnavailable)
+			return
+		}
+		net.ServeHTTP(w, r)
+	}))
 	t.Cleanup(func() { f.stop(); _ = net.Close(); web.Close() })
 	active.Bind(net)
 	active.Reach = func() (*apppb.ExitOffer, error) {
@@ -128,7 +140,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if len(entries) == 0 {
 		entries = []*apppb.ExitEntry{{Agent: "gate"}}
 	}
-	result := &exitFixture{fixture: f, net: net, pair: pair, connections: connections, relayURL: relayURL, rawDone: rawDone, rawCancel: rawCancel, host: host, hostDir: hostDir, web: web}
+	result := &exitFixture{fixture: f, net: net, pair: pair, connections: connections, relayURL: relayURL, rawDone: rawDone, rawCancel: rawCancel, host: host, hostDir: hostDir, web: web, down: down}
 	result.offer = result.offerFor(t, entries...)
 	return result
 }
