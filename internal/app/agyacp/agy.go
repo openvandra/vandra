@@ -49,7 +49,9 @@ type Agent struct {
 	settings string
 	keySet   bool
 
-	mu sync.Mutex
+	discoverMu sync.Mutex
+	discovered bool
+	mu         sync.Mutex
 	// tier is what the last session of this run said of agy's tier;
 	// zero before one has, or when it said none.
 	tier Tier
@@ -86,7 +88,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		keySet:     hasKey(env),
 	}
 	inner, err := acpagent.New(ctx, acpagent.Config{
-		Name:    "Antigravity (ACP)",
+		Name:    "Antigravity",
 		Lazy:    true,
 		Command: acp.Command{Path: cfg.Path, Args: []string{"acp"}, Dir: cfg.Dir, Env: cfg.Env},
 		Dir:     cfg.Dir,

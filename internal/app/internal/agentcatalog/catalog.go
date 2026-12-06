@@ -110,7 +110,7 @@ var recipes = []Recipe{
 		},
 	},
 	{
-		ID: "agy-acp", Name: "Antigravity (ACP)", Plugin: "agy-acp", LocateOnly: true,
+		ID: "agy-acp", Name: "Antigravity", Plugin: "agy-acp", LocateOnly: true, Automatic: true,
 		Homepage: "https://antigravity.google/docs/getting-started",
 		Names:    []string{"agy"},
 		Version:  []string{"--version"},

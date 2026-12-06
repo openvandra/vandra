@@ -41,8 +41,8 @@ export function NewConversation({
   client,
   commands,
   kept,
-  agents,
-  terminals,
+  agents: offeredAgents,
+  terminals: offeredTerminals,
   providers,
   limits,
   synced,
@@ -83,6 +83,8 @@ export function NewConversation({
   synced: boolean;
   project: string | null;
 }) {
+  const agents = offeredAgents.filter((a) => !a.newWorkDisabled);
+  const terminals = offeredTerminals.filter((a) => !a.newWorkDisabled);
   const [dialog, setDialog] = useState(false);
   const { models } = useContext(BridgeNodes);
   const model = models.get(nodeKey);

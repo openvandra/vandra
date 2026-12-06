@@ -439,6 +439,8 @@ type App struct {
 	// childDefaultsChanged says this Node's setting of what started
 	// sessions run changed; childDefaultsPull, that another Node's did.
 	childDefaultsChanged, childDefaultsPull chan struct{}
+	antigravityChanged, antigravityPull     chan struct{}
+	antigravityACP                          atomic.Bool
 	// retracks counts, by session, the times its turn was followed again
 	// after losing track of its agent; guarded by mu.
 	retracks map[string]int
@@ -677,6 +679,8 @@ func New(offered ...Offered) *App {
 		routerPull:           make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
+		antigravityChanged:   make(chan struct{}, 1),
+		antigravityPull:      make(chan struct{}, 1),
 		providersListed:      make(chan struct{}, 1),
 		keysChanged:          make(chan struct{}, 1),
 		retracks:             map[string]int{},
@@ -820,6 +824,9 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleLogs(operationLogPrefix, operationLogSource{a}, state.Members))
 	add(srv.HandleQuery(sharedVoiceQuery, voiceSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(voiceChangedQuery, voiceTold{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery(sharedAntigravityQuery, antigravitySharer{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery(antigravityChangedQuery, antigravityTold{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery("agent.discoverModels", modelDiscoverer{a}, state.Members))
 	add(srv.HandleQuery(sharedDefaultsQuery, defaultsSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(sharedRouterQuery, routerSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(routerChangedQuery, routerTold{a}, state.Members|state.Nodes))
@@ -965,6 +972,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.relaySyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceSyncLoop(ctx) })
 	a.turns.Go(func() { a.childDefaultsSyncLoop(ctx) })
+	a.turns.Go(func() { a.antigravitySyncLoop(ctx) })
 	a.turns.Go(func() { a.routerSyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceRouteLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareSyncLoop(ctx) })
@@ -1016,6 +1024,11 @@ func (a *App) Run(ctx context.Context) error {
 
 func (a *App) publishAgents(ctx context.Context) error {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
+		mode, err := loadAntigravity(tx)
+		if err != nil {
+			return err
+		}
+		a.antigravityACP.Store(mode.GetAcp())
 		a.mu.Lock()
 		models := maps.Clone(a.models)
 		ownProviders := maps.Clone(a.ownProviders)
@@ -1065,7 +1078,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
-				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil})
+				NewWorkDisabled: antigravityOff(o.ID, mode.GetAcp()), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil})
 			if err != nil {
 				return err
 			}

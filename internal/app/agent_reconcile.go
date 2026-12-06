@@ -101,7 +101,7 @@ func (m *manager) look(ctx context.Context, configs []*apppb.AgentConfig) map[st
 		queries[c.GetId()] = m.query(c)
 	}
 	for _, r := range m.catalog {
-		if m.automatic && r.Automatic && !has[r.ID] {
+		if m.automatic && m.automaticRecipe(r) && !has[r.ID] {
 			queries[r.ID] = agentfind.Query{Agent: r.ID, Names: r.Names, Dirs: m.recipeDirs(r), Native: m.recipeNative(r), LocateOnly: r.LocateOnly}
 		}
 	}
@@ -229,7 +229,7 @@ func (m *manager) addFound(ctx context.Context, configs, given []*apppb.AgentCon
 	add := given
 	now := time.Now().UnixMilli()
 	for _, r := range m.catalog {
-		if !m.automatic || !r.Automatic || has[r.ID] || choose(nil, found[r.ID]) == nil {
+		if !m.automatic || !m.automaticRecipe(r) || has[r.ID] || choose(nil, found[r.ID]) == nil {
 			continue
 		}
 		add = append(add, &apppb.AgentConfig{Id: r.ID, Name: r.Name, Source: &apppb.AgentConfig_Recipe{Recipe: r.ID}, Enabled: true, Revision: 1, AddedMs: now})
@@ -410,4 +410,10 @@ func (m *manager) holdChosen(ctx context.Context, c *apppb.AgentConfig, id strin
 		cur.Installation = id
 		return saveConfig(tx, cur)
 	})
+}
+
+// ACP is installed automatically only after the Network chooses it. Once
+// added its lazy plugin stays available to reopen its own conversations.
+func (m *manager) automaticRecipe(r agentcatalog.Recipe) bool {
+	return r.Automatic && (r.ID != "agy-acp" || m.a.antigravityACP.Load())
 }

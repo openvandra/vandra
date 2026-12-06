@@ -222,6 +222,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capTerminalTitle)
 	case reflect.TypeFor[app.TerminalAgent]():
 		return info.GetTerminalProgram() != ""
+	case reflect.TypeFor[app.ModelDiscoverer]():
+		return has(capDiscoverModels)
 	case reflect.TypeFor[app.Modeled]():
 		return has(capModels)
 	case reflect.TypeFor[app.ModelCataloger]():
@@ -757,4 +759,8 @@ func (p *Plugin) SubagentModel(ctx context.Context, s app.SessionRef, call strin
 		return "", fmt.Errorf("subagent model exceeds 256 bytes")
 	}
 	return got.GetModel(), err
+}
+
+func (p *Plugin) DiscoverModels(ctx context.Context) error {
+	return p.call(ctx, "discoverModels", &apppb.PluginEmpty{}, &apppb.PluginEmpty{})
 }

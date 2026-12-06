@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// Collection "antigravity" holds the Network's mode under id "network".
+message Antigravity {
+  // acp is false for the native terminal, the default.
+  bool acp = 1;
+  int64 changed_ms = 2;
+}
+
+// Command "antigravity.save" sets the mode for every Node. Members only.
+message SaveAntigravity {
+  bool acp = 1;
+}
+
+// Query "antigravity.shared" answers Antigravity. Network Nodes only.
+message GetSharedAntigravity {}
+
+// Query "antigravity.changed" asks a Node to pull the setting.
+message AntigravityChanged {}
+
+// Query "agent.discoverModels" explicitly learns models, on opening a picker.
+message DiscoverAgentModels {
+  string agent = 1;
+}

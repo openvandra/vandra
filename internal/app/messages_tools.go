@@ -374,7 +374,11 @@ func result(v any) (string, error) {
 // some guesses their ids.
 func (a *App) startToolDescription() string {
 	var agents []string
+	acp := a.antigravityACP.Load()
 	for _, o := range a.offeredNow() {
+		if antigravityOff(o.ID, acp) {
+			continue
+		}
 		agents = append(agents, o.ID+" (permission "+levelIDs(o.Agent)+")")
 	}
 	return fmt.Sprintf(startDescription, strings.Join(agents, ", "))

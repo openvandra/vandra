@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
   AgentState,
+  discoverAgentModels,
   type Model,
   openBridge,
   type Provider,
@@ -487,6 +488,13 @@ export function ModelPicker({
   const bridgeTold = useRef<{ bridge: Bridge; model: string; runner: string } | undefined>(
     undefined,
   );
+  const discoverClient = bridging?.client;
+  const discoveryAgent = scopeShown && scopeShown.over === agent?.id ? scopeShown.id : agent?.id;
+  useEffect(() => {
+    if (isOpen && discoverClient && discoveryAgent) {
+      void discoverAgentModels(discoverClient, discoveryAgent).catch(() => undefined);
+    }
+  }, [isOpen, discoverClient, discoveryAgent]);
   if (!agent) return null;
   const tell = (part: Told) => {
     const first = Object.keys(told.current).length === 0;

@@ -2,11 +2,14 @@ import type { Mirror, Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   AGENTS,
+  ANTIGRAVITY,
+  type Antigravity,
   AppCommands,
   AUDIT,
   CHILD_DEFAULTS,
   type ChildDefaults,
   decodeAgent,
+  decodeAntigravity,
   decodeAuditEvent,
   decodeChildDefaults,
   decodeHourUsage,
@@ -109,6 +112,7 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
     providers: [] as ReturnType<typeof decodeProvider>[],
     // childDefaults is what sessions agents start run, as the Node holds
     // the Network's setting; projectDefaults, its projects' overrides.
+    antigravity: undefined as Antigravity | undefined,
     childDefaults: undefined as ChildDefaults | undefined,
     projectDefaults: new Map<string, ChildDefaults>(),
     limits: new Map<string, ReturnType<typeof decodeProviderLimits>>(),
@@ -125,6 +129,7 @@ export type NodeModel = ReturnType<typeof emptyNodeModel>;
 // the model from its rows.
 function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: string[]) => void][] {
   return [
+    [ANTIGRAVITY, (rows) => (model.antigravity = rows[0] && decodeAntigravity(rows[0]))],
     [CHILD_DEFAULTS, (rows) => (model.childDefaults = rows[0] && decodeChildDefaults(rows[0]))],
     [
       PROJECT_CHILD_DEFAULTS,

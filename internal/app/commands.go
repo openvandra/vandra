@@ -63,6 +63,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"agent.own":              handler(a.setOwnConfiguration),
 		"agent.ownProvider":      handler(a.setOwnProviderShown),
 		"start.settings":         handler(a.setStartSettings),
+		"antigravity.save":       peerHandler(a.saveAntigravity),
 		"child_defaults.save":    peerHandler(a.saveChildDefaults),
 		"project.child_defaults": peerHandler(a.setProjectDefaults),
 	}
@@ -108,6 +109,15 @@ func (a *App) createFromDevice(tx state.Tx, peer keywire.Peer, m *apppb.CreateSe
 }
 
 func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
+	if m.GetFrom() == "" && m.GetCopy() == "" {
+		mode, err := loadAntigravity(tx)
+		if err != nil {
+			return err
+		}
+		if antigravityOff(m.GetAgent(), mode.GetAcp()) {
+			return &state.Rejection{Code: "unavailable", Message: "Antigravity uses the other mode for new conversations"}
+		}
+	}
 	if !validID(m.GetId()) {
 		return invalid("session id must be 26 lowercase base32 characters")
 	}

@@ -457,6 +457,8 @@ message Agent {
   repeated AgentOwnProvider own_providers = 27;
   // Sessions of this agent run exclusively in its interactive terminal.
   bool terminal = 28;
+  // Retained for existing conversations, unavailable for new work.
+  bool new_work_disabled = 29;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with

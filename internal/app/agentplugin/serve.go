@@ -29,34 +29,35 @@ type Open func(ctx context.Context, init Init) (app.Agent, error)
 // The capabilities a plugin declares, by the optional interface its
 // agent has.
 const (
-	capTerminalTitle = "terminal_title"
-	capModels        = "models"
-	capOwnProviders  = "own_providers"
-	capCommands      = "commands"
-	capAccount       = "account"
-	capSteer         = "steer"
-	capCompact       = "compact"
-	capUsage         = "usage"
-	capLinewise      = "usage-linewise"
-	capTitles        = "titles"
-	capReattach      = "reattach"
-	capSubagent      = "subagent"
-	capSubagentState = "subagent-state"
-	capSubagentModel = "subagent-model"
-	capEngine        = "engine"
-	capPermit        = "permission"
-	capInstall       = "installed"
-	capShared        = "shared"
-	capTasking       = "tasking"
-	capWaker         = "waker"
-	capPrune         = "prune"
-	capRecord        = "command-output"
-	capSignIn        = "sign_in"
-	capResting       = "resting"
-	capRestrict      = "restricts"
-	capRunning       = "processes"
-	capStops         = "stops"
-	capFork          = "fork"
+	capTerminalTitle  = "terminal_title"
+	capModels         = "models"
+	capDiscoverModels = "discoverModels"
+	capOwnProviders   = "own_providers"
+	capCommands       = "commands"
+	capAccount        = "account"
+	capSteer          = "steer"
+	capCompact        = "compact"
+	capUsage          = "usage"
+	capLinewise       = "usage-linewise"
+	capTitles         = "titles"
+	capReattach       = "reattach"
+	capSubagent       = "subagent"
+	capSubagentState  = "subagent-state"
+	capSubagentModel  = "subagent-model"
+	capEngine         = "engine"
+	capPermit         = "permission"
+	capInstall        = "installed"
+	capShared         = "shared"
+	capTasking        = "tasking"
+	capWaker          = "waker"
+	capPrune          = "prune"
+	capRecord         = "command-output"
+	capSignIn         = "sign_in"
+	capResting        = "resting"
+	capRestrict       = "restricts"
+	capRunning        = "processes"
+	capStops          = "stops"
+	capFork           = "fork"
 )
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -160,6 +161,10 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			out.Sessions = append(out.Sessions, pastOut(p))
 		}
 		return out, err
+	case "discoverModels":
+		if d, ok := a.(app.ModelDiscoverer); ok {
+			return &apppb.PluginEmpty{}, d.DiscoverModels(ctx)
+		}
 	case "models":
 		if c, ok := a.(app.ModelCataloger); ok {
 			return c.ModelCatalog(ctx)
@@ -433,6 +438,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 			out.Capabilities = append(out.Capabilities, name)
 		}
 	}
+	_, discovers := a.(app.ModelDiscoverer)
+	has(discovers, capDiscoverModels)
 	_, models := a.(app.Modeled)
 	has(models, capModels)
 	_, ownProviders := a.(app.ModelCataloger)

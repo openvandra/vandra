@@ -25,6 +25,7 @@ import "vandra/app/v1/bridge.proto";
 //   terminal_title  PluginTerminalTitleRequest, PluginTerminalTitle capability "terminal_title"
 //   models          PluginEmpty, PluginModels            capability "models"
 //                     with own_providers where declared
+//   discoverModels  PluginEmpty, PluginEmpty             capability "discoverModels"
 //   commands        PluginEmpty, PluginCommands          capability "commands"
 //   account         PluginEmpty, PluginAccount           capability "account"
 //   steer           PluginSteer, PluginEmpty             capability "steer"
@@ -50,6 +51,9 @@ import "vandra/app/v1/bridge.proto";
 //   stop-resting    PluginEmpty, PluginEmpty             capability "resting"
 //   stop-session    PluginSessionRef, PluginEmpty        capability "stops"
 //   start-session   PluginSessionRef, PluginEmpty        capability "stops"
+//
+// "discoverModels" explicitly learns the agent's models when a person opens
+// a picker. "models" only reads the catalog; it must not perform that discovery.
 //
 // "stop-resting" ends the processes the plugin keeps between turns for
 // its sessions, with their holders, as the Node needs before it replaces

@@ -191,6 +191,7 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 	}{
 		{reflect.TypeFor[app.Accounted](), true},
 		{reflect.TypeFor[app.Modeled](), true},
+		{reflect.TypeFor[app.ModelDiscoverer](), true},
 		{reflect.TypeFor[app.Reattacher](), false},
 		{reflect.TypeFor[app.Engine](), false},
 		{reflect.TypeFor[app.Steerer](), false},
@@ -199,6 +200,12 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 		if p.Declares(c.typ) != c.want {
 			t.Errorf("declares %v: %v", c.typ, !c.want)
 		}
+	}
+	if err := p.DiscoverModels(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	if models, err := p.Models(ctx(t)); err != nil || len(models) != 3 {
+		t.Fatalf("plugin models: %v, %v", models, err)
 	}
 	// What its account permits reaches the Node with it.
 	if account, r, err := p.Account(ctx(t)); err != nil || account.GetLabel() == "" || !r.GetRestricted() || !slices.Equal(r.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON, apppb.AgentUse_AGENT_USE_AGENT, apppb.AgentUse_AGENT_USE_SCHEDULED}) {
@@ -277,6 +284,9 @@ func TestOpenAndDiscoveryDoNotStartAgy(t *testing.T) {
 	if _, _, err := a.(*Agent).Account(ctx(t)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := a.(*Agent).Models(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.History(ctx(t), 20); err != nil {
 		t.Fatal(err)
 	}
@@ -316,5 +326,32 @@ func TestPersonalAccountAllowsAutomationButRefusesProxyingAndGuests(t *testing.T
 		if allowed != tc.allowed {
 			t.Errorf("%s allowed = %v, want %v", tc.use, allowed, tc.allowed)
 		}
+	}
+}
+
+func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) {
+	dir := t.TempDir()
+	a := startIn(t, dir, fakeOptions(t, googleTier), "")
+	if models, _ := a.Models(ctx(t)); len(models) != 1 {
+		t.Fatalf("models before picker: %v", models)
+	}
+	if err := a.DiscoverModels(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	if models, _ := a.Models(ctx(t)); len(models) != 3 || models[2].GetId() != "gemini-b" {
+		t.Fatalf("models after picker: %v", models)
+	}
+	a.Close()
+	// A new plugin has the catalog; even a picker needs no process.
+	b, err := New(ctx(t), Config{Path: "/missing/agy", Dir: dir, Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := b.DiscoverModels(ctx(t)); err != nil {
+		t.Fatalf("forgot models: %v", err)
+	}
+	if models, _ := b.Models(ctx(t)); len(models) != 3 {
+		t.Fatalf("kept %v", models)
 	}
 }

@@ -131,9 +131,9 @@ func TestInstallArgvAddsPrefixArgsOnlyForAPrefix(t *testing.T) {
 	}
 }
 
-func TestAntigravityACPRequiresManualEnabling(t *testing.T) {
+func TestAntigravityACPIsAutomaticAndLocateOnly(t *testing.T) {
 	r, ok := Lookup("linux", "agy-acp")
-	if !ok || r.Automatic || !r.LocateOnly || r.Plugin != "agy-acp" || !slices.Equal(r.Names, []string{"agy"}) {
+	if !ok || !r.Automatic || !r.LocateOnly || r.Plugin != "agy-acp" || !slices.Equal(r.Names, []string{"agy"}) {
 		t.Fatalf("recipe: %+v", r)
 	}
 }
