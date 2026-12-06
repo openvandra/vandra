@@ -130,6 +130,12 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 	case "rate_limit_event":
 		a.observe(f.Limits)
 	case "result":
+		if f.Turns != nil && *f.Turns == 0 && !f.IsError && f.Result == "" && !a.started {
+			// Not this message's turn: resuming a record whose background
+			// tasks never finished, Claude Code first closes one of its
+			// own for their notices, without asking the model.
+			return 0, nil
+		}
 		a.learn(f)
 		if a.r.unclosed {
 			a.r.unclosed = false

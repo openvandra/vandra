@@ -70,6 +70,9 @@ type frame struct {
 	// Errors explains a failed result; raw so that an unexpected shape
 	// cannot hide the frame that ends the turn.
 	Errors json.RawMessage `json:"errors"`
+	// Turns is how many times a result's turn asked the model; nil
+	// where Claude Code does not say.
+	Turns *int `json:"num_turns"`
 	// ModelUsage is a result's, by model.
 	ModelUsage map[string]struct {
 		ContextWindow int64 `json:"contextWindow"`

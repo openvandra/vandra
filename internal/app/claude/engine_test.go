@@ -123,6 +123,13 @@ func fakeEngine() {
 				}})
 				continue
 			}
+			if strings.Contains(text, "unfinished tasks") {
+				// A record whose background tasks never finished, as
+				// Claude Code resumes it: a turn of its own for their
+				// notices, closed before this message's.
+				emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "synthetic", "status": "stopped"})
+				emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "", "num_turns": 0})
+			}
 			if strings.Contains(text, "unreachable") && !strings.Contains(text, "reachable again") {
 				// A model Claude Code cannot reach: it retries, and says
 				// nothing of it but that.
@@ -304,6 +311,15 @@ func TestEngineReportsAPromptTooLong(t *testing.T) {
 	if e := got.err; e.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID || e.GetReason() != apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH ||
 		e.GetTokens() != 1234 || e.GetWindow() != 1000 {
 		t.Fatalf("failure %v", e)
+	}
+}
+
+// A turn Claude Code closes for a resumed record's unfinished background
+// tasks, before this message's, is not taken for the answer.
+func TestEngineAnswersPastTheTurnOfUnfinishedTasks(t *testing.T) {
+	got := serve(t, newEngine(t), &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("with unfinished tasks")}})
+	if got.err != nil || !strings.Contains(got.text, "message") {
+		t.Fatalf("answer %+v %v", got, got.err)
 	}
 }
 
