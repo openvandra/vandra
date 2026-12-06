@@ -1,7 +1,14 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { Folder01Icon, GitBranchIcon, GitBranchPlusIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type Agent, type AppCommands, addWorktree, type Provider } from "@vandra/app";
+import {
+  type Agent,
+  type AppCommands,
+  addWorktree,
+  antigravityChosen,
+  type Provider,
+  saveAntigravity,
+} from "@vandra/app";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { AgentAppDock, AgentAppHeader, AgentAppStart } from "@/components/agent-app/agent-app";
 import { ComposerPinned } from "@/components/composer";
@@ -27,6 +34,7 @@ import { draftReason } from "./draftChoices.ts";
 import { inNewWorktree, lastChoices } from "./lastChoices.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NewConversationComposer } from "./NewConversationComposer.tsx";
+import { networkAntigravity } from "./nodeModels.ts";
 import { PermissionPicker } from "./Permissions.tsx";
 import { ProjectDialog } from "./ProjectDialog.tsx";
 import type { PlanLimits } from "./planLimits.ts";
@@ -344,9 +352,24 @@ export function NewConversation({
       )}
     </>
   );
+  // Antigravity runs over ACP until someone in the Network chooses; its
+  // first drafts say so, for whoever would rather have its terminal.
+  const askAntigravity =
+    agent?.id === "agy-acp" && !antigravityChosen(networkAntigravity(models.values()));
   // Why the checkouts are not all there stays over the box, not in it.
-  const notes = (worktrees.error || worktrees.partial) && (
+  const notes = (worktrees.error || worktrees.partial || askAntigravity) && (
     <div className="flex flex-col gap-1 px-2">
+      {askAntigravity && (
+        <FieldDescription>
+          {t("draft.antigravityAcp")}
+          <Button variant="ghost" size="sm" onClick={() => void saveAntigravity(client, false)}>
+            {t("draft.antigravityTerminal")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void saveAntigravity(client, true)}>
+            {t("draft.antigravityKeep")}
+          </Button>
+        </FieldDescription>
+      )}
       {worktrees.error && (
         <FieldError>
           {worktrees.error}

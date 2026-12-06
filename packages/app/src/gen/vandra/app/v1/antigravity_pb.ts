@@ -19,7 +19,8 @@ export const file_vandra_app_v1_antigravity: GenFile = /*@__PURE__*/
  */
 export type Antigravity = Message<"vandra.app.v1.Antigravity"> & {
   /**
-   * acp is false for the native terminal, the default.
+   * acp is false for the native terminal. ACP until a person chooses
+   * (changed_ms 0).
    *
    * @generated from field: bool acp = 1;
    */

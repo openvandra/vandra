@@ -125,6 +125,13 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
 }
 export type NodeModel = ReturnType<typeof emptyNodeModel>;
 
+// networkAntigravity is the newest Antigravity mode the Nodes hold.
+export const networkAntigravity = (models: Iterable<NodeModel>) =>
+  [...models]
+    .map((m) => m.antigravity)
+    .filter((v) => v !== undefined)
+    .sort((a, b) => Number(b.changedMs - a.changedMs))[0];
+
 // collectionsOf are what a model mirrors of its Node, and how each sets
 // the model from its rows.
 function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: string[]) => void][] {

@@ -29,7 +29,7 @@ func (q modelDiscoverer) Query(ctx context.Context, peer keywire.Peer, args []by
 	if err := q.a.srv.Update(ctx, func(tx state.Tx) error {
 		mode, err := loadAntigravity(tx)
 		if err == nil {
-			off = antigravityOff(m.GetAgent(), mode.GetAcp())
+			off = antigravityOff(m.GetAgent(), usesACP(mode))
 		}
 		return err
 	}); err != nil {

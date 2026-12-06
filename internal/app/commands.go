@@ -114,7 +114,7 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 		if err != nil {
 			return err
 		}
-		if antigravityOff(m.GetAgent(), mode.GetAcp()) {
+		if antigravityOff(m.GetAgent(), usesACP(mode)) {
 			return &state.Rejection{Code: "unavailable", Message: "Antigravity uses the other mode for new conversations"}
 		}
 	}

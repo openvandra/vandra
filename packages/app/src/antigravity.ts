@@ -1,13 +1,18 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import type { Antigravity } from "./gen/vandra/app/v1/antigravity_pb.ts";
 import {
   AntigravitySchema,
   DiscoverAgentModelsSchema,
   SaveAntigravitySchema,
 } from "./gen/vandra/app/v1/antigravity_pb.ts";
 
-export type { Antigravity } from "./gen/vandra/app/v1/antigravity_pb.ts";
+export type { Antigravity };
 export const ANTIGRAVITY = "antigravity";
+// usesACP is the mode a Network's setting sets: ACP until a person chooses.
+export const usesACP = (d: Antigravity | undefined) => !d || d.changedMs === 0n || d.acp;
+// antigravityChosen is whether a person chose the mode.
+export const antigravityChosen = (d: Antigravity | undefined) => !!d && d.changedMs > 0n;
 export const decodeAntigravity = (data: Uint8Array) => fromBinary(AntigravitySchema, data);
 export function saveAntigravity(client: Pick<Remote, "command">, acp: boolean) {
   return client.command(

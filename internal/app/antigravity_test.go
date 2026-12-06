@@ -55,6 +55,8 @@ func TestAntigravityOffersOnlyTheChosenModeAndKeepsExistingSessions(t *testing.T
 		a.gens.register(Offered{ID: "agy", Name: "Antigravity", Agent: g}, "")
 		a.gens.register(Offered{ID: "agy-acp", Name: "Antigravity", Agent: g}, "")
 	})
+	f.reject("unavailable", "session.create", &apppb.CreateSession{Id: sid, Agent: "agy", Cwd: t.TempDir()})
+	f.must("antigravity.save", &apppb.SaveAntigravity{})
 	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "agy", Cwd: t.TempDir()})
 	for _, acp := range []bool{true, false} {
 		f.must("antigravity.save", &apppb.SaveAntigravity{Acp: acp})
@@ -96,27 +98,38 @@ func TestAntigravityOffersOnlyTheChosenModeAndKeepsExistingSessions(t *testing.T
 	f.waitIdle(sidB)
 }
 
-func TestAntigravityACPIsAddedOnlyAfterTheNetworkChoosesIt(t *testing.T) {
-	f, machine := newManagedWith(t, func(m *manager, machine *fakeMachine) {
+func managedAntigravity(t *testing.T, terminal bool) (*fixture, *fakeMachine) {
+	return newManagedWith(t, func(m *manager, machine *fakeMachine) {
 		m.catalog = append(m.catalog, agentcatalog.Recipe{ID: "agy-acp", Name: "Antigravity", Plugin: "agy-acp", Names: []string{"agy"}, Automatic: true, LocateOnly: true})
 		machine.install("agy-acp", "acp-installation", "v1")
+		if terminal {
+			if err := m.a.srv.Update(context.Background(), func(tx state.Tx) error {
+				return putMessage(tx, antigravity, antigravityID, &apppb.Antigravity{ChangedMs: 1})
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	})
+}
+
+func TestAntigravityACPIsAddedUntilTheNetworkChoosesTerminal(t *testing.T) {
+	f, machine := managedAntigravity(t, true)
 	f.app.mgr.reconcile(f.ctx)
 	if f.app.agent("agy-acp") != nil {
-		t.Fatal("ACP was enabled before it was chosen")
+		t.Fatal("ACP was enabled with Terminal chosen")
 	}
 	machine.mu.Lock()
 	for _, q := range machine.queries {
 		if q.Agent == "agy-acp" {
-			t.Fatal("looked for ACP before it was chosen")
+			t.Fatal("looked for ACP with Terminal chosen")
 		}
 	}
 	machine.mu.Unlock()
-	f.must("antigravity.save", &apppb.SaveAntigravity{Acp: true})
+	f, _ = managedAntigravity(t, false)
 	deadline := time.Now().Add(4 * time.Second)
 	for f.app.agent("agy-acp") == nil {
 		if time.Now().After(deadline) {
-			t.Fatal("ACP was not enabled automatically")
+			t.Fatal("ACP was not enabled by default")
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -139,6 +152,7 @@ func TestTerminalModeAndGuestsCannotStartModelDiscovery(t *testing.T) {
 	})
 	ask, _ := proto.Marshal(&apppb.DiscoverAgentModels{Agent: "agy-acp"})
 	query := modelDiscoverer{f.app}
+	f.must("antigravity.save", &apppb.SaveAntigravity{})
 	for _, peer := range []keywire.Peer{{Role: keywire.RoleGuest}, {Role: keywire.RoleMember}} {
 		var rejection *state.Rejection
 		if _, err := query.Query(f.ctx, peer, ask); !errors.As(err, &rejection) {

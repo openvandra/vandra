@@ -1028,7 +1028,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		a.antigravityACP.Store(mode.GetAcp())
+		a.antigravityACP.Store(usesACP(mode))
 		a.mu.Lock()
 		models := maps.Clone(a.models)
 		ownProviders := maps.Clone(a.ownProviders)
@@ -1078,7 +1078,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
-				NewWorkDisabled: antigravityOff(o.ID, mode.GetAcp()), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil})
+				NewWorkDisabled: antigravityOff(o.ID, usesACP(mode)), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil})
 			if err != nil {
 				return err
 			}

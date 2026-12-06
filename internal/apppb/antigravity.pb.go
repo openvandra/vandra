@@ -24,7 +24,8 @@ const (
 // Collection "antigravity" holds the Network's mode under id "network".
 type Antigravity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// acp is false for the native terminal, the default.
+	// acp is false for the native terminal. ACP until a person chooses
+	// (changed_ms 0).
 	Acp           bool  `protobuf:"varint,1,opt,name=acp,proto3" json:"acp,omitempty"`
 	ChangedMs     int64 `protobuf:"varint,2,opt,name=changed_ms,json=changedMs,proto3" json:"changed_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields

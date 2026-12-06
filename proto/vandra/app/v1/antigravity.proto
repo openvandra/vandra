@@ -6,7 +6,8 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 // Collection "antigravity" holds the Network's mode under id "network".
 message Antigravity {
-  // acp is false for the native terminal, the default.
+  // acp is false for the native terminal. ACP until a person chooses
+  // (changed_ms 0).
   bool acp = 1;
   int64 changed_ms = 2;
 }

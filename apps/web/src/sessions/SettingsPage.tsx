@@ -29,7 +29,7 @@ import { AntigravitySettings } from "./AntigravitySettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import { ExitSettings } from "./ExitSettings.tsx";
-import type { NodeModel } from "./nodeModels.ts";
+import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
 import { UpdatesSettings } from "./UpdatesSettings.tsx";
@@ -100,12 +100,7 @@ export function SettingsPage({
             <FieldGroup>
               <AntigravitySettings
                 client={entry.client}
-                held={
-                  [...models.values()]
-                    .map((m) => m.antigravity)
-                    .filter((v) => v !== undefined)
-                    .sort((a, b) => Number(b.changedMs - a.changedMs))[0]
-                }
+                held={networkAntigravity(models.values())}
               />
               <ChildDefaultsSettings client={entry.client} {...networkChoices(models.values())} />
             </FieldGroup>

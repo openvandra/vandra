@@ -1,5 +1,5 @@
 import type { Remote } from "@bowl42/keywire/state";
-import { type Antigravity, saveAntigravity } from "@vandra/app";
+import { type Antigravity, saveAntigravity, usesACP } from "@vandra/app";
 import { useState } from "react";
 import { Field, FieldError, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -33,7 +33,7 @@ export function AntigravitySettings({
           variant="outline"
           spacing={0}
           aria-labelledby="antigravity-mode"
-          value={[held?.acp ? "acp" : "terminal"]}
+          value={[usesACP(held) ? "acp" : "terminal"]}
           disabled={pending}
           onValueChange={(values: string[]) => {
             if (values[0]) void change(values[0] === "acp");

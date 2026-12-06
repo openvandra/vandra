@@ -62,6 +62,11 @@ func antigravityNewer(x, y *apppb.Antigravity) bool {
 	return bytes.Compare(xs[:], ys[:]) > 0
 }
 
+// usesACP is the mode d sets: ACP until a person chooses one.
+func usesACP(d *apppb.Antigravity) bool {
+	return d.GetChangedMs() == 0 || d.GetAcp()
+}
+
 func antigravityOff(id string, acp bool) bool {
 	return id == "agy" && acp || id == "agy-acp" && !acp
 }
