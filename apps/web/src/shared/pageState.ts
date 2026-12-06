@@ -1,5 +1,6 @@
-// The page's state as a line for a log, which the macOS app writes when
-// asked: it tells a page with nothing to show from one that shows nothing.
+// The page's state as a line for a log, which the macOS and iOS apps write
+// when asked: it tells a page with nothing to show from one that shows
+// nothing.
 
 declare global {
   interface Window {
@@ -40,6 +41,43 @@ function scroller() {
   };
 }
 
+// box is where element is in the window, in whole pixels.
+function box(element: Element) {
+  const r = element.getBoundingClientRect();
+  return [r.left, r.top, r.width, r.height].map(Math.round);
+}
+
+// docks is how each composer's place at the main area's foot stands: where
+// it is, whether it is drawn, what holds its place (the composer, or a
+// request in its stead), and what is on top at its middle, to tell one
+// gone from one laid out but covered or not drawn.
+function docks() {
+  return [...document.querySelectorAll<HTMLElement>("[data-slot=agent-app-dock]")].map((d) => {
+    const style = getComputedStyle(d);
+    const r = d.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const composer = d.querySelector("[data-slot=composer]");
+    return {
+      box: box(d),
+      display: style.display,
+      visibility: style.visibility,
+      opacity: style.opacity,
+      visible: d.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+      takeover: d.querySelector("[data-slot=composer-takeover]")?.getAttribute("data-state"),
+      composer: composer && {
+        box: box(composer),
+        visible: composer.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+      },
+      onTop:
+        top === null
+          ? null
+          : d.contains(top)
+            ? "dock"
+            : (top.closest("[data-slot]")?.getAttribute("data-slot") ?? top.tagName),
+    };
+  });
+}
+
 // Not in tests run without a window.
 if (typeof window !== "undefined")
   window.vandraPageState = () =>
@@ -48,6 +86,7 @@ if (typeof window !== "undefined")
         route: location.hash,
         visible: document.visibilityState,
         scroller: scroller(),
+        docks: docks(),
         ...Object.fromEntries([...parts].map(([k, f]) => [k, f()])),
       },
       (_, v) => (typeof v === "bigint" ? String(v) : v),
