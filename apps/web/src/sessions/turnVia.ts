@@ -30,7 +30,7 @@ export function viaName(
   const otherAgent = via.agent !== here.agent;
   if (!otherMachine && !otherAgent) return undefined;
   const m = machines.find((m) => m.node === via.node);
-  const machine = m?.name || t("turn.unknownMachine");
+  const machine = m?.name || via.exitName || t("turn.unknownMachine");
   const agent = m?.agents?.find((a) => a.id === via.agent)?.name || via.agent;
   const provider = via.provider ? m?.providers?.find((p) => p.id === via.provider)?.name : "";
   return {

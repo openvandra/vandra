@@ -906,6 +906,9 @@ message TurnVia {
   string model = 4;
   // exit_id preserves the caller-side grant when resuming an Exit upstream.
   string exit_id = 5;
+  // exit_name is the Exit's name, for an Exit answering: it is no machine
+  // of the Network, to be named by node.
+  string exit_name = 6;
 }
 
 // TurnScan is how far the Node has found the turns of a session's

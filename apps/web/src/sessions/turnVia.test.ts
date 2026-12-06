@@ -49,4 +49,14 @@ describe("viaName", () => {
     const gone = viaName(create(TurnViaSchema, { node: "n9", agent: "claude" }), here, machines);
     expect(gone?.short).toBe("Another machine · claude");
   });
+
+  it("names an Exit by its own name, as it is no machine of the Network", () => {
+    const exit = create(TurnViaSchema, {
+      node: "x1",
+      agent: "claude",
+      exitId: "e1",
+      exitName: "lender-mini",
+    });
+    expect(viaName(exit, here, machines)?.short).toBe("lender-mini · claude");
+  });
 });

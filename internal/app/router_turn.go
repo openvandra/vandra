@@ -134,7 +134,11 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	return selected, nil
 }
 func (a *App) recordRouterVia(tx state.Tx, session string, t *turn, u *routedUpstream) error {
-	t.routeVia.Store(&apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model, ExitId: u.provider.GetExitId()})
+	via := &apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model}
+	if err := nameExit(tx, via, u.provider.GetExitId()); err != nil {
+		return err
+	}
+	t.routeVia.Store(via)
 	r, ok, err := loadTurn(tx, session, t.record.GetId())
 	if err != nil || !ok {
 		return err
