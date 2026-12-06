@@ -123,6 +123,12 @@ func fakeEngine() {
 				}})
 				continue
 			}
+			if strings.Contains(text, "over the plan") {
+				// A usage limit, as Claude Code may end a turn on one:
+				// without the model's stop, and not marked an error.
+				emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "You've hit your 5-hour limit · resets 5:30pm"})
+				continue
+			}
 			if strings.Contains(text, "too long") {
 				// The API's refusal of a prompt over the window, as
 				// Claude Code reports it.
@@ -291,6 +297,15 @@ func TestEngineReportsAPromptTooLong(t *testing.T) {
 	got := serve(t, newEngine(t), &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("this is too long")}})
 	if e := got.err; e.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID || e.GetReason() != apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH ||
 		e.GetTokens() != 1234 || e.GetWindow() != 1000 {
+		t.Fatalf("failure %v", e)
+	}
+}
+
+// A turn Claude Code ends on a usage limit is told as the limit, in its
+// words, even when it does not mark it an error.
+func TestEngineReportsAUsageLimitItDoesNotMarkAnError(t *testing.T) {
+	got := serve(t, newEngine(t), &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("over the plan")}})
+	if e := got.err; e.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA || !strings.Contains(e.GetMessage(), "5-hour limit") {
 		t.Fatalf("failure %v", e)
 	}
 }

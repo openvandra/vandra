@@ -120,15 +120,19 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			a.r.unclosed = false
 			return 0, nil
 		}
-		if !f.IsError {
-			// A turn that ended without the model's stop, as when it was
-			// stopped: nothing more comes.
+		// A turn that ended without the model's stop. Not marked an error,
+		// it is still one when the plan refused it or Claude Code said
+		// why, as it does of a usage limit; else it was stopped.
+		if !f.IsError && a.reset == 0 && f.Result == "" {
 			return 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code ended the answer")
 		}
 		kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED
 		msg := f.Result
 		if msg == "" {
 			msg = string(f.Errors)
+		}
+		if msg == "" {
+			msg = "Claude Code ended the answer"
 		}
 		if tokens, window, ok := bridge.ParseTooLong(msg); ok {
 			// The requester's agent compacts on this, as on its own API's.
