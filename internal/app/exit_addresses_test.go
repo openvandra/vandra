@@ -30,7 +30,7 @@ func TestRedeemedExitRefreshesAddressesThroughRelay(t *testing.T) {
 	defer replacement.Close()
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
 	allowed := exitTestAddresses(t, append(append([]string{replacement.URL}, offer.Endpoints...), offer.Relays...)...)
-	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: offer, InvitePrivate: f.private}, allowed); err != nil {
+	if _, err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: offer, InvitePrivate: f.private}, allowed); err != nil {
 		t.Fatal(err)
 	}
 	var e *apppb.Exit
@@ -149,7 +149,7 @@ func TestExitNameFollowsLenderNotLabel(t *testing.T) {
 		t.Fatalf("offer named %q, not after the lending machine", f.offer.Name)
 	}
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
-	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
+	if _, err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
 		t.Fatal(err)
 	}
 	var e *apppb.Exit

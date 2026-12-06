@@ -40,91 +40,97 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 		if proto.Unmarshal(args, req) != nil {
 			return nil, invalid("malformed Exit")
 		}
-		return nil, q.a.addExit(ctx, req, nil)
+		_, err := q.a.addExit(ctx, req, nil)
+		return nil, err
 	case "exit.redeem":
 		req := &apppb.RedeemExit{}
 		if proto.Unmarshal(args, req) != nil || req.Invitation == nil {
 			return nil, invalid("malformed Exit redemption")
 		}
-		return nil, q.a.addExit(ctx, req.Invitation, req.DialAddresses)
+		_, err := q.a.addExit(ctx, req.Invitation, req.DialAddresses)
+		return nil, err
 	case "exit.remove":
 		req := &apppb.RemoveExit{}
 		if proto.Unmarshal(args, req) != nil || !validID(req.Id) {
 			return nil, invalid("invalid Exit id")
 		}
-		err := q.a.srv.Update(ctx, func(tx state.Tx) error {
-			e, err := loadExit(tx, req.Id)
-			if err != nil {
-				return err
-			}
-			e.Removed, e.ChangedMs = true, time.Now().UnixMilli()
-			if err := tx.Delete(sharePrivate, "exit-dial/"+e.Id); err != nil {
-				return err
-			}
-			if err := tx.Delete(exitOffers, e.Id); err != nil {
-				return err
-			}
-			return q.a.saveExit(tx, e, nil)
-		})
-		if err == nil {
-			_ = os.Remove(q.a.exitKeyPath(req.Id))
-		}
-		return nil, err
+		return nil, q.a.removeExit(ctx, req.Id)
 	}
 	return nil, forbidden()
 }
 
-func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string) error {
+func (a *App) removeExit(ctx context.Context, id string) error {
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		e, err := loadExit(tx, id)
+		if err != nil {
+			return err
+		}
+		e.Removed, e.ChangedMs = true, time.Now().UnixMilli()
+		if err := tx.Delete(sharePrivate, "exit-dial/"+e.Id); err != nil {
+			return err
+		}
+		if err := tx.Delete(exitOffers, e.Id); err != nil {
+			return err
+		}
+		return a.saveExit(tx, e, nil)
+	})
+	if err == nil {
+		_ = os.Remove(a.exitKeyPath(id))
+	}
+	return err
+}
+
+func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string) (*apppb.Exit, error) {
 	ctx, finish, err := a.beginExitCall(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer finish()
 	_, err = exitDialContext(ctx, addresses)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	token, err := checkExitOffer(q.Offer, keywire.TokenInvite)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(q.InvitePrivate) != ed25519.PrivateKeySize || !bytes.Equal(q.InvitePrivate[32:], token.InviteKey) || a.Secrets == "" {
-		return invalid("invalid Exit invitation key")
+		return nil, invalid("invalid Exit invitation key")
 	}
 	kp, err := keywire.GenerateKeypair()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	conn, err := dialExit(ctx, q.Offer, kp, q.Offer.Invite, q.InvitePrivate, addresses)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	share, err := conn.AcceptInvite(ctx, q.Offer.Invite, q.InvitePrivate, nil, nil)
 	_ = conn.Close()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	conn, err = dialExit(ctx, q.Offer, kp, share, nil, addresses)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
 	cl, err := state.NewClient(conn, state.ClientOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	asked := time.Now()
 	b, err := cl.Query(ctx, enginesQuery, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	listed := &apppb.Engines{}
 	if len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil {
-		return invalid("invalid Exit engines")
+		return nil, invalid("invalid Exit engines")
 	}
 	engines, err := checkExitEngines(listed, time.Now())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	e := &apppb.Exit{Id: uri.NewID().String(), Host: q.Offer, Share: share, ChangedMs: time.Now().UnixMilli()}
 	for _, engine := range engines.Engines {
@@ -136,7 +142,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 		}
 	}
 	if len(e.Providers) == 0 || len(e.Providers) > maxExitEntries {
-		return invalid("Exit has no usable entries or too many entries")
+		return nil, invalid("Exit has no usable entries or too many entries")
 	}
 	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		list, err := ids(tx, exits)
@@ -157,10 +163,11 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 		}
 		return saveIDs(tx, exits, append(list, e.Id))
 	})
-	if err == nil {
-		a.refreshExitAddresses(ctx, cl, e)
+	if err != nil {
+		return nil, err
 	}
-	return err
+	a.refreshExitAddresses(ctx, cl, e)
+	return e, nil
 }
 
 // exitProviderName is the name a borrowed provider is given, which follows

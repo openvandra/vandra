@@ -20,6 +20,13 @@ const usage = `usage:
                [--page URL] [--client-ip-header NAME]
   vandra exit [flags]                 run a standalone Exit
   vandra exit offer|grants|revoke|signin|status
+  vandra exits [--dir DIR]            list the Exits this Network borrows
+  vandra exits add [--dir DIR] [--address IP:PORT ...] <offer code or ->
+                                     add an Exit from a lender's offer code, read from
+                                     standard input for -; --address is a local address
+                                     it may be dialled at
+  vandra exits remove [--dir DIR] <id prefix>
+                                     remove a borrowed Exit
   vandra node [flags]                 run a Node; an interrupt stops it and its
                                      turns, SIGTERM leaves the turns running
                                      for the next start to follow
@@ -69,6 +76,8 @@ func main() {
 		err = runRelay(os.Args[2:])
 	case "exit":
 		err = runExit(os.Args[2:])
+	case "exits":
+		err = runExits(os.Args[2:], os.Stdin, os.Stdout)
 	case "node":
 		err = runNode(os.Args[2:])
 	case "join":

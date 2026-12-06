@@ -21,8 +21,12 @@ import (
 const (
 	controlName    = "control.sock"
 	controlTimeout = 5 * time.Second
-	// A request adding a provider carries its key, of up to 8 KiB.
-	maxControlLine = 16 << 10
+	// Adding an Exit dials its lender twice, for up to 20 seconds each,
+	// and asks what it lends.
+	exitAddTimeout = time.Minute
+	// A request adding an Exit carries its offer code, of up to 32 KiB,
+	// and its dial addresses; one adding a provider, its key of up to 8 KiB.
+	maxControlLine = 40 << 10
 	// A full list includes names escaped by JSON and three timestamps per member.
 	maxControlAnswer = 256 << 10
 	maxControlConns  = 8
@@ -85,6 +89,8 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 				return
 			}
 			request := strings.TrimSpace(line)
+			timeout := requestTimeout(request)
+			_ = c.SetDeadline(time.Now().Add(timeout))
 			switch {
 			case request == "endpoints changed" && endpointsChanged != nil:
 				endpointsChanged()
@@ -113,8 +119,10 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 					return
 				}
 				_, _ = fmt.Fprintln(c, answer)
-			case (request == "bridges" || strings.HasPrefix(request, "bridges ") || request == "providers" || strings.HasPrefix(request, "providers ") || request == "relays" || strings.HasPrefix(request, "relays ")) && control != nil:
-				answer, err := control(ctx, request)
+			case (request == "bridges" || strings.HasPrefix(request, "bridges ") || request == "providers" || strings.HasPrefix(request, "providers ") || request == "relays" || strings.HasPrefix(request, "relays ") || request == "exits" || strings.HasPrefix(request, "exits ")) && control != nil:
+				callCtx, done := context.WithTimeout(ctx, timeout)
+				answer, err := control(callCtx, request)
+				done()
 				if err != nil {
 					_, _ = fmt.Fprintln(c, "error: "+err.Error())
 					return
@@ -147,6 +155,13 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 	}
 }
 
+func requestTimeout(request string) time.Duration {
+	if strings.HasPrefix(request, "exits add ") {
+		return exitAddTimeout
+	}
+	return controlTimeout
+}
+
 // Ask sends a request to the Node running in dir and returns its answer.
 func Ask(dir, request string) (string, error) { return ask(dir, request, maxControlAnswer) }
 
@@ -166,7 +181,7 @@ func ask(dir, request string, maxAnswer int) (string, error) {
 		return "", fmt.Errorf("no Node is running in %s: %w", dir, err)
 	}
 	defer func() { _ = c.Close() }()
-	_ = c.SetDeadline(time.Now().Add(controlTimeout))
+	_ = c.SetDeadline(time.Now().Add(requestTimeout(request)))
 	if _, err := fmt.Fprintln(c, request); err != nil {
 		return "", err
 	}

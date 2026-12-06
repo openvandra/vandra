@@ -398,7 +398,7 @@ func TestExitOfferReplayExpiryAndRevocation(t *testing.T) {
 func TestExitCallerStoresPrivateIdentityOutsideState(t *testing.T) {
 	f := exitHost(t)
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
-	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
+	if _, err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
 		t.Fatal(err)
 	}
 	var e *apppb.Exit
@@ -551,7 +551,7 @@ func TestExitRelayRedemptionAndDiscovery(t *testing.T) {
 func TestExitConfigSyncAndRemovalStayWithinCallerNetwork(t *testing.T) {
 	host := exitHost(t)
 	one, two, oneNodes, twoNodes := newNodeFixtures(t, withBridges(t))
-	if err := one.app.addExit(one.ctx, &apppb.AddExit{Offer: host.offer, InvitePrivate: host.private}, host.dialAddresses(t)); err != nil {
+	if _, err := one.app.addExit(one.ctx, &apppb.AddExit{Offer: host.offer, InvitePrivate: host.private}, host.dialAddresses(t)); err != nil {
 		t.Fatal(err)
 	}
 	peer := keywire.Peer{Role: keywire.RoleOwner, Node: twoNodes.self}

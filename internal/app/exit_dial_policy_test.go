@@ -110,7 +110,7 @@ func TestExitDialDoesNotFollowRedirect(t *testing.T) {
 func TestExitRefreshCannotExpandLocalDialExceptions(t *testing.T) {
 	f := exitHost(t)
 	caller, other, _, otherNodes := newNodeFixtures(t, withBridges(t))
-	if err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
+	if _, err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
 		t.Fatal(err)
 	}
 	shared, err := caller.app.sharedExits(caller.ctx, keywire.Peer{Role: keywire.RoleOwner, Node: otherNodes.self})

@@ -79,7 +79,25 @@ func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr 
 }
 
 func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
+	rows, err := a.exitRows(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := &apppb.ExitStatuses{}
+	for _, r := range rows {
+		out.Exits = append(out.Exits, r.status)
+	}
+	return proto.Marshal(out)
+}
+
+// exitRow is one of the Network's Exits, not removed, with its status.
+type exitRow struct {
+	exit   *apppb.Exit
+	status *apppb.ExitStatus
+}
+
+func (a *App) exitRows(ctx context.Context) ([]exitRow, error) {
+	var out []exitRow
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		list, err := ids(tx, exits)
 		if err != nil {
@@ -104,7 +122,7 @@ func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 				}
 			}
 			if row.Reachability == "revoked" || row.Reachability == "expired" {
-				out.Exits = append(out.Exits, row)
+				out = append(out, exitRow{e, row})
 				continue
 			}
 			rec, err := loadExitOffer(tx, id)
@@ -121,14 +139,11 @@ func (a *App) exitStatuses(ctx context.Context) ([]byte, error) {
 			default:
 				row.Reachability = "unknown"
 			}
-			out.Exits = append(out.Exits, row)
+			out = append(out, exitRow{e, row})
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return proto.Marshal(out)
+	return out, err
 }
 
 func saturatedTokens(total, used int64) int64 {

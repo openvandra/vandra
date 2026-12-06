@@ -16,7 +16,7 @@ import (
 
 func addRouterExit(t *testing.T, f *exitFixture, asking *fixture) *apppb.Provider {
 	t.Helper()
-	if err := asking.app.addExit(asking.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
+	if _, err := asking.app.addExit(asking.ctx, &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}, f.dialAddresses(t)); err != nil {
 		t.Fatal(err)
 	}
 	var found *apppb.Provider

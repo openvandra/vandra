@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"slices"
@@ -94,8 +93,7 @@ func (h *Host) OfferUntil(ctx context.Context, label string, entries []*apppb.Ex
 	// the lending machine.
 	offer.Name = h.name
 	offer.Invite = token
-	b, err := proto.Marshal(&apppb.AddExit{Offer: offer, InvitePrivate: private})
-	return "vandra-exit:" + base64.RawURLEncoding.EncodeToString(b), err
+	return EncodeOffer(&apppb.AddExit{Offer: offer, InvitePrivate: private})
 }
 
 func (h *Host) Grants() []*apppb.ExitGrant {
