@@ -36,9 +36,9 @@ import { OutInTheRain } from "./Weather.tsx";
 // or out in the rain when its pairing failed or was turned away. It takes
 // one thing to pair by, a link, a Node's code or an address, and lists
 // the Nodes it finds: this computer's and those it hears on the local
-// network, asked at once where the browser lets the page reach them;
-// those a relay has from this browser's network; and, in the Android
-// app, those the app finds. One that takes a password asks for it, at
+// network, asked at once where the browser lets the page reach them; one
+// a link named, knocked on only once chosen; those a relay has from this
+// browser's network; and, in the Android app, those the app finds. One that takes a password asks for it, at
 // once where it is the only one. In the iOS or Android app it also scans
 // a Node's code.
 // A link it was opened with that is no invite is for the app, or a paired
@@ -49,6 +49,7 @@ export function Unpaired({
   refused,
   link,
   pairedBy,
+  offered,
   onKnock,
 }: {
   error?: string | undefined;
@@ -56,6 +57,8 @@ export function Unpaired({
   link?: string | undefined;
   // pairedBy is the relay a pairing that failed went by.
   pairedBy?: string | undefined;
+  // offered is the Node a link named, to knock on once chosen.
+  offered?: NearbyNode | undefined;
   onKnock: Knock;
 }) {
   const t = useMessages();
@@ -90,9 +93,13 @@ export function Unpaired({
   const knock = (node: NearbyNode) =>
     node.link ? location.assign(node.link) : node.password ? setChosen(node) : void onKnock(node);
   const input = usePairInput({ relay, onRelay: give, onNode: setAddressed, onFound: knock });
-  const nearby = [...(addressed ? [addressed] : []), ...local.nodes, ...found, ...relayed].filter(
-    (n, i, all) => all.findIndex((m) => sameKey(m, n)) === i,
-  );
+  const nearby = [
+    ...(addressed ? [addressed] : []),
+    ...local.nodes,
+    ...(offered ? [offered] : []),
+    ...found,
+    ...relayed,
+  ].filter((n, i, all) => all.findIndex((m) => sameKey(m, n)) === i);
   const choices = nearbyChoices(nearby);
   const only = choices.length === 1 && choices[0]!.node.password ? choices[0]!.node : undefined;
   const oidc = input.state.kind === "oidc" ? input.state.target : undefined;

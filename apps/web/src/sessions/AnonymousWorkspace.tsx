@@ -4,6 +4,7 @@ import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { FoldProvider } from "@/hooks/use-fold";
+import type { NearbyNode } from "../node/nearby.ts";
 import styles from "../shared/BrandMark.module.css";
 import { t } from "../shared/messages.ts";
 import { SidebarEdge } from "../shared/SidebarEdge.tsx";
@@ -45,6 +46,7 @@ export function AnonymousWorkspace({
   refused,
   link,
   pairedBy,
+  offered,
   onKnock,
 }: {
   id?: string | undefined;
@@ -52,6 +54,7 @@ export function AnonymousWorkspace({
   refused?: boolean | undefined;
   link?: string | undefined;
   pairedBy?: string | undefined;
+  offered?: NearbyNode | undefined;
   onKnock: Knock;
 }) {
   const [shares, setShares] = useState<AnonymousShare[]>([]);
@@ -107,6 +110,7 @@ export function AnonymousWorkspace({
         refused={refused}
         link={link}
         pairedBy={pairedBy}
+        offered={offered}
         onKnock={onKnock}
       />
     );

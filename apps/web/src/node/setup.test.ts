@@ -122,6 +122,32 @@ it.each([
   }
 });
 
+it("asks no Node to let it in for a link with no secret until its Node is chosen", async () => {
+  const knocking = twinLink(
+    "http://node.example.test",
+    formatInvite({
+      network: encode(network),
+      id: encode(new Uint8Array(16).fill(3)),
+      key: encode(node),
+      at: "http://node.example.test",
+    }),
+  );
+  vi.stubGlobal("location", {
+    hash: knocking.slice(knocking.indexOf("#")),
+    pathname: "/",
+    protocol: "http:",
+    host: "node.example.test",
+  });
+  const phase = await setUp(vi.fn());
+  expect(kit.pairDevice).not.toHaveBeenCalled();
+  expect(history.replaceState).toHaveBeenCalledWith(null, "", "/");
+  if (phase.kind !== "unpaired" || !phase.offered) throw new Error(phase.kind);
+  expect(phase.offered).toMatchObject({ network, key: node, url: "ws://node.example.test/ws" });
+  await knock(phase.offered, vi.fn());
+  expect(kit.pairDevice).toHaveBeenCalledOnce();
+  expect(vi.mocked(kit.pairDevice).mock.calls[0]![0]).toMatchObject({ node });
+});
+
 it("leaves setup alone when no OIDC sign-in was started in this tab", async () => {
   vi.stubGlobal("location", new URL("https://node.example.test/?oidc=failed"));
   vi.stubGlobal("sessionStorage", { getItem: () => null });

@@ -23,8 +23,16 @@ export type Phase =
   | { kind: "revoked" | "expired" }
   // refused: a knock this browser made was turned away; wrongPassword:
   // one with a password was; relay: the relay the pairing went by, to look
-  // its Nodes up at.
-  | { kind: "unpaired"; error?: string; refused?: true; wrongPassword?: true; relay?: string }
+  // its Nodes up at; offered: the Node a link with no secret named, to
+  // knock on only once the person chooses it.
+  | {
+      kind: "unpaired";
+      error?: string;
+      refused?: true;
+      wrongPassword?: true;
+      relay?: string;
+      offered?: NearbyNode;
+    }
   | { kind: "save-failed"; error: string; retry: () => Promise<Phase> }
   // load-failed: the device this browser keeps could not be read; it is
   // not taken for none, which would offer to pair over it.
@@ -62,6 +70,7 @@ export async function setUp(
   }
   const kept = await loadKept();
   const device = "device" in kept ? kept.device : undefined;
+  if (invite && !invite.secret) return offerKnock(invite, device);
   if (invite) {
     const os = browserOS(platform(), navigator.userAgent);
     if (keepForHomeScreen(os, inHomeScreen(), invite)) {
@@ -125,6 +134,30 @@ async function openInvite(
   history.replaceState(null, "", location.pathname + (landing(invite) ?? ""));
   if (known && (await memberOf(known, invite))) return { kind: "ready", device: known };
   return pairWith(invite, onPairing, signal);
+}
+
+// offerKnock is a link with no secret, which only says where a Node is:
+// knocking on it would ask the people of its Network to let this browser
+// in, which no link may do for the person. The Node is offered instead, to
+// knock on once chosen; a device already let in there opens.
+async function offerKnock(invite: Invite, known: Device | undefined): Promise<Phase> {
+  history.replaceState(null, "", location.pathname);
+  if (known && (await memberOf(known, invite))) return { kind: "ready", device: known };
+  return { kind: "unpaired", offered: knockTarget(invite) };
+}
+
+// knockTarget is the Node a link with no secret names, named by its key,
+// as the link gives no name.
+function knockTarget(invite: Invite): NearbyNode {
+  const key = Array.from(invite.node.subarray(0, 6), (b) => b.toString(16).padStart(2, "0"));
+  return {
+    network: invite.network,
+    key: invite.node,
+    name: key.join(""),
+    ...(invite.relayNode && invite.relayURL
+      ? { relay: invite.relayURL, id: invite.relayNode }
+      : { url: invite.url ?? nodeURL() }),
+  };
 }
 
 async function openKnown(device: Device): Promise<Phase> {

@@ -110,6 +110,7 @@ export function App() {
         refused={phase.kind === "unpaired" && phase.refused}
         link={phase.kind === "unpaired" ? linkOfHash(location.hash) : undefined}
         pairedBy={phase.kind === "unpaired" ? phase.relay : undefined}
+        offered={phase.kind === "unpaired" ? phase.offered : undefined}
         onKnock={onKnock}
       />
     );
