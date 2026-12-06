@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -111,6 +112,18 @@ func TestExitDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if action == "offer" {
+		request, _ := proto.Marshal(&apppb.CreateExitOffer{Label: "hosted-caller", Entries: []*apppb.ExitEntry{{Agent: "claude"}, {Agent: "codex"}}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli()})
+		code, err := cl.Query(ctx, "exit.offer", request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("/io/offer", code, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("exit: Node hosted offer ready")
+		return
+	}
 	if action == "refuse" {
 		o := exitOfferFile(t)
 		h := o.Offer
@@ -136,7 +149,8 @@ func TestExitDevice(t *testing.T) {
 	}
 	if action == "redeem" {
 		// An optional manual exception remains separate from the lender code.
-		request := &apppb.RedeemExit{Invitation: exitOfferFile(t)}
+		invitation := exitOfferFile(t)
+		request := &apppb.RedeemExit{Invitation: invitation}
 		if address := os.Getenv("EXIT_DIAL_ADDRESS"); address != "" {
 			request.DialAddresses = []string{address}
 		}
@@ -157,7 +171,7 @@ func TestExitDevice(t *testing.T) {
 			}
 			for _, row := range batch.Rows {
 				e := &apppb.Exit{}
-				if !row.Deleted && proto.Unmarshal(row.Data, e) == nil && !e.Removed {
+				if !row.Deleted && proto.Unmarshal(row.Data, e) == nil && bytes.Equal(e.GetHost().GetHostKey(), invitation.Offer.HostKey) && !e.Removed {
 					host = e
 				}
 			}
@@ -219,7 +233,7 @@ func TestExitDevice(t *testing.T) {
 		fmt.Printf("exit: caller usage %d %d %d %s\n", out.Exits[0].Turns, out.Exits[0].InputTokens, out.Exits[0].OutputTokens, out.Exits[0].Reachability)
 		return
 	}
-	if action != "session" && action != "revoked-session" {
+	if action != "session" && action != "revoked-session" && action != "failed-session" && action != "unsupported-effort" {
 		t.Fatal("unknown Exit device action")
 	}
 	command := func(name string, m proto.Message) {
@@ -232,9 +246,33 @@ func TestExitDevice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	agent := cmp.Or(os.Getenv("EXIT_AGENT"), "codex")
+	permission := "full"
+	if agent == "claude" {
+		permission = "bypassPermissions"
+	}
 	sid := uri.NewID().String()
-	command("session.create", &apppb.CreateSession{Id: sid, Title: "Synthetic Exit turn", Agent: "codex", Provider: os.Getenv("EXIT_PROVIDER"), Model: os.Getenv("EXIT_MODEL"), Permission: "full", Cwd: "/tmp/caller-work"})
-	prompt := "print the machine"
+	create := &apppb.CreateSession{Id: sid, Title: "Synthetic Exit turn", Agent: agent, Provider: os.Getenv("EXIT_PROVIDER"), Model: os.Getenv("EXIT_MODEL"), Effort: os.Getenv("EXIT_EFFORT"), Permission: permission, Cwd: "/tmp/caller-work"}
+	if action == "unsupported-effort" {
+		create.Effort = "medium"
+		b, _ := proto.Marshal(create)
+		var id [16]byte
+		_, _ = rand.Read(id[:])
+		err := cl.Command(ctx, id, "session.create", b)
+		if err == nil || !strings.Contains(err.Error(), "has no effort medium") {
+			t.Fatalf("unadvertised effort: %v", err)
+		}
+		fmt.Println("exit: refused unadvertised effort")
+		return
+	}
+	command("session.create", create)
+	prompt := borrowPrompt(os.Getenv("EXIT_MODEL"))
+	if os.Getenv("EXIT_EFFORT") != "" {
+		prompt += " [borrow-effort:" + os.Getenv("EXIT_EFFORT") + "]"
+	}
+	if action == "failed-session" {
+		prompt = "fail borrow"
+	}
 	if action == "revoked-session" {
 		prompt = "wait for revoke"
 	}
@@ -254,6 +292,13 @@ func TestExitDevice(t *testing.T) {
 			session := &apppb.Session{}
 			if row.Deleted || proto.Unmarshal(row.Data, session) != nil || session.Id != sid || session.Turns == 0 || session.State != apppb.SessionState_SESSION_STATE_IDLE {
 				continue
+			}
+			if action == "failed-session" {
+				if session.LastTurn == nil || session.LastTurn.Status != apppb.TurnStatus_TURN_STATUS_FAILED || !strings.Contains(session.LastTurn.Error, "synthetic lender rejection") {
+					t.Fatalf("borrow hid the lender's error: %v", session.LastTurn)
+				}
+				fmt.Println("exit: lender error reached borrower")
+				return
 			}
 			if action == "revoked-session" {
 				if session.LastTurn == nil || session.LastTurn.Status == apppb.TurnStatus_TURN_STATUS_COMPLETED {

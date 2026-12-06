@@ -9,6 +9,7 @@ package app_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,6 +102,12 @@ func shows(h http.Header, key string) bool {
 // with the requester's shell, it has it print its machine, then says done.
 func anthropicAs(name, key string) func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 	return func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		if err := borrowSettings(r.Body); err != "" {
+			return say(err)
+		}
+		if bytes.Contains(r.Body, []byte("fail borrow")) {
+			return fakemodel.AnthropicReply{Status: 403, Message: "synthetic lender rejection"}
+		}
 		if key != "" && !shows(r.Header, key) {
 			return say(name + " was asked without its key")
 		}
@@ -129,11 +136,15 @@ func codexAs(name string) func(fakemodel.ResponsesRequest) fakemodel.ResponsesRe
 		return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.OutputText(s)}}
 	}
 	return func(r fakemodel.ResponsesRequest) fakemodel.ResponsesReply {
+		if err := borrowSettings(r.Body); err != "" {
+			return text(err)
+		}
 		if bytes.Contains(r.Body, []byte(hello)) {
 			return text("hello from " + name + " via " + caller(r.Header))
 		}
 		tool := shellNamed(r.Tools)
 		if tool == "" {
+			fmt.Printf("bridge: no shell offered among %q\n", r.Tools)
 			return text("ok")
 		}
 		outputs := r.FunctionOutputs()
@@ -153,7 +164,12 @@ func codexAs(name string) func(fakemodel.ResponsesRequest) fakemodel.ResponsesRe
 // the engine gave it.
 func shellNamed(tools []string) string {
 	for _, name := range tools {
-		if name == "Bash" || strings.HasSuffix(name, "__Bash") || strings.HasSuffix(name, "exec_command") {
+		if name == "exec" || strings.HasSuffix(name, "_exec") || strings.HasSuffix(name, "::exec") {
+			return name
+		}
+	}
+	for _, name := range tools {
+		if name == "bash" || strings.HasSuffix(name, "__bash") || strings.HasSuffix(name, "::bash") || name == "Bash" || strings.HasSuffix(name, "::Bash") || strings.HasSuffix(name, "__Bash") || strings.HasSuffix(name, "exec_command") {
 			return name
 		}
 	}
@@ -161,6 +177,10 @@ func shellNamed(tools []string) string {
 }
 
 func shellArgs(tool string) map[string]string {
+	if tool == "exec" || strings.HasSuffix(tool, "_exec") || strings.HasSuffix(tool, "::exec") {
+		args, _ := json.Marshal(map[string]string{"cmd": hostTool})
+		return map[string]string{"input": "text(await tools.exec_command(" + string(args) + "))"}
+	}
 	if strings.HasSuffix(tool, "exec_command") {
 		return map[string]string{"cmd": hostTool}
 	}
@@ -309,7 +329,7 @@ func dialNode(ctx context.Context, n *keywire.Network, roster *keywire.Roster, n
 	return nil, fmt.Errorf("no Node %s in the roster", name)
 }
 
-// TestBridgeAgent has a requester, BRIDGE_AGENT ("codex", "claude", or
+// TestBridgeAgent has a requester, BRIDGE_AGENT ("codex", "claude", "pi", or
 // "post" for a bare request), use bridge BRIDGE_ID of the Node whose
 // directory is BRIDGE_DIR, and says how it ended.
 func TestBridgeAgent(t *testing.T) {
@@ -332,10 +352,12 @@ func TestBridgeAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := "http://" + strings.TrimSpace(string(addr)) + "/bridges/" + id
-	prompt := "print the machine"
+	prompt := borrowPrompt(os.Getenv("BRIDGE_MODEL")) + " [borrow-effort:medium]"
 	switch agent {
 	case "codex":
 		fmt.Println("bridge: answer", requesterCodex(t, base, string(key), prompt))
+	case "pi":
+		fmt.Println("bridge: answer", requesterPi(t, base, string(key), prompt))
 	case "claude":
 		fmt.Println("bridge: answer", requesterClaude(t, base, string(key), prompt))
 	case "post":
@@ -354,6 +376,12 @@ func TestBridgeAgent(t *testing.T) {
 	default:
 		t.Fatalf("no BRIDGE_AGENT %q", agent)
 	}
+}
+
+// requestedModel is the model a requester asks the bridge for: the one
+// BRIDGE_MODEL names, which the answering side must list, or fallback.
+func requestedModel(fallback string) string {
+	return cmp.Or(os.Getenv("BRIDGE_MODEL"), fallback)
 }
 
 // requesterHome is a throwaway home; Codex refuses one under the system
@@ -376,7 +404,7 @@ func requesterEnv(home string) []string {
 func requesterCodex(t *testing.T, base, key, prompt string) string {
 	h := requesterHome(t)
 	codexHome := filepath.Join(h, ".codex")
-	config := fmt.Sprintf("model = \"fake-model\"\nmodel_provider = \"bridge\"\n[model_providers.bridge]\nname = \"Bridge\"\nbase_url = %q\nwire_api = \"responses\"\nenv_key = \"VANDRA_BRIDGE_KEY\"\n", base+"/v1")
+	config := fmt.Sprintf("model = %q\nmodel_reasoning_effort = \"medium\"\nmodel_provider = \"bridge\"\n[model_providers.bridge]\nname = \"Bridge\"\nbase_url = %q\nwire_api = \"responses\"\nenv_key = \"VANDRA_BRIDGE_KEY\"\n", requestedModel("fake-model"), base+"/v1")
 	if err := os.MkdirAll(codexHome, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -404,8 +432,8 @@ func requesterCodex(t *testing.T, base, key, prompt string) string {
 func requesterClaude(t *testing.T, base, key, prompt string) string {
 	h := requesterHome(t)
 	out := runRequester(t, h, append(requesterEnv(h), "ANTHROPIC_BASE_URL="+base, "ANTHROPIC_API_KEY="+key,
-		"ANTHROPIC_MODEL=claude-fake", "ANTHROPIC_SMALL_FAST_MODEL=claude-fake"),
-		"claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash")
+		"ANTHROPIC_MODEL="+requestedModel("claude-fake"), "ANTHROPIC_SMALL_FAST_MODEL="+requestedModel("claude-fake")),
+		"claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--effort", "medium", "--allowedTools", "Bash")
 	var result string
 	for _, line := range bytes.Split(out, []byte{'\n'}) {
 		var e struct{ Type, Result string }
@@ -428,4 +456,73 @@ func runRequester(t *testing.T, dir string, env []string, name string, args ...s
 		t.Fatalf("%s: %v\n%s", name, err, out[max(0, len(out)-8000):])
 	}
 	return out
+}
+
+func requesterPi(t *testing.T, base, key, prompt string) string {
+	h := requesterHome(t)
+	models, _ := json.Marshal(map[string]any{"providers": map[string]any{"bridge": map[string]any{
+		"baseUrl": base + "/v1", "api": "openai-responses", "apiKey": key,
+		"models": []any{map[string]any{"id": requestedModel("claude-fake"), "name": "Bridge", "reasoning": true, "contextWindow": 200000, "maxTokens": 8192}},
+	}}})
+	if err := os.WriteFile(filepath.Join(h, "models.json"), models, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := runRequester(t, h, append(requesterEnv(h), "PI_CODING_AGENT_DIR="+h),
+		"pi", "--mode", "json", "--print", "--no-session", "--offline", "--no-extensions", "--thinking", "medium", "--provider", "bridge", "--model", requestedModel("claude-fake"), prompt)
+	var last string
+	for _, line := range bytes.Split(out, []byte{'\n'}) {
+		var e struct {
+			Type    string
+			Message struct {
+				Role, ErrorMessage string
+				Content            []struct{ Type, Text string }
+			}
+		}
+		if json.Unmarshal(line, &e) != nil || e.Type != "message_end" || e.Message.Role != "assistant" {
+			continue
+		}
+		if e.Message.ErrorMessage != "" {
+			t.Fatalf("pi: %s", e.Message.ErrorMessage)
+		}
+		for _, part := range e.Message.Content {
+			if part.Type == "text" {
+				last = part.Text
+			}
+		}
+	}
+	if last == "" {
+		t.Fatalf("pi returned no answer: %s", out)
+	}
+	return last
+}
+
+var borrowModel = regexp.MustCompile(`\[borrow-model:([^\]]+)\]`)
+
+func borrowPrompt(model string) string {
+	if model == "" {
+		return "print the machine"
+	}
+	return "print the machine [borrow-model:" + model + "]"
+}
+
+func borrowSettings(body []byte) string {
+	match := borrowModel.FindSubmatch(body)
+	if match == nil {
+		return ""
+	}
+	var request struct {
+		Model        string
+		Reasoning    struct{ Effort string }
+		OutputConfig struct{ Effort string } `json:"output_config"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil {
+		return err.Error()
+	}
+	if request.Model != string(match[1]) {
+		return "borrow changed model to " + request.Model
+	}
+	if bytes.Contains(body, []byte("[borrow-effort:medium]")) && cmp.Or(request.Reasoning.Effort, request.OutputConfig.Effort) != "medium" {
+		return "borrow lost medium effort"
+	}
+	return ""
 }

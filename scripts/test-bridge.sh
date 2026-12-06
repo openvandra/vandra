@@ -127,7 +127,7 @@ device() {
 }
 # requester runs an agent, or a bare request, on a Node through a bridge.
 requester() {
-  docker exec -e BRIDGE_DIR=/tmp/vandra -e BRIDGE_AGENT="$2" -e BRIDGE_ID="$3" "$1" \
+  docker exec -e BRIDGE_DIR=/tmp/vandra -e BRIDGE_AGENT="$2" -e BRIDGE_ID="$3" -e BRIDGE_MODEL="${4:-}" "$1" \
     bridge.test -test.run '^TestBridgeAgent$' -test.timeout 5m 2>&1
 }
 model_requests() { docker logs "$models" 2>/dev/null | grep -c '^bridge: model ' || true; }
@@ -145,9 +145,9 @@ bridge_id() {
   echo "$id"
 }
 # answer runs agent $2 on container $1 through bridge $3 and checks it ends
-# with $4.
+# with $4, asking for model $5 if given.
 answer() {
-  got=$(requester "$1" "$2" "$3" | tee -a "$work/agents.log" | said answer)
+  got=$(requester "$1" "$2" "$3" "${5:-}" | tee -a "$work/agents.log" | said answer)
   [ "$got" = "$4" ] || fail "$2 on $1 ended with \"$got\", not \"$4\""
 }
 # refused checks that a bare request to bridge $2 on container $1 is
@@ -257,21 +257,34 @@ printf '%s' "$engines" | docker exec -i "$device" node -e '
 
 echo "2. mac-a's Codex is answered by linux-b's Claude Code with its own sign-in"
 own=$(bridge_id mac-a a "$b_node" claude)
-answer "$a" codex "$own" "done own via $b_ip on mac-a"
+answer "$a" codex "$own" "done own via $b_ip on mac-a" claude-fake
 [ "$(bridge_id mac-a a "$b_node" claude)" = "$own" ] || fail "bridging the same agent again made another bridge"
 
 echo "3. mac-a's Codex is answered by linux-b's Claude Code with linux-b's endpoint"
 via_endpoint=$(bridge_id mac-a a "$b_node" claude "$endpoint")
 [ "$via_endpoint" != "$own" ] || fail "the endpoint shares the own sign-in's bridge"
-answer "$a" codex "$via_endpoint" "done provider via $b_ip on mac-a"
+answer "$a" codex "$via_endpoint" "done provider via $b_ip on mac-a" bridge-model
 
 echo "4. linux-b's Claude Code is answered by mac-a's Codex"
 to_codex=$(bridge_id linux-b a "$a_node" codex)
-answer "$b" claude "$to_codex" "done codex via $a_ip on linux-b"
+# A bridge runs only a model its engine lists, so ask for the first.
+codex_model=$(engines_of mac-a | said engines | docker exec -i "$device" node -e '
+  const got = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  const codex = got.engines.find((e) => e.agent === "codex");
+  process.stdout.write(codex?.models.find((m) => m.id)?.id ?? "");
+')
+[ -n "$codex_model" ] || fail "mac-a lists no model of its Codex"
+answer "$b" claude "$to_codex" "done codex via $a_ip on linux-b" "$codex_model"
+
+echo "4b. every borrower uses both remote lender engines"
+answer "$a" claude "$own" "done own via $b_ip on mac-a" claude-fake
+answer "$a" pi "$own" "done own via $b_ip on mac-a" claude-fake
+answer "$b" codex "$to_codex" "done codex via $a_ip on linux-b" "$codex_model"
+answer "$b" pi "$to_codex" "done codex via $a_ip on linux-b" "$codex_model"
 
 echo "5. linux-b's Claude Code is answered by its own Claude Code with its endpoint"
 here=$(bridge_id linux-b a "$b_node" claude "$endpoint")
-answer "$b" claude "$here" "done provider via $b_ip on linux-b"
+answer "$b" claude "$here" "done provider via $b_ip on linux-b" bridge-model
 
 echo "6. refuses what no engine answers and callers outside the Network"
 # A key is kept as <id>.<version>, the version its row names.
@@ -284,7 +297,7 @@ unusable=$(bridge_id mac-a a "$b_node" claude "$openai_only")
 refused "$a" "$unusable" 403 "a provider Claude Code cannot use"
 nobody=$(bridge_id mac-a a "$b_node" codex)
 refused "$a" "$nobody" 403 "an agent linux-b does not run"
-answer "$a" codex "$own" "done own via $b_ip on mac-a"
+answer "$a" codex "$own" "done own via $b_ip on mac-a" claude-fake
 bridge_on mac-a a "$c_node" claude | grep -q '^bridge: error .*no Node .* in this Network' ||
   fail "mac-a bridged to other-c"
 bridge_on other-c c "$b_node" claude | grep -q '^bridge: error .*no Node .* in this Network' ||

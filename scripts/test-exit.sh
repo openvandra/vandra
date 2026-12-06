@@ -1,5 +1,6 @@
 #!/bin/sh
-# Two caller Networks and a standalone Exit, using real CLIs with fake
+# All Claude, Codex and pi borrowers use standalone and Node-hosted Exits,
+# with two caller Networks, real CLIs, fake
 # model APIs and synthetic, throwaway homes. No account is used.
 set -eu
 cd "$(dirname "$0")/.."
@@ -107,17 +108,17 @@ docker run -d --rm --name "$host" --hostname standalone-exit --network "$network
   "$image" vandra exit --dir /home/vandra/exit --listen 0.0.0.0:7879 --providers /home/vandra/providers.json >/dev/null
 for target in "$a" "$b"; do
   # shellcheck disable=SC2086
-  docker run -d --rm --init --name "$target" --hostname "$target" --network "$network" $bins \
-    -e ANTHROPIC_BASE_URL=http://models:8080/own -e ANTHROPIC_API_KEY=sk-ant-synthetic-node \
+  docker run -d --rm --init --name "$target" --hostname "$target" --network "$network" --user node -e HOME=/home/node $bins \
+    -e ANTHROPIC_BASE_URL=http://models:8080/own -e ANTHROPIC_API_KEY=sk-ant-synthetic-node -e ANTHROPIC_MODEL=claude-fake \
     -e DISABLE_AUTOUPDATER=1 -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 "$runner_image" sleep infinity >/dev/null
-  docker exec "$target" mkdir -p /tmp/caller-work /root/.codex
+  docker exec "$target" mkdir -p /tmp/caller-work /home/node/.codex
   # A synthetic native sign-in survives the Exit's restricted environment.
   docker exec -i "$target" sh -s <<'NODE_HOME'
-printf '%s\n' '{"OPENAI_API_KEY":"sk-synthetic-node"}' >/root/.codex/auth.json
-printf '%s\n' 'model = "fake-model"' 'model_provider = "synthetic"' '[model_providers.synthetic]' 'name = "Synthetic"' 'base_url = "http://models:8080/codex/v1"' 'wire_api = "responses"' 'requires_openai_auth = true' >/root/.codex/config.toml
-chmod 600 /root/.codex/auth.json
+printf '%s\n' '{"OPENAI_API_KEY":"sk-synthetic-node"}' >/home/node/.codex/auth.json
+printf '%s\n' 'model = "fake-model"' 'model_provider = "synthetic"' '[model_providers.synthetic]' 'name = "Synthetic"' 'base_url = "http://models:8080/codex/v1"' 'wire_api = "responses"' 'requires_openai_auth = true' >/home/node/.codex/config.toml
+chmod 600 /home/node/.codex/auth.json
 NODE_HOME
-  docker exec -d "$target" sh -c 'vandra node --dir /tmp/vandra --listen 127.0.0.1:7985 --lan --agents codex --network-name "$1" >/tmp/node.out 2>&1' sh "$target"
+  docker exec -d "$target" sh -c 'vandra node --dir /tmp/vandra --listen 127.0.0.1:7985 --lan --agents codex,claude,pi --network-name "$1" >/tmp/node.out 2>&1' sh "$target"
   poll 30 "caller Node did not start" node_ready "$target"
 done
 # shellcheck disable=SC2086
@@ -141,8 +142,18 @@ for agent in claude codex; do
   model=$(awk -v agent="$agent" '$1=="exit:" && $2=="provider" && $3==agent {print $5}' "$work/redeem.log")
   [ -n "$provider" ] || fail "missing $agent entry"
   kind=own; [ "$agent" = claude ] || kind=codex
-  device_do "$a" session -e EXIT_PROVIDER="$provider" -e EXIT_MODEL="$model" -e EXIT_EXPECT="done $kind via $(ip_of "$host") on $a"
+  effort=""
+  if [ "$agent" = claude ]; then model=claude-fake; effort=medium; fi
+  if [ "$agent" = codex ]; then
+    device_do "$a" unsupported-effort -e EXIT_PROVIDER="$provider" -e EXIT_MODEL="$model"
+  fi
+  for borrower in claude codex pi; do
+    device_do "$a" session -e EXIT_AGENT="$borrower" -e EXIT_EFFORT="$effort" -e EXIT_PROVIDER="$provider" -e EXIT_MODEL="$model" -e EXIT_EXPECT="done $kind via $(ip_of "$host") on $a"
+  done
 done
+provider=$(awk '$1=="exit:" && $2=="provider" && $3=="claude" {print $4}' "$work/redeem.log")
+device_do "$a" failed-session -e EXIT_AGENT=pi -e EXIT_PROVIDER="$provider" -e EXIT_MODEL=claude-fake
+
 device_do "$a" status
 docker exec "$host" vandra exit grants --dir /home/vandra/exit | tee "$work/grants.log"
 awk '$2=="caller-a" && $4>0 && ($5+$6)>0 {found=1} END {exit !found}' "$work/grants.log" || fail "host usage missing"
@@ -168,6 +179,22 @@ finish_command
 docker run --rm --init --name "$browser" --network "$network" \
   -e SCREEN_ONLY=1 -v "$work/io:/io" -v "$shots:/shots" --ipc=host \
   "$browser_image" node exit.mjs "$browser_link"
+
+echo "checks every borrower through a Node-hosted Exit"
+device_do "$b" offer
+device_do "$a" redeem >"$work/hosted-redeem.log"
+cat "$work/hosted-redeem.log"
+for agent in claude codex; do
+  provider=$(awk -v agent="$agent" '$1=="exit:" && $2=="provider" && $3==agent {print $4}' "$work/hosted-redeem.log")
+  model=$(awk -v agent="$agent" '$1=="exit:" && $2=="provider" && $3==agent {print $5}' "$work/hosted-redeem.log")
+  [ -n "$provider" ] || fail "missing hosted $agent entry"
+  kind=own; [ "$agent" = claude ] || kind=codex
+  effort=medium
+  [ "$agent" != claude ] || model=claude-fake
+  for borrower in claude codex pi; do
+    device_do "$a" session -e EXIT_AGENT="$borrower" -e EXIT_EFFORT="$effort" -e EXIT_PROVIDER="$provider" -e EXIT_MODEL="$model" -e EXIT_EXPECT="done $kind via $(ip_of "$b") on $a"
+  done
+done
 
 echo "checks the Exit home contains no transcript"
 docker exec "$host" sh -c '
