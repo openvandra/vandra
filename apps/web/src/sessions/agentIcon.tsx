@@ -38,6 +38,7 @@ const marks: Record<string, typeof BotIcon> = {
   pi: PiMark,
   omp: PiMark,
   agy: Rocket01Icon,
+  "agy-acp": Rocket01Icon,
 };
 
 // agentMark is the icon of an agent's mark, by its id.
