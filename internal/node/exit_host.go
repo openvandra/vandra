@@ -26,15 +26,19 @@ type hostedExit struct {
 	mu        sync.Mutex
 	lifecycle sync.Mutex
 	configure sync.Mutex
-	policyMu  sync.Mutex
-	failure   string
-	dir, exe  string
-	relays    func() []string
-	cancel    context.CancelFunc
-	done      chan struct{}
-	restart   chan struct{}
-	providers func(context.Context) ([]app.ExitProvider, error)
-	policy    func(context.Context) []exit.LendingPolicy
+	// policyTurn is held by one policy sync at a time. Waiting for it
+	// ends with the waiter's context: a sync for a child that has stopped
+	// must not wait on one asking for the next child, which is started
+	// only once the first sync ends.
+	policyTurn chan struct{}
+	failure    string
+	dir, exe   string
+	relays     func() []string
+	cancel     context.CancelFunc
+	done       chan struct{}
+	restart    chan struct{}
+	providers  func(context.Context) ([]app.ExitProvider, error)
+	policy     func(context.Context) []exit.LendingPolicy
 	// name is the Node's current name, which the Exit lends under.
 	name func() string
 	// hideErrors is the lender's choice to tell borrowers a failure only
@@ -148,11 +152,18 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	}
 }
 
+// askWait bounds how long ask waits for a child to answer, whatever the
+// caller's deadline: one that never does would otherwise hold its caller,
+// and the locks it holds, for good.
+const askWait = time.Minute
+
 func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 	b, err := json.Marshal(q)
 	if err != nil {
 		return "", err
 	}
+	ctx, cancel := context.WithTimeout(ctx, askWait)
+	defer cancel()
 	h.mu.Lock()
 	enabled := h.cancel != nil
 	h.mu.Unlock()
@@ -178,7 +189,11 @@ func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 		if failure != "" {
 			return "", errors.New(failure)
 		}
-		if !errors.Is(err, os.ErrNotExist) && !isControlUnavailable(err) {
+		// A starting child listens on its socket before it answers there:
+		// a request it lets time out is asked again, but for an offer,
+		// which it may have made.
+		retry := errors.Is(err, os.ErrNotExist) || isControlUnavailable(err) || errors.Is(err, os.ErrDeadlineExceeded) && q.Command != "offer"
+		if !retry {
 			return "", err
 		}
 		select {
@@ -331,8 +346,18 @@ func (h *hostedExit) Revoke(ctx context.Context, id []byte) error {
 // syncPolicy tells the child the Node's lending policy, name and choice
 // to hide engine errors, which any may have changed since it started.
 func (h *hostedExit) syncPolicy(ctx context.Context) error {
-	h.policyMu.Lock()
-	defer h.policyMu.Unlock()
+	h.mu.Lock()
+	if h.policyTurn == nil {
+		h.policyTurn = make(chan struct{}, 1)
+	}
+	turn := h.policyTurn
+	h.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-turn }()
 	if h.name != nil {
 		if name := h.name(); name != "" {
 			if _, err := h.ask(ctx, ExitRequest{Command: "name", Name: name}); err != nil {

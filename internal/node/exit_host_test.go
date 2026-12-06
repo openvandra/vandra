@@ -45,7 +45,7 @@ func init() {
 	err := RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
 		return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) {
 			return fmt.Sprintf(`{"nativeToken":%t}`, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") == "synthetic-native-token"), nil
-		}, Close: func() {}}, nil
+		}, Policy: func([]exit.LendingPolicy) error { return nil }, Close: func() {}}, nil
 	}})
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
