@@ -103,3 +103,46 @@ func (r ResponsesRequest) codeTools() []string {
 	}
 	return tools
 }
+
+// ToolCall invokes a declared nested tool through the code runner when present.
+func (r ResponsesRequest) ToolCall(callID, name string, args any) json.RawMessage {
+	for _, raw := range r.Input {
+		var item struct {
+			Type, Role string
+			Tools      []json.RawMessage
+		}
+		if json.Unmarshal(raw, &item) != nil || item.Type != "additional_tools" || item.Role != "developer" {
+			continue
+		}
+		var find func([]json.RawMessage, string) json.RawMessage
+		find = func(list []json.RawMessage, namespace string) json.RawMessage {
+			for _, raw := range list {
+				var tool struct {
+					Type, Name, Description string
+					Tools                   []json.RawMessage
+				}
+				if json.Unmarshal(raw, &tool) != nil {
+					continue
+				}
+				if tool.Type == "namespace" {
+					if call := find(tool.Tools, tool.Name); call != nil {
+						return call
+					}
+				}
+				declaration := "declare const tools: { " + name + "("
+				if tool.Type == "custom" && strings.Contains(tool.Description, declaration) {
+					call := map[string]any{"type": "custom_tool_call", "call_id": callID, "name": tool.Name, "input": "text(await tools." + name + "(" + string(marshal(args)) + "))"}
+					if namespace != "" {
+						call["namespace"] = namespace
+					}
+					return marshal(call)
+				}
+			}
+			return nil
+		}
+		if call := find(item.Tools, ""); call != nil {
+			return call
+		}
+	}
+	return FunctionCall(callID, name, args)
+}

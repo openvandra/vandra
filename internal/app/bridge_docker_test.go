@@ -149,13 +149,14 @@ func codexAs(name string) func(fakemodel.ResponsesRequest) fakemodel.ResponsesRe
 		}
 		outputs := r.FunctionOutputs()
 		if len(outputs) == 0 {
-			return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.FunctionCall("call_host", tool, shellArgs(tool))}}
+			return fakemodel.ResponsesReply{Items: []json.RawMessage{r.ToolCall("call_host", tool, shellArgs(tool))}}
 		}
 		for _, o := range outputs {
 			if m := toolHost.FindStringSubmatch(o); m != nil {
 				return text(fmt.Sprintf("done %s via %s on %s", name, caller(r.Header), m[1]))
 			}
 		}
+		fmt.Printf("bridge: code runner output %q\n", outputs)
 		return text("the tool's output was lost")
 	}
 }

@@ -13,9 +13,8 @@ import (
 
 const maxCallArguments = 4 << 20
 
-// answer stops at the model response's boundary, before Codex executes its
-// dynamic calls one at a time. The same subscription supplies their requests
-// and the rest of this Codex turn to the next Serve.
+// answer stops at a model response containing direct calls, or when the code
+// runner invokes a dynamic tool. The next Serve resumes the same Codex turn.
 func (r *run) answer(ctx context.Context, send func(*apppb.BridgeEvent) error) ([]string, apppb.BridgeStopReason, error) {
 	a := answering{r: r, send: send, streamed: map[string]bool{}}
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Model{Model: r.model}}); err != nil {
@@ -62,6 +61,7 @@ type engineEvent struct {
 	ItemID    string          `json:"itemId"`
 	CallID    string          `json:"callId"`
 	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
 	Namespace json.RawMessage `json:"namespace"`
 	Item      struct {
 		Type      string `json:"type"`
@@ -97,6 +97,24 @@ func (a *answering) message(ctx context.Context, m message) (bool, apppb.BridgeS
 	}
 	if m.ID != nil {
 		if m.Method == "item/tool/call" {
+			// Code-mode calls arrive from the runner, without a model-level
+			// function_call item to announce them first.
+			name, known := a.r.tools[p.Tool]
+			if isNull(p.Namespace) && known && p.CallID != "" && a.r.pending[p.CallID] == "" {
+				if len(a.emitted) >= maxToolCalls || len(p.Arguments) > maxCallArguments || !json.Valid(p.Arguments) {
+					_ = a.r.p.respond(m.ID, toolReply("Error: invalid tool call", false))
+					return true, 0, a.fail(ctx, engineFailure{Message: "Codex returned an invalid tool call"})
+				}
+				a.r.pending[p.CallID] = p.Tool
+				a.emitted = append(a.emitted, p.CallID)
+				if !a.r.parkCall(m, p) {
+					return true, 0, a.fail(ctx, engineFailure{Message: "Codex tool call could not be parked"})
+				}
+				if err := a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Call{Call: &apppb.BridgeToolCall{Id: p.CallID, Name: name, Arguments: string(p.Arguments)}}}); err != nil {
+					return true, 0, err
+				}
+				return true, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL, a.stop(apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+			}
 			a.r.parkCall(m, p)
 		} else {
 			_ = a.r.p.respondError(m.ID, "a bridged turn asks nobody")
@@ -169,17 +187,17 @@ func (a *answering) stop(reason apppb.BridgeStopReason) error {
 	return a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: reason}}})
 }
 
-func (r *run) parkCall(m message, p engineEvent) {
+func (r *run) parkCall(m message, p engineEvent) bool {
 	_, known := r.tools[p.Tool]
 	if !isNull(p.Namespace) || !known || p.CallID == "" || r.pending[p.CallID] != p.Tool {
 		_ = r.p.respond(m.ID, toolReply("Error: no tool "+p.Tool, false))
-		return
+		return false
 	}
 	r.mu.Lock()
 	if r.closed || r.waiting >= maxToolCalls {
 		r.mu.Unlock()
 		_ = r.p.respond(m.ID, toolReply("Error: too many tool calls or run closed", false))
-		return
+		return false
 	}
 	delete(r.pending, p.CallID)
 	r.waiting++
@@ -194,6 +212,7 @@ func (r *run) parkCall(m message, p engineEvent) {
 		}
 		_ = r.p.send(r.ctx, map[string]any{"id": m.ID, "result": toolReply(a.Text, !a.Failed, a.Images...)})
 	}()
+	return true
 }
 
 func (a *answering) fail(ctx context.Context, failure engineFailure) error {

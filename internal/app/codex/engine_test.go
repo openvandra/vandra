@@ -3,6 +3,7 @@
 package codex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -588,12 +589,20 @@ func TestRealEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 
 func TestRealEngineCodeModeKeepsTheCallersExec(t *testing.T) {
 	model := fakemodel.NewResponses(t, func(r fakemodel.ResponsesRequest) fakemodel.ResponsesReply {
-		if len(r.FunctionOutputs()) > 0 {
+		if strings.Contains(strings.Join(r.FunctionOutputs(), "\n"), "caller result") {
 			return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.OutputText("got caller result")}}
+		}
+		if outputs := r.FunctionOutputs(); len(outputs) > 0 {
+			t.Errorf("code runner output: %q", outputs)
+			return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.OutputText("code runner failed")}}
 		}
 		for _, tool := range r.Tools {
 			if strings.HasSuffix(tool, "_exec") {
-				return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.FunctionCall("caller_exec", tool, map[string]string{"say": "hi"})}}
+				call := r.ToolCall("caller_exec", tool, map[string]string{"say": "hi"})
+				if !bytes.Contains(call, []byte(`"type":"custom_tool_call"`)) {
+					t.Errorf("code mode did not use its runner: %s", call)
+				}
+				return fakemodel.ResponsesReply{Items: []json.RawMessage{call}}
 			}
 		}
 		return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.OutputText("caller exec was lost")}}
