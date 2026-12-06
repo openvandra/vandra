@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -94,6 +95,7 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 		}
 		e.plugins[id] = p
 	}
+	e.windows.Keep(filepath.Join(dir, "windows.json"))
 	e.refresh(ctx)
 	return e, nil
 }

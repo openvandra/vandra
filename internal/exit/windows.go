@@ -1,6 +1,12 @@
 package exit
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -12,6 +18,9 @@ const maxWindows = 256
 // maxWindow bounds a window kept, in tokens.
 const maxWindow = 1 << 40
 
+// maxWindowsFile bounds the file the windows are kept in.
+const maxWindowsFile = 1 << 20
+
 type windowKey struct{ agent, provider, model string }
 
 // Windows are the context windows of the models this Exit lends, as its
@@ -20,6 +29,58 @@ type windowKey struct{ agent, provider, model string }
 type Windows struct {
 	mu sync.Mutex
 	m  map[windowKey]int64
+	// path, when set, is the file they are kept in across restarts.
+	path string
+}
+
+type windowRecord struct {
+	Agent    string `json:"agent"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model"`
+	Window   int64  `json:"window"`
+}
+type windowsFile struct {
+	Windows []windowRecord `json:"windows"`
+}
+
+// Keep keeps w in the file at path from now on, starting from what it
+// holds. A file that cannot be read is ignored: the windows are learned
+// again as the engines answer.
+func (w *Windows) Keep(path string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.path = path
+	w.m = map[windowKey]int64{}
+	f, err := readWindows(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("Exit model windows not read; learning them again", "err", err)
+		}
+		return
+	}
+	for _, r := range f.Windows {
+		if r.Agent == "" || r.Window <= 0 || r.Window > maxWindow || len(w.m) >= maxWindows {
+			continue
+		}
+		w.m[windowKey{r.Agent, r.Provider, r.Model}] = r.Window
+	}
+}
+
+func readWindows(path string) (windowsFile, error) {
+	var f windowsFile
+	file, err := os.Open(path)
+	if err != nil {
+		return f, err
+	}
+	defer func() { _ = file.Close() }()
+	b, err := io.ReadAll(io.LimitReader(file, maxWindowsFile+1))
+	if err != nil {
+		return f, err
+	}
+	if len(b) > maxWindowsFile {
+		return f, errors.New("exit model windows file is too large")
+	}
+	return f, json.Unmarshal(b, &f)
 }
 
 // Learn keeps model's window, answered by agent with provider.
@@ -33,9 +94,49 @@ func (w *Windows) Learn(agent, provider, model string, n int64) {
 		w.m = map[windowKey]int64{}
 	}
 	k := windowKey{agent, provider, model}
-	if _, ok := w.m[k]; ok || len(w.m) < maxWindows {
-		w.m[k] = n
+	old, ok := w.m[k]
+	if old == n || !ok && len(w.m) >= maxWindows {
+		return
 	}
+	w.m[k] = n
+	w.save()
+}
+
+// save writes w to its file, if it has one; called with w.mu held.
+func (w *Windows) save() {
+	if w.path == "" {
+		return
+	}
+	f := windowsFile{Windows: make([]windowRecord, 0, len(w.m))}
+	for k, n := range w.m {
+		f.Windows = append(f.Windows, windowRecord{Agent: k.agent, Provider: k.provider, Model: k.model, Window: n})
+	}
+	if err := writeAtomic(w.path, f); err != nil {
+		slog.Warn("Exit model windows not kept", "err", err)
+	}
+}
+
+func writeAtomic(path string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".windows-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(file.Name()) }()
+	defer func() { _ = file.Close() }()
+	if _, err = file.Write(b); err != nil {
+		return err
+	}
+	if err = file.Sync(); err != nil {
+		return err
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 // of are agent's windows.
