@@ -56,7 +56,7 @@ search:
 			}
 		}
 	}
-	return f.observe(ctx, found)
+	return f.observe(ctx, found, q.LocateOnly)
 }
 
 // Observe looks at q.Chosen alone, a path the person gave, as a chosen
@@ -68,7 +68,7 @@ func (f *Finder) Observe(ctx context.Context, q Query) (Observation, error) {
 		return Observation{}, err
 	}
 	r := f.resolve(ctx, q.Chosen, apppb.AgentFound_AGENT_FOUND_CHOSEN, f.search(ctx, Query{Dirs: q.Dirs}).paths(), q.Native)
-	obs, err := f.observe(ctx, []resolved{r})
+	obs, err := f.observe(ctx, []resolved{r}, q.LocateOnly)
 	if err != nil {
 		return Observation{}, err
 	}
@@ -97,12 +97,12 @@ func (f *Finder) invalid(path string, err error) resolved {
 }
 
 // observe asks the available programs their versions.
-func (f *Finder) observe(ctx context.Context, found []resolved) ([]Observation, error) {
+func (f *Finder) observe(ctx context.Context, found []resolved, locateOnly bool) ([]Observation, error) {
 	obs := make([]Observation, len(found))
 	var wg sync.WaitGroup
 	for i, r := range found {
 		obs[i] = Observation{Installation: r.inst, Fingerprint: r.fingerprint}
-		if r.inst.Availability == apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE {
+		if !locateOnly && r.inst.Availability == apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE {
 			wg.Go(func() { r.inst.Version = f.version(ctx, r) })
 		}
 	}

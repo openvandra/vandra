@@ -110,6 +110,29 @@ var recipes = []Recipe{
 		},
 	},
 	{
+		ID: "agy-acp", Name: "Antigravity (ACP)", Plugin: "agy-acp", LocateOnly: true,
+		Homepage: "https://antigravity.google/docs/getting-started",
+		Names:    []string{"agy"},
+		Version:  []string{"--version"},
+		Methods: []Method{
+			// Its installer installs the newest release into the user's
+			// home and leaves one already installed alone; the installer
+			// says the program updates itself in the background.
+			{
+				Method: native, Platforms: unix,
+				Script: "https://antigravity.google/cli/install.sh", ScriptHosts: agyHosts,
+				Install: shScript,
+				Latest:  agyManifest,
+			},
+			{
+				Method: native, Platforms: windows,
+				Script: "https://antigravity.google/cli/install.ps1", ScriptHosts: agyHosts,
+				Install: psScript,
+				Latest:  agyManifest,
+			},
+		},
+	},
+	{
 		ID: "omp", Name: "Oh My Pi", Plugin: "omp", Automatic: true,
 		Homepage: "https://github.com/can1357/oh-my-pi",
 		Names:    []string{"omp"},

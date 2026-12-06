@@ -10,9 +10,10 @@ import (
 // naming a variable that is not set is left out.
 var (
 	nativeDirs = map[string]map[string][]string{
-		"claude": {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"~/.local/bin"}},
-		"agy":    {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/agy/bin"}},
-		"omp":    {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/omp"}},
+		"claude":  {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"~/.local/bin"}},
+		"agy-acp": {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/agy/bin"}},
+		"agy":     {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/agy/bin"}},
+		"omp":     {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/omp"}},
 	}
 	npmDirs = map[string][]string{
 		"darwin":  {"/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.npm-global/bin"},

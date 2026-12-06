@@ -14,6 +14,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
 	"github.com/Bowl42/vandra/internal/app/agy"
+	"github.com/Bowl42/vandra/internal/app/agyacp"
 	"github.com/Bowl42/vandra/internal/app/claude"
 	"github.com/Bowl42/vandra/internal/app/codex"
 	"github.com/Bowl42/vandra/internal/app/fakeagent"
@@ -28,8 +29,9 @@ const pluginCommand = "agent-plugin"
 
 // shipped are the agents Vandra ships as plugins, by id.
 var shipped = map[string]agentplugin.Open{
-	"agy": agy.Open,
-	"omp": omp.Open("", buildVersion()),
+	"agy":     agy.Open,
+	"agy-acp": agyacp.Open(buildVersion()),
+	"omp":     omp.Open("", buildVersion()),
 	"pi": func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
 		dir := init.Dir
 		cmd, err := init.Command("pi")
@@ -195,7 +197,7 @@ func agentManagement(names string, plugins, acps []string, dir string) (*app.Age
 	if names != "auto" {
 		for _, name := range strings.Split(names, ",") {
 			switch name {
-			case "claude", "codex", "pi", "agy", "omp":
+			case "claude", "codex", "pi", "agy", "agy-acp", "omp":
 				m.Given = append(m.Given, app.GivenAgent{ID: name, Recipe: name})
 			case "fake":
 				m.Given = append(m.Given, app.GivenAgent{ID: name, Name: "Fake agent", Argv: []string{exe, pluginCommand, name}})

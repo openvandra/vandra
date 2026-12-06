@@ -22,6 +22,8 @@ type Recipe struct {
 	// Automatic has the Node add and enable it once found installed, as
 	// the agents Vandra ships plugins for. Other ACP agents are not.
 	Automatic bool
+	// LocateOnly forbids running the program to discover its version.
+	LocateOnly bool
 }
 
 // Method is one way to install and update a recipe's agent.

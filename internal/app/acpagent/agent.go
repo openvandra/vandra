@@ -39,6 +39,8 @@ var ErrCannotContinue = errors.New("acpagent: the agent cannot go on with this s
 
 // Config says how to run an agent.
 type Config struct {
+	// Lazy defers starting the program until an operation needs it.
+	Lazy bool
 	// Name is the agent's, for people.
 	Name    string
 	Command acp.Command
@@ -86,8 +88,8 @@ type proc struct {
 	open *openSessions
 }
 
-// New starts the agent's program, so that one that cannot run fails here,
-// and learns what it can do.
+// New prepares the agent and, unless Lazy, starts its program to learn
+// what it can do.
 func New(ctx context.Context, cfg Config) (*Agent, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.Dir, transcriptsDir), 0o700); err != nil {
 		return nil, err
@@ -96,8 +98,10 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	a.sinks.m = map[string]sink{}
 	a.loading.m = map[string]bool{}
 	a.commands.m = map[string][]*apppb.Command{}
-	if _, err := a.process(ctx); err != nil {
-		return nil, err
+	if !cfg.Lazy {
+		if _, err := a.process(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return a, nil
 }

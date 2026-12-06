@@ -102,7 +102,7 @@ func (m *manager) look(ctx context.Context, configs []*apppb.AgentConfig) map[st
 	}
 	for _, r := range m.catalog {
 		if m.automatic && r.Automatic && !has[r.ID] {
-			queries[r.ID] = agentfind.Query{Agent: r.ID, Names: r.Names, Dirs: m.recipeDirs(r), Native: m.recipeNative(r)}
+			queries[r.ID] = agentfind.Query{Agent: r.ID, Names: r.Names, Dirs: m.recipeDirs(r), Native: m.recipeNative(r), LocateOnly: r.LocateOnly}
 		}
 	}
 	found := map[string][]agentfind.Observation{}
@@ -146,6 +146,7 @@ func (m *manager) query(c *apppb.AgentConfig) agentfind.Query {
 			q.Names = []string{custom.GetExecutable()}
 		}
 	} else if r, ok := m.recipe(c.GetRecipe()); ok {
+		q.LocateOnly = r.LocateOnly
 		q.Names, q.Dirs, q.Native = r.Names, m.recipeDirs(r), m.recipeNative(r)
 	}
 	if c.GetPath() != "" {

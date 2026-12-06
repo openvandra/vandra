@@ -28,7 +28,9 @@ const (
 // Query is what to look for, for one agent, in the order a candidate is
 // preferred.
 type Query struct {
-	Agent string
+	// LocateOnly skips executable version probes.
+	LocateOnly bool
+	Agent      string
 	// Chosen is the path the person chose, which nothing replaces: if it
 	// is missing, so is the agent.
 	Chosen string

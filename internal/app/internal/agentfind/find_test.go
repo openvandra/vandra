@@ -299,3 +299,22 @@ func TestAVoltaShimResolvesToWhatVoltaSays(t *testing.T) {
 		t.Fatalf("Volta asked %d times while unchanged", strings.Count(string(b), "\n"))
 	}
 }
+
+func TestLocateOnlyDoesNotRunTheDiscoveredProgram(t *testing.T) {
+	dir := tempDir(t)
+	marker := filepath.Join(dir, "started")
+	script(t, filepath.Join(dir, "agy"), "touch '"+marker+"'")
+	f, _ := testFinder(t, []string{dir}, "")
+	q := Query{Agent: "agy-acp", Names: []string{"agy"}, LocateOnly: true}
+	obs := find(t, f, q)
+	if len(obs) != 1 || obs[0].Installation.Availability != apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE {
+		t.Fatalf("not found: %v", obs)
+	}
+	q.Chosen = filepath.Join(dir, "agy")
+	if _, err := f.Observe(context.Background(), q); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("ran discovered executable: %v", err)
+	}
+}

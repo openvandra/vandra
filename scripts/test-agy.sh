@@ -15,4 +15,4 @@ go mod download
 docker run --rm --network none \
 	-v "$PWD:/src:ro" \
 	-v "$modcache:/go/pkg/mod:ro" -e GOMODCACHE=/go/pkg/mod $local_mods \
-	"$image" go test -tags agyreal -run Real -count=1 "$@" ./internal/app/agy/
+	"$image" go test -tags agyreal -run Real -count=1 "$@" ./internal/app/agy/ ./internal/app/agyacp/
