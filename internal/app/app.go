@@ -523,9 +523,11 @@ type App struct {
 	// them before the Node serves.
 	Holder, BrowserPipe []string
 	// TerminalHolds keeps the private sockets for native agent terminals.
-	TerminalHolds   string
-	terminalViewers sync.Map
-	browse          *browsing
+	TerminalHolds     string
+	terminalViewers   sync.Map
+	terminalLifecycle sync.Mutex
+	terminalTitles    sync.Map
+	browse            *browsing
 	// SearchIndex keeps what was said in sessions; without it there is no
 	// search. Set it before the Node serves.
 	SearchIndex SearchIndex
@@ -855,6 +857,7 @@ func (a *App) Collections() []state.Collection {
 	cols := []state.Collection{
 		{Name: "", Prefix: true, Mode: state.Owned, Storage: state.Persistent, Access: state.Members},
 		{Name: "share/", Prefix: true, Mode: state.Owned, Storage: state.Live, Access: state.Guests, View: a},
+		{Name: terminalPrompts, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers},
 	}
 	for _, name := range Volatile {
 		c := state.Collection{Name: name, Mode: state.Owned, Storage: state.Live, Access: state.Members}
@@ -931,6 +934,10 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.historyLoop(ctx) })
 	a.turns.Go(func() { a.elsewhereLoop(ctx) })
 	a.turns.Go(func() { a.backgroundLoop(ctx) })
+	if a.TerminalHolds != "" {
+		a.turns.Go(func() { a.terminalTitleLoop(ctx) })
+		a.turns.Go(func() { a.retireArchivedTerminals(ctx) })
+	}
 	a.turns.Go(func() { a.taskReadLoop(ctx) })
 	a.turns.Go(func() { a.loadingLoop(ctx) })
 	a.turns.Go(func() { a.processesLoop(ctx) })
@@ -1058,7 +1065,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
-				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: a.TerminalHolds != "" && a.Scratch != "" && terminalAvailable(terminal)})
+				Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil})
 			if err != nil {
 				return err
 			}

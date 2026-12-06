@@ -28,7 +28,7 @@ const pluginCommand = "agent-plugin"
 
 // shipped are the agents Vandra ships as plugins, by id.
 var shipped = map[string]agentplugin.Open{
-	"agy": agy.Open("", buildVersion()),
+	"agy": agy.Open,
 	"omp": omp.Open("", buildVersion()),
 	"pi": func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
 		dir := init.Dir

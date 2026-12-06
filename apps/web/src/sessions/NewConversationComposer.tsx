@@ -1,5 +1,5 @@
 import { type CommandOutcome, Failure, type Remote } from "@bowl42/keywire/state";
-import { type Agent, type AppCommands, addWorktree, newId, type SentFile } from "@vandra/app";
+import { type Agent, type AppCommands, newId, type SentFile } from "@vandra/app";
 import type { ReactNode } from "react";
 import type { KeptCommands } from "../node/keptCommands.ts";
 import { uploader } from "./attachments.ts";
@@ -19,13 +19,12 @@ export function NewConversationComposer({
   choices,
   cwd,
   project,
-  worktree,
+  prepareCwd,
   reason,
   synced,
   node,
   nodeKey,
   onStarted,
-  onWorktreeAdded,
   above,
   tools,
 }: {
@@ -38,43 +37,43 @@ export function NewConversationComposer({
   choices: DraftChoices;
   cwd: string | null;
   project: string | null;
-  // worktree is the checkout to add and start in: on branch, made anew
-  // (named by the Node when empty) unless start says it exists.
-  worktree?: { branch: string; start: Parameters<typeof addWorktree>[3] };
+  prepareCwd: () => Promise<string>;
   reason: string;
   synced: boolean;
   node?: string;
   nodeKey: string;
   onStarted?: (project: string | null) => void;
-  onWorktreeAdded: (path: string) => void;
   above?: ReactNode;
   // tools are the conversation's choices, in the box's bar.
   tools?: ReactNode;
 }) {
+  const terminal = agent?.terminal === true;
   const start = async (text: string, attachments: SentFile[]): Promise<CommandOutcome> => {
     if (reason) return { accepted: false, code: "invalid", message: reason };
     const id = newId();
     const title = draftTitle(text) || draftTitle(attachments.map((a) => a.name).join(", "));
     const { agent: agentId, ...settings } = choices;
-    let path = cwd ?? "";
-    if (worktree !== undefined) {
-      try {
-        const checkout = await addWorktree(client, path, worktree.branch, worktree.start);
-        path = checkout.path;
-        onWorktreeAdded(path);
-      } catch (error) {
-        return {
-          accepted: false,
-          code: error instanceof Failure ? error.code : "internal",
-          message: error instanceof Error ? error.message : String(error),
-        };
-      }
+    let path: string;
+    try {
+      path = await prepareCwd();
+    } catch (error) {
+      return {
+        accepted: false,
+        code: error instanceof Failure ? error.code : "internal",
+        message: error instanceof Error ? error.message : String(error),
+      };
     }
-    const created = await commands.createSession(id, title, path, agentId, settings);
+    const created = await commands.createSession(
+      id,
+      title,
+      path,
+      agentId,
+      terminal ? { nativeTerminal: true, terminalPrompt: text } : settings,
+    );
     if (!created.accepted) return created;
-    if (kept) {
+    if (terminal || kept) {
       const files = attachments.map((a) => ({ name: a.name, at: a.at ?? 0, blob: a.blob }));
-      void kept.sendMessage(id, text, files, false, false);
+      if (!terminal) void kept?.sendMessage(id, text, files, false, false);
       onStarted?.(project);
       navigate({ kind: "conversation", id, ...(node ? { node } : {}) });
       return { accepted: true };
@@ -93,20 +92,25 @@ export function NewConversationComposer({
         above={above}
         tools={tools}
         suggestions={
-          <>
-            <CommandSuggestions commands={agent?.commands ?? []} />
-            <MentionSuggestions
-              client={client}
-              where={cwd !== null ? { cwd } : null}
-              node={nodeKey}
-            />
-          </>
+          terminal ? undefined : (
+            <>
+              <CommandSuggestions commands={agent?.commands ?? []} />
+              <MentionSuggestions
+                client={client}
+                where={cwd !== null ? { cwd } : null}
+                node={nodeKey}
+              />
+            </>
+          )
         }
         notice={reason}
-        canSend={(text, files) => synced && !reason && (text.trim() !== "" || files > 0)}
+        canSend={(text, files) =>
+          synced &&
+          !reason &&
+          (terminal ? text.trim() !== "" && files === 0 : text.trim() !== "" || files > 0)
+        }
         onSend={start}
-        upload={uploader(commands)}
-        uploadScope={nodeKey}
+        {...(terminal ? {} : { upload: uploader(commands), uploadScope: nodeKey })}
         inlineFiles={agent?.inlineFiles ?? false}
         voice={client}
       />

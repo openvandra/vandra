@@ -1798,9 +1798,11 @@ type Session struct {
 	// custom_model records an explicitly entered id outside the model catalog.
 	CustomModel bool `protobuf:"varint,47,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
 	// Empty follows the Network router; manual uses the picker.
-	Router        string `protobuf:"bytes,48,opt,name=router,proto3" json:"router,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Router string `protobuf:"bytes,48,opt,name=router,proto3" json:"router,omitempty"`
+	// The person drives the agent directly in a PTY dedicated to this session.
+	NativeTerminal bool `protobuf:"varint,49,opt,name=native_terminal,json=nativeTerminal,proto3" json:"native_terminal,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -2111,6 +2113,13 @@ func (x *Session) GetRouter() string {
 		return x.Router
 	}
 	return ""
+}
+
+func (x *Session) GetNativeTerminal() bool {
+	if x != nil {
+		return x.NativeTerminal
+	}
+	return false
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -3367,7 +3376,7 @@ type Agent struct {
 	// between its own providers and the model ids they offer.
 	OwnProvidersSupported bool                `protobuf:"varint,26,opt,name=own_providers_supported,json=ownProvidersSupported,proto3" json:"own_providers_supported,omitempty"`
 	OwnProviders          []*AgentOwnProvider `protobuf:"bytes,27,rep,name=own_providers,json=ownProviders,proto3" json:"own_providers,omitempty"`
-	// The plugin offers its native interactive terminal.
+	// Sessions of this agent run exclusively in its interactive terminal.
 	Terminal      bool `protobuf:"varint,28,opt,name=terminal,proto3" json:"terminal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8520,9 +8529,11 @@ type CreateSession struct {
 	ForkAt string `protobuf:"bytes,12,opt,name=fork_at,json=forkAt,proto3" json:"fork_at,omitempty"`
 	// view, with from and not fork, opens the entry to read: the session is
 	// unlisted until a turn is asked of it.
-	View          bool `protobuf:"varint,13,opt,name=view,proto3" json:"view,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	View           bool   `protobuf:"varint,13,opt,name=view,proto3" json:"view,omitempty"`
+	NativeTerminal bool   `protobuf:"varint,14,opt,name=native_terminal,json=nativeTerminal,proto3" json:"native_terminal,omitempty"`
+	TerminalPrompt string `protobuf:"bytes,15,opt,name=terminal_prompt,json=terminalPrompt,proto3" json:"terminal_prompt,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateSession) Reset() {
@@ -8644,6 +8655,20 @@ func (x *CreateSession) GetView() bool {
 		return x.View
 	}
 	return false
+}
+
+func (x *CreateSession) GetNativeTerminal() bool {
+	if x != nil {
+		return x.NativeTerminal
+	}
+	return false
+}
+
+func (x *CreateSession) GetTerminalPrompt() string {
+	if x != nil {
+		return x.TerminalPrompt
+	}
+	return ""
 }
 
 // Command "session.model" changes the provider, model and effort a
@@ -20685,7 +20710,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\x93\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xbc\n" +
 	"\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -20734,7 +20759,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06pinned\x18, \x01(\bR\x06pinned\x12\x12\n" +
 	"\x04rank\x18- \x01(\x03R\x04rank\x12!\n" +
 	"\fcustom_model\x18/ \x01(\bR\vcustomModel\x12\x16\n" +
-	"\x06router\x180 \x01(\tR\x06routerB\f\n" +
+	"\x06router\x180 \x01(\tR\x06router\x12'\n" +
+	"\x0fnative_terminal\x181 \x01(\bR\x0enativeTerminalB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1c\"\x83\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -21277,7 +21303,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x18\n" +
 	"\achoices\x18\x02 \x03(\tR\achoices\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"\xb0\x02\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"\x82\x03\n" +
 	"\rCreateSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -21294,7 +21320,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	" \x01(\tR\bprovider\x12\x12\n" +
 	"\x04copy\x18\v \x01(\tR\x04copy\x12\x17\n" +
 	"\afork_at\x18\f \x01(\tR\x06forkAt\x12\x12\n" +
-	"\x04view\x18\r \x01(\bR\x04view\"s\n" +
+	"\x04view\x18\r \x01(\bR\x04view\x12'\n" +
+	"\x0fnative_terminal\x18\x0e \x01(\bR\x0enativeTerminal\x12'\n" +
+	"\x0fterminal_prompt\x18\x0f \x01(\tR\x0eterminalPrompt\"s\n" +
 	"\bSetModel\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +

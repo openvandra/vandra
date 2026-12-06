@@ -75,7 +75,7 @@ export const ja = {
   "joining.secretNotSet": "未設定",
   "joining.save": "保存",
   "joining.invalid": "{field} を確認してください",
-  "terminal.title": "{name} ターミナル",
+  "terminal.launch": "ネイティブターミナルで実行",
   "guest.shares": "{name} の共有",
   "guest.limit":
     "このブラウザは 64 件の共有を保持します。別のものを開く前に、1 つ削除してください。",

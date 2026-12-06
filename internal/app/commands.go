@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -24,7 +25,7 @@ const (
 
 func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
-		"session.create":         handler(a.create),
+		"session.create":         peerHandler(a.createFromDevice),
 		"session.send":           peerHandler(a.sendOwn),
 		"session.compact":        handler(a.compact),
 		"session.cancel":         handler(a.cancel),
@@ -99,12 +100,23 @@ func peerHandler[M any, PM interface {
 
 func invalid(msg string) error { return &state.Rejection{Code: "invalid", Message: msg} }
 
+func (a *App) createFromDevice(tx state.Tx, peer keywire.Peer, m *apppb.CreateSession) error {
+	if m.GetNativeTerminal() && !a.terminalDevice(peer) {
+		return terminalForbidden()
+	}
+	return a.create(tx, m)
+}
+
 func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 	if !validID(m.GetId()) {
 		return invalid("session id must be 26 lowercase base32 characters")
 	}
 	if len(m.GetTitle()) > maxTitle {
 		return invalid("title must be at most 200 bytes")
+	}
+	prompt := m.GetTerminalPrompt()
+	if prompt != "" && (!m.GetNativeTerminal() || len(prompt) > maxPrompt || strings.IndexByte(prompt, 0) >= 0 || strings.TrimSpace(prompt) == "") {
+		return invalid("invalid initial terminal prompt")
 	}
 	s := &apppb.Session{
 		Id:        m.GetId(),
@@ -144,6 +156,15 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 		}
 		s.ForkAt = m.GetForkAt()
 	}
+	agent := a.agent(s.GetAgent())
+	if agent == nil {
+		return &state.Rejection{Code: "unavailable", Message: "no agent " + s.GetAgent() + " on this Node"}
+	}
+	terminal, terminalOnly := as[TerminalAgent](agent)
+	legacyTerminalView := terminalOnly && m.GetFrom() != "" && !m.GetFork() && !m.GetNativeTerminal()
+	if legacyTerminalView {
+		s.Unlisted = true
+	}
 	scratch := s.GetCwd() == ""
 	if scratch && a.Scratch == "" {
 		return invalid("this Node keeps no sessions outside projects: give a cwd")
@@ -151,7 +172,7 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 	if !scratch {
 		// Reading needs only the transcript, so a past session opened to
 		// read may have lost its directory, as a removed worktree.
-		if err := validDir(s.GetCwd()); err != nil && (!m.GetView() || !cleanAbs(s.GetCwd())) {
+		if err := validDir(s.GetCwd()); err != nil && (!s.GetUnlisted() || !cleanAbs(s.GetCwd())) {
 			return err
 		} else if err != nil {
 			s.Removed = true
@@ -159,24 +180,36 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 			s.Cwd = realDir(s.GetCwd())
 		}
 	}
-	agent := a.agent(s.GetAgent())
-	if agent == nil {
-		return &state.Rejection{Code: "unavailable", Message: "no agent " + s.GetAgent() + " on this Node"}
+	if terminalOnly != m.GetNativeTerminal() && !legacyTerminalView {
+		return invalid("choose the session type supported by this agent")
+	}
+	if m.GetNativeTerminal() {
+		if a.TerminalHolds == "" || !terminalAvailable(terminal) {
+			return invalid("native terminal unavailable")
+		}
+		if scratch || m.From != "" || m.Copy != "" || m.Permission != "" || m.Model != "" || m.Provider != "" || m.Effort != "" {
+			return invalid("a native terminal needs a project directory and uses the CLI's settings")
+		}
+		if prompt != "" && terminal.TerminalPromptFlag() == "" {
+			return invalid("terminal agent cannot accept an initial prompt")
+		}
+		s.NativeTerminal = true
 	}
 	if _, ok := as[Forking](agent); !ok && s.GetForkFrom() != "" {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot copy a conversation"}
 	}
-	if err := choosePermission(s, agent, m.GetPermission()); err != nil {
-		return err
-	}
-	// One opened to read runs no turn yet: it is refused one then.
-	if !m.GetView() {
+	if !s.GetUnlisted() {
 		if err := mayRunOwn(tx, s.GetAgent(), m.GetProvider()); err != nil {
 			return err
 		}
 	}
-	if err := a.chooseModel(tx, s, m.GetProvider(), m.GetModel(), m.GetEffort()); err != nil {
-		return err
+	if !terminalOnly {
+		if err := choosePermission(s, agent, m.GetPermission()); err != nil {
+			return err
+		}
+		if err := a.chooseModel(tx, s, m.GetProvider(), m.GetModel(), m.GetEffort()); err != nil {
+			return err
+		}
 	}
 	if _, ok, err := tx.Get(sessions, s.GetId()); err != nil || ok {
 		if ok {
@@ -198,6 +231,9 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 	if err != nil {
 		return err
 	}
+	if s.GetNativeTerminal() && inScratch {
+		return invalid("a native terminal needs a project directory")
+	}
 	s.Scratch = inScratch
 	sp := lookAt(s.GetCwd())
 	s.Checkout, s.Home, err = a.placeIn(tx, sp)
@@ -206,6 +242,15 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 	}
 	if s.Checkout != "" {
 		s.Branch = sp.branch
+	}
+	if s.NativeTerminal && s.Title == "" {
+		s.Title = terminalFallbackTitle(s)
+	}
+	if prompt != "" {
+		if err := tx.Put(terminalPrompts, s.Id, []byte(prompt)); err != nil {
+			return err
+		}
+		s.UserSent = proto.Bool(true)
 	}
 	return saveSession(tx, s)
 }

@@ -157,7 +157,7 @@ export function PastSessions({
                   <ConversationStatusMark status="running" label={t("projects.running")} />
                 )}
                 {/* Only the agent's own record of it can be forked. */}
-                {h.native && (
+                {h.native && !agent?.terminal && (
                   <Button
                     variant="ghost"
                     size="xs"

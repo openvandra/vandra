@@ -155,7 +155,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			}
 			// Allowed when it was queued, it may not be now: the account
 			// the agent is signed in with may have changed since.
-			if rej := mayRun(tx, s, useOf(q)); rej != nil {
+			if rej := a.mayRun(tx, s, useOf(q)); rej != nil {
 				var refusal *state.Rejection
 				if !errors.As(rej, &refusal) {
 					return rej

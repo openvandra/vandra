@@ -2,22 +2,28 @@ import type { Remote } from "@bowl42/keywire/state";
 import { openTerminal } from "@vandra/app";
 import { useCallback } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
-import { t } from "../shared/messages.ts";
+import type { Project } from "./projects.ts";
 import SessionTerminal from "./SessionTerminal.tsx";
 
 export default function NativeTerminal({
   client,
-  agent,
-  name,
+  session,
+  title,
+  ...location
 }: {
   client: Remote;
-  agent: string;
-  name: string;
+  session: string;
+  title: string;
+  project?: Project;
+  projectHref?: string;
 }) {
-  const connect = useCallback(() => openTerminal(client, { agent }), [client, agent]);
+  const connect = useCallback(
+    () => openTerminal(client, { session, native: true }),
+    [client, session],
+  );
   return (
     <>
-      <AgentAppHeader title={t("terminal.title", { name })} />
+      <AgentAppHeader title={title} {...location} />
       <div className="min-h-0 flex-1">
         <SessionTerminal connect={connect} native />
       </div>

@@ -33,7 +33,7 @@ export function StartPicker({
   const entry = nodes.find((n) => n.entry.key === key)?.entry;
   const hex = entry?.node;
   const model = key === undefined ? undefined : models.get(key);
-  const agents = model?.agents.filter((a) => a.state !== AgentState.FAILED) ?? [];
+  const agents = model?.agents.filter((a) => !a.terminal && a.state !== AgentState.FAILED) ?? [];
   if (!hex || !model || !network || agents.length === 0) return null;
   return (
     // Its button is no control of the page's: "@" opens it.

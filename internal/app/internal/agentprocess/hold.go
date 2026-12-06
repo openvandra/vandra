@@ -171,12 +171,13 @@ func Serve(s Spec, ready func(error)) error {
 	// Closing the listener unlinks the socket before it stops serving;
 	// removing it again could take away the socket of a holder started
 	// for the same session since.
-	defer func() { _ = ln.Close() }()
 	h, out, err := startHeld(s)
 	if err != nil {
+		_ = ln.Close()
 		ready(err)
 		return err
 	}
+	defer func() { _ = ln.Close() }()
 	// Nothing the agent started outlives its holder.
 	h.unlisten = sync.OnceFunc(func() { _ = ln.Close() })
 	ready(nil)

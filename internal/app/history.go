@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +49,11 @@ func (a *App) readHistory(ctx context.Context) {
 		wg.Go(func() {
 			c, cancel := context.WithTimeout(ctx, historyTimeout)
 			defer cancel()
+			if _, terminal := as[TerminalAgent](o.Agent); terminal {
+				past, err := a.savedTerminalHistory(c, o.ID)
+				found[i], ok[i] = past, err == nil
+				return
+			}
 			past, err := o.Agent.History(c, maxHistory)
 			found[i], ok[i] = past, err == nil
 		})
@@ -55,6 +62,41 @@ func (a *App) readHistory(ctx context.Context) {
 	for i, o := range offered {
 		if ok[i] {
 			_ = a.publishHistory(ctx, o.ID, found[i])
+		}
+	}
+}
+
+// savedTerminalHistory recovers the directory and title of legacy managed
+// sessions from the Node's durable rows, without starting the managed agent.
+func (a *App) savedTerminalHistory(ctx context.Context, agent string) ([]Past, error) {
+	var past []Past
+	var after uint64
+	for {
+		page, err := a.srv.Read(ctx, sessions, after, sessionPage, 4<<20)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range page.Rows {
+			after = row.Version
+			if row.Deleted {
+				continue
+			}
+			var s apppb.Session
+			if proto.Unmarshal(row.Data, &s) != nil || s.GetAgent() != agent || s.GetNativeTerminal() || s.GetNative() == "" {
+				continue
+			}
+			past = append(past, Past{Native: s.GetNative(), Cwd: s.GetCwd(), Title: s.GetTitle(), Branch: s.GetBranch(),
+				Updated: time.UnixMilli(max(s.GetCreatedMs(), s.GetActiveMs()))})
+		}
+		slices.SortFunc(past, func(a, b Past) int {
+			if n := b.Updated.Compare(a.Updated); n != 0 {
+				return n
+			}
+			return cmp.Compare(a.Native, b.Native)
+		})
+		past = past[:min(len(past), maxHistory)]
+		if len(page.Rows) == 0 || after >= page.Head {
+			return past, nil
 		}
 	}
 }

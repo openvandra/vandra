@@ -18,6 +18,9 @@ import (
 // ErrNotHeld says no holder serves a socket.
 var ErrNotHeld = errors.New("hold: no agent held there")
 
+// ErrNotStarted means this Hold attempt could not have launched the agent.
+var ErrNotStarted = errors.New("hold: agent did not start")
+
 // readyTimeout bounds a new holder starting its agent.
 const readyTimeout = 30 * time.Second
 
@@ -55,9 +58,16 @@ func Hold(ctx context.Context, command []string, spec Spec) (*Held, error) {
 	defer cancel()
 	ready := make(chan error, 1)
 	if len(command) == 0 {
-		go func() { _ = Serve(spec, func(err error) { ready <- err }) }()
+		go func() {
+			_ = Serve(spec, func(err error) {
+				if err != nil {
+					err = fmt.Errorf("%w: %w", ErrNotStarted, err)
+				}
+				ready <- err
+			})
+		}()
 	} else if err := spawnHolder(command, spec, ready); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrNotStarted, err)
 	}
 	select {
 	case err := <-ready:
@@ -89,16 +99,16 @@ func spawnHolder(command []string, spec Spec, ready chan<- error) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("hold: start: %w", err)
 	}
-	// Reaped while this process lives; after, it is not this one's child.
-	go func() { _ = cmd.Wait() }()
 	go func() {
+		// Wait closes stdout, so read the holder's report before reaping it.
+		defer func() { _ = cmd.Wait() }()
 		line, err := bufio.NewReader(io.LimitReader(out, 4<<10)).ReadString('\n')
 		line = strings.TrimSpace(line)
 		switch {
 		case line == "ok":
 			ready <- nil
 		case strings.HasPrefix(line, "error: "):
-			ready <- errors.New(strings.TrimPrefix(line, "error: "))
+			ready <- fmt.Errorf("%w: %s", ErrNotStarted, strings.TrimPrefix(line, "error: "))
 		default:
 			ready <- fmt.Errorf("hold: the holder stopped: %v", err)
 		}

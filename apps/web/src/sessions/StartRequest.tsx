@@ -155,7 +155,7 @@ function Launch({
   const machines = nodes.filter((n) => n.entry.node !== undefined);
   const machine = machines.find((n) => n.entry.node === choice.node);
   const model = machine ? models.get(machine.entry.key) : undefined;
-  const agents = model?.agents.filter((a) => a.state !== AgentState.FAILED) ?? [];
+  const agents = model?.agents.filter((a) => !a.terminal && a.state !== AgentState.FAILED) ?? [];
   const providers = model?.providers ?? [];
   const agent = agents.find((a) => a.id === choice.agent);
   const change = (next: Partial<StartChoice>) => onChange({ ...choice, ...next });
@@ -255,7 +255,13 @@ function Launch({
                     const to = machines.find((n) => n.entry.node === node);
                     const m = to ? models.get(to.entry.key) : undefined;
                     if (!m) return;
-                    onChange(fitChoice({ ...choice, node }, m.agents, m.providers));
+                    onChange(
+                      fitChoice(
+                        { ...choice, node },
+                        m.agents.filter((a) => !a.terminal && a.state !== AgentState.FAILED),
+                        m.providers,
+                      ),
+                    );
                   }}
                 >
                   <ComposerSelectTrigger

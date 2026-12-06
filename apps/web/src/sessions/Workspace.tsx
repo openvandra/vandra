@@ -35,7 +35,6 @@ import {
 } from "@/components/agent-app/agent-app-sidebar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
@@ -100,6 +99,7 @@ import {
   projectDir,
   projectsOf,
   sessionRunning,
+  sessionTitle,
   unlistedOf,
   waitingSessions,
   withArchived,
@@ -421,7 +421,7 @@ export function Workspace({
     // A subagent is its conversation's: nothing to do with it on its own.
     if (subagentOfRow(c.id)) return null;
     const source = views.sessions.find((s) => s.id === c.id);
-    if (!source) return renameArchive(c.id);
+    if (!source || source.row.nativeTerminal) return renameArchive(c.id);
     const open = (action: SessionAction) => () => {
       setOpening({ id: c.id, action });
       navigate(sidebarRoute({ conversation: c.id }));
@@ -453,7 +453,9 @@ export function Workspace({
   );
   const draftProject = route.kind === "new" ? (route.project ?? null) : null;
   // What a new conversation needs but its project, here or on a project's page.
+  const temporary = useOwnTemporary(client, ownKey, useMinute());
   const draft = {
+    terminals: temporary ? [] : agents.filter((a) => a.terminal && !a.ownOff),
     ...routeNode,
     nodeKey: selected.entry.key,
     nodes: nodes.map((n) => n.entry),
@@ -478,7 +480,7 @@ export function Workspace({
     client,
     commands,
     ...(model.kept ? { kept: model.kept } : {}),
-    agents,
+    agents: agents.filter((a) => !a.terminal),
     providers,
     limits,
     synced: model.composerSynced,
@@ -493,7 +495,6 @@ export function Workspace({
   const session =
     route.kind === "conversation" ? sessions.find((s) => s.id === route.id) : undefined;
   // A device let in for a while does not hand a conversation on.
-  const temporary = useOwnTemporary(client, ownKey, useMinute());
   const project =
     route.kind === "project"
       ? projects.find((p) => p.id === route.path)
@@ -576,7 +577,6 @@ export function Workspace({
     [],
   );
 
-  const terminals = temporary ? [] : agents.filter((agent) => agent.terminal && !agent.ownOff);
   let main: React.ReactNode;
   // The app opens on a new conversation, ready for a message.
   if (!key) {
@@ -588,23 +588,6 @@ export function Workspace({
             <EmptyDescription>{t("sessions.missing")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
-      </>
-    );
-  } else if (route.kind === "terminal") {
-    const agent = terminals.find((a) => a.id === route.agent);
-    main = agent ? (
-      <Suspense fallback={<AgentAppHeader />}>
-        <NativeTerminal
-          key={scopedId(selected.entry.key, agent.id)}
-          client={client}
-          agent={agent.id}
-          name={agent.name}
-        />
-      </Suspense>
-    ) : (
-      <>
-        <AgentAppHeader />
-        <EmptyNote label={model.synced ? t("sessions.missing") : t("connection.connecting")} />
       </>
     );
   } else if (route.kind === "open") {
@@ -664,6 +647,30 @@ export function Workspace({
       ) : (
         <NewConversation key={draftKey} {...draft} project={draftProject} />
       );
+  } else if (session?.nativeTerminal && session.unlisted) {
+    main = (
+      <>
+        <AgentAppHeader title={sessionTitle(session)} />
+        <EmptyNote label={t("messages.status.archived")} />
+      </>
+    );
+  } else if (session?.nativeTerminal) {
+    main = (
+      <Suspense fallback={<AgentAppHeader />}>
+        <NativeTerminal
+          key={scopedId(selected.entry.key, session.id)}
+          client={client}
+          session={session.id}
+          title={sessionTitle(session)}
+          {...(project
+            ? {
+                project,
+                projectHref: routeHref({ kind: "project", path: project.path, ...routeNode }),
+              }
+            : {})}
+        />
+      </Suspense>
+    );
   } else if (session && route.kind === "conversation" && route.subagent !== undefined) {
     main = (
       <SubagentView
@@ -915,30 +922,6 @@ export function Workspace({
               onSearch={() => setSearching(true)}
               header={sidebarHeader}
               projects={sidebarProjects}
-              footer={
-                terminals.length > 0 ? (
-                  <div className="flex flex-col">
-                    {terminals.map((a) => (
-                      <Button
-                        key={a.id}
-                        variant="ghost"
-                        size="sm"
-                        className="justify-start"
-                        render={
-                          <a
-                            href={routeHref({ kind: "terminal", agent: a.id, ...routeNode })}
-                            aria-current={
-                              route.kind === "terminal" && route.agent === a.id ? "page" : undefined
-                            }
-                          />
-                        }
-                      >
-                        {t("terminal.title", { name: a.name })}
-                      </Button>
-                    ))}
-                  </div>
-                ) : undefined
-              }
               // Each project opens to its conversations; those in no project
               // follow.
               layout="tree"
@@ -1065,7 +1048,7 @@ export function Workspace({
               // Not on the phone itself.
               {...(phone ? {} : { invite: entry.client })}
               handoff={
-                session && !temporary
+                session && !session.nativeTerminal && !temporary
                   ? { client, session: session.id, machine: selected.entry }
                   : undefined
               }

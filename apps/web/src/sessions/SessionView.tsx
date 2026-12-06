@@ -730,7 +730,7 @@ export function SessionView({
           }}
         />
         <ShareSelectionContext value={selectionContext}>
-          <ImageOverlay rows={shown} dock={composerBox(false)}>
+          <ImageOverlay rows={shown} dock={agent?.terminal ? null : composerBox(false)}>
             <div className="relative flex min-h-0 flex-1 flex-col">
               {epoch.length === 0 ? (
                 <TranscriptLoading
@@ -931,7 +931,7 @@ export function SessionView({
                   commands={commands}
                   onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                 />
-                {composerBox(true)}
+                {!agent?.terminal && composerBox(true)}
               </AgentAppDock>
             </div>
           </ImageOverlay>

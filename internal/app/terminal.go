@@ -15,50 +15,154 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
-// TerminalAgent declares the installed executable that provides its native TUI.
-type TerminalAgent interface{ TerminalProgram() string }
+// TerminalAgent runs only in its interactive CLI, in a project's session PTY.
+type TerminalAgent interface {
+	TerminalProgram() string
+	TerminalPromptFlag() string
+	TerminalResumeFlag() string
+}
+
+const terminalPrompts = "terminal-prompts"
+
+// Prompts cannot include NUL. Archive can delete this claim while a holder starts.
+const terminalPromptClaim = "\x00"
 
 func terminalAvailable(t TerminalAgent) bool {
 	return (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && t != nil && filepath.IsAbs(t.TerminalProgram())
 }
 
 func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel) error {
-	lease, err := a.gens.acquire(ctx, id)
-	if err != nil {
-		return err
-	}
-	defer lease.release()
-	t, _ := as[TerminalAgent](lease.Agent)
-	if !terminalAvailable(t) || a.TerminalHolds == "" || a.Scratch == "" {
-		return &state.Rejection{Code: "unavailable", Message: "this agent has no native terminal"}
-	}
-	if _, busy := a.terminalViewers.LoadOrStore(id, true); busy {
+	if _, busy := a.terminalViewers.LoadOrStore(id, false); busy {
 		return &state.Rejection{Code: "busy", Message: "another device is using this terminal"}
 	}
 	defer a.terminalViewers.Delete(id)
-	if a.gens.unreported(lease.generation) {
-		return &state.Rejection{Code: "unavailable", Message: "the agent has not reported its account yet"}
+	h, titles, err := a.startAgentTerminal(ctx, id)
+	if err != nil {
+		return err
 	}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
-		off, err := ownOff(tx, id)
+	defer h.Release()
+	if titles != nil {
+		defer titles.detached.Store(true)
+	}
+	return followTerminal(ctx, h, ch, titles)
+}
+
+func (a *App) startAgentTerminal(ctx context.Context, id string) (*agentprocess.Held, *terminalTitleWatch, error) {
+	a.terminalLifecycle.Lock()
+	defer a.terminalLifecycle.Unlock()
+	var s *apppb.Session
+	var program string
+	var args, searchPath []string
+	var claimed []byte
+	var names bool
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		var err error
+		s, err = loadSession(tx, id)
 		if err != nil {
 			return err
 		}
-		if off {
-			return invalid("the agent's own configuration is disabled")
+		if !s.NativeTerminal || s.Unlisted {
+			return invalid("session has no active native terminal")
 		}
-		return mayUse(tx, id, apppb.AgentUse_AGENT_USE_PERSON)
-	}); err != nil {
-		return err
+		lease, _ := a.gens.tryAcquire(s.Agent)
+		if lease == nil {
+			return &state.Rejection{Code: "unavailable", Message: "terminal agent unavailable"}
+		}
+		defer lease.release()
+		t, _ := as[TerminalAgent](lease.Agent)
+		if a.TerminalHolds == "" || !terminalAvailable(t) {
+			return invalid("native terminal unavailable")
+		}
+		if a.gens.unreported(lease.generation) {
+			return invalid("the agent has not reported its account yet")
+		}
+		if err := mayRunOwn(tx, s.Agent, ""); err != nil {
+			return err
+		}
+		if err := mayUse(tx, s.Agent, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
+			return err
+		}
+		prompt, pending, err := tx.Get(terminalPrompts, id)
+		if err != nil {
+			return err
+		}
+		program, searchPath = t.TerminalProgram(), lease.searchPath
+		_, names = as[TerminalNamer](lease.Agent)
+		if s.Native != "" {
+			flag := t.TerminalResumeFlag()
+			if flag == "" {
+				return invalid("terminal agent cannot resume a conversation")
+			}
+			args = append(args, flag+"="+s.Native)
+		}
+		if !pending {
+			return nil
+		}
+		if string(prompt) == terminalPromptClaim {
+			// A previous attempt may already have delivered the prompt.
+			return tx.Delete(terminalPrompts, id)
+		}
+		flag := t.TerminalPromptFlag()
+		if flag == "" {
+			return invalid("terminal agent cannot accept an initial prompt")
+		}
+		args = append(args, flag+"="+string(prompt))
+		claimed = prompt
+		return tx.Put(terminalPrompts, id, []byte(terminalPromptClaim))
+	})
+	if err != nil {
+		return nil, nil, err
 	}
+	h, notStarted, err := a.attachAgentTerminal(ctx, s, program, args, searchPath, claimed != nil)
+	if claimed != nil {
+		var restore []byte
+		if notStarted {
+			restore = claimed
+		}
+		if settleErr := a.settleTerminalPrompt(ctx, id, restore); settleErr != nil {
+			if h != nil {
+				h.Release()
+			}
+			return nil, nil, errors.Join(err, settleErr)
+		}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	a.terminalViewers.CompareAndSwap(id, false, true)
+	var titles *terminalTitleWatch
+	if names {
+		titles = &terminalTitleWatch{agent: s.Agent, pid: h.Pid, conversation: s.Native}
+		titles.touch()
+		a.terminalTitles.Store(id, titles)
+	}
+	return h, titles, nil
+}
+
+func (a *App) settleTerminalPrompt(ctx context.Context, id string, restore []byte) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancel()
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		value, found, err := tx.Get(terminalPrompts, id)
+		if err != nil || !found || string(value) != terminalPromptClaim {
+			return err
+		}
+		if restore != nil {
+			return tx.Put(terminalPrompts, id, restore)
+		}
+		return tx.Delete(terminalPrompts, id)
+	})
+}
+
+func (a *App) attachAgentTerminal(ctx context.Context, s *apppb.Session, program string, args, searchPath []string, initial bool) (*agentprocess.Held, bool, error) {
 	if err := os.MkdirAll(a.TerminalHolds, 0o700); err != nil {
-		return err
+		return nil, true, err
 	}
-	socket := filepath.Join(a.TerminalHolds, "terminal-"+id+".sock")
-	program := t.TerminalProgram()
-	tag, _ := json.Marshal(append([]string{program}, lease.searchPath...))
+	socket := filepath.Join(a.TerminalHolds, "t-"+s.Id+".sock")
+	tag, _ := json.Marshal(append([]string{program}, searchPath...))
 	h, err := agentprocess.Attach(ctx, socket)
 	if err == nil && !bytes.Equal(h.Tag, tag) {
 		h.Kill()
@@ -66,28 +170,124 @@ func (a *App) openAgentTerminal(ctx context.Context, id string, ch state.Channel
 		err = agentprocess.ErrNotHeld
 	}
 	if errors.Is(err, agentprocess.ErrNotHeld) {
-		dir := filepath.Join(a.Scratch, "terminals", id)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
+		if err := a.terminalCapacity(ctx); err != nil {
+			return nil, true, err
 		}
 		env := os.Environ()
-		if len(lease.searchPath) > 0 {
-			path := strings.Join(lease.searchPath, string(os.PathListSeparator))
+		if len(searchPath) > 0 {
+			path := strings.Join(searchPath, string(os.PathListSeparator))
 			if old := os.Getenv("PATH"); old != "" {
 				path += string(os.PathListSeparator) + old
 			}
 			env = append(env, "PATH="+path)
 		}
-		h, err = agentprocess.Hold(ctx, a.Holder, agentprocess.Spec{Terminal: true, Tag: tag, Socket: socket, Name: program, Dir: dir, Env: append(env, "TERM=xterm-256color", "COLORTERM=truecolor")})
+		if err := ctx.Err(); err != nil {
+			return nil, true, err
+		}
+		if initial {
+			// Once starting, wait for the holder's bounded readiness result even if the viewer leaves.
+			ctx = context.WithoutCancel(ctx)
+		}
+		h, err := agentprocess.Hold(ctx, a.Holder, agentprocess.Spec{Terminal: true, Tag: tag, Socket: socket, Name: program, Args: args, Dir: s.Cwd, Env: append(env, "TERM=xterm-256color", "COLORTERM=truecolor")})
+		return h, errors.Is(err, agentprocess.ErrNotStarted), err
 	}
+	return h, err != nil, err
+}
+
+const maxNativeTerminals = 32
+
+// terminalCapacity runs under terminalLifecycle. Attach removes dead
+// sockets and may replace a reader, so only probe detached holders.
+func (a *App) terminalCapacity(ctx context.Context) error {
+	dir, err := os.Open(a.TerminalHolds)
 	if err != nil {
 		return err
 	}
-	defer h.Release()
-	return followTerminal(ctx, h, ch)
+	defer func() { _ = dir.Close() }()
+	live := 0
+	for live < maxNativeTerminals {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		names, err := dir.Readdirnames(maxNativeTerminals)
+		for _, name := range names {
+			id := terminalSocketID(name)
+			if id == "" {
+				continue
+			}
+			if attached, _ := a.terminalViewers.Load(id); attached != true {
+				h, err := agentprocess.Attach(ctx, filepath.Join(a.TerminalHolds, name))
+				if errors.Is(err, agentprocess.ErrNotHeld) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				h.Release()
+			}
+			live++
+			if live == maxNativeTerminals {
+				break
+			}
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if errors.Is(err, io.EOF) && live < maxNativeTerminals {
+			return nil
+		}
+	}
+	return &state.Rejection{Code: "busy", Message: "too many native terminals"}
 }
 
-func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel) error {
+func terminalSocketID(name string) string {
+	body, ok := strings.CutPrefix(name, "t-")
+	if !ok {
+		return ""
+	}
+	id, ok := strings.CutSuffix(body, ".sock")
+	if ok && validID(id) {
+		return id
+	}
+	return ""
+}
+
+// Follow the committed session rows so a rolled-back archive cannot stop a terminal.
+func (a *App) retireArchivedTerminals(ctx context.Context) {
+	sub, err := a.srv.Watch(ctx, sessions, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = sub.Close() }()
+	for {
+		batch, err := sub.Next(ctx)
+		if err != nil {
+			return
+		}
+		for _, row := range batch.Rows {
+			var s apppb.Session
+			if row.Deleted || proto.Unmarshal(row.Data, &s) != nil || !s.NativeTerminal || !s.Unlisted {
+				continue
+			}
+			a.retireArchivedTerminal(ctx, s.Id)
+		}
+	}
+}
+
+func (a *App) retireArchivedTerminal(ctx context.Context, id string) {
+	name := "t-" + id + ".sock"
+	a.terminalLifecycle.Lock()
+	defer a.terminalLifecycle.Unlock()
+	row, ok, err := a.srv.Get(ctx, sessions, id)
+	var s apppb.Session
+	if err != nil || !ok || proto.Unmarshal(row.Data, &s) != nil || !s.Unlisted {
+		return
+	}
+	a.terminalTitles.Delete(id)
+	a.stopTerminalSocket(name)
+}
+
+func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel, titles *terminalTitleWatch) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	input := make(chan error, 1)
@@ -110,6 +310,9 @@ func followTerminal(ctx context.Context, h *agentprocess.Held, ch state.Channel)
 		for {
 			n, err := h.Output().Read(buf)
 			if n > 0 {
+				if titles != nil {
+					titles.touch()
+				}
 				if sendErr := sendScreen(ctx, ch, &apppb.TerminalScreen{Data: buf[:n], Running: true}); sendErr != nil {
 					output <- sendErr
 					return
@@ -155,16 +358,20 @@ func (a *App) stopTerminals() {
 	entries, _ := os.ReadDir(a.TerminalHolds)
 	for _, entry := range entries {
 		name := entry.Name()
-		id, found := strings.CutPrefix(name, "terminal-")
-		if !found || !strings.HasSuffix(id, ".sock") || checkAgentID(strings.TrimSuffix(id, ".sock")) != nil {
-			continue
+		if terminalSocketID(name) != "" {
+			a.stopTerminalSocket(name)
+		} else if old, ok := strings.CutPrefix(name, "terminal-"); ok && strings.HasSuffix(old, ".sock") && checkAgentID(strings.TrimSuffix(old, ".sock")) == nil {
+			a.stopTerminalSocket(name)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		h, err := agentprocess.Attach(ctx, filepath.Join(a.TerminalHolds, name))
-		cancel()
-		if err == nil {
-			h.Kill()
-			h.Forget()
-		}
+	}
+}
+
+func (a *App) stopTerminalSocket(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	h, err := agentprocess.Attach(ctx, filepath.Join(a.TerminalHolds, name))
+	if err == nil {
+		h.Kill()
+		h.Forget()
 	}
 }

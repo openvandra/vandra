@@ -47,7 +47,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 		a.waitGate(s.GetAgent(), s.GetId())
 		return nil, nil
 	}
-	if err := mayRun(tx, s, apppb.AgentUse_AGENT_USE_SCHEDULED); err != nil {
+	if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_SCHEDULED); err != nil {
 		var refused *state.Rejection
 		if errors.As(err, &refused) {
 			// Not followed: what it does is not recorded as a turn.

@@ -76,7 +76,7 @@ export const en = {
   "joining.save": "Save",
   "joining.invalid": "Check {field}",
 
-  "terminal.title": "{name} terminal",
+  "terminal.launch": "Runs in a native terminal",
   "guest.shares": "{name} shares",
   "guest.limit": "This browser keeps 64 shares. Remove one before opening another.",
   "guest.choose": "Choose a shared conversation.",

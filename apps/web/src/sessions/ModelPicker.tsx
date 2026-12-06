@@ -57,6 +57,7 @@ import { type BridgeMachine, useBridging } from "./useBridging.ts";
 // agent.
 const AGENT = "\u0002";
 const pickId = (provider: string, model: string) => `${provider}\u0000${model}`;
+const terminalPick = (agent: string) => agent + AGENT + pickId("", "");
 const fromPickId = (id: string) => {
   const [provider = "", model = ""] = id.split("\u0000");
   return { provider, model };
@@ -517,6 +518,18 @@ export function ModelPicker({
   // Each agent's sections by name, to fold them by agent.
   const agentOf = new Map<string, string>();
   const groupsOf = (runner: Agent): ModelGroup[] => {
+    if (runner.terminal) {
+      const id = terminalPick(runner.id);
+      return [
+        {
+          id: scopes ? scoped(runner.id, id) : id,
+          label: runner.name || runner.id,
+          ...(scopes ? { scope: runner.id } : {}),
+          ...(bridging ? { place: here } : {}),
+          models: [{ id: scopes ? scoped(runner.id, id) : id, label: t("terminal.launch") }],
+        },
+      ];
+    }
     const mine = runner.id === agent.id;
     const local = agentGroups(
       runner,
@@ -572,7 +585,7 @@ export function ModelPicker({
       : all;
   };
   const groups = choosing.flatMap(groupsOf);
-  const canProvide = choosing.some(usesProviders);
+  const canProvide = choosing.some((a) => !a.terminal && usesProviders(a));
   if (groups.length === 0 && !canProvide && !bridging && !agent.ownOff) return null;
 
   const viaNode = current?.node ?? here;
@@ -600,7 +613,9 @@ export function ModelPicker({
     providers.find((p) => p.id === value.provider),
   );
   const row = limitsFor(limits, { provider: value.provider, agent: agent.id }, providers);
-  const localValue = `${agent.id}${AGENT}${pickedId(agent, providers, value)}`;
+  const localValue = agent.terminal
+    ? terminalPick(agent.id)
+    : `${agent.id}${AGENT}${pickedId(agent, providers, value)}`;
   const pickerValue = unset?.chosen
     ? null
     : ((s: string) => (scopes ? scoped(agent.id, s) : s))(
@@ -628,7 +643,11 @@ export function ModelPicker({
     effort: effort && { id: effort.id, name: effort.name || effort.id },
     defaultEffort: model?.defaultEffort,
   });
-  const chosenLabel = unset?.chosen ? unset.label : label.full;
+  const chosenLabel = agent.terminal
+    ? t("terminal.launch")
+    : unset?.chosen
+      ? unset.label
+      : label.full;
 
   const bridgeLabel = (bridge: Bridge) => {
     const m = machineOf(bridge.node);
@@ -666,6 +685,7 @@ export function ModelPicker({
   const onCustomModel = (id: string, at: ModelCustomPlace) => {
     if (!modelId.test(id)) return;
     const runner = at.scope ?? agent.id;
+    if (choosing.find((a) => a.id === runner)?.terminal) return;
     const target = typedTarget(at, agent.id, currentTarget, here);
     if (target && canChooseTarget(target)) return chooseModel(target, id);
     for (const group of groups) {
@@ -734,7 +754,10 @@ export function ModelPicker({
         // Another agent's provider is said by the agent's mark.
         showGroupIcon={label.agent !== undefined}
         // The provider, but for the agent's own sign-in.
-        showGroup={label.text !== (chosenModel?.label ?? "") || label.agent !== undefined}
+        showGroup={
+          !agent.terminal &&
+          (label.text !== (chosenModel?.label ?? "") || label.agent !== undefined)
+        }
         // Thinking, where it is not the model's default.
         showEffort={!!effort && effort.id !== (model?.defaultEffort ?? "")}
         value={pickerValue}
@@ -745,15 +768,19 @@ export function ModelPicker({
           if (bridge) return void bridgeTo(bridge.bridge, bridge.model, runner);
           const [agentId, pick = ""] = id.split(AGENT);
           const to = choosing.find((a) => a.id === agentId) ?? agent;
+          if (to.terminal) {
+            tell({ agent: to.id });
+            return;
+          }
           const { provider, model } = fromPickId(pick);
           // Another agent's or provider's models start from their own effort.
           const same = to === agent && provider === value.provider;
           const next = (same ? models : []).find((m) => m.id === model);
           say({ provider, model, effort: effortFor(next, value.effort) }, to.id);
         }}
-        customInput
+        customInput={!scope.terminal}
         onCustomModel={onCustomModel}
-        {...(unset
+        {...(unset || agent.terminal
           ? {}
           : {
               effort: value.effort || null,

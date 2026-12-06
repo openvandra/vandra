@@ -27,12 +27,6 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 	if proto.Unmarshal(payload, &q) != nil {
 		return invalid("invalid terminal request")
 	}
-	if q.Agent != "" {
-		if q.Session != "" || q.Terminal != "" || q.Start || checkAgentID(q.Agent) != nil {
-			return invalid("invalid terminal agent")
-		}
-		return a.openAgentTerminal(ctx, q.Agent, ch)
-	}
 	if !validID(q.GetSession()) {
 		return invalid("invalid terminal session")
 	}
@@ -44,6 +38,12 @@ func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byt
 		return &state.Rejection{Code: "busy", Message: "too many terminal viewers"}
 	}
 	defer a.terminals.viewers.Add(-1)
+	if q.Native {
+		if q.Terminal != "" || q.Start {
+			return invalid("invalid native terminal request")
+		}
+		return a.openAgentTerminal(ctx, q.Session, ch)
+	}
 	var name string
 	if q.GetStart() {
 		var err error

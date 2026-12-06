@@ -20,7 +20,7 @@ const (
 // transaction, so the session cannot go idle in between. It reports
 // whether s changed, to be saved.
 func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahead bool) (bool, error) {
-	if err := mayRun(tx, s, useOf(m)); err != nil {
+	if err := a.mayRun(tx, s, useOf(m)); err != nil {
 		return false, err
 	}
 	q, err := loadQueue(tx, s.GetId())

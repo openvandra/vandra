@@ -284,6 +284,20 @@ func TestAHolderOfItsOwnOutlivesItsNode(t *testing.T) {
 	}
 }
 
+func TestDetachedHolderDistinguishesDefiniteStartFailure(t *testing.T) {
+	spec := echoSpec(t)
+	cmd := []string{spec.Name, "-test.run=^$"}
+	spec.Name = filepath.Join(filepath.Dir(spec.Socket), "missing")
+	t.Setenv("VANDRA_HOLD_HELPER", "holder")
+	if _, err := Hold(t.Context(), cmd, spec); !errors.Is(err, ErrNotStarted) {
+		t.Fatalf("missing agent: %v", err)
+	}
+	t.Setenv("VANDRA_COMMAND_HELPER", "1")
+	if _, err := Hold(t.Context(), cmd, spec); err == nil || errors.Is(err, ErrNotStarted) {
+		t.Fatalf("unexpected holder output: %v", err)
+	}
+}
+
 func TestAWedgedAgentIsKilled(t *testing.T) {
 	spec := echoSpec(t)
 	spec.WriteTimeout = 100 * time.Millisecond

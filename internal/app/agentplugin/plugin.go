@@ -218,6 +218,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 	info := p.about()
 	has := func(name string) bool { return slices.Contains(info.GetCapabilities(), name) }
 	switch c {
+	case reflect.TypeFor[app.TerminalNamer]():
+		return has(capTerminalTitle)
 	case reflect.TypeFor[app.TerminalAgent]():
 		return info.GetTerminalProgram() != ""
 	case reflect.TypeFor[app.Modeled]():
@@ -347,7 +349,19 @@ func (p *Plugin) History(ctx context.Context, limit int) ([]app.Past, error) {
 
 func (p *Plugin) Permissions() []*apppb.PermissionLevel { return p.about().GetPermissions() }
 
+func (p *Plugin) TerminalTitle(ctx context.Context, pid int, conversation string) (string, string) {
+	var out apppb.PluginTerminalTitle
+	if p.call(ctx, "terminal_title", &apppb.PluginTerminalTitleRequest{Pid: int64(pid), Conversation: conversation}, &out) != nil {
+		return conversation, ""
+	}
+	return out.Conversation, out.Title
+}
+
 func (p *Plugin) TerminalProgram() string { return p.about().GetTerminalProgram() }
+
+func (p *Plugin) TerminalPromptFlag() string { return p.about().GetTerminalPromptFlag() }
+
+func (p *Plugin) TerminalResumeFlag() string { return p.about().GetTerminalResumeFlag() }
 
 func (p *Plugin) Resume() string { return p.about().GetResume() }
 

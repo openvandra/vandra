@@ -167,7 +167,7 @@ export function networkChoices(
 ) {
   const all = [...models];
   return {
-    agents: everyAgent(all.map((m) => m.agents)),
+    agents: everyAgent(all.map((m) => m.agents.filter((a) => !a.terminal))),
     providers: sharedProviders(all.map((m) => m.providers)),
     held: newest(all.map((m) => m.childDefaults)),
   };

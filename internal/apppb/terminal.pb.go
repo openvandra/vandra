@@ -27,8 +27,8 @@ type TerminalOpen struct {
 	Session  string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	Start    bool                   `protobuf:"varint,2,opt,name=start,proto3" json:"start,omitempty"`
 	Terminal string                 `protobuf:"bytes,3,opt,name=terminal,proto3" json:"terminal,omitempty"`
-	// Opens the plugin executable instead of a workspace shell. Exclusive with session, terminal and start.
-	Agent         string `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
+	// Attach to the native CLI of this project session.
+	Native        bool `protobuf:"varint,5,opt,name=native,proto3" json:"native,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -84,11 +84,11 @@ func (x *TerminalOpen) GetTerminal() string {
 	return ""
 }
 
-func (x *TerminalOpen) GetAgent() string {
+func (x *TerminalOpen) GetNative() bool {
 	if x != nil {
-		return x.Agent
+		return x.Native
 	}
-	return ""
+	return false
 }
 
 type TerminalSize struct {
@@ -425,12 +425,12 @@ var File_vandra_app_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\n" +
-	"\x1cvandra/app/v1/terminal.proto\x12\rvandra.app.v1\"p\n" +
+	"\x1cvandra/app/v1/terminal.proto\x12\rvandra.app.v1\"x\n" +
 	"\fTerminalOpen\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
 	"\x05start\x18\x02 \x01(\bR\x05start\x12\x1a\n" +
-	"\bterminal\x18\x03 \x01(\tR\bterminal\x12\x14\n" +
-	"\x05agent\x18\x04 \x01(\tR\x05agent\"6\n" +
+	"\bterminal\x18\x03 \x01(\tR\bterminal\x12\x16\n" +
+	"\x06native\x18\x05 \x01(\bR\x06nativeJ\x04\b\x04\x10\x05\"6\n" +
 	"\fTerminalSize\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\"x\n" +

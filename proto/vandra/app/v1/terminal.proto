@@ -9,8 +9,9 @@ message TerminalOpen {
   string session = 1;
   bool start = 2;
   string terminal = 3;
-  // Opens the plugin executable instead of a workspace shell. Exclusive with session, terminal and start.
-  string agent = 4;
+  reserved 4;
+  // Attach to the native CLI of this project session.
+  bool native = 5;
 }
 message TerminalSize {
   uint32 cols = 1;

@@ -12,7 +12,7 @@ modcache=$(go env GOMODCACHE)
 replaced=$(go list -m -f '{{with .Replace}}{{.Path}}{{end}}' github.com/Bowl42/keywire/go)
 case $replaced in /*) local_mods="-v $(dirname "$replaced"):$(dirname "$replaced"):ro" ;; *) local_mods="" ;; esac
 go mod download
-docker run --rm \
+docker run --rm --network none \
 	-v "$PWD:/src:ro" \
 	-v "$modcache:/go/pkg/mod:ro" -e GOMODCACHE=/go/pkg/mod $local_mods \
 	"$image" go test -tags agyreal -run Real -count=1 "$@" ./internal/app/agy/

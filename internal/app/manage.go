@@ -66,6 +66,11 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 	if err := syncPastTitle(tx, s); err != nil {
 		return err
 	}
+	if s.NativeTerminal {
+		if err := tx.Delete(terminalPrompts, s.Id); err != nil {
+			return err
+		}
+	}
 	a.terminals.stop(s.GetId())
 	a.releaseBridges(s.GetId(), true)
 	return nil

@@ -71,7 +71,12 @@ func (a *Agent) Transcript(s app.SessionRef) app.Transcript {
 }
 
 func (a *Agent) transcriptPath(native string) string {
-	return filepath.Join(a.cfg.Dir, transcriptsDir, fileName(native)+".jsonl")
+	return SavedTranscript(a.cfg.Dir, native).Path
+}
+
+// SavedTranscript locates an existing recording without asking the agent to replay it.
+func SavedTranscript(dir, native string) app.Transcript {
+	return app.Transcript{Path: filepath.Join(dir, transcriptsDir, fileName(native)+".jsonl")}
 }
 
 // fileName is native as a file's name: itself where it is plainly one,
@@ -92,7 +97,9 @@ func fileName(native string) string {
 }
 
 // Project turns a line into items.
-func (a *Agent) Project(b []byte) ([]*apppb.Item, error) {
+func (a *Agent) Project(b []byte) ([]*apppb.Item, error) { return ProjectLine(b) }
+
+func ProjectLine(b []byte) ([]*apppb.Item, error) {
 	var l line
 	if err := json.Unmarshal(b, &l); err != nil {
 		return nil, err

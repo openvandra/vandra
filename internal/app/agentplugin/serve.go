@@ -29,6 +29,7 @@ type Open func(ctx context.Context, init Init) (app.Agent, error)
 // The capabilities a plugin declares, by the optional interface its
 // agent has.
 const (
+	capTerminalTitle = "terminal_title"
 	capModels        = "models"
 	capOwnProviders  = "own_providers"
 	capCommands      = "commands"
@@ -119,6 +120,16 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return nil, a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), &output{c: s.c, out: in.GetOut()})
+	case "terminal_title":
+		var in apppb.PluginTerminalTitleRequest
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		if namer, ok := a.(app.TerminalNamer); ok {
+			conversation, title := namer.TerminalTitle(ctx, int(in.Pid), in.Conversation)
+			return &apppb.PluginTerminalTitle{Conversation: conversation, Title: title}, nil
+		}
+		return nil, errors.New("terminal titles unavailable")
 	case "transcript":
 		var in apppb.PluginSessionRef
 		if err := decode(params, &in); err != nil {
@@ -466,8 +477,12 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(stops, capStops)
 	_, forking := a.(app.Forking)
 	has(forking, capFork)
+	_, namer := a.(app.TerminalNamer)
+	has(namer, capTerminalTitle)
 	if t, ok := a.(app.TerminalAgent); ok {
 		out.TerminalProgram = t.TerminalProgram()
+		out.TerminalPromptFlag = t.TerminalPromptFlag()
+		out.TerminalResumeFlag = t.TerminalResumeFlag()
 	}
 	if r, ok := a.(app.Resumable); ok {
 		out.Resume = r.Resume()

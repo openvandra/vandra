@@ -74,7 +74,7 @@ export const zhHans = {
   "joining.secretNotSet": "未设置",
   "joining.save": "保存",
   "joining.invalid": "请检查 {field}",
-  "terminal.title": "{name} 终端",
+  "terminal.launch": "在原生终端中运行",
   "guest.shares": "{name} 的共享会话",
   "guest.limit": "此浏览器最多保留 64 个共享。请在打开另一个之前移除一个。",
   "guest.choose": "选择一个共享会话。",

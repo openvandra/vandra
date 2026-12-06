@@ -22,6 +22,7 @@ import "vandra/app/v1/bridge.proto";
 //   read            PluginRead, PluginReadResult
 //   stream          PluginStream, PluginEmpty, streamed as PluginChunk
 //   history         PluginHistoryRequest, PluginHistory
+//   terminal_title  PluginTerminalTitleRequest, PluginTerminalTitle capability "terminal_title"
 //   models          PluginEmpty, PluginModels            capability "models"
 //                     with own_providers where declared
 //   commands        PluginEmpty, PluginCommands          capability "commands"
@@ -166,8 +167,12 @@ message PluginInfo {
   bool inline_files = 6;
   // bridge_global_instructions says bridged turns inherit the machine's global instructions.
   bool bridge_global_instructions = 9;
-  // Absolute executable for an interactive PTY, with no arguments, if supported.
+  // For a terminal-only agent, the absolute executable to run in its project PTY.
   string terminal_program = 10;
+  // Optional CLI flag accepting the first prompt as --flag=prompt.
+  string terminal_prompt_flag = 11;
+  // Optional CLI flag accepting a conversation id as --flag=id.
+  string terminal_resume_flag = 12;
 }
 
 message PluginEmpty {}
@@ -690,4 +695,15 @@ message PluginSignInChallenge {
 message PluginSignInResult {
   bool signed_in = 1;
   string problem = 2;
+}
+
+message PluginTerminalTitleRequest {
+  // The held CLI process, or its conversation ID returned by a previous lookup.
+  int64 pid = 1;
+  string conversation = 2;
+}
+
+message PluginTerminalTitle {
+  string conversation = 1;
+  string title = 2;
 }

@@ -28,7 +28,10 @@ func onOwnAccount(s *apppb.Session) bool { return s.GetProvider() == "" }
 
 // mayRun refuses use of s's agent as mayUse does, unless s runs on a
 // provider.
-func mayRun(tx state.Tx, s *apppb.Session, use apppb.AgentUse) error {
+func (a *App) mayRun(tx state.Tx, s *apppb.Session, use apppb.AgentUse) error {
+	if _, terminal := as[TerminalAgent](a.agent(s.GetAgent())); terminal || s.GetNativeTerminal() {
+		return invalid("send input through the native terminal")
+	}
 	if !onOwnAccount(s) {
 		return nil
 	}

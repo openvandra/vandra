@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/terminal.proto.
  */
 export const file_vandra_app_v1_terminal: GenFile = /*@__PURE__*/
-  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxIk8KDFRlcm1pbmFsT3BlbhIPCgdzZXNzaW9uGAEgASgJEg0KBXN0YXJ0GAIgASgIEhAKCHRlcm1pbmFsGAMgASgJEg0KBWFnZW50GAQgASgJIioKDFRlcm1pbmFsU2l6ZRIMCgRjb2xzGAEgASgNEgwKBHJvd3MYAiABKA0iZgoNVGVybWluYWxJbnB1dBIOCgRkYXRhGAEgASgMSAASKwoEc2l6ZRgCIAEoCzIbLnZhbmRyYS5hcHAudjEuVGVybWluYWxTaXplSAASDgoEc3RvcBgDIAEoCEgAQggKBmFjdGlvbiIsCg5Xb3Jrc3BhY2VTaGVsbBIKCgJpZBgBIAEoCRIOCgZudW1iZXIYAiABKA0iQgoSV29ya3NwYWNlU2hlbGxMaXN0EiwKBWl0ZW1zGAEgAygLMh0udmFuZHJhLmFwcC52MS5Xb3Jrc3BhY2VTaGVsbCKXAQoOVGVybWluYWxTY3JlZW4SDAoEZGF0YRgBIAEoDBIPCgdydW5uaW5nGAIgASgIEg8KB3Jlc3RhcnQYAyABKAgSDQoFc2hlbGwYBCABKAkSEAoIdGVybWluYWwYBSABKAkSNAoJdGVybWluYWxzGAYgASgLMiEudmFuZHJhLmFwcC52MS5Xb3Jrc3BhY2VTaGVsbExpc3RCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chx2YW5kcmEvYXBwL3YxL3Rlcm1pbmFsLnByb3RvEg12YW5kcmEuYXBwLnYxIlYKDFRlcm1pbmFsT3BlbhIPCgdzZXNzaW9uGAEgASgJEg0KBXN0YXJ0GAIgASgIEhAKCHRlcm1pbmFsGAMgASgJEg4KBm5hdGl2ZRgFIAEoCEoECAQQBSIqCgxUZXJtaW5hbFNpemUSDAoEY29scxgBIAEoDRIMCgRyb3dzGAIgASgNImYKDVRlcm1pbmFsSW5wdXQSDgoEZGF0YRgBIAEoDEgAEisKBHNpemUYAiABKAsyGy52YW5kcmEuYXBwLnYxLlRlcm1pbmFsU2l6ZUgAEg4KBHN0b3AYAyABKAhIAEIICgZhY3Rpb24iLAoOV29ya3NwYWNlU2hlbGwSCgoCaWQYASABKAkSDgoGbnVtYmVyGAIgASgNIkIKEldvcmtzcGFjZVNoZWxsTGlzdBIsCgVpdGVtcxgBIAMoCzIdLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGwilwEKDlRlcm1pbmFsU2NyZWVuEgwKBGRhdGEYASABKAwSDwoHcnVubmluZxgCIAEoCBIPCgdyZXN0YXJ0GAMgASgIEg0KBXNoZWxsGAQgASgJEhAKCHRlcm1pbmFsGAUgASgJEjQKCXRlcm1pbmFscxgGIAEoCzIhLnZhbmRyYS5hcHAudjEuV29ya3NwYWNlU2hlbGxMaXN0QilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
 
 /**
  * An empty terminal ID watches the list without attaching to a shell.
@@ -34,11 +34,11 @@ export type TerminalOpen = Message<"vandra.app.v1.TerminalOpen"> & {
   terminal: string;
 
   /**
-   * Opens the plugin executable instead of a workspace shell. Exclusive with session, terminal and start.
+   * Attach to the native CLI of this project session.
    *
-   * @generated from field: string agent = 4;
+   * @generated from field: bool native = 5;
    */
-  agent: string;
+  native: boolean;
 };
 
 /**

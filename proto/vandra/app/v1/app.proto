@@ -141,6 +141,8 @@ message Session {
   bool custom_model = 47;
   // Empty follows the Network router; manual uses the picker.
   string router = 48;
+  // The person drives the agent directly in a PTY dedicated to this session.
+  bool native_terminal = 49;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -451,7 +453,7 @@ message Agent {
   // between its own providers and the model ids they offer.
   bool own_providers_supported = 26;
   repeated AgentOwnProvider own_providers = 27;
-  // The plugin offers its native interactive terminal.
+  // Sessions of this agent run exclusively in its interactive terminal.
   bool terminal = 28;
 }
 
@@ -1412,6 +1414,8 @@ message CreateSession {
   // view, with from and not fork, opens the entry to read: the session is
   // unlisted until a turn is asked of it.
   bool view = 13;
+  bool native_terminal = 14;
+  string terminal_prompt = 15;
 }
 
 // Command "session.model" changes the provider, model and effort a

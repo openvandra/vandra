@@ -491,6 +491,8 @@ export class AppCommands {
     cwd: string,
     agent: string,
     settings: {
+      nativeTerminal?: boolean;
+      terminalPrompt?: string;
       permission?: string;
       provider?: string;
       model?: string;

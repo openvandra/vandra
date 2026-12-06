@@ -34,7 +34,13 @@ export const sessionRunning = (s: Session) =>
   s.state === SessionState.CANCELLING ||
   Boolean(s.elsewhere?.busy);
 
-export const sessionTitle = (s: Session) => s.title || t("session.untitled");
+export function sessionTitle(s: Session): string {
+  if (s.nativeTerminal && !s.named && !s.native) {
+    const checkout = s.branch || s.cwd.split(/[\\/]/).filter(Boolean).at(-1);
+    return `${checkout || t("session.untitled")} · ${s.id.slice(0, 6)}`;
+  }
+  return s.title || t("session.untitled");
+}
 
 // waitingSessions is the sessions with a request no one has answered.
 export const waitingSessions = (requests: Request[]) =>

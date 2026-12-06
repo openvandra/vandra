@@ -1,7 +1,7 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { Folder01Icon, GitBranchIcon, GitBranchPlusIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { Agent, AppCommands, Provider } from "@vandra/app";
+import { type Agent, type AppCommands, addWorktree, type Provider } from "@vandra/app";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { AgentAppDock, AgentAppHeader, AgentAppStart } from "@/components/agent-app/agent-app";
 import { ComposerPinned } from "@/components/composer";
@@ -42,6 +42,7 @@ export function NewConversation({
   commands,
   kept,
   agents,
+  terminals,
   providers,
   limits,
   synced,
@@ -76,6 +77,7 @@ export function NewConversation({
   commands: AppCommands;
   kept?: Pick<KeptCommands, "sendMessage">;
   agents: Agent[];
+  terminals: Agent[];
   providers: Provider[];
   limits: PlanLimits;
   synced: boolean;
@@ -98,7 +100,16 @@ export function NewConversation({
     () => (sessions ?? []).reduce((ms, s) => Math.max(ms, Number(s.createdMs)), 0),
     [sessions],
   );
-  const { choices, choose, chooseAll } = useDraftChoices(nodeKey, agents, providers, used, latest);
+  const projectAgents =
+    project !== null && terminals.length > 0 ? [...agents, ...terminals] : undefined;
+  const draftAgents = projectAgents ?? agents;
+  const { choices, choose, chooseAll } = useDraftChoices(
+    nodeKey,
+    draftAgents,
+    providers,
+    used,
+    latest,
+  );
   const worktrees = useWorktrees(client, project);
   // Where a draft works: in the project's own checkout, or in a new
   // worktree, on a branch named (by the Node when left empty) from a branch.
@@ -127,7 +138,7 @@ export function NewConversation({
   const worktree = creating ? { branch, start: from ? { from } : {} } : undefined;
   const placeholder = worktreeName(new Date(), new Set(bases));
   const placeName = creating ? branch || placeholder : own?.branch || t("draft.detached");
-  const agent = agents.find((a) => a.id === choices.agent);
+  const agent = draftAgents.find((a) => a.id === choices.agent);
   const offline = nodes.find((n) => n.key === nodeKey)?.state !== "connected";
   const unavailable = draftReason({
     synced,
@@ -157,6 +168,13 @@ export function NewConversation({
       : (rows.find((r) => r.node.key === nodeKey && r.path === project)?.name ??
         project.split(/[\\/]/).filter(Boolean).at(-1) ??
         project);
+  const prepareCwd = async () => {
+    if (!worktree || !cwd) return cwd ?? "";
+    const checkout = await addWorktree(client, cwd, worktree.branch, worktree.start);
+    setPlace({ ...place, name: "" });
+    worktrees.retry();
+    return checkout.path;
+  };
   const tools = (
     <>
       {!chosen && nodes.length > 1 && (
@@ -298,7 +316,7 @@ export function NewConversation({
             <ModelPicker
               node={nodeKey}
               agent={agent}
-              agents={agents}
+              agents={draftAgents}
               providers={providers}
               limits={limits}
               value={{ provider: choices.provider, model: choices.model, effort: choices.effort }}
@@ -313,7 +331,7 @@ export function NewConversation({
               }
             />
           </ComposerPinned>
-          {agent.permissions.length > 0 && (
+          {!agent.terminal && agent.permissions.length > 0 && (
             <PermissionPicker
               agent={agent}
               value={choices.permission}
@@ -351,11 +369,7 @@ export function NewConversation({
       choices={choices}
       cwd={cwd}
       project={project}
-      {...(worktree ? { worktree } : {})}
-      onWorktreeAdded={() => {
-        setPlace({ ...place, name: "" });
-        worktrees.retry();
-      }}
+      prepareCwd={prepareCwd}
       reason={reason}
       {...(node ? { node } : {})}
       {...(onStarted ? { onStarted } : {})}

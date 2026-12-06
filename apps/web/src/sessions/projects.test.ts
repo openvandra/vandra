@@ -23,6 +23,7 @@ import {
   projectsOf,
   resumeCommand,
   sessionStatus,
+  sessionTitle,
   unlistedOf,
   waitingSessions,
   withArchived,
@@ -32,6 +33,16 @@ const added = (...paths: string[]) => paths.map((path) => create(ProjectSchema, 
 
 const session = (id: string, cwd: string, createdMs: number, extra = {}) =>
   create(SessionSchema, { id, cwd, createdMs: BigInt(createdMs), title: id, ...extra });
+
+it("distinguishes unbound native sessions and preserves native and manual titles", () => {
+  const base = { nativeTerminal: true, cwd: "/work/orchard", title: "Antigravity CLI terminal" };
+  const a = create(SessionSchema, { ...base, id: "aaaaaa1" });
+  const b = create(SessionSchema, { ...base, id: "bbbbbb2" });
+  expect(sessionTitle(a)).toBe("orchard · aaaaaa");
+  expect(sessionTitle(b)).toBe("orchard · bbbbbb");
+  expect(sessionTitle({ ...a, named: true })).toBe(base.title);
+  expect(sessionTitle({ ...a, native: "saved", title: "Plan harvest" })).toBe("Plan harvest");
+});
 
 describe("conversations opened only to read", () => {
   it("stay out of the lists, their past entries standing for them", () => {
