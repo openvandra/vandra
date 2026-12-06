@@ -123,6 +123,12 @@ func fakeEngine() {
 				}})
 				continue
 			}
+			if strings.Contains(text, "unreachable") && !strings.Contains(text, "reachable again") {
+				// A model Claude Code cannot reach: it retries, and says
+				// nothing of it but that.
+				emit(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "error": "unknown"})
+				continue
+			}
 			if strings.Contains(text, "over the plan") {
 				// A usage limit, as Claude Code may end a turn on one:
 				// without the model's stop, and not marked an error.
@@ -298,6 +304,23 @@ func TestEngineReportsAPromptTooLong(t *testing.T) {
 	if e := got.err; e.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID || e.GetReason() != apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH ||
 		e.GetTokens() != 1234 || e.GetWindow() != 1000 {
 		t.Fatalf("failure %v", e)
+	}
+}
+
+// A model Claude Code cannot reach fails the request in bounded time and
+// ends the run, rather than leaving the requester waiting on its retries.
+func TestEngineFailsARequestTheModelNeverStartsAnswering(t *testing.T) {
+	defer func(w time.Duration) { modelWait = w }(modelWait)
+	modelWait = 200 * time.Millisecond
+	a := newEngine(t)
+	got := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: []*apppb.BridgeItem{user("the model is unreachable")}})
+	if e := got.err; e.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED || !strings.Contains(e.GetMessage(), "cannot reach") {
+		t.Fatalf("failure %v", e)
+	}
+	// The next request is answered by a Claude Code of its own.
+	next := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: []*apppb.BridgeItem{user("the model is unreachable"), assistant(""), user("reachable again")}})
+	if next.err != nil {
+		t.Fatalf("next answer %+v %v", next, next.err)
 	}
 }
 

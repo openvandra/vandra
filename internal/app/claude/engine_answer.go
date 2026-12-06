@@ -15,16 +15,31 @@ import (
 // maxCallArguments bounds the arguments of one call as they stream in.
 const maxCallArguments = 4 << 20
 
+// modelWait bounds waiting for the model to start answering a request.
+// Claude Code retries a model it cannot reach for many minutes, a
+// connection that is never answered for as long as the operating system
+// waits on each of eleven attempts, and says nothing meanwhile: the
+// requester's agent, told, tries again or says why.
+var modelWait = 2 * time.Minute
+
 // answer passes on what Claude Code answers until the model stops: for
 // tool calls, which Claude Code then waits on, or for good. It returns the
 // calls made and why it stopped; an unspecified stop is an answer that
 // failed, already told.
 func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*apppb.BridgeEvent) error) ([]string, apppb.BridgeStopReason, error) {
 	a := answering{ctx: ctx, r: r, limits: caller.Limits, send: send, blocks: map[int]*callBlock{}}
+	wait := time.NewTimer(modelWait)
+	defer wait.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, 0, ctx.Err()
+		case <-wait.C:
+			if a.started {
+				continue
+			}
+			return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED,
+				"the model did not start answering within "+modelWait.String()+": Claude Code cannot reach it")
 		case <-r.p.done:
 			return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, r.p.err.Error())
 		case f := <-r.frames:
