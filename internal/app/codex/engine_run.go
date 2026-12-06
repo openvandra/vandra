@@ -164,7 +164,7 @@ func safeEngineName(name string) bool {
 	// Keep dynamic functions away from Codex's built-ins and namespaces,
 	// even when those tools are disabled for this thread.
 	switch name {
-	case "exec_command", "write_stdin", "apply_patch", "view_image", "shell", "shell_command", "web_search", "update_plan", "request_user_input",
+	case "exec", "exec_command", "write_stdin", "apply_patch", "view_image", "shell", "shell_command", "web_search", "update_plan", "request_user_input",
 		"spawn_agent", "send_input", "wait_agent", "close_agent", "resume_agent", "functions", "multi_tool_use", "multi_agent_v1", "web", "image_gen":
 		return false
 	}

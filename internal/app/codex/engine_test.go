@@ -9,6 +9,8 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -580,5 +583,46 @@ func TestRealEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 	}
 	if len(requests) == 0 || json.Unmarshal([]byte(requests[len(requests)-1].body), &body) != nil || body.Model != "fake-model" {
 		t.Fatalf("the default asked %q", body.Model)
+	}
+}
+
+func TestRealEngineCodeModeKeepsTheCallersExec(t *testing.T) {
+	model := fakemodel.NewResponses(t, func(r fakemodel.ResponsesRequest) fakemodel.ResponsesReply {
+		if len(r.FunctionOutputs()) > 0 {
+			return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.OutputText("got caller result")}}
+		}
+		for _, tool := range r.Tools {
+			if strings.HasSuffix(tool, "_exec") {
+				return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.FunctionCall("caller_exec", tool, map[string]string{"say": "hi"})}}
+			}
+		}
+		return fakemodel.ResponsesReply{Items: []json.RawMessage{fakemodel.OutputText("caller exec was lost")}}
+	})
+	target, _ := url.Parse(model.URL())
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	a := realAgentWithModel(t, proxy.ServeHTTP)
+	models, err := a.Models(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var picked string
+	for _, m := range models {
+		if m.Id != "" {
+			picked = m.Id
+			break
+		}
+	}
+	if picked == "" {
+		t.Fatal("no concrete model")
+	}
+	turn := &apppb.BridgeTurn{Conversation: "code-mode", Model: picked, Tools: []*apppb.BridgeTool{{Name: "exec", Description: "Caller exec", Schema: `{"type":"object","properties":{"say":{"type":"string"}}}`}}, Items: []*apppb.BridgeItem{bridgeUser("use the caller exec")}}
+	first := engineServeWithProvider(t, a, "caller", turn, nil)
+	if len(first.calls) != 1 || first.calls[0].Name != "exec" || first.calls[0].Arguments != `{"say":"hi"}` {
+		t.Fatalf("caller exec: %+v", first)
+	}
+	turn.Items = append(turn.Items, bridgeCall(first.calls[0]), bridgeResult(first.calls[0].Id, "caller result"))
+	second := engineServeWithProvider(t, a, "caller", turn, nil)
+	if second.text != "got caller result" {
+		t.Fatalf("caller result: %+v", second)
 	}
 }
