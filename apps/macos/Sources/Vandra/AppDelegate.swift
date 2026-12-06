@@ -127,13 +127,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         node.detach {
             // Opened once this app has gone, so that the new one is the
             // only one. Launch Services can refuse an app it still sees
-            // quitting, so a refused open is tried again, and logged.
+            // quitting, so a refused open is tried again, and logged. The
+            // log's folder may not be there yet, as before a first Setup
+            // ends, and a log that cannot be written must not stop the open.
             let open = Process()
             open.executableURL = URL(fileURLWithPath: "/bin/sh")
             open.arguments = [
                 "-c",
                 """
                 log=$1; shift
+                mkdir -p "${log%/*}" 2>/dev/null
+                { : >>"$log"; } 2>/dev/null || log=/dev/null
                 while kill -0 \(getpid()) 2>/dev/null; do sleep 0.1; done
                 for i in 1 2 3 4 5 6 7 8 9 10; do
                   /usr/bin/open "$@" 2>>"$log" && exit 0
