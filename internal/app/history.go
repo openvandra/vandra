@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -62,23 +63,15 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 	if len(past) > maxHistory {
 		past = past[:maxHistory]
 	}
-	// Project ownership is read inside the publishing transaction.
-	type where struct {
-		checkout string
-		home     bool
-		gone     bool
-		removed  bool
-	}
-	places := make([]where, len(past))
-	gone := map[string]bool{}
-	// Each directory is looked at once.
-	isGone := func(dir string) bool {
-		if g, ok := gone[dir]; ok {
-			return g
+	// The directories are read before the transaction; project ownership
+	// is read in it.
+	var dirs []string
+	for _, p := range past {
+		if p.Cwd != "" {
+			dirs = append(dirs, p.Cwd)
 		}
-		gone[dir] = !dirExists(dir)
-		return gone[dir]
 	}
+	spots := a.looking.look(ctx, dirs)
 
 	var outside map[string]*apppb.Elsewhere
 	if o := a.outside.Load(); o != nil {
@@ -87,25 +80,16 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 	listed := map[string]struct{}{}
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		clear(listed)
-		for i, p := range past {
-			var err error
-			places[i].checkout, places[i].home, err = a.placeIn(tx, p.Cwd)
-			if err != nil {
-				return err
-			}
-			if p.Cwd != "" {
-				dir := places[i].checkout
-				if dir == "" {
-					dir = p.Cwd
-				}
-				places[i].gone = isGone(dir)
-				places[i].removed = isGone(p.Cwd)
-			}
+		for _, p := range past {
 			if p.Native == "" || len(p.Native) > maxNative {
 				continue
 			}
 			id := pastID(agent, p.Native)
 			session, _, err := tx.Get(natives, id)
+			if err != nil {
+				return err
+			}
+			w, err := a.pastPlace(tx, id, p.Cwd, spots)
 			if err != nil {
 				return err
 			}
@@ -121,11 +105,11 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 				Title:     title,
 				UpdatedMs: p.Updated.UnixMilli(),
 				Session:   string(session),
-				Checkout:  places[i].checkout,
-				Home:      places[i].home,
-				Gone:      places[i].gone,
+				Checkout:  w.checkout,
+				Home:      w.home,
+				Gone:      w.gone,
 				Elsewhere: outside[id],
-				Removed:   places[i].removed,
+				Removed:   w.removed,
 				Branch:    pastBranch(p.Branch),
 			})
 			if err != nil {
@@ -149,6 +133,45 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 		a.listed[agent] = listed
 	}
 	return err
+}
+
+// pastWhere is where a past session ran, as its history entry says.
+type pastWhere struct {
+	checkout      string
+	home          bool
+	gone, removed bool
+}
+
+// pastPlace places the past session id that ran in cwd. One whose
+// directory could not be read in time stays where its entry last placed
+// it.
+func (a *App) pastPlace(tx state.Tx, id, cwd string, spots map[string]spot) (pastWhere, error) {
+	if cwd == "" {
+		return pastWhere{}, nil
+	}
+	sp, ok := spots[cwd]
+	if !ok {
+		w := pastWhere{checkout: agentCheckoutOf(cwd), home: a.Home != "" && filepath.Clean(cwd) == a.Home}
+		b, found, err := tx.Get(history, id)
+		if err != nil || !found {
+			return w, err
+		}
+		old := &apppb.PastSession{}
+		if err := proto.Unmarshal(b, old); err != nil {
+			return w, err
+		}
+		w.checkout, w.gone, w.removed = old.GetCheckout(), old.GetGone(), old.GetRemoved()
+		return w, nil
+	}
+	checkout, home, err := a.placeIn(tx, sp)
+	if err != nil {
+		return pastWhere{}, err
+	}
+	gone := !sp.exists
+	if checkout != "" {
+		gone = !sp.checkoutExists
+	}
+	return pastWhere{checkout: checkout, home: home, gone: gone, removed: !sp.exists}, nil
 }
 
 // refreshHistory asks the history loop to run again.

@@ -632,6 +632,8 @@ type App struct {
 	// listed holds the "history" ids published per agent; only the history
 	// loop touches it.
 	listed map[string]map[string]struct{}
+	// looking reads the directories history and usage are placed by.
+	looking looker
 	// models holds what each Modeled agent last said it offers; guarded by
 	// mu.
 	models map[string][]*apppb.Model

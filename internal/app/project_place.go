@@ -26,9 +26,10 @@ func (a *App) ownProject(dir string) bool {
 	return ok
 }
 
-// ownProjectIn reads project ownership from the same transaction as its consumer.
-func ownProjectIn(tx state.Tx, dir string) (bool, error) {
-	for _, path := range []string{filepath.Clean(dir), realDir(dir)} {
+// ownProjectIn reads project ownership of the directory at sp from the
+// same transaction as its consumer.
+func ownProjectIn(tx state.Tx, sp spot) (bool, error) {
+	for _, path := range []string{filepath.Clean(sp.dir), sp.real} {
 		b, ok, err := tx.Get(projects, path)
 		if err != nil {
 			return false, err
@@ -47,11 +48,12 @@ func ownProjectIn(tx state.Tx, dir string) (bool, error) {
 	return false, nil
 }
 
-// placeIn is placement for writes; the ownership cache is only for readers.
-func (a *App) placeIn(tx state.Tx, dir string) (checkout string, home bool, err error) {
-	checkout = worktreeCheckout(dir)
+// placeIn is placement for writes; the ownership cache is only for
+// readers. sp is read before tx: see spot.
+func (a *App) placeIn(tx state.Tx, sp spot) (checkout string, home bool, err error) {
+	checkout = sp.checkout
 	if checkout != "" {
-		own, e := ownProjectIn(tx, dir)
+		own, e := ownProjectIn(tx, sp)
 		if e != nil {
 			return "", false, e
 		}
@@ -59,7 +61,7 @@ func (a *App) placeIn(tx state.Tx, dir string) (checkout string, home bool, err 
 			checkout = ""
 		}
 	}
-	return checkout, a.Home != "" && filepath.Clean(dir) == a.Home, nil
+	return checkout, a.Home != "" && filepath.Clean(sp.dir) == a.Home, nil
 }
 
 // worktreeCheckout is the main checkout of the worktree dir, if it is one.
@@ -119,6 +121,14 @@ func (a *App) replaceSessions(ctx context.Context) error {
 		if len(page.Rows) == 0 {
 			break
 		}
+		var dirs []string
+		for _, row := range page.Rows {
+			s := &apppb.Session{}
+			if !row.Deleted && proto.Unmarshal(row.Data, s) == nil && !s.GetScratch() && s.GetCwd() != "" {
+				dirs = append(dirs, s.GetCwd())
+			}
+		}
+		spots := a.looking.look(ctx, dirs)
 		err = a.srv.Update(ctx, func(tx state.Tx) error {
 			for _, row := range page.Rows {
 				if row.Deleted {
@@ -131,20 +141,22 @@ func (a *App) replaceSessions(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				if s.GetScratch() || s.GetCwd() == "" {
+				// One whose directory could not be read in time stays put.
+				sp, ok := spots[s.GetCwd()]
+				if s.GetScratch() || !ok {
 					continue
 				}
-				checkout, _, err := a.placeIn(tx, s.GetCwd())
+				checkout, _, err := a.placeIn(tx, sp)
 				if err != nil {
 					return err
 				}
 				// A removed worktree keeps the checkout it had.
-				if checkout == s.GetCheckout() || (checkout == "" && !dirExists(s.GetCwd())) {
+				if checkout == s.GetCheckout() || (checkout == "" && !sp.exists) {
 					continue
 				}
 				s.Checkout, s.Branch = checkout, ""
 				if checkout != "" {
-					s.Branch = branchOf(s.GetCwd())
+					s.Branch = sp.branch
 				}
 				if err := saveSession(tx, s); err != nil {
 					return err

@@ -410,14 +410,17 @@ func count(m *apppb.ModelUsage, t Tokens, cost float64, priced bool) {
 }
 
 // checkoutOf reads project ownership in the publishing transaction. A
-// removed worktree keeps the checkout its hour row was published with.
-func (l *ledger) checkoutOf(a *App, tx state.Tx, id, dir string) (string, error) {
-	c, _, err := a.placeIn(tx, dir)
-	if err != nil {
-		return "", err
-	}
-	if c != "" || dirExists(dir) {
-		return c, nil
+// removed worktree, or one whose directory could not be read in time,
+// keeps the checkout its hour row was published with.
+func (l *ledger) checkoutOf(a *App, tx state.Tx, id string, sp spot, read bool) (string, error) {
+	if read {
+		c, _, err := a.placeIn(tx, sp)
+		if err != nil {
+			return "", err
+		}
+		if c != "" || sp.exists {
+			return c, nil
+		}
 	}
 	b, ok, err := tx.Get(usageHours, id)
 	if err != nil || !ok {
@@ -444,9 +447,10 @@ func (l *ledger) publish(ctx context.Context, a *App) error {
 			}
 			batch = append(batch, key)
 		}
+		spots := a.looking.look(ctx, l.dirsOf(batch))
 		if err := a.srv.Update(ctx, func(tx state.Tx) error {
 			for _, key := range batch {
-				if err := l.publishRow(a, tx, key); err != nil {
+				if err := l.publishRow(a, tx, key, spots); err != nil {
 					return err
 				}
 			}
@@ -461,7 +465,24 @@ func (l *ledger) publish(ctx context.Context, a *App) error {
 	return nil
 }
 
-func (l *ledger) publishRow(a *App, tx state.Tx, key string) error {
+// dirsOf names the directories the hour rows of batch are placed by, once
+// each.
+func (l *ledger) dirsOf(batch []string) []string {
+	seen := map[string]struct{}{}
+	var dirs []string
+	for _, key := range batch {
+		coll, id, _ := strings.Cut(key, "\x00")
+		if h := l.hours[id]; coll == usageHours && h != nil {
+			if _, ok := seen[h.GetCwd()]; !ok {
+				seen[h.GetCwd()] = struct{}{}
+				dirs = append(dirs, h.GetCwd())
+			}
+		}
+	}
+	return dirs
+}
+
+func (l *ledger) publishRow(a *App, tx state.Tx, key string, spots map[string]spot) error {
 	coll, id, _ := strings.Cut(key, "\x00")
 	var row proto.Message
 	if coll == usage {
@@ -469,7 +490,8 @@ func (l *ledger) publishRow(a *App, tx state.Tx, key string) error {
 			row = s
 		}
 	} else if h := l.hours[id]; h != nil {
-		c, err := l.checkoutOf(a, tx, id, h.GetCwd())
+		sp, read := spots[h.GetCwd()]
+		c, err := l.checkoutOf(a, tx, id, sp, read)
 		if err != nil {
 			return err
 		}

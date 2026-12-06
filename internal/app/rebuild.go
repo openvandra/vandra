@@ -58,19 +58,20 @@ func (a *App) restore(ctx context.Context, id string) error {
 	if err := a.rebuild(ctx, s, branch); err != nil {
 		return fmt.Errorf("the session's directory could not be rebuilt: %w", err)
 	}
+	sp := lookAt(cwd)
 	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		cur, err := loadSession(tx, id)
 		if err != nil || cur.GetCwd() != cwd {
 			return err
 		}
 		cur.Removed = false
-		cur.Checkout, cur.Home, err = a.placeIn(tx, cwd)
+		cur.Checkout, cur.Home, err = a.placeIn(tx, sp)
 		if err != nil {
 			return err
 		}
 		cur.Branch = ""
 		if cur.Checkout != "" {
-			cur.Branch = branchOf(cwd)
+			cur.Branch = sp.branch
 		}
 		return saveSession(tx, cur)
 	})

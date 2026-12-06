@@ -199,12 +199,13 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 		return err
 	}
 	s.Scratch = inScratch
-	s.Checkout, s.Home, err = a.placeIn(tx, s.GetCwd())
+	sp := lookAt(s.GetCwd())
+	s.Checkout, s.Home, err = a.placeIn(tx, sp)
 	if err != nil {
 		return err
 	}
 	if s.Checkout != "" {
-		s.Branch = branchOf(s.GetCwd())
+		s.Branch = sp.branch
 	}
 	return saveSession(tx, s)
 }

@@ -18,14 +18,25 @@ func (a *App) withDefaults(ctx context.Context, c starter, in *startArgs) error 
 	if in.From != "" {
 		return nil
 	}
+	// The directory is read before the transaction: see spot.
+	cwd := cmp.Or(in.Cwd, c.cwd)
+	var sp spot
+	var realCheckout string
+	if cwd != "" {
+		sp = lookAt(cwd)
+		realCheckout = realDir(sp.checkout)
+	}
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		project := ""
-		if cwd := cmp.Or(in.Cwd, c.cwd); cwd != "" {
-			checkout, _, err := a.placeIn(tx, cwd)
+		if cwd != "" {
+			checkout, _, err := a.placeIn(tx, sp)
 			if err != nil {
 				return err
 			}
-			project = realDir(cmp.Or(checkout, cwd))
+			project = sp.real
+			if checkout != "" {
+				project = realCheckout
+			}
 		}
 		network, err := loadChildDefaults(tx, childDefaults, childDefaultsID)
 		if err != nil {
