@@ -77,9 +77,11 @@ try {
   const tab = page.getByRole("tab", { name: /^Claude Code · /, exact: false }).first();
   await tab.click();
   await page.screenshot({ path: "/shots/bridge-page.png" });
-  const models = page.getByRole("tabpanel").getByRole("option");
-  await models.first().waitFor();
-  await models.first().click();
+  // The lender's own catalog, its default first: pick a model by name.
+  await page
+    .getByRole("tabpanel")
+    .getByRole("option", { name: /^Opus 5\.5/ })
+    .click();
   // linux-b's own sign-in is named by its account, here an API key.
   await page
     .getByRole("button", { name: "Model: linux-b · API key · Opus 5.5", exact: true })
