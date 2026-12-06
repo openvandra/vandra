@@ -15,6 +15,7 @@ const maxSubagents = 16
 // trackedSubagent is a subagent a call ran, as far as the transcript says.
 type trackedSubagent struct {
 	Call  string `json:"call"`
+	Model string `json:"model,omitempty"`
 	Title string `json:"title,omitempty"`
 	Since int64  `json:"since,omitempty"`
 	State int32  `json:"state"`
@@ -101,7 +102,7 @@ func (t *taskTracker) endSubagent(call string, state apppb.SubagentState) {
 func (t *taskTracker) subagents() []*apppb.Subagent {
 	out := make([]*apppb.Subagent, 0, len(t.Subagents))
 	for _, s := range t.Subagents {
-		out = append(out, &apppb.Subagent{Call: s.Call, Title: s.Title, SinceMs: s.Since, State: apppb.SubagentState(s.State)})
+		out = append(out, &apppb.Subagent{Call: s.Call, Model: s.Model, Title: s.Title, SinceMs: s.Since, State: apppb.SubagentState(s.State)})
 	}
 	return out
 }

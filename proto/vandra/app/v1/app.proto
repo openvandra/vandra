@@ -154,6 +154,8 @@ message Subagent {
   // since_ms is when it started, in Unix milliseconds; 0 if unknown.
   int64 since_ms = 3;
   SubagentState state = 4;
+  // Model id as recorded by the subagent; empty when unknown.
+  string model = 5;
 }
 
 enum SubagentState {

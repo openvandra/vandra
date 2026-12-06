@@ -34,6 +34,12 @@ type SubagentTracking interface {
 	SubagentState(ctx context.Context, s SessionRef, call string) (apppb.SubagentState, error)
 }
 
+// SubagentModeling reads the model from a child's own record.
+type SubagentModeling interface {
+	Delegating
+	SubagentModel(ctx context.Context, s SessionRef, call string) (string, error)
+}
+
 // subagents serves what subagents did, read from their transcripts.
 type subagents struct{ a *App }
 

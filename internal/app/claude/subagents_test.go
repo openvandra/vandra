@@ -117,3 +117,34 @@ func TestSubagentStateUsesOnlyTerminalEvidenceInItsOwnTail(t *testing.T) {
 		t.Fatal("ignored cancellation")
 	}
 }
+
+func TestSubagentModelUsesOnlyTheChildAssistantRecord(t *testing.T) {
+	a := &Agent{Projects: t.TempDir()}
+	s := app.SessionRef{ID: "s", Native: "01234567-89ab-cdef-0123-456789abcdef", Cwd: "/w"}
+	dir := strings.TrimSuffix(a.TranscriptPath(s), ".jsonl") + "/subagents"
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent-a.meta.json"), []byte(`{"toolUseId":"call"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data := `{"type":"assistant","isSidechain":true,"message":{"model":"claude-haiku-child"}}` + "\n" +
+		`{"type":"user","isSidechain":true,"message":{"model":"wrong"}}` + "\n" +
+		`{"type":"assistant","message":{"model":"parent"}}` + "\n" +
+		`{"type":"assistant","isSidechain":true,"message":{"model":"<synthetic>"}}` + "\n" +
+		`{"type":"assistant","isSidechain":true,"message":{"model":"` + strings.Repeat("x", 257) + `"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "agent-a.jsonl"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.SubagentModel(t.Context(), s, "call"); err != nil || got != "claude-haiku-child" {
+		t.Fatalf("model %q: %v", got, err)
+	}
+	if got, err := a.SubagentModel(t.Context(), s, "missing"); err != nil || got != "" {
+		t.Fatalf("missing %q: %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := a.SubagentModel(ctx, s, "call"); err == nil {
+		t.Fatal("ignored cancellation")
+	}
+}

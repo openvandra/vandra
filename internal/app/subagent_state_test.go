@@ -31,3 +31,16 @@ func TestChildTerminalStatesEndBackgroundTasksWithoutParentNotifications(t *test
 		t.Fatal("repeated launch results resurrected ended children")
 	}
 }
+
+func TestRecordedSubagentModelStaysWithItsCall(t *testing.T) {
+	x := &index{}
+	x.tasks.feed(callItem("child", apppb.ToolKind_TOOL_KIND_DELEGATE))
+	tr := &transcripts{indexes: map[string]*index{"s": x}}
+	tr.subagentModel("s", "child", "recorded-child")
+	tr.subagentModel("s", "missing", "other")
+	x.tasks.feed(resultItem("child", "", 10))
+	subs := x.tasks.subagents()
+	if len(subs) != 1 || subs[0].GetModel() != "recorded-child" || subs[0].GetState() != apppb.SubagentState_SUBAGENT_STATE_DONE {
+		t.Fatalf("subagents: %v", subs)
+	}
+}

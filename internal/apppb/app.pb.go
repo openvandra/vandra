@@ -2130,8 +2130,10 @@ type Subagent struct {
 	// title is that call's.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// since_ms is when it started, in Unix milliseconds; 0 if unknown.
-	SinceMs       int64         `protobuf:"varint,3,opt,name=since_ms,json=sinceMs,proto3" json:"since_ms,omitempty"`
-	State         SubagentState `protobuf:"varint,4,opt,name=state,proto3,enum=vandra.app.v1.SubagentState" json:"state,omitempty"`
+	SinceMs int64         `protobuf:"varint,3,opt,name=since_ms,json=sinceMs,proto3" json:"since_ms,omitempty"`
+	State   SubagentState `protobuf:"varint,4,opt,name=state,proto3,enum=vandra.app.v1.SubagentState" json:"state,omitempty"`
+	// Model id as recorded by the subagent; empty when unknown.
+	Model         string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2192,6 +2194,13 @@ func (x *Subagent) GetState() SubagentState {
 		return x.State
 	}
 	return SubagentState_SUBAGENT_STATE_UNSPECIFIED
+}
+
+func (x *Subagent) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
 }
 
 // Ask is an ask a session sent.
@@ -20762,12 +20771,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06router\x180 \x01(\tR\x06router\x12'\n" +
 	"\x0fnative_terminal\x181 \x01(\bR\x0enativeTerminalB\f\n" +
 	"\n" +
-	"_user_sentJ\x04\b\x1b\x10\x1c\"\x83\x01\n" +
+	"_user_sentJ\x04\b\x1b\x10\x1c\"\x99\x01\n" +
 	"\bSubagent\x12\x12\n" +
 	"\x04call\x18\x01 \x01(\tR\x04call\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x19\n" +
 	"\bsince_ms\x18\x03 \x01(\x03R\asinceMs\x122\n" +
-	"\x05state\x18\x04 \x01(\x0e2\x1c.vandra.app.v1.SubagentStateR\x05state\"\xd3\x01\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x1c.vandra.app.v1.SubagentStateR\x05state\x12\x14\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\"\xd3\x01\n" +
 	"\x03Ask\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x123\n" +
 	"\x06target\x18\x02 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\x06target\x12\x18\n" +

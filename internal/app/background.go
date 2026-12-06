@@ -124,6 +124,7 @@ func (a *App) pokeBackground() {
 // running, and in seen the subagents taken.
 func (a *App) publishBackground(ctx context.Context, shown map[string]struct{}, seen map[string]*[]*apppb.Subagent) error {
 	a.transcripts.endSubagents(a.subagentEnds(ctx, a.transcripts.subagents()))
+	a.readSubagentModels(ctx)
 	tracked := a.transcripts.background()
 	subs := a.transcripts.subagents()
 	fresh := map[string]*[]*apppb.Subagent{}

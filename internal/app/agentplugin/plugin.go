@@ -242,6 +242,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capUsage) && has(capLinewise)
 	case reflect.TypeFor[app.Reattacher]():
 		return has(capReattach)
+	case reflect.TypeFor[app.SubagentModeling]():
+		return has(capSubagentModel)
 	case reflect.TypeFor[app.SubagentTracking]():
 		return has(capSubagentState)
 	case reflect.TypeFor[app.Delegating]():
@@ -747,3 +749,12 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 }
 
 func (p *Plugin) BridgeGlobalInstructions() bool { return p.about().GetBridgeGlobalInstructions() }
+
+func (p *Plugin) SubagentModel(ctx context.Context, s app.SessionRef, call string) (string, error) {
+	var got apppb.PluginSubagentResult
+	err := p.call(ctx, "subagent", &apppb.PluginSubagentRequest{Session: sessionOut(s), Call: call, ModelOnly: true}, &got)
+	if len(got.GetModel()) > 256 {
+		return "", fmt.Errorf("subagent model exceeds 256 bytes")
+	}
+	return got.GetModel(), err
+}

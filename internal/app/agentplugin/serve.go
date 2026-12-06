@@ -42,6 +42,7 @@ const (
 	capReattach      = "reattach"
 	capSubagent      = "subagent"
 	capSubagentState = "subagent-state"
+	capSubagentModel = "subagent-model"
 	capEngine        = "engine"
 	capPermit        = "permission"
 	capInstall       = "installed"
@@ -206,6 +207,13 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			var in apppb.PluginSubagentRequest
 			if err := decode(params, &in); err != nil {
 				return nil, err
+			}
+			if in.GetModelOnly() {
+				if reader, ok := a.(app.SubagentModeling); ok {
+					model, err := reader.SubagentModel(ctx, sessionIn(in.GetSession()), in.GetCall())
+					return &apppb.PluginSubagentResult{Model: model}, err
+				}
+				return nil, fmt.Errorf("subagent model is not supported")
 			}
 			if in.GetStateOnly() {
 				if tracker, ok := a.(app.SubagentTracking); ok {
@@ -449,6 +457,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(reattach, capReattach)
 	_, subagent := a.(app.Delegating)
 	has(subagent, capSubagent)
+	_, subagentModel := a.(app.SubagentModeling)
+	has(subagentModel, capSubagentModel)
 	_, subagentState := a.(app.SubagentTracking)
 	has(subagentState, capSubagentState)
 	_, engine := a.(app.Engine)

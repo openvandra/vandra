@@ -1,5 +1,5 @@
 import type { Remote } from "@bowl42/keywire/state";
-import { type Session, SubagentState } from "@vandra/app";
+import { type Agent, type Provider, type Session, SubagentState } from "@vandra/app";
 import { useMemo } from "react";
 import { AgentAppColumn, AgentAppDock, AgentAppHeader } from "@/components/agent-app/agent-app";
 import type { AppProject } from "@/components/agent-app/project-picker";
@@ -14,7 +14,7 @@ import { contentLang } from "../shared/contentLang.ts";
 import { t } from "../shared/messages.ts";
 import { sessionTitle } from "./projects.ts";
 import { SubagentSteps, SubagentsContext } from "./Subagent.tsx";
-import { subagentTitle } from "./subagents.ts";
+import { subagentModelLabel, subagentTitle } from "./subagents.ts";
 import { noAsks, parts } from "./TurnView.tsx";
 
 // SubagentView shows, to read, what one of session's agent's subagents
@@ -25,6 +25,8 @@ export function SubagentView({
   session,
   call,
   parentHref,
+  agent,
+  providers,
   project,
   projectHref,
 }: {
@@ -32,10 +34,13 @@ export function SubagentView({
   session: Session;
   call: string;
   parentHref: string;
+  agent: Agent | undefined;
+  providers: Provider[];
   project?: AppProject;
   projectHref?: string;
 }) {
   const sub = session.subagents.find((s) => s.call === call);
+  const modelLabel = subagentModelLabel(session, sub?.model ?? "", agent, providers);
   const running = sub?.state === SubagentState.RUNNING;
   const ctx = useMemo(() => ({ client, session: session.id }), [client, session.id]);
   return (
@@ -65,6 +70,11 @@ export function SubagentView({
         </SubagentsContext>
         <AgentAppDock>
           <AgentAppColumn>
+            {modelLabel && (
+              <p className="truncate text-sm text-muted-foreground" title={modelLabel}>
+                {modelLabel}
+              </p>
+            )}
             <p className="text-sm text-muted-foreground">
               {t("subagent.of")}{" "}
               <a className="text-foreground underline-offset-4 hover:underline" href={parentHref}>

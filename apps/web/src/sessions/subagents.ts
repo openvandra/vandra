@@ -1,4 +1,4 @@
-import { type Session, SubagentState } from "@vandra/app";
+import { type Agent, type Provider, type Session, SubagentState } from "@vandra/app";
 import type { AppConversation } from "@/components/agent-app/agent-app-sidebar";
 import { t } from "../shared/messages.ts";
 
@@ -48,4 +48,18 @@ export function withSubagents(
     ].sort((a, b) => started(b.id) - started(a.id));
     return children.length ? { ...r, children } : r;
   });
+}
+
+// A child uses its session's provider, but only its own recorded model.
+export function subagentModelLabel(
+  session: Pick<Session, "provider" | "agent">,
+  model: string,
+  agent: Pick<Agent, "id" | "name"> | undefined,
+  providers: Pick<Provider, "id" | "name">[],
+): string {
+  if (!model) return "";
+  const source = session.provider
+    ? providers.find((p) => p.id === session.provider)?.name || t("model.unknownProvider")
+    : t("model.own", { agent: agent?.name || session.agent });
+  return [source, model].join(" · ");
 }

@@ -524,6 +524,8 @@ message PluginSubagentRequest {
   string call = 2;
   // Requires capability "subagent-state"; reads terminal evidence only.
   bool state_only = 3;
+  // Requires capability "subagent-model".
+  bool model_only = 4;
 }
 
 // PluginSubagentResult holds a subagent's items; ok is false if the call
@@ -533,6 +535,8 @@ message PluginSubagentResult {
   bool ok = 2;
   // Unspecified means no terminal evidence in the child's own record.
   SubagentState state = 3;
+  // Model id as recorded by the child, at most 256 bytes.
+  string model = 4;
 }
 
 // PluginServe answers another agent's turn through this agent's sign-in

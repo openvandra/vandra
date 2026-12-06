@@ -2985,7 +2985,9 @@ type PluginSubagentRequest struct {
 	Session *PluginSessionRef      `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	Call    string                 `protobuf:"bytes,2,opt,name=call,proto3" json:"call,omitempty"`
 	// Requires capability "subagent-state"; reads terminal evidence only.
-	StateOnly     bool `protobuf:"varint,3,opt,name=state_only,json=stateOnly,proto3" json:"state_only,omitempty"`
+	StateOnly bool `protobuf:"varint,3,opt,name=state_only,json=stateOnly,proto3" json:"state_only,omitempty"`
+	// Requires capability "subagent-model".
+	ModelOnly     bool `protobuf:"varint,4,opt,name=model_only,json=modelOnly,proto3" json:"model_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3041,6 +3043,13 @@ func (x *PluginSubagentRequest) GetStateOnly() bool {
 	return false
 }
 
+func (x *PluginSubagentRequest) GetModelOnly() bool {
+	if x != nil {
+		return x.ModelOnly
+	}
+	return false
+}
+
 // PluginSubagentResult holds a subagent's items; ok is false if the call
 // started none, or none is recorded yet.
 type PluginSubagentResult struct {
@@ -3048,7 +3057,9 @@ type PluginSubagentResult struct {
 	Items []*Item                `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
 	Ok    bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
 	// Unspecified means no terminal evidence in the child's own record.
-	State         SubagentState `protobuf:"varint,3,opt,name=state,proto3,enum=vandra.app.v1.SubagentState" json:"state,omitempty"`
+	State SubagentState `protobuf:"varint,3,opt,name=state,proto3,enum=vandra.app.v1.SubagentState" json:"state,omitempty"`
+	// Model id as recorded by the child, at most 256 bytes.
+	Model         string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3102,6 +3113,13 @@ func (x *PluginSubagentResult) GetState() SubagentState {
 		return x.State
 	}
 	return SubagentState_SUBAGENT_STATE_UNSPECIFIED
+}
+
+func (x *PluginSubagentResult) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
 }
 
 // PluginServe answers another agent's turn through this agent's sign-in
@@ -4581,16 +4599,19 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\bdetached\x18\x02 \x01(\bR\bdetached\"]\n" +
 	"\x0ePluginReattach\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x129\n" +
-	"\asession\x18\x02 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\"\x85\x01\n" +
+	"\asession\x18\x02 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\"\xa4\x01\n" +
 	"\x15PluginSubagentRequest\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\x12\x12\n" +
 	"\x04call\x18\x02 \x01(\tR\x04call\x12\x1d\n" +
 	"\n" +
-	"state_only\x18\x03 \x01(\bR\tstateOnly\"\x85\x01\n" +
+	"state_only\x18\x03 \x01(\bR\tstateOnly\x12\x1d\n" +
+	"\n" +
+	"model_only\x18\x04 \x01(\bR\tmodelOnly\"\x9b\x01\n" +
 	"\x14PluginSubagentResult\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.vandra.app.v1.ItemR\x05items\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x122\n" +
-	"\x05state\x18\x03 \x01(\x0e2\x1c.vandra.app.v1.SubagentStateR\x05state\"\xd7\x01\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x1c.vandra.app.v1.SubagentStateR\x05state\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\"\xd7\x01\n" +
 	"\vPluginServe\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x16\n" +
 	"\x06caller\x18\x02 \x01(\tR\x06caller\x129\n" +

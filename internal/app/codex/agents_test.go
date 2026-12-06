@@ -141,3 +141,30 @@ func TestSubagentIsReadFromTheThreadItsCallSpawned(t *testing.T) {
 		t.Fatalf("activity's subagent %s, ok %v, %v", render(items), ok, err)
 	}
 }
+
+func TestSubagentModelComesFromItsOwnTurnContext(t *testing.T) {
+	home := t.TempDir()
+	threadRollout(t, home, "parent", rolloutSpawn)
+	threadRollout(t, home, "child")
+	path := (&Agent{Home: home}).TranscriptPath(app.SessionRef{Native: "child"})
+	data := `{"type":"turn_context","payload":{"model":"gpt-child"}}` + "\n" +
+		`{"type":"response_item","payload":{"model":"wrong"}}` + "\n" +
+		`{"type":"turn_context","payload":{"model":"gpt-child-latest"}}` + "\n" +
+		`{"type":"turn_context","payload":{"model":"` + strings.Repeat("x", 257) + `"}}` + "\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &Agent{Home: home}
+	s := app.SessionRef{ID: "s", Native: "parent"}
+	if got, err := a.SubagentModel(t.Context(), s, "call_s"); err != nil || got != "gpt-child-latest" {
+		t.Fatalf("model %q: %v", got, err)
+	}
+	if got, err := a.SubagentModel(t.Context(), s, "missing"); err != nil || got != "" {
+		t.Fatalf("missing %q: %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := a.SubagentModel(ctx, s, "call_s"); err == nil {
+		t.Fatal("ignored cancellation")
+	}
+}

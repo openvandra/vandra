@@ -1,7 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { SessionSchema, SubagentSchema, SubagentState } from "@vandra/app";
 import { expect, test } from "vitest";
-import { subagentOfRow, subagentRowId, subagentRows, withSubagents } from "./subagents.ts";
+import {
+  subagentModelLabel,
+  subagentOfRow,
+  subagentRowId,
+  subagentRows,
+  withSubagents,
+} from "./subagents.ts";
 
 const session = create(SessionSchema, {
   subagents: [
@@ -38,4 +44,19 @@ test("lists subagents under their conversation among those it started, latest fi
   );
   expect(tree[0]!.children!.map((c) => c.id)).toEqual(["p/a/c/2", "child", "p/a/c1"]);
   expect(tree[1]!.children).toBeUndefined();
+});
+
+test("names a child's recorded model with its session's provider, including Exits", () => {
+  const agent = { id: "claude", name: "Claude Code" };
+  const providers = [{ id: "exit", name: "Remote · Codex" }];
+  expect(
+    subagentModelLabel({ agent: "claude", provider: "exit" }, "gpt-child", agent, providers),
+  ).toBe("Remote · Codex · gpt-child");
+  expect(
+    subagentModelLabel({ agent: "claude", provider: "" }, "claude-haiku-x", agent, providers),
+  ).toContain("claude-haiku-x");
+  expect(
+    subagentModelLabel({ agent: "claude", provider: "" }, "claude-haiku-x", agent, providers),
+  ).toContain("Claude Code");
+  expect(subagentModelLabel({ agent: "claude", provider: "exit" }, "", agent, providers)).toBe("");
 });

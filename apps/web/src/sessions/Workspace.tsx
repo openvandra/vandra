@@ -678,6 +678,8 @@ export function Workspace({
         client={client}
         session={session}
         call={route.subagent}
+        agent={agents.find((a) => a.id === session.agent)}
+        providers={providers}
         parentHref={routeHref({ kind: "conversation", id: session.id, ...routeNode })}
         {...(project
           ? {
