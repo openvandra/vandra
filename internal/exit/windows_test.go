@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 func window(w *Windows, agent, provider, model string) int64 {
@@ -52,5 +55,27 @@ func TestWindowsCorruptFileIgnored(t *testing.T) {
 	again.Keep(path)
 	if got := window(&again, "claude", "", "synthetic-a"); got != 200_000 {
 		t.Fatalf("window after rewrite = %d", got)
+	}
+}
+
+// A prompt too long is a report of the window too: one that shrank, as
+// when the lender's plan changed, is corrected by the failure itself.
+func TestTooLongLowersWindow(t *testing.T) {
+	var w Windows
+	w.Keep(filepath.Join(t.TempDir(), "windows.json"))
+	learn := func(ev *apppb.BridgeEvent) {
+		w.Learn("claude", "", "synthetic-a", reportedWindow(ev))
+	}
+	learn(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: &apppb.BridgeUsage{ContextWindow: 1_000_000}}})
+	learn(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(250_000, 200_000)}})
+	if got := window(&w, "claude", "", "synthetic-a"); got != 200_000 {
+		t.Fatalf("window after a too-long failure = %d", got)
+	}
+	// An engine that gives only the words is read for the number.
+	learn(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{
+		Reason:  apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH,
+		Message: "prompt is too long: 190000 tokens > 180000 maximum"}}})
+	if got := window(&w, "claude", "", "synthetic-a"); got != 180_000 {
+		t.Fatalf("window after a worded too-long failure = %d", got)
 	}
 }

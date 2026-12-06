@@ -85,12 +85,14 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 	}
 	err = e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+		if n := reportedWindow(ev); n > 0 {
+			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
+		}
 		if peer.Role == keywire.RoleGuest {
 			ev = guestEngineEvent(ev, h.hides())
 		}
 		if ev.GetUsage() != nil {
 			usage = proto.CloneOf(ev.GetUsage())
-			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), ev.GetUsage().GetContextWindow())
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -129,4 +131,18 @@ func guestEngineEvent(event *apppb.BridgeEvent, hide bool) *apppb.BridgeEvent {
 		event.Kind = &apppb.BridgeEvent_Error{Error: failure}
 	}
 	return event
+}
+
+// reportedWindow is the model's window event reports, or zero: its usage
+// says it, and so does a prompt too long, which corrects at once a window
+// that shrank.
+func reportedWindow(event *apppb.BridgeEvent) int64 {
+	if f := event.GetError(); f.GetReason() == apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH {
+		if f.GetWindow() > 0 {
+			return f.GetWindow()
+		}
+		_, window, _ := bridge.ParseTooLong(f.GetMessage())
+		return window
+	}
+	return event.GetUsage().GetContextWindow()
 }
