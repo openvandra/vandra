@@ -65,6 +65,28 @@ final class Node {
         end(signal: SIGTERM, then: done)
     }
 
+    /// relaunchDrain bounds how long the Node lets the runs it answers for
+    /// other Networks finish before an update's relaunch: its own drain
+    /// limit, and a margin for it to go.
+    private static let relaunchDrain: TimeInterval = 3 * 60 + 15
+
+    /// drainThenDetach ends the Node for the version installed in place of
+    /// this app: the Node first lets the runs it answers for other
+    /// Networks finish, a few minutes at most, then goes as on detach.
+    func drainThenDetach(then done: @escaping () -> Void) {
+        stopping = true
+        guard let p = process, p.isRunning, let tether else { return DispatchQueue.main.async(execute: done) }
+        let out = tether.fileHandleForWriting
+        // A Node gone meanwhile must not take this app with it.
+        _ = fcntl(out.fileDescriptor, F_SETNOSIGPIPE, 1)
+        guard (try? out.write(contentsOf: Data("drain\n".utf8))) != nil else { return end(signal: SIGTERM, then: done) }
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(Self.relaunchDrain)
+            while p.isRunning && Date() < deadline { usleep(100_000) }
+            DispatchQueue.main.async { self.end(signal: SIGTERM, then: done) }
+        }
+    }
+
     private func end(signal: Int32, then done: @escaping () -> Void) {
         stopping = true
         guard let p = process, p.isRunning else { return DispatchQueue.main.async(execute: done) }

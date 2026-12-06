@@ -47,6 +47,11 @@ type UpdateConfig struct {
 	// Relaunched says the app the Node runs in starts the installed build
 	// itself.
 	Relaunched bool
+	// Relaunching delivers when the app is about to relaunch the Node for a
+	// build put in its place: the Node lets the runs it answers for others
+	// finish, as before installing a release, and then calls Detach.
+	Relaunching <-chan struct{}
+	Detach      func()
 }
 
 type updateManager struct {
@@ -69,6 +74,9 @@ type updateManager struct {
 	// drain, when set, refuses new runs for others and waits, until ctx
 	// ends, for those running to finish; resume takes them again.
 	drain func(ctx context.Context) (resume func())
+	// relaunching and detach are UpdateConfig's.
+	relaunching <-chan struct{}
+	detach      func()
 
 	mu sync.Mutex
 	// resume takes runs for others again after a drain; nil when none.
@@ -104,6 +112,7 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 	}
 	m := &updateManager{
 		ctx: ctx, updater: u, dir: dir, log: log, publish: publish, restart: cfg.Restart,
+		relaunching: cfg.Relaunching, detach: cfg.Detach,
 		now: time.Now, first: updateFirstCheck, every: updateEvery,
 		info: app.UpdateInfo{
 			Version: cfg.Version, Built: built, AutoCheck: autoCheck,
@@ -133,8 +142,24 @@ func (m *updateManager) ready(ctx context.Context) (resume func()) {
 	return resume
 }
 
+// awaitRelaunch drains, when the app says it relaunches the Node, and
+// then has the Node go.
+func (m *updateManager) awaitRelaunch() {
+	select {
+	case <-m.ctx.Done():
+		return
+	case <-m.relaunching:
+	}
+	m.log.Info("the app relaunches the Node; runs for others finish first")
+	m.ready(m.ctx)
+	m.detach()
+}
+
 // run checks after a while and then once a day, while checks are on.
 func (m *updateManager) run() {
+	if m.relaunching != nil {
+		m.wg.Go(m.awaitRelaunch)
+	}
 	m.changed()
 	next := m.first
 	for {

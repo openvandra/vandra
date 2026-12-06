@@ -117,14 +117,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// relaunch starts the version installed in place of this one, leaving
-    /// the agents' turns running for its Node to follow.
+    /// the agents' turns running for its Node to follow, once the runs it
+    /// answers for other Networks have finished.
     private func relaunch() {
         let front = NSApp.isActive
         // The settings this app was given in its environment go on to the
         // new one, which would otherwise start on the default directory.
         let env = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("VANDRA_") }
             .flatMap { ["--env", "\($0.key)=\($0.value)"] }
-        node.detach {
+        node.drainThenDetach {
             // Opened once this app has gone, so that the new one is the
             // only one. Launch Services can refuse an app it still sees
             // quitting, so a refused open is tried again, and logged. The

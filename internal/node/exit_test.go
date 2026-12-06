@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -40,6 +41,11 @@ func (e standaloneEngine) BridgeLimits(string, *bridge.Provider) func(context.Co
 func (e standaloneEngine) Plans(context.Context, []string) []*apppb.ProviderLimits { return nil }
 func (e standaloneEngine) Release(context.Context, string) error                   { return nil }
 func (e standaloneEngine) Serve(ctx context.Context, _ bridge.BridgeCaller, _ *bridge.Provider, _ *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	select {
+	case <-e.entered:
+		return errors.New("the synthetic engine serves one run")
+	default:
+	}
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: &apppb.BridgeUsage{Input: 7, Output: 3}}}); err != nil {
 		return err
 	}
@@ -49,16 +55,24 @@ func (e standaloneEngine) Serve(ctx context.Context, _ bridge.BridgeCaller, _ *b
 	return ctx.Err()
 }
 
-func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) {
+// standaloneExit is an Exit run in this process, with a caller granted
+// its synthetic engine.
+type standaloneExit struct {
+	dir  string
+	ask  func(ExitRequest) (string, error)
+	dial func(keywire.Keypair, []byte) *keywire.Conn
+	cl   *state.Client
+}
+
+func runStandaloneExit(t *testing.T, ctx context.Context, e standaloneEngine) *standaloneExit {
+	t.Helper()
 	// Keep the socket path below the platform's bound.
 	dir, err := os.MkdirTemp("", "exit-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	ctx, cancel := context.WithCancel(ctx)
 	result := make(chan error, 1)
 	go func() {
 		result <- RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Start: func(context.Context) (ExitServices, error) {
@@ -81,12 +95,12 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		cancel()
 		if err := <-result; err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(code, "vandra-exit:"))
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +111,6 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 	}
 	host := offer.Offer
 	url := "ws" + strings.TrimPrefix(host.Endpoints[0], "http") + "ws"
-	kp, _ := keywire.GenerateKeypair()
 	dial := func(key keywire.Keypair, token []byte) *keywire.Conn {
 		c, err := keywire.DialAnonymous(ctx, "vandra", url, keywire.NetworkID(host.Network), keywire.Key(host.HostKey), key, token, app.Domain)
 		if err != nil {
@@ -106,17 +119,27 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 		t.Cleanup(func() { _ = c.Close() })
 		return c
 	}
+	kp, _ := keywire.GenerateKeypair()
 	invitation := dial(kp, nil)
 	token, err := invitation.AcceptInvite(ctx, host.Invite, ed25519.PrivateKey(offer.InvitePrivate), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = invitation.Close()
-	conn := dial(kp, token)
-	cl, err := state.NewClient(conn, state.ClientOptions{})
+	cl, err := state.NewClient(dial(kp, token), state.ClientOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return &standaloneExit{dir: dir, ask: ask, dial: dial, cl: cl}
+}
+
+func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
+	x := runStandaloneExit(t, ctx, e)
+	dir, ask, dial, cl := x.dir, x.ask, x.dial, x.cl
+	var err error
 	if _, err = cl.Query(ctx, "bridges.engines", nil); err != nil {
 		t.Fatal(err)
 	}

@@ -234,10 +234,12 @@ func runNode(args []string) error {
 		webFS = os.DirFS(*web)
 	}
 	writeStacksOnSignal(ctx)
-	if *tethered {
-		go func() { stop(tether(os.Stdin)) }()
-	}
 	updates := updateConfig(*tethered, stop)
+	if *tethered {
+		relaunching := make(chan struct{}, 1)
+		updates.Relaunching = relaunching
+		go func() { stop(tether(os.Stdin, relaunching)) }()
+	}
 	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {

@@ -59,7 +59,7 @@ func runExit(args []string) error {
 	ctx, stop := stopContext()
 	defer stop(nil)
 	if *tethered {
-		go func() { stop(tether(os.Stdin)) }()
+		go func() { stop(tether(os.Stdin, nil)) }()
 	}
 	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Name: *name, HideEngineErrors: *hideErrors, Listen: *opts.listen, LAN: *opts.lan, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
 		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal)

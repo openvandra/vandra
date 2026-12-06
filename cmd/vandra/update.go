@@ -24,7 +24,7 @@ const updatedStatus = 75
 // scheduled task's `vandra service run` when the Node runs as their
 // service; otherwise a person restarts it.
 func updateConfig(tethered bool, stop context.CancelCauseFunc) *node.UpdateConfig {
-	cfg := &node.UpdateConfig{Version: buildVersion(), Manifest: os.Getenv("VANDRA_UPDATE_MANIFEST")}
+	cfg := &node.UpdateConfig{Version: buildVersion(), Manifest: os.Getenv("VANDRA_UPDATE_MANIFEST"), Detach: func() { stop(app.ErrDetached) }}
 	switch runtime.GOOS {
 	case "darwin":
 		cfg.Relaunched = tethered
