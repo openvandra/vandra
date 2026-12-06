@@ -2,6 +2,7 @@ package bridgewire
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -187,6 +188,18 @@ func (w *Writer) writeError(e *neutral.Error) error {
 func (w *Writer) fail(e *neutral.Error) error {
 	w.done = true
 	if w.started && w.req.Stream {
+		if w.api == responses.Responses {
+			// Responses clients wait for a terminal response event; a bare
+			// error event can hide the lender's failure as a truncated stream.
+			_, body := w.api.EncodeError(http.Header{}, e)
+			var envelope struct{ Error json.RawMessage }
+			_ = json.Unmarshal(body, &envelope)
+			response := w.response
+			response.Origin = responses.Name
+			response.StopReason, response.StopDetail = neutral.StopOther, "failed"
+			response.Extra.Set(responses.Name, "error", envelope.Error)
+			return w.emit(neutral.Event{Type: neutral.EventEnd, Response: &response})
+		}
 		return w.emit(neutral.Event{Type: neutral.EventError, Error: e})
 	}
 	return w.writeError(e)

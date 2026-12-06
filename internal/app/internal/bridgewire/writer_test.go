@@ -96,6 +96,9 @@ func TestErrorsAndCutStreams(t *testing.T) {
 			}
 			_ = s.Close()
 			_ = w.Send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, Message: "cancelled"}}})
+			if api == responses.Responses && !strings.Contains(rec.Body.String(), `"type":"response.failed"`) {
+				t.Fatalf("Responses failure has no terminal event: %s", rec.Body)
+			}
 			fresh := httptest.NewRecorder()
 			fresh.Header().Set("Content-Type", "text/event-stream")
 			_, _ = fresh.Write(rec.Body.Bytes())
