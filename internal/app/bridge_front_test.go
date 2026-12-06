@@ -232,3 +232,28 @@ func TestClaudeRequestNamesTheModelPicked(t *testing.T) {
 		}
 	}
 }
+
+func TestFrontCodeModeToolRoundTrip(t *testing.T) {
+	body := `{"model":"synthetic","input":[
+ {"type":"additional_tools","role":"developer","tools":[{"type":"namespace","name":"functions","tools":[{"type":"custom","name":"exec","description":"Run caller code"}]}]},
+ {"type":"message","role":"user","content":[{"type":"input_text","text":"run it"}]},
+ {"type":"custom_tool_call","call_id":"before","name":"exec","input":"text('before')"},
+ {"type":"custom_tool_call_output","call_id":"before","output":"before"}]}`
+	request := httptest.NewRequest("POST", "/v1/responses", nil)
+	recorder := httptest.NewRecorder()
+	openaiResponses(recorder, request, []byte(body), func(_ context.Context, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+		if len(turn.Tools) != 1 || turn.Tools[0].Name != "exec" || turn.Tools[0].Schema != bridgewire.CustomSchema || len(turn.Items) != 3 || turn.Items[1].GetCall().GetName() != "exec" || turn.Items[2].GetResult().GetText() != "before" {
+			t.Fatalf("code-mode turn: %v", turn)
+		}
+		if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Call{Call: &apppb.BridgeToolCall{Id: "after", Name: "exec", Arguments: `{"input":"text('after')"}`}}}); err != nil {
+			return err
+		}
+		return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL}}})
+	})
+	var response struct {
+		Output []struct{ Type, Name, Input string }
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil || len(response.Output) != 1 || response.Output[0].Type != "custom_tool_call" || response.Output[0].Name != "exec" || response.Output[0].Input != "text('after')" {
+		t.Fatalf("code-mode answer: %s (%v)", recorder.Body, err)
+	}
+}
