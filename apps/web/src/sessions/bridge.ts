@@ -4,6 +4,7 @@ import {
   AgentSchema,
   type Engine,
   limitsId,
+  type Model,
   type Provider,
   ProviderKind,
   ProviderSchema,
@@ -88,4 +89,20 @@ export function engineSources(
       }),
     ),
   };
+}
+
+// bridgeModel uses only the answering machine's offer, never a local catalog.
+export function bridgeModel(
+  machines: { node: string; engines: Engine[]; agents?: Agent[] }[],
+  bridge: Bridge,
+  model: string,
+): Model | undefined {
+  const machine = machines.find((m) => m.node === bridge.node);
+  const engine = machine?.engines.find((e) => e.agent === bridge.engine);
+  if (!engine)
+    return bridge.engineProvider
+      ? undefined
+      : machine?.agents?.find((a) => a.id === bridge.engine)?.models.find((m) => m.id === model);
+  if (bridge.engineProvider) return undefined;
+  return engine.models.find((m) => m.id === model);
 }

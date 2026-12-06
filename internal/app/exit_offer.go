@@ -144,23 +144,45 @@ func exitOffered(tx state.Tx, p *apppb.Provider) (list []*apppb.Model, known boo
 	if err != nil || rec == nil {
 		return nil, false, err
 	}
-	engines := rec.GetEngines().GetEngines()
-	i := slices.IndexFunc(engines, func(e *apppb.Engine) bool { return e.GetAgent() == p.GetEngine() })
+	list, known = engineOffered(rec.GetEngines(), p)
+	return list, known, nil
+}
+
+// engineOffered keeps bare provider ids bare: a catalog describes the
+// agent's own sign-in and cannot vouch for a provider's effort choices.
+func engineOffered(engines *apppb.Engines, p *apppb.Provider) ([]*apppb.Model, bool) {
+	i := slices.IndexFunc(engines.GetEngines(), func(e *apppb.Engine) bool { return e.GetAgent() == p.GetEngine() })
 	if i < 0 {
-		return nil, false, nil
+		return nil, false
 	}
-	e := engines[i]
+	e := engines.GetEngines()[i]
 	if p.GetEngineProvider() == "" {
-		return e.GetModels(), true, nil
+		return e.GetModels(), true
 	}
 	j := slices.IndexFunc(e.GetProviders(), func(x *apppb.EngineProvider) bool { return x.GetId() == p.GetEngineProvider() })
 	if j < 0 {
-		return nil, false, nil
+		return nil, false
 	}
-	for _, id := range e.GetProviders()[j].GetModels() {
-		list = append(list, &apppb.Model{Id: id})
+	var list []*apppb.Model
+	ids := e.GetProviders()[j].GetModels()
+	if len(ids) == 0 {
+		// A provider with no explicit ids inherits the answering catalog's
+		// names, but makes no claim about its effort settings.
+		catalog := e.GetCatalog()
+		if len(catalog) == 0 {
+			catalog = e.GetModels()
+		}
+		for _, m := range catalog {
+			if m.GetId() != "" {
+				list = append(list, &apppb.Model{Id: m.GetId()})
+			}
+		}
+	} else {
+		for _, id := range ids {
+			list = append(list, &apppb.Model{Id: id})
+		}
 	}
-	return list, true, nil
+	return list, true
 }
 
 // exitRank is where this Node stands among the Network's Nodes to ask

@@ -11,11 +11,13 @@ import {
 import { InputGroupSheetContext } from "@/components/ui/input-group";
 import { UsageMeterGraphic } from "@/components/usage-meter";
 import { t } from "../shared/messages.ts";
+import { bridgeModel, bridgeOf } from "./bridge.ts";
 import { effortName, type ModelChoice, ModelPicker } from "./ModelPicker.tsx";
 import { levelIcon, levelName, PermissionPicker } from "./Permissions.tsx";
 import { noPlanLimits, type PlanLimits } from "./planLimits.ts";
 import { contextText, SessionUsage, shown } from "./SessionUsage.tsx";
 import { share } from "./usage.ts";
+import { useBridging } from "./useBridging.ts";
 
 type Opened = "options" | "model" | "level" | "usage";
 
@@ -57,7 +59,17 @@ export function SessionTools({
     open: opened === name,
     onOpenChange: (next: boolean) => setOpened((now) => (next ? name : now === name ? null : now)),
   });
-  const effort = agent ? effortName(agent, providers, choice) : "";
+  const bridging = useBridging(node);
+  const bridge = bridgeOf(providers, choice.provider);
+  const model = bridge && bridgeModel(bridging?.machines ?? [], bridge, choice.model);
+  const chosenEffort = model?.efforts.find((e) => e.id === (choice.effort || model.defaultEffort));
+  const effort = bridge
+    ? model?.efforts.length
+      ? chosenEffort?.name || chosenEffort?.id || t("model.default")
+      : ""
+    : agent
+      ? effortName(agent, providers, choice)
+      : "";
   const levels = agent && agent.permissions.length > 0;
   const usage = shown(context?.usage) ? context.usage : undefined;
   const rows = [

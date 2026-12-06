@@ -66,10 +66,22 @@ func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, erro
 	if !known {
 		return "", invalid("no Node " + m.GetNode() + " in this Network")
 	}
+	listing, err := a.enginesOf(ctx, node)
+	if err != nil {
+		return "", err
+	}
+	if proto.Size(listing) > maxExitListing {
+		return "", invalid("bridge listing is too large")
+	}
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		return putMessage(tx, bridgeOffers, node.String(), listing)
+	}); err != nil {
+		return "", err
+	}
 	a.bridging.Lock()
 	defer a.bridging.Unlock()
 	id := ""
-	err := a.eachEntity(ctx, providers, func(b []byte) {
+	err = a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
 		if id == "" && proto.Unmarshal(b, p) == nil && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE &&
 			p.GetNode() == node.String() && p.GetEngine() == m.GetEngine() && p.GetEngineProvider() == m.GetEngineProvider() {

@@ -114,6 +114,7 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	}
 	r := ref(s)
 	r.Provider = provider
+	a.bridgeEffort(s.GetAgent(), &r)
 	managed, err := a.guestManaged(tx, record.GetGuest())
 	if err != nil {
 		return nil, false, err

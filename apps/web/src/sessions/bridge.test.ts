@@ -9,7 +9,7 @@ import {
   ProviderSchema,
 } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { bridgeLimits, bridgeOf, engineSources } from "./bridge.ts";
+import { bridgeLimits, bridgeModel, bridgeOf, engineSources } from "./bridge.ts";
 import {
   agentGroups,
   bridgeGroups,
@@ -52,6 +52,47 @@ const codex = create(EngineSchema, {
 });
 
 describe("bridges", () => {
+  it("uses the lender's efforts and default without borrowing them for bare provider ids", () => {
+    const offered = model("foreign", "", ["persistent", "minimal"]);
+    offered.defaultEffort = "persistent";
+    const machines = [
+      {
+        node: "exit:e",
+        engines: [
+          create(EngineSchema, {
+            agent: "lender",
+            models: [offered],
+            catalog: [offered],
+            providers: [{ id: "bare", models: ["foreign"] }],
+          }),
+        ],
+      },
+    ];
+    const own = { node: "exit:e", engine: "lender", engineProvider: "" };
+    expect(bridgeModel(machines, own, "foreign")).toEqual(offered);
+    expect(bridgeModel(machines, { ...own, engineProvider: "bare" }, "foreign")).toBeUndefined();
+    const groups = bridgeGroups(
+      machines.map((m) => ({ ...m, name: "Lender", limits: new Map(), known: true })),
+    );
+    expect(groups[0]?.models[0]?.defaultEffort).toBe("persistent");
+    expect(groups[1]?.models[0]?.efforts).toBeUndefined();
+    machines[0]!.engines[0]!.models.unshift(
+      create(ModelSchema, {
+        name: "Default",
+        standsFor: offered.name,
+        efforts: offered.efforts,
+        defaultEffort: "minimal",
+      }),
+    );
+    machines[0]!.engines[0]!.catalog = machines[0]!.engines[0]!.models;
+    const defaults = bridgeGroups(
+      machines.map((m) => ({ ...m, name: "Lender", limits: new Map(), known: true })),
+    );
+    const named = defaults[0]!.models.find((m) => fromBridgeValue(m.id)?.model === offered.id);
+    expect(named?.defaultEffort).toBe("persistent");
+    expect(defaults[0]?.models[0]?.defaultEffort).toBe("minimal");
+  });
+
   it("inherits named models in catalog order without offering a disabled own sign-in", () => {
     const catalog = [
       create(ModelSchema, { name: "Default", standsFor: "Opus 5.5" }),
@@ -147,8 +188,10 @@ describe("bridges", () => {
       "Other",
     ]);
     expect(groups[1]!.models.some((m) => m.section)).toBe(false);
-    // The session's agent sets the effort, not the bridged one.
-    expect(groups.flatMap((g) => g.models).some((m) => m.efforts)).toBe(false);
+    expect(groups[0]!.models.find((m) => m.label === "gpt")?.efforts).toEqual([
+      { value: "high", label: "high" },
+    ]);
+    expect(groups[1]!.models.some((m) => m.efforts)).toBe(false);
     const picked = groups[1]!.models.find((m) => m.label === "a/c")!.id;
     expect(fromBridgeValue(picked)).toEqual({
       bridge: { node: "n2", engine: "codex", engineProvider: "or" },

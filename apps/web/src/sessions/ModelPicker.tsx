@@ -24,6 +24,7 @@ import { agentIcon } from "./agentIcon.tsx";
 import {
   type Bridge,
   bridgeLimits,
+  bridgeModel,
   bridgeName,
   bridgeOf,
   bridgePick,
@@ -233,8 +234,7 @@ export function agentGroups(
 // to, each under its machine (`place`) and its agent (`section`): as an
 // agent's own, its own sign-in, then each provider it can use; first is
 // the agent first given. Current is the bridge the session is on, with
-// its model. Effort is the session's agent's to set, not the bridged
-// one's: their models offer none.
+// its model and the answering model's efforts.
 export function bridgeGroups(
   machines: BridgeMachine[],
   current?: { bridge: Bridge; model: string },
@@ -260,6 +260,11 @@ export function bridgeGroups(
           const hidden = hiddenOwnModelIds(remote);
           agent.models = agent.models.filter((model) => !hidden.has(model.id));
         }
+        // Keep every offered id: an Exit resolves its default to a named
+        // model, whose effort default can differ from the agent's default.
+        agent.models = agent.models.map((model) =>
+          model.id === "" ? { ...model, standsFor: "" } : model,
+        );
         const on = current && current.bridge.node === m.node && current.bridge.engine === agent.id;
         const value = on
           ? { provider: current.bridge.engineProvider, model: current.model, effort: "" }
@@ -271,10 +276,13 @@ export function bridgeGroups(
           subtitle: m.node.startsWith("exit:")
             ? t("exits.via", { machine: m.name })
             : t("model.on", { machine: m.name }),
-          models: g.models.map(({ efforts: _, defaultEffort: __, ...model }) => ({
-            ...model,
-            id: bridgePick(m.node, model.id),
-          })),
+          models: g.models.map((model) => {
+            const { efforts: _, defaultEffort: __, ...rest } = model;
+            return {
+              ...(g.id.endsWith(`${AGENT}own`) ? model : rest),
+              id: bridgePick(m.node, model.id),
+            };
+          }),
         }));
       }),
   );
@@ -476,6 +484,9 @@ export function ModelPicker({
   // page's Done tells the agent, the model and the thinking at once, in
   // its own order.
   const told = useRef<Told>({});
+  const bridgeTold = useRef<{ bridge: Bridge; model: string; runner: string } | undefined>(
+    undefined,
+  );
   if (!agent) return null;
   const tell = (part: Told) => {
     const first = Object.keys(told.current).length === 0;
@@ -485,21 +496,34 @@ export function ModelPicker({
   const sayTold = () => {
     const now = told.current;
     told.current = {};
+    const remote = bridgeTold.current;
+    bridgeTold.current = undefined;
+    if (remote) {
+      void bridgeTo(remote.bridge, remote.model, remote.runner, now.effort);
+      return;
+    }
     // Another agent starts from its own model; where no model is chosen
     // yet, none still is.
     const fresh =
       value.provider === noChoice.provider ? noChoice : { provider: "", model: "", effort: "" };
     const out = settle({ agent: agent.id, choice: value }, now, fresh, (said, effort) => {
       const runner = choosing.find((a) => a.id === said.agent) ?? agent;
-      const m = modelsWith(
-        runner,
-        providers.find((p) => p.id === said.choice.provider),
-      ).find((m) => m.id === said.choice.model);
+      const bridge = bridgeOf(bridging?.providers ?? providers, said.choice.provider);
+      const m = bridge
+        ? bridgeModel(bridging?.machines ?? [], bridge, said.choice.model)
+        : modelsWith(
+            runner,
+            providers.find((p) => p.id === said.choice.provider),
+          ).find((m) => m.id === said.choice.model);
       return effortFor(m, effort);
     });
     if (!out) return;
-    if ("said" in out) onValueChange(out.said.choice, out.said.agent);
-    else onAgentChange?.(out.agent);
+    if ("said" in out) {
+      const bridge = bridgeOf(bridging?.providers ?? providers, out.said.choice.provider);
+      if (bridge) {
+        void bridgeTo(bridge, out.said.choice.model, out.said.agent, out.said.choice.effort);
+      } else onValueChange(out.said.choice, out.said.agent);
+    } else onAgentChange?.(out.agent);
   };
   const say = (choice: ModelChoice, to: string) => tell({ pick: { choice, agent: to } });
   const setOpen = (next: boolean) => {
@@ -623,8 +647,10 @@ export function ModelPicker({
       );
   const chosenGroup = groups.find((g) => g.models.some((m) => m.id === pickerValue));
   const chosenModel = chosenGroup?.models.find((m) => m.id === pickerValue);
-  const model = models.find((m) => m.id === value.model);
-  const effort = current ? undefined : model?.efforts.find((e) => e.id === value.effort);
+  const model = current
+    ? bridgeModel(bridging?.machines ?? [], current, value.model)
+    : models.find((m) => m.id === value.model);
+  const effort = model?.efforts.find((e) => e.id === value.effort);
   const machine = current && machineOf(current.node);
   // A bridge's plan is its account's, wherever on the Network it was seen.
   const window = tightestWindow(current ? machine && bridgeLimits(machine.limits, current) : row);
@@ -655,11 +681,18 @@ export function ModelPicker({
     const provider = engine?.providers.find((p) => p.id === bridge.engineProvider);
     return bridgeName(m?.name ?? "", engine?.name || bridge.engine, provider?.name);
   };
-  const bridgeTo = async (bridge: Bridge, model: string, runner: string) => {
+  const bridgeTo = async (bridge: Bridge, model: string, runner: string, effort = "") => {
     if (!bridging) return;
     try {
       const id = await openBridge(bridging.client, { ...bridge, name: bridgeLabel(bridge) });
-      setPending({ choice: { provider: id, model, effort: "" }, agent: runner });
+      setPending({
+        choice: {
+          provider: id,
+          model,
+          effort: effortFor(bridgeModel(bridging.machines, bridge, model), effort),
+        },
+        agent: runner,
+      });
     } catch (error) {
       // The Node keeps the session's choice as it was: say so.
       toast.add({
@@ -765,7 +798,11 @@ export function ModelPicker({
           if (!groups.some((g) => g.models.some((m) => m.id === picked && !m.disabled))) return;
           const { scope: runner = agent.id, id } = fromScoped(picked);
           const bridge = fromBridgeValue(id);
-          if (bridge) return void bridgeTo(bridge.bridge, bridge.model, runner);
+          if (bridge) {
+            bridgeTold.current = { ...bridge, runner };
+            tell({});
+            return;
+          }
           const [agentId, pick = ""] = id.split(AGENT);
           const to = choosing.find((a) => a.id === agentId) ?? agent;
           if (to.terminal) {

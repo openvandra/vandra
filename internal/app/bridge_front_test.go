@@ -111,7 +111,7 @@ const codexRequest = `{
 func TestParseCodexRequest(t *testing.T) {
 	turn := parseFront(t, "/v1/responses", codexRequest)
 	want := &apppb.BridgeTurn{
-		Model: "synthetic-model", Effort: "low", Conversation: "synthetic-thread", MaxTokens: 4096,
+		Model: "synthetic-model", Effort: "minimal", Conversation: "synthetic-thread", MaxTokens: 4096,
 		System: "Base instructions\n\nAdditional instructions",
 		Items: []*apppb.BridgeItem{
 			{Kind: &apppb.BridgeItem_User{User: "Environment context"}},

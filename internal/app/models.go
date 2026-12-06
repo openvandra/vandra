@@ -124,19 +124,27 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		// what that is depends on the account answering, which the Node
 		// does not know, so a default would show one model and run another.
 		// A bridge's is the answering Node's to know, as it lists them.
-		if p.GetExitId() != "" {
-			// Only what the Exit offers, once it has said: a bridge runs no
+		if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+			list = nil
+			// Only what the answering Node offers, once it has said: a bridge runs no
 			// model it does not list.
-			offered, known, err := exitOffered(tx, p)
+			var offered []*apppb.Model
+			var known bool
+			var err error
+			if p.GetExitId() != "" {
+				offered, known, err = exitOffered(tx, p)
+			} else {
+				offered, known, err = bridgeOffered(tx, p)
+			}
 			if err != nil {
 				return err
 			}
 			if known {
-				if model == "" {
+				if model == "" && p.GetExitId() != "" {
 					model = namedDefault(offered)
 				}
 				if model != "" && !slices.ContainsFunc(offered, func(m *apppb.Model) bool { return m.GetId() == model }) {
-					return invalid("the Exit does not offer model " + model)
+					return invalid("the bridge does not offer model " + model)
 				}
 				list = offered
 			}

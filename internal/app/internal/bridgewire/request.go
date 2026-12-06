@@ -65,14 +65,7 @@ func Turn(r *neutral.Request, origin string) (*apppb.BridgeTurn, error) {
 		t.MaxTokens = int32(min(*r.MaxOutputTokens, math.MaxInt32))
 	}
 	if th := r.Thinking; th != nil {
-		switch th.Level {
-		case "none", "minimal":
-			t.Effort = "low"
-		case "low", "medium", "high", "xhigh", "max":
-			t.Effort = th.Level
-		case "ultra", "persistent":
-			t.Effort = "max"
-		}
+		t.Effort = th.Level
 		if th.Level == "" && th.Mode == "enabled" && th.Budget != nil {
 			switch {
 			case *th.Budget < 4096:

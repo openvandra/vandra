@@ -186,6 +186,9 @@ func (a *App) bridgeProvider(ctx context.Context, id string) (*apppb.Provider, e
 func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session string, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	if session != "" {
 		turn.Model = a.pickedName(ctx, session, turn.GetModel())
+		if err := a.pickedEffort(ctx, session, turn); err != nil {
+			return err
+		}
 		selected, err := a.routeBridge(ctx, p, session, turn)
 		if errors.Is(err, errRouterBusy) {
 			return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))

@@ -187,6 +187,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			s.Turns++
 			r := ref(s)
 			r.Provider = provider
+			a.bridgeEffort(s.GetAgent(), &r)
 			r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
 			r.Tools = a.offeredTools()
 			managed, err := a.guestManaged(tx, guest)

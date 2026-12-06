@@ -65,6 +65,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	s.Unlisted = false
 	r := ref(s)
 	r.Provider = provider
+	a.bridgeEffort(s.GetAgent(), &r)
 	r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
 	r.Tools = a.offeredTools()
 	rev := s.GetPermissionRevision()

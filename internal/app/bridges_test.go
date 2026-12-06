@@ -28,6 +28,9 @@ func (c *caller) Serve(_ context.Context, by BridgeCaller, p *Provider, turn *ap
 		return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH, Message: lenderSecret + " is signed out"}}})
 	}
 	from := by.Node
+	if items[len(items)-1].GetUser() == "effort" {
+		from += " effort=" + turn.GetEffort() + ";"
+	}
 	if turn.Conversation != "" {
 		from += " conversation " + turn.Conversation
 	}
