@@ -48,12 +48,16 @@ func Join(ctx context.Context, cfg JoinConfig, link string) error {
 	if err := guardJoin(cfg); err != nil {
 		return err
 	}
-	invite, evidence, err := joinWithOIDC(ctx, invite, base, name, cfg.Out)
-	if err != nil {
-		return err
+	// A relay serves none of its Nodes' sign-in pages.
+	var evidence []byte
+	if invite.relay == (keywire.NodeID{}) {
+		invite, evidence, err = joinWithOIDC(ctx, invite, base, name, cfg.Out)
+		if err != nil {
+			return err
+		}
 	}
 	_, err = nodekit.Join(ctx, &identityStore{dir: cfg.Dir, name: &cfg.Name}, &rosterFile{path: filepath.Join(cfg.Dir, "roster.json")}, nodekit.JoinOptions{Domain: app.Domain,
-		App: appName, URL: invite.url, Remote: invite.remote, Network: invite.network, Secret: invite.secret, Data: evidence,
+		App: appName, URL: invite.url, Node: invite.relay, Remote: invite.remote, Network: invite.network, Secret: invite.secret, Data: evidence,
 		Self: nodekit.Self{Name: name, Meta: osMeta(nodeOS())}, Limits: keywire.DefaultLimits(), Force: cfg.Force,
 		Code: func(code string) {
 			if len(evidence) > 0 {
@@ -64,6 +68,13 @@ func Join(ctx context.Context, cfg JoinConfig, link string) error {
 	})
 	if err != nil {
 		return err
+	}
+	// Joined through a relay, the Node reaches its Network there until it
+	// learns the Network's relays.
+	if invite.relay != (keywire.NodeID{}) {
+		if err := saveRelays(cfg.Dir, app.SharedRelays{URLs: []string{invite.url}}); err != nil {
+			return err
+		}
 	}
 	_, err = fmt.Fprintln(cfg.Out, "Joined. Start it with `vandra node`.")
 	return err

@@ -16,7 +16,7 @@ func syntheticInvite() app.InviteLink {
 }
 
 // A Node joins where the invite says its Node is, or the page its twin
-// is on, and only directly.
+// is on, or through the relay it names.
 func TestJoinInvitesSayWhereTheNodeIs(t *testing.T) {
 	inv := syntheticInvite()
 	at := inv
@@ -34,14 +34,17 @@ func TestJoinInvitesSayWhereTheNodeIs(t *testing.T) {
 			t.Fatalf("%s: %+v %v", link, got, err)
 		}
 	}
+	relayed := syntheticInvite()
+	relayed.At, relayed.Via, relayed.Relay = "", "wss://relay.example.test", [16]byte{4}
+	if got, err := parseJoinInvite(relayed.Twin("https://pair.example")); err != nil || got.url != "wss://relay.example.test" || got.relay != [16]byte{4} {
+		t.Fatalf("relayed: %+v %v", got, err)
+	}
 	if got, _ := parseJoinInvite(knock.String()); got.secret != nil {
 		t.Fatal("a knock carried a secret")
 	}
 }
 
 func TestJoinRefusesLinksItCannotFollow(t *testing.T) {
-	relayed := syntheticInvite()
-	relayed.At, relayed.Via, relayed.Relay = "", "wss://relay.example.test", [16]byte{4}
 	nowhere := syntheticInvite()
 	nowhere.At = ""
 	for link, want := range map[string]string{
@@ -49,8 +52,7 @@ func TestJoinRefusesLinksItCannotFollow(t *testing.T) {
 		"https://node.example.test/#pair=00": "malformed invite",
 		"vandra://relays/relay.example.test": "malformed invite",
 		strings.Replace(syntheticInvite().String(), "https%3A", "file%3A", 1): "malformed invite",
-		nowhere.String():                                               "does not say",
-		relayed.Twin("https://pair.example"):                           "only through a relay",
+		nowhere.String(): "does not say",
 		"vandra://networks/" + strings.Repeat("a", 52) + "/meetings/x": "newer Vandra",
 	} {
 		dir := filepath.Join(t.TempDir(), "missing")

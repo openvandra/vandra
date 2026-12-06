@@ -182,3 +182,48 @@ func TestJoinGuards(t *testing.T) {
 		t.Fatal("running Node's identity changed")
 	}
 }
+
+// A Node joins through a relay when its invite names one, and keeps the
+// relay to reach its Network by.
+func TestJoinThroughARelay(t *testing.T) {
+	relay := discoveryRelay(t)
+	urls := []string{relay.url}
+	hooks := (&publications{}).hooks()
+	pages := watchPages(hooks)
+	n := startWith(t, shortDir(t), Config{Relays: &urls, hooks: hooks})
+	pages(t, 1)
+	answer, err := Ask(n.dir, "pair")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var link string
+	for _, l := range strings.Fields(answer) {
+		if read, _, err := app.ParseInviteLink(l); err == nil && read.Via != "" {
+			link = l
+		}
+	}
+	if link == "" {
+		t.Fatalf("no relay link in %q", answer)
+	}
+	joinedDir := shortDir(t)
+	out := &syncBuffer{}
+	result := make(chan error, 1)
+	go func() { result <- Join(ctx(t), JoinConfig{Dir: joinedDir, Name: "Far Node", Out: out}, link) }()
+	var code string
+	eventually(t, func() bool {
+		_, rest, ok := strings.Cut(out.String(), "Code: ")
+		code, _, _ = strings.Cut(rest, ".")
+		return ok && code != ""
+	})
+	answerCode(t, n.dir, code, true)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	joined, err := loadIdentity(joinedDir)
+	if err != nil || joined.Network != n.network {
+		t.Fatalf("joined %v: %v", joined.Network, err)
+	}
+	if kept, err := loadRelays(joinedDir); err != nil || len(kept.URLs) != 1 || kept.URLs[0] != urls[0] {
+		t.Fatalf("relays kept: %v, %v", kept.URLs, err)
+	}
+}
