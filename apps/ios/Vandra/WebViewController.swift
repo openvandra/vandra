@@ -1,5 +1,6 @@
 import UIKit
 import WebKit
+import notify
 
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var web: WKWebView?
@@ -42,6 +43,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var keyboard = KeyboardUp()
     private var typing: Bool { keyboard.up }
     private lazy var downloads = ShareDownloads(presenter: self)
+    /// Where describePage writes, in the app's container.
+    private let pageLog = PageLog(logs: FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Logs/Vandra"))
+    private var describeToken: Int32 = 0
     private lazy var pairing = PairController(presenter: self) { [weak self] page in
         self?.open(page)
     }
@@ -66,6 +71,14 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         // Back once the keyboard has gone: the bar, laid out while it goes,
         // would be measured mid-way (see tellFoot).
         center.addObserver(self, selector: #selector(keyboardHides), name: UIResponder.keyboardDidHideNotification, object: nil)
+        // As SIGUSR1 does for the macOS app: the Darwin notification
+        // describePageNotification, posted from a Mac the phone trusts
+        // (devicectl device notification post) or in the Simulator
+        // (notifyutil -p), writes what the page shows to its log, to tell
+        // a page with nothing to show from one that shows nothing.
+        notify_register_dispatch(Self.describePageNotification, &describeToken, .main) { [weak self] _ in
+            self?.describePage()
+        }
         if #available(iOS 27.1, *) {
             let bar = VerticalBar { [weak self] tap in self?.tell(tap.json) }
             self.bar = bar
@@ -158,6 +171,21 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.evaluateJavaScript(set, completionHandler: nil)
         toldControls = nil
         tellControls()
+    }
+
+    deinit {
+        notify_cancel(describeToken)
+    }
+
+    static let describePageNotification = "dev.vandra.ios.describe-page"
+
+    /// describePage writes the page's own account of what it shows to the
+    /// page's log (Library/Logs/Vandra/page.log in the app's container).
+    private func describePage() {
+        guard let web else { return pageLog.write("state no page") }
+        web.evaluateJavaScript("window.vandraPageState?.() ?? 'no state'") { [weak self] result, error in
+            self?.pageLog.write("state \(result as? String ?? error?.localizedDescription ?? "none")")
+        }
     }
 
     @objc private func keyboardMoves(_ note: Notification) {
