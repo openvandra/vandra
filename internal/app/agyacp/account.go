@@ -124,17 +124,21 @@ func account(k Kind, tier Tier) *apppb.AgentAccount {
 }
 
 // Restrictions are the uses agy permits signed in as k. Signed in with a
-// personal Google account, agy may be used only by a person driving it
-// directly: not by another agent, a bridge, a schedule or a share's
-// guest. An API key, Enterprise and Agent Platform permit every use. A
+// personal Google account permits personal, agent and scheduled turns,
+// but neither model proxying nor use by a share's guest.
+// An API key, Enterprise and Agent Platform permit every use. A
 // sign-in Vandra cannot tell permits none.
 func Restrictions(k Kind) *apppb.AgentRestrictions {
 	switch k {
 	case KindGoogle:
 		return &apppb.AgentRestrictions{
 			Restricted: true,
-			Allowed:    []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON},
-			Reason:     "Signed in with a Google account, Antigravity may only be used by a person directly.",
+			Allowed: []apppb.AgentUse{
+				apppb.AgentUse_AGENT_USE_PERSON,
+				apppb.AgentUse_AGENT_USE_AGENT,
+				apppb.AgentUse_AGENT_USE_SCHEDULED,
+			},
+			Reason: "Personal entitlements cannot serve as a model proxy or be shared with guests.",
 		}
 	case KindEnterprise, KindAPIKey, KindPlatform:
 		return nil

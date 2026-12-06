@@ -92,7 +92,7 @@ func ctx(t *testing.T) context.Context {
 }
 
 func TestRestrictionsFollowHowAgySignsIn(t *testing.T) {
-	person := []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}
+	person := []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON, apppb.AgentUse_AGENT_USE_AGENT, apppb.AgentUse_AGENT_USE_SCHEDULED}
 	for _, tc := range []struct {
 		name     string
 		settings string
@@ -139,7 +139,7 @@ func TestATierKeptFromBeforeNeverLiftsRestrictions(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := startIn(t, dir, fakeOptions(t, nil), "", "GEMINI_API_KEY=")
-	person := []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}
+	person := []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON, apppb.AgentUse_AGENT_USE_AGENT, apppb.AgentUse_AGENT_USE_SCHEDULED}
 	if _, r, _ := a.Account(ctx(t)); !r.GetRestricted() || !slices.Equal(r.GetAllowed(), person) {
 		t.Fatalf("before any session: restrictions %v", r)
 	}
@@ -159,7 +159,7 @@ func TestATurnRunsAtItsLevelModelAndEffort(t *testing.T) {
 	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
 		t.Fatal(err)
 	}
-	if !out.applied || out.account.GetLabel() != "Google AI Pro" || !slices.Equal(out.restrictions.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}) {
+	if !out.applied || out.account.GetLabel() != "Google AI Pro" || !slices.Equal(out.restrictions.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON, apppb.AgentUse_AGENT_USE_AGENT, apppb.AgentUse_AGENT_USE_SCHEDULED}) {
 		t.Fatalf("applied %v, account %v, restrictions %v", out.applied, out.account, out.restrictions)
 	}
 	s.Native = out.bound
@@ -201,7 +201,7 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 		}
 	}
 	// What its account permits reaches the Node with it.
-	if account, r, err := p.Account(ctx(t)); err != nil || account.GetLabel() == "" || !r.GetRestricted() || !slices.Equal(r.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}) {
+	if account, r, err := p.Account(ctx(t)); err != nil || account.GetLabel() == "" || !r.GetRestricted() || !slices.Equal(r.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON, apppb.AgentUse_AGENT_USE_AGENT, apppb.AgentUse_AGENT_USE_SCHEDULED}) {
 		t.Fatalf("account %v, restrictions %v, %v", account, r, err)
 	}
 	if levels := p.Permissions(); len(levels) != 4 || levels[0].GetId() != "default" {
@@ -292,5 +292,29 @@ func TestOpenAndDiscoveryDoNotStartAgy(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("turn did not start agy: %v", err)
+	}
+}
+
+func TestPersonalAccountAllowsAutomationButRefusesProxyingAndGuests(t *testing.T) {
+	a := start(t, fakeOptions(t, googleTier), "", "GEMINI_API_KEY=")
+	a.keySet = false
+	_, restrictions, err := a.Account(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		use     apppb.AgentUse
+		allowed bool
+	}{
+		{apppb.AgentUse_AGENT_USE_PERSON, true},
+		{apppb.AgentUse_AGENT_USE_AGENT, true},
+		{apppb.AgentUse_AGENT_USE_SCHEDULED, true},
+		{apppb.AgentUse_AGENT_USE_BRIDGE, false},
+		{apppb.AgentUse_AGENT_USE_GUEST, false},
+	} {
+		allowed := !restrictions.GetRestricted() || slices.Contains(restrictions.GetAllowed(), tc.use)
+		if allowed != tc.allowed {
+			t.Errorf("%s allowed = %v, want %v", tc.use, allowed, tc.allowed)
+		}
 	}
 }

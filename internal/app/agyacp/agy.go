@@ -164,5 +164,5 @@ func (a *Agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestr
 	return account(k, tier), Restrictions(k), nil
 }
 
-// RestrictsUses: a Google account permits only a person's turns.
+// RestrictsUses declares the personal account limits on proxying and guests.
 func (a *Agent) RestrictsUses() {}
