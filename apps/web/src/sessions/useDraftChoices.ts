@@ -1,6 +1,11 @@
 import type { Agent, Provider } from "@vandra/app";
 import { useState } from "react";
-import { changeDraftChoice, type DraftChoices, draftChoices } from "./draftChoices.ts";
+import {
+  changeDraftChoice,
+  type DraftChoices,
+  draftChoices,
+  offeredAgent,
+} from "./draftChoices.ts";
 import { type DraftPick, readDraftPick, rememberDraftPick } from "./draftPick.ts";
 import type { Used } from "./lastChoices.ts";
 
@@ -12,6 +17,7 @@ export function useDraftChoices(
   providers: Provider[],
   used: readonly Used[],
   sinceMs: number,
+  noProject = false,
 ) {
   const [state, setState] = useState<{ node: string; value: DraftPick }>(() => ({
     node,
@@ -27,7 +33,10 @@ export function useDraftChoices(
     agents,
     providers,
     used,
-    state.node === node && agents.some((a) => a.id === picked.agent) ? picked : {},
+    state.node === node && agents.some((a) => a.id === offeredAgent(agents, picked.agent))
+      ? picked
+      : {},
+    noProject,
   );
   const choose = (field: keyof DraftChoices, value: string) => {
     pick(changeDraftChoice(agents, providers, used, choices, field, value));

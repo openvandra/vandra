@@ -633,6 +633,7 @@ export const zhHans = {
   "draft.antigravityAcp": "Antigravity 在这里通过 ACP 运行。更想用它自己的终端？",
   "draft.antigravityTerminal": "改用终端",
   "draft.antigravityKeep": "继续用 ACP",
+  "draft.terminalNeedsProject": "选择一个项目，才能在它自己的终端里运行。",
   "draft.chooseProjectTitle": "选择项目",
   "draft.projectSearch": "搜索项目或输入路径",
   "draft.browseFolders": "浏览文件夹…",

@@ -652,6 +652,7 @@ export const ja = {
   "draft.antigravityAcp": "Antigravity はここで ACP 経由で動きます。専用のターミナルを使いますか？",
   "draft.antigravityTerminal": "ターミナルを使う",
   "draft.antigravityKeep": "ACP のまま",
+  "draft.terminalNeedsProject": "専用のターミナルで動かすには、プロジェクトを選んでください。",
   "draft.chooseProjectTitle": "プロジェクトを選択",
   "draft.projectSearch": "プロジェクトを検索するか、パスを入力してください",
   "draft.browseFolders": "フォルダを閲覧…",

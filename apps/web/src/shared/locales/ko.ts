@@ -643,6 +643,7 @@ export const ko = {
   "draft.antigravityAcp": "Antigravity는 여기서 ACP로 실행됩니다. 자체 터미널을 쓰시겠어요?",
   "draft.antigravityTerminal": "터미널 사용",
   "draft.antigravityKeep": "ACP 유지",
+  "draft.terminalNeedsProject": "자체 터미널에서 실행하려면 프로젝트를 선택하세요.",
   "draft.chooseProjectTitle": "프로젝트 선택",
   "draft.projectSearch": "프로젝트 검색 또는 경로 입력",
   "draft.browseFolders": "폴더 탐색…",

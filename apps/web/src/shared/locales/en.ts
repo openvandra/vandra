@@ -641,6 +641,7 @@ export const en = {
   "draft.antigravityAcp": "Antigravity runs here over ACP. Prefer its own terminal?",
   "draft.antigravityTerminal": "Use terminal",
   "draft.antigravityKeep": "Keep ACP",
+  "draft.terminalNeedsProject": "Choose a project to run it in its own terminal.",
   "draft.chooseProjectTitle": "Choose a project",
   "draft.projectSearch": "Search projects or type a path",
   "draft.browseFolders": "Browse folders…",

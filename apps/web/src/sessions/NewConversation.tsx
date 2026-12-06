@@ -110,15 +110,14 @@ export function NewConversation({
     () => (sessions ?? []).reduce((ms, s) => Math.max(ms, Number(s.createdMs)), 0),
     [sessions],
   );
-  const projectAgents =
-    project !== null && terminals.length > 0 ? [...agents, ...terminals] : undefined;
-  const draftAgents = projectAgents ?? agents;
+  const draftAgents = [...agents, ...terminals];
   const { choices, choose, chooseAll } = useDraftChoices(
     nodeKey,
     draftAgents,
     providers,
     used,
     latest,
+    project === null,
   );
   const worktrees = useWorktrees(client, project);
   // Where a draft works: in the project's own checkout, or in a new
@@ -157,6 +156,7 @@ export function NewConversation({
     ownOff: agent?.ownOff === true && choices.provider === "",
     creating,
     branch,
+    needsProject: agent?.terminal === true && project === null,
   });
   const reason = unavailable ? t(unavailable) : "";
   useEffect(() => {
@@ -362,7 +362,15 @@ export function NewConversation({
       {askAntigravity && (
         <FieldDescription>
           {t("draft.antigravityAcp")}
-          <Button variant="ghost" size="sm" onClick={() => void saveAntigravity(client, false)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              // A pick of it follows it into the other mode.
+              choose("agent", agent.id);
+              void saveAntigravity(client, false);
+            }}
+          >
             {t("draft.antigravityTerminal")}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => void saveAntigravity(client, true)}>

@@ -12,17 +12,37 @@ export type DraftChoices = {
   permission: string;
 };
 
+// Antigravity is one agent offered in one mode at a time: a choice of
+// either stands for the other once only that one is offered.
+const otherMode: Record<string, string> = { agy: "agy-acp", "agy-acp": "agy" };
+
+// offeredAgent is the id among agents that a choice of id stands for.
+export function offeredAgent(agents: Agent[], id: string | undefined) {
+  if (id === undefined || agents.some((a) => a.id === id)) return id;
+  const other = otherMode[id];
+  return other && agents.some((a) => a.id === other) ? other : id;
+}
+
 // draftChoices is a draft's choices: those picked, else as the latest
 // conversation that matches those before them chose (used, latest first).
 export function draftChoices(
   agents: Agent[],
   providers: Provider[],
   used: readonly Used[],
-  picked: Partial<DraftChoices> = {},
+  chosen: Partial<DraftChoices> = {},
+  noProject = false,
 ): DraftChoices {
-  const agentId = picked.agent ?? used[0]?.agent;
+  // What was picked for one mode is not the other's.
+  const offered = offeredAgent(agents, chosen.agent);
+  const picked = offered === undefined || offered === chosen.agent ? chosen : { agent: offered };
+  // Outside a project only a pick lands on an agent that needs one (a
+  // native terminal), for the draft to say so rather than swap it.
+  const fallbacks = noProject ? agents.filter((a) => !a.terminal) : agents;
   const agent =
-    agents.find((a) => a.id === agentId) ?? agents.find((a) => a.id === defaultAgent(agents));
+    (picked.agent !== undefined
+      ? agents.find((a) => a.id === picked.agent)
+      : fallbacks.find((a) => a.id === offeredAgent(fallbacks, used[0]?.agent))) ??
+    fallbacks.find((a) => a.id === defaultAgent(fallbacks));
   if (!agent) return { agent: "", provider: "", model: "", effort: "", permission: "" };
   const ofAgent = used.filter((u) => u.agent === agent.id);
   const providerId = picked.provider ?? ofAgent[0]?.provider;
@@ -91,6 +111,7 @@ export function draftReason({
   ownOff,
   creating,
   branch,
+  needsProject,
 }: {
   synced: boolean;
   offline: boolean;
@@ -98,11 +119,13 @@ export function draftReason({
   ownOff?: boolean;
   creating: boolean;
   branch: string;
+  needsProject?: boolean;
 }): MessageKey | undefined {
   if (!synced) return undefined;
   if (offline) return "draft.machineOffline";
   if (!hasAgent) return "draft.noAgent";
   if (ownOff) return "session.ownModelOff";
+  if (needsProject) return "draft.terminalNeedsProject";
   if (creating && /\s/.test(branch)) return "draft.branchSpaces";
   return undefined;
 }

@@ -85,6 +85,28 @@ it("rejects unavailable agent/provider/permission/effort choices while allowing 
   expect(draftChoices([], [], [])).toMatchObject({ agent: "", permission: "" });
 });
 
+it("keeps Antigravity chosen when the Network switches its mode, without the other mode's model", () => {
+  const modes = (id: string) => [
+    agents[0]!,
+    create(AgentSchema, { id, models: [{ id: "" }, { id: "gemini" }], permissions: [{ id: "x" }] }),
+  ];
+  const acp = { agent: "agy-acp", provider: "", model: "gemini", effort: "", permission: "x" };
+  expect(draftChoices(modes("agy"), [], [], acp)).toMatchObject({ agent: "agy", model: "" });
+  expect(draftChoices(modes("agy"), [], [used("agy-acp", "", "gemini", "", "x")])).toMatchObject({
+    agent: "agy",
+  });
+  expect(draftChoices(modes("agy-acp"), [], [], { agent: "agy" }).agent).toBe("agy-acp");
+});
+
+it("lands outside a project on a native terminal only when it was picked", () => {
+  const terminal = create(AgentSchema, { id: "agy", terminal: true });
+  const both = [...agents, terminal];
+  expect(draftChoices(both, [], [], {}, true).agent).toBe("claude");
+  expect(draftChoices(both, [], [used("agy", "", "", "", "")], {}, true).agent).toBe("claude");
+  expect(draftChoices(both, [], [], { agent: "agy-acp" }, true).agent).toBe("agy");
+  expect(draftChoices(both, [], [], {}).agent).toBe("agy");
+});
+
 it("starts a signed-out agent on its first provider, not its own configuration", () => {
   const out = [create(AgentSchema, { ...agents[0]!, state: AgentState.SIGNED_OUT })];
   // Its first model named: through a provider, never the agent's default.
