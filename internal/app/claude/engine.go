@@ -208,7 +208,7 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 	// No bound of the requester's on the answer: its Claude Code assumes
 	// one for a model it knows only by name, as "opus", where this Claude
 	// Code knows the model's own, as a session of its own would use.
-	env = append(settingsNetworkEnv(env), engineVars...)
+	env = append(settingsEnv(env), engineVars...)
 	// Within this process: a run ends with the Node, its requester's
 	// conversation resuming it in another.
 	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, from), env, work, tools, true)

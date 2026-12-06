@@ -26,23 +26,19 @@ func homeVar(home string) string {
 	return "HOME=" + home
 }
 
-func TestAnEngineReachesTheModelThroughTheUsersProxyAlone(t *testing.T) {
+func TestAnEngineReachesTheModelAsTheUsersSettingsSay(t *testing.T) {
 	home := t.TempDir()
 	writeSettings(t, filepath.Join(home, ".claude"), `{"env":{
 		"HTTPS_PROXY":"http://127.0.0.1:7890","no_proxy":"localhost",
 		"NODE_EXTRA_CA_CERTS":"/synthetic/ca.pem","ALL_PROXY":"socks5://from-settings",
-		"CLAUDE_CODE_OAUTH_TOKEN":"sk-ant-oat-synthetic","ANTHROPIC_API_KEY":"synthetic-key",
-		"ANTHROPIC_BASE_URL":"https://elsewhere.example","SSL_CERT_FILE":7}}`)
+		"CLAUDE_CODE_OAUTH_TOKEN":"sk-ant-oat-synthetic","SSL_CERT_FILE":7,
+		"CLAUDE_CODE_DISABLE_AUTO_MEMORY":"0","ENABLE_CLAUDEAI_MCP_SERVERS":"true","SYNTHETIC_OTHER":"x"}}`)
 	node := []string{homeVar(home), "PATH=/bin", "all_proxy=socks5://from-node"}
-	got := settingsNetworkEnv(node)
-	want := append(slices.Clone(node), "HTTPS_PROXY=http://127.0.0.1:7890", "NODE_EXTRA_CA_CERTS=/synthetic/ca.pem", "no_proxy=localhost")
+	got := settingsEnv(node)
+	want := append(slices.Clone(node), "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat-synthetic",
+		"HTTPS_PROXY=http://127.0.0.1:7890", "NODE_EXTRA_CA_CERTS=/synthetic/ca.pem", "no_proxy=localhost")
 	if !slices.Equal(got, want) {
 		t.Fatalf("env %v, want %v", got, want)
-	}
-	for _, e := range got {
-		if strings.Contains(e, "synthetic-key") || strings.Contains(e, "oat-synthetic") || strings.Contains(e, "elsewhere") {
-			t.Fatalf("a key that is not the network's was passed: %q", e)
-		}
 	}
 }
 
@@ -58,13 +54,13 @@ func TestUnreadableSettingsLeaveTheEngineAsTheNodeIs(t *testing.T) {
 		if body != "" {
 			writeSettings(t, config, body)
 		}
-		if got := settingsNetworkEnv(node); !slices.Equal(got, node) {
+		if got := settingsEnv(node); !slices.Equal(got, node) {
 			t.Fatalf("%s: env %v", name, got)
 		}
 	}
 	// Claude Code's own folder, where the user moved it.
 	writeSettings(t, config, `{"env":{"HTTP_PROXY":"http://p"}}`)
-	if got := settingsNetworkEnv(node); !slices.Contains(got, "HTTP_PROXY=http://p") {
+	if got := settingsEnv(node); !slices.Contains(got, "HTTP_PROXY=http://p") {
 		t.Fatalf("CLAUDE_CONFIG_DIR's settings were not read: %v", got)
 	}
 }
