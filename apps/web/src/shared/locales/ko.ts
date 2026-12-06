@@ -269,6 +269,8 @@ export const ko = {
   "add.failed": "초대 링크 생성에 실패했습니다: {error}",
   "add.terminal": "터미널",
   "add.copyLink": "링크 복사",
+  "add.through": "네트워크에 연결할 경로",
+  "add.lan": "로컬 네트워크",
   "update.title": "업데이트",
   "update.version": "버전 {version}",
   "update.check": "업데이트 확인",

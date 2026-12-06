@@ -266,6 +266,8 @@ export const zhHans = {
   "add.failed": "无法生成邀请：{error}",
   "add.terminal": "终端",
   "add.copyLink": "复制链接",
+  "add.through": "连接你的网络的方式",
+  "add.lan": "局域网",
   "update.title": "更新",
   "update.version": "版本 {version}",
   "update.check": "检查更新",

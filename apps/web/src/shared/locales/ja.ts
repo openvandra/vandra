@@ -271,6 +271,8 @@ export const ja = {
   "add.failed": "招待の作成に失敗しました：{error}",
   "add.terminal": "ターミナル",
   "add.copyLink": "リンクをコピー",
+  "add.through": "ネットワークへの接続経路",
+  "add.lan": "ローカルネットワーク",
   "update.title": "アップデート",
   "update.version": "バージョン {version}",
   "update.check": "更新を確認",

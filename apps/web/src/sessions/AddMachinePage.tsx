@@ -12,10 +12,13 @@ import { FieldError } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "../shared/messages.ts";
-import { downloads, installCommand, joinLink } from "./addMachine.ts";
+import { downloads, installCommand, type JoinWay, joinWays } from "./addMachine.ts";
+import { linkHost } from "./devices.ts";
 import { SetupStep, SetupSteps } from "./SetupSteps.tsx";
+import { SharingChoice } from "./SharingChoice.tsx";
 import { clock } from "./turns.ts";
 import { useExpiry } from "./useExpiry.ts";
+import { useRelays } from "./useRelays.ts";
 
 type System = "mac" | "windows" | "linux";
 
@@ -25,6 +28,8 @@ export function AddMachinePage({ client }: { client: Remote }) {
   const [system, setSystem] = useState<System>("mac");
   const [invite, setInvite] = useState<Invite>();
   const [error, setError] = useState("");
+  const [chosen, setChosen] = useState<string>();
+  const { relays, error: relaysError } = useRelays(client);
   const request = useRef(0);
   const renew = useCallback(async () => {
     const current = ++request.current;
@@ -46,7 +51,21 @@ export function AddMachinePage({ client }: { client: Remote }) {
   }, [renew]);
   useExpiry(invite?.expiresMs);
   const expired = invite !== undefined && Number(invite.expiresMs) <= Date.now();
-  const link = invite && !expired ? joinLink(invite.links) : undefined;
+  // The ways wait for the relays, lest the default change once they come.
+  const ways =
+    invite && !expired && (relays || relaysError)
+      ? joinWays(invite.links, relays?.states ?? [])
+      : undefined;
+  const way = ways?.find((w) => w.key === chosen) ?? ways?.[0];
+  const link = way?.link;
+  const choice = ways && ways.length > 1 && way && (
+    <SharingChoice
+      label={t("add.through")}
+      value={way.key}
+      choices={ways.map((w) => ({ value: w.key, label: wayName(w) }))}
+      onChange={setChosen}
+    />
+  );
   const validity = error ? (
     <FieldError>{error}</FieldError>
   ) : invite ? (
@@ -68,12 +87,12 @@ export function AddMachinePage({ client }: { client: Remote }) {
             <TabsTrigger value="linux">Linux</TabsTrigger>
           </TabsList>
           <TabsContent value="mac" className="pt-4">
-            <AppSteps link={link} validity={validity}>
+            <AppSteps link={link} choice={choice} validity={validity}>
               <OutLink href={downloads.mac}>{t("add.downloadMac")}</OutLink>
             </AppSteps>
           </TabsContent>
           <TabsContent value="windows" className="pt-4">
-            <AppSteps link={link} validity={validity}>
+            <AppSteps link={link} choice={choice} validity={validity}>
               <div className="flex flex-wrap gap-2">
                 <OutLink href={downloads.windowsAmd64}>x64</OutLink>
                 <OutLink href={downloads.windowsArm64}>ARM64</OutLink>
@@ -83,6 +102,7 @@ export function AddMachinePage({ client }: { client: Remote }) {
           <TabsContent value="linux" className="pt-4">
             <SetupSteps>
               <SetupStep n={1} title={t("add.run")}>
+                {choice}
                 {link ? (
                   <ToolCallData
                     value={installCommand(link)}
@@ -96,8 +116,7 @@ export function AddMachinePage({ client }: { client: Remote }) {
                     }}
                   />
                 ) : (
-                  invite &&
-                  !expired && <p className="text-muted-foreground text-sm">{t("add.noLink")}</p>
+                  ways && <p className="text-muted-foreground text-sm">{t("add.noLink")}</p>
                 )}
                 {validity}
               </SetupStep>
@@ -114,10 +133,12 @@ export function AddMachinePage({ client }: { client: Remote }) {
 // and join, from nearby or by the invite link.
 function AppSteps({
   link,
+  choice,
   validity,
   children,
 }: {
   link: string | undefined;
+  choice: ReactNode;
   validity: ReactNode;
   children: ReactNode;
 }) {
@@ -128,6 +149,7 @@ function AppSteps({
       </SetupStep>
       <SetupStep n={2} title={t("add.open")}>
         <p className="text-muted-foreground text-sm">{t("add.nearby")}</p>
+        {choice}
         {link && (
           <InputGroup>
             <InputGroupInput
@@ -169,4 +191,16 @@ function OutLink({ href, children }: { href: string; children: ReactNode }) {
       <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} data-icon="inline-end" />
     </Button>
   );
+}
+
+// wayName names a way in the choice: a relay by its host and port.
+function wayName(way: JoinWay): string {
+  switch (way.kind) {
+    case "relay":
+      return URL.canParse(way.relay) ? new URL(way.relay).host : way.relay;
+    case "lan":
+      return t("add.lan");
+    case "site":
+      return linkHost(way.link);
+  }
 }

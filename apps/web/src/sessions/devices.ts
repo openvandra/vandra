@@ -71,15 +71,18 @@ function blocked(link: string): boolean {
   }
 }
 
-// scannable prefers HTTPS, then HTTP on a stable .local name, then a private
-// or link-local address; loopback links work only on this machine.
-export const scannable = (links: string[]): string | undefined =>
-  links.find((link) => parseLink(link)?.protocol === "https:" && !blocked(link)) ??
+// lanLink is the link at the Node's address on the local network: HTTP on
+// a stable .local name, else a private or link-local address.
+export const lanLink = (links: string[]): string | undefined =>
   links.find((link) => {
     const url = parseLink(link);
     return url?.protocol === "http:" && url.hostname.endsWith(".local");
-  }) ??
-  links.find(localHttp);
+  }) ?? links.find(localHttp);
+
+// scannable prefers HTTPS, then the local network's address; loopback
+// links work only on this machine.
+export const scannable = (links: string[]): string | undefined =>
+  links.find((link) => parseLink(link)?.protocol === "https:" && !blocked(link)) ?? lanLink(links);
 
 function groupLinks(links: string[], primary: (link: string, index: number) => boolean) {
   const groups = { primary: [] as number[], folded: [] as number[] };
@@ -98,7 +101,7 @@ export function lanUrls(urls: string[]) {
   );
 }
 
-function loopback(link: string): boolean {
+export function loopback(link: string): boolean {
   const host = parseLink(link)?.hostname;
   return (
     host === undefined ||

@@ -270,6 +270,8 @@ export const en = {
   "add.failed": "Could not make an invite: {error}",
   "add.terminal": "Terminal",
   "add.copyLink": "Copy link",
+  "add.through": "Reach your network through",
+  "add.lan": "Local network",
   "update.title": "Updates",
   "update.version": "Version {version}",
   "update.check": "Check for updates",
