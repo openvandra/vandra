@@ -377,7 +377,6 @@ export const ja = {
   "updates.from": "{from} → {to}",
   "updates.one": "更新",
   "updates.all": "すべて更新",
-  "appUpdate.title": "アプリのアップデート",
   "appUpdate.version": "バージョン {version}",
   "appUpdate.check": "アップデートの確認",
   "appUpdate.install": "{version} に更新",

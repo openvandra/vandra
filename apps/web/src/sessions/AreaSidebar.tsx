@@ -18,7 +18,6 @@ import {
 import type { NodeClient } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
-import { shellApp } from "../shared/shell.ts";
 import type { Area } from "./area.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { NetworkMark } from "./NetworkMark.tsx";
@@ -39,7 +38,7 @@ import {
 import { everyAgent, providerReach, spokenDialects } from "./providers.ts";
 import { type Route, routeHref, sharingViews } from "./route.ts";
 import { sharingLabels } from "./SharingPage.tsx";
-import { type SettingsPageId, settingsLabels, settingsPageOf } from "./settingsPages.ts";
+import { type SettingsPageId, settingsLabels } from "./settingsPages.ts";
 import { useProviderCatalog } from "./useProviderCatalog.ts";
 
 const settingsIcons = {
@@ -106,8 +105,7 @@ export function AreaSidebar({
   });
   let sections: AppAreaSection[];
   if (area === "settings") {
-    const hasUpdates = Boolean(shellApp());
-    const current = settingsPageOf(route.kind === "settings" ? route.page : undefined, hasUpdates);
+    const current = (route.kind === "settings" && route.page) || "general";
     const to = (page: SettingsPageId) => ({
       id: page,
       label: t(settingsLabels[page]),
@@ -129,7 +127,7 @@ export function AreaSidebar({
           {
             id: "app",
             label: t("settings.app"),
-            items: [to("general"), to("voice"), ...(hasUpdates ? [to("updates")] : [])],
+            items: [to("general"), to("voice"), to("updates")],
           },
           {
             id: "network",

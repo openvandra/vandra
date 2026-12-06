@@ -374,7 +374,6 @@ export const en = {
   "updates.from": "{from} → {to}",
   "updates.one": "Update",
   "updates.all": "Update all",
-  "appUpdate.title": "App updates",
   "appUpdate.version": "Version {version}",
   "appUpdate.check": "Check for updates",
   "appUpdate.install": "Update to {version}",

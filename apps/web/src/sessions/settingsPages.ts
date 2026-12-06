@@ -16,12 +16,5 @@ export const settingsLabels = {
   "speech-recognition": "settings.speechRecognition",
   "agent-sessions": "settings.agentSessionDefaults",
   routing: "settings.routing",
-  updates: "appUpdate.title",
+  updates: "update.title",
 } as const;
-
-export function settingsPageOf(
-  page: SettingsSubpage | undefined,
-  hasUpdates: boolean,
-): SettingsPageId {
-  return page && (page !== "updates" || hasUpdates) ? page : "general";
-}

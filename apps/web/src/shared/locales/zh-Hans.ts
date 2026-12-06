@@ -370,7 +370,6 @@ export const zhHans = {
   "updates.from": "{from} → {to}",
   "updates.one": "更新",
   "updates.all": "全部更新",
-  "appUpdate.title": "应用更新",
   "appUpdate.version": "版本 {version}",
   "appUpdate.check": "检查更新",
   "appUpdate.install": "更新至 {version}",

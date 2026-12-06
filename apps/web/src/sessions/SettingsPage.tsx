@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { AgentAppHeader, useAgentAppLayout } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Field, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
-import { ItemGroup } from "@/components/ui/item";
 import {
   Select,
   SelectContent,
@@ -19,7 +18,6 @@ import { enterSends } from "../shared/enterKey.ts";
 import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
 import { pictureQuality, type Quality, qualities } from "../shared/pictureQuality.ts";
-import { shellApp } from "../shared/shell.ts";
 import { colorScheme } from "../shared/theme.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import {
@@ -27,13 +25,13 @@ import {
   useMicrophoneOpen,
   useMicrophones,
 } from "../shared/useMicrophones.ts";
-import { AppUpdate } from "./AppUpdateSettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import { ExitSettings } from "./ExitSettings.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
-import { type SettingsSubpage, settingsLabels, settingsPageOf } from "./settingsPages.ts";
+import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
+import { UpdatesSettings } from "./UpdatesSettings.tsx";
 import { useEnterSends } from "./useEnterSends.ts";
 import { VoiceSettings } from "./VoiceSettings.tsx";
 
@@ -51,7 +49,7 @@ export function SettingsPage({
   page: SettingsSubpage | undefined;
 }) {
   const t = useMessages();
-  const current = settingsPageOf(page, Boolean(shellApp()));
+  const current = page ?? "general";
   const entry = nodes.find((n) => n.entry.key === entryKey);
   const { phone, shellBar } = useAgentAppLayout();
   const scroll = useRef<HTMLDivElement>(null);
@@ -106,11 +104,7 @@ export function SettingsPage({
             <RouterSettings client={entry.client} />
           </div>
         )}
-        {current === "updates" && (
-          <ItemGroup>
-            <AppUpdate />
-          </ItemGroup>
-        )}
+        {current === "updates" && <UpdatesSettings nodes={nodes} entryKey={entryKey} />}
       </AgentAppPage>
     </>
   );

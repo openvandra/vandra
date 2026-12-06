@@ -52,7 +52,11 @@ export function useAppUpdate() {
 // to install it, as settings show it and a page that needs a newer app
 // offers it; nothing where the shell installs none.
 export function AppUpdate() {
-  const { app, update } = useAppUpdate();
+  return <AppUpdateItem {...useAppUpdate()} />;
+}
+
+// AppUpdateItem is AppUpdate of a state its caller holds.
+export function AppUpdateItem({ app, update }: ReturnType<typeof useAppUpdate>) {
   if (!app) return null;
   const s = status(update);
   const offered = update?.state === "available";

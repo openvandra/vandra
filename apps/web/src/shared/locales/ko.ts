@@ -373,7 +373,6 @@ export const ko = {
   "updates.from": "{from} → {to}",
   "updates.one": "업데이트",
   "updates.all": "모두 업데이트",
-  "appUpdate.title": "앱 업데이트",
   "appUpdate.version": "버전 {version}",
   "appUpdate.check": "업데이트 확인",
   "appUpdate.install": "{version} 으로 업데이트",

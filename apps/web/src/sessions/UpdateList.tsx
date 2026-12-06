@@ -1,0 +1,170 @@
+import { RefreshIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { UpdateState } from "@vandra/app";
+import { useState } from "react";
+import { StatusMark } from "@/components/status-mark";
+import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
+import type { NodeClient } from "../node/nodes.ts";
+import { t } from "../shared/messages.ts";
+import { useAppUpdate } from "./AppUpdateSettings.tsx";
+import { bulkCheck } from "./bulkCheck.ts";
+import { installing, useNodeUpdates } from "./nodeUpdates.tsx";
+import { relative } from "./PastSessions.tsx";
+import { updateOffered, updateStatus } from "./update.ts";
+import { useUpdateInstall } from "./useUpdateInstall.tsx";
+
+// useUpdates is where the Nodes this client reaches, and the app it runs
+// in, are with their releases, and the way to install them: one alone or
+// all at once, the Node this client goes through last.
+export function useUpdates(nodes: NodeClient[], entryKey: string) {
+  const updates = useNodeUpdates();
+  const appState = useAppUpdate();
+  const installer = useUpdateInstall(entryKey);
+  const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
+  const [checking, setChecking] = useState(false);
+  const connected = nodes.filter((n) => n.entry.state === "connected" && updates[n.entry.key]);
+  const offered = connected.filter((n) => updateOffered(updates[n.entry.key]));
+  const pending = connected.filter((n) => {
+    const u = updates[n.entry.key]!;
+    return updateOffered(u) || installing(u);
+  });
+  const appUpdate = appState.update;
+  const appOffered = appUpdate?.state === "available";
+  const installAll = async () => {
+    await installer.install(offered);
+    // The app last: its installer takes the screen.
+    if (appOffered) appState.app?.install();
+  };
+  // check has targets look for a release now, keeping why each failed.
+  const check = async (targets: NodeClient[]) => {
+    setChecking(true);
+    setCheckErrors((all) => {
+      const next = { ...all };
+      for (const n of targets) delete next[n.entry.key];
+      return next;
+    });
+    try {
+      await bulkCheck(targets, (key, answer) => {
+        if ("error" in answer) setCheckErrors((all) => ({ ...all, [key]: answer.error }));
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
+  return {
+    ...installer,
+    ...appState,
+    updates,
+    connected,
+    offered,
+    pending,
+    appOffered,
+    appListed: appOffered || appUpdate?.state === "downloading" || appUpdate?.state === "ready",
+    waiting: offered.length + (appOffered ? 1 : 0),
+    installAll,
+    check,
+    checking,
+    errors: { ...checkErrors, ...installer.errors },
+  };
+}
+
+export type Updates = ReturnType<typeof useUpdates>;
+
+// UpdateList lists the Nodes' releases, each to install alone. Pending,
+// as the rail shows it, it lists only the Nodes and the app with one to
+// install or on their way to it; otherwise every Node, its version and
+// where it is, each to check now.
+export function UpdateList({ state, pending }: { state: Updates; pending?: boolean }) {
+  const { app, update: appUpdate, updates, errors, busy, install } = state;
+  const listed = pending ? state.pending : state.connected;
+  return (
+    <ItemGroup>
+      {pending && app && state.appListed && (
+        <Item size="sm">
+          <ItemContent className="min-w-0">
+            <ItemTitle>{t("updates.thisApp")}</ItemTitle>
+            <ItemDescription>
+              {t("updates.from", {
+                from: appUpdate?.installed ?? app.installed,
+                to: appUpdate?.available ?? "",
+              })}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Button size="sm" disabled={!state.appOffered} onClick={() => app.install()}>
+              {t("updates.one")}
+            </Button>
+          </ItemActions>
+        </Item>
+      )}
+      {listed.map((n) => {
+        const u = updates[n.entry.key]!;
+        const status =
+          !pending || installing(u) ? updateStatus(u, (ms) => relative(ms)) : undefined;
+        const error = errors[n.entry.key];
+        const offered = updateOffered(u);
+        const working = u.state === UpdateState.CHECKING || installing(u);
+        return (
+          <Item key={n.entry.key} size="sm" variant={pending ? "default" : "outline"}>
+            <ItemContent className="min-w-0">
+              <ItemTitle>{n.entry.name}</ItemTitle>
+              {!pending && (
+                <ItemDescription className="tabular-nums">
+                  {t("machine.vandra", { version: u.version })}
+                </ItemDescription>
+              )}
+              <ItemDescription className="flex items-center gap-2">
+                {status && (
+                  <StatusMark
+                    tone={error ? "destructive" : status.tone}
+                    busy={!error && status.busy}
+                    label={error ?? status.text}
+                  />
+                )}
+                <span
+                  role="status"
+                  className={`min-w-0 ${pending && !error ? "truncate" : "break-words"}`}
+                >
+                  {error ?? status?.text ?? t("updates.from", { from: u.version, to: u.available })}
+                </span>
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              {!pending && !offered && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="relative touch-target text-muted-foreground"
+                  aria-label={t("machine.check")}
+                  title={t("machine.check")}
+                  disabled={working}
+                  onClick={() => void state.check([n])}
+                >
+                  <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
+                </Button>
+              )}
+              {(pending || offered) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !offered}
+                  onClick={() => void install([n])}
+                >
+                  {t("updates.one")}
+                </Button>
+              )}
+            </ItemActions>
+          </Item>
+        );
+      })}
+    </ItemGroup>
+  );
+}
