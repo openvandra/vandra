@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,8 @@ type hostedExit struct {
 	policy     func(context.Context) []exit.LendingPolicy
 	// name is the Node's current name, which the Exit lends under.
 	name func() string
+	// log tells why a child was restarted; nil is slog's default.
+	log *slog.Logger
 	// hideErrors is the lender's choice to tell borrowers a failure only
 	// in the Exit's own words.
 	hideErrors func() bool
@@ -204,6 +207,13 @@ func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 	}
 }
 
+func (h *hostedExit) logger() *slog.Logger {
+	if h.log != nil {
+		return h.log
+	}
+	return slog.Default()
+}
+
 func isControlUnavailable(err error) bool {
 	var op *os.PathError
 	return errors.As(err, &op) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
@@ -214,6 +224,9 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	// Its next start must obtain a fresh snapshot before opening a listener.
 	defer func() {
 		if err != nil {
+			if ctx.Err() == nil {
+				h.logger().Warn("restarting the Exit: its providers could not be refreshed", "err", err)
+			}
 			select {
 			case h.restart <- struct{}{}:
 			default:
