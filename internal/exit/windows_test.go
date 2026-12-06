@@ -79,3 +79,30 @@ func TestTooLongLowersWindow(t *testing.T) {
 		t.Fatalf("window after a worded too-long failure = %d", got)
 	}
 }
+
+// When an agent on the Exit signs in with another account or plan, the
+// windows learned under the old one are dropped, the other agents' kept,
+// even across a restart.
+func TestSignInChangeDropsWindows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "windows.json")
+	var w Windows
+	w.Keep(path)
+	pro := &apppb.AgentAccount{Label: "Synthetic Pro", Email: "a@example.invalid"}
+	w.SignedIn("claude", pro)
+	w.Learn("claude", "", "synthetic-a", 200_000)
+	w.Learn("codex", "", "synthetic-b", 400_000)
+	w.SignedIn("claude", pro)
+	if got := window(&w, "claude", "", "synthetic-a"); got != 200_000 {
+		t.Fatalf("window dropped with the same sign-in: %d", got)
+	}
+
+	var after Windows
+	after.Keep(path)
+	after.SignedIn("claude", &apppb.AgentAccount{Label: "Synthetic Max", Email: "a@example.invalid"})
+	if got := window(&after, "claude", "", "synthetic-a"); got != 0 {
+		t.Fatalf("window kept after the plan changed: %d", got)
+	}
+	if got := window(&after, "codex", "", "synthetic-b"); got != 400_000 {
+		t.Fatalf("another agent's window = %d", got)
+	}
+}

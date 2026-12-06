@@ -143,6 +143,8 @@ func (e *exitEngines) refresh(ctx context.Context) {
 			}
 			row.Allowed = restrictions == nil || !restrictions.Restricted || slices.Contains(restrictions.Allowed, apppb.AgentUse_AGENT_USE_BRIDGE)
 			row.Own = true
+			// Another account or plan: its windows are learned again.
+			e.windows.SignedIn(id, account)
 		}
 		e.mu.Lock()
 		row.NoModels = row.Own && len(e.models[id]) == 0

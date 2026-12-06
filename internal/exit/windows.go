@@ -1,6 +1,8 @@
 package exit
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,6 +23,9 @@ const maxWindow = 1 << 40
 // maxWindowsFile bounds the file the windows are kept in.
 const maxWindowsFile = 1 << 20
 
+// maxAccounts bounds the agents whose sign-in is remembered.
+const maxAccounts = 64
+
 type windowKey struct{ agent, provider, model string }
 
 // Windows are the context windows of the models this Exit lends, as its
@@ -29,6 +34,9 @@ type windowKey struct{ agent, provider, model string }
 type Windows struct {
 	mu sync.Mutex
 	m  map[windowKey]int64
+	// accounts are, by agent, a digest of the sign-in its windows were
+	// learned under.
+	accounts map[string]string
 	// path, when set, is the file they are kept in across restarts.
 	path string
 }
@@ -40,7 +48,8 @@ type windowRecord struct {
 	Window   int64  `json:"window"`
 }
 type windowsFile struct {
-	Windows []windowRecord `json:"windows"`
+	Windows  []windowRecord    `json:"windows"`
+	Accounts map[string]string `json:"accounts,omitempty"`
 }
 
 // Keep keeps w in the file at path from now on, starting from what it
@@ -50,7 +59,7 @@ func (w *Windows) Keep(path string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.path = path
-	w.m = map[windowKey]int64{}
+	w.m, w.accounts = map[windowKey]int64{}, map[string]string{}
 	f, err := readWindows(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -63,6 +72,11 @@ func (w *Windows) Keep(path string) {
 			continue
 		}
 		w.m[windowKey{r.Agent, r.Provider, r.Model}] = r.Window
+	}
+	for agent, digest := range f.Accounts {
+		if len(w.accounts) < maxAccounts {
+			w.accounts[agent] = digest
+		}
 	}
 }
 
@@ -102,12 +116,41 @@ func (w *Windows) Learn(agent, provider, model string, n int64) {
 	w.save()
 }
 
+// SignedIn notes the account agent is signed in with on this Exit: when
+// it differs from the one its windows were learned under, they are
+// dropped and learned again under the new plan.
+func (w *Windows) SignedIn(agent string, account *apppb.AgentAccount) {
+	if w == nil {
+		return
+	}
+	sum := sha256.Sum256([]byte(account.GetLabel() + "\x00" + account.GetEmail()))
+	digest := hex.EncodeToString(sum[:])
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.accounts == nil {
+		w.accounts = map[string]string{}
+	}
+	old, ok := w.accounts[agent]
+	if old == digest || !ok && len(w.accounts) >= maxAccounts {
+		return
+	}
+	w.accounts[agent] = digest
+	if ok {
+		for k := range w.m {
+			if k.agent == agent {
+				delete(w.m, k)
+			}
+		}
+	}
+	w.save()
+}
+
 // save writes w to its file, if it has one; called with w.mu held.
 func (w *Windows) save() {
 	if w.path == "" {
 		return
 	}
-	f := windowsFile{Windows: make([]windowRecord, 0, len(w.m))}
+	f := windowsFile{Windows: make([]windowRecord, 0, len(w.m)), Accounts: w.accounts}
 	for k, n := range w.m {
 		f.Windows = append(f.Windows, windowRecord{Agent: k.agent, Provider: k.provider, Model: k.model, Window: n})
 	}
