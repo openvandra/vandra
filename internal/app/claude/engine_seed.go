@@ -41,7 +41,9 @@ func (a *Agent) seedFrom(ctx context.Context, caller app.BridgeCaller, conv *bri
 		return seeding{}, false
 	}
 	record, _, tokens := cutRecord(seed.GetRecord(), seed.GetWhole())
-	if record == nil {
+	// The session's own conversation, which its subagents and side
+	// requests are not: only where it ends as turn's does.
+	if record == nil || lastSaid(record) != turnSaid(turn) {
 		return seeding{}, false
 	}
 	// Each run's copy its own, as two may fork one caller's at once:
@@ -98,4 +100,51 @@ func cutRecord(b []byte, whole bool) (record []byte, session string, tokens int6
 		return nil, "", 0
 	}
 	return b[start:end], session, tokens
+}
+
+// lastSaid is what the model said last in a Claude Code record: the text,
+// or thinking, of its last block.
+func lastSaid(record []byte) string {
+	said := ""
+	for line := range bytes.Lines(record) {
+		var entry struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &entry) != nil || entry.Type != "assistant" {
+			continue
+		}
+		var text string
+		if json.Unmarshal(entry.Message.Content, &text) == nil {
+			said = text
+			continue
+		}
+		var blocks []struct{ Type, Text, Thinking string }
+		_ = json.Unmarshal(entry.Message.Content, &blocks)
+		for _, b := range blocks {
+			switch b.Type {
+			case "text":
+				said = b.Text
+			case "thinking":
+				said = b.Thinking
+			}
+		}
+	}
+	return said
+}
+
+// turnSaid is what the model said last in turn, as lastSaid tells it.
+func turnSaid(turn *apppb.BridgeTurn) string {
+	items := turn.GetItems()
+	for i := len(items) - 1; i >= 0; i-- {
+		switch k := items[i].GetKind().(type) {
+		case *apppb.BridgeItem_Assistant:
+			return k.Assistant
+		case *apppb.BridgeItem_Thinking:
+			return k.Thinking.GetText()
+		}
+	}
+	return ""
 }

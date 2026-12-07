@@ -72,3 +72,22 @@ func TestRunsSeededFromOneCallerKeepCopiesOfTheirOwn(t *testing.T) {
 		t.Fatalf("copy %s: %q %v", both[1], b, err)
 	}
 }
+
+// A session's record seeds only its own conversation: not a subagent's
+// or a side request's, which the session's agent sends as its own.
+func TestSeedIsOnlyTheSessionsOwnConversation(t *testing.T) {
+	a := newEngine(t)
+	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+	record := `{"type":"user","sessionId":"` + id + `","message":{"content":"main task"}}` + "\n" +
+		`{"type":"assistant","sessionId":"` + id + `","message":{"content":[{"type":"text","text":"main answer"}]}}` + "\n"
+	caller := app.BridgeCaller{Session: "s", Seed: func(context.Context) (*apppb.BridgeSeed, error) {
+		return &apppb.BridgeSeed{Agent: "claude", Record: []byte(record), Whole: true}, nil
+	}}
+	for said, want := range map[string]bool{"main answer": true, "subagent answer": false} {
+		turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("task"), assistant(said), user("next")}}
+		var conv bridgeconv.Conversation
+		if _, ok := a.seedFrom(context.Background(), caller, &conv, turn, t.TempDir()); ok != want {
+			t.Errorf("conversation ending %q seeded: %v", said, ok)
+		}
+	}
+}
