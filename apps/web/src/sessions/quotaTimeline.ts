@@ -93,20 +93,42 @@ export interface Tick {
   ms: number;
 }
 
-// ticks are the axis's marks every step from a whole one, local time:
-// midnights every other day, or every other hour.
-export function ticks(axis: Axis, step: "days" | "hours"): Tick[] {
-  const every = step === "days" ? 2 * DAY : 2 * HOUR;
+// Steps marks may be apart, fewest first: in days, or in hours.
+const steps = { days: [1, 2, 4, 7], hours: [1, 2, 5] };
+
+// ticks are an axis's marks, from a whole day or hour, local time, as
+// many as fit on width pixels with labels label pixels wide: none so near
+// an end that it would be cut off, nor so near the middle that now's line
+// would cross it.
+export function ticks(axis: Axis, unit: "days" | "hours", width: number, label: number): Tick[] {
+  const length = unit === "days" ? DAY : HOUR;
+  // A label's width and a gap as wide as half of one.
+  const room = label * 1.5;
+  const every =
+    steps[unit].find((n) => ((n * length) / axis.span) * width >= room) ??
+    steps[unit][steps[unit].length - 1]!;
   const first = new Date(axis.start);
-  if (step === "days") first.setHours(0, 0, 0, 0);
+  if (unit === "days") first.setHours(0, 0, 0, 0);
   else first.setMinutes(0, 0, 0);
-  const out: Tick[] = [];
-  for (let ms = first.getTime(); ms <= axis.start + axis.span; ) {
-    if (ms >= axis.start) out.push({ at: at(axis, ms), ms });
-    const next = new Date(ms);
-    if (step === "days") next.setDate(next.getDate() + every / DAY);
-    else next.setHours(next.getHours() + every / HOUR);
-    ms = next.getTime();
+  const fits = (ms: number) => {
+    const x = at(axis, ms) * width;
+    return (
+      x >= label / 2 && x <= width - label / 2 && Math.abs(x - width / 2) >= room / 2 + label / 4
+    );
+  };
+  // Of the ways to start, the one that keeps most labels clear.
+  let out: Tick[] = [];
+  for (let phase = 0; phase < every; phase++) {
+    const marks: Tick[] = [];
+    const ms = new Date(first);
+    if (unit === "days") ms.setDate(ms.getDate() + phase);
+    else ms.setHours(ms.getHours() + phase);
+    while (ms.getTime() <= axis.start + axis.span) {
+      if (fits(ms.getTime())) marks.push({ at: at(axis, ms.getTime()), ms: ms.getTime() });
+      if (unit === "days") ms.setDate(ms.getDate() + every);
+      else ms.setHours(ms.getHours() + every);
+    }
+    if (marks.length > out.length) out = marks;
   }
   return out;
 }

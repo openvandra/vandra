@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useCallback, useRef, useState } from "react";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { NowLine } from "./QuotaBar.tsx";
 import { type Axis, ticks } from "./quotaTimeline.ts";
@@ -8,38 +9,37 @@ import { type Axis, ticks } from "./quotaTimeline.ts";
 export const quotaGrid =
   "grid grid-cols-[minmax(0,1fr)_7rem] sm:grid-cols-[12rem_minmax(0,1fr)_8rem] sm:grid-rows-[auto_auto_1fr]";
 
-// Too near an end, a mark's label would be cut off; too near the middle,
-// crossed by now's line.
-const inside = (at: number) => at > 0.04 && at < 0.96;
-const clear = (at: number) => Math.abs(at - 0.5) > 0.04;
+// A label's width, as wide as "12/14" or "04:00" in the axis's type.
+const labelWidth = 36;
 
-function Marks({ axis, step }: { axis: Axis; step: "days" | "hours" }) {
+function Marks({ axis, unit }: { axis: Axis; unit: "days" | "hours" }) {
+  const [width, setWidth] = useState(0);
+  const measured = useRef<ResizeObserver | null>(null);
+  const measure = useCallback((el: HTMLDivElement | null) => {
+    measured.current?.disconnect();
+    measured.current = null;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0));
+    observer.observe(el);
+    measured.current = observer;
+  }, []);
   const format = new Intl.DateTimeFormat(
     getMessageLocale(),
-    step === "days"
+    unit === "days"
       ? { month: "numeric", day: "numeric" }
       : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
   );
   return (
-    <div className="relative h-4">
-      {ticks(axis, step)
-        .filter((tick) => inside(tick.at))
-        .map(
-          (tick, i) =>
-            clear(tick.at) && (
-              <span
-                key={tick.ms}
-                // On a phone, every other one: there is room for no more.
-                className={cn(
-                  "absolute -translate-x-1/2 text-xs leading-4 text-muted-foreground tabular-nums rtl:translate-x-1/2",
-                  i % 2 === 1 && "max-sm:hidden",
-                )}
-                style={{ insetInlineStart: `${tick.at * 100}%` }}
-              >
-                {format.format(tick.ms)}
-              </span>
-            ),
-        )}
+    <div ref={measure} className="relative h-4">
+      {ticks(axis, unit, width, labelWidth).map((tick) => (
+        <span
+          key={tick.ms}
+          className="absolute -translate-x-1/2 text-xs leading-4 text-muted-foreground tabular-nums rtl:translate-x-1/2"
+          style={{ insetInlineStart: `${tick.at * 100}%` }}
+        >
+          {format.format(tick.ms)}
+        </span>
+      ))}
     </div>
   );
 }
@@ -67,8 +67,8 @@ export function QuotaAxes({ weeks, hours }: { weeks: Axis; hours: Axis }) {
             {t("quota.now")}
           </span>
         </span>
-        <Marks axis={weeks} step="days" />
-        <Marks axis={hours} step="hours" />
+        <Marks axis={weeks} unit="days" />
+        <Marks axis={hours} unit="hours" />
       </div>
       <div className="flex flex-col justify-end gap-1 pb-2">
         <Key className="bg-chart-1" label={t("quota.week")} />

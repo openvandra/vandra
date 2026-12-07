@@ -131,20 +131,6 @@ export function QuotaBoard({
     >
       <AgentAppPage
         title={title}
-        tabs={
-          tab &&
-          tabs.length > 1 && (
-            <Tabs value={tab.agent} onValueChange={(v) => setChosen(String(v))}>
-              <TabsList variant="line" rule>
-                {tabs.map((t) => (
-                  <TabsTrigger key={t.agent} value={t.agent}>
-                    {t.name}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          )
-        }
         footer={
           tab && (
             <QuotaTray
@@ -160,31 +146,48 @@ export function QuotaBoard({
         {!tab ? (
           empty
         ) : (
-          <div>
-            <QuotaAxes weeks={weeks} hours={hours} />
-            {tab.sources.map((source) => {
-              const movers = stillStaged.filter((key) => plan(key, source)?.ok);
-              return (
-                <QuotaSourceRow
-                  key={source.id}
-                  source={source}
-                  weeks={weeks}
-                  hours={hours}
-                  now={now}
-                  accepts={dragging !== undefined && plan(dragging, source)?.ok === true}
-                  onMoveHere={
-                    movers.length > 0
-                      ? () => {
-                          for (const key of movers) void go(key, source);
-                        }
-                      : undefined
-                  }
-                  chips={
-                    source.sessions.length > 0 && source.sessions.map((s) => chip(s, "source"))
-                  }
-                />
-              );
-            })}
+          <div className="flex flex-col gap-4">
+            {tabs.length > 1 && (
+              // The first tab's word on the page's start line, as a
+              // page's own tabs are.
+              <div className="[&_[data-slot=tabs-list]]:ps-0 [&_[data-slot=tabs-trigger]:first-child]:border-s-0 [&_[data-slot=tabs-trigger]:first-child]:ps-0">
+                <Tabs value={tab.agent} onValueChange={(v) => setChosen(String(v))}>
+                  <TabsList variant="line" rule>
+                    {tabs.map((t) => (
+                      <TabsTrigger key={t.agent} value={t.agent}>
+                        {t.name}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              </div>
+            )}
+            <div>
+              <QuotaAxes weeks={weeks} hours={hours} />
+              {tab.sources.map((source) => {
+                const movers = stillStaged.filter((key) => plan(key, source)?.ok);
+                return (
+                  <QuotaSourceRow
+                    key={source.id}
+                    source={source}
+                    weeks={weeks}
+                    hours={hours}
+                    now={now}
+                    accepts={dragging !== undefined && plan(dragging, source)?.ok === true}
+                    onMoveHere={
+                      movers.length > 0
+                        ? () => {
+                            for (const key of movers) void go(key, source);
+                          }
+                        : undefined
+                    }
+                    chips={
+                      source.sessions.length > 0 && source.sessions.map((s) => chip(s, "source"))
+                    }
+                  />
+                );
+              })}
+            </div>
           </div>
         )}
       </AgentAppPage>
