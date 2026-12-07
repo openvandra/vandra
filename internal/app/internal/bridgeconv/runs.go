@@ -79,9 +79,12 @@ type held[R Run] struct {
 	group   string
 	session string
 	busy    bool
-	used    time.Time
-	ready   chan struct{}
-	cancel  context.CancelFunc
+	// answering digests the request a busy run answers: the same again,
+	// as a requester retrying one it gave up on, waits for it.
+	answering string
+	used      time.Time
+	ready     chan struct{}
+	cancel    context.CancelFunc
 }
 
 // ErrClosed is a claim on Runs being closed.
@@ -98,6 +101,13 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 		return r, in, ErrClosed
 	}
 	now := time.Now()
+	answering := ownDigest(turn.GetItems())
+	for _, h := range t.runs {
+		if h.busy && h.group == group && h.answering == answering {
+			t.mu.Unlock()
+			return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, Msg: "the conversation is answering this request"}
+		}
+	}
 	var drop []*held[R]
 	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
 		dead := h.started && !h.busy && !h.run.Alive()
@@ -115,7 +125,7 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 			continue
 		}
 		if fits(h.run) {
-			h.busy, h.used = true, now
+			h.busy, h.used, h.answering = true, now, answering
 			t.mu.Unlock()
 			t.end(drop, false)
 			return h.run, in, nil
@@ -151,7 +161,7 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 	// Held while starting, so that it counts against Max.
 	startCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	slot := &held[R]{group: group, session: session, busy: true, used: now, ready: make(chan struct{}), cancel: cancel}
+	slot := &held[R]{group: group, session: session, busy: true, answering: answering, used: now, ready: make(chan struct{}), cancel: cancel}
 	defer close(slot.ready)
 	t.runs = append(t.runs, slot)
 	t.starting.Add(1)
@@ -227,7 +237,7 @@ func (t *Runs[R]) Release(r R, ok bool) {
 	t.mu.Lock()
 	for _, h := range t.runs {
 		if h.started && any(h.run) == any(r) {
-			h.busy, h.used = false, time.Now()
+			h.busy, h.used, h.answering = false, time.Now(), ""
 			if !ok {
 				t.remove(h)
 			}

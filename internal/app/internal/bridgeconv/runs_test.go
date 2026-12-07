@@ -52,3 +52,33 @@ func TestReleaseWaitsForStartingRunCleanup(t *testing.T) {
 		t.Fatalf("released run retained its conversation: %v", err)
 	}
 }
+
+// A request retried while it is still being answered waits for it, as
+// the requester is told, rather than having another run answer it again.
+func TestRetryOfARequestBeingAnsweredIsBusy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	runs := &Runs[*diskRun]{Max: 4}
+	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "synthetic"}}}}
+	starts := 0
+	start := func(context.Context) (*diskRun, Input, error) {
+		starts++
+		return &diskRun{path: filepath.Join(t.TempDir(), "run")}, Input{}, nil
+	}
+	fits := func(*diskRun) bool { return true }
+	first, _, err := runs.Claim(ctx, "group", "session", turn, fits, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refused *Refusal
+	if _, _, err := runs.Claim(ctx, "group", "session", turn, fits, start); !errors.As(err, &refused) ||
+		refused.Kind != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY || starts != 1 {
+		t.Fatalf("retry: %v, %d runs started", err, starts)
+	}
+	// Another conversation of the group is answered beside it.
+	other := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "another"}}}}
+	if _, _, err := runs.Claim(ctx, "group", "session", other, fits, start); err != nil || starts != 2 {
+		t.Fatalf("another conversation: %v, %d runs started", err, starts)
+	}
+	runs.Release(first, true)
+}
