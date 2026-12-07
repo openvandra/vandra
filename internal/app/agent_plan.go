@@ -49,7 +49,9 @@ func catalogPlanner(goos string, fetcher *agentcatalog.Fetcher, home string) pla
 			v.Version = "latest"
 		}
 		plan := plannedOperation{Version: v.Version}
-		if method.Script != "" {
+		update := op.GetAction() == apppb.AgentAction_AGENT_ACTION_UPDATE
+		// An update by the program itself needs no installer downloaded.
+		if method.Script != "" && (!update || agentcatalog.Names(method.Update, "{script}")) {
 			s, err := agentcatalog.DownloadScript(ctx, nil, goos, r.ID, method.Method)
 			if err != nil {
 				return plannedOperation{}, &agentops.Failure{Code: "exited", Message: err.Error()}
@@ -58,8 +60,8 @@ func catalogPlanner(goos string, fetcher *agentcatalog.Fetcher, home string) pla
 		}
 		var argv []string
 		var err error
-		if op.GetAction() == apppb.AgentAction_AGENT_ACTION_UPDATE {
-			v.Prefix = inst.GetPrefix()
+		if update {
+			v.Prefix, v.Program = inst.GetPrefix(), inst.GetPath()
 			argv, err = method.UpdateArgv(v)
 		} else {
 			if v.Prefix != "" {

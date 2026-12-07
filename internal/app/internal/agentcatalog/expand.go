@@ -2,6 +2,7 @@ package agentcatalog
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -15,6 +16,10 @@ type Vars struct {
 	Prefix string
 	// Script is the path of the vendor's installer DownloadScript wrote.
 	Script string
+	// Program is the path of the installation an update replaces, for a
+	// program that updates itself on request: that one is run, not
+	// whichever the search path finds first.
+	Program string
 }
 
 // InstallArgv is the argv that installs m's agent: Install, followed by
@@ -37,7 +42,7 @@ func (m Method) InstallArgv(v Vars) ([]string, error) {
 }
 
 // UpdateArgv is the argv that updates an installation of m's agent in
-// place; nil when the program updates itself.
+// place; nil when the program updates itself with no command to ask it.
 func (m Method) UpdateArgv(v Vars) ([]string, error) {
 	if len(m.Update) == 0 {
 		return nil, nil
@@ -51,10 +56,15 @@ func (m Method) UpdateArgv(v Vars) ([]string, error) {
 	return Expand(argv, v)
 }
 
+// Names says whether argv names variable, such as "{script}".
+func Names(argv []string, variable string) bool {
+	return slices.ContainsFunc(argv, func(arg string) bool { return strings.Contains(arg, variable) })
+}
+
 // Expand fills argv's variables from v, in one pass, so a value is never
 // read for variables. Every variable argv names must be set.
 func Expand(argv []string, v Vars) ([]string, error) {
-	vals := [][2]string{{"{package}", v.Package}, {"{version}", v.Version}, {"{prefix}", v.Prefix}, {"{script}", v.Script}}
+	vals := [][2]string{{"{package}", v.Package}, {"{version}", v.Version}, {"{prefix}", v.Prefix}, {"{script}", v.Script}, {"{program}", v.Program}}
 	var pairs []string
 	for _, x := range vals {
 		pairs = append(pairs, x[0], x[1])

@@ -29,6 +29,10 @@ var (
 	// files without elevation; neither elevates by itself.
 	shScript = []string{"bash", "{script}"}
 	psScript = []string{"powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "{script}"}
+	// A native program asked to update itself: the installation's own,
+	// which it replaces. Vandra runs agents non-interactively, which
+	// never updates them in the background.
+	selfUpdate = []string{"{program}", "update"}
 )
 
 // recipes is the shipped catalog. Each method is one its vendor documents.
@@ -39,20 +43,19 @@ var recipes = []Recipe{
 		Names:    []string{"claude"},
 		Version:  []string{"--version"},
 		Methods: []Method{
-			// The native installer puts it in ~/.local/bin and it updates
-			// itself in the background or on "claude update", following
-			// its release channel.
+			// The native installer puts it in ~/.local/bin; "claude update"
+			// updates it, following its release channel.
 			{
 				Method: native, Platforms: unix,
 				Script: "https://claude.ai/install.sh", ScriptHosts: claudeHosts,
-				Install: with(shScript, "{version}"),
-				Latest:  claudeLatest, Channels: claudeChannels,
+				Install: with(shScript, "{version}"), Update: selfUpdate,
+				Latest: claudeLatest, Channels: claudeChannels,
 			},
 			{
 				Method: native, Platforms: windows,
 				Script: "https://claude.ai/install.ps1", ScriptHosts: claudeHosts,
-				Install: with(psScript, "{version}"),
-				Latest:  claudeLatest, Channels: claudeChannels,
+				Install: with(psScript, "{version}"), Update: selfUpdate,
+				Latest: claudeLatest, Channels: claudeChannels,
 			},
 			withChannels(npmMethod("@anthropic-ai/claude-code", unix, "~/.local", needNPM)),
 			withChannels(npmMethod("@anthropic-ai/claude-code", windows, "", needNPM)),
@@ -93,19 +96,19 @@ var recipes = []Recipe{
 		Version:  []string{"--version"},
 		Methods: []Method{
 			// Its installer installs the newest release into the user's
-			// home and leaves one already installed alone; the installer
-			// says the program updates itself in the background.
+			// home and leaves one already installed alone; "agy update"
+			// updates it.
 			{
 				Method: native, Platforms: unix,
 				Script: "https://antigravity.google/cli/install.sh", ScriptHosts: agyHosts,
-				Install: shScript,
-				Latest:  agyManifest,
+				Install: shScript, Update: selfUpdate,
+				Latest: agyManifest,
 			},
 			{
 				Method: native, Platforms: windows,
 				Script: "https://antigravity.google/cli/install.ps1", ScriptHosts: agyHosts,
-				Install: psScript,
-				Latest:  agyManifest,
+				Install: psScript, Update: selfUpdate,
+				Latest: agyManifest,
 			},
 		},
 	},
@@ -116,19 +119,19 @@ var recipes = []Recipe{
 		Version:  []string{"--version"},
 		Methods: []Method{
 			// Its installer installs the newest release into the user's
-			// home and leaves one already installed alone; the installer
-			// says the program updates itself in the background.
+			// home and leaves one already installed alone; "agy update"
+			// updates it.
 			{
 				Method: native, Platforms: unix,
 				Script: "https://antigravity.google/cli/install.sh", ScriptHosts: agyHosts,
-				Install: shScript,
-				Latest:  agyManifest,
+				Install: shScript, Update: selfUpdate,
+				Latest: agyManifest,
 			},
 			{
 				Method: native, Platforms: windows,
 				Script: "https://antigravity.google/cli/install.ps1", ScriptHosts: agyHosts,
-				Install: psScript,
-				Latest:  agyManifest,
+				Install: psScript, Update: selfUpdate,
+				Latest: agyManifest,
 			},
 		},
 	},

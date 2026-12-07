@@ -49,7 +49,7 @@ func TestRecipesRunNothingThroughAShellOrElevated(t *testing.T) {
 					if len(argv) == 0 {
 						continue
 					}
-					v := Vars{Package: m.Package, Version: "1.2.3", Prefix: "/p", Script: "/tmp/x/install"}
+					v := Vars{Package: m.Package, Version: "1.2.3", Prefix: "/p", Script: "/tmp/x/install", Program: "/opt/agent"}
 					if _, err := Expand(argv, v); err != nil {
 						t.Errorf("%s %v: %v", r.ID, m.Method, err)
 					}

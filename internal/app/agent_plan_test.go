@@ -76,3 +76,32 @@ func TestCatalogPlannerRejectsOlderBunForOmp(t *testing.T) {
 		t.Fatalf("planned version = %q", got.Version)
 	}
 }
+
+// A native program is updated by asking that installation itself, not
+// another on the search path, and with no installer downloaded.
+func TestCatalogPlannerUpdatesANativeProgramWithItself(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	fetcher := &agentcatalog.Fetcher{GOOS: "linux", GOARCH: "amd64", Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("offline")
+	})}}
+	plan := catalogPlanner("linux", fetcher, home)
+	for _, id := range []string{"claude", "agy", "agy-acp"} {
+		recipe, _ := agentcatalog.Lookup("linux", id)
+		method, ok := methodFor(recipe, apppb.InstallMethod_INSTALL_METHOD_NATIVE)
+		if !ok {
+			t.Fatalf("%s has no native method", id)
+		}
+		program := filepath.Join(home, "synthetic", id)
+		inst := &apppb.AgentInstallation{Id: "i", Path: program, Method: apppb.InstallMethod_INSTALL_METHOD_NATIVE, Prefix: filepath.Dir(program)}
+		op := &apppb.AgentOperation{Agent: id, Action: apppb.AgentAction_AGENT_ACTION_UPDATE, Method: apppb.InstallMethod_INSTALL_METHOD_NATIVE}
+		got, err := plan(context.Background(), op, recipe, method, inst, t.TempDir())
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if strings.Join(got.Spec.Argv, " ") != program+" update" || got.Cleanup != nil {
+			t.Fatalf("%s: argv %q, installer downloaded %v", id, got.Spec.Argv, got.Cleanup != nil)
+		}
+	}
+}

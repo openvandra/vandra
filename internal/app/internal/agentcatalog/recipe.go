@@ -45,9 +45,10 @@ type Method struct {
 	ScriptHosts []string
 	// Install and Update are argv run directly, never through a shell, as
 	// the Node's user, without elevation. "{package}", "{version}",
-	// "{prefix}" and "{script}" stand for those of the operation, and
-	// each one named must be set. An empty Update means the program
-	// updates itself.
+	// "{prefix}", "{script}" and "{program}" stand for those of the
+	// operation, and each one named must be set. An empty Update means
+	// the program updates itself with no command to ask it; one that
+	// updates itself on request names "{program}".
 	Install, Update []string
 	// UserPrefix is the prefix under the user's home, such as
 	// "~/.local", it may install under instead of its usual place; empty
