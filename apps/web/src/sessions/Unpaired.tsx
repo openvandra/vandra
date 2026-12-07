@@ -132,8 +132,8 @@ export function Unpaired({
   // is found nearby, or once asked for; else it waits behind a quiet link.
   const two = starting || !listed;
   const openInApp = link !== undefined && read && !pair;
-  // Its rows, where the columns stand side by side: the headings, what was
-  // found, then the field level with Download, then the rest.
+  // Its rows, where the columns stand side by side: the headings, then
+  // what was found beside Download, the field, and the rest.
   const middle = listed || looks || openInApp;
   const row = middle
     ? { field: "@3xl:row-start-3", rest: "@3xl:row-start-4", divider: "@3xl:row-span-3" }
@@ -275,23 +275,21 @@ export function Unpaired({
             className={`${!two ? "hidden" : starting ? "flex @3xl:contents" : "hidden @3xl:contents"} w-full flex-col gap-6 border-t pt-8`}
           >
             <h2 className="font-medium @3xl:col-start-3 @3xl:row-start-1">{t("pair.start")}</h2>
-            <Button
-              size="lg"
-              variant={listed ? "outline" : "default"}
-              className={`h-11 @3xl:col-start-3 @3xl:justify-self-start ${row.field}`}
-              render={<a href={site} target="_blank" rel="noopener noreferrer" />}
-            >
-              {t("pair.download")}
-            </Button>
-            {starting && (
+            <div className="flex items-center gap-2 @3xl:col-start-3 @3xl:row-start-2">
               <Button
-                variant="ghost"
-                className={`@3xl:col-start-3 @3xl:justify-self-start ${row.rest}`}
-                onClick={() => setStarting(false)}
+                size="lg"
+                variant={listed ? "outline" : "default"}
+                className="h-11 flex-1 @3xl:flex-none"
+                render={<a href={site} target="_blank" rel="noopener noreferrer" />}
               >
-                {t("first.cancel")}
+                {t("pair.download")}
               </Button>
-            )}
+              {starting && (
+                <Button variant="ghost" size="lg" onClick={() => setStarting(false)}>
+                  {t("first.cancel")}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>
