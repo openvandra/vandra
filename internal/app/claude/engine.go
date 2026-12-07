@@ -31,9 +31,13 @@ func engineToolName(name string) string {
 	return name
 }
 
-// maxRuns bounds the Claude Codes kept answering bridged conversations:
-// the least recently used makes room, its session kept to resume.
-const maxRuns = 8
+// maxRuns bounds the Claude Codes kept answering bridged conversations,
+// each a process of 150 to 350 MB: 24, as many conversations as a
+// requester's agent and its subagents keep going at once, stay within a
+// small machine's memory beside its own work. Past them the least
+// recently used makes room: one between turns is resumed, the model's
+// cache still warm; one waiting on calls cannot be, and is ended last.
+const maxRuns = 24
 
 // engineVars keep a Claude Code answering for another agent from acting
 // on its own: no compaction of its own (the requester compacts), no calls
