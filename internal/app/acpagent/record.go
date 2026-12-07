@@ -33,6 +33,8 @@ const (
 	linePlan        = "plan"
 	lineStop        = "stop"
 	lineInterrupted = "interrupted"
+	// lineCompaction is where the agent compacted the session, as asked.
+	lineCompaction = "compaction"
 )
 
 // line is one entry of a session's transcript: what the agent said, as
@@ -139,6 +141,8 @@ func project(l line) ([]*apppb.Item, error) {
 		return stopItems(l), nil
 	case lineInterrupted:
 		it.Kind = &apppb.Item_Interruption{Interruption: &apppb.Interruption{}}
+	case lineCompaction:
+		it.Kind = &apppb.Item_Compaction{Compaction: &apppb.Compaction{}}
 	default:
 		return nil, fmt.Errorf("acpagent: unknown line kind %q", l.Kind)
 	}

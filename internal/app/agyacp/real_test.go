@@ -193,6 +193,22 @@ func TestRealAgy(t *testing.T) {
 		t.Fatalf("metered %+v", used)
 	}
 
+	// Its /compact is a compaction, after which how full it is is unknown.
+	if err := a.Compact(realCtx(t), s, &realOutput{}); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(files[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if !strings.Contains(lines[len(lines)-2], `"kind":"compaction"`) {
+		t.Fatalf("compacted to %s", strings.Join(lines, "\n"))
+	}
+	if u := a.Meter().Line([]byte(lines[len(lines)-1])); len(u) != 1 || u[0].Context >= 0 {
+		t.Fatalf("metered %+v", u)
+	}
+
 	// A command asks first, and runs once allowed.
 	target := filepath.Join(cwd, "out.txt")
 	out = &realOutput{asked: make(chan *apppb.Request, 4), option: "allow"}

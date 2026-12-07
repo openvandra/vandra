@@ -44,6 +44,9 @@ type recorder struct {
 	err        error
 	// level is one chosen while the turn ran, if any.
 	level string
+	// compaction is the line of the compaction the turn is, if it is one,
+	// written once it has ended.
+	compaction *line
 }
 
 func (r *recorder) setLevel(level string) {
@@ -257,6 +260,14 @@ func (r *recorder) finish() error {
 	return r.err
 }
 
+// compacting shows the turn as the compaction under id.
+func (r *recorder) compacting(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.compaction = &line{ID: id, At: now(), Kind: lineCompaction}
+	r.live(*r.compaction)
+}
+
 // prompt marks the turn's prompt sent: a cancel for a turn the agent
 // began by itself goes out before it, or not at all.
 func (r *recorder) prompt(id string) {
@@ -269,12 +280,20 @@ func (r *recorder) prompt(id string) {
 func (r *recorder) stop(res acp.PromptResponse, interrupted bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.compaction != nil && !interrupted && res.StopReason == acp.StopEndTurn {
+		r.write(*r.compaction)
+	}
 	if interrupted {
 		r.write(line{ID: newID(), At: now(), Kind: lineInterrupted})
 	}
 	if res.StopReason != "" {
 		res := res
-		r.write(line{ID: newID(), At: now(), Kind: lineStop, Stop: &res, Window: r.window, Used: r.used, Model: r.model, Cwd: r.cwd})
+		stop := line{ID: newID(), At: now(), Kind: lineStop, Stop: &res, Window: r.window, Used: r.used, Model: r.model, Cwd: r.cwd}
+		// What it held as it compacted is no measure of what it holds now.
+		if r.compaction != nil {
+			stop.Used = 0
+		}
+		r.write(stop)
 	}
 	return r.err
 }

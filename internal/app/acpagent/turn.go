@@ -19,6 +19,20 @@ const maxImages = acp.MaxMessage / 2
 // Turn runs one turn of s: on a new session of the agent's, or on the one
 // s is bound to, opened again where the program restarted.
 func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output) error {
+	return a.turn(ctx, s, prompt, out, false)
+}
+
+// CompactWith has the agent compact s by the command it offers for it,
+// as a turn of its own: shown as a compaction, and leaving how full the
+// context is unknown until the next turn.
+func (a *Agent) CompactWith(ctx context.Context, s app.SessionRef, out app.Output, command string) error {
+	if s.Native == "" {
+		return fmt.Errorf("%s: nothing to compact yet", a.cfg.Name)
+	}
+	return a.turn(ctx, s, app.Prompt{Text: command}, out, true)
+}
+
+func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output, compact bool) error {
 	if s.Provider != nil {
 		return fmt.Errorf("%s runs only on its own configuration", a.cfg.Name)
 	}
@@ -65,8 +79,11 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 			return err
 		}
 	}
-	if err := a.apply(ctx, p, id, s, out); err != nil {
-		return err
+	// A compaction takes no level: it runs nothing.
+	if !compact {
+		if err := a.apply(ctx, p, id, s, out); err != nil {
+			return err
+		}
 	}
 	rec.mu.Lock()
 	if a.ModelOption != "" {
@@ -75,7 +92,11 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	rec.cwd = s.Cwd
 	rec.mu.Unlock()
 	blocks, user := a.blocks(p, prompt)
-	rec.write(user)
+	if compact {
+		rec.compacting(user.ID)
+	} else {
+		rec.write(user)
+	}
 	rec.prompt(id)
 	out.Submitted()
 	res, err := p.p.Prompt(ctx, acp.PromptRequest{SessionID: id, Prompt: blocks})

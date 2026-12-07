@@ -146,6 +146,8 @@ func summary(items []*apppb.Item) string {
 			out = append(out, "usage")
 		case *apppb.Item_Interruption:
 			out = append(out, "interrupted")
+		case *apppb.Item_Compaction:
+			out = append(out, "compaction")
 		}
 	}
 	return strings.Join(out, " | ")
