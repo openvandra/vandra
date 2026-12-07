@@ -75,7 +75,12 @@ their target language.
   `internal/app/agy`, run `scripts/test-agy.sh`, which does the same for
   agy against a fake Gemini API. After changing `internal/app/acp`,
   `internal/app/acpagent` or `internal/app/omp`, run `scripts/test-omp.sh`,
-  which does the same for omp against a fake model.
+  which does the same for omp against a fake model. After changing how
+  agents are installed or updated (`internal/app/internal/agentcatalog`,
+  `internal/app/agent_plan.go`, `internal/app/agent_operations.go`), run
+  `scripts/test-agent-update.sh`: it updates older releases of real agents,
+  installed by their vendors' installers in Docker, with no account; it
+  needs the network to the vendors' download hosts.
 
 ## Web UI
 
