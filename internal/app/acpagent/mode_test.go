@@ -3,6 +3,7 @@ package acpagent
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +92,40 @@ func TestALevelChosenMidTurnTakesEffectAtOnce(t *testing.T) {
 	}
 	if err := a.SetPermission(ctx(t), s); !errors.Is(err, errNoTurn) {
 		t.Fatalf("set with no turn running: %v", err)
+	}
+}
+
+// An agent that keeps asking by the mode its turn began in, as Antigravity
+// does, has its edits allowed once a level that edits without asking is
+// chosen mid-turn; its commands are still asked of the person.
+func TestALevelChosenMidTurnAllowsWhatItAllows(t *testing.T) {
+	a := &Agent{Levels: []*apppb.PermissionLevel{
+		{Id: "ask", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
+		{Id: "edits", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
+	}}
+	out := &output{asked: make(chan *apppb.Request, 4), answer: func(*apppb.Request) app.Answer { return app.Answer{Option: "deny"} }}
+	r := newRecorder(a, io.Discard, out)
+	ask := func(kind string) string {
+		t.Helper()
+		o, err := r.permit(ctx(t), acp.RequestPermissionRequest{ToolCall: acp.SessionUpdate{ToolCallID: "c", Kind: &kind},
+			Options: []acp.PermissionOption{{OptionID: "allow", Kind: acp.AllowOnce}, {OptionID: "deny", Kind: acp.RejectOnce}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.OptionID
+	}
+	if got := ask("edit"); got != "deny" || len(out.asked) != 1 {
+		t.Fatalf("before a level was chosen: %q, asked %d", got, len(out.asked))
+	}
+	r.setLevel("edits")
+	if got := ask("edit"); got != "allow" || len(out.asked) != 1 {
+		t.Fatalf("an edit after edits was chosen: %q, asked %d", got, len(out.asked))
+	}
+	if got := ask("execute"); got != "deny" || len(out.asked) != 2 {
+		t.Fatalf("a command after edits was chosen: %q, asked %d", got, len(out.asked))
+	}
+	r.setLevel("ask")
+	if got := ask("edit"); got != "deny" || len(out.asked) != 3 {
+		t.Fatalf("an edit after ask was chosen again: %q, asked %d", got, len(out.asked))
 	}
 }

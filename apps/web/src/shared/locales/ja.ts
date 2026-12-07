@@ -1233,6 +1233,7 @@ export const ja = {
   "providers.save": "保存",
   "providers.models.count": "{n} 件のモデル",
   "permission.failed": "エージェントは権限を変更できませんでした：{error}",
+  "permission.nextMessage": "コマンドは次のメッセージから新しいレベルに従います",
   "draft.noAgent": "Node は会話を開始するためのエージェントを提供していません。",
   "session.send": "送信",
   "notice.done": "完了",

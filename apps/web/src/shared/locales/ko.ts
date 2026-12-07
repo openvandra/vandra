@@ -1216,6 +1216,7 @@ export const ko = {
   "providers.save": "저장",
   "providers.models.count": "모델 {n}개",
   "permission.failed": "에이전트가 권한을 변경하지 못했습니다: {error}",
+  "permission.nextMessage": "명령은 다음 메시지부터 새 수준을 따릅니다",
   "draft.noAgent": "이 Node에는 대화를 시작할 수 있는 에이전트가 없습니다.",
   "session.send": "보내기",
   "notice.done": "완료됨",

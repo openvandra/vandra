@@ -39,6 +39,14 @@ type recorder struct {
 	order     []string
 	window    int64
 	err       error
+	// level is one chosen while the turn ran, if any.
+	level string
+}
+
+func (r *recorder) setLevel(level string) {
+	r.mu.Lock()
+	r.level = level
+	r.mu.Unlock()
 }
 
 func newRecorder(a *Agent, w io.Writer, out app.Output) *recorder {
@@ -282,6 +290,12 @@ func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (
 		return acp.Outcome{}, nil
 	}
 	call := q.ToolCall
+	r.mu.Lock()
+	level := r.level
+	r.mu.Unlock()
+	if id := allowOnce(q); level != "" && id != "" && r.a.allows(level, call) {
+		return acp.Outcome{OptionID: id}, nil
+	}
 	p := &apppb.Permission{Tool: deref(call.Kind), Title: deref(call.Title), Detail: "**" + r.a.cfg.Name + "** asks to go on."}
 	if p.Tool == "" {
 		p.Tool = "tool"

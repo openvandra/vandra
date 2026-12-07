@@ -1191,6 +1191,7 @@ export const zhHans = {
   "providers.save": "保存",
   "providers.models.count": "{n} 个模型",
   "permission.failed": "Agent 无法更改权限：{error}",
+  "permission.nextMessage": "命令从下一条消息起按新档位",
   "draft.noAgent": "Node 不提供用于开始对话的 Agent。",
   "session.send": "发送",
   "notice.done": "已完成",

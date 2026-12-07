@@ -60,6 +60,7 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@/components/ui/message-scroller";
+import { toast } from "@/components/ui/toast";
 import { useSetFold } from "@/hooks/use-fold";
 import { noRows, useCollection, useLog } from "../node/hooks.ts";
 import type { KeptCommands, MessageFile, Unsent } from "../node/keptCommands.ts";
@@ -84,6 +85,7 @@ import { SentFollow } from "./endOnSend.ts";
 import { HandoffDialog } from "./HandoffDialog.tsx";
 import { useHandoffWelcome } from "./handoffWelcome.ts";
 import { ImageOverlay } from "./ImageOverlay.tsx";
+import { commandsWaitForNextMessage } from "./levelNotice.ts";
 import { MentionHere } from "./MentionLook.tsx";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
 import type { ModelChoice } from "./ModelPicker.tsx";
@@ -238,6 +240,11 @@ export function SessionView({
   const setPermission = async (level: string) => {
     const out = await commands.setPermission(session.id, level, session.permissionRevision);
     setPermissionError(out.accepted ? undefined : out.message);
+    if (
+      out.accepted &&
+      commandsWaitForNextMessage(session.agent, level, session.state === SessionState.RUNNING)
+    )
+      toast.add({ title: t("permission.nextMessage") });
   };
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();

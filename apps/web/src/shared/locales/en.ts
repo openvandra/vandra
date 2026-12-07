@@ -1215,6 +1215,7 @@ export const en = {
   "providers.save": "Save",
   "providers.models.count": "{n} models",
   "permission.failed": "The agent could not change its permissions: {error}",
+  "permission.nextMessage": "Commands follow the new level from your next message",
   "draft.noAgent": "The Node offers no agent to start a conversation with.",
   "session.send": "Send",
   "notice.done": "Finished",
