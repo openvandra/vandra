@@ -513,3 +513,24 @@ func TestAnInstallationIsCalledUpdatableOnlyWhereAnUpdateCanRun(t *testing.T) {
 		t.Fatalf("updatable %v", got)
 	}
 }
+
+// A program an update replaced in place, at the same path and target and
+// never asked its version, as a locate-only agent is, has updated.
+func TestAnUpdateReplacingTheProgramInPlaceSucceeds(t *testing.T) {
+	f, machine, in := newInstalling(t, "true")
+	program := func(fingerprint string) {
+		machine.mu.Lock()
+		defer machine.mu.Unlock()
+		machine.programs["alpha"] = []agentfind.Observation{{Installation: &apppb.AgentInstallation{
+			Id: alphaInst, Path: "/opt/bin/alpha", Target: "/opt/lib/node_modules/alpha/cli.js", Method: apppb.InstallMethod_INSTALL_METHOD_NPM,
+			Writable: true, Availability: apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE,
+		}, Fingerprint: fingerprint}}
+	}
+	program("cli.js 10 1")
+	f.app.mgr.reconcile(f.ctx)
+	in.before = func() { program("cli.js 12 2") }
+	if err := f.manage("agent.update", member, &apppb.UpdateAgent{OperationId: op1, Agent: "alpha", ExpectedRevision: 1, Installation: alphaInst}); err != nil {
+		t.Fatal(err)
+	}
+	f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_SUCCEEDED)
+}

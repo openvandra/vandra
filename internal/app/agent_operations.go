@@ -125,11 +125,20 @@ func unsupported(msg string) error { return &state.Rejection{Code: "unsupported"
 
 // installation is agent's installation id as last found; nil if none.
 func (m *manager) installation(agent, id string) *apppb.AgentInstallation {
+	if o := m.observation(agent, id); o != nil {
+		return o.Installation
+	}
+	return nil
+}
+
+// observation is agent's program of installation id as last found; nil
+// if none.
+func (m *manager) observation(agent, id string) *agentfind.Observation {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, o := range m.found[agent] {
+	for i, o := range m.found[agent] {
 		if o.Installation.GetId() == id {
-			return o.Installation
+			return &m.found[agent][i]
 		}
 	}
 	return nil
@@ -343,7 +352,7 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		fail("forbidden", "the device that asked is no longer one of the Network's")
 		return
 	}
-	c, r, method, inst, err := m.subject(ctx, op)
+	c, r, method, before, err := m.subject(ctx, op)
 	if err != nil {
 		fail("conflict", err.Error())
 		return
@@ -391,7 +400,7 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		return
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	plan, err := m.plan(ctx, op, r, method, inst, dir)
+	plan, err := m.plan(ctx, op, r, method, before.Installation, dir)
 	if err != nil && ctx.Err() != nil {
 		fail("canceled", "canceled before its installer ran")
 		return
@@ -438,7 +447,7 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	}
 	verify := context.WithoutCancel(ctx)
 	obs, err := m.find(verify, m.query(c))
-	if err != nil || !installed(op, inst, obs) {
+	if err != nil || !installed(op, before, obs) {
 		m.move(verify, op, apppb.AgentPhase_AGENT_PHASE_FAILED, "not_found", "the installer ended, but no new program of the agent was found")
 		return
 	}
@@ -450,30 +459,32 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 }
 
 // subject is what op acts on, as it is now: its agent's row, recipe and
-// method, and the installation an update replaces. It fails if the agent
-// changed since op was asked.
-func (m *manager) subject(ctx context.Context, op *apppb.AgentOperation) (*apppb.AgentConfig, agentcatalog.Recipe, agentcatalog.Method, *apppb.AgentInstallation, error) {
+// method, and the program an update replaces, none for an install. It
+// fails if the agent changed since op was asked.
+func (m *manager) subject(ctx context.Context, op *apppb.AgentOperation) (*apppb.AgentConfig, agentcatalog.Recipe, agentcatalog.Method, agentfind.Observation, error) {
 	var c *apppb.AgentConfig
+	var none agentfind.Observation
 	err := m.a.srv.Update(ctx, func(tx state.Tx) error {
 		var err error
 		c, err = changeable(tx, op.GetAgent(), op.GetRevision())
 		return err
 	})
 	if err != nil {
-		return nil, agentcatalog.Recipe{}, agentcatalog.Method{}, nil, err
+		return nil, agentcatalog.Recipe{}, agentcatalog.Method{}, none, err
 	}
 	r, _ := m.recipe(c.GetRecipe())
 	method, ok := methodFor(r, op.GetMethod())
 	if !ok {
-		return nil, r, method, nil, errors.New("its recipe no longer installs it that way")
+		return nil, r, method, none, errors.New("its recipe no longer installs it that way")
 	}
-	var inst *apppb.AgentInstallation
-	if op.GetAction() == apppb.AgentAction_AGENT_ACTION_UPDATE {
-		if inst = m.installation(op.GetAgent(), op.GetInstallation()); inst == nil {
-			return nil, r, method, nil, errors.New("the installation to update is gone")
-		}
+	if op.GetAction() != apppb.AgentAction_AGENT_ACTION_UPDATE {
+		return c, r, method, none, nil
 	}
-	return c, r, method, inst, nil
+	o := m.observation(op.GetAgent(), op.GetInstallation())
+	if o == nil {
+		return nil, r, method, none, errors.New("the installation to update is gone")
+	}
+	return c, r, method, *o, nil
 }
 
 // drain waits, op showing how many it waits on, until no turn holds a
@@ -556,7 +567,9 @@ func (a *App) taskedOf(ctx context.Context, agent string) int {
 
 // installed says obs, found after op's installer ended, hold what it
 // installed: an available program, for an update one other than before.
-func installed(op *apppb.AgentOperation, before *apppb.AgentInstallation, obs []agentfind.Observation) bool {
+// A program replaced in place, as agy replaces its own, keeps its target,
+// and one never asked its version has none: its fingerprint changes.
+func installed(op *apppb.AgentOperation, before agentfind.Observation, obs []agentfind.Observation) bool {
 	return slices.ContainsFunc(obs, func(o agentfind.Observation) bool {
 		in := o.Installation
 		if in.GetAvailability() != apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE {
@@ -565,7 +578,8 @@ func installed(op *apppb.AgentOperation, before *apppb.AgentInstallation, obs []
 		if op.GetAction() != apppb.AgentAction_AGENT_ACTION_UPDATE {
 			return true
 		}
-		return in.GetId() == before.GetId() && (in.GetVersion() != before.GetVersion() || in.GetTarget() != before.GetTarget())
+		was := before.Installation
+		return in.GetId() == was.GetId() && (o.Fingerprint != before.Fingerprint || in.GetVersion() != was.GetVersion() || in.GetTarget() != was.GetTarget())
 	})
 }
 
