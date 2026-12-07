@@ -3,21 +3,15 @@ package codex
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-const (
-	// maxRuns bounds the Codex threads kept answering bridged
-	// conversations; idle ones make room.
-	maxRuns = 8
-	// runIdle is how long a run waits for its conversation's next request,
-	// parked tool calls included, before it is ended.
-	runIdle = 15 * time.Minute
-)
+// maxRuns bounds the Codex threads kept answering bridged conversations;
+// the least recently used makes room.
+const maxRuns = 8
 
 // Serve answers through this user's Codex sign-in, parking the requester's
 // tool calls until the next bridged turn carries their results.
@@ -29,9 +23,9 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if who == "" {
 		who = caller.Node
 	}
-	key := bridgeconv.RunKey(who, providerID(p), turn)
+	group := bridgeconv.Group(who, providerID(p), turn)
 	settings := bridgeconv.Settings(turn)
-	r, input, err := a.bridgeRuns().Claim(ctx, key, caller.Session, turn,
+	r, input, err := a.bridgeRuns().Claim(ctx, group, caller.Session, turn,
 		func(r *run) bool { return r.settings == settings },
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
 			r, err := a.startRun(ctx, p, turn)
@@ -63,7 +57,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 		return err
 	}
 	ok := false
-	defer func() { a.bridgeRuns().Release(key, r, ok) }()
+	defer func() { a.bridgeRuns().Release(r, ok) }()
 	if err := r.give(ctx, input); err != nil {
 		return err
 	}
@@ -83,7 +77,7 @@ func (a *Agent) Release(_ context.Context, session string) error {
 }
 
 func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
-	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns, Idle: runIdle} })
+	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns} })
 	return a.runs
 }
 

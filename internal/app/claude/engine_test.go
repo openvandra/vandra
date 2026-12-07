@@ -60,10 +60,42 @@ func fakeEngine() {
 	cwd, _ := os.Getwd()
 	transcript := filepath.Join(os.Getenv(fakeProjectsEnv), projectFolder(cwd), session+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(transcript), 0o700)
+	// What the model reads, as Claude Code builds it from its transcript:
+	// each request to the model is logged whole, for tests to compare.
+	var history []string
 	messages, calls := 0, 0
 	if resume {
 		b, _ := os.ReadFile(transcript)
-		messages = strings.Count(string(b), "\n")
+		for line := range strings.Lines(string(b)) {
+			var m string
+			_ = json.Unmarshal([]byte(line), &m)
+			history = append(history, m)
+			if strings.HasPrefix(m, "user: ") {
+				messages++
+			}
+		}
+	}
+	record := func(m string) {
+		history = append(history, m)
+		if t, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			b, _ := json.Marshal(m)
+			_, _ = t.Write(append(b, '\n'))
+			_ = t.Close()
+		}
+	}
+	ask := func() {
+		if log := os.Getenv(fakeRequestsEnv); log != "" {
+			if f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				b, _ := json.Marshal(history)
+				_, _ = f.Write(append(b, '\n'))
+				_ = f.Close()
+			}
+		}
+	}
+	answer := func(text, stop, tool string) {
+		ask()
+		say(text, stop, tool)
+		record("assistant: " + text + " " + tool)
 	}
 	for in.Scan() {
 		var f struct {
@@ -98,7 +130,8 @@ func fakeEngine() {
 			if c := f.Response.Response.MCP.Result.Content; len(c) != 0 {
 				text = c[0].Text
 			}
-			say("got "+text, "end_turn", "")
+			record("result: " + text)
+			answer("got "+text, "end_turn", "")
 			emit(map[string]any{"type": "result", "subtype": "success", "modelUsage": map[string]any{"claude-fake": map[string]any{"contextWindow": fakeWindow}}})
 		case "user":
 			messages++
@@ -106,15 +139,11 @@ func fakeEngine() {
 			for _, c := range f.Message.Content {
 				text += c.Text
 			}
-			if t, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-				b, _ := json.Marshal(text)
-				_, _ = t.Write(append(b, '\n'))
-				_ = t.Close()
-			}
+			record("user: " + text)
 			if strings.Contains(text, "use the tool") {
 				calls++
-				id := fmt.Sprintf("toolu_%d", calls)
-				say("calling", "tool_use", id)
+				id := fmt.Sprintf("toolu_%d_%d", messages, calls)
+				answer("calling", "tool_use", id)
 				emit(map[string]any{"type": "control_request", "request_id": "mcp" + id, "request": map[string]any{
 					"subtype": "mcp_message", "server_name": "vandra", "message": map[string]any{
 						"jsonrpc": "2.0", "id": calls, "method": "tools/call",
@@ -159,7 +188,7 @@ func fakeEngine() {
 			if near && !late {
 				limits()
 			}
-			say(fmt.Sprintf("message %d", messages), "end_turn", "")
+			answer(fmt.Sprintf("message %d", messages), "end_turn", "")
 			if near && late {
 				limits()
 			}
@@ -171,8 +200,12 @@ func fakeEngine() {
 // fakeWindow is the context window the fake says its model has.
 const fakeWindow = 1000
 
-// fakeProjectsEnv tells the fake Claude Code where its projects are.
-const fakeProjectsEnv = "VANDRA_FAKE_PROJECTS"
+// fakeProjectsEnv tells the fake Claude Code where its projects are;
+// fakeRequestsEnv, if set, the file it logs what its model reads to.
+const (
+	fakeProjectsEnv = "VANDRA_FAKE_PROJECTS"
+	fakeRequestsEnv = "VANDRA_FAKE_REQUESTS"
+)
 
 func newEngine(t *testing.T) *Agent {
 	t.Helper()

@@ -3,23 +3,20 @@ package bridgeconv
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
 
-// RunKey names the run a turn goes on in: session's conversation, told
-// apart within the session by the id its agent sends and by its opening,
-// as an agent's subagents and side requests share its id. Model, effort,
-// system and tools are not in it: a run goes on with them changed.
-func RunKey(session, route string, turn *apppb.BridgeTurn) string {
-	var opening []byte
-	if len(turn.GetItems()) != 0 {
-		opening, _ = proto.MarshalOptions{Deterministic: true}.Marshal(turn.GetItems()[0])
-	}
-	return hash([]byte(session + "\x00" + route + "\x00" + turn.GetConversation() + "\x00" + hash(opening)))
+// Group names the runs a turn may go on in: session's, through route, of
+// the conversation its agent names. An agent's subagents and side requests
+// share that name, and often their opening too, as Claude Code opens each
+// with the same context: within a group, a turn goes on in the run whose
+// conversation it follows.
+func Group(session, route string, turn *apppb.BridgeTurn) string {
+	return hash([]byte(session + "\x00" + route + "\x00" + turn.GetConversation()))
 }
 
 // Refusal is a turn an engine turns away, told to the requester as kind.
@@ -59,21 +56,25 @@ type Run interface {
 	Close()
 }
 
-// Runs keeps an engine's runs by RunKey, at most Max of them, each ended
-// once Idle unused or once its session is released.
+// Runs keeps an engine's runs, at most Max of them: past that, the least
+// recently used makes room. A run is not ended for being idle; one ended
+// is the engine's to resume where it can.
 type Runs[R Run] struct {
-	Max  int
-	Idle time.Duration
+	Max int
 
 	mu       sync.Mutex
-	runs     map[string]*held[R]
+	runs     []*held[R]
 	closing  bool
 	starting sync.WaitGroup
+	// ending are runs being closed, by group, until they are: a run of the
+	// group starts only once they have, so that it may resume one.
+	ending map[string][]chan struct{}
 }
 
 type held[R Run] struct {
 	run     R
 	started bool
+	group   string
 	session string
 	busy    bool
 	used    time.Time
@@ -84,84 +85,92 @@ type held[R Run] struct {
 // ErrClosed is a claim on Runs being closed.
 var ErrClosed = errors.New("the engine is closing")
 
-// Claim holds busy the run of key that can go on with turn, if fits says
-// the live one takes it as asked, else starts one with start. In is what
+// Claim holds busy the run of group whose conversation turn goes on, if
+// fits says it takes it as asked, else starts one with start. In is what
 // the run is to be given.
-func (t *Runs[R]) Claim(ctx context.Context, key, session string, turn *apppb.BridgeTurn, fits func(R) bool,
+func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.BridgeTurn, fits func(R) bool,
 	start func(ctx context.Context) (R, Input, error)) (r R, in Input, err error) {
 	t.mu.Lock()
 	if t.closing {
 		t.mu.Unlock()
 		return r, in, ErrClosed
 	}
-	if t.runs == nil {
-		t.runs = map[string]*held[R]{}
-	}
 	now := time.Now()
-	var drop []R
-	for k, h := range t.runs {
-		if h.started && !h.busy && (now.Sub(h.used) > t.Idle || !h.run.Alive()) {
-			delete(t.runs, k)
-			drop = append(drop, h.run)
+	var drop []*held[R]
+	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
+		dead := h.started && !h.busy && !h.run.Alive()
+		if dead {
+			drop = append(drop, h)
 		}
-	}
-	h := t.runs[key]
-	if h != nil && h.busy {
-		t.mu.Unlock()
-		closeAll(drop)
-		return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, Msg: "the conversation is answering another request"}
-	}
-	if h != nil {
-		if in, ok := h.run.Conv().Follows(turn); ok && h.run.Alive() && fits(h.run) {
+		return dead
+	})
+	for i, h := range t.runs {
+		if !h.started || h.busy || h.group != group {
+			continue
+		}
+		in, ok := h.run.Conv().Follows(turn)
+		if !ok {
+			continue
+		}
+		if fits(h.run) {
 			h.busy, h.used = true, now
 			t.mu.Unlock()
-			closeAll(drop)
+			t.end(drop, false)
 			return h.run, in, nil
 		}
-		delete(t.runs, key)
-		drop = append(drop, h.run)
+		// Its conversation, asked otherwise now: a new run takes it on.
+		t.runs = slices.Delete(t.runs, i, i+1)
+		drop = append(drop, h)
+		break
 	}
 	if len(t.runs) >= t.Max {
-		oldest := ""
-		for k, h := range t.runs {
-			if h.started && !h.busy && (oldest == "" || h.used.Before(t.runs[oldest].used)) {
-				oldest = k
+		// The least recently used makes room; one between turns first, as
+		// it ends without losing its place, where one waiting on calls
+		// does not.
+		oldest := -1
+		waits := func(h *held[R]) bool { return len(h.run.Conv().Pending()) != 0 }
+		for i, h := range t.runs {
+			if !h.started || h.busy {
+				continue
+			}
+			if oldest < 0 || waits(t.runs[oldest]) && !waits(h) ||
+				waits(t.runs[oldest]) == waits(h) && h.used.Before(t.runs[oldest].used) {
+				oldest = i
 			}
 		}
-		if oldest == "" {
+		if oldest < 0 {
 			t.mu.Unlock()
-			closeAll(drop)
+			t.end(drop, false)
 			return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, Msg: "too many conversations are being answered"}
 		}
-		drop = append(drop, t.runs[oldest].run)
-		delete(t.runs, oldest)
+		drop = append(drop, t.runs[oldest])
+		t.runs = slices.Delete(t.runs, oldest, oldest+1)
 	}
-	// Held while starting, so that no second request starts one too.
+	// Held while starting, so that it counts against Max.
 	startCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	slot := &held[R]{session: session, busy: true, used: now, ready: make(chan struct{}), cancel: cancel}
+	slot := &held[R]{group: group, session: session, busy: true, used: now, ready: make(chan struct{}), cancel: cancel}
 	defer close(slot.ready)
-	t.runs[key] = slot
+	t.runs = append(t.runs, slot)
 	t.starting.Add(1)
+	ending := slices.Clone(t.ending[group])
 	t.mu.Unlock()
 	defer t.starting.Done()
-	// Ended before the next starts: a run resumed takes up where it was.
-	closeWait(drop)
+	t.end(drop, true)
+	for _, done := range ending {
+		<-done
+	}
 
 	r, in, err = start(startCtx)
 	t.mu.Lock()
-	current := t.runs[key] == slot
+	current := slices.Contains(t.runs, slot)
 	if err != nil {
-		if current {
-			delete(t.runs, key)
-		}
+		t.remove(slot)
 		t.mu.Unlock()
 		return r, in, err
 	}
 	if !current || t.closing {
-		if current {
-			delete(t.runs, key)
-		}
+		t.remove(slot)
 		t.mu.Unlock()
 		r.Close()
 		var zero R
@@ -172,16 +181,55 @@ func (t *Runs[R]) Claim(ctx context.Context, key, session string, turn *apppb.Br
 	return r, in, nil
 }
 
+func (t *Runs[R]) remove(h *held[R]) {
+	t.runs = slices.DeleteFunc(t.runs, func(x *held[R]) bool { return x == h })
+}
+
+// end closes runs, waiting for them where wait says; until they are
+// closed, runs of their groups wait to start.
+func (t *Runs[R]) end(drop []*held[R], wait bool) {
+	if len(drop) == 0 {
+		return
+	}
+	t.mu.Lock()
+	if t.ending == nil {
+		t.ending = map[string][]chan struct{}{}
+	}
+	dones := make([]chan struct{}, len(drop))
+	for i, h := range drop {
+		dones[i] = make(chan struct{})
+		t.ending[h.group] = append(t.ending[h.group], dones[i])
+	}
+	t.mu.Unlock()
+	var wg sync.WaitGroup
+	for i, h := range drop {
+		wg.Go(func() {
+			h.run.Close()
+			t.mu.Lock()
+			t.ending[h.group] = slices.DeleteFunc(t.ending[h.group], func(c chan struct{}) bool { return c == dones[i] })
+			if len(t.ending[h.group]) == 0 {
+				delete(t.ending, h.group)
+			}
+			t.mu.Unlock()
+			close(dones[i])
+		})
+	}
+	if wait {
+		wg.Wait()
+	}
+}
+
 // Release lets r go after a request; a request that did not end well ends
 // it.
-func (t *Runs[R]) Release(key string, r R, ok bool) {
+func (t *Runs[R]) Release(r R, ok bool) {
 	t.mu.Lock()
-	h := t.runs[key]
-	cur := h != nil && h.started && any(h.run) == any(r)
-	if cur {
-		h.busy, h.used = false, time.Now()
-		if !ok {
-			delete(t.runs, key)
+	for _, h := range t.runs {
+		if h.started && any(h.run) == any(r) {
+			h.busy, h.used = false, time.Now()
+			if !ok {
+				t.remove(h)
+			}
+			break
 		}
 	}
 	t.mu.Unlock()
@@ -193,21 +241,22 @@ func (t *Runs[R]) Release(key string, r R, ok bool) {
 // CloseSession ends session's runs, busy ones too: its requests are over.
 func (t *Runs[R]) CloseSession(session string) {
 	t.mu.Lock()
-	var drop []R
+	var drop []*held[R]
 	var starting []<-chan struct{}
-	for k, h := range t.runs {
-		if h.session == session {
-			delete(t.runs, k)
-			if h.started {
-				drop = append(drop, h.run)
-			} else {
-				h.cancel()
-				starting = append(starting, h.ready)
-			}
+	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
+		if h.session != session {
+			return false
 		}
-	}
+		if h.started {
+			drop = append(drop, h)
+		} else {
+			h.cancel()
+			starting = append(starting, h.ready)
+		}
+		return true
+	})
 	t.mu.Unlock()
-	closeWait(drop)
+	t.end(drop, true)
 	for _, ready := range starting {
 		<-ready
 	}
@@ -218,31 +267,17 @@ func (t *Runs[R]) CloseSession(session string) {
 func (t *Runs[R]) CloseAll() {
 	t.mu.Lock()
 	t.closing = true
-	var drop []R
+	var drop []*held[R]
 	for _, h := range t.runs {
 		if h.started {
-			drop = append(drop, h.run)
+			drop = append(drop, h)
 		}
 	}
 	t.runs = nil
 	t.mu.Unlock()
-	closeWait(drop)
+	t.end(drop, true)
 	t.starting.Wait()
 	t.mu.Lock()
 	t.closing = false
 	t.mu.Unlock()
-}
-
-func closeAll[R Run](runs []R) {
-	for _, r := range runs {
-		go r.Close()
-	}
-}
-
-func closeWait[R Run](runs []R) {
-	var wg sync.WaitGroup
-	for _, r := range runs {
-		wg.Go(r.Close)
-	}
-	wg.Wait()
 }

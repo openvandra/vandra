@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
@@ -32,14 +31,9 @@ func engineToolName(name string) string {
 	return name
 }
 
-const (
-	// maxRuns bounds the Claude Codes kept answering bridged conversations;
-	// idle ones make room.
-	maxRuns = 8
-	// runIdle is how long a run waits for its conversation's next request,
-	// parked tool calls included, before it is ended.
-	runIdle = 15 * time.Minute
-)
+// maxRuns bounds the Claude Codes kept answering bridged conversations:
+// the least recently used makes room.
+const maxRuns = 8
 
 // engineVars keep a Claude Code answering for another agent from acting
 // on its own: no compaction of its own (the requester compacts), no calls
@@ -80,9 +74,9 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if unlisted != nil {
 		return send(bridgeError(unlisted.Kind, unlisted.Error()))
 	}
-	key := bridgeconv.RunKey(who, providerKey(p), turn)
+	group := bridgeconv.Group(who, providerKey(p), turn)
 	settings := bridgeconv.Settings(turn)
-	r, input, err := a.bridgeRuns().Claim(ctx, key, caller.Session, turn,
+	r, input, err := a.bridgeRuns().Claim(ctx, group, caller.Session, turn,
 		func(r *run) bool { return r.settings == settings },
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
 			r, input, err := a.startRun(ctx, caller, p, turn, model)
@@ -99,7 +93,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 		return err
 	}
 	ok := false
-	defer func() { a.bridgeRuns().Release(key, r, ok) }()
+	defer func() { a.bridgeRuns().Release(r, ok) }()
 	if err := r.give(input); err != nil {
 		return err
 	}
@@ -124,7 +118,7 @@ func (a *Agent) Release(_ context.Context, session string) error {
 }
 
 func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
-	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns, Idle: runIdle} })
+	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns} })
 	return a.runs
 }
 

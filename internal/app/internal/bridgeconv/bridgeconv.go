@@ -65,6 +65,9 @@ type Conversation struct {
 	pending []string
 }
 
+// Pending are the calls of the last answer still to be answered.
+func (c *Conversation) Pending() []string { return c.pending }
+
 func said(it *apppb.BridgeItem) bool {
 	switch it.GetKind().(type) {
 	case *apppb.BridgeItem_Assistant, *apppb.BridgeItem_Thinking, *apppb.BridgeItem_Call:

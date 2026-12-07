@@ -23,7 +23,7 @@ func (r *diskRun) Close()              { _ = os.RemoveAll(r.path) }
 func TestReleaseWaitsForStartingRunCleanup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	runs := &Runs[*diskRun]{Max: 1, Idle: time.Minute}
+	runs := &Runs[*diskRun]{Max: 1}
 	path := filepath.Join(t.TempDir(), "conversation")
 	entered := make(chan struct{})
 	finished := make(chan error, 1)
