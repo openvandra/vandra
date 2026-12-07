@@ -44,10 +44,13 @@ func (a *App) usedBridge(session, node, agent string) {
 
 // releaseBridges tells the engines session used that it is done with them,
 // as its turn was stopped or failed or it was archived; forget also
-// removes the keys it was given.
+// removes the keys it was given and the records it keeps.
 func (a *App) releaseBridges(session string, forget bool) {
 	if forget {
 		a.forgetSessionKeys(session)
+		if s := a.recordStore(); s != nil {
+			s.Drop(session)
+		}
 	}
 	a.mu.Lock()
 	used := a.bridgeUsers[session]

@@ -100,6 +100,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 			seed := &apppb.BridgeSeed{}
 			return seed, proto.Unmarshal(b, seed)
 		}
+		caller.Records = channelRecords{ch}
 	}
 	err = e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
 		if record != nil {

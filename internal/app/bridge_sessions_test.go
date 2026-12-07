@@ -47,7 +47,7 @@ func TestBridgesTellTheEngineWhichSessionAsks(t *testing.T) {
 	}
 	// A Node speaks only for its own sessions.
 	var got *apppb.BridgeError
-	err = one.app.remoteBridge(one.ctx, twoNodes.self, &apppb.EngineOpen{Agent: "gate", Session: two.app.sessionURI(sidA)}, nil,
+	err = one.app.remoteBridge(one.ctx, twoNodes.self, &apppb.EngineOpen{Agent: "gate", Session: two.app.sessionURI(sidA)}, callerAnswers{},
 		&apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hi"}}}},
 		func(e *apppb.BridgeEvent) error {
 			got = e.GetError()

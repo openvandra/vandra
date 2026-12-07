@@ -764,6 +764,8 @@ type BridgeEvent struct {
 	//	*BridgeEvent_Error
 	//	*BridgeEvent_Model
 	//	*BridgeEvent_Seed
+	//	*BridgeEvent_Record
+	//	*BridgeEvent_Recall
 	Kind          isBridgeEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -878,6 +880,24 @@ func (x *BridgeEvent) GetSeed() bool {
 	return false
 }
 
+func (x *BridgeEvent) GetRecord() *BridgeRecord {
+	if x != nil {
+		if x, ok := x.Kind.(*BridgeEvent_Record); ok {
+			return x.Record
+		}
+	}
+	return nil
+}
+
+func (x *BridgeEvent) GetRecall() *BridgeRecall {
+	if x != nil {
+		if x, ok := x.Kind.(*BridgeEvent_Recall); ok {
+			return x.Recall
+		}
+	}
+	return nil
+}
+
 type isBridgeEvent_Kind interface {
 	isBridgeEvent_Kind()
 }
@@ -919,6 +939,20 @@ type BridgeEvent_Seed struct {
 	Seed bool `protobuf:"varint,8,opt,name=seed,proto3,oneof"`
 }
 
+type BridgeEvent_Record struct {
+	// record, before the stop that ends an answer, is what the engine's
+	// own agent added to its record of the conversation, for the caller
+	// to keep and give back; it is never passed on to the agent asking.
+	Record *BridgeRecord `protobuf:"bytes,9,opt,name=record,proto3,oneof"`
+}
+
+type BridgeEvent_Recall struct {
+	// recall, before anything else, asks the caller for the records it
+	// keeps of the conversation, which it answers with
+	// BridgeRecords; it is never passed on to the agent asking.
+	Recall *BridgeRecall `protobuf:"bytes,10,opt,name=recall,proto3,oneof"`
+}
+
 func (*BridgeEvent_Text) isBridgeEvent_Kind() {}
 
 func (*BridgeEvent_Thinking) isBridgeEvent_Kind() {}
@@ -934,6 +968,196 @@ func (*BridgeEvent_Error) isBridgeEvent_Kind() {}
 func (*BridgeEvent_Model) isBridgeEvent_Kind() {}
 
 func (*BridgeEvent_Seed) isBridgeEvent_Kind() {}
+
+func (*BridgeEvent_Record) isBridgeEvent_Kind() {}
+
+func (*BridgeEvent_Recall) isBridgeEvent_Kind() {}
+
+// BridgeRecord is a piece of an engine's agent's own record of a
+// conversation, for the caller to keep and give back to an engine of the
+// same agent, on any Node: its agent goes on from it as it was left, so
+// that the model reads what it read before. An engine takes back only a
+// record whose every entry is one its agent writes answering a bridge.
+type BridgeRecord struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the engine's agent's own session the record is of.
+	Session string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// offset is how much of the record comes before data.
+	Offset int64  `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	Data   []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// size and state, on the head, say what the record's first size bytes
+	// hold: state is the engine's own, of the conversation then. A piece
+	// that ends an answer carries the head.
+	Size          int64  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	State         []byte `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BridgeRecord) Reset() {
+	*x = BridgeRecord{}
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BridgeRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BridgeRecord) ProtoMessage() {}
+
+func (x *BridgeRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BridgeRecord.ProtoReflect.Descriptor instead.
+func (*BridgeRecord) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *BridgeRecord) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *BridgeRecord) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *BridgeRecord) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *BridgeRecord) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *BridgeRecord) GetState() []byte {
+	if x != nil {
+		return x.State
+	}
+	return nil
+}
+
+// BridgeRecall asks for the heads of the records kept, without session,
+// else for piece number piece of the record of session.
+type BridgeRecall struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Piece         int32                  `protobuf:"varint,2,opt,name=piece,proto3" json:"piece,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BridgeRecall) Reset() {
+	*x = BridgeRecall{}
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BridgeRecall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BridgeRecall) ProtoMessage() {}
+
+func (x *BridgeRecall) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BridgeRecall.ProtoReflect.Descriptor instead.
+func (*BridgeRecall) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *BridgeRecall) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *BridgeRecall) GetPiece() int32 {
+	if x != nil {
+		return x.Piece
+	}
+	return 0
+}
+
+// BridgeRecords answers a BridgeRecall: the heads, the most recently kept
+// first, or the piece asked, none where there is none.
+type BridgeRecords struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Records       []*BridgeRecord        `protobuf:"bytes,1,rep,name=records,proto3" json:"records,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BridgeRecords) Reset() {
+	*x = BridgeRecords{}
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BridgeRecords) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BridgeRecords) ProtoMessage() {}
+
+func (x *BridgeRecords) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BridgeRecords.ProtoReflect.Descriptor instead.
+func (*BridgeRecords) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *BridgeRecords) GetRecords() []*BridgeRecord {
+	if x != nil {
+		return x.Records
+	}
+	return nil
+}
 
 // BridgeSeed is the asking session's agent's own record of its
 // conversation, as the agent wrote it, for an engine of the same agent to
@@ -952,7 +1176,7 @@ type BridgeSeed struct {
 
 func (x *BridgeSeed) Reset() {
 	*x = BridgeSeed{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -964,7 +1188,7 @@ func (x *BridgeSeed) String() string {
 func (*BridgeSeed) ProtoMessage() {}
 
 func (x *BridgeSeed) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -977,7 +1201,7 @@ func (x *BridgeSeed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeSeed.ProtoReflect.Descriptor instead.
 func (*BridgeSeed) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{8}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *BridgeSeed) GetAgent() string {
@@ -1018,7 +1242,7 @@ type BridgeUsage struct {
 
 func (x *BridgeUsage) Reset() {
 	*x = BridgeUsage{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1030,7 +1254,7 @@ func (x *BridgeUsage) String() string {
 func (*BridgeUsage) ProtoMessage() {}
 
 func (x *BridgeUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1043,7 +1267,7 @@ func (x *BridgeUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeUsage.ProtoReflect.Descriptor instead.
 func (*BridgeUsage) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{9}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *BridgeUsage) GetInput() int64 {
@@ -1097,7 +1321,7 @@ type BridgeStop struct {
 
 func (x *BridgeStop) Reset() {
 	*x = BridgeStop{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1109,7 +1333,7 @@ func (x *BridgeStop) String() string {
 func (*BridgeStop) ProtoMessage() {}
 
 func (x *BridgeStop) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1122,7 +1346,7 @@ func (x *BridgeStop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeStop.ProtoReflect.Descriptor instead.
 func (*BridgeStop) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{10}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *BridgeStop) GetReason() BridgeStopReason {
@@ -1148,7 +1372,7 @@ type BridgeError struct {
 
 func (x *BridgeError) Reset() {
 	*x = BridgeError{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1160,7 +1384,7 @@ func (x *BridgeError) String() string {
 func (*BridgeError) ProtoMessage() {}
 
 func (x *BridgeError) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1173,7 +1397,7 @@ func (x *BridgeError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeError.ProtoReflect.Descriptor instead.
 func (*BridgeError) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{11}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *BridgeError) GetKind() BridgeErrorKind {
@@ -1234,7 +1458,7 @@ type EngineOpen struct {
 
 func (x *EngineOpen) Reset() {
 	*x = EngineOpen{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1246,7 +1470,7 @@ func (x *EngineOpen) String() string {
 func (*EngineOpen) ProtoMessage() {}
 
 func (x *EngineOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1259,7 +1483,7 @@ func (x *EngineOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineOpen.ProtoReflect.Descriptor instead.
 func (*EngineOpen) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{12}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *EngineOpen) GetAgent() string {
@@ -1296,7 +1520,7 @@ type ReleaseBridge struct {
 
 func (x *ReleaseBridge) Reset() {
 	*x = ReleaseBridge{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1308,7 +1532,7 @@ func (x *ReleaseBridge) String() string {
 func (*ReleaseBridge) ProtoMessage() {}
 
 func (x *ReleaseBridge) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1321,7 +1545,7 @@ func (x *ReleaseBridge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseBridge.ProtoReflect.Descriptor instead.
 func (*ReleaseBridge) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{13}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ReleaseBridge) GetAgent() string {
@@ -1348,7 +1572,7 @@ type ListEngines struct {
 
 func (x *ListEngines) Reset() {
 	*x = ListEngines{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1360,7 +1584,7 @@ func (x *ListEngines) String() string {
 func (*ListEngines) ProtoMessage() {}
 
 func (x *ListEngines) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1373,7 +1597,7 @@ func (x *ListEngines) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEngines.ProtoReflect.Descriptor instead.
 func (*ListEngines) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{14}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{17}
 }
 
 type Engines struct {
@@ -1390,7 +1614,7 @@ type Engines struct {
 
 func (x *Engines) Reset() {
 	*x = Engines{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1402,7 +1626,7 @@ func (x *Engines) String() string {
 func (*Engines) ProtoMessage() {}
 
 func (x *Engines) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1415,7 +1639,7 @@ func (x *Engines) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Engines.ProtoReflect.Descriptor instead.
 func (*Engines) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{15}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Engines) GetEngines() []*Engine {
@@ -1458,7 +1682,7 @@ type Engine struct {
 
 func (x *Engine) Reset() {
 	*x = Engine{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1470,7 +1694,7 @@ func (x *Engine) String() string {
 func (*Engine) ProtoMessage() {}
 
 func (x *Engine) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1483,7 +1707,7 @@ func (x *Engine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Engine.ProtoReflect.Descriptor instead.
 func (*Engine) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{16}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Engine) GetAgent() string {
@@ -1555,7 +1779,7 @@ type EngineWindow struct {
 
 func (x *EngineWindow) Reset() {
 	*x = EngineWindow{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1567,7 +1791,7 @@ func (x *EngineWindow) String() string {
 func (*EngineWindow) ProtoMessage() {}
 
 func (x *EngineWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1580,7 +1804,7 @@ func (x *EngineWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineWindow.ProtoReflect.Descriptor instead.
 func (*EngineWindow) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{17}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *EngineWindow) GetProvider() string {
@@ -1617,7 +1841,7 @@ type EngineProvider struct {
 
 func (x *EngineProvider) Reset() {
 	*x = EngineProvider{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1629,7 +1853,7 @@ func (x *EngineProvider) String() string {
 func (*EngineProvider) ProtoMessage() {}
 
 func (x *EngineProvider) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1642,7 +1866,7 @@ func (x *EngineProvider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineProvider.ProtoReflect.Descriptor instead.
 func (*EngineProvider) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{18}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *EngineProvider) GetId() string {
@@ -1689,7 +1913,7 @@ type OpenBridge struct {
 
 func (x *OpenBridge) Reset() {
 	*x = OpenBridge{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1701,7 +1925,7 @@ func (x *OpenBridge) String() string {
 func (*OpenBridge) ProtoMessage() {}
 
 func (x *OpenBridge) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1714,7 +1938,7 @@ func (x *OpenBridge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenBridge.ProtoReflect.Descriptor instead.
 func (*OpenBridge) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{19}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *OpenBridge) GetNode() string {
@@ -1755,7 +1979,7 @@ type BridgeOpened struct {
 
 func (x *BridgeOpened) Reset() {
 	*x = BridgeOpened{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1767,7 +1991,7 @@ func (x *BridgeOpened) String() string {
 func (*BridgeOpened) ProtoMessage() {}
 
 func (x *BridgeOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1780,7 +2004,7 @@ func (x *BridgeOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeOpened.ProtoReflect.Descriptor instead.
 func (*BridgeOpened) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{20}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BridgeOpened) GetProvider() string {
@@ -1834,7 +2058,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"BridgeTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x16\n" +
-	"\x06schema\x18\x03 \x01(\tR\x06schema\"\xe4\x02\n" +
+	"\x06schema\x18\x03 \x01(\tR\x06schema\"\xd2\x03\n" +
 	"\vBridgeEvent\x12\x14\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12;\n" +
 	"\bthinking\x18\x02 \x01(\v2\x1d.vandra.app.v1.BridgeThinkingH\x00R\bthinking\x123\n" +
@@ -1843,8 +2067,22 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x04stop\x18\x05 \x01(\v2\x19.vandra.app.v1.BridgeStopH\x00R\x04stop\x122\n" +
 	"\x05error\x18\x06 \x01(\v2\x1a.vandra.app.v1.BridgeErrorH\x00R\x05error\x12\x16\n" +
 	"\x05model\x18\a \x01(\tH\x00R\x05model\x12\x14\n" +
-	"\x04seed\x18\b \x01(\bH\x00R\x04seedB\x06\n" +
-	"\x04kind\"P\n" +
+	"\x04seed\x18\b \x01(\bH\x00R\x04seed\x125\n" +
+	"\x06record\x18\t \x01(\v2\x1b.vandra.app.v1.BridgeRecordH\x00R\x06record\x125\n" +
+	"\x06recall\x18\n" +
+	" \x01(\v2\x1b.vandra.app.v1.BridgeRecallH\x00R\x06recallB\x06\n" +
+	"\x04kind\"~\n" +
+	"\fBridgeRecord\x12\x18\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x16\n" +
+	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x03R\x04size\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\fR\x05state\">\n" +
+	"\fBridgeRecall\x12\x18\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
+	"\x05piece\x18\x02 \x01(\x05R\x05piece\"F\n" +
+	"\rBridgeRecords\x125\n" +
+	"\arecords\x18\x01 \x03(\v2\x1b.vandra.app.v1.BridgeRecordR\arecords\"P\n" +
 	"\n" +
 	"BridgeSeed\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
@@ -1941,7 +2179,7 @@ func file_vandra_app_v1_bridge_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_bridge_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_vandra_app_v1_bridge_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_vandra_app_v1_bridge_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_vandra_app_v1_bridge_proto_goTypes = []any{
 	(BridgeStopReason)(0),    // 0: vandra.app.v1.BridgeStopReason
 	(BridgeErrorKind)(0),     // 1: vandra.app.v1.BridgeErrorKind
@@ -1954,22 +2192,25 @@ var file_vandra_app_v1_bridge_proto_goTypes = []any{
 	(*BridgeImage)(nil),      // 8: vandra.app.v1.BridgeImage
 	(*BridgeTool)(nil),       // 9: vandra.app.v1.BridgeTool
 	(*BridgeEvent)(nil),      // 10: vandra.app.v1.BridgeEvent
-	(*BridgeSeed)(nil),       // 11: vandra.app.v1.BridgeSeed
-	(*BridgeUsage)(nil),      // 12: vandra.app.v1.BridgeUsage
-	(*BridgeStop)(nil),       // 13: vandra.app.v1.BridgeStop
-	(*BridgeError)(nil),      // 14: vandra.app.v1.BridgeError
-	(*EngineOpen)(nil),       // 15: vandra.app.v1.EngineOpen
-	(*ReleaseBridge)(nil),    // 16: vandra.app.v1.ReleaseBridge
-	(*ListEngines)(nil),      // 17: vandra.app.v1.ListEngines
-	(*Engines)(nil),          // 18: vandra.app.v1.Engines
-	(*Engine)(nil),           // 19: vandra.app.v1.Engine
-	(*EngineWindow)(nil),     // 20: vandra.app.v1.EngineWindow
-	(*EngineProvider)(nil),   // 21: vandra.app.v1.EngineProvider
-	(*OpenBridge)(nil),       // 22: vandra.app.v1.OpenBridge
-	(*BridgeOpened)(nil),     // 23: vandra.app.v1.BridgeOpened
-	(*ProviderLimits)(nil),   // 24: vandra.app.v1.ProviderLimits
-	(*Model)(nil),            // 25: vandra.app.v1.Model
-	(ProviderKind)(0),        // 26: vandra.app.v1.ProviderKind
+	(*BridgeRecord)(nil),     // 11: vandra.app.v1.BridgeRecord
+	(*BridgeRecall)(nil),     // 12: vandra.app.v1.BridgeRecall
+	(*BridgeRecords)(nil),    // 13: vandra.app.v1.BridgeRecords
+	(*BridgeSeed)(nil),       // 14: vandra.app.v1.BridgeSeed
+	(*BridgeUsage)(nil),      // 15: vandra.app.v1.BridgeUsage
+	(*BridgeStop)(nil),       // 16: vandra.app.v1.BridgeStop
+	(*BridgeError)(nil),      // 17: vandra.app.v1.BridgeError
+	(*EngineOpen)(nil),       // 18: vandra.app.v1.EngineOpen
+	(*ReleaseBridge)(nil),    // 19: vandra.app.v1.ReleaseBridge
+	(*ListEngines)(nil),      // 20: vandra.app.v1.ListEngines
+	(*Engines)(nil),          // 21: vandra.app.v1.Engines
+	(*Engine)(nil),           // 22: vandra.app.v1.Engine
+	(*EngineWindow)(nil),     // 23: vandra.app.v1.EngineWindow
+	(*EngineProvider)(nil),   // 24: vandra.app.v1.EngineProvider
+	(*OpenBridge)(nil),       // 25: vandra.app.v1.OpenBridge
+	(*BridgeOpened)(nil),     // 26: vandra.app.v1.BridgeOpened
+	(*ProviderLimits)(nil),   // 27: vandra.app.v1.ProviderLimits
+	(*Model)(nil),            // 28: vandra.app.v1.Model
+	(ProviderKind)(0),        // 29: vandra.app.v1.ProviderKind
 }
 var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
 	4,  // 0: vandra.app.v1.BridgeTurn.items:type_name -> vandra.app.v1.BridgeItem
@@ -1981,24 +2222,27 @@ var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
 	8,  // 6: vandra.app.v1.BridgeToolResult.images:type_name -> vandra.app.v1.BridgeImage
 	5,  // 7: vandra.app.v1.BridgeEvent.thinking:type_name -> vandra.app.v1.BridgeThinking
 	6,  // 8: vandra.app.v1.BridgeEvent.call:type_name -> vandra.app.v1.BridgeToolCall
-	12, // 9: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
-	13, // 10: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
-	14, // 11: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
-	0,  // 12: vandra.app.v1.BridgeStop.reason:type_name -> vandra.app.v1.BridgeStopReason
-	1,  // 13: vandra.app.v1.BridgeError.kind:type_name -> vandra.app.v1.BridgeErrorKind
-	2,  // 14: vandra.app.v1.BridgeError.reason:type_name -> vandra.app.v1.BridgeErrorReason
-	19, // 15: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
-	24, // 16: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
-	25, // 17: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
-	21, // 18: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
-	25, // 19: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
-	20, // 20: vandra.app.v1.Engine.windows:type_name -> vandra.app.v1.EngineWindow
-	26, // 21: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	15, // 9: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
+	16, // 10: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
+	17, // 11: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
+	11, // 12: vandra.app.v1.BridgeEvent.record:type_name -> vandra.app.v1.BridgeRecord
+	12, // 13: vandra.app.v1.BridgeEvent.recall:type_name -> vandra.app.v1.BridgeRecall
+	11, // 14: vandra.app.v1.BridgeRecords.records:type_name -> vandra.app.v1.BridgeRecord
+	0,  // 15: vandra.app.v1.BridgeStop.reason:type_name -> vandra.app.v1.BridgeStopReason
+	1,  // 16: vandra.app.v1.BridgeError.kind:type_name -> vandra.app.v1.BridgeErrorKind
+	2,  // 17: vandra.app.v1.BridgeError.reason:type_name -> vandra.app.v1.BridgeErrorReason
+	22, // 18: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
+	27, // 19: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
+	28, // 20: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
+	24, // 21: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
+	28, // 22: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
+	23, // 23: vandra.app.v1.Engine.windows:type_name -> vandra.app.v1.EngineWindow
+	29, // 24: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_bridge_proto_init() }
@@ -2024,15 +2268,17 @@ func file_vandra_app_v1_bridge_proto_init() {
 		(*BridgeEvent_Error)(nil),
 		(*BridgeEvent_Model)(nil),
 		(*BridgeEvent_Seed)(nil),
+		(*BridgeEvent_Record)(nil),
+		(*BridgeEvent_Recall)(nil),
 	}
-	file_vandra_app_v1_bridge_proto_msgTypes[9].OneofWrappers = []any{}
+	file_vandra_app_v1_bridge_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_bridge_proto_rawDesc), len(file_vandra_app_v1_bridge_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   21,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

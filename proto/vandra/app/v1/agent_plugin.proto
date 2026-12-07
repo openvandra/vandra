@@ -103,11 +103,14 @@ import "vandra/app/v1/bridge.proto";
 // While it serves another agent's turn (the model bridge), the plugin
 // calls the Node's methods for it, giving the call's "out": for each event
 // it sends, for what it sees of its plan's limits, and, when the turn is
-// seedable, for the asking session's own record:
+// seedable, for the asking session's own record, and, when the caller
+// keeps records, to have one kept and to get them back:
 //
 //   output/bridge         PluginBridgeEvent, PluginEmpty
 //   output/bridge-limits  PluginLimits, PluginEmpty
 //   output/bridge-seed    PluginOut, BridgeSeed
+//   output/bridge-keep    PluginBridgeKeep, PluginEmpty
+//   output/bridge-recall  PluginBridgeRecall, BridgeRecords
 //
 // Once the Node has called "woken" the plugin reports each session that
 // begins a turn on its own, and once it has called "prune" the plugin
@@ -561,6 +564,21 @@ message PluginServe {
   // seedable says the plugin may ask output/bridge-seed, PluginOut and
   // BridgeSeed, for the session's agent's own record.
   bool seedable = 6;
+  // keeps says the caller keeps the engine's records: the plugin may ask
+  // output/bridge-keep and output/bridge-recall.
+  bool keeps = 7;
+}
+
+// PluginBridgeKeep has the caller keep a piece of a record.
+message PluginBridgeKeep {
+  string out = 1;
+  BridgeRecord record = 2;
+}
+
+// PluginBridgeRecall asks for the records kept, as BridgeRecall does.
+message PluginBridgeRecall {
+  string out = 1;
+  BridgeRecall recall = 2;
 }
 
 // PluginRelease ends the runs answering session's conversations.

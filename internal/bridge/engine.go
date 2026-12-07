@@ -31,6 +31,9 @@ type BridgeCaller struct {
 	// Seed, if set, gives that session's agent's own record of the
 	// conversation, for an engine of the same agent to go on from.
 	Seed func(ctx context.Context) (*apppb.BridgeSeed, error)
+	// Records, if set, keeps the engine's agent's own records of the
+	// conversation with the caller, and gives them back.
+	Records RecordStore
 	// Limits, if set, keeps what the engine saw of its plan's limits
 	// while answering.
 	Limits func(ctx context.Context, windows []*apppb.LimitWindow) error

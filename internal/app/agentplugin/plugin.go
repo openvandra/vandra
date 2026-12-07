@@ -301,9 +301,10 @@ func (p *Plugin) withOut(out app.Output) (string, func()) {
 // served is a served turn as the plugin reaches it: where its events go,
 // its caller's seed, and where what it saw of its plan's limits is kept.
 type served struct {
-	send   func(*apppb.BridgeEvent) error
-	seed   func(context.Context) (*apppb.BridgeSeed, error)
-	limits func(context.Context, []*apppb.LimitWindow) error
+	send    func(*apppb.BridgeEvent) error
+	seed    func(context.Context) (*apppb.BridgeSeed, error)
+	limits  func(context.Context, []*apppb.LimitWindow) error
+	records app.RecordStore
 }
 
 // withBridge registers a served turn, under the id returned, until done is
@@ -476,10 +477,10 @@ func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task strin
 }
 
 func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
-	id, done := p.withBridge(served{send, caller.Seed, caller.Limits})
+	id, done := p.withBridge(served{send, caller.Seed, caller.Limits, caller.Records})
 	defer done()
 	return p.call(ctx, "serve", &apppb.PluginServe{Out: id, Caller: caller.Node, Session: caller.Session,
-		Provider: providerOut(pr), Turn: turn, Seedable: caller.Seed != nil}, nil)
+		Provider: providerOut(pr), Turn: turn, Seedable: caller.Seed != nil, Keeps: caller.Records != nil}, nil)
 }
 
 func (p *Plugin) Release(ctx context.Context, session string) error {
@@ -673,6 +674,28 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, fmt.Errorf("agentplugin: no seed for %q", head.GetOut())
 		}
 		return v.(served).seed(ctx)
+	}
+	if method == "output/bridge-keep" {
+		var in apppb.PluginBridgeKeep
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		v, ok := p.bridges.Load(in.GetOut())
+		if !ok || v.(served).records == nil {
+			return nil, fmt.Errorf("agentplugin: no records for %q", in.GetOut())
+		}
+		return nil, v.(served).records.Keep(ctx, in.GetRecord())
+	}
+	if method == "output/bridge-recall" {
+		var in apppb.PluginBridgeRecall
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		v, ok := p.bridges.Load(in.GetOut())
+		if !ok || v.(served).records == nil {
+			return nil, fmt.Errorf("agentplugin: no records for %q", in.GetOut())
+		}
+		return v.(served).records.Recall(ctx, in.GetRecall())
 	}
 	if method == "output/bridge-limits" {
 		var in apppb.PluginLimits

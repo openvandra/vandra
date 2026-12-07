@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
 
 	"github.com/Bowl42/keywire/go"
@@ -21,10 +22,18 @@ const bridgeChannel = "bridge.turn"
 // being the largest.
 const maxBridgeEvent = 8 << 20
 
-// remoteBridge has the agent open names on node answer turn, giving it
-// seed's record if it asks.
+// callerAnswers are what a caller answers an engine's asks with: its
+// agent's own record, and the records it keeps of the engine's; either
+// nil for none.
+type callerAnswers struct {
+	seed    func(context.Context) (*apppb.BridgeSeed, error)
+	records bridge.RecordStore
+}
+
+// remoteBridge has the agent open names on node answer turn, answering
+// what it asks with answers.
 func (a *App) remoteBridge(ctx context.Context, node keywire.NodeID, open *apppb.EngineOpen,
-	seed func(context.Context) (*apppb.BridgeSeed, error), turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	answers callerAnswers, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	fail := func(err error) error {
 		var f *state.Failure
 		if errors.As(err, &f) && (f.Code == "forbidden" || f.Code == "refused") {
@@ -36,10 +45,10 @@ func (a *App) remoteBridge(ctx context.Context, node keywire.NodeID, open *apppb
 	if err != nil {
 		return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the Node answering this bridge cannot be reached: "+err.Error()))
 	}
-	return exchangeBridge(ctx, c, open, seed, turn, send, fail)
+	return exchangeBridge(ctx, c, open, answers, turn, send, fail)
 }
 
-func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen, seed func(context.Context) (*apppb.BridgeSeed, error), turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen, answers callerAnswers, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
 	head, err := proto.Marshal(open)
 	if err != nil {
 		return err
@@ -73,7 +82,23 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 			return fail(err)
 		}
 		if e.GetSeed() {
-			if err := sendSeed(ctx, ch, seed); err != nil {
+			if err := sendSeed(ctx, ch, answers.seed); err != nil {
+				return fail(err)
+			}
+			continue
+		}
+		if rec := e.GetRecord(); rec != nil {
+			// Kept where it can be: an engine whose record is not kept
+			// starts its next run anew.
+			if answers.records != nil {
+				if err := answers.records.Keep(ctx, rec); err != nil {
+					slog.Warn("bridge record not kept", "err", err)
+				}
+			}
+			continue
+		}
+		if r := e.GetRecall(); r != nil {
+			if err := sendRecords(ctx, ch, answers.records, r); err != nil {
 				return fail(err)
 			}
 			continue
@@ -94,4 +119,22 @@ func (a *App) networkNode(peer keywire.Peer) bool {
 		return false
 	}
 	return slices.ContainsFunc(a.Nodes.Others(), func(n NodeInfo) bool { return n.ID == peer.Node })
+}
+
+// sendRecords answers an engine's recall on ch with what records keeps.
+func sendRecords(ctx context.Context, ch state.Channel, records bridge.RecordStore, r *apppb.BridgeRecall) error {
+	got := &apppb.BridgeRecords{}
+	if records != nil {
+		var err error
+		if got, err = records.Recall(ctx, r); err != nil {
+			// What cannot be read is as none kept: the engine starts anew.
+			slog.Warn("bridge records not read", "err", err)
+			got = &apppb.BridgeRecords{}
+		}
+	}
+	b, err := proto.Marshal(got)
+	if err != nil {
+		return err
+	}
+	return bridge.WriteChunked(ctx, ch, b)
 }

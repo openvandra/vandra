@@ -70,7 +70,7 @@ func TestExitProviderSecretNeverLeavesHost(t *testing.T) {
 		check(b, err)
 	}
 	for _, provider := range []string{relay, onward, ""} {
-		err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate", Provider: provider}, nil, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error { b, err := proto.Marshal(e); check(b, err); return nil }, func(err error) error { check(nil, err); return err })
+		err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate", Provider: provider}, callerAnswers{}, &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error { b, err := proto.Marshal(e); check(b, err); return nil }, func(err error) error { check(nil, err); return err })
 		check(nil, err)
 		if provider == relay && err != nil {
 			t.Fatal(err)

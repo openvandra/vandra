@@ -204,7 +204,7 @@ func TestExitUnlistedModelRefused(t *testing.T) {
 	for _, model := range []string{"synthetic-model", "unlisted-model"} {
 		text := ""
 		var refused *apppb.BridgeError
-		err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, nil, &apppb.BridgeTurn{Model: model, Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error {
+		err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, callerAnswers{}, &apppb.BridgeTurn{Model: model, Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error {
 			text += e.GetText()
 			if e.GetError() != nil {
 				refused = e.GetError()
@@ -264,7 +264,7 @@ func TestExitHiddenAndUnknownOwnModelsRefused(t *testing.T) {
 			kp, share, _ := f.redeem(t)
 			cl := f.client(t, kp, share)
 			text := ""
-			err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, nil, &apppb.BridgeTurn{Model: "synthetic-model", Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error { text += e.GetText(); return nil }, func(err error) error { return err })
+			err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, callerAnswers{}, &apppb.BridgeTurn{Model: "synthetic-model", Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}, func(e *apppb.BridgeEvent) error { text += e.GetText(); return nil }, func(err error) error { return err })
 			mustRefuseExit(t, err)
 			if text != "" {
 				t.Fatal("hidden or unknown model ran")
