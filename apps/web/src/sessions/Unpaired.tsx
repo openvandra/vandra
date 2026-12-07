@@ -129,8 +129,15 @@ export function Unpaired({
   const looks = searching || answer?.kind === "nearby";
   const listed = choices.length > 0;
   // Starting a Network stands beside joining on a wide page while nothing
-  // is found nearby; else it waits behind a quiet link.
-  const split = starting ? "flex" : listed ? "hidden" : "hidden @3xl:flex";
+  // is found nearby, or once asked for; else it waits behind a quiet link.
+  const two = starting || !listed;
+  const openInApp = link !== undefined && read && !pair;
+  // Its rows, where the columns stand side by side: the headings, what was
+  // found, then the field level with Download, then the rest.
+  const middle = listed || looks || openInApp;
+  const row = middle
+    ? { field: "@3xl:row-start-3", rest: "@3xl:row-start-4", divider: "@3xl:row-span-3" }
+    : { field: "@3xl:row-start-2", rest: "@3xl:row-start-3", divider: "@3xl:row-span-2" };
   return (
     <main
       className={`${brandPalette} ${styles.scene} @container h-dvh overflow-y-auto bg-background`}
@@ -160,105 +167,128 @@ export function Unpaired({
             </>
           )}
         </div>
-        <div className="flex w-full max-w-sm flex-col gap-8 @3xl:w-auto @3xl:max-w-none @3xl:flex-row @3xl:items-start @3xl:gap-12">
-          <div className="flex w-full flex-col gap-6 @3xl:w-96">
-            <h2 className={`${split} font-medium`}>{t("pair.join")}</h2>
-            {choices.length ? (
-              // One for each Node: knocking on it joins its Network.
-              <ul
-                className={`flex flex-wrap justify-center gap-4 ${starting || !listed ? "@3xl:justify-start" : ""}`}
-              >
-                {choices.map(({ node, label }, i) => (
-                  <li key={hex(node.key)} className={styles.pop}>
-                    <button
-                      type="button"
-                      title={node.networkName}
-                      className={`${styles.wiggles} flex w-36 flex-col items-center gap-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50`}
-                      onClick={() => knock(node)}
+        <div
+          className={`flex w-full max-w-sm flex-col gap-8 ${two ? "@3xl:grid @3xl:max-w-column @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @3xl:items-start @3xl:gap-x-12 @3xl:gap-y-6" : ""}`}
+        >
+          <div className={`flex w-full flex-col gap-6 ${two ? "@3xl:contents" : ""}`}>
+            <h2
+              className={`${starting ? "block" : listed ? "hidden" : "hidden @3xl:block"} @3xl:col-start-1 @3xl:row-start-1 font-medium`}
+            >
+              {t("pair.join")}
+            </h2>
+            {middle && (
+              <div className="flex flex-col gap-6 @3xl:col-start-1 @3xl:row-start-2">
+                {choices.length ? (
+                  // One for each Node: knocking on it joins its Network.
+                  <ul className="flex flex-wrap justify-center gap-4">
+                    {choices.map(({ node, label }, i) => (
+                      <li key={hex(node.key)} className={styles.pop}>
+                        <button
+                          type="button"
+                          title={node.networkName}
+                          className={`${styles.wiggles} flex w-36 flex-col items-center gap-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50`}
+                          onClick={() => knock(node)}
+                        >
+                          <DoodleBox
+                            width={144}
+                            height={96}
+                            seed={i + 7}
+                            draw
+                            className={styles.wiggle}
+                          >
+                            <HugeiconsIcon icon={ComputerIcon} size={32} strokeWidth={2} />
+                          </DoodleBox>
+                          <span className="max-w-full truncate font-medium">{label}</span>
+                          {node.here && (
+                            <span className="text-muted-foreground text-sm">{t("pair.here")}</span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  looks && (
+                    <div
+                      className="flex items-center gap-2 text-muted-foreground text-sm"
+                      role="status"
                     >
-                      <DoodleBox
-                        width={144}
-                        height={96}
-                        seed={i + 7}
-                        draw
-                        className={styles.wiggle}
-                      >
-                        <HugeiconsIcon icon={ComputerIcon} size={32} strokeWidth={2} />
-                      </DoodleBox>
-                      <span className="max-w-full truncate font-medium">{label}</span>
-                      {node.here && (
-                        <span className="text-muted-foreground text-sm">{t("pair.here")}</span>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              looks && (
-                <div
-                  className="flex items-center gap-2 text-muted-foreground text-sm"
-                  role="status"
+                      <BrandWait phase={lookingPhase} size={24} />
+                      {t("first.looking")}
+                    </div>
+                  )
+                )}
+                {openInApp && (
+                  <Button variant="outline" render={<a href={link} />}>
+                    {t("link.openInApp")}
+                  </Button>
+                )}
+              </div>
+            )}
+            <div className={`@3xl:col-start-1 ${row.field}`}>
+              <PairField
+                input={input}
+                onScan={pair && (() => pair("scan"))}
+                onFind={finding === "offer" && !asked ? () => setAsked(true) : undefined}
+                finding={finding === "offer" && asked && !local.answered}
+              />
+            </div>
+            <div className={`flex flex-col gap-6 empty:hidden @3xl:col-start-1 ${row.rest}`}>
+              <OIDCPairing target={oidc ?? input.ownOIDC} />
+              {relay && (
+                <p role="status" className="text-muted-foreground text-sm">
+                  {answer?.kind === "refused"
+                    ? t("relays.refused", { origin: location.origin })
+                    : answer?.kind === "unreachable"
+                      ? t("relays.unreachable")
+                      : t("pair.relay", { host: new URL(relay).host })}
+                </p>
+              )}
+              {finding === "offer" && asked && local.answered && !local.nodes.length && (
+                <p role="status" className="text-muted-foreground text-sm">
+                  {t("pair.notHere")}
+                </p>
+              )}
+              {finding === "blocked" && (
+                <p role="status" className="text-muted-foreground text-sm">
+                  {t("pair.localBlocked")}
+                </p>
+              )}
+              {!starting && (
+                <Button
+                  variant="link"
+                  className={`self-center text-muted-foreground ${listed ? "" : "@3xl:hidden"}`}
+                  onClick={() => setStarting(true)}
                 >
-                  <BrandWait phase={lookingPhase} size={24} />
-                  {t("first.looking")}
-                </div>
-              )
-            )}
-            {link !== undefined && read && !pair && (
-              <Button variant="outline" render={<a href={link} />}>
-                {t("link.openInApp")}
-              </Button>
-            )}
-            <PairField
-              input={input}
-              onScan={pair && (() => pair("scan"))}
-              onFind={finding === "offer" && !asked ? () => setAsked(true) : undefined}
-              finding={finding === "offer" && asked && !local.answered}
-            />
-            <OIDCPairing target={oidc ?? input.ownOIDC} />
-            {relay && (
-              <p role="status" className="text-muted-foreground text-sm">
-                {answer?.kind === "refused"
-                  ? t("relays.refused", { origin: location.origin })
-                  : answer?.kind === "unreachable"
-                    ? t("relays.unreachable")
-                    : t("pair.relay", { host: new URL(relay).host })}
-              </p>
-            )}
-            {finding === "offer" && asked && local.answered && !local.nodes.length && (
-              <p role="status" className="text-muted-foreground text-sm">
-                {t("pair.notHere")}
-              </p>
-            )}
-            {finding === "blocked" && (
-              <p role="status" className="text-muted-foreground text-sm">
-                {t("pair.localBlocked")}
-              </p>
-            )}
-            {!starting && (
-              <Button
-                variant="link"
-                className={`self-center text-muted-foreground ${listed ? "" : "@3xl:hidden"}`}
-                onClick={() => setStarting(true)}
-              >
-                {t("pair.newNetwork")}
-              </Button>
-            )}
+                  {t("pair.newNetwork")}
+                </Button>
+              )}
+            </div>
           </div>
+          {two && (
+            <div
+              aria-hidden
+              className={`hidden w-px self-stretch bg-border @3xl:col-start-2 @3xl:row-start-1 @3xl:block ${row.divider}`}
+            />
+          )}
           {/* A browser starts no Network of its own: one starts where Vandra is installed. */}
           <div
-            className={`${split} w-full flex-col gap-4 border-t pt-8 @3xl:w-80 @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-12`}
+            className={`${!two ? "hidden" : starting ? "flex @3xl:contents" : "hidden @3xl:contents"} w-full flex-col gap-6 border-t pt-8`}
           >
-            <h2 className="font-medium">{t("pair.start")}</h2>
+            <h2 className="font-medium @3xl:col-start-3 @3xl:row-start-1">{t("pair.start")}</h2>
             <Button
               size="lg"
               variant={listed ? "outline" : "default"}
+              className={`h-11 @3xl:col-start-3 @3xl:justify-self-start ${row.field}`}
               render={<a href={site} target="_blank" rel="noopener noreferrer" />}
             >
               {t("pair.download")}
             </Button>
             {starting && (
-              <Button variant="ghost" onClick={() => setStarting(false)}>
+              <Button
+                variant="ghost"
+                className={`@3xl:col-start-3 @3xl:justify-self-start ${row.rest}`}
+                onClick={() => setStarting(false)}
+              >
                 {t("first.cancel")}
               </Button>
             )}
