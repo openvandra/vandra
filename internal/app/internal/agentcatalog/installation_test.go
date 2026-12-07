@@ -63,9 +63,13 @@ func TestRecipeNativePatterns(t *testing.T) {
 	if got := ompWin.Native("windows", "/home/u", env); len(got) != 1 || got[0] != filepath.Join("/localappdata", "omp", "omp.exe") {
 		t.Fatalf("windows omp native = %q", got)
 	}
-	codex, _ := Lookup("linux", "codex")
-	if got := codex.Native("linux", "/home/u", none); len(got) != 0 {
-		t.Fatalf("codex has no native method, got %q", got)
+	codexWin, _ := Lookup("windows", "codex")
+	if got := codexWin.Native("windows", "/home/u", env); len(got) != 1 || got[0] != filepath.Join("/localappdata", "Programs", "OpenAI", "Codex", "bin", "codex.exe") {
+		t.Fatalf("windows codex native = %q", got)
+	}
+	pi, _ := Lookup("linux", "pi")
+	if got := pi.Native("linux", "/home/u", none); len(got) != 0 {
+		t.Fatalf("pi has no native method, got %q", got)
 	}
 }
 

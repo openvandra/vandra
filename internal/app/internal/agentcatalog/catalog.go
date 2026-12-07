@@ -70,6 +70,22 @@ var recipes = []Recipe{
 		Names:    []string{"codex"},
 		Version:  []string{"--version"},
 		Methods: []Method{
+			// The standalone installer keeps its releases under
+			// $CODEX_HOME/packages/standalone and links the program into
+			// ~/.local/bin (%LOCALAPPDATA%\Programs\OpenAI\Codex\bin on
+			// Windows); "codex update" runs it again.
+			{
+				Method: native, Platforms: unix,
+				Script: "https://chatgpt.com/codex/install.sh", ScriptHosts: codexHosts,
+				Install: shScript, Update: selfUpdate, Env: codexQuiet,
+				Latest: codexLatest,
+			},
+			{
+				Method: native, Platforms: windows,
+				Script: "https://chatgpt.com/codex/install.ps1", ScriptHosts: codexHosts,
+				Install: psScript, Update: selfUpdate, Env: codexQuiet,
+				Latest: codexLatest,
+			},
 			npmMethod("@openai/codex", unix, "~/.local", codexNode, needNPM),
 			npmMethod("@openai/codex", windows, "", codexNode, needNPM),
 			brewMethod("codex"),
@@ -182,6 +198,15 @@ var (
 		"latest": claudeLatest,
 		"stable": {Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags", Channel: "stable"},
 	}
+
+	// chatgpt.com/codex/install.sh and install.ps1 redirect (302) to
+	// releases.openai.com/codex/; its "latest" channel publishes the
+	// version the package's "latest" dist-tag does.
+	codexHosts  = []string{"chatgpt.com", "releases.openai.com"}
+	codexLatest = Source{Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/@openai/codex/dist-tags", Channel: "latest"}
+	// Without it the installer may ask on the terminal whether to start
+	// Codex once installed.
+	codexQuiet = []string{"CODEX_NON_INTERACTIVE=1"}
 
 	agyHosts = []string{"antigravity.google"}
 	// The manifest antigravity.google/cli/install.sh reads at line 102

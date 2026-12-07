@@ -11,6 +11,7 @@ import (
 var (
 	nativeDirs = map[string]map[string][]string{
 		"claude":  {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"~/.local/bin"}},
+		"codex":   {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/Programs/OpenAI/Codex/bin"}},
 		"agy-acp": {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/agy/bin"}},
 		"agy":     {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/agy/bin"}},
 		"omp":     {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/omp"}},

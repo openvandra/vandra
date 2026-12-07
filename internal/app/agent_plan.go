@@ -82,7 +82,7 @@ func catalogPlanner(goos string, fetcher *agentcatalog.Fetcher, home string) pla
 				argv[0] = found
 			}
 		}
-		env := []string{"PATH=" + strings.Join(path, string(os.PathListSeparator)), "NO_COLOR=1", "npm_config_update_notifier=false", "HOMEBREW_NO_AUTO_UPDATE=1"}
+		env := append([]string{"PATH=" + strings.Join(path, string(os.PathListSeparator)), "NO_COLOR=1", "npm_config_update_notifier=false", "HOMEBREW_NO_AUTO_UPDATE=1"}, method.Env...)
 		for _, name := range installerEnv {
 			if val, ok := os.LookupEnv(name); ok {
 				env = append(env, name+"="+val)

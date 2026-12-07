@@ -87,7 +87,7 @@ func TestCatalogPlannerUpdatesANativeProgramWithItself(t *testing.T) {
 		return nil, errors.New("offline")
 	})}}
 	plan := catalogPlanner("linux", fetcher, home)
-	for _, id := range []string{"claude", "agy", "agy-acp"} {
+	for _, id := range []string{"claude", "codex", "agy", "agy-acp"} {
 		recipe, _ := agentcatalog.Lookup("linux", id)
 		method, ok := methodFor(recipe, apppb.InstallMethod_INSTALL_METHOD_NATIVE)
 		if !ok {

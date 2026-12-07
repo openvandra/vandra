@@ -50,6 +50,9 @@ type Method struct {
 	// the program updates itself with no command to ask it; one that
 	// updates itself on request names "{program}".
 	Install, Update []string
+	// Env are variables Install and Update are given beyond the Node's
+	// own, such as one that has the installer ask nothing; "NAME=value".
+	Env []string
 	// UserPrefix is the prefix under the user's home, such as
 	// "~/.local", it may install under instead of its usual place; empty
 	// if it may not.
