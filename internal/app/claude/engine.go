@@ -60,6 +60,10 @@ var engineVars = []string{
 	"CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL=1", "CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL=1",
 	// The requester's tool descriptions whole, as long as they are.
 	"CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH=1048576",
+	// Its tools' results whole too: the requester bounds its own. Longer
+	// ones Claude Code would save to a file of its own, and tell the model
+	// where on this machine, or that it could not.
+	"MAX_MCP_OUTPUT_TOKENS=100000000",
 }
 
 // Serve answers turn through this user's Claude Code sign-in: a Claude
