@@ -40,9 +40,11 @@ func readsOf(t *testing.T, log, marker string) [][]string {
 // Each request of a conversation has the model read what it read for the
 // one before, then more, as its prompt cache needs: beside a subagent of
 // the same session that opens as it does, as Claude Code's open with the
-// same context.
-func TestEngineKeepsWhatTheModelReadsAcrossRequests(t *testing.T) {
+// same context, and across its run ending to make room, and resuming.
+func TestEngineKeepsWhatTheModelReadsAcrossRequestsAndResumes(t *testing.T) {
 	a := newEngine(t)
+	// One run at a time: each conversation's request ends the other's.
+	a.bridgeRuns().Max = 1
 	log := filepath.Join(t.TempDir(), "requests")
 	t.Setenv(fakeRequestsEnv, log)
 	opening := user("<system-reminder>synthetic shared context</system-reminder>")
@@ -60,13 +62,15 @@ func TestEngineKeepsWhatTheModelReadsAcrossRequests(t *testing.T) {
 		return got
 	}
 	step(&main, "")
-	step(&sub, "sub next")
 	step(&main, "main next")
+	step(&sub, "sub next")
+	// Resumed, its Claude Code has had the message it had before.
+	if got := step(&main, "main again"); got.text != "message 2" {
+		t.Fatalf("resumed main conversation: %+v", got)
+	}
 	step(&sub, "sub again")
-	step(&sub, "sub last")
 	step(&main, "main last")
-
-	for marker, want := range map[string]int{"main task": 3, "subagent task": 3} {
+	for marker, want := range map[string]int{"main task": 4, "subagent task": 2} {
 		reads := readsOf(t, log, marker)
 		if len(reads) != want {
 			t.Fatalf("%s: %d model requests, want %d: %q", marker, len(reads), want, reads)
@@ -78,13 +82,20 @@ func TestEngineKeepsWhatTheModelReadsAcrossRequests(t *testing.T) {
 			}
 		}
 	}
+
 	// Another session, or another caller naming the same session, sending
-	// the same, is told it anew in a run of its own.
+	// the same, is told it anew in a session of its own.
 	for _, caller := range []app.BridgeCaller{{Node: "node-a", Session: "session-b"}, {Node: "node-b", Session: callerA.Session}} {
 		serveAs(t, a, caller, &apppb.BridgeTurn{Conversation: "c", Items: main, Tools: echoTool})
 		reads := readsOf(t, log, "main task")
 		if last := reads[len(reads)-1]; len(last) != 1 || !strings.Contains(last[0], "<conversation_so_far>") {
-			t.Fatalf("%+v went on in another's run: %q", caller, last)
+			t.Fatalf("%+v resumed another's session: %q", caller, last)
 		}
+	}
+
+	// Nothing of them outlives the engine.
+	a.closeAllRuns()
+	if _, err := os.Stat(a.Engine); !os.IsNotExist(err) {
+		t.Fatalf("engine sessions outlived it: %v", err)
 	}
 }

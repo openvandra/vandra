@@ -74,7 +74,7 @@ func (a *Agent) stop(detach bool) {
 		case detach && p.alive() && (p.isOutstanding() || p.isResting() && (busyWith[id] || a.handedOver(handover, id))):
 			wg.Go(p.detach)
 		default:
-			wg.Go(p.close)
+			wg.Go(func() { p.close() })
 		}
 	}
 	wg.Wait()

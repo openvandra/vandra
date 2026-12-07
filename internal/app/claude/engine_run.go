@@ -50,6 +50,12 @@ type run struct {
 
 	conv    bridgeconv.Conversation
 	parking bridgeconv.Parking
+
+	// rec is the session the run keeps in store, nil for none; linked says
+	// project is a link to its folder.
+	rec    *stored
+	store  *engineStore
+	linked bool
 }
 
 func imageBlock(img *apppb.BridgeImage) map[string]any {
@@ -87,14 +93,30 @@ func (r *run) Close()                         { r.close() }
 
 func (r *run) close() {
 	r.closeOnce.Do(func() {
+		// A session is kept only as Claude Code ends it, having written all
+		// of it, and only between turns: resumed waiting on calls, it
+		// would tell the model they were interrupted.
+		ended := false
 		if r.p != nil {
+			if r.rec != nil && r.store.resumable(r.rec) {
+				ended = r.p.close()
+			}
 			r.cancel()
 			r.stopListening()
-			r.p.kill()
+			if !ended {
+				r.p.kill()
+			}
 			r.stopServing()
 		}
-		_ = os.RemoveAll(r.project)
+		if r.linked {
+			_ = os.Remove(r.project)
+		} else {
+			_ = os.RemoveAll(r.project)
+		}
 		_ = os.RemoveAll(r.dir)
+		if r.rec != nil {
+			r.store.release(r.rec, ended)
+		}
 		if r.cleanup != nil {
 			r.cleanup()
 		}

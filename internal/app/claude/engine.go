@@ -32,7 +32,7 @@ func engineToolName(name string) string {
 }
 
 // maxRuns bounds the Claude Codes kept answering bridged conversations:
-// the least recently used makes room.
+// the least recently used makes room, its session kept to resume.
 const maxRuns = 8
 
 // engineVars keep a Claude Code answering for another agent from acting
@@ -75,11 +75,12 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	r, input, err := a.bridgeRuns().Claim(ctx, group, caller.Session, turn,
 		func(r *run) bool { return r.settings == settings },
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
-			r, input, err := a.startRun(ctx, caller, p, turn, model)
-			if err == nil {
-				r.settings = settings
+			r, in, err := a.startRun(ctx, caller, p, turn, model, group, settings, true)
+			var stale *staleSession
+			if errors.As(err, &stale) && ctx.Err() == nil {
+				return a.startRun(ctx, caller, p, turn, model, group, settings, false)
 			}
-			return r, input, err
+			return r, in, err
 		})
 	if err != nil {
 		var refused *bridgeconv.Refusal
@@ -90,6 +91,9 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	}
 	ok := false
 	defer func() { a.bridgeRuns().Release(r, ok) }()
+	if r.rec != nil {
+		r.store.unkeep(r.rec)
+	}
 	if err := r.give(input); err != nil {
 		return err
 	}
@@ -99,6 +103,9 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	}
 	r.conv.Served(turn, emitted, stop)
 	ok = true
+	if r.rec != nil {
+		r.store.keep(r.rec, &r.conv)
+	}
 	if r.seeded != "" {
 		// Read by Claude Code as it started: the run has its own now.
 		_ = os.Remove(r.seeded)
@@ -107,9 +114,15 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	return nil
 }
 
-// Release ends the runs answering session.
+// Release ends the runs answering session, and removes their sessions.
 func (a *Agent) Release(_ context.Context, session string) error {
 	a.bridgeRuns().CloseSession(session)
+	if s := a.engineStore(); s != nil {
+		s.dropSession(session)
+		a.mu.Lock()
+		_ = os.Remove(a.Engine) // Only an empty engine root.
+		a.mu.Unlock()
+	}
 	return nil
 }
 
@@ -118,31 +131,75 @@ func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
 	return a.runs
 }
 
+// engineStore keeps the engine's sessions, under Engine; nil without one.
+func (a *Agent) engineStore() *engineStore {
+	if a.Engine == "" {
+		return nil
+	}
+	a.storeOnce.Do(func() { a.store = &engineStore{root: a.Engine, projects: a.Projects} })
+	return a.store
+}
+
 func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 	return &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: kind, Message: msg}}}
 }
 
-// startRun starts an ephemeral Claude Code with the caller's conversation.
-func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model string) (*run, bridgeconv.Input, error) {
-	a.mu.Lock()
-	if a.Engine != "" {
-		if err := os.MkdirAll(a.Engine, 0o700); err != nil {
-			a.mu.Unlock()
-			return nil, bridgeconv.Input{}, err
+// startRun starts a Claude Code for the caller's conversation: resuming
+// the engine session that answered it, where resume says and one is kept,
+// else with the conversation so far. A session kept that Claude Code
+// cannot resume is told as staleSession, and goes.
+func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model, group, settings string, resume bool) (*run, bridgeconv.Input, error) {
+	r := &run{claude: newID(), model: model, windows: &a.windows, settings: settings}
+	var input bridgeconv.Input
+	resumed := false
+	s := a.engineStore()
+	if s != nil {
+		var rec *stored
+		if resume {
+			rec, r.conv, input, resumed = s.take(group, settings, turn)
 		}
+		if resumed {
+			r.claude = rec.claude
+		} else {
+			rec, _ = s.create(group, caller.Session, settings, r.claude)
+		}
+		r.rec, r.store = rec, s
 	}
-	dir, err := os.MkdirTemp(a.Engine, "vandra-bridge-")
+	a.mu.Lock()
+	var dir string
+	var err error
+	if a.Engine != "" {
+		err = os.MkdirAll(a.Engine, 0o700)
+	}
+	switch {
+	case err != nil:
+	case r.rec != nil:
+		// Its own, for as long as it is kept: Claude Code tells the model
+		// where it runs, and of a move when resumed elsewhere.
+		dir = s.work(r.rec)
+		err = os.MkdirAll(dir, 0o700)
+	default:
+		dir, err = os.MkdirTemp(a.Engine, "vandra-bridge-")
+	}
 	a.mu.Unlock()
+	r.dir = dir
 	if err != nil {
+		r.close()
 		return nil, bridgeconv.Input{}, err
 	}
-	r := &run{claude: newID(), dir: dir, model: model, windows: &a.windows}
 	work, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		r.close()
 		return nil, bridgeconv.Input{}, err
 	}
 	r.project = filepath.Join(a.Projects, projectFolder(work))
+	// Its project folder, among the user's, links to its session's folder
+	// in the store while it runs; where none can be made, it keeps nothing.
+	if r.rec != nil && (os.MkdirAll(a.Projects, 0o700) != nil || os.Symlink(s.folder(r.rec), r.project) != nil) {
+		s.release(r.rec, resumed)
+		r.rec, r.claude, r.conv, input, resumed = nil, newID(), bridgeconv.Conversation{}, bridgeconv.Input{}, false
+	}
+	r.linked = r.rec != nil
 	a.mu.Lock()
 	if a.engineFolders == nil {
 		a.engineFolders = map[string]string{}
@@ -154,24 +211,27 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 		defer a.mu.Unlock()
 		delete(a.engineFolders, projectFolder(work))
 		if a.Engine != "" {
-			_ = os.Remove(a.Engine) // Only an empty engine root, never another run's files.
+			// Only empty folders, never another run's files.
+			_ = os.Remove(filepath.Join(a.Engine, "work"))
+			_ = os.Remove(a.Engine)
 		}
 	}
 	fail := func(err error) (*run, bridgeconv.Input, error) {
 		r.close()
 		return nil, bridgeconv.Input{}, err
 	}
-	var input bridgeconv.Input
 	from := ""
-	var tokens int64
-	if seed, ok := a.seedFrom(ctx, caller, &r.conv, turn, dir); ok {
-		from, input, r.seeded, tokens = seed.path, seed.in, seed.path, seed.tokens
-	} else {
-		input = r.conv.Start(turn)
-		tokens = bridgeconv.Estimate(input)
-	}
-	if err := bridgeconv.Fits(tokens, a.windows.Of(r.model)); err != nil {
-		return fail(err)
+	if !resumed {
+		var tokens int64
+		if seed, ok := a.seedFrom(ctx, caller, &r.conv, turn, dir); ok {
+			from, input, r.seeded, tokens = seed.path, seed.in, seed.path, seed.tokens
+		} else {
+			input = r.conv.Start(turn)
+			tokens = bridgeconv.Estimate(input)
+		}
+		if err := bridgeconv.Fits(tokens, a.windows.Of(r.model)); err != nil {
+			return fail(err)
+		}
 	}
 	body, appended := engineSystem(turn.GetSystem())
 	system := filepath.Join(r.dir, ".system")
@@ -201,7 +261,10 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 	env = append(settingsEnv(env), engineVars...)
 	// Within this process: a run ends with the Node, its requester's
 	// conversation resuming it in another.
-	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, from), env, work, tools, true)
+	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, from, resumed, r.rec != nil), env, work, tools, true)
+	if err != nil && resumed {
+		return fail(&staleSession{err})
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -213,8 +276,9 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 	return r, input, nil
 }
 
-// engineArgs starts session, optionally forking the caller's seed record.
-func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session, from string) []string {
+// engineArgs starts session, resuming it, forking the caller's seed record
+// into it, or anew; kept says Claude Code is to record it.
+func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session, from string, resumed, kept bool) []string {
 	// The user's hooks are for their own sessions, not this one.
 	settings := providerSettings(p)
 	settings["disableAllHooks"] = true
@@ -235,7 +299,6 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, a
 		// No tool of its own: every call is the requester's, through MCP.
 		"--tools", "", "--strict-mcp-config",
 		"--safe-mode", "--setting-sources", "", "--disable-slash-commands",
-		"--no-session-persistence",
 		"--permission-mode", "default", "--allowedTools", strings.Join(allowed, ","),
 		"--settings", string(b),
 	}
@@ -248,11 +311,16 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, a
 	} else {
 		args = append(args, "--system-prompt-file", system)
 	}
-	switch from {
-	case "":
-		args = append(args, "--session-id", session)
-	default:
+	if !kept {
+		args = append(args, "--no-session-persistence")
+	}
+	switch {
+	case resumed:
+		args = append(args, "--resume", session)
+	case from != "":
 		args = append(args, "--resume", from, "--fork-session", "--session-id", session, "--system-prompt-snapshot", "off")
+	default:
+		args = append(args, "--session-id", session)
 	}
 	if model != "" {
 		args = append(args, "--model", model)
@@ -294,8 +362,20 @@ func validModelArg(m string) bool {
 	})
 }
 
-// closeAllRuns ends every run, as the Agent closes.
-func (a *Agent) closeAllRuns() { a.bridgeRuns().CloseAll() }
+// staleSession is a kept session Claude Code could not resume.
+type staleSession struct{ err error }
+
+func (e *staleSession) Error() string { return e.err.Error() }
+func (e *staleSession) Unwrap() error { return e.err }
+
+// closeAllRuns ends every run, as the Agent closes, and removes the
+// sessions they answered in: none outlives this process.
+func (a *Agent) closeAllRuns() {
+	a.bridgeRuns().CloseAll()
+	if s := a.engineStore(); s != nil {
+		s.close()
+	}
+}
 
 // String names a run in errors.
 func (r *run) String() string { return fmt.Sprintf("bridge run in %s", r.dir) }

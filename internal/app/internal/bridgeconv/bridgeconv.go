@@ -65,6 +65,23 @@ type Conversation struct {
 	pending []string
 }
 
+// State is a Conversation as an engine keeps it beside the session it
+// resumes: digests and call ids only.
+type State struct {
+	Digest         string
+	Calls, Pending []string
+}
+
+// State is c as it is stored.
+func (c *Conversation) State() State {
+	return State{Digest: c.digest, Calls: slices.Clone(c.calls), Pending: slices.Clone(c.pending)}
+}
+
+// Restore is the conversation s was stored of.
+func Restore(s State) Conversation {
+	return Conversation{digest: s.Digest, calls: s.Calls, pending: s.Pending}
+}
+
 // Pending are the calls of the last answer still to be answered.
 func (c *Conversation) Pending() []string { return c.pending }
 

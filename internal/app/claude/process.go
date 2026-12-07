@@ -811,14 +811,17 @@ func (p *process) kill() {
 }
 
 // close lets an idle Claude Code finish writing its transcript, then kills
-// it if it lingers; what it leaves running goes with it.
-func (p *process) close() {
+// it if it lingers; what it leaves running goes with it. It says whether
+// Claude Code ended by itself.
+func (p *process) close() bool {
 	p.h.CloseInput()
 	select {
 	case <-p.done:
 		p.h.Forget()
+		return true
 	case <-time.After(2 * time.Second):
 		p.kill()
+		return false
 	}
 }
 

@@ -5,9 +5,11 @@ package claude
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,14 +40,7 @@ func TestRealEngineExcludesHostConfiguration(t *testing.T) {
 	model := fakemodel.NewAnthropic(t, func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("BRIDGE_RESPONSE_SENTINEL")}}
 	})
-	for key, value := range map[string]string{
-		"HOME": home, "CLAUDE_CONFIG_DIR": config,
-		"ANTHROPIC_API_KEY": "synthetic-key", "ANTHROPIC_BASE_URL": model.URL(),
-		"ANTHROPIC_MODEL": "claude-fake", "ANTHROPIC_SMALL_FAST_MODEL": "claude-fake",
-		"DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
-	} {
-		t.Setenv(key, value)
-	}
+	realEnv(t, home, config, model.URL())
 	a := &Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}
 	t.Cleanup(a.Close)
 	turn := &apppb.BridgeTurn{System: "BRIDGE_SYSTEM_SENTINEL", Model: "claude-fake", Items: []*apppb.BridgeItem{user("BRIDGE_PROMPT_SENTINEL")}}
@@ -101,5 +96,107 @@ func TestRealEngineExcludesHostConfiguration(t *testing.T) {
 	}
 	if len(folders) != 0 {
 		t.Fatalf("engine projects retained: %v", folders)
+	}
+}
+
+// realEnv has a real Claude Code, run by a test, use home and config only,
+// and a fake model at url with a synthetic key: never an account.
+func realEnv(t *testing.T, home, config, url string) {
+	for key, value := range map[string]string{
+		"HOME": home, "CLAUDE_CONFIG_DIR": config,
+		"ANTHROPIC_API_KEY": "synthetic-key", "ANTHROPIC_BASE_URL": url,
+		"ANTHROPIC_MODEL": "claude-fake", "ANTHROPIC_SMALL_FAST_MODEL": "claude-fake",
+		"DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
+	} {
+		t.Setenv(key, value)
+	}
+}
+
+// What a real Claude Code sends its model goes on from what it sent
+// before, its system, tools and parameters the same, across tool calls
+// and across its run ending between turns, to make room, and resuming.
+func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
+	home := t.TempDir()
+	config := filepath.Join(home, ".claude")
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		if len(r.ToolResults()) != 0 {
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("got it")}}
+		}
+		if strings.Contains(r.LastUserText(), "use the tool") {
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("calling"), fakemodel.ToolUse("toolu_01", "echo", map[string]any{"say": "hi"})}}
+		}
+		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
+	})
+	realEnv(t, home, config, model.URL())
+	a := &Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}
+	t.Cleanup(a.Close)
+	turn := func(items []*apppb.BridgeItem) answer {
+		return serve(t, a, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool})
+	}
+	items := []*apppb.BridgeItem{user("please use the tool")}
+	first := turn(items)
+	if len(first.calls) != 1 {
+		t.Fatalf("first answer %+v", first)
+	}
+	c := first.calls[0]
+	items = append(items, assistant(first.text), call(c), result(c.GetId(), "echoed"))
+	second := turn(items)
+	// Another conversation, with one run at a time, ends this one's.
+	a.bridgeRuns().Max = 1
+	serve(t, a, &apppb.BridgeTurn{Conversation: "other", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: []*apppb.BridgeItem{user("another")}})
+	items = append(items, assistant(second.text), user("and now"))
+	third := turn(items)
+	items = append(items, assistant(third.text), user("and then"))
+	turn(items)
+
+	type read struct {
+		System, Tools, Thinking json.RawMessage
+		Model                   string
+		Messages                []struct {
+			Role    string
+			Content json.RawMessage
+		}
+	}
+	// Content as the model reads it: a string is one text block, and
+	// where Claude Code marks the cache is not what is read.
+	content := func(raw json.RawMessage) string {
+		var blocks []map[string]any
+		if json.Unmarshal(raw, &blocks) != nil {
+			var text string
+			_ = json.Unmarshal(raw, &text)
+			blocks = []map[string]any{{"type": "text", "text": text}}
+		}
+		for _, b := range blocks {
+			delete(b, "cache_control")
+		}
+		out, _ := json.Marshal(blocks)
+		return string(out)
+	}
+	var prev []string
+	var prevRead read
+	var requests []fakemodel.AnthropicRequest
+	for _, req := range model.Requests() {
+		if bytes.Contains(req.Body, []byte("please use the tool")) {
+			requests = append(requests, req)
+		}
+	}
+	if len(requests) != 4 {
+		t.Fatalf("%d model requests", len(requests))
+	}
+	for i, req := range requests {
+		var r read
+		if err := json.Unmarshal(req.Body, &r); err != nil {
+			t.Fatal(err)
+		}
+		var msgs []string
+		for _, m := range r.Messages {
+			msgs = append(msgs, m.Role+" "+content(m.Content))
+		}
+		if i > 0 && (len(msgs) <= len(prev) || !slices.Equal(msgs[:len(prev)], prev) ||
+			!bytes.Equal(r.System, prevRead.System) || !bytes.Equal(r.Tools, prevRead.Tools) ||
+			!bytes.Equal(r.Thinking, prevRead.Thinking) || r.Model != prevRead.Model) {
+			t.Fatalf("request %d does not go on from the one before:\n%q\n%q", i, prev, msgs)
+		}
+		prev, prevRead = msgs, r
 	}
 }
