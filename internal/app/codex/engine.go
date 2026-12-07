@@ -19,11 +19,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if len(turn.GetItems()) == 0 {
 		return send(bridgeError(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, "no messages"))
 	}
-	who := caller.Session
-	if who == "" {
-		who = caller.Node
-	}
-	group := bridgeconv.Group(who, providerID(p), turn)
+	group := bridgeconv.Group(caller.Node, caller.Session, providerID(p), turn)
 	settings := bridgeconv.Settings(turn)
 	r, input, err := a.bridgeRuns().Claim(ctx, group, caller.Session, turn,
 		func(r *run) bool { return r.settings == settings },

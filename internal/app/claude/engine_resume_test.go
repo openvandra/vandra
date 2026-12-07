@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -77,5 +78,13 @@ func TestEngineKeepsWhatTheModelReadsAcrossRequests(t *testing.T) {
 			}
 		}
 	}
-
+	// Another session, or another caller naming the same session, sending
+	// the same, is told it anew in a run of its own.
+	for _, caller := range []app.BridgeCaller{{Node: "node-a", Session: "session-b"}, {Node: "node-b", Session: callerA.Session}} {
+		serveAs(t, a, caller, &apppb.BridgeTurn{Conversation: "c", Items: main, Tools: echoTool})
+		reads := readsOf(t, log, "main task")
+		if last := reads[len(reads)-1]; len(last) != 1 || !strings.Contains(last[0], "<conversation_so_far>") {
+			t.Fatalf("%+v went on in another's run: %q", caller, last)
+		}
+	}
 }

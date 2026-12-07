@@ -10,13 +10,15 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// Group names the runs a turn may go on in: session's, through route, of
-// the conversation its agent names. An agent's subagents and side requests
-// share that name, and often their opening too, as Claude Code opens each
-// with the same context: within a group, a turn goes on in the run whose
-// conversation it follows.
-func Group(session, route string, turn *apppb.BridgeTurn) string {
-	return hash([]byte(session + "\x00" + route + "\x00" + turn.GetConversation()))
+// Group names the runs a turn may go on in: those of its caller (the
+// Node, or a grant's key, asking), session and route, of the conversation
+// its agent names. A run is never another caller's or session's. An
+// agent's subagents and side requests share the conversation's name, and
+// often their opening too, as Claude Code opens each with the same
+// context: within a group, a turn goes on in the run whose conversation
+// it follows.
+func Group(caller, session, route string, turn *apppb.BridgeTurn) string {
+	return hash([]byte(caller + "\x00" + session + "\x00" + route + "\x00" + turn.GetConversation()))
 }
 
 // Refusal is a turn an engine turns away, told to the requester as kind.
