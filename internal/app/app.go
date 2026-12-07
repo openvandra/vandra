@@ -323,6 +323,10 @@ type Usage struct {
 	// Window is the most tokens the model's context held, as the agent
 	// says; 0 leaves it to the prices.
 	Window int64
+	// Context is what the model's context held, where the agent says so
+	// apart from Tokens, as one whose Tokens sum a turn's requests; 0 is
+	// Tokens' prompt, and below 0 unknown.
+	Context int64
 	// Compacted marks no request but the session's context replaced by a
 	// summary at At: how full it is is unknown until the next request.
 	Compacted bool

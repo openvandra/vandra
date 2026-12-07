@@ -442,6 +442,9 @@ message PluginUsage {
   bool subagent = 8;
   // window is the most tokens the model's context held; 0 if not known.
   int64 window = 9;
+  // context is what the model's context held, where the agent says so
+  // apart from tokens; 0 is their prompt, below 0 unknown.
+  int64 context = 10;
 }
 
 message PluginOut {

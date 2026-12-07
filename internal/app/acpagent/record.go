@@ -48,8 +48,12 @@ type line struct {
 	Plan   []acp.PlanEntry     `json:"plan,omitempty"`
 	Stop   *acp.PromptResponse `json:"stop,omitempty"`
 	// Window is a stop line's context window, in tokens, where the agent
-	// said.
+	// said, and Used what it held as the turn ended.
 	Window int64 `json:"window,omitempty"`
+	Used   int64 `json:"used,omitempty"`
+	// Model and Cwd are a stop line's model in force and folder.
+	Model string `json:"model,omitempty"`
+	Cwd   string `json:"cwd,omitempty"`
 }
 
 type image struct {

@@ -2171,7 +2171,10 @@ type PluginUsage struct {
 	Unpriced bool                   `protobuf:"varint,7,opt,name=unpriced,proto3" json:"unpriced,omitempty"`
 	Subagent bool                   `protobuf:"varint,8,opt,name=subagent,proto3" json:"subagent,omitempty"`
 	// window is the most tokens the model's context held; 0 if not known.
-	Window        int64 `protobuf:"varint,9,opt,name=window,proto3" json:"window,omitempty"`
+	Window int64 `protobuf:"varint,9,opt,name=window,proto3" json:"window,omitempty"`
+	// context is what the model's context held, where the agent says so
+	// apart from tokens; 0 is their prompt, below 0 unknown.
+	Context       int64 `protobuf:"varint,10,opt,name=context,proto3" json:"context,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2265,6 +2268,13 @@ func (x *PluginUsage) GetSubagent() bool {
 func (x *PluginUsage) GetWindow() int64 {
 	if x != nil {
 		return x.Window
+	}
+	return 0
+}
+
+func (x *PluginUsage) GetContext() int64 {
+	if x != nil {
+		return x.Context
 	}
 	return 0
 }
@@ -4544,7 +4554,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"cacheWrite\x12(\n" +
 	"\x10cache_write_hour\x18\x04 \x01(\x03R\x0ecacheWriteHour\x12\x16\n" +
 	"\x06output\x18\x05 \x01(\x03R\x06output\x120\n" +
-	"\x14cache_write_unstated\x18\x06 \x01(\x03R\x12cacheWriteUnstated\"\xfb\x01\n" +
+	"\x14cache_write_unstated\x18\x06 \x01(\x03R\x12cacheWriteUnstated\"\x95\x02\n" +
 	"\vPluginUsage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x1a\n" +
@@ -4554,7 +4564,9 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x06tokens\x18\x06 \x01(\v2\x1b.vandra.app.v1.PluginTokensR\x06tokens\x12\x1a\n" +
 	"\bunpriced\x18\a \x01(\bR\bunpriced\x12\x1a\n" +
 	"\bsubagent\x18\b \x01(\bR\bsubagent\x12\x16\n" +
-	"\x06window\x18\t \x01(\x03R\x06window\"\x1d\n" +
+	"\x06window\x18\t \x01(\x03R\x06window\x12\x18\n" +
+	"\acontext\x18\n" +
+	" \x01(\x03R\acontext\"\x1d\n" +
 	"\tPluginOut\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\"c\n" +
 	"\n" +

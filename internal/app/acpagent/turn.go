@@ -68,6 +68,12 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if err := a.apply(ctx, p, id, s, out); err != nil {
 		return err
 	}
+	rec.mu.Lock()
+	if a.ModelOption != "" {
+		_, rec.model = p.open.optionID(id, a.ModelOption)
+	}
+	rec.cwd = s.Cwd
+	rec.mu.Unlock()
 	blocks, user := a.blocks(p, prompt)
 	rec.write(user)
 	rec.prompt(id)

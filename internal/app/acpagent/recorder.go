@@ -38,7 +38,10 @@ type recorder struct {
 	tools     map[string]*line
 	order     []string
 	window    int64
-	err       error
+	used      int64
+	// model and cwd are the turn's, for its stop line.
+	model, cwd string
+	err        error
 	// level is one chosen while the turn ran, if any.
 	level string
 }
@@ -113,6 +116,9 @@ func (r *recorder) update(u acp.SessionUpdate) {
 	case acp.UpdateUsage:
 		if u.Size > 0 {
 			r.window = u.Size
+		}
+		if u.Used > 0 {
+			r.used = u.Used
 		}
 	case acp.UpdateCommands:
 		if r.out != nil {
@@ -268,7 +274,7 @@ func (r *recorder) stop(res acp.PromptResponse, interrupted bool) error {
 	}
 	if res.StopReason != "" {
 		res := res
-		r.write(line{ID: newID(), At: now(), Kind: lineStop, Stop: &res, Window: r.window})
+		r.write(line{ID: newID(), At: now(), Kind: lineStop, Stop: &res, Window: r.window, Used: r.used, Model: r.model, Cwd: r.cwd})
 	}
 	return r.err
 }

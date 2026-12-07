@@ -114,7 +114,7 @@ func usageOut(u app.Usage) *apppb.PluginUsage {
 			Input: t.Input, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
 			CacheWriteHour: t.CacheWriteHour, CacheWriteUnstated: t.CacheWriteUnstated, Output: t.Output,
 		},
-		Unpriced: u.Unpriced, Subagent: u.Subagent, Window: u.Window,
+		Unpriced: u.Unpriced, Subagent: u.Subagent, Window: u.Window, Context: u.Context,
 	}
 }
 
@@ -130,7 +130,7 @@ func usageIn(u *apppb.PluginUsage) app.Usage {
 			Input: t.GetInput(), CacheRead: t.GetCacheRead(), CacheWrite: t.GetCacheWrite(),
 			CacheWriteHour: t.GetCacheWriteHour(), CacheWriteUnstated: t.GetCacheWriteUnstated(), Output: t.GetOutput(),
 		},
-		Unpriced: u.GetUnpriced(), Subagent: u.GetSubagent(), Window: u.GetWindow(),
+		Unpriced: u.GetUnpriced(), Subagent: u.GetSubagent(), Window: u.GetWindow(), Context: u.GetContext(),
 	}
 }
 

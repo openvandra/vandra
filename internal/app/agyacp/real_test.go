@@ -176,6 +176,22 @@ func TestRealAgy(t *testing.T) {
 	if got := lastReply(t, a, s); got != "Hello from the fake model." {
 		t.Fatalf("replied %q", got)
 	}
+	// The turn is metered, with the context agy said it held.
+	files, err := a.Ledger(realCtx(t))
+	if err != nil || len(files) != 1 || files[0].Native != s.Native {
+		t.Fatalf("ledger %v, %v", files, err)
+	}
+	b, err := os.ReadFile(files[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var used []app.Usage
+	for l := range strings.SplitSeq(strings.TrimSpace(string(b)), "\n") {
+		used = append(used, a.Meter().Line([]byte(l))...)
+	}
+	if len(used) != 1 || used[0].Context <= 0 || used[0].Window <= 0 || used[0].Tokens.Output == 0 {
+		t.Fatalf("metered %+v", used)
+	}
 
 	// A command asks first, and runs once allowed.
 	target := filepath.Join(cwd, "out.txt")
