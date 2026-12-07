@@ -28,7 +28,8 @@ type caller struct {
 	// failedOnce is set once a "fail once" turn failed; failAll fails
 	// every turn of B as a busy service would.
 	failedOnce, failAll atomic.Bool
-	// released are the sessions told to release their bridged runs.
+	// released are the sessions told they are over, their bridged runs
+	// to end.
 	relMu    sync.Mutex
 	released []string
 }

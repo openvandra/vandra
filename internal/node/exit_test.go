@@ -39,7 +39,7 @@ func (e standaloneEngine) BridgeLimits(string, *bridge.Provider) func(context.Co
 	return nil
 }
 func (e standaloneEngine) Plans(context.Context, []string) []*apppb.ProviderLimits { return nil }
-func (e standaloneEngine) Release(context.Context, string) error                   { return nil }
+func (e standaloneEngine) Release(context.Context, string, bool) error             { return nil }
 func (e standaloneEngine) Serve(ctx context.Context, _ bridge.BridgeCaller, _ *bridge.Provider, _ *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	select {
 	case <-e.entered:

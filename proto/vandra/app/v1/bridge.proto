@@ -234,6 +234,10 @@ message ReleaseBridge {
   string agent = 1;
   // session is a uri of the asking Node's sessions.
   string session = 2;
+  // ended says the session is over, as archived: all its runs end. Else
+  // a turn of it stopped or failed: only the runs answering it or waiting
+  // on calls end, the others going on.
+  bool ended = 3;
 }
 
 // Query "bridges.engines" lists the agents of a Node that answer bridges, for

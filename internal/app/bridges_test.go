@@ -83,10 +83,13 @@ const lenderSecret = "/home/lender/.claude via https://lender.example.invalid as
 // engineWindow is the context window the test engine's model has.
 const engineWindow = 4242
 
-func (c *caller) Release(_ context.Context, session string) error {
+// Release keeps the sessions told they are over.
+func (c *caller) Release(_ context.Context, session string, ended bool) error {
 	c.relMu.Lock()
 	defer c.relMu.Unlock()
-	c.released = append(c.released, session)
+	if ended {
+		c.released = append(c.released, session)
+	}
 	return nil
 }
 

@@ -483,8 +483,8 @@ func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Pro
 		Provider: providerOut(pr), Turn: turn, Seedable: caller.Seed != nil, Keeps: caller.Records != nil}, nil)
 }
 
-func (p *Plugin) Release(ctx context.Context, session string) error {
-	return p.call(ctx, "release", &apppb.PluginRelease{Session: session}, nil)
+func (p *Plugin) Release(ctx context.Context, session string, ended bool) error {
+	return p.call(ctx, "release", &apppb.PluginRelease{Session: session, Ended: ended}, nil)
 }
 
 func (p *Plugin) SetPermission(ctx context.Context, s app.SessionRef) error {

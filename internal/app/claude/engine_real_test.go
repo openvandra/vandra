@@ -67,7 +67,7 @@ func TestRealEngineExcludesHostConfiguration(t *testing.T) {
 	if past, err := a.History(context.Background(), 10); err != nil || len(past) != 0 {
 		t.Fatalf("history: %v, %v", past, err)
 	}
-	if err := a.Release(context.Background(), callerA.Session); err != nil {
+	if err := a.Release(context.Background(), callerA.Session, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(a.Engine); !os.IsNotExist(err) {

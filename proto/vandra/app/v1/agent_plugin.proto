@@ -581,9 +581,11 @@ message PluginBridgeRecall {
   BridgeRecall recall = 2;
 }
 
-// PluginRelease ends the runs answering session's conversations.
+// PluginRelease ends the runs answering session's conversations: all of
+// them where ended, else only those answering or waiting on calls.
 message PluginRelease {
   string session = 1;
+  bool ended = 2;
 }
 
 // PluginBridgeEvent is one event of a served turn.

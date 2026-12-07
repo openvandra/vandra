@@ -44,7 +44,7 @@ func TestReleaseWaitsForStartingRunCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	runs.CloseSession("session")
+	runs.CloseSession("session", true)
 	if err := <-finished; !errors.Is(err, ErrClosed) {
 		t.Fatalf("claim: %v", err)
 	}

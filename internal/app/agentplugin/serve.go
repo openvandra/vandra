@@ -307,7 +307,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			if err := decode(params, &in); err != nil {
 				return nil, err
 			}
-			return nil, e.Release(ctx, in.GetSession())
+			return nil, e.Release(ctx, in.GetSession(), in.GetEnded())
 		}
 	case "set-permission":
 		if pc, ok := a.(app.PermissionChanger); ok {

@@ -15,7 +15,8 @@ import (
 const (
 	releaseQuery = "bridge.release"
 	// maxBridgeUsers bounds the sessions remembered to have used bridges;
-	// beyond it, runs end by their engine's idle timeout.
+	// beyond it, their runs are not told when to end, and end only as
+	// their engines make room for others.
 	maxBridgeUsers = 4096
 	// releaseTimeout bounds telling an engine a session is done.
 	releaseTimeout = 10 * time.Second
@@ -42,8 +43,9 @@ func (a *App) usedBridge(session, node, agent string) {
 	used[usedEngine{node, agent}] = struct{}{}
 }
 
-// releaseBridges tells the engines session used that it is done with them,
-// as its turn was stopped or failed or it was archived; forget also
+// releaseBridges tells the engines session used that a turn of it was
+// stopped or failed, ending the runs it left answering or waiting on
+// calls; or, where forget, that it was archived, ending them all, and
 // removes the keys it was given and the records it keeps.
 func (a *App) releaseBridges(session string, forget bool) {
 	if forget {
@@ -67,9 +69,9 @@ func (a *App) releaseBridges(session string, forget bool) {
 			defer cancel()
 			var err error
 			if node, ok := parseNodeID(e.node); ok && node != self && a.Nodes != nil {
-				err = a.remoteRelease(ctx, node, e.agent, at)
+				err = a.remoteRelease(ctx, node, e.agent, at, forget)
 			} else if eng, ok := as[Engine](a.agent(e.agent)); ok {
-				err = eng.Release(ctx, at)
+				err = eng.Release(ctx, at, forget)
 			}
 			if err != nil {
 				slog.Debug("bridges: release", "agent", e.agent, "err", err)
@@ -78,12 +80,12 @@ func (a *App) releaseBridges(session string, forget bool) {
 	}
 }
 
-func (a *App) remoteRelease(ctx context.Context, node keywire.NodeID, agent, session string) error {
+func (a *App) remoteRelease(ctx context.Context, node keywire.NodeID, agent, session string, ended bool) error {
 	cl, err := a.Nodes.Client(ctx, node)
 	if err != nil {
 		return err
 	}
-	args, err := proto.Marshal(&apppb.ReleaseBridge{Agent: agent, Session: session})
+	args, err := proto.Marshal(&apppb.ReleaseBridge{Agent: agent, Session: session, Ended: ended})
 	if err != nil {
 		return err
 	}
@@ -104,7 +106,7 @@ func (q releaser) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]
 		return nil, invalid("malformed release")
 	}
 	if e, ok := as[Engine](q.a.agent(m.GetAgent())); ok {
-		if err := e.Release(ctx, m.GetSession()); err != nil {
+		if err := e.Release(ctx, m.GetSession(), m.GetEnded()); err != nil {
 			return nil, err
 		}
 	}

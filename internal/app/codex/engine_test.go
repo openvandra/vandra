@@ -496,7 +496,7 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.Home, "HOST_ONLY_notify_ran")); !os.IsNotExist(err) {
 		t.Fatal("host notify ran")
 	}
-	if err := a.Release(context.Background(), "session-a"); err != nil {
+	if err := a.Release(context.Background(), "session-a", true); err != nil {
 		t.Fatal(err)
 	}
 	after, err := filepath.Glob(filepath.Join(os.TempDir(), "vandra-codex-engine-*"))

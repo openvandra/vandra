@@ -179,7 +179,7 @@ func (testAgent) Serve(_ context.Context, caller app.BridgeCaller, p *app.Provid
 	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Text{Text: "served " + who}})
 }
 
-func (testAgent) Release(context.Context, string) error { return nil }
+func (testAgent) Release(context.Context, string, bool) error { return nil }
 
 func (testAgent) SetPermission(_ context.Context, s app.SessionRef) error {
 	if s.Permission == "bad" {

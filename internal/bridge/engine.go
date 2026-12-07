@@ -16,9 +16,11 @@ type Engine interface {
 	// turn of the same conversation carrying their results. Cancelling ctx
 	// abandons the answer.
 	Serve(ctx context.Context, caller BridgeCaller, p *Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error
-	// Release ends the runs answering session's conversations: the
-	// session asks no more of them.
-	Release(ctx context.Context, session string) error
+	// Release ends the runs answering session's conversations: all of
+	// them where ended, as the session asks no more of them; else, a turn
+	// of it having stopped or failed, those answering it or waiting on
+	// calls, whose results will not come.
+	Release(ctx context.Context, session string, ended bool) error
 }
 
 // BridgeCaller is who a bridged turn comes from.

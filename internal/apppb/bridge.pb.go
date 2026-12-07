@@ -1513,7 +1513,11 @@ type ReleaseBridge struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Agent string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
 	// session is a uri of the asking Node's sessions.
-	Session       string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	Session string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	// ended says the session is over, as archived: all its runs end. Else
+	// a turn of it stopped or failed: only the runs answering it or waiting
+	// on calls end, the others going on.
+	Ended         bool `protobuf:"varint,3,opt,name=ended,proto3" json:"ended,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1560,6 +1564,13 @@ func (x *ReleaseBridge) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *ReleaseBridge) GetEnded() bool {
+	if x != nil {
+		return x.Ended
+	}
+	return false
 }
 
 // Query "bridges.engines" lists the agents of a Node that answer bridges, for
@@ -2113,10 +2124,11 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"EngineOpen\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x18\n" +
-	"\asession\x18\x03 \x01(\tR\asession\"?\n" +
+	"\asession\x18\x03 \x01(\tR\asession\"U\n" +
 	"\rReleaseBridge\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x18\n" +
-	"\asession\x18\x02 \x01(\tR\asession\"\r\n" +
+	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
+	"\x05ended\x18\x03 \x01(\bR\x05ended\"\r\n" +
 	"\vListEngines\"q\n" +
 	"\aEngines\x12/\n" +
 	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\x125\n" +

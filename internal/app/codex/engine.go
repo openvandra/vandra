@@ -66,9 +66,10 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	return nil
 }
 
-// Release ends the runs answering session.
-func (a *Agent) Release(_ context.Context, session string) error {
-	a.bridgeRuns().CloseSession(session)
+// Release ends the runs answering session, all or those a stopped turn
+// left, as ended says.
+func (a *Agent) Release(_ context.Context, session string, ended bool) error {
+	a.bridgeRuns().CloseSession(session, ended)
 	return nil
 }
 

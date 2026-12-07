@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -332,7 +333,7 @@ func TestEngineParksToolCallsUntilTheNextRequest(t *testing.T) {
 func TestEngineRebuildsContextFromCallerAfterRelease(t *testing.T) {
 	a := newEngine(t)
 	first := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: []*apppb.BridgeItem{user("remember synthetic detail")}})
-	if err := a.Release(context.Background(), callerA.Session); err != nil {
+	if err := a.Release(context.Background(), callerA.Session, true); err != nil {
 		t.Fatal(err)
 	}
 	next := &apppb.BridgeTurn{Conversation: "c", Items: []*apppb.BridgeItem{
@@ -485,7 +486,7 @@ func TestEngineEndsAReleasedSessionsRuns(t *testing.T) {
 	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("use the tool")}, Tools: echoTool}
 	parked := serve(t, a, turn)
 	other := serveAs(t, a, callerB, turn)
-	if err := a.Release(context.Background(), callerA.Session); err != nil {
+	if err := a.Release(context.Background(), callerA.Session, true); err != nil {
 		t.Fatal(err)
 	}
 	// The released session's Claude Code is gone with the call it waited
@@ -500,6 +501,43 @@ func TestEngineEndsAReleasedSessionsRuns(t *testing.T) {
 	items = []*apppb.BridgeItem{user("use the tool"), assistant(other.text), call(c), result(c.GetId(), "echoed")}
 	if again := serveAs(t, a, callerB, &apppb.BridgeTurn{Items: items, Tools: echoTool}); again.text != "got echoed" {
 		t.Fatalf("another session's run ended: %+v", again)
+	}
+}
+
+// A stopped turn ends only the runs it left waiting on calls, whose
+// results will not come: a run between turns goes on, its model reading
+// what it read before; the session archived, it ends too.
+func TestEngineKeepsRunsBetweenTurnsWhenATurnStops(t *testing.T) {
+	a := newEngine(t)
+	log := filepath.Join(t.TempDir(), "requests")
+	t.Setenv(fakeRequestsEnv, log)
+	main := []*apppb.BridgeItem{user("main task")}
+	first := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: main})
+	sub := []*apppb.BridgeItem{user("subagent: use the tool")}
+	parked := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: sub, Tools: echoTool})
+	if err := a.Release(context.Background(), callerA.Session, false); err != nil {
+		t.Fatal(err)
+	}
+	c := parked.calls[0]
+	sub = append(sub, assistant(parked.text), call(c), result(c.GetId(), "echoed"))
+	if got := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: sub, Tools: echoTool}); got.text == "got echoed" {
+		t.Fatalf("a run waiting on calls went on past a stopped turn: %+v", got)
+	}
+	main = append(main, assistant(first.text), user("main next"))
+	second := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: main})
+	if second.text != "message 2" {
+		t.Fatalf("a run between turns ended with a stopped turn: %+v", second)
+	}
+	reads := readsOf(t, log, "main task")
+	if len(reads) != 2 || !slices.Equal(reads[1][:len(reads[0])], reads[0]) {
+		t.Fatalf("the model did not read on from what it read: %q", reads)
+	}
+	if err := a.Release(context.Background(), callerA.Session, true); err != nil {
+		t.Fatal(err)
+	}
+	main = append(main, assistant(second.text), user("main last"))
+	if got := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: main}); got.text == "message 3" {
+		t.Fatalf("a run went on past its session's end: %+v", got)
 	}
 }
 
@@ -523,7 +561,7 @@ func TestEngineErasesReleasedRunsAndHidesThemWhileRunning(t *testing.T) {
 	if past, err := a.History(context.Background(), 10); err != nil || len(past) != 1 || past[0].Title != "user session" {
 		t.Fatalf("history lists %v (%v)", past, err)
 	}
-	if err := a.Release(context.Background(), callerA.Session); err != nil {
+	if err := a.Release(context.Background(), callerA.Session, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{a.Engine, filepath.Dir(transcripts[0])} {

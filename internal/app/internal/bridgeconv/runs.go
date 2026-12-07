@@ -272,13 +272,16 @@ func (t *Runs[R]) Drop(match func(R) bool) (busy bool) {
 	return busy
 }
 
-// CloseSession ends session's runs, busy ones too: its requests are over.
-func (t *Runs[R]) CloseSession(session string) {
+// CloseSession ends session's runs: where ended, all of them, busy ones
+// too, as its requests are over; else, a turn of it having stopped, those
+// answering and those waiting on calls, whose results will not come. Runs
+// between turns go on.
+func (t *Runs[R]) CloseSession(session string, ended bool) {
 	t.mu.Lock()
 	var drop []*held[R]
 	var starting []<-chan struct{}
 	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
-		if h.session != session {
+		if h.session != session || !ended && h.started && !h.busy && len(h.run.Conv().Pending()) == 0 {
 			return false
 		}
 		if h.started {

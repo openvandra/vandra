@@ -28,7 +28,7 @@ type recordEngine struct {
 func (e recordEngine) Engine(string) bridge.Engine                    { return e }
 func (e recordEngine) Offered() []Offered                             { return nil }
 func (e recordEngine) Available(context.Context, string) (bool, bool) { return true, true }
-func (e recordEngine) Release(context.Context, string) error          { return nil }
+func (e recordEngine) Release(context.Context, string, bool) error    { return nil }
 func (e recordEngine) BridgeLimits(string, *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
 	return nil
 }

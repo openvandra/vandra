@@ -66,7 +66,7 @@ func (e syntheticLender) BridgeLimits(string, *bridge.Provider) func(context.Con
 	return nil
 }
 func (e syntheticLender) Plans(context.Context, []string) []*apppb.ProviderLimits { return nil }
-func (e syntheticLender) Release(context.Context, string) error                   { return nil }
+func (e syntheticLender) Release(context.Context, string, bool) error             { return nil }
 func (e syntheticLender) Serve(ctx context.Context, _ bridge.BridgeCaller, _ *bridge.Provider, _ *apppb.BridgeTurn, _ func(*apppb.BridgeEvent) error) error {
 	<-ctx.Done()
 	return ctx.Err()

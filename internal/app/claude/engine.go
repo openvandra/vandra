@@ -128,9 +128,10 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: stop}}})
 }
 
-// Release ends the runs answering session.
-func (a *Agent) Release(_ context.Context, session string) error {
-	a.bridgeRuns().CloseSession(session)
+// Release ends the runs answering session, all or those a stopped turn
+// left, as ended says.
+func (a *Agent) Release(_ context.Context, session string, ended bool) error {
+	a.bridgeRuns().CloseSession(session, ended)
 	a.mu.Lock()
 	if a.Engine != "" {
 		_ = os.Remove(a.Engine) // Only an empty engine root.

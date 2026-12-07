@@ -3340,10 +3340,12 @@ func (x *PluginBridgeRecall) GetRecall() *BridgeRecall {
 	return nil
 }
 
-// PluginRelease ends the runs answering session's conversations.
+// PluginRelease ends the runs answering session's conversations: all of
+// them where ended, else only those answering or waiting on calls.
 type PluginRelease struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Ended         bool                   `protobuf:"varint,2,opt,name=ended,proto3" json:"ended,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3383,6 +3385,13 @@ func (x *PluginRelease) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *PluginRelease) GetEnded() bool {
+	if x != nil {
+		return x.Ended
+	}
+	return false
 }
 
 // PluginBridgeEvent is one event of a served turn.
@@ -4753,9 +4762,10 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x06record\x18\x02 \x01(\v2\x1b.vandra.app.v1.BridgeRecordR\x06record\"[\n" +
 	"\x12PluginBridgeRecall\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x123\n" +
-	"\x06recall\x18\x02 \x01(\v2\x1b.vandra.app.v1.BridgeRecallR\x06recall\")\n" +
+	"\x06recall\x18\x02 \x01(\v2\x1b.vandra.app.v1.BridgeRecallR\x06recall\"?\n" +
 	"\rPluginRelease\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\"W\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
+	"\x05ended\x18\x02 \x01(\bR\x05ended\"W\n" +
 	"\x11PluginBridgeEvent\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x120\n" +
 	"\x05event\x18\x02 \x01(\v2\x1a.vandra.app.v1.BridgeEventR\x05event\"/\n" +
