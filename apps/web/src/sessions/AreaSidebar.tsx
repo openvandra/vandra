@@ -1,4 +1,5 @@
 import {
+  DashboardSpeed01Icon,
   GlobeIcon,
   Layers01Icon,
   Mic01Icon,
@@ -92,7 +93,7 @@ export function AreaSidebar({
       count: <NodeConnectionMark node={node} />,
       current:
         node.entry.key === selected &&
-        !(route.kind === "usage" && route.all) &&
+        !(route.kind === "usage" && (route.all || route.quota)) &&
         route.kind !== "relays" &&
         !(route.kind === "nodes" && (route.add || route.all)) &&
         // A device page is no machine's; how one is reached is its own.
@@ -139,11 +140,18 @@ export function AreaSidebar({
     );
   } else if (area === "usage") {
     sections = [
-      ...(nodes.length > 1
-        ? [
-            {
-              id: "all",
-              items: [
+      {
+        id: "all",
+        items: [
+          {
+            id: "quota",
+            label: t("quota.title"),
+            icon: <HugeiconsIcon icon={DashboardSpeed01Icon} strokeWidth={2} />,
+            current: route.kind === "usage" && route.quota === true,
+            href: href({ kind: "usage", quota: true }),
+          },
+          ...(nodes.length > 1
+            ? [
                 {
                   id: "all",
                   label: t("usage.allTitle"),
@@ -151,10 +159,10 @@ export function AreaSidebar({
                   current: route.kind === "usage" && route.all === true,
                   href: href({ kind: "usage", all: true }),
                 },
-              ],
-            },
-          ]
-        : []),
+              ]
+            : []),
+        ],
+      },
       byNode((key) => ({ kind: "usage", ...there(key) })),
     ];
   } else if (area === "sharing") {

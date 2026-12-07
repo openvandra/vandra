@@ -142,7 +142,15 @@ const terminalModule = once(() => import("./NativeTerminal.tsx"));
 const sessionModule = once(() => import("./SessionView.tsx"));
 const subagentModule = once(() => import("./SubagentView.tsx"));
 const usageModule = once(() => import("./UsagePage.tsx"));
-const workspaceModules = [guestModule, terminalModule, sessionModule, subagentModule, usageModule];
+const quotaModule = once(() => import("./QuotaPage.tsx"));
+const workspaceModules = [
+  guestModule,
+  terminalModule,
+  sessionModule,
+  subagentModule,
+  usageModule,
+  quotaModule,
+];
 
 const GuestConversation = lazy(() =>
   guestModule().then(({ GuestConversation }) => ({ default: GuestConversation })),
@@ -158,6 +166,7 @@ const UsagePage = lazy(() => usageModule().then(({ UsagePage }) => ({ default: U
 const AllUsagePage = lazy(() =>
   usageModule().then(({ AllUsagePage }) => ({ default: AllUsagePage })),
 );
+const QuotaPage = lazy(() => quotaModule().then(({ QuotaPage }) => ({ default: QuotaPage })));
 
 // barSidebarWidth is the sidebar's width beside the iOS app's vertical bar
 // (the iPhone Duo open): the system's own sidebar column there, as its
@@ -748,6 +757,14 @@ export function Workspace({
         incoming={shared.rows}
         person={route.person}
         {...(route.view ? { view: route.view } : {})}
+      />
+    );
+  } else if (route.kind === "usage" && route.quota) {
+    main = (
+      <QuotaPage
+        nodes={nodes}
+        models={models}
+        href={(key, id) => sidebarHref({ conversation: scopedId(key, id) })}
       />
     );
   } else if (route.kind === "usage" && route.all) {

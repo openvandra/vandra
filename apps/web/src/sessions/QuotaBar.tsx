@@ -1,0 +1,131 @@
+import type { LimitWindow } from "@vandra/app";
+import { cn } from "cn";
+import { getMessageLocale, t } from "../shared/messages.ts";
+import { limitPercent, limitReset, limitResetIn } from "./planLimits.ts";
+import { type Axis, bar, type Tone, tone } from "./quotaTimeline.ts";
+
+// A window's colours: the weekly and the five-hour each its own chart
+// colour, both the theme's warning or destructive near the limit.
+const fills = {
+  week: { default: "bg-chart-1", warning: "bg-warning", destructive: "bg-destructive" },
+  fiveHour: { default: "bg-chart-3", warning: "bg-warning", destructive: "bg-destructive" },
+};
+const washes = {
+  week: { default: "bg-chart-1/20", warning: "bg-warning/20", destructive: "bg-destructive/20" },
+  fiveHour: {
+    default: "bg-chart-3/20",
+    warning: "bg-warning/20",
+    destructive: "bg-destructive/20",
+  },
+};
+const texts: Record<Tone, string> = {
+  default: "",
+  warning: "text-warning",
+  destructive: "text-destructive",
+};
+
+const span = (from: number, to: number) => ({
+  insetInlineStart: `${from * 100}%`,
+  width: `${(to - from) * 100}%`,
+});
+
+// weekdayTime is a reset within the week: its time, after its weekday
+// when not today.
+function weekdayTime(ms: bigint, now: number): string {
+  const sameDay = new Date(Number(ms)).toDateString() === new Date(now).toDateString();
+  return new Intl.DateTimeFormat(getMessageLocale(), {
+    ...(sameDay ? {} : { weekday: "short" }),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(Number(ms));
+}
+
+// NowLine is now on an axis: its middle, the same on every row.
+export function NowLine() {
+  return <span aria-hidden className="absolute inset-y-0 start-1/2 w-px bg-foreground" />;
+}
+
+// QuotaTrack is a window on its axis, as a cell of a source's grid: the
+// current window, filled by its use, then the next one outlined.
+export function QuotaTrack({
+  window,
+  kind,
+  axis,
+  now,
+  className,
+}: {
+  window: LimitWindow | undefined;
+  kind: "week" | "fiveHour";
+  axis: Axis;
+  now: number;
+  className?: string;
+}) {
+  const b = bar(window, axis, now);
+  const level = window ? tone(window) : "default";
+  return (
+    <div className={cn("relative flex items-center", className)}>
+      <NowLine />
+      {b ? (
+        <div className="relative h-3 w-full">
+          <span
+            className={cn("absolute inset-y-0 rounded-sm", washes[kind][level])}
+            style={span(b.from, b.to)}
+          />
+          <span
+            className={cn("absolute inset-y-0 rounded-s-sm", fills[kind][level])}
+            style={span(b.from, b.fill)}
+          />
+          {b.next && (
+            <span
+              className="absolute inset-y-0 rounded-sm inset-ring inset-ring-border"
+              style={span(b.next.from, b.next.to)}
+            />
+          )}
+        </div>
+      ) : (
+        kind === "fiveHour" && (
+          <span className="absolute start-1/2 ps-2 text-xs text-muted-foreground">
+            {t("quota.notStarted")}
+          </span>
+        )
+      )}
+    </div>
+  );
+}
+
+// QuotaFigures is a window's use and when it resets: the week's at what
+// time, the five hours' how soon.
+export function QuotaFigures({
+  window,
+  kind,
+  now,
+  className,
+}: {
+  window: LimitWindow | undefined;
+  kind: "week" | "fiveHour";
+  now: number;
+  className?: string;
+}) {
+  const live = window && Number(window.resetsAtMs) > now;
+  return (
+    <div className={cn("flex items-center gap-2 ps-2 text-xs tabular-nums", className)}>
+      <span className={cn("w-8 text-end", window && texts[tone(window)])}>
+        {live && window.usedFraction !== undefined
+          ? limitPercent(window.usedFraction)
+          : t("limits.unknown")}
+      </span>
+      {live && (
+        <time
+          className="truncate text-muted-foreground"
+          dateTime={new Date(Number(window.resetsAtMs)).toISOString()}
+          title={limitReset(window.resetsAtMs, now)}
+        >
+          {kind === "week"
+            ? weekdayTime(window.resetsAtMs, now)
+            : limitResetIn(window.resetsAtMs, now)}
+        </time>
+      )}
+    </div>
+  );
+}

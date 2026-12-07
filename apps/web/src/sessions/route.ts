@@ -18,8 +18,9 @@ type PageRoute =
   // subagent: the call of one of its agent's subagents, opened to read.
   | { kind: "conversation"; id: string; subagent?: string }
   | { kind: "project"; path: string }
-  // all: every Node's together.
-  | { kind: "usage"; all?: true }
+  // all: every Node's together; quota: the Network's plans and who uses
+  // each.
+  | { kind: "usage"; all?: true; quota?: true }
   | { kind: "sharing"; person?: string; view?: SharingView }
   | { kind: "providers"; selection?: ProviderSelection }
   | {
@@ -141,7 +142,11 @@ function parsePageRoute(hash: string): PageRoute {
         ? { kind: "sharing", view: arg as SharingView }
         : { kind: "sharing", person: arg };
     case "usage":
-      return arg === "all" ? { kind: "usage", all: true } : { kind: "usage" };
+      return arg === "all"
+        ? { kind: "usage", all: true }
+        : arg === "quota"
+          ? { kind: "usage", quota: true }
+          : { kind: "usage" };
     case "devices":
       return arg === ""
         ? { kind: "devices" }
@@ -205,7 +210,7 @@ function pageHref(r: PageRoute): string {
           ? `#/sharing/${r.view}`
           : "#/sharing";
     case "usage":
-      return r.all ? "#/usage/all" : "#/usage";
+      return r.all ? "#/usage/all" : r.quota ? "#/usage/quota" : "#/usage";
     case "devices":
       return r.page ? `#/devices/${r.page}` : "#/devices";
     case "relays":

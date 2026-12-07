@@ -14,6 +14,7 @@ describe("routes", () => {
       { kind: "new", project: "/w/a/b" },
       { kind: "usage" },
       { kind: "usage", all: true },
+      { kind: "usage", quota: true },
       { kind: "providers" },
       { kind: "providers", selection: { id: "provider/id #1" } },
       { kind: "providers", selection: { preset: "deepseek" } },
