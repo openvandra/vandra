@@ -270,6 +270,27 @@ try {
   await pinned.getByText("Second", { exact: true }).waitFor();
   assert.deepEqual(await pinnedOrder(), ["first", "second"]);
   console.log("nodes: conversations kept their dragged order and were pinned by the menu");
+  // A click whose cursor wobbles still opens the conversation: one put
+  // back where it was, or carried sideways, which rows never move.
+  const wobbled = async (row, moves) => {
+    const box = await row.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const [dx, dy] of moves) await page.mouse.move(x + dx, y + dy, { steps: 3 });
+    await page.mouse.up();
+  };
+  const second = pinned.locator("a").filter({ hasText: "Second" });
+  await wobbled(second, [
+    [0, 12],
+    [0, 0],
+  ]);
+  await waitUntil(() => !page.url().endsWith(session));
+  await wobbled(first, [[14, 0]]);
+  await page.waitForURL(new RegExp(`/c/${session}$`));
+  assert.deepEqual(await pinnedOrder(), ["first", "second"]);
+  console.log("nodes: a click that wobbled still opened its conversation");
 
   const key = await deviceKey();
   assert.match(key, /^[0-9a-f]{64}$/);

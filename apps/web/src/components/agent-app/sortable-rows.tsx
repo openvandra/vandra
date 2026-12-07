@@ -142,7 +142,9 @@ function SidebarSort({
   const labels = { ...defaultSortLabels, ...labelsProp }
   const sensors = useSensors(
     // PointerSensor also takes touch pointers, bypassing the hold to scroll.
-    useSensor(MouseSensor, { activationConstraint: { distance: 10 } }),
+    // Rows move only up and down, so only moving down or up takes hold:
+    // a click made while the cursor still drifts sideways stays a click.
+    useSensor(MouseSensor, { activationConstraint: { distance: { y: 10 } } }),
     useSensor(TouchSensor, {
       activationConstraint: { delay: 450, tolerance: 5 },
     }),
@@ -228,18 +230,21 @@ function SidebarSort({
   }
   const end = (event: DragEndEvent) => {
     stop()
-    // The click a drag ends with is not one.
+    const active = dataOf(event.active.data.current)
+    const over = dataOf(event.over?.data.current)
+    const move =
+      active && over && fits(active, over)
+        ? placed(event, active, over)
+        : undefined
+    // A row put back where it was took a click that wobbled: it goes on
+    // as one. The click a drag that moved a row ends with is not one.
+    if (!move || !active) return
     const swallow = (click: Event) => {
       click.preventDefault()
       click.stopPropagation()
     }
     window.addEventListener("click", swallow, { capture: true, once: true })
     setTimeout(() => window.removeEventListener("click", swallow, true))
-    const active = dataOf(event.active.data.current)
-    const over = dataOf(event.over?.data.current)
-    if (!active || !over || !fits(active, over)) return
-    const move = placed(event, active, over)
-    if (!move) return
     onArrange(
       active.kind === "project"
         ? { project: active.id, ...move }
