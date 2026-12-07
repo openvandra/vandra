@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -506,6 +507,10 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 	// may hold the conversation.
 	for _, dir := range []string{a.Home, a.EngineState} {
 		if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			// SQLite removes its -shm and -wal files as connections close.
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -514,6 +519,9 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 				return nil
 			}
 			b, err := os.ReadFile(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}

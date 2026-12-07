@@ -23,17 +23,18 @@ func (a *Agent) startConnecting() *starting {
 	ctx, cancel := context.WithTimeout(context.Background(), startBound)
 	s := &starting{done: make(chan struct{}), cancel: cancel}
 	a.starting = s
-	dial := a.dial
-	if dial == nil {
-		if a.EngineOnly {
-			dial = func(context.Context) (wire, error) { return a.startEngineProcess() }
-		} else {
-			dial = a.dialLocal
+	connect := func(ctx context.Context) (*rpc, error) {
+		switch {
+		case a.dial != nil:
+			return a.dialAndShake(ctx, a.dial)
+		case a.EngineOnly:
+			return a.startEngine(ctx)
 		}
+		return a.dialAndShake(ctx, a.dialLocal)
 	}
 	go func() {
 		defer cancel()
-		r, err := a.dialAndShake(ctx, dial)
+		r, err := connect(ctx)
 		a.mu.Lock()
 		a.starting = nil
 		if err == nil {

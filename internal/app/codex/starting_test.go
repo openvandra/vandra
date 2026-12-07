@@ -94,3 +94,37 @@ exec cat
 		t.Fatalf("state in Codex's home: %v", entries)
 	}
 }
+
+// Engine processes starting together on a new Exit, a probe and a run,
+// take turns creating the state DB, which two Codex processes creating it
+// at once fail one of.
+func TestEngineStartsTakeTurnsCreatingTheStateDB(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("its server is a shell script")
+	}
+	a := fakeCodex(t, `for a; do case $a in sqlite_home=*) d=${a#sqlite_home=}; d=${d#\"}; d=${d%\"};; esac; done
+if [ ! -e "$d/state_5.sqlite" ]; then
+	mkdir "$d/creating" 2>/dev/null || { echo "failed to initialize sqlite state runtime" >&2; exit 1; }
+	sleep 0.3; : > "$d/state_5.sqlite"; rmdir "$d/creating"
+fi
+read -r line
+echo '{"id":1,"result":{"userAgent":"vandra/0.163.0 (test)"}}'
+while read -r line; do :; done
+`)
+	a.EngineState = filepath.Join(t.TempDir(), "engine")
+	errs := make(chan error, 3)
+	for range 3 {
+		go func() {
+			r, err := a.startEngine(context.Background())
+			if err == nil {
+				r.close()
+			}
+			errs <- err
+		}()
+	}
+	for range 3 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+}

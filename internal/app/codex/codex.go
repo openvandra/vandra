@@ -60,6 +60,9 @@ type Agent struct {
 	dial func(ctx context.Context) (wire, error)
 	// starting is the connection being made, if any.
 	starting *starting
+	// warming fills the engine's state DB, once warmed has not.
+	warming *warming
+	warmed  bool
 }
 
 // New runs codex as command, or as found on PATH if command is empty, with
@@ -90,6 +93,7 @@ func (a *Agent) env() []string {
 // keeps running, but a private app-server ends.
 func (a *Agent) Close() {
 	a.closeAllRuns()
+	a.stopWarming()
 	a.mu.Lock()
 	s := a.starting
 	a.mu.Unlock()

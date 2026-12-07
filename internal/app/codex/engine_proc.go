@@ -25,15 +25,11 @@ type engineProcess struct {
 
 // engineProcess starts the app-server owned by one Exit run.
 func (a *Agent) engineProcess(ctx context.Context) (*engineProcess, error) {
-	w, err := a.startEngineProcess()
+	r, err := a.startEngine(ctx)
 	if err != nil {
 		return nil, err
 	}
-	p := &engineProcess{rpc: newRPC(w)}
-	if err := handshake(ctx, p.rpc); err != nil {
-		p.close()
-		return nil, err
-	}
+	p := &engineProcess{rpc: r}
 	p.models, err = a.listModels(ctx, p.rpc)
 	if err != nil {
 		p.close()
