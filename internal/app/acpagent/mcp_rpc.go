@@ -1,0 +1,87 @@
+package acpagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/acp"
+)
+
+type mcpRequest struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+func (m *mcpServer) request(ctx context.Context, req mcpRequest) (any, error) {
+	switch req.Method {
+	case "initialize":
+		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{"listChanged": true}}, "serverInfo": map[string]string{"name": "vandra", "version": "1"}}, nil
+	case "ping":
+		return map[string]any{}, nil
+	case "tools/list":
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		tools := make([]any, 0, len(m.tools))
+		for _, t := range m.tools {
+			schema := t.Schema
+			if len(schema) == 0 {
+				schema = json.RawMessage(`{"type":"object"}`)
+			}
+			tools = append(tools, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": schema})
+		}
+		return map[string]any{"tools": tools}, nil
+	case "tools/call":
+		return m.call(ctx, req.Params)
+	default:
+		return nil, errors.New("unknown method")
+	}
+}
+
+func (m *mcpServer) call(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if json.Unmarshal(raw, &p) != nil || p.Name == "" {
+		return nil, errors.New("invalid tool call")
+	}
+	if len(p.Arguments) == 0 {
+		p.Arguments = json.RawMessage(`{}`)
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(p.Arguments, &object) != nil || object == nil {
+		return nil, errors.New("arguments must be an object")
+	}
+	m.mu.Lock()
+	t := m.turn
+	found := false
+	for _, tool := range m.tools {
+		found = found || tool.Name == p.Name
+	}
+	if t == nil || t.ctx.Err() != nil || !found {
+		m.mu.Unlock()
+		return nil, errors.New("tool unavailable in this session's turn")
+	}
+	t.calls.Add(1)
+	m.mu.Unlock()
+	defer t.calls.Done()
+	callCtx, cancel := context.WithTimeout(t.ctx, 5*time.Minute)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	text, err := t.out.Call(callCtx, p.Name, p.Arguments)
+	if callCtx.Err() != nil {
+		err = callCtx.Err()
+	}
+	if err != nil {
+		text = err.Error()
+	}
+	if len(text) > acp.MaxMessage/2 {
+		text = "tool result too large"
+		err = errors.New(text)
+	}
+	return map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}, "isError": err != nil}, nil
+}

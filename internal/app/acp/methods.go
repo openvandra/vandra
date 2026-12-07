@@ -17,9 +17,9 @@ func (c *Conn) Initialize(ctx context.Context, client Implementation) (Initializ
 	return out, err
 }
 
-func (c *Conn) NewSession(ctx context.Context, cwd string) (SessionSetup, error) {
+func (c *Conn) NewSession(ctx context.Context, cwd string, servers ...McpServer) (SessionSetup, error) {
 	var out SessionSetup
-	err := c.Call(ctx, "session/new", NewSessionRequest{Cwd: cwd, McpServers: []McpServer{}}, &out)
+	err := c.Call(ctx, "session/new", NewSessionRequest{Cwd: cwd, McpServers: append([]McpServer{}, servers...)}, &out)
 	return out, err
 }
 
@@ -27,16 +27,16 @@ func (c *Conn) NewSession(ctx context.Context, cwd string) (SessionSetup, error)
 // notifications, all of them handled before it returns. answered, if set,
 // runs as the agent answers, before any update after the replay is
 // handled: an agent may go on with a turn it was stopped in.
-func (c *Conn) LoadSession(ctx context.Context, session, cwd string, answered func()) (SessionSetup, error) {
+func (c *Conn) LoadSession(ctx context.Context, session, cwd string, answered func(), servers ...McpServer) (SessionSetup, error) {
 	var out SessionSetup
-	err := c.call(ctx, "session/load", LoadSessionRequest{SessionID: session, Cwd: cwd, McpServers: []McpServer{}}, &out, answered)
+	err := c.call(ctx, "session/load", LoadSessionRequest{SessionID: session, Cwd: cwd, McpServers: append([]McpServer{}, servers...)}, &out, answered)
 	return out, err
 }
 
 // ResumeSession goes on with session without replaying it.
-func (c *Conn) ResumeSession(ctx context.Context, session, cwd string) (SessionSetup, error) {
+func (c *Conn) ResumeSession(ctx context.Context, session, cwd string, servers ...McpServer) (SessionSetup, error) {
 	var out SessionSetup
-	err := c.Call(ctx, "session/resume", LoadSessionRequest{SessionID: session, Cwd: cwd, McpServers: []McpServer{}}, &out)
+	err := c.Call(ctx, "session/resume", LoadSessionRequest{SessionID: session, Cwd: cwd, McpServers: append([]McpServer{}, servers...)}, &out)
 	return out, err
 }
 

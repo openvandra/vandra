@@ -131,6 +131,7 @@ func (a *Agent) process(ctx context.Context) (*proc, error) {
 	if a.proc != nil {
 		select {
 		case <-a.proc.p.Done():
+			a.proc.open.closeMCP()
 			a.proc.p.Close()
 			a.proc = nil
 		default:
@@ -168,6 +169,7 @@ func (a *Agent) Close() {
 	a.cur.Store(nil)
 	a.mu.Unlock()
 	if p != nil {
+		p.open.closeMCP()
 		p.p.Close()
 	}
 }

@@ -22,6 +22,12 @@ import (
 const fakeEnv = "VANDRA_FAKE_ACP"
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "acp-mcp" {
+		if err := BridgeMCP(context.Background(), os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if o := os.Getenv(fakeEnv); o != "" {
 		var opts fakeacp.Options
 		_ = json.Unmarshal([]byte(o), &opts)

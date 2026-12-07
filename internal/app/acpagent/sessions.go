@@ -14,6 +14,7 @@ const maxCommands = 256
 
 // openSession is a session open on the agent's program, as it last said.
 type openSession struct {
+	mcp        *mcpServer
 	mode       string
 	config     map[string]string
 	categories map[string]string
@@ -52,6 +53,7 @@ func (o *openSessions) add(id string, setup acp.SessionSetup) (*openSession, str
 	s := &openSession{config: map[string]string{}, categories: map[string]string{}, used: o.clock}
 	if was := o.m[id]; was != nil {
 		s.stopped = was.stopped
+		s.mcp = was.mcp
 	}
 	if setup.Modes != nil {
 		s.mode = setup.Modes.CurrentModeID
@@ -92,6 +94,9 @@ func (o *openSessions) evict(kept string) string {
 		if k != kept && v.used < at {
 			oldest, at = k, v.used
 		}
+	}
+	if s := o.m[oldest]; s.mcp != nil {
+		s.mcp.close()
 	}
 	delete(o.m, oldest)
 	return oldest
@@ -208,4 +213,24 @@ func commandsOf(in []acp.AvailableCommand) []*apppb.Command {
 		out = append(out, cmd)
 	}
 	return out
+}
+
+func (o *openSessions) setMCP(id string, m *mcpServer) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		s.mcp = m
+	} else {
+		m.close()
+	}
+}
+
+func (o *openSessions) closeMCP() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, s := range o.m {
+		if s.mcp != nil {
+			s.mcp.close()
+		}
+	}
 }

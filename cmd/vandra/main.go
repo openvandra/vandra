@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/node"
 	"github.com/Bowl42/vandra/internal/webui"
 )
@@ -72,6 +74,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "acp-mcp":
+		err = acpagent.BridgeMCP(context.Background(), os.Stdin, os.Stdout)
 	case "relay":
 		err = runRelay(os.Args[2:])
 	case "exit":

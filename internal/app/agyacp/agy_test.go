@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
 	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -25,6 +26,12 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "acp-mcp" {
+		if err := acpagent.BridgeMCP(context.Background(), os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if o := os.Getenv(fakeEnv); o != "" && os.Getenv(pluginEnv) == "" {
 		if marker := os.Getenv("VANDRA_ACP_START_MARKER"); marker != "" {
 			_ = os.WriteFile(marker, []byte("started"), 0o600)

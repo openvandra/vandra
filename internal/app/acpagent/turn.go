@@ -46,6 +46,7 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	f := &lazyFile{}
 	defer f.Close()
 	rec := newRecorder(a, f, out)
+	rec.offered = s.Tools
 	rec.id = s.Native
 	// A session it goes on with is the turn's from before it is opened
 	// again, so that nothing it says meanwhile is taken for a turn of its
@@ -98,6 +99,9 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		rec.write(user)
 	}
 	rec.prompt(id)
+	if m := p.open.get(id).mcp; m != nil {
+		defer m.serve(ctx, s.Tools, out)()
+	}
 	out.Submitted()
 	res, err := p.p.Prompt(ctx, acp.PromptRequest{SessionID: id, Prompt: blocks})
 	a.sinks.drop(id, rec)
@@ -120,7 +124,21 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 // is bound to, resumed or loaded where this program has not opened it.
 func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Output, held sink) (string, error) {
 	if s.Native == "" {
-		setup, err := p.p.NewSession(ctx, s.Cwd)
+		m, err := newMCP(s.Tools)
+		if err != nil {
+			return "", err
+		}
+		keep := false
+		defer func() {
+			if !keep {
+				m.close()
+			}
+		}()
+		server, err := m.config()
+		if err != nil {
+			return "", err
+		}
+		setup, err := p.p.NewSession(ctx, s.Cwd, server)
 		if err != nil {
 			return "", err
 		}
@@ -131,6 +149,8 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 			return "", err
 		}
 		a.opened(p, setup.SessionID, setup)
+		p.open.setMCP(setup.SessionID, m)
+		keep = true
 		return setup.SessionID, nil
 	}
 	if p.open.get(s.Native) != nil {
@@ -151,9 +171,25 @@ func (a *Agent) reopen(ctx context.Context, p *proc, s app.SessionRef, held sink
 	caps := p.init.AgentCapabilities
 	switch {
 	case caps.CanResume():
-		return p.p.ResumeSession(ctx, s.Native, s.Cwd)
+		m, err := newMCP(s.Tools)
+		if err != nil {
+			return acp.SessionSetup{}, err
+		}
+		server, err := m.config()
+		if err != nil {
+			m.close()
+			return acp.SessionSetup{}, err
+		}
+		setup, err := p.p.ResumeSession(ctx, s.Native, s.Cwd, server)
+		if err != nil {
+			m.close()
+			return setup, err
+		}
+		p.closeLater(p.open.reserve(s.Native))
+		p.open.setMCP(s.Native, m)
+		return setup, nil
 	case caps.LoadSession:
-		return a.load(ctx, p, s.Native, s.Cwd, held)
+		return a.load(ctx, p, s.Native, s.Cwd, held, s.Tools...)
 	}
 	return acp.SessionSetup{}, ErrCannotContinue
 }

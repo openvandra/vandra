@@ -37,6 +37,11 @@ var notices atomic.Int32
 // a lite model, get a title.
 func fakeGemini(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Tools []struct {
+			FunctionDeclarations []struct {
+				Name string `json:"name"`
+			} `json:"functionDeclarations"`
+		} `json:"tools"`
 		Contents []struct {
 			Role  string `json:"role"`
 			Parts []struct {
@@ -87,6 +92,16 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 		// would do as it says.
 		send([]any{map[string]any{"functionCall": map[string]any{"name": "run_command",
 			"args": map[string]any{"CommandLine": "echo went-on >> " + goOn, "toolSummary": "resume work", "WaitMsBeforeAsync": 2000}}}})
+	case strings.Contains(last, "VANDRA-TOOL"):
+		for _, group := range body.Tools {
+			for _, tool := range group.FunctionDeclarations {
+				if strings.Contains(tool.Name, "synthetic_echo") {
+					send([]any{map[string]any{"functionCall": map[string]any{"name": tool.Name, "args": map[string]string{"value": "synthetic", "toolSummary": "Echo a synthetic value"}}}})
+					return
+				}
+			}
+		}
+		say("Synthetic tool missing")
 	case strings.Contains(last, "VANDRA-HANG"):
 		<-r.Context().Done()
 	case strings.Contains(last, "VANDRA-RUN "):
@@ -284,4 +299,42 @@ func TestRealAgy(t *testing.T) {
 	if err != nil || len(past) != 0 {
 		t.Fatalf("history %v, %v", past, err)
 	}
+}
+
+type realToolOutput struct {
+	realOutput
+	called   bool
+	expected string
+}
+
+func (o *realToolOutput) Call(_ context.Context, name string, args json.RawMessage) (string, error) {
+	if name != o.expected || string(args) != `{"value":"synthetic"}` {
+		return "", fmt.Errorf("unexpected tool call %s: %s", name, args)
+	}
+	o.called = true
+	return "synthetic result", nil
+}
+
+func TestRealAgyMCP(t *testing.T) {
+	a := realAgy(t, realConfig(t))
+
+	ref := app.SessionRef{Cwd: t.TempDir(), Tools: []app.Tool{{Name: "synthetic_echo", Description: "Echo a synthetic value", Schema: json.RawMessage(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`)}}}
+	for _, name := range []string{"synthetic_echo", "synthetic_echo_second"} {
+		ref.Tools[0].Name = name
+		out := &realToolOutput{expected: name}
+		if err := a.Turn(realCtx(t), ref, app.Prompt{Text: "VANDRA-TOOL"}, out); err != nil {
+			t.Fatal(err)
+		}
+		if !out.called {
+			t.Fatalf("tool %s was not called; updates: %+v", name, out.live)
+		}
+		if ref.Native == "" {
+			ref.Native = out.bound
+		}
+	}
+	t.Logf("MCP capabilities: %+v", a.Initialized().AgentCapabilities.McpCapabilities)
+}
+
+func (o *realToolOutput) Ask(context.Context, *apppb.Request) (app.Answer, error) {
+	return app.Answer{}, errors.New("Node tool asked for permission twice")
 }

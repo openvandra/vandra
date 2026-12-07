@@ -39,10 +39,16 @@ type InitializeResponse struct {
 }
 
 type AgentCapabilities struct {
+	McpCapabilities     McpCapabilities     `json:"mcpCapabilities"`
 	LoadSession         bool                `json:"loadSession"`
 	PromptCapabilities  PromptCapabilities  `json:"promptCapabilities"`
 	SessionCapabilities SessionCapabilities `json:"sessionCapabilities"`
 	Meta                json.RawMessage     `json:"_meta,omitempty"`
+}
+
+type McpCapabilities struct {
+	HTTP bool `json:"http"`
+	SSE  bool `json:"sse"`
 }
 
 type PromptCapabilities struct {
@@ -71,8 +77,7 @@ type AuthMethod struct {
 	Description string `json:"description,omitempty"`
 }
 
-// McpServer is one the client asks the agent to connect to; this client
-// asks for none, but the field is required.
+// McpServer is one the client asks the agent to connect to.
 type McpServer = json.RawMessage
 
 type NewSessionRequest struct {

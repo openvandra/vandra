@@ -67,6 +67,7 @@ type session struct {
 	Turns  [][2]string // prompt, reply
 	// Stopped says its last turn was cancelled.
 	Stopped bool
+	mcp     json.RawMessage
 	cancel  chan struct{}
 }
 
@@ -170,6 +171,7 @@ func (a *agent) ask(params any) json.RawMessage {
 
 func (a *agent) handle(m message) {
 	var p struct {
+		McpServers []json.RawMessage `json:"mcpServers"`
 		SessionID  string            `json:"sessionId"`
 		Cwd        string            `json:"cwd"`
 		ModeID     string            `json:"modeId"`
@@ -203,6 +205,9 @@ func (a *agent) handle(m message) {
 		a.next++
 		sid := fmt.Sprintf("s%d", a.next)
 		s := &session{Cwd: p.Cwd}
+		if len(p.McpServers) > 0 {
+			s.mcp = p.McpServers[0]
+		}
 		if len(a.o.Modes) > 0 {
 			s.mode = a.o.Modes[0]
 		}
@@ -225,6 +230,9 @@ func (a *agent) handle(m message) {
 		if s == nil {
 			a.fail(m.ID, "no such session")
 			return
+		}
+		if len(p.McpServers) > 0 {
+			s.mcp = p.McpServers[0]
 		}
 		if m.Method == "session/load" {
 			for _, t := range s.Turns {
@@ -364,6 +372,18 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 	}
 	verb, rest, _ := strings.Cut(text, " ")
 	switch verb {
+	case "mcp":
+		if rest != "list" {
+			a.ask(map[string]any{"sessionId": sid, "toolCall": map[string]any{"toolCallId": "mcp-test", "title": "Run mcp_vandra_" + rest, "kind": "other"}, "options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}})
+		}
+		reply, err := runMCP(s.mcp, rest)
+		if err != nil {
+			a.fail(id, err.Error())
+			return
+		}
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": reply}})
+		end("end_turn", reply)
+		return
 	case "wait":
 		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Working"}})
 		<-cancel

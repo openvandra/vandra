@@ -65,7 +65,7 @@ func (a *Agent) fill(s app.SessionRef, path string) {
 // none yet, and leaving one it has as it is. held is the sink that holds
 // the session, a turn's, given it back once loaded; nil, the load holds
 // it alone.
-func (a *Agent) load(ctx context.Context, p *proc, native, cwd string, held sink) (acp.SessionSetup, error) {
+func (a *Agent) load(ctx context.Context, p *proc, native, cwd string, held sink, tools ...app.Tool) (acp.SessionSetup, error) {
 	path := a.transcriptPath(native)
 	w := io.Discard
 	var tmp *os.File
@@ -108,7 +108,25 @@ func (a *Agent) load(ctx context.Context, p *proc, native, cwd string, held sink
 		p.closeLater(p.open.reserve(native))
 		giveBack()
 	}
-	setup, err := p.p.LoadSession(ctx, native, cwd, answered)
+	m, err := newMCP(tools)
+	if err != nil {
+		return acp.SessionSetup{}, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			m.close()
+		}
+	}()
+	server, err := m.config()
+	if err != nil {
+		return acp.SessionSetup{}, err
+	}
+	setup, err := p.p.LoadSession(ctx, native, cwd, answered, server)
+	if err == nil {
+		p.open.setMCP(native, m)
+		keep = true
+	}
 	if err != nil {
 		return setup, err
 	}
