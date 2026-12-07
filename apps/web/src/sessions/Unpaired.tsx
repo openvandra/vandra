@@ -2,7 +2,6 @@ import { ComputerIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { FieldSeparator } from "@/components/ui/field";
 import { nodeURL } from "../node/device.ts";
 import { readLink } from "../node/invite.ts";
 import { findHere, type LocalAccess, localAccess } from "../node/localAccess.ts";
@@ -89,6 +88,8 @@ export function Unpaired({
   const [asked, setAsked] = useState(false);
   const local = useLocal(finding === "ask" || (finding === "offer" && asked));
   const [chosen, setChosen] = useState<NearbyNode>();
+  // starting is the person having asked how to start a new Network.
+  const [starting, setStarting] = useState(false);
   // A Node elsewhere on the local network is knocked on from its own page.
   const knock = (node: NearbyNode) =>
     node.link ? location.assign(node.link) : node.password ? setChosen(node) : void onKnock(node);
@@ -126,62 +127,47 @@ export function Unpaired({
 
   // Where Nodes are looked for at all: by the app, or through a relay.
   const looks = searching || answer?.kind === "nearby";
+  const listed = choices.length > 0;
+  // Starting a Network stands beside joining on a wide page while nothing
+  // is found nearby; else it waits behind a quiet link.
+  const split = starting ? "flex" : listed ? "hidden" : "hidden @3xl:flex";
   return (
     <main
-      className={`${brandPalette} ${styles.scene} flex min-h-dvh flex-col items-center justify-center gap-12 bg-background px-6 py-12`}
+      className={`${brandPalette} ${styles.scene} @container h-dvh overflow-y-auto bg-background`}
     >
-      <div className={`${styles.enter} flex flex-col items-center gap-4`}>
-        {rain ? (
-          <>
-            <OutInTheRain icon={icon} />
-            <p role="status" className="max-w-sm text-center">
-              {linkError ?? (error ? t("pair.failed", { error }) : t("pair.notApproved"))}
-            </p>
-            {read?.kind === "unsupported" && <AppUpdate />}
-          </>
-        ) : (
-          <>
-            <DrawnMark size={128} drawn />
-            <span
-              role="img"
-              aria-label={t("app.title")}
-              className={styles.tick}
-              style={{ animationDelay: "550ms" }}
-            >
-              <img src="/wordmark-warm-black.svg" alt="" className="h-10 dark:hidden" />
-              <img src="/wordmark-reversed.svg" alt="" className="hidden h-10 dark:block" />
-            </span>
-          </>
-        )}
-      </div>
-      <div className="flex w-full max-w-sm flex-col items-center gap-6">
-        {link !== undefined && read && !pair && (
-          <Button variant="outline" render={<a href={link} />}>
-            {t("link.openInApp")}
-          </Button>
-        )}
-        <PairField
-          input={input}
-          onScan={pair && (() => pair("scan"))}
-          onFind={finding === "offer" && !asked ? () => setAsked(true) : undefined}
-          finding={finding === "offer" && asked && !local.answered}
-        />
-        <OIDCPairing target={oidc ?? input.ownOIDC} />
-        {relay && (
-          <p role="status" className="w-full text-muted-foreground text-sm">
-            {answer?.kind === "refused"
-              ? t("relays.refused", { origin: location.origin })
-              : answer?.kind === "unreachable"
-                ? t("relays.unreachable")
-                : t("pair.relay", { host: new URL(relay).host })}
-          </p>
-        )}
-        {(looks || choices.length > 0) && (
-          <>
-            <FieldSeparator className="w-full">{t("pair.join")}</FieldSeparator>
+      <div className="flex min-h-full flex-col items-center justify-center gap-12 px-6 py-12">
+        <div className={`${styles.enter} flex flex-col items-center gap-4`}>
+          {rain ? (
+            <>
+              <OutInTheRain icon={icon} />
+              <p role="status" className="max-w-sm text-center">
+                {linkError ?? (error ? t("pair.failed", { error }) : t("pair.notApproved"))}
+              </p>
+              {read?.kind === "unsupported" && <AppUpdate />}
+            </>
+          ) : (
+            <>
+              <DrawnMark size={128} drawn />
+              <span
+                role="img"
+                aria-label={t("app.title")}
+                className={styles.tick}
+                style={{ animationDelay: "550ms" }}
+              >
+                <img src="/wordmark-warm-black.svg" alt="" className="h-10 dark:hidden" />
+                <img src="/wordmark-reversed.svg" alt="" className="hidden h-10 dark:block" />
+              </span>
+            </>
+          )}
+        </div>
+        <div className="flex w-full max-w-sm flex-col gap-8 @3xl:w-auto @3xl:max-w-none @3xl:flex-row @3xl:items-start @3xl:gap-12">
+          <div className="flex w-full flex-col gap-6 @3xl:w-96">
+            <h2 className={`${split} font-medium`}>{t("pair.join")}</h2>
             {choices.length ? (
               // One for each Node: knocking on it joins its Network.
-              <ul className="flex flex-wrap justify-center gap-4">
+              <ul
+                className={`flex flex-wrap justify-center gap-4 ${starting || !listed ? "@3xl:justify-start" : ""}`}
+              >
                 {choices.map(({ node, label }, i) => (
                   <li key={hex(node.key)} className={styles.pop}>
                     <button
@@ -208,33 +194,76 @@ export function Unpaired({
                 ))}
               </ul>
             ) : (
-              <div
-                className="flex flex-col items-center gap-2 text-muted-foreground text-sm"
-                role="status"
-              >
-                <BrandWait phase={lookingPhase} size={32} />
-                {t("first.looking")}
-              </div>
+              looks && (
+                <div
+                  className="flex items-center gap-2 text-muted-foreground text-sm"
+                  role="status"
+                >
+                  <BrandWait phase={lookingPhase} size={24} />
+                  {t("first.looking")}
+                </div>
+              )
             )}
-          </>
-        )}
-        {finding === "offer" && asked && local.answered && !local.nodes.length && (
-          <p role="status" className="text-center text-muted-foreground text-sm">
-            {t("pair.notHere")}
-          </p>
-        )}
-        {finding === "blocked" && (
-          <p role="status" className="text-center text-muted-foreground text-sm">
-            {t("pair.localBlocked")}
-          </p>
-        )}
-        <Button
-          variant="link"
-          className="text-muted-foreground"
-          render={<a href={site} target="_blank" rel="noopener noreferrer" />}
-        >
-          {t("pair.download")}
-        </Button>
+            {link !== undefined && read && !pair && (
+              <Button variant="outline" render={<a href={link} />}>
+                {t("link.openInApp")}
+              </Button>
+            )}
+            <PairField
+              input={input}
+              onScan={pair && (() => pair("scan"))}
+              onFind={finding === "offer" && !asked ? () => setAsked(true) : undefined}
+              finding={finding === "offer" && asked && !local.answered}
+            />
+            <OIDCPairing target={oidc ?? input.ownOIDC} />
+            {relay && (
+              <p role="status" className="text-muted-foreground text-sm">
+                {answer?.kind === "refused"
+                  ? t("relays.refused", { origin: location.origin })
+                  : answer?.kind === "unreachable"
+                    ? t("relays.unreachable")
+                    : t("pair.relay", { host: new URL(relay).host })}
+              </p>
+            )}
+            {finding === "offer" && asked && local.answered && !local.nodes.length && (
+              <p role="status" className="text-muted-foreground text-sm">
+                {t("pair.notHere")}
+              </p>
+            )}
+            {finding === "blocked" && (
+              <p role="status" className="text-muted-foreground text-sm">
+                {t("pair.localBlocked")}
+              </p>
+            )}
+            {!starting && (
+              <Button
+                variant="link"
+                className={`self-center text-muted-foreground ${listed ? "" : "@3xl:hidden"}`}
+                onClick={() => setStarting(true)}
+              >
+                {t("pair.newNetwork")}
+              </Button>
+            )}
+          </div>
+          {/* A browser starts no Network of its own: one starts where Vandra is installed. */}
+          <div
+            className={`${split} w-full flex-col gap-4 border-t pt-8 @3xl:w-80 @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-12`}
+          >
+            <h2 className="font-medium">{t("pair.start")}</h2>
+            <Button
+              size="lg"
+              variant={listed ? "outline" : "default"}
+              render={<a href={site} target="_blank" rel="noopener noreferrer" />}
+            >
+              {t("pair.download")}
+            </Button>
+            {starting && (
+              <Button variant="ghost" onClick={() => setStarting(false)}>
+                {t("first.cancel")}
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
     </main>
   );

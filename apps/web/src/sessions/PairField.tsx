@@ -13,7 +13,7 @@ import { useMessages } from "../shared/useMessages.ts";
 import type { PairInputControl } from "./usePairInput.ts";
 
 // PairField takes anything to pair by, a link, a Node's code or an
-// address, and says what trying it found; under it, where to get a link.
+// address, and says what trying it found.
 // Empty, where the page may look for Nodes on this computer once the
 // person asks, its button looks. In the phone apps it also scans a code.
 export function PairField({
@@ -92,7 +92,6 @@ export function PairField({
           {t("address.open", { page: state.page.replace(/\/$/, "") })}
         </Button>
       )}
-      <p className="text-muted-foreground text-sm">{t("pair.where")}</p>
     </div>
   );
 }
