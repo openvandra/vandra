@@ -682,6 +682,7 @@ export const ja = {
   "session.menu": "その他",
   "session.showPathFailed": "Finder で表示できませんでした",
   "session.copyPath": "パスをコピー",
+  "session.showPath": "Finder で表示",
   "session.copyId": "セッション ID をコピー",
   "process.running": "エージェントプロセス · {memory} · 開始時刻 {since}",
   "process.none": "エージェントプロセスなし",

@@ -671,6 +671,7 @@ export const en = {
   "session.menu": "More",
   "session.showPathFailed": "Could not show it in Finder",
   "session.copyPath": "Copy path",
+  "session.showPath": "Show in Finder",
   "session.copyId": "Copy session ID",
   "process.running": "Agent process · {memory} · started {since}",
   "process.none": "No agent process",

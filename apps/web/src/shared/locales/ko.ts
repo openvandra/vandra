@@ -672,6 +672,7 @@ export const ko = {
   "session.menu": "더 보기",
   "session.showPathFailed": "Finder에서 표시할 수 없습니다",
   "session.copyPath": "경로 복사",
+  "session.showPath": "Finder에서 보기",
   "session.copyId": "세션 ID 복사",
   "process.running": "에이전트 프로세스 · {memory} · 시작 시간 {since}",
   "process.none": "에이전트 프로세스 없음",
