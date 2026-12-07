@@ -286,17 +286,19 @@ export function move(
   }
 }
 
-// targets are the sources of tabs session can move to: those of from's
-// agent, or of the others for a confirmed move.
+// confirms says whether a move from one source to another needs
+// confirming: another agent's models would answer its turns.
+export const confirms = (from: QuotaSource, to: QuotaSource): boolean => from.agent !== to.agent;
+
+// targets are the sources session can move to, any agent's: another
+// agent's with confirm.
 export function targets(
   session: QuotaSession,
   from: QuotaSource,
   tabs: QuotaTab[],
   nodes: QuotaNode[],
-  other = false,
 ): QuotaSource[] {
   return tabs
-    .filter((t) => (t.agent === from.agent) !== other)
     .flatMap((t) => t.sources)
-    .filter((to) => move(session, from, to, nodes, other).ok);
+    .filter((to) => move(session, from, to, nodes, confirms(from, to)).ok);
 }

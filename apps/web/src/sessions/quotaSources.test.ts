@@ -10,7 +10,14 @@ import {
   SessionState,
 } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { move, type QuotaExit, type QuotaNode, quotaTabs, targets } from "./quotaSources.ts";
+import {
+  confirms,
+  move,
+  type QuotaExit,
+  type QuotaNode,
+  quotaTabs,
+  targets,
+} from "./quotaSources.ts";
 
 const now = Date.UTC(2026, 0, 10);
 const claude = create(AgentSchema, {
@@ -113,7 +120,6 @@ describe("move", () => {
       reason: "fixed",
     });
     expect(targets(chip("s2"), from("s2"), tabs, nodes)).toEqual([]);
-    expect(targets(chip("s2"), from("s2"), tabs, nodes, true)).toEqual([]);
   });
 
   it("never lends Antigravity's sign-in to another session", () => {
@@ -134,9 +140,12 @@ describe("move", () => {
       model: "",
       effort: "",
     });
+    expect(confirms(from("s1"), source("own:n1:codex"))).toBe(true);
+    expect(confirms(from("s1"), source("exit:x1:claude:"))).toBe(false);
     expect(targets(chip("s1"), from("s1"), tabs, nodes).map((s) => s.id)).toEqual([
       "own:n2:claude",
       "exit:x1:claude:",
+      "own:n1:codex",
     ]);
   });
 });

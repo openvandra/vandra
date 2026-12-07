@@ -1,23 +1,28 @@
 import {
   DndContext,
   type DragEndEvent,
+  type DragOverEvent,
   DragOverlay,
   type DragStartEvent,
   MouseSensor,
+  pointerWithin,
+  TouchSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
 import { cn } from "cn";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { chipVariants } from "@/components/chip";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList } from "@/components/ui/tabs";
 import { OtherAgentDialog } from "./OtherAgentDialog.tsx";
 import { QuotaAxes } from "./QuotaAxes.tsx";
 import { type ChipPlace, QuotaChip } from "./QuotaChip.tsx";
 import { QuotaSourceRow } from "./QuotaSourceRow.tsx";
+import { QuotaTabTrigger, tabOf } from "./QuotaTabTrigger.tsx";
 import { QuotaTray, TRAY } from "./QuotaTray.tsx";
 import {
+  confirms,
   type Move,
   move,
   type QuotaNode,
@@ -36,7 +41,8 @@ export type MoveTo = (
 
 // QuotaBoard is the Network's quotas by agent, each source on the same
 // two axes, and the sessions on each, which are moved by hand alone:
-// dragged, or staged and moved here.
+// dragged, or staged and moved here. Held over another agent's tab, a
+// dragged session opens it; a move to another agent's source is confirmed.
 export function QuotaBoard({
   title,
   empty,
@@ -60,16 +66,37 @@ export function QuotaBoard({
   const [staged, setStaged] = useState<string[]>([]);
   const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
   const [dragging, setDragging] = useState<string>();
-  const [other, setOther] = useState<string>();
-  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 4 } }));
+  const [pending, setPending] = useState<{ keys: string[]; to: string }>();
+  const [overTab, setOverTab] = useState<string>();
+  // A finger drags once held still, so that it still scrolls the page.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
+  // When a drag last ended: the click that ends it opens nothing. dnd-kit
+  // stops that click before React sees it, but not the link it would follow.
+  const ended = useRef(0);
+  useEffect(() => {
+    const click = (event: MouseEvent) => {
+      if (Date.now() - ended.current < 500) event.preventDefault();
+    };
+    addEventListener("click", click, true);
+    return () => removeEventListener("click", click, true);
+  }, []);
+  useEffect(() => {
+    if (overTab === undefined) return;
+    const timer = setTimeout(() => setChosen(overTab), 400);
+    return () => clearTimeout(timer);
+  }, [overTab]);
 
   const sources = tabs.flatMap((t) => t.sources);
   const where = new Map<string, { session: QuotaSession; from: QuotaSource }>();
   for (const from of sources)
     for (const session of from.sessions) where.set(session.key, { session, from });
-  const plan = (key: string, to: QuotaSource, confirmed = false) => {
+  // plan is how key moves to to; request asks to confirm another agent's.
+  const plan = (key: string, to: QuotaSource) => {
     const at = where.get(key);
-    return at ? move(at.session, at.from, to, nodes, confirmed) : undefined;
+    return at ? move(at.session, at.from, to, nodes, confirms(at.from, to)) : undefined;
   };
   const movable = (key: string) => {
     const at = where.get(key);
@@ -81,17 +108,26 @@ export function QuotaBoard({
       on ? [...keys.filter((k) => k !== key), key] : keys.filter((k) => k !== key),
     );
 
-  const go = async (key: string, to: QuotaSource, confirmed = false) => {
+  const go = async (key: string, to: QuotaSource) => {
     const at = where.get(key);
-    const p = plan(key, to, confirmed);
+    const p = plan(key, to);
     if (!at || !p?.ok) return;
     if (!(await onMove(at.session, to, p))) return;
     stage(key, false);
     if (at.session.running) setWaiting((w) => new Set(w).add(key));
   };
+  // request moves keys to to: those of its agent at once, the others
+  // once confirmed.
+  const request = (keys: string[], to: QuotaSource) => {
+    const other = keys.filter((key) => {
+      const at = where.get(key);
+      return at !== undefined && confirms(at.from, to);
+    });
+    for (const key of keys) if (!other.includes(key)) void go(key, to);
+    if (other.length > 0) setPending({ keys: other, to: to.id });
+  };
 
   const chip = (session: QuotaSession, place: ChipPlace) => {
-    const at = where.get(session.key);
     return (
       <QuotaChip
         key={`${place}:${session.key}`}
@@ -101,33 +137,45 @@ export function QuotaBoard({
         movable={movable(session.key)}
         staged={stillStaged.includes(session.key)}
         waiting={session.running && waiting.has(session.key)}
-        otherAgent={at !== undefined && targets(at.session, at.from, tabs, nodes, true).length > 0}
-        onStage={(on) => stage(session.key, on)}
-        onOtherAgent={() => setOther(session.key)}
+        onUnstage={() => stage(session.key, false)}
       />
     );
   };
 
   const keyOf = (id: unknown) => String(id).slice(String(id).indexOf(":") + 1);
   const onDragStart = (event: DragStartEvent) => setDragging(keyOf(event.active.id));
-  const onDragEnd = (event: DragEndEvent) => {
+  const onDragOver = (event: DragOverEvent) => {
+    setOverTab(tabOf(event.over?.id));
+  };
+  const onDragDone = () => {
     setDragging(undefined);
+    setOverTab(undefined);
+    ended.current = Date.now();
+  };
+  const onDragEnd = (event: DragEndEvent) => {
+    onDragDone();
     const key = keyOf(event.active.id);
     const over = event.over?.id;
     if (over === TRAY) return stage(key, true);
     const to = sources.find((s) => s.id === over);
-    if (to) void go(key, to);
+    if (to && plan(key, to)?.ok) request([key], to);
   };
 
   const weeks = weekAxis(now);
   const hours = hourAxis(now);
-  const forOther = other === undefined ? undefined : where.get(other);
+  const pendingTo = sources.find((s) => s.id === pending?.to);
+  const pendingSessions = (pending?.keys ?? []).flatMap((key) => {
+    const at = where.get(key);
+    return at ? [at.session] : [];
+  });
   return (
     <DndContext
       sensors={sensors}
+      collisionDetection={pointerWithin}
       onDragStart={onDragStart}
+      onDragOver={onDragOver}
       onDragEnd={onDragEnd}
-      onDragCancel={() => setDragging(undefined)}
+      onDragCancel={onDragDone}
     >
       <AgentAppPage
         title={title}
@@ -154,9 +202,17 @@ export function QuotaBoard({
                 <Tabs value={tab.agent} onValueChange={(v) => setChosen(String(v))}>
                   <TabsList variant="line" rule>
                     {tabs.map((t) => (
-                      <TabsTrigger key={t.agent} value={t.agent}>
+                      <QuotaTabTrigger
+                        key={t.agent}
+                        agent={t.agent}
+                        accepts={
+                          dragging !== undefined &&
+                          t.agent !== tab.agent &&
+                          t.sources.some((s) => plan(dragging, s)?.ok)
+                        }
+                      >
                         {t.name}
-                      </TabsTrigger>
+                      </QuotaTabTrigger>
                     ))}
                   </TabsList>
                 </Tabs>
@@ -174,13 +230,7 @@ export function QuotaBoard({
                     hours={hours}
                     now={now}
                     accepts={dragging !== undefined && plan(dragging, source)?.ok === true}
-                    onMoveHere={
-                      movers.length > 0
-                        ? () => {
-                            for (const key of movers) void go(key, source);
-                          }
-                        : undefined
-                    }
+                    onMoveHere={movers.length > 0 ? () => request(movers, source) : undefined}
                     chips={
                       source.sessions.length > 0 && source.sessions.map((s) => chip(s, "source"))
                     }
@@ -201,13 +251,13 @@ export function QuotaBoard({
         )}
       </DragOverlay>
       <OtherAgentDialog
-        session={forOther?.session}
-        sources={forOther ? targets(forOther.session, forOther.from, tabs, nodes, true) : []}
-        tabs={tabs}
-        onClose={() => setOther(undefined)}
-        onConfirm={(to) => {
-          if (other) void go(other, to, true);
-          setOther(undefined);
+        sessions={pendingSessions}
+        to={pendingSessions.length > 0 ? pendingTo : undefined}
+        agent={tabs.find((t) => t.agent === pendingTo?.agent)?.name ?? ""}
+        onClose={() => setPending(undefined)}
+        onConfirm={() => {
+          if (pending && pendingTo) for (const key of pending.keys) void go(key, pendingTo);
+          setPending(undefined);
         }}
       />
     </DndContext>

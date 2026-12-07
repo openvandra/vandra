@@ -6,9 +6,9 @@ import { t } from "../shared/messages.ts";
 
 export const TRAY = "staging";
 
-// QuotaTray holds sessions set aside to move: dropped on it, or tapped on
-// a touch screen; from it they are dragged to a source, or moved with its
-// "Move here".
+// QuotaTray holds sessions set aside to move, dropped on it; from it they
+// are dragged to a source, or moved with its "Move here", and a tap puts
+// one back.
 // chips are list items, one a session staged.
 export function QuotaTray({ chips, accepts }: { chips: ReactNode; accepts: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: TRAY, disabled: !accepts });
