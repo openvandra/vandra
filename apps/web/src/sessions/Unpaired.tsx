@@ -2,6 +2,7 @@ import { ComputerIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { nodeURL } from "../node/device.ts";
 import { readLink } from "../node/invite.ts";
 import { findHere, type LocalAccess, localAccess } from "../node/localAccess.ts";
@@ -88,7 +89,7 @@ export function Unpaired({
   const [asked, setAsked] = useState(false);
   const local = useLocal(finding === "ask" || (finding === "offer" && asked));
   const [chosen, setChosen] = useState<NearbyNode>();
-  // starting is the person having asked how to start a new Network.
+  // starting is the New Network popover open.
   const [starting, setStarting] = useState(false);
   // A Node elsewhere on the local network is knocked on from its own page.
   const knock = (node: NearbyNode) =>
@@ -128,16 +129,12 @@ export function Unpaired({
   // Where Nodes are looked for at all: by the app, or through a relay.
   const looks = searching || answer?.kind === "nearby";
   const listed = choices.length > 0;
-  // Starting a Network stands beside joining on a wide page while nothing
-  // is found nearby, or once asked for; else it waits behind a quiet link.
-  const two = starting || !listed;
   const openInApp = link !== undefined && read && !pair;
-  // Its rows, where the columns stand side by side: the headings, then
-  // what was found beside Download, the field, and the rest.
   const middle = listed || looks || openInApp;
-  const row = middle
-    ? { field: "@3xl:row-start-3", rest: "@3xl:row-start-4", divider: "@3xl:row-span-3" }
-    : { field: "@3xl:row-start-2", rest: "@3xl:row-start-3", divider: "@3xl:row-span-2" };
+  // On the web starting a Network only means getting Vandra: it stands
+  // beside joining on a wide page while nothing is found, and otherwise
+  // waits behind a quiet link.
+  const two = !listed;
   return (
     <main
       className={`${brandPalette} ${styles.scene} @container h-dvh overflow-y-auto bg-background`}
@@ -170,14 +167,14 @@ export function Unpaired({
         <div
           className={`flex w-full max-w-sm flex-col gap-8 ${two ? "@3xl:grid @3xl:max-w-column @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @3xl:items-start @3xl:gap-x-12 @3xl:gap-y-6" : ""}`}
         >
-          <div className={`flex w-full flex-col gap-6 ${two ? "@3xl:contents" : ""}`}>
-            <h2
-              className={`${starting ? "block" : listed ? "hidden" : "hidden @3xl:block"} @3xl:col-start-1 @3xl:row-start-1 font-medium`}
-            >
-              {t("pair.join")}
-            </h2>
+          <div className={`flex w-full flex-col items-center gap-6 ${two ? "@3xl:contents" : ""}`}>
+            {two && (
+              <h2 className="hidden text-center font-medium @3xl:col-start-1 @3xl:row-start-1 @3xl:block">
+                {t("pair.join")}
+              </h2>
+            )}
             {middle && (
-              <div className="flex flex-col gap-6 @3xl:col-start-1 @3xl:row-start-2">
+              <div className="flex flex-col items-center gap-6 @3xl:col-start-1 @3xl:row-start-2">
                 {choices.length ? (
                   // One for each Node: knocking on it joins its Network.
                   <ul className="flex flex-wrap justify-center gap-4">
@@ -224,7 +221,9 @@ export function Unpaired({
                 )}
               </div>
             )}
-            <div className={`@3xl:col-start-1 ${row.field}`}>
+            <div
+              className={`w-full @3xl:col-start-1 ${middle ? "@3xl:row-start-3" : "@3xl:row-start-2"}`}
+            >
               <PairField
                 input={input}
                 onScan={pair && (() => pair("scan"))}
@@ -232,7 +231,9 @@ export function Unpaired({
                 finding={finding === "offer" && asked && !local.answered}
               />
             </div>
-            <div className={`flex flex-col gap-6 empty:hidden @3xl:col-start-1 ${row.rest}`}>
+            <div
+              className={`flex flex-col items-center gap-6 text-center empty:hidden @3xl:col-start-1 ${middle ? "@3xl:row-start-4" : "@3xl:row-start-3"}`}
+            >
               <OIDCPairing target={oidc ?? input.ownOIDC} />
               {relay && (
                 <p role="status" className="text-muted-foreground text-sm">
@@ -253,44 +254,48 @@ export function Unpaired({
                   {t("pair.localBlocked")}
                 </p>
               )}
-              {!starting && (
-                <Button
-                  variant="link"
-                  className={`self-center text-muted-foreground ${listed ? "" : "@3xl:hidden"}`}
-                  onClick={() => setStarting(true)}
-                >
-                  {t("pair.newNetwork")}
-                </Button>
-              )}
             </div>
+            {/* A browser starts no Network of its own: one starts where Vandra is installed. */}
+            <Popover open={starting} onOpenChange={setStarting}>
+              <PopoverTrigger
+                render={
+                  <Button
+                    variant="link"
+                    className={`text-muted-foreground ${two ? "@3xl:hidden" : ""}`}
+                  />
+                }
+              >
+                {t("pair.newNetwork")}
+              </PopoverTrigger>
+              <PopoverContent sheetTitle={t("pair.start")}>
+                <Button
+                  size="lg"
+                  className="h-11"
+                  render={<a href={site} target="_blank" rel="noopener noreferrer" />}
+                >
+                  {t("pair.download")}
+                </Button>
+              </PopoverContent>
+            </Popover>
           </div>
           {two && (
-            <div
-              aria-hidden
-              className={`hidden w-px self-stretch bg-border @3xl:col-start-2 @3xl:row-start-1 @3xl:block ${row.divider}`}
-            />
-          )}
-          {/* A browser starts no Network of its own: one starts where Vandra is installed. */}
-          <div
-            className={`${!two ? "hidden" : starting ? "flex @3xl:contents" : "hidden @3xl:contents"} w-full flex-col gap-6 border-t pt-8`}
-          >
-            <h2 className="font-medium @3xl:col-start-3 @3xl:row-start-1">{t("pair.start")}</h2>
-            <div className="flex items-center gap-2 @3xl:col-start-3 @3xl:row-start-2">
+            <>
+              <div
+                aria-hidden
+                className={`hidden w-px self-stretch bg-border @3xl:col-start-2 @3xl:row-start-1 @3xl:block ${middle ? "@3xl:row-span-3" : "@3xl:row-span-2"}`}
+              />
+              <h2 className="hidden text-center font-medium @3xl:col-start-3 @3xl:row-start-1 @3xl:block">
+                {t("pair.start")}
+              </h2>
               <Button
                 size="lg"
-                variant={listed ? "outline" : "default"}
-                className="h-11 flex-1 @3xl:flex-none"
+                className={`hidden h-11 w-full @3xl:col-start-3 @3xl:inline-flex ${middle ? "@3xl:row-start-3" : "@3xl:row-start-2"}`}
                 render={<a href={site} target="_blank" rel="noopener noreferrer" />}
               >
                 {t("pair.download")}
               </Button>
-              {starting && (
-                <Button variant="ghost" size="lg" onClick={() => setStarting(false)}>
-                  {t("first.cancel")}
-                </Button>
-              )}
-            </div>
-          </div>
+            </>
+          )}
         </div>
       </div>
     </main>
