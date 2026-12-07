@@ -239,7 +239,7 @@ func TestRealTurnRunsThroughThePlugin(t *testing.T) {
 
 func realAgentWithModel(t *testing.T, model http.HandlerFunc) *Agent {
 	t.Helper()
-	a := &Agent{Command: "codex", Home: codexHome(t, model)}
+	a := &Agent{Command: "codex", Home: codexHome(t, model), EngineState: t.TempDir()}
 	t.Cleanup(a.Close)
 	return a
 }

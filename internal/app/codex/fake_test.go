@@ -74,8 +74,9 @@ type server struct {
 	active      string         // turn in progress
 	last        map[string]any // the turn that ended last
 	clients     map[string]any // clientUserMessageId by turn
-	// startDelay holds back the reply to turn/start.
+	// startDelay holds back the reply to turn/start, initDelay to initialize.
 	startDelay chan struct{}
+	initDelay  chan struct{}
 	compact    func(message)
 	interrupts []map[string]any // turn/interrupt params
 }
@@ -186,6 +187,9 @@ func (s *server) handle(m message) {
 		capabilities, _ := p["capabilities"].(map[string]any)
 		if capabilities["experimentalApi"] != true {
 			s.t.Error("initialize did not enable experimentalApi")
+		}
+		if s.initDelay != nil {
+			<-s.initDelay
 		}
 		s.reply(m, map[string]any{"userAgent": s.userAgent})
 	case "account/read":

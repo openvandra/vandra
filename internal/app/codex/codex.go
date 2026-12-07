@@ -22,12 +22,15 @@ import (
 var minVersion = [3]int{0, 163, 0}
 
 type Agent struct {
-	// EngineOnly confines account and model probes to disposable bridge processes.
+	// EngineOnly confines account and model probes to engine processes.
 	EngineOnly bool
 	// Command is the codex executable.
 	Command string
 	// Home is Codex's home, where its settings and rollouts live.
 	Home string
+	// EngineState is Vandra's directory for the state DB of engine
+	// processes, never Home.
+	EngineState string
 	// Private runs app-server as the Node's own process rather than the
 	// shared daemon, which Codex will not start with administrator rights.
 	Private bool
@@ -55,6 +58,8 @@ type Agent struct {
 	engineClosed chan struct{}
 	// dial connects to app-server; nil selects the local server for Home.
 	dial func(ctx context.Context) (wire, error)
+	// starting is the connection being made, if any.
+	starting *starting
 }
 
 // New runs codex as command, or as found on PATH if command is empty, with
@@ -86,6 +91,13 @@ func (a *Agent) env() []string {
 func (a *Agent) Close() {
 	a.closeAllRuns()
 	a.mu.Lock()
+	s := a.starting
+	a.mu.Unlock()
+	if s != nil {
+		s.cancel()
+		<-s.done
+	}
+	a.mu.Lock()
 	r := a.rpc
 	a.rpc = nil
 	a.mu.Unlock()
@@ -98,31 +110,23 @@ func (a *Agent) Close() {
 // connecting again as needed.
 func (a *Agent) connect(ctx context.Context) (*rpc, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.rpc != nil && a.rpc.alive() {
-		return a.rpc, nil
+		r := a.rpc
+		a.mu.Unlock()
+		return r, nil
 	}
-	dial := a.dial
-	if dial == nil {
-		if a.EngineOnly {
-			dial = func(context.Context) (wire, error) { return a.startEngineProcess() }
-		} else {
-			dial = a.dialLocal
-		}
+	s := a.starting
+	if s == nil {
+		s = a.startConnecting()
 	}
-	w, err := dial(ctx)
-	if err != nil {
-		return nil, err
+	a.mu.Unlock()
+	select {
+	case <-s.done:
+		return s.rpc, s.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	r := newRPC(w)
-	if err := handshake(ctx, r); err != nil {
-		r.close()
-		return nil, err
-	}
-	a.rpc, a.loaded = r, map[string]string{}
-	return r, nil
 }
-
 func handshake(ctx context.Context, r *rpc) error {
 	var init struct {
 		UserAgent string `json:"userAgent"`

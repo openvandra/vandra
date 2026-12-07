@@ -105,7 +105,7 @@ func (n *deepseekNode) agents() {
 		n.t.Fatal(err)
 	}
 	c.Holds = n.holds
-	x := &codex.Agent{Command: "codex", Home: n.codexHome}
+	x := &codex.Agent{Command: "codex", Home: n.codexHome, EngineState: n.t.TempDir()}
 	n.claude, n.codex = c, x
 	n.t.Cleanup(c.Close)
 	n.t.Cleanup(x.Close)

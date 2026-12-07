@@ -57,7 +57,12 @@ var shipped = map[string]agentplugin.Open{
 		if err != nil {
 			return nil, err
 		}
-		return codex.New(cmd)
+		c, err := codex.New(cmd)
+		if err != nil {
+			return nil, err
+		}
+		c.EngineState = filepath.Join(init.Dir, "engine")
+		return c, nil
 	},
 	"claude": func(_ context.Context, init agentplugin.Init) (app.Agent, error) {
 		dir := init.Dir

@@ -1,0 +1,60 @@
+package codex
+
+import (
+	"context"
+	"time"
+)
+
+// startBound bounds starting app-server and its handshake. Codex may first
+// backfill its state DB from a long history, longer than any one caller
+// waits; a caller giving up leaves the start to finish for the next, rather
+// than killing a process still warming up and starting another.
+const startBound = 2 * time.Minute
+
+type starting struct {
+	done   chan struct{}
+	cancel context.CancelFunc
+	rpc    *rpc
+	err    error
+}
+
+// startConnecting starts connecting, as a.starting; a.mu is held.
+func (a *Agent) startConnecting() *starting {
+	ctx, cancel := context.WithTimeout(context.Background(), startBound)
+	s := &starting{done: make(chan struct{}), cancel: cancel}
+	a.starting = s
+	dial := a.dial
+	if dial == nil {
+		if a.EngineOnly {
+			dial = func(context.Context) (wire, error) { return a.startEngineProcess() }
+		} else {
+			dial = a.dialLocal
+		}
+	}
+	go func() {
+		defer cancel()
+		r, err := a.dialAndShake(ctx, dial)
+		a.mu.Lock()
+		a.starting = nil
+		if err == nil {
+			a.rpc, a.loaded = r, map[string]string{}
+		}
+		s.rpc, s.err = r, err
+		a.mu.Unlock()
+		close(s.done)
+	}()
+	return s
+}
+
+func (a *Agent) dialAndShake(ctx context.Context, dial func(context.Context) (wire, error)) (*rpc, error) {
+	w, err := dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r := newRPC(w)
+	if err := handshake(ctx, r); err != nil {
+		r.close()
+		return nil, err
+	}
+	return r, nil
+}

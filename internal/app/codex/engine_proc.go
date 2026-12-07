@@ -66,10 +66,22 @@ func (a *Agent) startServerProcess() (*stdioWire, error) {
 }
 
 // startEngineProcess keeps the Exit's native sign-in and confines writable state
-// to a disposable directory. Bridged model requests include the authentication
+// to Vandra's own directories. Bridged model requests include the authentication
 // home's global AGENTS.md (or AGENTS.override.md). Codex rereads it on every
 // request; no documented app-server control suppresses it while retaining auth.
+//
+// Codex backfills an empty state DB from every rollout in the home before it
+// answers initialize, which on a long history outlasts a probe; EngineState
+// keeps that DB, and the logs DB Codex always writes beside it, for every
+// engine process of the plugin, so the backfill runs once. The rest is per
+// process and removed when it ends.
 func (a *Agent) startEngineProcess() (*stdioWire, error) {
+	if a.EngineState == "" {
+		return nil, errors.New("codex: no engine state directory")
+	}
+	if err := os.MkdirAll(a.EngineState, 0o700); err != nil {
+		return nil, err
+	}
 	dir, err := os.MkdirTemp("", "vandra-codex-engine-")
 	if err != nil {
 		return nil, err
@@ -91,7 +103,7 @@ func (a *Agent) startEngineProcess() (*stdioWire, error) {
 		"-c", "developer_instructions=\"\"", "-c", "notify=[]",
 		"-c", "compact_prompt=\"\"", "-c", "experimental_compact_prompt_file=" + strconv.Quote(compact),
 		"-c", "model_instructions_file=" + strconv.Quote(instructions),
-		"-c", "log_dir=" + strconv.Quote(dir), "-c", "sqlite_home=" + strconv.Quote(dir),
+		"-c", "log_dir=" + strconv.Quote(dir), "-c", "sqlite_home=" + strconv.Quote(a.EngineState),
 		"-c", "history.persistence=\"none\"", "-c", "analytics.enabled=false",
 		"-c", "otel.exporter=\"none\"", "-c", "otel.trace_exporter=\"none\"", "-c", "otel.metrics_exporter=\"none\""}
 	w, err := a.startStdioServer(args, a.env(), dir, cleanup)

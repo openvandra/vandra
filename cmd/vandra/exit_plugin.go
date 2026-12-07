@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
@@ -38,6 +39,7 @@ func openExitPlugin(id string, personal bool) (agentplugin.Open, error) {
 			}
 			agent.Private = true
 			agent.EngineOnly = true
+			agent.EngineState = filepath.Join(init.Dir, "engine")
 			if personal {
 				return agent, nil
 			}

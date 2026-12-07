@@ -502,24 +502,28 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 	if err != nil || !slices.Equal(before, after) {
 		t.Fatalf("engine state retained: before %v, after %v (%v)", before, after, err)
 	}
-	if err := filepath.WalkDir(a.Home, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		// CLI helper links can outlive their targets; inspect retained files.
-		if !entry.Type().IsRegular() {
+	// The engine's state DB persists, as do Codex's logs beside it; neither
+	// may hold the conversation.
+	for _, dir := range []string{a.Home, a.EngineState} {
+		if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			// CLI helper links can outlive their targets; inspect retained files.
+			if !entry.Type().IsRegular() {
+				return nil
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(string(b), "EXIT_CONVERSATION_sentinel") {
+				t.Errorf("conversation retained in %s", path)
+			}
 			return nil
+		}); err != nil {
+			t.Fatal(err)
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if strings.Contains(string(b), "EXIT_CONVERSATION_sentinel") {
-			t.Errorf("conversation retained in %s", path)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(auth); err != nil || string(b) != credentials {
 		t.Fatal("host credentials changed")
