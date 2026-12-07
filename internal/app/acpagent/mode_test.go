@@ -1,8 +1,11 @@
 package acpagent
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acp"
@@ -58,5 +61,35 @@ func TestConfigOptionResolvesByCategory(t *testing.T) {
 	s.Native = out.bound
 	if err := a.Turn(ctx(t), s, app.Prompt{Text: "again"}, &output{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A level chosen while a turn runs is put in force in that turn, not left
+// for the next, so the agent stops asking what the new level allows.
+func TestALevelChosenMidTurnTakesEffectAtOnce(t *testing.T) {
+	a := fake(t, fakeacp.Options{Modes: []string{"plan", "edit"}})
+	a.Levels = []*apppb.PermissionLevel{{Id: "plan"}, {Id: "edit"}}
+	a.Modes = map[string]string{"plan": "plan", "edit": "edit"}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Permission: "plan"}
+	out := &output{}
+	turn, stop := context.WithCancel(ctx(t))
+	done := make(chan error, 1)
+	go func() { done <- a.Turn(turn, s, app.Prompt{Text: "wait"}, out) }()
+	for !strings.Contains(summary(liveOf(out)), "Working") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.Native, s.Permission = out.bound, "edit"
+	if err := a.SetPermission(ctx(t), s); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.cur.Load().open.mode(s.Native); got != "edit" {
+		t.Fatalf("mode %q mid-turn", got)
+	}
+	stop()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("stopped with %v", err)
+	}
+	if err := a.SetPermission(ctx(t), s); !errors.Is(err, errNoTurn) {
+		t.Fatalf("set with no turn running: %v", err)
 	}
 }
