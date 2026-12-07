@@ -45,6 +45,8 @@ type Server struct {
 	Catalog   Catalog
 	// Windows, when set, keeps the windows its engines report.
 	Windows *Windows
+	// Database, when set, records bridge metadata without content.
+	Database *Database
 	// HideEngineErrors, when set and true, tells borrowers a failure only
 	// in the Exit's own words; otherwise they see the engine's.
 	HideEngineErrors func() bool

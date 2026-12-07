@@ -3,12 +3,8 @@ package exit
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"sync"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -19,9 +15,6 @@ const maxWindows = 256
 
 // maxWindow bounds a window kept, in tokens.
 const maxWindow = 1 << 40
-
-// maxWindowsFile bounds the file the windows are kept in.
-const maxWindowsFile = 1 << 20
 
 // maxAccounts bounds the agents whose sign-in is remembered.
 const maxAccounts = 64
@@ -37,69 +30,48 @@ type Windows struct {
 	// accounts are, by agent, a digest of the sign-in its windows were
 	// learned under.
 	accounts map[string]string
-	// path, when set, is the file they are kept in across restarts.
-	path string
+	database *Database
 }
 
-type windowRecord struct {
-	Agent    string `json:"agent"`
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model"`
-	Window   int64  `json:"window"`
-}
-type windowsFile struct {
-	Windows  []windowRecord    `json:"windows"`
-	Accounts map[string]string `json:"accounts,omitempty"`
-}
-
-// Keep keeps w in the file at path from now on, starting from what it
-// holds. A file that cannot be read is ignored: the windows are learned
-// again as the engines answer.
-func (w *Windows) Keep(path string) {
+// Keep loads model windows and account digests from the Exit database.
+func (w *Windows) Keep(db *Database) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.path = path
+	w.database = db
 	w.m, w.accounts = map[windowKey]int64{}, map[string]string{}
-	f, err := readWindows(path)
+	rows, err := db.db.Query(`SELECT agent, provider, model, tokens FROM model_windows LIMIT 256`)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("Exit model windows not read; learning them again", "err", err)
-		}
-		return
+		return err
 	}
-	for _, r := range f.Windows {
-		if r.Agent == "" || r.Window <= 0 || r.Window > maxWindow || len(w.m) >= maxWindows {
-			continue
+	for rows.Next() {
+		var k windowKey
+		var n int64
+		if err = rows.Scan(&k.agent, &k.provider, &k.model, &n); err != nil {
+			break
 		}
-		w.m[windowKey{r.Agent, r.Provider, r.Model}] = r.Window
+		w.m[k] = n
 	}
-	for agent, digest := range f.Accounts {
-		if len(w.accounts) < maxAccounts {
-			w.accounts[agent] = digest
-		}
-	}
-}
-
-func readWindows(path string) (windowsFile, error) {
-	var f windowsFile
-	file, err := os.Open(path)
+	err = errors.Join(err, rows.Err(), rows.Close())
 	if err != nil {
-		return f, err
+		return err
 	}
-	defer func() { _ = file.Close() }()
-	b, err := io.ReadAll(io.LimitReader(file, maxWindowsFile+1))
+	rows, err = db.db.Query(`SELECT agent,digest FROM accounts LIMIT 64`)
 	if err != nil {
-		return f, err
+		return err
 	}
-	if len(b) > maxWindowsFile {
-		return f, errors.New("exit model windows file is too large")
+	for rows.Next() {
+		var agent, digest string
+		if err = rows.Scan(&agent, &digest); err != nil {
+			break
+		}
+		w.accounts[agent] = digest
 	}
-	return f, json.Unmarshal(b, &f)
+	return errors.Join(err, rows.Err(), rows.Close())
 }
 
 // Learn keeps model's window, answered by agent with provider.
 func (w *Windows) Learn(agent, provider, model string, n int64) {
-	if w == nil || n <= 0 || n > maxWindow {
+	if w == nil || n <= 0 || n > maxWindow || len(agent) > 512 || len(provider) > 512 || len(model) > 512 {
 		return
 	}
 	w.mu.Lock()
@@ -145,41 +117,14 @@ func (w *Windows) SignedIn(agent string, account *apppb.AgentAccount) {
 	w.save()
 }
 
-// save writes w to its file, if it has one; called with w.mu held.
+// save is called with w.mu held.
 func (w *Windows) save() {
-	if w.path == "" {
+	if w.database == nil {
 		return
 	}
-	f := windowsFile{Windows: make([]windowRecord, 0, len(w.m)), Accounts: w.accounts}
-	for k, n := range w.m {
-		f.Windows = append(f.Windows, windowRecord{Agent: k.agent, Provider: k.provider, Model: k.model, Window: n})
+	if err := w.database.saveWindows(w.m, w.accounts); err != nil {
+		slog.Error("Exit model windows not kept", "err", err)
 	}
-	if err := writeAtomic(w.path, f); err != nil {
-		slog.Warn("Exit model windows not kept", "err", err)
-	}
-}
-
-func writeAtomic(path string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".windows-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(file.Name()) }()
-	defer func() { _ = file.Close() }()
-	if _, err = file.Write(b); err != nil {
-		return err
-	}
-	if err = file.Sync(); err != nil {
-		return err
-	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
 }
 
 // of are agent's windows.

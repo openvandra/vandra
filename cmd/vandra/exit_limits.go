@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -10,10 +11,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// BridgeLimits keeps, in memory, what agent saw of its plan answering a
+// BridgeLimits keeps what agent saw of its plan answering a
 // bridge: its own sign-in's, or an account provider's. Rows are bounded
-// by the agents and providers configured, each by app.MaxLimitWindows.
+// to 256 rows, each with app.MaxLimitWindows windows.
 func (e *exitEngines) BridgeLimits(agent string, p *bridge.Provider) func(context.Context, []*apppb.LimitWindow) error {
+	if e.database == nil {
+		return nil
+	}
 	id := "home:" + agent
 	if p != nil {
 		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
@@ -39,27 +43,34 @@ func (e *exitEngines) BridgeLimits(agent string, p *bridge.Provider) func(contex
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if e.limits == nil {
-			e.limits = map[string]*apppb.ProviderLimits{}
+		var previous *apppb.ProviderLimits
+		rows, err := e.database.Plans([]string{id})
+		if err != nil {
+			return err
 		}
-		for _, w := range e.limits[id].GetWindows() {
+		if len(rows) > 0 {
+			previous = rows[0]
+		}
+
+		for _, w := range previous.GetWindows() {
 			if !seen[w.GetId()] && len(fresh) < app.MaxLimitWindows {
 				fresh = append(fresh, w)
 			}
 		}
-		e.limits[id] = &apppb.ProviderLimits{Provider: id, Windows: fresh}
-		return nil
+		row := &apppb.ProviderLimits{Provider: id, Windows: fresh}
+		return e.database.SavePlan(row)
 	}
 }
 
 func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLimits {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	var out []*apppb.ProviderLimits
-	for _, id := range ids {
-		if row := e.limits[id]; row != nil {
-			out = append(out, proto.CloneOf(row))
-		}
+	if e.database == nil {
+		return nil
 	}
-	return out
+	rows, err := e.database.Plans(ids)
+	if err != nil {
+		slog.Error("Exit plan limits not read", "err", err)
+	}
+	return rows
 }

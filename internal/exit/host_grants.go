@@ -96,6 +96,18 @@ func (h *Host) OfferUntil(ctx context.Context, label string, entries []*apppb.Ex
 	return EncodeOffer(&apppb.AddExit{Offer: offer, InvitePrivate: private})
 }
 
+// GrantLabel is the label of the active grant peer holds, or empty when
+// it holds none. Request history takes a snapshot without exposing the store.
+func (h *Host) GrantLabel(peer keywire.Peer) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, err := h.check(peer, nil)
+	if err != nil {
+		return ""
+	}
+	return r.Grant.Label
+}
+
 func (h *Host) Grants() []*apppb.ExitGrant {
 	h.mu.Lock()
 	defer h.mu.Unlock()

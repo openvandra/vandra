@@ -11,13 +11,21 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
+func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) (result error) {
+	var record *turnRecord
+	if h.Database != nil {
+		record = h.record(peer)
+		defer func() { h.Database.finish(record, result) }()
+	}
 	if err := h.Grants.Peer(peer); err != nil {
 		return err
 	}
 	open := &apppb.EngineOpen{}
 	if err := proto.Unmarshal(payload, open); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed bridge"}
+	}
+	if record != nil {
+		record.agent, record.provider = open.GetAgent(), open.GetProvider()
 	}
 	if err := h.Grants.Open(peer, open); err != nil {
 		return err
@@ -32,6 +40,9 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	if err != nil {
 		return err
 	}
+	if record != nil && engine != nil {
+		record.providerKind = engine.Kind
+	}
 	b, err := bridge.ReadChunked(ctx, ch, 32<<20)
 	if err != nil {
 		return err
@@ -39,6 +50,9 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	turn := &apppb.BridgeTurn{}
 	if err := proto.Unmarshal(b, turn); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed turn"}
+	}
+	if record != nil {
+		record.model = turn.GetModel()
 	}
 	// A grantee may name only an advertised model. An unknown or empty
 	// catalog grants no model authority, including for endpoint providers.
@@ -50,6 +64,9 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 			}
 			failure := &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED,
 				Reason: apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED, Message: unoffered.Message}
+			if record != nil {
+				record.event(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: failure}})
+			}
 			if h.hides() {
 				failure = bridge.GuestFailure(failure)
 			}
@@ -85,6 +102,9 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 	}
 	err = e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+		if record != nil {
+			record.event(ev)
+		}
 		if n := reportedWindow(ev); n > 0 {
 			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
 		}
@@ -103,6 +123,9 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 		return bridge.WriteChunked(ctx, ch, b)
 	})
+	if record != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		record.outcome = "cancelled"
+	}
 	if err != nil && peer.Role == keywire.RoleGuest {
 		message := "the Exit engine could not answer this turn"
 		if !h.hides() {

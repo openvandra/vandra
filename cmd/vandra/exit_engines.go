@@ -42,8 +42,7 @@ type exitEngines struct {
 	states     map[string]exitAgentStatus
 	nodeHosted bool
 	policy     map[string]exit.LendingPolicy
-	// limits are the plans' windows its agents reported, by limits row id.
-	limits map[string]*apppb.ProviderLimits
+	database   *exit.Database
 	// windows are the context windows of the models its agents answered.
 	windows exit.Windows
 }
@@ -95,11 +94,22 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 		}
 		e.plugins[id] = p
 	}
-	e.windows.Keep(filepath.Join(dir, "windows.json"))
+	e.database, err = exit.OpenDatabase(filepath.Join(dir, "exit.db"))
+	if err != nil {
+		e.close()
+		return nil, err
+	}
+	if err = e.windows.Keep(e.database); err != nil {
+		e.close()
+		return nil, err
+	}
 	e.refresh(ctx)
 	return e, nil
 }
 func (e *exitEngines) close() {
+	if e.database != nil {
+		_ = e.database.Close()
+	}
 	for _, p := range e.plugins {
 		p.Close()
 	}
@@ -131,25 +141,7 @@ func (e *exitEngines) refresh(ctx context.Context) {
 		probe, cancel := context.WithTimeout(ctx, 4*time.Second)
 		account, restrictions, err := p.Account(probe)
 		cancel()
-		row := exitAgentStatus{Agent: id, State: "sign-in unknown"}
-		switch {
-		case errors.Is(err, app.ErrSignedOut):
-			row.State = "signed out"
-			row.Allowed = restrictions == nil || !restrictions.Restricted || slices.Contains(restrictions.Allowed, apppb.AgentUse_AGENT_USE_BRIDGE)
-		case err == nil:
-			row.State = account.GetLabel()
-			if row.State == "" {
-				row.State = "signed in"
-			}
-			row.Allowed = restrictions == nil || !restrictions.Restricted || slices.Contains(restrictions.Allowed, apppb.AgentUse_AGENT_USE_BRIDGE)
-			row.Own = true
-			// Another account or plan: its windows are learned again.
-			e.windows.SignedIn(id, account)
-		}
-		e.mu.Lock()
-		row.NoModels = row.Own && len(e.models[id]) == 0
-		e.states[id] = row
-		e.mu.Unlock()
+		e.refreshAccount(id, account, restrictions, err)
 	}
 }
 func (e *exitEngines) refreshLoop(ctx context.Context) {
@@ -172,7 +164,7 @@ func (e *exitEngines) status(ctx context.Context) (string, error) {
 	return string(b), err
 }
 func (e *exitEngines) server() exit.Server {
-	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e, Windows: &e.windows}
+	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e, Windows: &e.windows, Database: e.database}
 }
 func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	e.mu.Lock()
