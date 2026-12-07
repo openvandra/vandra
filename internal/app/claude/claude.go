@@ -95,10 +95,9 @@ type Agent struct {
 	// runs answer bridged conversations.
 	runs     *bridgeconv.Runs[*run]
 	runsOnce sync.Once
-	// store keeps the sessions runs answered in, to resume.
-	store     *engineStore
-	storeOnce sync.Once
-	closing   bool
+	// engineSwept says what runs of an earlier process left is gone.
+	engineSwept bool
+	closing     bool
 	// handover holds the sessions at rest with background tasks running,
 	// as asked while the Node could still answer, for Detach.
 	handover map[string]bool

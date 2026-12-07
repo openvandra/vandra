@@ -250,6 +250,28 @@ func (t *Runs[R]) Release(r R, ok bool) {
 	}
 }
 
+// Drop ends the runs that match and are not answering, and waits for
+// them: as one whose agent's session another run is to go on from, as its
+// caller kept it since. busy says one that matched is answering.
+func (t *Runs[R]) Drop(match func(R) bool) (busy bool) {
+	t.mu.Lock()
+	var drop []*held[R]
+	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
+		if !h.started || !match(h.run) {
+			return false
+		}
+		if h.busy {
+			busy = true
+			return false
+		}
+		drop = append(drop, h)
+		return true
+	})
+	t.mu.Unlock()
+	t.end(drop, true)
+	return busy
+}
+
 // CloseSession ends session's runs, busy ones too: its requests are over.
 func (t *Runs[R]) CloseSession(session string) {
 	t.mu.Lock()

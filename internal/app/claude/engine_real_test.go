@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	osuser "os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -113,41 +114,90 @@ func realEnv(t *testing.T, home, config, url string) {
 }
 
 // What a real Claude Code sends its model goes on from what it sent
-// before, its system, tools and parameters the same, across tool calls
-// and across its run ending between turns, to make room, and resuming.
+// before, its system, tools and parameters the same, across tool calls,
+// across its run ending between turns, to make room, across the engine
+// ending altogether, as an Exit restarting does, and across the caller
+// going to another engine on another machine and back: each goes on from
+// the record the caller keeps, which names nothing of either machine.
 func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
-	home := t.TempDir()
-	config := filepath.Join(home, ".claude")
+	realHome, _ := os.UserHomeDir()
+	host, _ := os.Hostname()
+	me, _ := osuser.Current()
 	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 		if len(r.ToolResults()) != 0 {
-			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("got it")}}
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Thinking("synthetic thought"), fakemodel.Text("got it")}}
 		}
 		if strings.Contains(r.LastUserText(), "use the tool") {
 			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("calling"), fakemodel.ToolUse("toolu_01", "echo", map[string]any{"say": "hi"})}}
 		}
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 	})
-	realEnv(t, home, config, model.URL())
-	a := &Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}
-	t.Cleanup(a.Close)
-	turn := func(items []*apppb.BridgeItem) answer {
-		return serve(t, a, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool})
+	// Each engine its own machine: its own home, Claude Code configuration
+	// and engine folder.
+	type machine struct {
+		agent        *Agent
+		home, config string
 	}
-	items := []*apppb.BridgeItem{user("please use the tool")}
-	first := turn(items)
+	newMachine := func() *machine {
+		home := t.TempDir()
+		config := filepath.Join(home, ".claude")
+		m := &machine{&Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}, home, config}
+		t.Cleanup(func() { m.agent.Close() })
+		return m
+	}
+	a, b := newMachine(), newMachine()
+	k := newKeeper(t)
+	turn := func(m *machine, items []*apppb.BridgeItem) answer {
+		realEnv(t, m.home, m.config, model.URL())
+		return serveAs(t, m.agent, k.caller(callerA), &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool})
+	}
+	pixel := &apppb.BridgeImage{MediaType: "image/png", Data: syntheticPNG}
+	items := []*apppb.BridgeItem{user("look"), {Kind: &apppb.BridgeItem_Image{Image: pixel}}, user("please use the tool")}
+	first := turn(a, items)
 	if len(first.calls) != 1 {
 		t.Fatalf("first answer %+v", first)
 	}
 	c := first.calls[0]
-	items = append(items, assistant(first.text), call(c), result(c.GetId(), "echoed"))
-	second := turn(items)
+	items = append(items, assistant(first.text), call(c), &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{
+		CallId: c.GetId(), Text: "echoed", Images: []*apppb.BridgeImage{pixel},
+	}}})
+	second := turn(a, items)
 	// Another conversation, with one run at a time, ends this one's.
-	a.bridgeRuns().Max = 1
-	serve(t, a, &apppb.BridgeTurn{Conversation: "other", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: []*apppb.BridgeItem{user("another")}})
+	a.agent.bridgeRuns().Max = 1
+	serve(t, a.agent, &apppb.BridgeTurn{Conversation: "other", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: []*apppb.BridgeItem{user("another")}})
 	items = append(items, assistant(second.text), user("and now"))
-	third := turn(items)
+	third := turn(a, items)
+	a.agent.closeAllRuns()
+	a.agent = &Agent{Command: "claude", Projects: a.agent.Projects, Engine: a.agent.Engine}
 	items = append(items, assistant(third.text), user("and then"))
-	turn(items)
+	fourth := turn(a, items)
+	items = append(items, assistant(fourth.text), user("and elsewhere"))
+	fifth := turn(b, items)
+	items = append(items, assistant(fifth.text), user("and back"))
+	turn(a, items)
+
+	kept := 0
+	if err := filepath.WalkDir(k.store.Root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || filepath.Ext(path) != ".data" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		kept++
+		for _, name := range []string{realHome, a.home, b.home, os.TempDir(), host, "/" + me.Username + "/"} {
+			if name != "" && bytes.Contains(data, []byte(name)) {
+				t.Errorf("the record kept names %q of an engine's machine", name)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 1 {
+		t.Fatalf("%d records kept", kept)
+	}
 
 	type read struct {
 		System, Tools, Thinking json.RawMessage
@@ -180,7 +230,7 @@ func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
 			requests = append(requests, req)
 		}
 	}
-	if len(requests) != 4 {
+	if len(requests) != 6 {
 		t.Fatalf("%d model requests", len(requests))
 	}
 	for i, req := range requests {
@@ -200,3 +250,6 @@ func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
 		prev, prevRead = msgs, r
 	}
 }
+
+// syntheticPNG is a one-pixel image.
+var syntheticPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")

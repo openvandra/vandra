@@ -97,6 +97,7 @@ type streamEvent struct {
 	Type    string `json:"type"`
 	Index   int    `json:"index"`
 	Message struct {
+		ID    string     `json:"id"`
 		Model string     `json:"model"`
 		Usage eventUsage `json:"usage"`
 	} `json:"message"`
@@ -195,6 +196,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 	switch ev.Type {
 	case "message_start":
 		a.started, a.reason = true, ""
+		a.r.said, a.r.lastBlock = ev.Message.ID, 0
 		clear(a.blocks)
 		a.usage.Input, a.usage.CacheRead, a.usage.CacheWrite = 0, 0, 0
 		a.addUsage(ev.Message.Usage)
@@ -206,6 +208,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Model{Model: ev.Message.Model}})
 		}
 	case "content_block_start":
+		a.r.lastBlock = max(a.r.lastBlock, ev.Index)
 		if ev.Block.Type == "tool_use" {
 			a.blocks[ev.Index] = &callBlock{id: ev.Block.ID, name: ev.Block.Name}
 		}
@@ -278,6 +281,10 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 			a.ended = apppb.BridgeStopReason_BRIDGE_STOP_REASON_REFUSED
 		default:
 			a.ended = apppb.BridgeStopReason_BRIDGE_STOP_REASON_END
+		}
+		if a.r.records != nil {
+			// Told once the caller has the record of it.
+			return 0, nil
 		}
 		return 0, a.stop(a.ended)
 	}

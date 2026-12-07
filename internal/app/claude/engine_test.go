@@ -33,8 +33,10 @@ func fakeEngine() {
 		_ = out.Flush()
 	}
 	event := func(e map[string]any) { emit(map[string]any{"type": "stream_event", "event": e}) }
+	said := ""
 	say := func(text, stop string, tool string) {
-		event(map[string]any{"type": "message_start", "message": map[string]any{"model": "claude-fake", "usage": map[string]any{"input_tokens": 3}}})
+		said = fmt.Sprintf("msg_%d", time.Now().UnixNano())
+		event(map[string]any{"type": "message_start", "message": map[string]any{"id": said, "model": "claude-fake", "usage": map[string]any{"input_tokens": 3}}})
 		if text != "" {
 			event(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
 			event(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": text}})
@@ -64,21 +66,53 @@ func fakeEngine() {
 	// each request to the model is logged whole, for tests to compare.
 	var history []string
 	messages, calls := 0, 0
+	// Its entries are as Claude Code writes them, of the fields a record
+	// given back is taken with: each message's text in one text block.
+	type text struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	type message struct {
+		ID      string `json:"id,omitempty"`
+		Role    string `json:"role"`
+		Type    string `json:"type,omitempty"`
+		Content []text `json:"content"`
+	}
+	type line struct {
+		Type        string  `json:"type"`
+		UUID        string  `json:"uuid"`
+		Parent      *string `json:"parentUuid"`
+		IsSidechain bool    `json:"isSidechain"`
+		SessionID   string  `json:"sessionId"`
+		Cwd         string  `json:"cwd"`
+		Message     message `json:"message"`
+		Block       *int    `json:"apiBlockIndex,omitempty"`
+	}
+	var parent *string
 	if resume {
 		b, _ := os.ReadFile(transcript)
-		for line := range strings.Lines(string(b)) {
-			var m string
-			_ = json.Unmarshal([]byte(line), &m)
-			history = append(history, m)
-			if strings.HasPrefix(m, "user: ") {
+		for l := range strings.Lines(string(b)) {
+			var m line
+			_ = json.Unmarshal([]byte(l), &m)
+			said := m.Message.Content[0].Text
+			history = append(history, said)
+			if strings.HasPrefix(said, "user: ") {
 				messages++
 			}
+			parent = &m.UUID
 		}
 	}
 	record := func(m string) {
 		history = append(history, m)
+		l := line{Type: "user", UUID: newID(), Parent: parent, SessionID: session, Cwd: cwd, Message: message{Role: "user", Content: []text{{"text", m}}}}
+		if strings.HasPrefix(m, "assistant: ") {
+			// As Claude Code writes a message's block, the last here.
+			block := 1
+			l.Type, l.Message, l.Block = "assistant", message{ID: said, Role: "assistant", Type: "message", Content: l.Message.Content}, &block
+		}
+		parent = &l.UUID
 		if t, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-			b, _ := json.Marshal(m)
+			b, _ := json.Marshal(l)
 			_, _ = t.Write(append(b, '\n'))
 			_ = t.Close()
 		}

@@ -51,10 +51,19 @@ type run struct {
 	conv    bridgeconv.Conversation
 	parking bridgeconv.Parking
 
-	// rec is the session the run keeps in store, nil for none; linked says
-	// project is a link to its folder.
-	rec    *stored
-	store  *engineStore
+	// records, where its caller keeps them, are its records, the run's own
+	// given with each answer; sent is how much of it was given; unkept
+	// says no more is.
+	records app.RecordStore
+	sent    int64
+	unkept  bool
+	// said is the id of the model's last message, lastBlock the index of
+	// its last block.
+	said      string
+	lastBlock int
+	// work is the run's working directory, removed with it, where it is
+	// not dir; linked says project links to dir.
+	work   string
 	linked bool
 }
 
@@ -93,29 +102,23 @@ func (r *run) Close()                         { r.close() }
 
 func (r *run) close() {
 	r.closeOnce.Do(func() {
-		// A session is kept only as Claude Code ends it, having written all
-		// of it, and only between turns: resumed waiting on calls, it
-		// would tell the model they were interrupted.
-		ended := false
+		// Nothing of the run outlives it: its caller keeps its record.
 		if r.p != nil {
-			if r.rec != nil && r.store.resumable(r.rec) {
-				ended = r.p.close()
-			}
 			r.cancel()
 			r.stopListening()
-			if !ended {
-				r.p.kill()
-			}
+			r.p.kill()
 			r.stopServing()
 		}
 		if r.linked {
 			_ = os.Remove(r.project)
-		} else {
+		} else if r.project != "" {
 			_ = os.RemoveAll(r.project)
 		}
-		_ = os.RemoveAll(r.dir)
-		if r.rec != nil {
-			r.store.release(r.rec, ended)
+		if r.dir != "" {
+			_ = os.RemoveAll(r.dir)
+		}
+		if r.work != "" && r.work != r.dir {
+			_ = os.RemoveAll(r.work)
 		}
 		if r.cleanup != nil {
 			r.cleanup()

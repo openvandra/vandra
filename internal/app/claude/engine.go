@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,8 +101,9 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	}
 	ok := false
 	defer func() { a.bridgeRuns().Release(r, ok) }()
-	if r.rec != nil {
-		r.store.unkeep(r.rec)
+	if r.work != r.dir {
+		// Each request's own way to the caller's records.
+		r.records = caller.Records
 	}
 	if err := r.give(input); err != nil {
 		return err
@@ -111,26 +114,28 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	}
 	r.conv.Served(turn, emitted, stop)
 	ok = true
-	if r.rec != nil {
-		r.store.keep(r.rec, &r.conv)
-	}
 	if r.seeded != "" {
 		// Read by Claude Code as it started: the run has its own now.
 		_ = os.Remove(r.seeded)
 		r.seeded = ""
 	}
-	return nil
+	if r.records == nil || stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
+		return nil
+	}
+	// The answer ends once the caller has what it is to keep of it: a
+	// waiting on calls cannot be resumed, so is not kept.
+	r.keep(ctx)
+	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: stop}}})
 }
 
-// Release ends the runs answering session, and removes their sessions.
+// Release ends the runs answering session.
 func (a *Agent) Release(_ context.Context, session string) error {
 	a.bridgeRuns().CloseSession(session)
-	if s := a.engineStore(); s != nil {
-		s.dropSession(session)
-		a.mu.Lock()
+	a.mu.Lock()
+	if a.Engine != "" {
 		_ = os.Remove(a.Engine) // Only an empty engine root.
-		a.mu.Unlock()
 	}
+	a.mu.Unlock()
 	return nil
 }
 
@@ -139,99 +144,155 @@ func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
 	return a.runs
 }
 
-// engineStore keeps the engine's sessions, under Engine; nil without one.
-func (a *Agent) engineStore() *engineStore {
-	if a.Engine == "" {
-		return nil
-	}
-	a.storeOnce.Do(func() { a.store = &engineStore{root: a.Engine, projects: a.Projects} })
-	return a.store
-}
-
 func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 	return &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: kind, Message: msg}}}
 }
 
+// sweepEngine removes, once, what a process that ended without closing
+// its runs left: their folders, and the links to them among projects.
+func (a *Agent) sweepEngine() {
+	if a.engineSwept || a.Engine == "" {
+		return
+	}
+	a.engineSwept = true
+	if links, err := os.ReadDir(a.Projects); err == nil {
+		for _, l := range links {
+			path := filepath.Join(a.Projects, l.Name())
+			if target, err := os.Readlink(path); err == nil && l.Type()&fs.ModeSymlink != 0 && filepath.Dir(target) == a.Engine {
+				_ = os.Remove(path)
+			}
+		}
+	}
+	if left, err := filepath.Glob(filepath.Join(a.Engine, "vandra-bridge-*")); err == nil {
+		for _, dir := range left {
+			_ = os.RemoveAll(dir)
+		}
+	}
+}
+
+// freeSession tells whether no run answers in session, whose working
+// folder is under root, ending one that holds it between answers: the
+// caller's record of it may have gone on elsewhere since.
+func (a *Agent) freeSession(root, session string) bool {
+	project := projectFolder(filepath.Join(root, session))
+	a.mu.Lock()
+	_, live := a.engineFolders[project]
+	a.mu.Unlock()
+	if !live {
+		return true
+	}
+	if a.bridgeRuns().Drop(func(r *run) bool { return r.claude == session }) {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, live = a.engineFolders[project]
+	return !live
+}
+
 // startRun starts a Claude Code for the caller's conversation: resuming
-// the engine session that answered it, where resume says and one is kept,
-// else with the conversation so far. A session kept that Claude Code
-// cannot resume is told as staleSession, and goes.
+// the session whose record the caller keeps, where resume says and one
+// goes on as turn does, else with the conversation so far. A record Claude
+// Code cannot resume is told as staleSession.
 func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model, group, settings string, resume bool) (*run, bridgeconv.Input, error) {
 	r := &run{claude: newID(), model: model, windows: &a.windows, settings: settings}
-	var input bridgeconv.Input
-	resumed := false
-	s := a.engineStore()
-	if s != nil {
-		var rec *stored
-		if resume {
-			rec, r.conv, input, resumed = s.take(group, settings, turn)
-		}
-		if resumed {
-			r.claude = rec.claude
-		} else {
-			rec, _ = s.create(group, caller.Session, settings, r.claude)
-		}
-		r.rec, r.store = rec, s
-	}
-	a.mu.Lock()
-	var dir string
-	var err error
-	if a.Engine != "" {
-		err = os.MkdirAll(a.Engine, 0o700)
-	}
-	switch {
-	case err != nil:
-	case r.rec != nil:
-		// Its own, for as long as it is kept: Claude Code tells the model
-		// where it runs, and of a move when resumed elsewhere.
-		dir = s.work(r.rec)
-		err = os.MkdirAll(dir, 0o700)
-	default:
-		dir, err = os.MkdirTemp(a.Engine, "vandra-bridge-")
-	}
-	a.mu.Unlock()
-	r.dir = dir
-	if err != nil {
-		r.close()
-		return nil, bridgeconv.Input{}, err
-	}
-	work, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		r.close()
-		return nil, bridgeconv.Input{}, err
-	}
-	r.project = filepath.Join(a.Projects, projectFolder(work))
-	// Its project folder, among the user's, links to its session's folder
-	// in the store while it runs; where none can be made, it keeps nothing.
-	if r.rec != nil && (os.MkdirAll(a.Projects, 0o700) != nil || os.Symlink(s.folder(r.rec), r.project) != nil) {
-		s.release(r.rec, resumed)
-		r.rec, r.claude, r.conv, input, resumed = nil, newID(), bridgeconv.Conversation{}, bridgeconv.Input{}, false
-	}
-	r.linked = r.rec != nil
-	a.mu.Lock()
-	if a.engineFolders == nil {
-		a.engineFolders = map[string]string{}
-	}
-	a.engineFolders[projectFolder(work)] = r.claude
-	a.mu.Unlock()
-	r.cleanup = func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		delete(a.engineFolders, projectFolder(work))
-		if a.Engine != "" {
-			// Only empty folders, never another run's files.
-			_ = os.Remove(filepath.Join(a.Engine, "work"))
-			_ = os.Remove(a.Engine)
-		}
-	}
 	fail := func(err error) (*run, bridgeconv.Input, error) {
 		r.close()
 		return nil, bridgeconv.Input{}, err
 	}
+	a.mu.Lock()
+	a.sweepEngine()
+	var err error
+	if a.Engine != "" {
+		err = os.MkdirAll(a.Engine, 0o700)
+	}
+	if err == nil {
+		// The run's own: its system prompt, a seed, its record.
+		r.dir, err = os.MkdirTemp(a.Engine, "vandra-bridge-")
+	}
+	a.mu.Unlock()
+	if err != nil {
+		return fail(err)
+	}
+	r.work = r.dir
+	var root string
+	if caller.Records != nil {
+		var werr error
+		if root, werr = engineWorkRoot(); werr != nil {
+			slog.Warn("bridge records not kept", "agent", "claude", "error", werr)
+		}
+	}
+	var input bridgeconv.Input
+	resumed := false
+	if root != "" {
+		r.records = caller.Records
+		if resume {
+			var got recalled
+			got, resumed = recall(ctx, caller.Records, settings, turn, func(id string) bool { return a.freeSession(root, id) })
+			if resumed {
+				// Taken only as Claude Code would have written it here.
+				if err := validRecord(got.data, got.session, workForms(filepath.Join(root, got.session), got.session)); err != nil {
+					slog.Warn("bridge record given back refused", "agent", "claude", "error", err)
+					resumed = false
+				}
+			}
+			if resumed {
+				if err := os.WriteFile(filepath.Join(r.dir, got.session+".jsonl"), got.data, 0o600); err != nil {
+					return fail(err)
+				}
+				r.claude, r.conv, input, r.sent = got.session, got.conv, got.in, int64(len(got.data))
+			}
+		}
+		// Named for the session, alike wherever it goes on.
+		r.work = filepath.Join(root, r.claude)
+	}
+	work := r.work
+	project := projectFolder(work)
+	a.mu.Lock()
+	if a.engineFolders == nil {
+		a.engineFolders = map[string]string{}
+	}
+	_, taken := a.engineFolders[project]
+	if !taken {
+		a.engineFolders[project] = r.claude
+	}
+	a.mu.Unlock()
+	if taken {
+		// Resumed meanwhile by another request of the conversation.
+		r.work = ""
+		return fail(&staleSession{errors.New("the session is answering in another run")})
+	}
+	r.cleanup = func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.engineFolders, project)
+		if a.Engine != "" {
+			_ = os.Remove(a.Engine) // Only once empty.
+		}
+	}
+	if work != r.dir {
+		if _, err := engineWork(root, r.claude); err != nil {
+			r.work = ""
+			return fail(err)
+		}
+	}
+	r.project = filepath.Join(a.Projects, project)
+	if r.records != nil {
+		// Its project folder, among the user's, links to the run's own
+		// while it runs.
+		_ = os.Remove(r.project) // A link a run that did not end left.
+		if err := os.MkdirAll(a.Projects, 0o700); err != nil {
+			return fail(err)
+		}
+		if err := os.Symlink(r.dir, r.project); err != nil {
+			return fail(err)
+		}
+		r.linked = true
+	}
 	from := ""
 	if !resumed {
 		var tokens int64
-		if seed, ok := a.seedFrom(ctx, caller, &r.conv, turn, dir); ok {
+		if seed, ok := a.seedFrom(ctx, caller, &r.conv, turn, r.dir); ok {
 			from, input, r.seeded, tokens = seed.path, seed.in, seed.path, seed.tokens
 		} else {
 			input = r.conv.Start(turn)
@@ -269,7 +330,7 @@ func (a *Agent) startRun(ctx context.Context, caller app.BridgeCaller, p *app.Pr
 	env = append(settingsEnv(env), engineVars...)
 	// Within this process: a run ends with the Node, its requester's
 	// conversation resuming it in another.
-	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, from, resumed, r.rec != nil), env, work, tools, true)
+	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, from, resumed, r.records != nil), env, work, tools, true)
 	if err != nil && resumed {
 		return fail(&staleSession{err})
 	}
@@ -376,13 +437,10 @@ type staleSession struct{ err error }
 func (e *staleSession) Error() string { return e.err.Error() }
 func (e *staleSession) Unwrap() error { return e.err }
 
-// closeAllRuns ends every run, as the Agent closes, and removes the
-// sessions they answered in: none outlives this process.
+// closeAllRuns ends every run, as the Agent closes: none outlives this
+// process.
 func (a *Agent) closeAllRuns() {
 	a.bridgeRuns().CloseAll()
-	if s := a.engineStore(); s != nil {
-		s.close()
-	}
 }
 
 // String names a run in errors.
