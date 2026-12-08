@@ -34,6 +34,11 @@ const (
 	recordPoll = 10 * time.Millisecond
 )
 
+// recordKeep bounds giving the caller what was added to the record, a
+// run's next answer waiting on it: as long as the longest record takes
+// over a slow link.
+const recordKeep = 5 * time.Minute
+
 // engineState is what a record kept with the caller says of the
 // conversation it holds, as the run was after it: the settings it was
 // started with, and what it was given and said.

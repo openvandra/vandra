@@ -122,10 +122,14 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if r.records == nil || stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
 		return nil
 	}
-	// The answer ends once the caller has what it is to keep of it: a
-	// waiting on calls cannot be resumed, so is not kept.
-	r.keep(ctx)
-	return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: stop}}})
+	// The caller, told the stop, still takes the record of the answer;
+	// one waiting on calls cannot be resumed, so is not kept. Kept
+	// whether or not the caller's agent is still there, as the next
+	// request goes on from it.
+	keepCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordKeep)
+	defer cancel()
+	r.keep(keepCtx)
+	return nil
 }
 
 // Release ends the runs answering session, all or those a stopped turn

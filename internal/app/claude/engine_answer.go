@@ -282,10 +282,9 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		default:
 			a.ended = apppb.BridgeStopReason_BRIDGE_STOP_REASON_END
 		}
-		if a.r.records != nil {
-			// Told once the caller has the record of it.
-			return 0, nil
-		}
+		// Told at once, its record kept after: an answer whole is not
+		// held behind giving the caller its record, which over a slow
+		// link takes long enough for the link to fail.
 		return 0, a.stop(a.ended)
 	}
 	return 0, nil

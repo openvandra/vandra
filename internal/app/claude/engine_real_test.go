@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -320,5 +321,70 @@ func TestRealEngineResumesASeededConversationElsewhere(t *testing.T) {
 	}
 	if len(reads[1]) <= len(reads[0]) || !slices.Equal(reads[1][:len(reads[0])], reads[0]) {
 		t.Fatalf("the seeded conversation did not go on from its record:\n%q\n%q", reads[0], reads[1])
+	}
+}
+
+// A long final answer after thinking, streamed slowly, reaches the caller
+// whole, stop and all, before its record is kept, as one going on to a
+// tool call reaches it whole: the record is kept here only once the
+// caller has the stop, as over a link too slow to keep it sooner.
+func TestRealEngineSendsALongAnswerWholeBeforeItsRecord(t *testing.T) {
+	long := strings.Repeat("synthetic words of a long answer. ", 500)
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		blocks := []fakemodel.Block{fakemodel.Thinking(""), fakemodel.Text(long)}
+		if strings.Contains(r.LastUserText(), "use the tool") {
+			blocks = append(blocks, fakemodel.ToolUse("toolu_01", "echo", map[string]any{"say": "hi"}))
+		}
+		return fakemodel.AnthropicReply{Blocks: blocks, Pieces: 200, Pace: 50 * time.Millisecond}
+	})
+	home := t.TempDir()
+	config := filepath.Join(home, ".claude")
+	realEnv(t, home, config, model.URL())
+	a := &Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}
+	t.Cleanup(a.Close)
+	k := newKeeper(t)
+	ask := func(items []*apppb.BridgeItem) answer {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		var got answer
+		caller := k.caller(callerA)
+		stopped := make(chan struct{})
+		caller.Records = gatedRecords{caller.Records, stopped}
+		err := a.Serve(ctx, caller, nil, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool},
+			func(e *apppb.BridgeEvent) error {
+				if got.stop != 0 {
+					t.Errorf("%v after the stop", e)
+				}
+				switch k := e.GetKind().(type) {
+				case *apppb.BridgeEvent_Text:
+					got.text += k.Text
+				case *apppb.BridgeEvent_Call:
+					got.calls = append(got.calls, k.Call)
+				case *apppb.BridgeEvent_Stop:
+					got.stop = k.Stop.GetReason()
+					close(stopped)
+				case *apppb.BridgeEvent_Error:
+					t.Errorf("failed: %v", k.Error)
+				}
+				return nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	items := []*apppb.BridgeItem{user("please use the tool")}
+	first := ask(items)
+	if first.text != long || len(first.calls) != 1 || first.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
+		t.Fatalf("tool answer: %d of %d bytes, %d calls, stop %v", len(first.text), len(long), len(first.calls), first.stop)
+	}
+	items = append(items, assistant(first.text), call(first.calls[0]), result(first.calls[0].GetId(), "echoed"))
+	second := ask(items)
+	if second.text != long || second.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END {
+		t.Fatalf("final answer: %d of %d bytes, stop %v", len(second.text), len(long), second.stop)
+	}
+	heads, err := k.caller(callerA).Records.Recall(context.Background(), &apppb.BridgeRecall{})
+	if err != nil || len(heads.GetRecords()) != 1 {
+		t.Fatalf("records kept: %v, %v", heads, err)
 	}
 }

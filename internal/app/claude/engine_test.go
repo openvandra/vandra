@@ -227,6 +227,13 @@ func fakeEngine() {
 				emit(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "error": "unknown"})
 				continue
 			}
+			if strings.Contains(text, "slowly") {
+				// An answer still coming when its caller goes away.
+				event(map[string]any{"type": "message_start", "message": map[string]any{"id": fmt.Sprintf("msg_%d", time.Now().UnixNano()), "model": "claude-fake"}})
+				event(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+				event(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "partial"}})
+				continue
+			}
 			if strings.Contains(text, "over the plan") {
 				// A usage limit, as Claude Code may end a turn on one:
 				// without the model's stop, and not marked an error.
