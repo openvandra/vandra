@@ -207,21 +207,6 @@ func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
 			Content json.RawMessage
 		}
 	}
-	// Content as the model reads it: a string is one text block, and
-	// where Claude Code marks the cache is not what is read.
-	content := func(raw json.RawMessage) string {
-		var blocks []map[string]any
-		if json.Unmarshal(raw, &blocks) != nil {
-			var text string
-			_ = json.Unmarshal(raw, &text)
-			blocks = []map[string]any{{"type": "text", "text": text}}
-		}
-		for _, b := range blocks {
-			delete(b, "cache_control")
-		}
-		out, _ := json.Marshal(blocks)
-		return string(out)
-	}
 	var prev []string
 	var prevRead read
 	var requests []fakemodel.AnthropicRequest
@@ -240,7 +225,7 @@ func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
 		}
 		var msgs []string
 		for _, m := range r.Messages {
-			msgs = append(msgs, m.Role+" "+content(m.Content))
+			msgs = append(msgs, m.Role+" "+readContent(m.Content))
 		}
 		if i > 0 && (len(msgs) <= len(prev) || !slices.Equal(msgs[:len(prev)], prev) ||
 			!bytes.Equal(r.System, prevRead.System) || !bytes.Equal(r.Tools, prevRead.Tools) ||
@@ -251,5 +236,87 @@ func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
 	}
 }
 
+// readContent is content as the model reads it: a string is one text
+// block, and where Claude Code marks the cache is not what is read.
+func readContent(raw json.RawMessage) string {
+	var blocks []map[string]any
+	if json.Unmarshal(raw, &blocks) != nil {
+		var text string
+		_ = json.Unmarshal(raw, &text)
+		blocks = []map[string]any{{"type": "text", "text": text}}
+	}
+	for _, b := range blocks {
+		delete(b, "cache_control")
+	}
+	out, _ := json.Marshal(blocks)
+	return string(out)
+}
+
 // syntheticPNG is a one-pixel image.
 var syntheticPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
+
+// A conversation seeded from its caller's own Claude Code record goes on,
+// after its run ends, on another engine from the record the caller keeps,
+// its model reading what it read before.
+func TestRealEngineResumesASeededConversationElsewhere(t *testing.T) {
+	model := fakemodel.NewAnthropic(t, func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
+	})
+	const seedSession = "0f8fad5b-d9cb-469f-a165-70867728950e"
+	head := `"isSidechain":false,"userType":"external","entrypoint":"cli","cwd":"/home/someone/project","sessionId":"` + seedSession + `","version":"2.1.327","gitBranch":"main","timestamp":"2026-01-01T00:00:00Z"`
+	seed := `{"parentUuid":null,` + head + `,"type":"user","uuid":"a0000000-0000-4000-8000-000000000001","promptId":"p","permissionMode":"default","message":{"role":"user","content":"SEED_QUESTION"}}` + "\n" +
+		`{"parentUuid":"a0000000-0000-4000-8000-000000000001",` + head + `,"type":"assistant","uuid":"a0000000-0000-4000-8000-000000000002","message":{"id":"msg_seed","type":"message","role":"assistant","model":"claude-fake","content":[{"type":"text","text":"SEED_ANSWER"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":2}}}` + "\n"
+	k := newKeeper(t)
+	caller := k.caller(callerA)
+	caller.Seed = func(context.Context) (*apppb.BridgeSeed, error) {
+		return &apppb.BridgeSeed{Agent: "claude", Record: []byte(seed), Whole: true}, nil
+	}
+	type machine struct {
+		agent        *Agent
+		home, config string
+	}
+	newMachine := func() *machine {
+		home := t.TempDir()
+		config := filepath.Join(home, ".claude")
+		m := &machine{&Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}, home, config}
+		t.Cleanup(func() { m.agent.Close() })
+		return m
+	}
+	a, b := newMachine(), newMachine()
+	turn := func(m *machine, items []*apppb.BridgeItem) answer {
+		realEnv(t, m.home, m.config, model.URL())
+		return serveAs(t, m.agent, caller, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items})
+	}
+	items := []*apppb.BridgeItem{user("SEED_QUESTION"), assistant("SEED_ANSWER"), user("and now")}
+	first := turn(a, items)
+	a.agent.closeAllRuns()
+	items = append(items, assistant(first.text), user("and elsewhere"))
+	turn(b, items)
+
+	var reads [][]string
+	for _, req := range model.Requests() {
+		if !bytes.Contains(req.Body, []byte("SEED_QUESTION")) {
+			continue
+		}
+		var r struct {
+			Messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
+		}
+		if err := json.Unmarshal(req.Body, &r); err != nil {
+			t.Fatal(err)
+		}
+		var msgs []string
+		for _, m := range r.Messages {
+			msgs = append(msgs, m.Role+" "+readContent(m.Content))
+		}
+		reads = append(reads, msgs)
+	}
+	if len(reads) != 2 || bytes.Contains([]byte(reads[0][0]), []byte("conversation_so_far")) {
+		t.Fatalf("model requests: %q", reads)
+	}
+	if len(reads[1]) <= len(reads[0]) || !slices.Equal(reads[1][:len(reads[0])], reads[0]) {
+		t.Fatalf("the seeded conversation did not go on from its record:\n%q\n%q", reads[0], reads[1])
+	}
+}

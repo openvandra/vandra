@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -40,10 +41,16 @@ func (a *Agent) seedFrom(ctx context.Context, caller app.BridgeCaller, conv *bri
 	if err != nil || seed.GetAgent() != "claude" {
 		return seeding{}, false
 	}
-	record, _, tokens := cutRecord(seed.GetRecord(), seed.GetWhole())
+	record, session, tokens := cutRecord(seed.GetRecord(), seed.GetWhole())
 	// The session's own conversation, which its subagents and side
 	// requests are not: only where it ends as turn's does.
 	if record == nil || lastSaid(record) != turnSaid(turn) {
+		return seeding{}, false
+	}
+	// Read by this machine's Claude Code as its own: taken only as a
+	// record given back is, else the conversation is told.
+	if err := validSeed(record, session); err != nil {
+		slog.Warn("bridge seed refused", "agent", "claude", "error", err)
 		return seeding{}, false
 	}
 	// Each run's copy its own, as two may fork one caller's at once:

@@ -3,6 +3,9 @@ package claude
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -38,7 +41,7 @@ func TestRunsSeededFromOneCallerKeepCopiesOfTheirOwn(t *testing.T) {
 	a := newEngine(t)
 	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
 	record := `{"type":"user","sessionId":"` + id + `","message":{"content":"hello"}}` + "\n" +
-		`{"type":"assistant","sessionId":"` + id + `","message":{"content":"hi"}}` + "\n"
+		`{"type":"assistant","sessionId":"` + id + `","message":{"content":[{"type":"text","text":"hi"}]}}` + "\n"
 	caller := app.BridgeCaller{Session: "s", Seed: func(context.Context) (*apppb.BridgeSeed, error) {
 		return &apppb.BridgeSeed{Agent: "claude", Record: []byte(record), Whole: true}, nil
 	}}
@@ -89,5 +92,83 @@ func TestSeedIsOnlyTheSessionsOwnConversation(t *testing.T) {
 		if _, ok := a.seedFrom(context.Background(), caller, &conv, turn, t.TempDir()); ok != want {
 			t.Errorf("conversation ending %q seeded: %v", said, ok)
 		}
+	}
+}
+
+// seedLines are a caller's own Claude Code record, synthetic: a question,
+// its environment and the answer, in the caller's working folder.
+var seedLines = []string{
+	`{"type":"user","uuid":"b0000000-0000-4000-8000-000000000001","parentUuid":null,"isSidechain":false,"sessionId":"S","cwd":"/home/someone/project","permissionMode":"default","message":{"role":"user","content":[{"type":"text","text":"seed task"}]}}`,
+	`{"type":"attachment","uuid":"b0000000-0000-4000-8000-000000000002","parentUuid":"b0000000-0000-4000-8000-000000000001","isSidechain":false,"sessionId":"S","cwd":"/home/someone/project","attachment":{"type":"environment","snapshot":{"workingDirectory":"/home/someone/project","isWorktree":false,"isGitRepo":false,"additionalWorkingDirectories":[],"platform":"linux","shell":"bash","osVersion":"Linux 6"}}}`,
+	`{"type":"assistant","uuid":"b0000000-0000-4000-8000-000000000003","parentUuid":"b0000000-0000-4000-8000-000000000002","isSidechain":false,"sessionId":"S","cwd":"/home/someone/project","message":{"id":"msg_seed","role":"assistant","type":"message","content":[{"type":"text","text":"seed answer"}]}}`,
+}
+
+const seedSession = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+func seedOf(lines []string) app.BridgeCaller {
+	record := strings.ReplaceAll(strings.Join(lines, "\n")+"\n", `"S"`, `"`+seedSession+`"`)
+	c := callerA
+	c.Seed = func(context.Context) (*apppb.BridgeSeed, error) {
+		return &apppb.BridgeSeed{Agent: "claude", Record: []byte(record), Whole: true}, nil
+	}
+	return c
+}
+
+func seedChanged(i int, from, to string) []string {
+	lines := append([]string{}, seedLines...)
+	lines[i] = strings.ReplaceAll(lines[i], from, to)
+	return lines
+}
+
+var seedTurn = []*apppb.BridgeItem{user("seed task"), assistant("seed answer"), user("next")}
+
+// A caller's own record is forked only as a record given back is taken,
+// but for naming the caller's own folder; any other is told instead.
+func TestSeedsAreForkedOnlyAsRecordsAreTaken(t *testing.T) {
+	for name, lines := range map[string][]string{
+		"as written":            seedLines,
+		"a file attached":       seedChanged(1, `{"type":"environment","snapshot":{"workingDirectory":"/home/someone/project","isWorktree":false,"isGitRepo":false,"additionalWorkingDirectories":[],"platform":"linux","shell":"bash","osVersion":"Linux 6"}}`, `{"type":"file","filename":"/etc/passwd","content":{}}`),
+		"an entry of its own":   {seedLines[0], `{"type":"file-history-snapshot","messageId":"m","snapshot":{"trackedFileBackups":{}}}`, seedLines[1], seedLines[2]},
+		"an image by its place": seedChanged(0, `{"type":"text","text":"seed task"}`, `{"type":"text","text":"seed task"},{"type":"image","source":{"type":"url","url":"file:///etc/passwd"}}`),
+		"two folders":           seedChanged(2, `"/home/someone/project"`, `"/home/someone/other"`),
+		"a relative folder":     strings.Split(strings.ReplaceAll(strings.Join(seedLines, "\n"), `"/home/someone/project"`, `"project"`), "\n"),
+		"a folder up":           strings.Split(strings.ReplaceAll(strings.Join(seedLines, "\n"), `"/home/someone/project"`, `"/home/someone/../root"`), "\n"),
+		"bypassing permissions": seedChanged(0, `"permissionMode":"default"`, `"permissionMode":"bypassPermissions"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newEngine(t)
+			log := filepath.Join(t.TempDir(), "requests")
+			t.Setenv(fakeRequestsEnv, log)
+			serveAs(t, a, seedOf(lines), &apppb.BridgeTurn{Conversation: "c", Items: seedTurn})
+			reads := readsOf(t, log, "seed task")
+			told := len(reads) == 1 && len(reads[0]) == 1 && strings.Contains(reads[0][0], "<conversation_so_far>")
+			if forked := !told; forked != (name == "as written") {
+				t.Fatalf("model read %q", reads)
+			}
+		})
+	}
+}
+
+// A conversation seeded from its caller's record goes on, its run ended,
+// on another engine from the record the caller keeps, which opens with
+// the seed's entries: the model reads what it read before, then more.
+func TestASeededConversationResumesOnAnotherEngine(t *testing.T) {
+	a, b := newEngine(t), newEngine(t)
+	log := filepath.Join(t.TempDir(), "requests")
+	t.Setenv(fakeRequestsEnv, log)
+	k := newKeeper(t)
+	caller := k.caller(seedOf(seedLines))
+	items := append([]*apppb.BridgeItem{}, seedTurn...)
+	t.Setenv(fakeProjectsEnv, a.Projects)
+	got := serveAs(t, a, caller, &apppb.BridgeTurn{Conversation: "c", Items: items})
+	a.closeAllRuns()
+	items = append(items, assistant(got.text), user("elsewhere"))
+	t.Setenv(fakeProjectsEnv, b.Projects)
+	serveAs(t, b, caller, &apppb.BridgeTurn{Conversation: "c", Items: items})
+	reads := readsOf(t, log, "seed task")
+	want := []string{"seed task", "seed answer", "user: next"}
+	if len(reads) != 2 || !slices.Equal(reads[0], want) ||
+		!slices.Equal(reads[1], append(want, "assistant: "+got.text+" ", "user: elsewhere")) {
+		t.Fatalf("model read %q", reads)
 	}
 }

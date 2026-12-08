@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,15 +55,36 @@ func fakeEngine() {
 	}
 	// Like Claude Code, it keeps its session's transcript under projects,
 	// in the folder of its working directory, and resumes from it.
-	session, resume := "", false
+	session, resume, seed := "", false, ""
 	for i, arg := range os.Args[:len(os.Args)-1] {
 		if arg == "--session-id" || arg == "--resume" {
 			session, resume = os.Args[i+1], arg == "--resume"
+		}
+		if arg == "--resume" && slices.Contains(os.Args, "--fork-session") {
+			seed = os.Args[i+1]
 		}
 	}
 	cwd, _ := os.Getwd()
 	transcript := filepath.Join(os.Getenv(fakeProjectsEnv), projectFolder(cwd), session+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(transcript), 0o700)
+	if seed != "" {
+		// A fork copies the seed's entries into the session, as its own:
+		// they keep the folder they name.
+		b, err := os.ReadFile(seed)
+		if err != nil {
+			os.Exit(3)
+		}
+		var copied []byte
+		for l := range bytes.Lines(b) {
+			var entry map[string]any
+			_ = json.Unmarshal(l, &entry)
+			entry["sessionId"] = session
+			c, _ := json.Marshal(entry)
+			copied = append(append(copied, c...), '\n')
+		}
+		_ = os.WriteFile(transcript, copied, 0o600)
+		resume = true
+	}
 	// What the model reads, as Claude Code builds it from its transcript:
 	// each request to the model is logged whole, for tests to compare.
 	var history []string
@@ -95,6 +117,11 @@ func fakeEngine() {
 		for l := range strings.Lines(string(b)) {
 			var m line
 			_ = json.Unmarshal([]byte(l), &m)
+			if len(m.Message.Content) == 0 {
+				// Not a message: an attachment of a seed's.
+				parent = &m.UUID
+				continue
+			}
 			said := m.Message.Content[0].Text
 			history = append(history, said)
 			if strings.HasPrefix(said, "user: ") {

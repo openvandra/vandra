@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Bowl42/vandra/internal/bridge"
 )
@@ -19,6 +22,12 @@ import (
 // conversation says is the caller's to say, as any request is: only what
 // Claude Code would act on, read or reach on this machine is checked.
 // Anything else is refused, and the run starts anew.
+//
+// A caller's own Claude Code record, a seed a run forks, is checked
+// alike, but for the folder it names: the caller's working folder, one
+// alone throughout. A record kept of a seeded run opens with the seed's
+// entries, naming that folder, and goes on in the session's own; it goes
+// back only to the caller whose folder it names.
 
 // field checks a field's value.
 type field func(v *checking, raw json.RawMessage) error
@@ -29,11 +38,28 @@ type checking struct {
 	session string
 	works   []string
 	uuids   map[string]bool
+	// caller is the caller's own folder its entries name, "" before one
+	// does; worked says one has named one of works since.
+	caller string
+	worked bool
+	// The folders the entry being checked names: the caller's, works'.
+	callers, workings bool
 }
 
 // validRecord tells why record is not one Claude Code writes answering a
-// bridge in session, working in one of works; nil where it is.
+// bridge in session, working in one of works, after the seed it forked,
+// if any; nil where it is.
 func validRecord(record []byte, session string, works []string) error {
+	return check(record, session, works)
+}
+
+// validSeed tells why record is not a caller's own Claude Code record of
+// session for a run to fork; nil where it is.
+func validSeed(record []byte, session string) error {
+	return check(record, session, nil)
+}
+
+func check(record []byte, session string, works []string) error {
 	if len(record) > bridge.MaxRecord {
 		return errors.New("longer than a record kept")
 	}
@@ -48,6 +74,10 @@ func validRecord(record []byte, session string, works []string) error {
 			return fmt.Errorf("line %d: %w", n, err)
 		}
 	}
+	// A run's own record goes on past its seed.
+	if works != nil && v.caller != "" && !v.worked {
+		return errors.New("only the caller's folder")
+	}
 	return nil
 }
 
@@ -56,6 +86,8 @@ var common = map[string]field{
 	"type": str, "uuid": uuid, "parentUuid": parent, "isSidechain": isFalse,
 	"timestamp": str, "userType": str, "entrypoint": str, "cwd": work,
 	"sessionId": ofSession, "version": str, "gitBranch": str,
+	// A seed's, as a fork marks the entries it copies.
+	"remoteSourced": boolean,
 }
 
 func with(m map[string]field, more map[string]field) map[string]field {
@@ -84,12 +116,15 @@ var entries = map[string]map[string]field{
 		"promptCacheRequested": str, "effort": either(str, null), "perTurnEffort": either(str, null), "madeBy": str,
 		"thinkingDisplay": str, "thinkingDurationMs": num, "toolInputStreamMs": num,
 		"attributionMcpServer": str, "attributionMcpTool": str,
+		// The session a seed's answer was asked in, as a fork marks it.
+		"requestSessionId": uuid,
 	}),
 	"attachment": with(common, map[string]field{
 		"attachment": anAttachment, "rendered": listOf(object(map[string]field{"content": str})), "renderedRole": str,
 	}),
 	"queue-operation": {"type": str, "operation": oneOf("enqueue", "dequeue", "remove", "popAll"), "timestamp": str, "sessionId": ofSession, "content": str},
 	"atis-latch":      {"type": str, "atis": str, "sessionId": ofSession},
+	"mode":            {"type": str, "mode": oneOf("normal"), "sessionId": ofSession},
 	"tools-used":      {"type": str, "tools": listOf(str), "sessionId": ofSession},
 	// What Claude Code sent the model, kept to send it alike again.
 	"api-request-shape": {"type": str, "sessionId": ofSession, "shapeHash": str, "timestamp": str, "version": str, "shape": anything},
@@ -154,8 +189,16 @@ func (v *checking) entry(line []byte) error {
 		UUID string `json:"uuid"`
 	}
 	_ = json.Unmarshal(line, &ids)
+	v.callers, v.workings = false, false
 	if err := object(fields)(v, line); err != nil {
 		return err
+	}
+	// The caller's folder only before the session's own.
+	switch {
+	case v.callers && (v.workings || v.worked):
+		return errors.New("the caller's folder after the session's own")
+	case v.workings:
+		v.worked = true
 	}
 	if ids.UUID != "" {
 		v.uuids[ids.UUID] = true
@@ -353,11 +396,43 @@ func ofSession(v *checking, raw json.RawMessage) error {
 }
 
 // work is the session's working folder, as one machine or another names
-// it.
+// it, or the caller's own, one alone.
 func work(v *checking, raw json.RawMessage) error {
 	var s string
-	if json.Unmarshal(raw, &s) != nil || !slices.Contains(v.works, s) {
+	switch {
+	case json.Unmarshal(raw, &s) != nil:
+		return errors.New("not a string")
+	case slices.Contains(v.works, s):
+		v.workings = true
+	case v.caller == "" && callerFolder(s):
+		v.caller, v.callers = s, true
+	case v.caller != "" && s == v.caller:
+		v.callers = true
+	default:
 		return errors.New("a folder not the session's own")
 	}
 	return nil
+}
+
+// callerFolder tells whether s names a folder, as the caller's machine
+// would, whole: from its root, a Unix or a Windows one, never up out of
+// one, and in no characters but a name's.
+func callerFolder(s string) bool {
+	if !strings.HasPrefix(s, "/") && !windowsAbs(s) {
+		return false
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) || !utf8.ValidString(s) {
+		return false
+	}
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// windowsAbs tells whether s starts at a Windows drive's root, as C:\.
+func windowsAbs(s string) bool {
+	return len(s) >= 3 && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z') && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
 }

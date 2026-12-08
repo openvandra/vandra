@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -41,8 +42,14 @@ func TestRecordsGivenBackAreTakenOnlyAsClaudeCodeWritesThem(t *testing.T) {
 	if err := validRecord(record(validLines), validSession, works); err != nil {
 		t.Fatalf("a record as written: %v", err)
 	}
+	// A seeded run's: the seed's entries name the caller's folder.
+	if err := validRecord(record(seeded(4, "/home/someone/project")), validSession, works); err != nil {
+		t.Fatalf("a seeded run's record: %v", err)
+	}
 	for name, rec := range map[string][]byte{
-		"another working folder":    changed(1, `"cwd":"/tmp/vandra-engine/S"`, `"cwd":"/home/someone/project"`),
+		"another working folder":    changed(5, `"cwd":"/tmp/vandra-engine/S"`, `"cwd":"/home/someone/project"`),
+		"only the caller's folder":  record(seeded(len(validLines), "/home/someone/project")),
+		"two callers' folders":      record(append(seeded(2, "/home/someone/other")[:2], seeded(4, "/home/someone/project")[2:]...)),
 		"another environment":       changed(2, `"workingDirectory":"/tmp/vandra-engine/S"`, `"workingDirectory":"/etc"`),
 		"an added folder":           changed(2, `"additionalWorkingDirectories":[]`, `"additionalWorkingDirectories":["/"]`),
 		"a git repository":          changed(2, `"isGitRepo":false`, `"isGitRepo":true`),
@@ -68,4 +75,13 @@ func TestRecordsGivenBackAreTakenOnlyAsClaudeCodeWritesThem(t *testing.T) {
 			t.Errorf("%s: taken", name)
 		}
 	}
+}
+
+// seeded is validLines with the folder the first n name the caller's.
+func seeded(n int, folder string) []string {
+	lines := append([]string{}, validLines...)
+	for i := range lines[:n] {
+		lines[i] = strings.ReplaceAll(lines[i], `"/tmp/vandra-engine/S"`, strconv.Quote(folder))
+	}
+	return lines
 }
