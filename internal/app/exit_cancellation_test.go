@@ -33,7 +33,7 @@ func TestExitGrantEndCancelsTransportTurn(t *testing.T) {
 			}
 			result := make(chan error, 1)
 			go func() {
-				result <- exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, callerAnswers{}, &apppb.BridgeTurn{}, func(*apppb.BridgeEvent) error { return nil }, func(err error) error { return err })
+				result <- exchangeBridge(f.ctx, cl, nil, &apppb.EngineOpen{Agent: "gate"}, callerAnswers{}, &apppb.BridgeTurn{}, func(*apppb.BridgeEvent) error { return nil }, func(err error) error { return err })
 			}()
 			select {
 			case <-engine.started:

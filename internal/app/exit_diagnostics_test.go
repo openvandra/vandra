@@ -71,7 +71,7 @@ func TestExitDiagnosticSecretsStayOffWireAndLogs(t *testing.T) {
 			kp, share, _ := f.redeem(t)
 			cl := f.client(t, kp, share)
 			usageSeen := false
-			err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate", Session: "opaque-session"}, callerAnswers{seed: func(context.Context) (*apppb.BridgeSeed, error) { return nil, errors.New(exitDiagnosticSecret) }}, &apppb.BridgeTurn{}, func(event *apppb.BridgeEvent) error {
+			err := exchangeBridge(f.ctx, cl, nil, &apppb.EngineOpen{Agent: "gate", Session: "opaque-session"}, callerAnswers{seed: func(context.Context) (*apppb.BridgeSeed, error) { return nil, errors.New(exitDiagnosticSecret) }}, &apppb.BridgeTurn{}, func(event *apppb.BridgeEvent) error {
 				b, err := proto.Marshal(event)
 				if err != nil {
 					return err
@@ -167,7 +167,7 @@ func TestExitSeedErrorWritesNoDiagnosticFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = exchangeBridge(f.ctx, client, &apppb.EngineOpen{Agent: "gate", Session: "opaque-session"}, callerAnswers{seed: func(context.Context) (*apppb.BridgeSeed, error) { return nil, errors.New(exitDiagnosticSecret) }}, &apppb.BridgeTurn{}, func(*apppb.BridgeEvent) error { return nil }, func(err error) error { return err })
+	err = exchangeBridge(f.ctx, client, nil, &apppb.EngineOpen{Agent: "gate", Session: "opaque-session"}, callerAnswers{seed: func(context.Context) (*apppb.BridgeSeed, error) { return nil, errors.New(exitDiagnosticSecret) }}, &apppb.BridgeTurn{}, func(*apppb.BridgeEvent) error { return nil }, func(err error) error { return err })
 	if err == nil || !strings.Contains(err.Error(), exitDiagnosticSecret) {
 		t.Fatal("seed failure did not stay local")
 	}

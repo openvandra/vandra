@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -21,6 +22,11 @@ const bridgeChannel = "bridge.turn"
 // maxBridgeEvent bounds one event of an answer, a tool call's arguments
 // being the largest.
 const maxBridgeEvent = 8 << 20
+
+// recordTail bounds reading, once an answer has ended, the record its
+// engine gives of it: as long as the longest record takes over a slow
+// link.
+const recordTail = 5 * time.Minute
 
 // callerAnswers are what a caller answers an engine's asks with: its
 // agent's own record, and the records it keeps of the engine's; either
@@ -45,15 +51,31 @@ func (a *App) remoteBridge(ctx context.Context, node keywire.NodeID, open *apppb
 	if err != nil {
 		return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the Node answering this bridge cannot be reached: "+err.Error()))
 	}
-	return exchangeBridge(ctx, c, open, answers, turn, send, fail)
+	return exchangeBridge(ctx, c, nil, open, answers, turn, send, fail)
 }
 
-func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen, answers callerAnswers, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+// exchangeBridge has c's Node answer turn; release, if set, is called once
+// done with c, which may be after it returns.
+func exchangeBridge(ctx context.Context, c *state.Client, release func(), open *apppb.EngineOpen, answers callerAnswers, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+	// The channel ends with ctx, unless handed on to read the record of
+	// an answer that ended, which goes on past the request.
+	chCtx, endCh := context.WithCancel(context.WithoutCancel(ctx))
+	unlink := context.AfterFunc(ctx, endCh)
+	handed := false
+	defer func() {
+		if !handed {
+			unlink()
+			endCh()
+			if release != nil {
+				release()
+			}
+		}
+	}()
 	head, err := proto.Marshal(open)
 	if err != nil {
 		return err
 	}
-	ch, err := c.OpenChannel(ctx, bridgeChannel, head)
+	ch, err := c.OpenChannel(chCtx, bridgeChannel, head)
 	if err != nil {
 		var failure *state.Failure
 		if !errors.As(err, &failure) {
@@ -61,7 +83,11 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 		}
 		return fail(err)
 	}
-	defer func() { _ = ch.Close() }()
+	defer func() {
+		if !handed {
+			_ = ch.Close()
+		}
+	}()
 	b, err := proto.Marshal(turn)
 	if err != nil {
 		return err
@@ -106,8 +132,46 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 		if err := send(e); err != nil {
 			return err
 		}
+		if e.GetStop() != nil && answers.records != nil {
+			// The record of the answer comes after its stop: the agent
+			// has the answer whole meanwhile, however long it takes.
+			handed = true
+			unlink()
+			go keepAfter(ch, answers.records, func() {
+				endCh()
+				if release != nil {
+					release()
+				}
+			})
+			return nil
+		}
 		if bridgeEnded(e) {
 			return nil
+		}
+	}
+}
+
+// keepAfter keeps what the engine gives on ch of the record of an answer
+// that ended, until it ends ch, then ends ch and its client with done.
+func keepAfter(ch state.Channel, records bridge.RecordStore, done func()) {
+	defer done()
+	defer func() { _ = ch.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), recordTail)
+	defer cancel()
+	for {
+		b, err := bridge.ReadChunked(ctx, ch, maxBridgeEvent)
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				slog.Warn("bridge record not kept", "err", err)
+			}
+			return
+		}
+		e := &apppb.BridgeEvent{}
+		if proto.Unmarshal(b, e) != nil || e.GetRecord() == nil {
+			return
+		}
+		if err := records.Keep(ctx, e.GetRecord()); err != nil {
+			slog.Warn("bridge record not kept", "err", err)
 		}
 	}
 }
