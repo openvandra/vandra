@@ -219,7 +219,7 @@ export function QuotaBoard({
               </div>
             )}
             <div>
-              <QuotaAxes weeks={weeks} hours={hours} />
+              <QuotaAxes />
               {tab.sources.map((source) => {
                 const movers = stillStaged.filter((key) => plan(key, source)?.ok);
                 return (

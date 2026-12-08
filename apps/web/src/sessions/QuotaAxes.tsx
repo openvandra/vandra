@@ -1,18 +1,18 @@
 import { cn } from "cn";
 import { useCallback, useRef, useState } from "react";
 import { getMessageLocale, t } from "../shared/messages.ts";
-import { NowLine } from "./QuotaBar.tsx";
-import { type Axis, ticks } from "./quotaTimeline.ts";
+import { ticks } from "./quotaTimeline.ts";
 
 // quotaGrid is a source's columns, the axes' too: its name and sessions,
 // the timeline, then the figures; on a phone, the name above the rest.
 export const quotaGrid =
   "grid grid-cols-[minmax(0,1fr)_7rem] sm:grid-cols-[12rem_minmax(0,1fr)_8rem] sm:grid-rows-[auto_auto_1fr]";
 
-// A label's width, as wide as "12/14" or "04:00" in the axis's type.
-const labelWidth = 36;
+// A label's width, as wide as "+6d" or "−6 小时" in the axis's type.
+const labelWidth = 40;
 
-function Marks({ axis, unit }: { axis: Axis; unit: "days" | "hours" }) {
+// Marks are an axis's cells from now, now itself named on the days' alone.
+function Marks({ unit }: { unit: "day" | "hour" }) {
   const [width, setWidth] = useState(0);
   const measured = useRef<ResizeObserver | null>(null);
   const measure = useCallback((el: HTMLDivElement | null) => {
@@ -23,21 +23,23 @@ function Marks({ axis, unit }: { axis: Axis; unit: "days" | "hours" }) {
     observer.observe(el);
     measured.current = observer;
   }, []);
-  const format = new Intl.DateTimeFormat(
-    getMessageLocale(),
-    unit === "days"
-      ? { month: "numeric", day: "numeric" }
-      : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
-  );
+  const format = new Intl.NumberFormat(getMessageLocale(), {
+    style: "unit",
+    unit,
+    unitDisplay: "narrow",
+    signDisplay: "exceptZero",
+  });
   return (
     <div ref={measure} className="relative h-4">
-      {ticks(axis, unit, width, labelWidth).map((tick) => (
+      {ticks(width, labelWidth).map((tick) => (
         <span
-          key={tick.ms}
+          key={tick.cells}
           className="absolute -translate-x-1/2 text-xs leading-4 text-muted-foreground tabular-nums rtl:translate-x-1/2"
           style={{ insetInlineStart: `${tick.at * 100}%` }}
         >
-          {format.format(tick.ms)}
+          {tick.cells !== 0
+            ? format.format(tick.cells).replace("-", "\u2212")
+            : unit === "day" && t("quota.now")}
         </span>
       ))}
     </div>
@@ -54,21 +56,15 @@ function Key({ className, label }: { className: string; label: string }) {
   );
 }
 
-// QuotaAxes are the timeline's two axes, two weeks and ten hours, now in
-// the middle of both.
-export function QuotaAxes({ weeks, hours }: { weeks: Axis; hours: Axis }) {
+// QuotaAxes are the timeline's two axes, fourteen days and fourteen
+// hours, their cells one above the other, now in the middle of both.
+export function QuotaAxes() {
   return (
     <div aria-hidden className={cn(quotaGrid, "border-b")}>
       <div className="max-sm:hidden" />
-      <div className="relative flex flex-col gap-1 pb-2">
-        <NowLine />
-        <span className="relative h-4 w-full">
-          <span className="absolute start-1/2 -translate-x-1/2 bg-background px-1 text-xs leading-4 font-medium rtl:translate-x-1/2">
-            {t("quota.now")}
-          </span>
-        </span>
-        <Marks axis={weeks} unit="days" />
-        <Marks axis={hours} unit="hours" />
+      <div className="relative flex flex-col justify-end gap-1 pb-2">
+        <Marks unit="day" />
+        <Marks unit="hour" />
       </div>
       <div className="flex flex-col justify-end gap-1 pb-2">
         <Key className="bg-chart-1" label={t("quota.week")} />

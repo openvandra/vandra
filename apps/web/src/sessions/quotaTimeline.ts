@@ -3,15 +3,23 @@ import { LimitKind, LimitStatus, type LimitWindow, type ProviderLimits } from "@
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-// An axis runs from half its span before now to half after: now is its
-// middle, on every axis.
+// An axis is CELLS days or CELLS hours, a cell each, now at its middle:
+// a day of the one as wide as an hour of the other, so that their cells,
+// and now, line up.
 export interface Axis {
   start: number;
   span: number;
 }
 
-export const weekAxis = (now: number): Axis => ({ start: now - 7 * DAY, span: 14 * DAY });
-export const hourAxis = (now: number): Axis => ({ start: now - 5 * HOUR, span: 10 * HOUR });
+export const CELLS = 14;
+const before = CELLS / 2;
+
+export const weekAxis = (now: number): Axis => ({ start: now - before * DAY, span: CELLS * DAY });
+
+export const hourAxis = (now: number): Axis => ({
+  start: now - before * HOUR,
+  span: CELLS * HOUR,
+});
 
 // at is where time ms is on axis, from 0 to 1, held to its ends.
 export const at = (axis: Axis, ms: number) =>
@@ -87,48 +95,31 @@ export const tone = (window: LimitWindow): Tone =>
       ? "warning"
       : "default";
 
-// Tick is a mark on an axis, at a fraction of it.
+// Tick is a mark on the axes, at a fraction of them: so many cells, days
+// or hours, from now.
 export interface Tick {
   at: number;
-  ms: number;
+  cells: number;
 }
 
-// Steps marks may be apart, fewest first: in days, or in hours.
-const steps = { days: [1, 2, 4, 7], hours: [1, 2, 5] };
-
-// ticks are an axis's marks, from a whole day or hour, local time, as
-// many as fit on width pixels with labels label pixels wide: none so near
-// an end that it would be cut off, nor so near the middle that now's line
-// would cross it.
-export function ticks(axis: Axis, unit: "days" | "hours", width: number, label: number): Tick[] {
-  const length = unit === "days" ? DAY : HOUR;
+// ticks are the axes' labelled cells, now's and every so many either side
+// of it, as many as fit on width pixels with labels label pixels wide:
+// none so near an end that it would be cut off.
+export function ticks(width: number, label: number): Tick[] {
   // A label's width and a gap as wide as half of one.
   const room = label * 1.5;
-  const every =
-    steps[unit].find((n) => ((n * length) / axis.span) * width >= room) ??
-    steps[unit][steps[unit].length - 1]!;
-  const first = new Date(axis.start);
-  if (unit === "days") first.setHours(0, 0, 0, 0);
-  else first.setMinutes(0, 0, 0);
-  const fits = (ms: number) => {
-    const x = at(axis, ms) * width;
-    return (
-      x >= label / 2 && x <= width - label / 2 && Math.abs(x - width / 2) >= room / 2 + label / 4
-    );
-  };
-  // Of the ways to start, the one that keeps most labels clear.
-  let out: Tick[] = [];
-  for (let phase = 0; phase < every; phase++) {
-    const marks: Tick[] = [];
-    const ms = new Date(first);
-    if (unit === "days") ms.setDate(ms.getDate() + phase);
-    else ms.setHours(ms.getHours() + phase);
-    while (ms.getTime() <= axis.start + axis.span) {
-      if (fits(ms.getTime())) marks.push({ at: at(axis, ms.getTime()), ms: ms.getTime() });
-      if (unit === "days") ms.setDate(ms.getDate() + every);
-      else ms.setHours(ms.getHours() + every);
-    }
-    if (marks.length > out.length) out = marks;
+  const cell = width / CELLS;
+  const every = [1, 2, 3, 4, 7].find((n) => n * cell >= room) ?? CELLS;
+  const out: Tick[] = [];
+  for (let k = before % every; k <= CELLS; k += every) {
+    const x = k * cell;
+    if (x < label / 2 || x > width - label / 2) continue;
+    out.push({ at: k / CELLS, cells: k - before });
   }
   return out;
 }
+
+// boundaries are where each cell after the first begins, as fractions:
+// the days or hours a window is counted by.
+export const boundaries = (): number[] =>
+  Array.from({ length: CELLS - 1 }, (_, i) => (i + 1) / CELLS);
