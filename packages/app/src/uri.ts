@@ -1,5 +1,5 @@
 // vandra:// links that name what a Network holds: Nodes, their sessions,
-// threads, messages, agents and projects. Read and written as the Node
+// threads, messages, agents, projects and events. Read and written as the Node
 // does; links.ts reads every kind of link.
 
 export const scheme = "vandra://";
@@ -9,7 +9,7 @@ const idLength = 26;
 export const networkLength = 52;
 const maxAgent = 32;
 
-export type UriKind = "node" | "session" | "thread" | "message" | "agent" | "project";
+export type UriKind = "node" | "session" | "thread" | "message" | "agent" | "project" | "event";
 
 export interface Uri {
   kind: UriKind;
@@ -20,6 +20,8 @@ export interface Uri {
   message?: string;
   agent?: string;
   project?: string;
+  // event is an event's seq in its Node's log, in decimal.
+  event?: string;
 }
 
 // UriError is "invalid" for a link not in its only form, "unsupported" for
@@ -100,7 +102,8 @@ export const sameThing = (a: Uri, b: Uri): boolean =>
   a.thread === b.thread &&
   a.message === b.message &&
   a.agent === b.agent &&
-  a.project === b.project;
+  a.project === b.project &&
+  a.event === b.event;
 
 // uriNodeId is how a URI names the Node whose roster id is hex.
 export const uriNodeId = (hex: string): string => encode(fromHex(hex));
@@ -141,6 +144,11 @@ export function id(s: string | undefined): string {
   return s;
 }
 
+// validSeq says whether s is an event's seq as a link writes it: decimal,
+// from 1, no leading zero, at most 2^64-1.
+const validSeq = (s: string | undefined): s is string =>
+  s !== undefined && /^[1-9][0-9]{0,19}$/.test(s) && BigInt(s) <= 0xffffffffffffffffn;
+
 // parseResource reads what follows a Network in a link naming one of its
 // resources.
 export function parseResource(network: string, segs: string[]): Uri {
@@ -175,6 +183,9 @@ export function parseResource(network: string, segs: string[]): Uri {
     case "projects":
       if (more.length !== 2) throw invalid();
       return { ...u, kind: "project", project: id(value) };
+    case "events":
+      if (more.length !== 2 || !validSeq(value)) throw invalid();
+      return { ...u, kind: "event", event: value };
   }
   throw unknownOrInvalid(more);
 }
@@ -195,5 +206,7 @@ export function formatUri(u: Uri): string {
       return `${node}/agents/${u.agent}`;
     case "project":
       return `${node}/projects/${u.project}`;
+    case "event":
+      return `${node}/events/${u.event}`;
   }
 }

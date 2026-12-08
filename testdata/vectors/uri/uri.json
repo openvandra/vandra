@@ -51,6 +51,45 @@
       "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/projects/gm2dknrxha4tuoz4hu7d6qcbii"
     },
     {
+      "name": "event",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/42",
+      "error": "",
+      "kind": "event",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/42"
+    },
+    {
+      "name": "event-largest",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/18446744073709551615",
+      "error": "",
+      "kind": "event",
+      "canonical": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/18446744073709551615"
+    },
+    {
+      "name": "event-leading-zero",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/042",
+      "error": "invalid"
+    },
+    {
+      "name": "event-zero",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/0",
+      "error": "invalid"
+    },
+    {
+      "name": "event-past-64-bits",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/18446744073709551616",
+      "error": "invalid"
+    },
+    {
+      "name": "event-not-decimal",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/2a",
+      "error": "invalid"
+    },
+    {
+      "name": "event-under-it",
+      "uri": "vandra://networks/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/events/42/turns/1",
+      "error": "invalid"
+    },
+    {
       "name": "upper-case-scheme-and-host",
       "uri": "VANDRA://NETWORKS/aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qa/nodes/cejbgfavcylrqgi2dmob2hq7ea/sessions/eirsijjge4ucskrlfqws4lzqge",
       "error": "",

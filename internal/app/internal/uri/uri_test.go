@@ -19,7 +19,7 @@ type twinVector struct {
 
 var kinds = map[string]Kind{
 	"node": KindNode, "session": KindSession, "thread": KindThread,
-	"message": KindMessage, "agent": KindAgent, "project": KindProject,
+	"message": KindMessage, "agent": KindAgent, "project": KindProject, "event": KindEvent,
 	"invite": KindInvite, "relay": KindRelay, "app": KindApp,
 }
 

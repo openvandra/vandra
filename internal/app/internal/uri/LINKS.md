@@ -29,10 +29,13 @@ zero.
 Resources, things of a Network:
 
     vandra://networks/<network>/nodes/<node>
-      [/sessions/<id>[/threads/<id>|/messages/<id>]|/agents/<name>|/projects/<id>]
+      [/sessions/<id>[/threads/<id>|/messages/<id>]|/agents/<name>|/projects/<id>
+       |/events/<seq>]
 
 An agent's name is a lower-case word of letters, digits and `-`,
-starting with a letter, at most 32 bytes.
+starting with a letter, at most 32 bytes. An event's seq is its place in
+its Node's event log: decimal, from 1, with no leading zero, at most
+2^64-1.
 
 An invite, to pair a device with a Node or have a Node join its Network:
 

@@ -1,6 +1,9 @@
 package uri
 
-import "errors"
+import (
+	"errors"
+	"strconv"
+)
 
 const scheme = "vandra://"
 
@@ -14,6 +17,7 @@ const (
 	KindMessage
 	KindAgent
 	KindProject
+	KindEvent
 	// KindInvite, KindRelay and KindApp are links, not resources.
 	KindInvite
 	KindRelay
@@ -40,6 +44,8 @@ type URI struct {
 	Project ID
 	// Agent is a kind of agent, as "codex".
 	Agent string
+	// Event is an event's seq in its Node's log.
+	Event uint64
 }
 
 // maxAgent bounds an agent's name.
@@ -94,6 +100,12 @@ func parseResource(net Network, segs []string) (URI, error) {
 			return URI{}, ErrInvalid
 		}
 		u.Kind = KindProject
+	case "events":
+		seq, ok := parseSeq(segs[1])
+		if !ok || len(segs) != 2 {
+			return URI{}, ErrInvalid
+		}
+		u.Kind, u.Event = KindEvent, seq
 	default:
 		return URI{}, unknownOrInvalid(segs)
 	}
@@ -162,6 +174,23 @@ func (u URI) String() string {
 		return b + "/agents/" + u.Agent
 	case KindProject:
 		return b + "/projects/" + u.Project.String()
+	case KindEvent:
+		return b + "/events/" + strconv.FormatUint(u.Event, 10)
 	}
 	return b
+}
+
+// parseSeq reads an event's seq: decimal digits, from 1, with no leading
+// zero.
+func parseSeq(s string) (uint64, bool) {
+	if s == "" || s[0] < '1' || s[0] > '9' {
+		return 0, false
+	}
+	for _, c := range []byte(s) {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	return n, err == nil
 }
