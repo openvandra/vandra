@@ -84,7 +84,9 @@ export function QuotaTrack({
           )}
         </div>
       ) : (
-        kind === "fiveHour" && (
+        // Not started only when the plan has five-hour windows at all.
+        kind === "fiveHour" &&
+        window && (
           <span className="absolute start-1/2 ps-2 text-xs text-muted-foreground">
             {t("quota.notStarted")}
           </span>
@@ -108,6 +110,8 @@ export function QuotaFigures({
   className?: string;
 }) {
   const live = window && Number(window.resetsAtMs) > now;
+  // A plan without such a window shows nothing for it.
+  if (!window) return <div className={className} />;
   return (
     <div className={cn("flex items-center gap-2 ps-2 text-xs tabular-nums", className)}>
       <span className={cn("w-8 text-end", window && texts[tone(window)])}>
