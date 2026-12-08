@@ -59,6 +59,14 @@ export function RailUpdates({
           {t("updates.all")}
         </Button>
       )}
+      {/* Nodes check hourly: a release out since is found at once here. */}
+      <Button
+        variant="ghost"
+        disabled={state.checking || state.connected.length === 0}
+        onClick={() => void state.check(state.connected)}
+      >
+        {state.checking ? t("update.checking") : t("machine.checkAll")}
+      </Button>
     </>
   );
   if (shown)
