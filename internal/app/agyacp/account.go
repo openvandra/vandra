@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -79,6 +80,21 @@ func classify(s settings, readable, keySet bool, tier Tier) Kind {
 		return KindEnterprise
 	}
 	return KindGoogle
+}
+
+// SignsInWithKey says agy, with its settings directory home and the
+// environment env, signs in with a Gemini API key; home empty is its
+// usual one.
+func SignsInWithKey(home string, env []string) bool {
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		home = filepath.Join(h, ".gemini", "antigravity-cli")
+	}
+	s, readable := readSettings(filepath.Join(home, "settings.json"))
+	return classify(s, readable, hasKey(env), Tier{}) == KindAPIKey
 }
 
 // readSettings reads agy's settings file; a missing one is its defaults.

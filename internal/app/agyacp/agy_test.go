@@ -362,3 +362,23 @@ func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) 
 		t.Fatalf("kept %v", models)
 	}
 }
+
+func TestOnlyAnAPIKeySignInIsSaidToUseAKey(t *testing.T) {
+	for _, c := range []struct {
+		settings string
+		env      []string
+		want     bool
+	}{
+		{`{"modelProvider":"gemini"}`, []string{"GEMINI_API_KEY=k"}, true},
+		{`{"modelProvider":"gemini"}`, nil, false},
+		{`{}`, []string{"GEMINI_API_KEY=k"}, false},
+	} {
+		home := t.TempDir()
+		if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(c.settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := SignsInWithKey(home, c.env); got != c.want {
+			t.Errorf("%s with %v: %v", c.settings, c.env, got)
+		}
+	}
+}

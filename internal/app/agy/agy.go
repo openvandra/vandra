@@ -4,11 +4,13 @@ package agy
 import (
 	"context"
 	"errors"
+	"os"
 	"runtime"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/app/agyacp"
 	"github.com/Bowl42/vandra/internal/app/agyplan"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -26,7 +28,10 @@ func Open(_ context.Context, init agentplugin.Init) (app.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return agent{program: path, dir: init.Dir, plan: &agyplan.Reader{Path: path, Version: init.Version, Dir: init.Dir}}, nil
+	plan := &agyplan.Reader{Path: path, Version: init.Version, Dir: init.Dir,
+		// Signed in with an API key, agy has no plan to read.
+		Skip: func() bool { return agyacp.SignsInWithKey("", os.Environ()) }}
+	return agent{program: path, dir: init.Dir, plan: plan}, nil
 }
 
 func (a agent) TerminalProgram() string { return a.program }
