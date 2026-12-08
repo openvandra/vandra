@@ -61,11 +61,12 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 			delete(h.turns, id)
 		}
 		if usage != nil {
-			input, output := r.Grant.InputTokens, r.Grant.OutputTokens
+			input, output, written := r.Grant.InputTokens, r.Grant.OutputTokens, r.Grant.CacheWriteTokens
 			r.Grant.InputTokens = saturate(r.Grant.InputTokens, usage.Input)
 			r.Grant.OutputTokens = saturate(r.Grant.OutputTokens, usage.Output)
+			r.Grant.CacheWriteTokens = saturate(r.Grant.CacheWriteTokens, usage.CacheWrite)
 			if err := h.file.save(h.records); err != nil {
-				r.Grant.InputTokens, r.Grant.OutputTokens = input, output
+				r.Grant.InputTokens, r.Grant.OutputTokens, r.Grant.CacheWriteTokens = input, output, written
 				slog.Error("recording Exit grant usage failed", "err", err)
 			}
 		}

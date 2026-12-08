@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/exit.proto.
  */
 export const file_vandra_app_v1_exit: GenFile = /*@__PURE__*/
-  fileDesc("Chh2YW5kcmEvYXBwL3YxL2V4aXQucHJvdG8SDXZhbmRyYS5hcHAudjEiLAoJRXhpdEVudHJ5Eg0KBWFnZW50GAEgASgJEhAKCHByb3ZpZGVyGAIgASgJItgBCglFeGl0R3JhbnQSCgoCaWQYASABKAwSKQoHZW50cmllcxgCIAMoCzIYLnZhbmRyYS5hcHAudjEuRXhpdEVudHJ5EhIKCmV4cGlyZXNfbXMYAyABKAMSFAoMcmVkZWVtX2J5X21zGAQgASgDEg4KBmNhbGxlchgFIAEoDBIPCgdyZXZva2VkGAYgASgIEg0KBXR1cm5zGAcgASgEEhQKDGlucHV0X3Rva2VucxgIIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAkgASgDEg0KBWxhYmVsGAogASgJInIKD0NyZWF0ZUV4aXRPZmZlchIpCgdlbnRyaWVzGAEgAygLMhgudmFuZHJhLmFwcC52MS5FeGl0RW50cnkSEgoKZXhwaXJlc19tcxgCIAEoAxINCgVsYWJlbBgEIAEoCRIRCglub19leHBpcnkYBSABKAgiRwoSU2V0RXhpdEdyYW50RXhwaXJ5EgoKAmlkGAEgASgMEhIKCmV4cGlyZXNfbXMYAiABKAMSEQoJbm9fZXhwaXJ5GAMgASgIIm8KCUV4aXRPZmZlchIOCgZpbnZpdGUYASABKAwSDwoHbmV0d29yaxgCIAEoDBIQCghob3N0X2tleRgDIAEoDBIRCgllbmRwb2ludHMYBCADKAkSDgoGcmVsYXlzGAUgAygJEgwKBG5hbWUYBiABKAkiHQoPUmV2b2tlRXhpdEdyYW50EgoKAmlkGAEgASgMIp4BCgRFeGl0EgoKAmlkGAEgASgJEiYKBGhvc3QYAiABKAsyGC52YW5kcmEuYXBwLnYxLkV4aXRPZmZlchINCgVzaGFyZRgDIAEoDBISCgpjaGFuZ2VkX21zGAQgASgDEg8KB3JlbW92ZWQYBSABKAgSLgoJcHJvdmlkZXJzGAYgAygLMhsudmFuZHJhLmFwcC52MS5FeGl0UHJvdmlkZXIiOwoMRXhpdFByb3ZpZGVyEgoKAmlkGAEgASgJEg0KBWFnZW50GAIgASgJEhAKCHByb3ZpZGVyGAMgASgJIkoKB0FkZEV4aXQSJwoFb2ZmZXIYASABKAsyGC52YW5kcmEuYXBwLnYxLkV4aXRPZmZlchIWCg5pbnZpdGVfcHJpdmF0ZRgCIAEoDCJQCgpSZWRlZW1FeGl0EioKCmludml0YXRpb24YASABKAsyFi52YW5kcmEuYXBwLnYxLkFkZEV4aXQSFgoOZGlhbF9hZGRyZXNzZXMYAiADKAkiGAoKUmVtb3ZlRXhpdBIKCgJpZBgBIAEoCSI3CgtTaGFyZWRFeGl0cxIoCgVleGl0cxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuU2hhcmVkRXhpdCJxCgpTaGFyZWRFeGl0EiEKBGV4aXQYASABKAsyEy52YW5kcmEuYXBwLnYxLkV4aXQSEwoLcHJpdmF0ZV9rZXkYAiABKAwSKwoHZW5naW5lcxgDIAEoCzIaLnZhbmRyYS5hcHAudjEuRXhpdEVuZ2luZXMibQoLRXhpdEVuZ2luZXMSDwoHZXhpdF9pZBgBIAEoCRInCgdlbmdpbmVzGAIgASgLMhYudmFuZHJhLmFwcC52MS5FbmdpbmVzEhIKCmZldGNoZWRfbXMYAyABKAMSEAoIdHJpZWRfbXMYBCABKAMinwEKCkV4aXRTdGF0dXMSCgoCaWQYASABKAkSDQoFdHVybnMYAiABKAQSFAoMaW5wdXRfdG9rZW5zGAMgASgDEhUKDW91dHB1dF90b2tlbnMYBCABKAMSFAoMcmVhY2hhYmlsaXR5GAUgASgJEhIKCmNoZWNrZWRfbXMYBiABKAMSCwoDdmlhGAcgASgJEhIKCmV4cGlyZXNfbXMYCCABKAMiOAoMRXhpdFN0YXR1c2VzEigKBWV4aXRzGAEgAygLMhkudmFuZHJhLmFwcC52MS5FeGl0U3RhdHVzIksKEUV4aXRQYXJ0aWNpcGF0aW9uEgsKA29mZhgBIAEoCBINCgVmaXhlZBgCIAEoCBIaChJoaWRlX2VuZ2luZV9lcnJvcnMYAyABKAgiIwoUU2V0RXhpdFBhcnRpY2lwYXRpb24SCwoDb2ZmGAEgASgIIiMKE1NldEV4aXRFbmdpbmVFcnJvcnMSDAoEaGlkZRgBIAEoCEIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_bridge]);
+  fileDesc("Chh2YW5kcmEvYXBwL3YxL2V4aXQucHJvdG8SDXZhbmRyYS5hcHAudjEiLAoJRXhpdEVudHJ5Eg0KBWFnZW50GAEgASgJEhAKCHByb3ZpZGVyGAIgASgJItMCCglFeGl0R3JhbnQSCgoCaWQYASABKAwSKQoHZW50cmllcxgCIAMoCzIYLnZhbmRyYS5hcHAudjEuRXhpdEVudHJ5EhIKCmV4cGlyZXNfbXMYAyABKAMSFAoMcmVkZWVtX2J5X21zGAQgASgDEg4KBmNhbGxlchgFIAEoDBIPCgdyZXZva2VkGAYgASgIEg0KBXR1cm5zGAcgASgEEhQKDGlucHV0X3Rva2VucxgIIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAkgASgDEg0KBWxhYmVsGAogASgJEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgLIAEoAxIuCgpjYWNoZV9ob3VyGAwgASgLMhoudmFuZHJhLmFwcC52MS5DYWNoZVdpbmRvdxItCgljYWNoZV9kYXkYDSABKAsyGi52YW5kcmEuYXBwLnYxLkNhY2hlV2luZG93IkgKC0NhY2hlV2luZG93EhAKCHJlcXVlc3RzGAEgASgEEhIKCmNhY2hlX3JlYWQYAiABKAMSEwoLY2FjaGVfd3JpdGUYAyABKAMiSAoJQ2FjaGVTbG90EhAKCHN0YXJ0X21zGAEgASgDEikKBWNhY2hlGAIgASgLMhoudmFuZHJhLmFwcC52MS5DYWNoZVdpbmRvdyJyCg9DcmVhdGVFeGl0T2ZmZXISKQoHZW50cmllcxgBIAMoCzIYLnZhbmRyYS5hcHAudjEuRXhpdEVudHJ5EhIKCmV4cGlyZXNfbXMYAiABKAMSDQoFbGFiZWwYBCABKAkSEQoJbm9fZXhwaXJ5GAUgASgIIkcKElNldEV4aXRHcmFudEV4cGlyeRIKCgJpZBgBIAEoDBISCgpleHBpcmVzX21zGAIgASgDEhEKCW5vX2V4cGlyeRgDIAEoCCJvCglFeGl0T2ZmZXISDgoGaW52aXRlGAEgASgMEg8KB25ldHdvcmsYAiABKAwSEAoIaG9zdF9rZXkYAyABKAwSEQoJZW5kcG9pbnRzGAQgAygJEg4KBnJlbGF5cxgFIAMoCRIMCgRuYW1lGAYgASgJIh0KD1Jldm9rZUV4aXRHcmFudBIKCgJpZBgBIAEoDCKeAQoERXhpdBIKCgJpZBgBIAEoCRImCgRob3N0GAIgASgLMhgudmFuZHJhLmFwcC52MS5FeGl0T2ZmZXISDQoFc2hhcmUYAyABKAwSEgoKY2hhbmdlZF9tcxgEIAEoAxIPCgdyZW1vdmVkGAUgASgIEi4KCXByb3ZpZGVycxgGIAMoCzIbLnZhbmRyYS5hcHAudjEuRXhpdFByb3ZpZGVyIjsKDEV4aXRQcm92aWRlchIKCgJpZBgBIAEoCRINCgVhZ2VudBgCIAEoCRIQCghwcm92aWRlchgDIAEoCSJKCgdBZGRFeGl0EicKBW9mZmVyGAEgASgLMhgudmFuZHJhLmFwcC52MS5FeGl0T2ZmZXISFgoOaW52aXRlX3ByaXZhdGUYAiABKAwiUAoKUmVkZWVtRXhpdBIqCgppbnZpdGF0aW9uGAEgASgLMhYudmFuZHJhLmFwcC52MS5BZGRFeGl0EhYKDmRpYWxfYWRkcmVzc2VzGAIgAygJIhgKClJlbW92ZUV4aXQSCgoCaWQYASABKAkiNwoLU2hhcmVkRXhpdHMSKAoFZXhpdHMYASADKAsyGS52YW5kcmEuYXBwLnYxLlNoYXJlZEV4aXQicQoKU2hhcmVkRXhpdBIhCgRleGl0GAEgASgLMhMudmFuZHJhLmFwcC52MS5FeGl0EhMKC3ByaXZhdGVfa2V5GAIgASgMEisKB2VuZ2luZXMYAyABKAsyGi52YW5kcmEuYXBwLnYxLkV4aXRFbmdpbmVzIm0KC0V4aXRFbmdpbmVzEg8KB2V4aXRfaWQYASABKAkSJwoHZW5naW5lcxgCIAEoCzIWLnZhbmRyYS5hcHAudjEuRW5naW5lcxISCgpmZXRjaGVkX21zGAMgASgDEhAKCHRyaWVkX21zGAQgASgDIsgBCgpFeGl0U3RhdHVzEgoKAmlkGAEgASgJEg0KBXR1cm5zGAIgASgEEhQKDGlucHV0X3Rva2VucxgDIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAQgASgDEhQKDHJlYWNoYWJpbGl0eRgFIAEoCRISCgpjaGVja2VkX21zGAYgASgDEgsKA3ZpYRgHIAEoCRISCgpleHBpcmVzX21zGAggASgDEicKBWNhY2hlGAkgAygLMhgudmFuZHJhLmFwcC52MS5DYWNoZVNsb3QiOAoMRXhpdFN0YXR1c2VzEigKBWV4aXRzGAEgAygLMhkudmFuZHJhLmFwcC52MS5FeGl0U3RhdHVzIksKEUV4aXRQYXJ0aWNpcGF0aW9uEgsKA29mZhgBIAEoCBINCgVmaXhlZBgCIAEoCBIaChJoaWRlX2VuZ2luZV9lcnJvcnMYAyABKAgiIwoUU2V0RXhpdFBhcnRpY2lwYXRpb24SCwoDb2ZmGAEgASgIIiMKE1NldEV4aXRFbmdpbmVFcnJvcnMSDAoEaGlkZRgBIAEoCEIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_bridge]);
 
 /**
  * ExitEntry lends an agent's own sign-in (empty provider), or a host provider.
@@ -94,6 +94,26 @@ export type ExitGrant = Message<"vandra.app.v1.ExitGrant"> & {
    * @generated from field: string label = 10;
    */
   label: string;
+
+  /**
+   * cache_write_tokens is all the prompt cache its requests wrote.
+   *
+   * @generated from field: int64 cache_write_tokens = 11;
+   */
+  cacheWriteTokens: bigint;
+
+  /**
+   * cache_hour and cache_day are its requests that ended in the last
+   * hour and the last 24 hours, as the Exit recorded them.
+   *
+   * @generated from field: vandra.app.v1.CacheWindow cache_hour = 12;
+   */
+  cacheHour?: CacheWindow | undefined;
+
+  /**
+   * @generated from field: vandra.app.v1.CacheWindow cache_day = 13;
+   */
+  cacheDay?: CacheWindow | undefined;
 };
 
 /**
@@ -102,6 +122,59 @@ export type ExitGrant = Message<"vandra.app.v1.ExitGrant"> & {
  */
 export const ExitGrantSchema: GenMessage<ExitGrant> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_exit, 1);
+
+/**
+ * CacheWindow sums the prompt cache of the requests in a span of time.
+ *
+ * @generated from message vandra.app.v1.CacheWindow
+ */
+export type CacheWindow = Message<"vandra.app.v1.CacheWindow"> & {
+  /**
+   * @generated from field: uint64 requests = 1;
+   */
+  requests: bigint;
+
+  /**
+   * @generated from field: int64 cache_read = 2;
+   */
+  cacheRead: bigint;
+
+  /**
+   * @generated from field: int64 cache_write = 3;
+   */
+  cacheWrite: bigint;
+};
+
+/**
+ * Describes the message vandra.app.v1.CacheWindow.
+ * Use `create(CacheWindowSchema)` to create a new message.
+ */
+export const CacheWindowSchema: GenMessage<CacheWindow> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_exit, 2);
+
+/**
+ * CacheSlot is a CacheWindow of the ten minutes from start_ms.
+ *
+ * @generated from message vandra.app.v1.CacheSlot
+ */
+export type CacheSlot = Message<"vandra.app.v1.CacheSlot"> & {
+  /**
+   * @generated from field: int64 start_ms = 1;
+   */
+  startMs: bigint;
+
+  /**
+   * @generated from field: vandra.app.v1.CacheWindow cache = 2;
+   */
+  cache?: CacheWindow | undefined;
+};
+
+/**
+ * Describes the message vandra.app.v1.CacheSlot.
+ * Use `create(CacheSlotSchema)` to create a new message.
+ */
+export const CacheSlotSchema: GenMessage<CacheSlot> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_exit, 3);
 
 /**
  * @generated from message vandra.app.v1.CreateExitOffer
@@ -138,7 +211,7 @@ export type CreateExitOffer = Message<"vandra.app.v1.CreateExitOffer"> & {
  * Use `create(CreateExitOfferSchema)` to create a new message.
  */
 export const CreateExitOfferSchema: GenMessage<CreateExitOffer> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 2);
+  messageDesc(file_vandra_app_v1_exit, 4);
 
 /**
  * Query "exit.expiry" sets when an existing grant ends, in place: its
@@ -168,7 +241,7 @@ export type SetExitGrantExpiry = Message<"vandra.app.v1.SetExitGrantExpiry"> & {
  * Use `create(SetExitGrantExpirySchema)` to create a new message.
  */
 export const SetExitGrantExpirySchema: GenMessage<SetExitGrantExpiry> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 3);
+  messageDesc(file_vandra_app_v1_exit, 5);
 
 /**
  * @generated from message vandra.app.v1.ExitOffer
@@ -210,7 +283,7 @@ export type ExitOffer = Message<"vandra.app.v1.ExitOffer"> & {
  * Use `create(ExitOfferSchema)` to create a new message.
  */
 export const ExitOfferSchema: GenMessage<ExitOffer> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 4);
+  messageDesc(file_vandra_app_v1_exit, 6);
 
 /**
  * @generated from message vandra.app.v1.RevokeExitGrant
@@ -227,7 +300,7 @@ export type RevokeExitGrant = Message<"vandra.app.v1.RevokeExitGrant"> & {
  * Use `create(RevokeExitGrantSchema)` to create a new message.
  */
 export const RevokeExitGrantSchema: GenMessage<RevokeExitGrant> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 5);
+  messageDesc(file_vandra_app_v1_exit, 7);
 
 /**
  * Exit is caller Network configuration. Its static private key is kept in
@@ -272,7 +345,7 @@ export type Exit = Message<"vandra.app.v1.Exit"> & {
  * Use `create(ExitSchema)` to create a new message.
  */
 export const ExitSchema: GenMessage<Exit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 6);
+  messageDesc(file_vandra_app_v1_exit, 8);
 
 /**
  * @generated from message vandra.app.v1.ExitProvider
@@ -299,7 +372,7 @@ export type ExitProvider = Message<"vandra.app.v1.ExitProvider"> & {
  * Use `create(ExitProviderSchema)` to create a new message.
  */
 export const ExitProviderSchema: GenMessage<ExitProvider> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 7);
+  messageDesc(file_vandra_app_v1_exit, 9);
 
 /**
  * @generated from message vandra.app.v1.AddExit
@@ -321,7 +394,7 @@ export type AddExit = Message<"vandra.app.v1.AddExit"> & {
  * Use `create(AddExitSchema)` to create a new message.
  */
 export const AddExitSchema: GenMessage<AddExit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 8);
+  messageDesc(file_vandra_app_v1_exit, 10);
 
 /**
  * @generated from message vandra.app.v1.RedeemExit
@@ -346,7 +419,7 @@ export type RedeemExit = Message<"vandra.app.v1.RedeemExit"> & {
  * Use `create(RedeemExitSchema)` to create a new message.
  */
 export const RedeemExitSchema: GenMessage<RedeemExit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 9);
+  messageDesc(file_vandra_app_v1_exit, 11);
 
 /**
  * @generated from message vandra.app.v1.RemoveExit
@@ -363,7 +436,7 @@ export type RemoveExit = Message<"vandra.app.v1.RemoveExit"> & {
  * Use `create(RemoveExitSchema)` to create a new message.
  */
 export const RemoveExitSchema: GenMessage<RemoveExit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 10);
+  messageDesc(file_vandra_app_v1_exit, 12);
 
 /**
  * SharedExits is exchanged only between authenticated Nodes of one Network.
@@ -382,7 +455,7 @@ export type SharedExits = Message<"vandra.app.v1.SharedExits"> & {
  * Use `create(SharedExitsSchema)` to create a new message.
  */
 export const SharedExitsSchema: GenMessage<SharedExits> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 11);
+  messageDesc(file_vandra_app_v1_exit, 13);
 
 /**
  * @generated from message vandra.app.v1.SharedExit
@@ -412,7 +485,7 @@ export type SharedExit = Message<"vandra.app.v1.SharedExit"> & {
  * Use `create(SharedExitSchema)` to create a new message.
  */
 export const SharedExitSchema: GenMessage<SharedExit> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 12);
+  messageDesc(file_vandra_app_v1_exit, 14);
 
 /**
  * ExitEngines is what an Exit lends, as one of the borrowing Network's
@@ -457,7 +530,7 @@ export type ExitEngines = Message<"vandra.app.v1.ExitEngines"> & {
  * Use `create(ExitEnginesSchema)` to create a new message.
  */
 export const ExitEnginesSchema: GenMessage<ExitEngines> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 13);
+  messageDesc(file_vandra_app_v1_exit, 15);
 
 /**
  * ExitStatus is this caller Node's usage and last verified host reachability.
@@ -511,6 +584,14 @@ export type ExitStatus = Message<"vandra.app.v1.ExitStatus"> & {
    * @generated from field: int64 expires_ms = 8;
    */
   expiresMs: bigint;
+
+  /**
+   * cache is this Node's requests to the Exit over the last 24 hours, by
+   * ten minutes, oldest first; at most 145 slots.
+   *
+   * @generated from field: repeated vandra.app.v1.CacheSlot cache = 9;
+   */
+  cache: CacheSlot[];
 };
 
 /**
@@ -518,7 +599,7 @@ export type ExitStatus = Message<"vandra.app.v1.ExitStatus"> & {
  * Use `create(ExitStatusSchema)` to create a new message.
  */
 export const ExitStatusSchema: GenMessage<ExitStatus> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 14);
+  messageDesc(file_vandra_app_v1_exit, 16);
 
 /**
  * @generated from message vandra.app.v1.ExitStatuses
@@ -535,7 +616,7 @@ export type ExitStatuses = Message<"vandra.app.v1.ExitStatuses"> & {
  * Use `create(ExitStatusesSchema)` to create a new message.
  */
 export const ExitStatusesSchema: GenMessage<ExitStatuses> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 15);
+  messageDesc(file_vandra_app_v1_exit, 17);
 
 /**
  * ExitParticipation is this Node's setting, never shared across the Network.
@@ -567,7 +648,7 @@ export type ExitParticipation = Message<"vandra.app.v1.ExitParticipation"> & {
  * Use `create(ExitParticipationSchema)` to create a new message.
  */
 export const ExitParticipationSchema: GenMessage<ExitParticipation> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 16);
+  messageDesc(file_vandra_app_v1_exit, 18);
 
 /**
  * @generated from message vandra.app.v1.SetExitParticipation
@@ -584,7 +665,7 @@ export type SetExitParticipation = Message<"vandra.app.v1.SetExitParticipation">
  * Use `create(SetExitParticipationSchema)` to create a new message.
  */
 export const SetExitParticipationSchema: GenMessage<SetExitParticipation> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 17);
+  messageDesc(file_vandra_app_v1_exit, 19);
 
 /**
  * Query "exit.errors.set" chooses whether this Node's Exit hides its
@@ -604,5 +685,5 @@ export type SetExitEngineErrors = Message<"vandra.app.v1.SetExitEngineErrors"> &
  * Use `create(SetExitEngineErrorsSchema)` to create a new message.
  */
 export const SetExitEngineErrorsSchema: GenMessage<SetExitEngineErrors> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_exit, 18);
+  messageDesc(file_vandra_app_v1_exit, 20);
 

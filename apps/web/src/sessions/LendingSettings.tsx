@@ -51,7 +51,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCollection } from "../node/hooks.ts";
 import { getMessageLocale } from "../shared/messages.ts";
 import { useMessages } from "../shared/useMessages.ts";
+import { CacheRewrite } from "./CacheRewrite.tsx";
+import { cacheSum } from "./cacheRate.ts";
 import { expiryFrom, grantEnd, maxGrantDays } from "./grantExpiry.ts";
+import { compact } from "./usage.ts";
 
 export function LendingSettings({ client }: { client: Remote }) {
   const t = useMessages();
@@ -213,6 +216,11 @@ export function LendingSettings({ client }: { client: Remote }) {
                     input: g.inputTokens,
                     output: g.outputTokens,
                   })}
+                </ItemDescription>
+                <ItemDescription>
+                  {t("cache.rewrite")}{" "}
+                  <CacheRewrite hour={cacheSum(g.cacheHour)} day={cacheSum(g.cacheDay)} /> ·{" "}
+                  {t("cache.written", { n: compact(Number(g.cacheWriteTokens)) })}
                 </ItemDescription>
                 <ItemDescription>
                   {t(

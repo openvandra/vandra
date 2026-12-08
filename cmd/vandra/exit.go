@@ -140,6 +140,14 @@ func runExitCommand(command string, args []string) error {
 			}
 			_, _ = fmt.Fprintf(w, "%s\t%s\n", r.Agent, state)
 		}
+		if answer, err = node.AskExit(*dir, `{"Command":"grants"}`); err != nil {
+			return err
+		}
+		var grants []*apppb.ExitGrant
+		if err = json.Unmarshal([]byte(answer), &grants); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(w, cacheRewriteLine(grants))
 	} else {
 		var grants []*apppb.ExitGrant
 		if err = json.Unmarshal([]byte(answer), &grants); err != nil {

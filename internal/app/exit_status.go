@@ -39,6 +39,7 @@ func (a *App) recordExitUsage(id string, usage *apppb.BridgeUsage) {
 		}
 		row.InputTokens = saturatedTokens(row.InputTokens, usage.Input)
 		row.OutputTokens = saturatedTokens(row.OutputTokens, usage.Output)
+		row.Cache = addCacheSlot(row.Cache, time.Now(), usage)
 		return putMessage(tx, sharePrivate, "exit-usage/"+id, row)
 	})
 	if err != nil {

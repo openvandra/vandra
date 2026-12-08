@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -108,12 +109,25 @@ func (h *Host) GrantLabel(peer keywire.Peer) string {
 	return r.Grant.Label
 }
 
+// Grants are the Exit's grants, each with the cache its requests used in
+// the last hour and day.
 func (h *Host) Grants() []*apppb.ExitGrant {
+	var cache map[string]grantCache
+	if h.Server.Database != nil {
+		var err error
+		if cache, err = h.Server.Database.cacheByGrant(time.Now(), 4*MaxGrants); err != nil {
+			slog.Error("reading Exit cache use failed", "err", err)
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make([]*apppb.ExitGrant, 0, len(h.records))
-	for _, r := range h.records {
-		out = append(out, proto.CloneOf(r.Grant))
+	for key, r := range h.records {
+		g := proto.CloneOf(r.Grant)
+		if c, ok := cache[key]; ok {
+			g.CacheHour, g.CacheDay = c.hour, c.day
+		}
+		out = append(out, g)
 	}
 	slices.SortFunc(out, func(a, b *apppb.ExitGrant) int { return strings.Compare(a.Label, b.Label) })
 	return out

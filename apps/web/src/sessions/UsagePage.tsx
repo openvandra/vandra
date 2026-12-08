@@ -15,6 +15,8 @@ import { useCollection, useCollections } from "../node/hooks.ts";
 import { formatNumber, numberFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { Pending } from "../shared/Pending.tsx";
+import { CacheRewrite } from "./CacheRewrite.tsx";
+import type { ExitCache } from "./cacheRate.ts";
 import { DayChart } from "./DayChart.tsx";
 import { modelLabel } from "./modelLabel.ts";
 import { PriceSource, pricesLine, usePrices } from "./PriceSource.tsx";
@@ -32,6 +34,7 @@ import {
   since,
   tokens,
 } from "./usage.ts";
+import { useExitCache } from "./useExitCache.ts";
 
 const change = numberFormat({
   style: "percent",
@@ -60,10 +63,12 @@ export function UsagePage({
   const hours = useMemo(() => rows?.map((r) => decodeHourUsage(r.data)), [rows]);
   // Fixed while the page is open, so its sums stay put.
   const [now] = useState(() => Date.now());
+  const exits = useExitCache(useMemo(() => [client], [client]));
   return (
     <UsageBody
       title={t("usage.title")}
       sources={[{ key: "", name: "", hours, loose }]}
+      exits={exits}
       now={now}
       actions={<PriceSource prices={prices} commands={commands} />}
       alert={
@@ -97,7 +102,8 @@ export function AllUsagePage({
     hours: rows[i]?.map((r) => decodeHourUsage(r.data)),
     loose: loose(n.key),
   }));
-  return <UsageBody title={t("usage.allTitle")} sources={sources} now={now} />;
+  const exits = useExitCache(nodes.map((n) => n.client));
+  return <UsageBody title={t("usage.allTitle")} sources={sources} exits={exits} now={now} />;
 }
 
 interface Source {
@@ -111,12 +117,14 @@ interface Source {
 function UsageBody({
   title,
   sources,
+  exits,
   now,
   actions,
   alert,
 }: {
   title: string;
   sources: Source[];
+  exits: ExitCache[];
   now: number;
   actions?: ReactNode;
   alert?: ReactNode;
@@ -217,6 +225,7 @@ function UsageBody({
               <div className="grid gap-8 @lg:grid-cols-2">
                 {many && <Ranked title={t("usage.byNode")} rows={perNode} />}
                 <Ranked title={t("usage.byProject")} rows={projects} folded />
+                {exits.length > 0 && <ByExit exits={exits} />}
                 <Ranked
                   title={t("usage.byModel")}
                   rows={models.map((m) => ({
@@ -231,6 +240,32 @@ function UsageBody({
         )}
       </AgentAppPage>
     </>
+  );
+}
+
+// ByExit is each borrowed Exit's cache rewrite rate in the last hour and
+// day: a rate that grows is an Exit making its runs anew.
+function ByExit({ exits }: { exits: ExitCache[] }) {
+  return (
+    <AgentAppProjectSection title={t("usage.byExit")} className="min-w-0">
+      <ul className="flex flex-col gap-3">
+        {exits.map((e) => (
+          <li
+            key={e.id}
+            className="flex items-baseline justify-between gap-4 text-sm"
+            title={t("usage.tokensRequests", {
+              tokens: compact(e.day.read + e.day.write),
+              requests: formatNumber(e.day.requests),
+            })}
+          >
+            <span className="min-w-0 truncate">{e.name}</span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">
+              <CacheRewrite hour={e.hour} day={e.day} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </AgentAppProjectSection>
   );
 }
 

@@ -25,6 +25,25 @@ message ExitGrant {
   int64 input_tokens = 8;
   int64 output_tokens = 9;
   string label = 10;
+  // cache_write_tokens is all the prompt cache its requests wrote.
+  int64 cache_write_tokens = 11;
+  // cache_hour and cache_day are its requests that ended in the last
+  // hour and the last 24 hours, as the Exit recorded them.
+  CacheWindow cache_hour = 12;
+  CacheWindow cache_day = 13;
+}
+
+// CacheWindow sums the prompt cache of the requests in a span of time.
+message CacheWindow {
+  uint64 requests = 1;
+  int64 cache_read = 2;
+  int64 cache_write = 3;
+}
+
+// CacheSlot is a CacheWindow of the ten minutes from start_ms.
+message CacheSlot {
+  int64 start_ms = 1;
+  CacheWindow cache = 2;
 }
 
 message CreateExitOffer {
@@ -135,6 +154,9 @@ message ExitStatus {
   // expires_ms is when the grant ends as its share says; the largest
   // int64 when it does not, zero when not known.
   int64 expires_ms = 8;
+  // cache is this Node's requests to the Exit over the last 24 hours, by
+  // ten minutes, oldest first; at most 145 slots.
+  repeated CacheSlot cache = 9;
 }
 
 message ExitStatuses {
