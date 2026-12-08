@@ -98,6 +98,7 @@ import {
   ProviderSchema,
   type ProviderTarget,
   ReadBranchSchema,
+  ReadLimitsSchema,
   RefreshHistorySchema,
   type Relays,
   RelaysSchema,
@@ -175,6 +176,10 @@ export const PROVIDERS = "providers";
 export const LIMITS = "limits";
 // limitsId names a provider's plan observations, or the agent's own sign-in.
 export const limitsId = (provider: string, agent: string) => provider || `home:${agent}`;
+// readLimits asks a Node to read the plans its agents say only when asked;
+// each agent bounds how often it reads.
+export const readLimits = (client: Pick<Remote, "query">) =>
+  client.query("limits.read", toBinary(ReadLimitsSchema, create(ReadLimitsSchema, {})));
 export const SESSIONS = "sessions";
 export const REQUESTS = "requests";
 export const HISTORY = "history";

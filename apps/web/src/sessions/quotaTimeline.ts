@@ -39,18 +39,33 @@ export function windowLength(kind: LimitKind): number | undefined {
   }
 }
 
-// planWindows are a plan's weekly window and its five-hour one: of the
-// weekly ones, the whole plan's before a model's.
-export function planWindows(row: ProviderLimits | undefined): {
+// PlanGroup is an allowance of a plan, with its weekly window and its
+// five-hour one: the plan's own, group "", or one of several it meters
+// apart, as agy's model groups.
+export interface PlanGroup {
+  group: string;
   week?: LimitWindow;
   fiveHour?: LimitWindow;
-} {
+}
+
+// planGroups are a plan's metered allowances, its own first, then its groups in
+// the order they were said. Of the weekly windows of each, the whole
+// allowance's comes before a model's.
+export function planGroups(row: ProviderLimits | undefined): PlanGroup[] {
   const windows = row?.windows ?? [];
-  const week =
-    windows.find((w) => w.kind === LimitKind.WEEK) ??
-    windows.find((w) => w.kind === LimitKind.MODEL_WEEK);
-  const fiveHour = windows.find((w) => w.kind === LimitKind.FIVE_HOUR);
-  return { ...(week && { week }), ...(fiveHour && { fiveHour }) };
+  const groups = [...new Set(windows.map((w) => w.group))].sort(
+    (a, b) => Number(a !== "") - Number(b !== ""),
+  );
+  return groups
+    .map((group) => {
+      const own = windows.filter((w) => w.group === group);
+      const week =
+        own.find((w) => w.kind === LimitKind.WEEK) ??
+        own.find((w) => w.kind === LimitKind.MODEL_WEEK);
+      const fiveHour = own.find((w) => w.kind === LimitKind.FIVE_HOUR);
+      return { group, ...(week && { week }), ...(fiveHour && { fiveHour }) };
+    })
+    .filter((g) => g.week || g.fiveHour);
 }
 
 // Bar is a window on an axis, as fractions of it: the current window from

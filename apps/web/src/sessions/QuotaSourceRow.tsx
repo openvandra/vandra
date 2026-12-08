@@ -8,10 +8,11 @@ import { t } from "../shared/messages.ts";
 import { quotaGrid } from "./QuotaAxes.tsx";
 import { QuotaFigures, QuotaTrack } from "./QuotaBar.tsx";
 import type { QuotaSource } from "./quotaSources.ts";
-import { type Axis, planWindows } from "./quotaTimeline.ts";
+import { type Axis, planGroups } from "./quotaTimeline.ts";
 
 // QuotaSourceRow is a source: its name, the sessions using it, and its
-// plan's weekly and five-hour windows on their axes. A session dragged
+// plan's weekly and five-hour windows on their axes, a row for each
+// allowance the plan meters apart. A session dragged
 // over it, or the staged ones, can be moved to it where allowed.
 export function QuotaSourceRow({
   source,
@@ -34,53 +35,66 @@ export function QuotaSourceRow({
   onMoveHere: (() => void) | undefined;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: source.id, disabled: !accepts });
-  const { week, fiveHour } = planWindows(source.limits);
-  const metered = week !== undefined || fiveHour !== undefined;
+  const groups = planGroups(source.limits);
+  const name = (group: string, first: boolean) => (
+    <div className="col-span-2 flex min-w-0 flex-col gap-1 py-3 sm:col-span-1 sm:row-span-2 sm:pe-4">
+      {first && (
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-sm font-medium">{source.name}</span>
+          {source.exit && <Badge variant="outline">{t("quota.exit")}</Badge>}
+        </div>
+      )}
+      {group && <span className="truncate text-xs text-muted-foreground">{group}</span>}
+    </div>
+  );
   return (
     <section
       ref={setNodeRef}
       aria-label={source.name}
-      className={cn(quotaGrid, "border-b", isOver && accepts && "bg-muted")}
+      className={cn("border-b", isOver && accepts && "bg-muted")}
     >
-      <div className="col-span-2 flex min-w-0 items-center gap-2 py-3 sm:col-span-1 sm:row-span-2 sm:items-start sm:pe-4">
-        <span className="truncate text-sm font-medium">{source.name}</span>
-        {source.exit && <Badge variant="outline">{t("quota.exit")}</Badge>}
-      </div>
-      {metered ? (
-        <>
-          {/* A plan of a week alone has no row for five hours. */}
-          <QuotaTrack
-            window={week}
-            kind="week"
-            axis={weeks}
-            now={now}
-            className={cn("min-h-6 sm:pt-3", !fiveHour && "pb-3")}
-          />
-          <QuotaFigures
-            window={week}
-            kind="week"
-            now={now}
-            className={cn("sm:pt-3", !fiveHour && "pb-3")}
-          />
-          {fiveHour && (
-            <>
-              <QuotaTrack
-                window={fiveHour}
-                kind="fiveHour"
-                axis={hours}
-                now={now}
-                className="min-h-6 pb-3"
-              />
-              <QuotaFigures window={fiveHour} kind="fiveHour" now={now} className="pb-3" />
-            </>
-          )}
-        </>
+      {groups.length === 0 ? (
+        <div className={quotaGrid}>
+          {name("", true)}
+          <div className="max-sm:hidden sm:col-span-2 sm:row-span-2" />
+        </div>
       ) : (
-        <div className="max-sm:hidden sm:col-span-2 sm:row-span-2" />
+        // Each allowance of the plan a row of its own, as agy's model groups.
+        groups.map(({ group, week, fiveHour }, i) => (
+          <div key={group} className={quotaGrid}>
+            {name(group, i === 0)}
+            {/* A plan of a week alone has no row for five hours. */}
+            <QuotaTrack
+              window={week}
+              kind="week"
+              axis={weeks}
+              now={now}
+              className={cn("min-h-6 sm:pt-3", !fiveHour && "pb-3")}
+            />
+            <QuotaFigures
+              window={week}
+              kind="week"
+              now={now}
+              className={cn("sm:pt-3", !fiveHour && "pb-3")}
+            />
+            {fiveHour && (
+              <>
+                <QuotaTrack
+                  window={fiveHour}
+                  kind="fiveHour"
+                  axis={hours}
+                  now={now}
+                  className="min-h-6 pb-3"
+                />
+                <QuotaFigures window={fiveHour} kind="fiveHour" now={now} className="pb-3" />
+              </>
+            )}
+          </div>
+        ))
       )}
       {/* The sessions on it in a row under it all, as on a phone. */}
       {(chips || onMoveHere) && (
-        <div className="col-span-full pb-3">
+        <div className="pb-3">
           <ChipList>
             {chips}
             {onMoveHere && (

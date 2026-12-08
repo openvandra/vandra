@@ -1,7 +1,7 @@
 import { ChartColumnIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { openBridge } from "@vandra/app";
-import { useEffect, useState } from "react";
+import { openBridge, readLimits } from "@vandra/app";
+import { useEffect, useRef, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { toast } from "@/components/ui/toast";
@@ -71,6 +71,22 @@ export function QuotaPage({
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, []);
+  // Plans an agent says only when asked, as agy does, are read while the
+  // page is looked at: again every few minutes, each Node bounding how
+  // often its agents read.
+  const clients = useRef(nodes);
+  clients.current = nodes;
+  const keys = nodes.map((n) => n.entry.key).join(" ");
+  useEffect(() => {
+    if (!keys) return;
+    const ask = () => {
+      if (document.hidden) return;
+      for (const n of clients.current) void readLimits(n.client).catch(() => undefined);
+    };
+    ask();
+    const timer = setInterval(ask, 5 * 60_000);
+    return () => clearInterval(timer);
+  }, [keys]);
   const { machines, exits } = quotaInputs(nodes, models);
   const tabs = quotaTabs(machines, exits, now);
 

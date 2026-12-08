@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
-import { LimitKind, LimitWindowSchema } from "@vandra/app";
+import { LimitKind, LimitWindowSchema, ProviderLimitsSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { at, bar, hourAxis, ticks, weekAxis } from "./quotaTimeline.ts";
+import { at, bar, hourAxis, planGroups, ticks, weekAxis } from "./quotaTimeline.ts";
 
 const HOUR = 3_600_000;
 const now = Date.UTC(2026, 0, 10, 12);
@@ -60,5 +60,28 @@ describe("axes", () => {
         if (i > 0) expect((t.at - marks[i - 1]!.at) * width).toBeGreaterThanOrEqual(59.9);
       }
     }
+  });
+});
+
+describe("planGroups", () => {
+  it("gives each allowance its windows, the plan's own first, unmetered ones left out", () => {
+    const w = (id: string, group: string, kind: LimitKind) =>
+      create(LimitWindowSchema, { id, group, kind });
+    const row = create(ProviderLimitsSchema, {
+      windows: [
+        w("gemini-weekly", "Gemini Models", LimitKind.WEEK),
+        w("gemini-5h", "Gemini Models", LimitKind.FIVE_HOUR),
+        w("3p-5h", "Claude and GPT models", LimitKind.FIVE_HOUR),
+        w("other", "Other", LimitKind.OTHER),
+        w("opus", "", LimitKind.MODEL_WEEK),
+        w("week", "", LimitKind.WEEK),
+      ],
+    });
+    expect(planGroups(row).map((g) => [g.group, g.week?.id, g.fiveHour?.id])).toEqual([
+      ["", "week", undefined],
+      ["Gemini Models", "gemini-weekly", "gemini-5h"],
+      ["Claude and GPT models", undefined, "3p-5h"],
+    ]);
+    expect(planGroups(undefined)).toEqual([]);
   });
 });
