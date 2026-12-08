@@ -159,6 +159,7 @@ import { newId } from "./uri.ts";
 export * from "./agents.ts";
 export * from "./child-defaults.ts";
 export * from "./compat.ts";
+export * from "./events.ts";
 export * from "./gen/vandra/app/v1/app_pb.ts";
 export { type Engine, type EngineProvider, EngineSchema } from "./gen/vandra/app/v1/bridge_pb.ts";
 export { type RelaySource, RelaySourceKind } from "./gen/vandra/app/v1/relay_sync_pb.ts";

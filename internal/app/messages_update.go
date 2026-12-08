@@ -64,7 +64,7 @@ func (a *App) updateSession(ctx context.Context, c starter, id string, in update
 		}
 	}
 	var out updated
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.updateFrom(ctx, c.uri, func(tx state.Tx) error {
 		s, err := a.updateFor(tx, c, id, in)
 		if err != nil {
 			return err

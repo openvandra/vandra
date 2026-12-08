@@ -916,6 +916,9 @@ message Turn {
   // started; unset for one whose requests left from this Node's agent.
   // It stays as it was whatever the session is bridged to later.
   TurnVia via = 24;
+  // started_event is the seq of its "turn.started" event, the cause of
+  // its "turn.ended"; 0 if none was written.
+  uint64 started_event = 25;
 }
 
 // TurnVia names where a bridged turn's model requests left from: the
@@ -2621,6 +2624,9 @@ message Inbound {
   uint32 hops = 8;
   // answered marks an ask its session has answered.
   bool answered = 9;
+  // event is the seq of its "message.received" event, the cause of the
+  // turn that carries it; 0 if none was written.
+  uint64 event = 10;
 }
 
 // Command "messages.deliver" hands a message to a session on this Node.

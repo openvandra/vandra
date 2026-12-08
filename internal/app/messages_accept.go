@@ -69,6 +69,9 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on that Node"}
 	}
+	if err := messageReceived(tx, s, in, false); err != nil {
+		return err
+	}
 	b, err := proto.Marshal(in)
 	if err != nil {
 		return err

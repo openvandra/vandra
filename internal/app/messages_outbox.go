@@ -109,7 +109,7 @@ func (a *App) retryOutbox(ctx context.Context) {
 						return err
 					}
 					m.RetryMs = time.Now().Add(retryAfter).UnixMilli()
-					return saveMessage(tx, m)
+					return a.saveMessage(tx, m)
 				})
 			}
 		}

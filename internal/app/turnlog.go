@@ -83,7 +83,7 @@ func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
 
 // abandon ends the latest turn of s, which no agent is running any more,
 // without knowing where it ended.
-func abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error {
+func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error {
 	if s.GetTurns() == 0 {
 		return nil
 	}
@@ -92,7 +92,10 @@ func abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error {
 		return err
 	}
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
-	return saveTurn(tx, s.GetId(), r)
+	if err := saveTurn(tx, s.GetId(), r); err != nil {
+		return err
+	}
+	return a.turnEnded(tx, s, r)
 }
 
 // turnName names a turn among all the Node's, as SessionRef.Turn.
@@ -126,6 +129,9 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	}
 	ended(r, s.GetLastTurn(), epoch, head)
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
+		return err
+	}
+	if err := a.turnEnded(tx, s, r); err != nil {
 		return err
 	}
 	return saveSession(tx, s)

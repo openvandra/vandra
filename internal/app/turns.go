@@ -218,6 +218,9 @@ func (a *App) step(ctx context.Context, id string) error {
 			if start.record.Via, err = viaOf(tx, s); err != nil {
 				return err
 			}
+			if err := a.turnStarted(tx, s, start.record); err != nil {
+				return err
+			}
 			if err := saveTurn(tx, id, start.record); err != nil {
 				return err
 			}
@@ -236,7 +239,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_INTERRUPTED, "")
-		if err := abandon(tx, s, s.GetLastTurn()); err != nil {
+		if err := a.abandon(tx, s, s.GetLastTurn()); err != nil {
 			return err
 		}
 		return saveSession(tx, s)
@@ -438,6 +441,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			if err := a.next(tx, s); err != nil {
 				return err
 			}
+		}
+		if err := a.turnEnded(tx, s, t.record); err != nil {
+			return err
 		}
 		return saveSession(tx, s)
 	})

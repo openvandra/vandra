@@ -25,13 +25,23 @@ const (
 	maxSettled  = 8
 )
 
-func saveMessage(tx state.Tx, m *apppb.Message) error {
+// saveMessage writes m, reporting an ask it settles.
+func (a *App) saveMessage(tx state.Tx, m *apppb.Message) error {
+	was, _, err := loadMessage(tx, m.GetId())
+	if err != nil {
+		return err
+	}
 	b, err := proto.Marshal(m)
 	if err != nil {
 		return err
 	}
 	if err := tx.Put(messages, m.GetId(), b); err != nil {
 		return err
+	}
+	if settledNow(was, m) {
+		if err := a.askSettled(tx, m); err != nil {
+			return err
+		}
 	}
 	return keepAsk(tx, m)
 }

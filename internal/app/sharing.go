@@ -44,7 +44,7 @@ func (a *App) registerSharing(add func(error)) {
 	}
 	add(a.srv.Handle("review.answer", a.answerReview, state.Members))
 	for _, name := range []string{"share.send", "share.unqueue", "share.editQueued", "share.cancel", "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue"} {
-		add(a.srv.Handle(name, a.guestCommand(name), state.Guests))
+		add(a.srv.Handle(name, acted(a.guestCommand(name)), state.Guests))
 	}
 	add(a.srv.HandleQuery("share.files", manageQuery{a, "share.files"}, state.Guests))
 	add(a.srv.HandleQuery("share.changes", manageQuery{a, "share.changes"}, state.Guests))

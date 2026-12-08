@@ -109,7 +109,7 @@ func (a *App) queueReply(tx state.Tx, session string, in *apppb.Inbound, kind ap
 	m := &apppb.Message{Id: uri.NewID().String(), Session: session, To: in.GetFrom().GetUri(), Kind: kind,
 		Text: text, ReplyTo: in.GetUri(), CreatedMs: now.UnixMilli(), Status: apppb.MessageStatus_MESSAGE_STATUS_QUEUED,
 		Target: in.GetFrom(), Hops: in.GetHops(), RetryMs: now.UnixMilli(), ExpiresMs: now.Add(expireAfter).UnixMilli()}
-	if err := saveMessage(tx, m); err != nil {
+	if err := a.saveMessage(tx, m); err != nil {
 		return err
 	}
 	a.mu.Lock()

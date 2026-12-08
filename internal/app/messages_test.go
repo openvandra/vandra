@@ -268,7 +268,7 @@ func TestAsksKeptAreBounded(t *testing.T) {
 	f, _ := newMessagingFixture(t)
 	ask := func(id string, at int64, st apppb.MessageStatus) {
 		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-			return saveMessage(tx, &apppb.Message{Id: id, Session: sidA, Kind: apppb.MessageKind_MESSAGE_KIND_ASK, CreatedMs: at, Status: st})
+			return f.app.saveMessage(tx, &apppb.Message{Id: id, Session: sidA, Kind: apppb.MessageKind_MESSAGE_KIND_ASK, CreatedMs: at, Status: st})
 		}); err != nil {
 			t.Fatal(err)
 		}

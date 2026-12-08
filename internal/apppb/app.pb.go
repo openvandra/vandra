@@ -5553,7 +5553,10 @@ type Turn struct {
 	// via is where a bridged turn's model requests left from, as the turn
 	// started; unset for one whose requests left from this Node's agent.
 	// It stays as it was whatever the session is bridged to later.
-	Via           *TurnVia `protobuf:"bytes,24,opt,name=via,proto3" json:"via,omitempty"`
+	Via *TurnVia `protobuf:"bytes,24,opt,name=via,proto3" json:"via,omitempty"`
+	// started_event is the seq of its "turn.started" event, the cause of
+	// its "turn.ended"; 0 if none was written.
+	StartedEvent  uint64 `protobuf:"varint,25,opt,name=started_event,json=startedEvent,proto3" json:"started_event,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5758,6 +5761,13 @@ func (x *Turn) GetVia() *TurnVia {
 		return x.Via
 	}
 	return nil
+}
+
+func (x *Turn) GetStartedEvent() uint64 {
+	if x != nil {
+		return x.StartedEvent
+	}
+	return 0
 }
 
 type isTurn_Priced interface {
@@ -15238,7 +15248,10 @@ type Inbound struct {
 	ReceivedMs int64         `protobuf:"varint,7,opt,name=received_ms,json=receivedMs,proto3" json:"received_ms,omitempty"`
 	Hops       uint32        `protobuf:"varint,8,opt,name=hops,proto3" json:"hops,omitempty"`
 	// answered marks an ask its session has answered.
-	Answered      bool `protobuf:"varint,9,opt,name=answered,proto3" json:"answered,omitempty"`
+	Answered bool `protobuf:"varint,9,opt,name=answered,proto3" json:"answered,omitempty"`
+	// event is the seq of its "message.received" event, the cause of the
+	// turn that carries it; 0 if none was written.
+	Event         uint64 `protobuf:"varint,10,opt,name=event,proto3" json:"event,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15334,6 +15347,13 @@ func (x *Inbound) GetAnswered() bool {
 		return x.Answered
 	}
 	return false
+}
+
+func (x *Inbound) GetEvent() uint64 {
+	if x != nil {
+		return x.Event
+	}
+	return 0
 }
 
 // Command "messages.deliver" hands a message to a session on this Node.
@@ -20993,7 +21013,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
 	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\x12\x1c\n" +
 	"\tcontinued\x18\x05 \x01(\bR\tcontinued\x12$\n" +
-	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\x83\x06\n" +
+	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xa8\x06\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -21023,7 +21043,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\asent_id\x18\x15 \x01(\tR\x06sentId\x12\x18\n" +
 	"\arewound\x18\x16 \x01(\bR\arewound\x12\x16\n" +
 	"\x06sender\x18\x17 \x01(\tR\x06sender\x12(\n" +
-	"\x03via\x18\x18 \x01(\v2\x16.vandra.app.v1.TurnViaR\x03viaB\b\n" +
+	"\x03via\x18\x18 \x01(\v2\x16.vandra.app.v1.TurnViaR\x03via\x12#\n" +
+	"\rstarted_event\x18\x19 \x01(\x04R\fstartedEventB\b\n" +
 	"\x06pricedB\x06\n" +
 	"\x04_endJ\x04\b\x0e\x10\x0f\"\x9b\x01\n" +
 	"\aTurnVia\x12\x12\n" +
@@ -21738,7 +21759,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
 	"\aproject\x18\x03 \x01(\tR\aproject\x12\x14\n" +
 	"\x05agent\x18\x04 \x01(\tR\x05agent\x12\x12\n" +
-	"\x04node\x18\x05 \x01(\tR\x04node\"\x96\x02\n" +
+	"\x04node\x18\x05 \x01(\tR\x04node\"\xac\x02\n" +
 	"\aInbound\x12\x10\n" +
 	"\x03uri\x18\x01 \x01(\tR\x03uri\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.vandra.app.v1.MessageKindR\x04kind\x12\x12\n" +
@@ -21749,7 +21770,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\vreceived_ms\x18\a \x01(\x03R\n" +
 	"receivedMs\x12\x12\n" +
 	"\x04hops\x18\b \x01(\rR\x04hops\x12\x1a\n" +
-	"\banswered\x18\t \x01(\bR\banswered\"\xcf\x01\n" +
+	"\banswered\x18\t \x01(\bR\banswered\x12\x14\n" +
+	"\x05event\x18\n" +
+	" \x01(\x04R\x05event\"\xcf\x01\n" +
 	"\aDeliver\x12\x10\n" +
 	"\x03uri\x18\x01 \x01(\tR\x03uri\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x12.\n" +

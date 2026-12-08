@@ -188,7 +188,7 @@ func (a *App) startSession(ctx context.Context, c starter, in startArgs) (string
 		in.Model, in.Effort = a.lastModelOn(ctx, cmp.Or(in.Agent, c.agent), in.Provider, in.Effort)
 	}
 	id := uri.NewID().String()
-	return id, a.srv.Update(ctx, func(tx state.Tx) error { return a.startFor(tx, c, id, in) })
+	return id, a.updateFrom(ctx, c.uri, func(tx state.Tx) error { return a.startFor(tx, c, id, in) })
 }
 
 // startFor makes session id as c's agent asks: within its bounds, at a
@@ -245,7 +245,11 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 		// for sessions outside projects.
 		m.Cwd = c.cwd
 	}
-	if err := a.create(tx, m); err != nil {
+	parent := ""
+	if in.Child == nil || *in.Child {
+		parent = c.uri
+	}
+	if err := a.createChild(tx, m, parent); err != nil {
 		return err
 	}
 	s, err := loadSession(tx, id)
@@ -258,8 +262,7 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	// Unless a child, a started session still counts toward how deep its
 	// starter's sessions go.
 	s.Depth = c.depth + 1
-	if in.Child == nil || *in.Child {
-		s.Parent = c.uri
+	if parent != "" {
 		a.children.note(c.uri, id)
 	}
 	return saveSession(tx, s)
@@ -434,7 +437,7 @@ func (a *App) archiveTool(ctx context.Context, session string, ask asker, args j
 // archiveSession archives session id of this Node, and those it started,
 // for c.
 func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.updateFrom(ctx, c.uri, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
@@ -450,7 +453,7 @@ func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
 // and says whether it was working.
 func (a *App) stopSession(ctx context.Context, c starter, id string) (string, error) {
 	var was string
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.updateFrom(ctx, c.uri, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err

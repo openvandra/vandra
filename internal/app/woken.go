@@ -75,6 +75,9 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	if t.record.Via, err = viaOf(tx, s); err != nil {
 		return nil, err
 	}
+	if err := a.turnStarted(tx, s, t.record); err != nil {
+		return nil, err
+	}
 	if err := saveTurn(tx, s.GetId(), t.record); err != nil {
 		return nil, err
 	}

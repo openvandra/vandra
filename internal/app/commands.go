@@ -108,6 +108,12 @@ func (a *App) createFromDevice(tx state.Tx, peer keywire.Peer, m *apppb.CreateSe
 }
 
 func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
+	return a.createChild(tx, m, "")
+}
+
+// createChild creates the session m asks for, started by the session
+// whose URI is parent, if one.
+func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
 	if m.GetFrom() == "" && m.GetCopy() == "" {
 		mode, err := loadAntigravity(tx)
 		if err != nil {
@@ -135,6 +141,7 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 		Cwd:       m.GetCwd(),
 		Agent:     m.GetAgent(),
 		UserSent:  proto.Bool(false),
+		Parent:    parent,
 	}
 	switch {
 	case m.GetCopy() != "":
@@ -264,7 +271,10 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 		}
 		s.UserSent = proto.Bool(true)
 	}
-	return saveSession(tx, s)
+	if err := saveSession(tx, s); err != nil {
+		return err
+	}
+	return a.sessionCreated(tx, s)
 }
 
 // continuePast points s at the history entry m names, in place or as a
@@ -434,10 +444,16 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		if err := a.steer(q, s, queued); err != nil {
 			return err
 		}
+		if err := userMessage(tx, s, true); err != nil {
+			return err
+		}
 		return saveIf(tx, s, dirty)
 	}
 	changed, err := a.submit(tx, s, queued, m.GetSteer())
 	if err != nil {
+		return err
+	}
+	if err := userMessage(tx, s, false); err != nil {
 		return err
 	}
 	if !changed {
@@ -518,6 +534,13 @@ func (a *App) answer(tx state.Tx, m *apppb.AnswerRequest) error {
 		return err
 	}
 	if err := tx.Put(requests, r.GetId(), b); err != nil {
+		return err
+	}
+	if s, err := loadSession(tx, r.GetSessionId()); err == nil {
+		if err := requestAnswered(tx, s, r); err != nil {
+			return err
+		}
+	} else if !isNotFound(err) {
 		return err
 	}
 	// The waiter reads the answer in a later transaction, so waking it

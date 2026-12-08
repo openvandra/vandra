@@ -190,7 +190,7 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, e
 				done = true
 				if !m.GetTaken() {
 					m.Taken = true
-					if err := saveMessage(tx, m); err != nil {
+					if err := a.saveMessage(tx, m); err != nil {
 						return err
 					}
 				}
@@ -214,7 +214,7 @@ func (a *App) returnTaken(ctx context.Context, w *waiter) error {
 				continue
 			}
 			m.Taken = false
-			if err := saveMessage(tx, m); err != nil {
+			if err := a.saveMessage(tx, m); err != nil {
 				return err
 			}
 			reply, err := uri.Parse(m.GetReplyUri())

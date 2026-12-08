@@ -59,9 +59,15 @@ func (a *App) unlist(tx state.Tx, s *apppb.Session) error {
 
 // unlistOnly takes s out of the lists, and none it started.
 func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
+	listed := !s.GetUnlisted()
 	s.Unlisted = true
 	if err := saveSession(tx, s); err != nil {
 		return err
+	}
+	if listed {
+		if err := sessionArchived(tx, s); err != nil {
+			return err
+		}
 	}
 	if err := syncPastTitle(tx, s); err != nil {
 		return err

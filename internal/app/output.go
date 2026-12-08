@@ -132,7 +132,23 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 	if landed, err := a.transcripts.refresh(ctx, o.id); err == nil && len(landed) > 0 {
 		a.transcriptChanged(o.id)
 	}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { return tx.Put(requests, r.GetId(), b) }); err != nil {
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		_, open, err := tx.Get(requests, r.GetId())
+		if err != nil {
+			return err
+		}
+		if err := tx.Put(requests, r.GetId(), b); err != nil || open {
+			return err
+		}
+		s, err := loadSession(tx, o.id)
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return requestOpened(tx, s, r)
+	}); err != nil {
 		return Answer{}, err
 	}
 	for {

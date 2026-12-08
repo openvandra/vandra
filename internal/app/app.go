@@ -435,6 +435,8 @@ type App struct {
 	toolFuncs map[string]askingFunc
 	// waiters are tool calls waiting for replies; guarded by mu.
 	waiters map[*waiter]struct{}
+	// events tells readers waiting for events that the log moved on.
+	events eventsChanged
 	// outbox holds the messages still to be delivered, and delivering
 	// those being tried; guarded by mu.
 	outbox, delivering map[string]struct{}
@@ -848,13 +850,15 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(sharedCloudflareQuery, cloudflareSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(cloudflareChangedQuery, cloudflareTold{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(buildQuery, buildTeller{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery("events.read", eventQuery{a: a}, state.Members))
+	add(srv.HandleQuery("events.watch", eventQuery{a: a, watch: true}, state.Members))
 	for name, h := range a.commands() {
 		access := state.Members
 		if name == "request.answer" {
 			// A guest answers its own requests; the handler tells the two apart.
 			access |= state.Guests
 		}
-		add(srv.Handle(name, h, access))
+		add(srv.Handle(name, acted(h), access))
 	}
 	a.registerExitGrants(add)
 	a.registerSharing(add)
@@ -877,6 +881,8 @@ func (a *App) Collections() []state.Collection {
 		{Name: "", Prefix: true, Mode: state.Owned, Storage: state.Persistent, Access: state.Members},
 		{Name: "share/", Prefix: true, Mode: state.Owned, Storage: state.Live, Access: state.Guests, View: a},
 		{Name: terminalPrompts, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers},
+		{Name: eventsName, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers},
+		{Name: eventLogName, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers},
 	}
 	for _, name := range Volatile {
 		c := state.Collection{Name: name, Mode: state.Owned, Storage: state.Live, Access: state.Members}
@@ -966,6 +972,8 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.searchLoop(ctx) })
 	a.turns.Go(func() { a.devicesLoop(ctx) })
 	a.turns.Go(func() { a.outboxLoop(ctx) })
+	a.turns.Go(func() { a.eventsLoop(ctx) })
+	a.turns.Go(func() { a.eventsTrimLoop(ctx) })
 	a.turns.Go(func() { a.retryLoop(ctx) })
 	a.turns.Go(func() { a.childArchiveLoop(ctx) })
 	if err := a.failPrepares(ctx); err != nil {

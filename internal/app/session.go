@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"time"
 
@@ -21,10 +22,24 @@ func loadSession(tx state.Tx, id string) (*apppb.Session, error) {
 	return s, proto.Unmarshal(b, s)
 }
 
+// saveSession writes s, reporting a change of its title or settings.
 func saveSession(tx state.Tx, s *apppb.Session) error {
 	b, err := proto.Marshal(s)
 	if err != nil {
 		return err
+	}
+	old, ok, err := tx.Get(sessions, s.GetId())
+	if err != nil {
+		return err
+	}
+	if ok && !bytes.Equal(old, b) {
+		was := &apppb.Session{}
+		if err := proto.Unmarshal(old, was); err != nil {
+			return err
+		}
+		if err := sessionUpdated(tx, was, s); err != nil {
+			return err
+		}
 	}
 	return tx.Put(sessions, s.GetId(), b)
 }

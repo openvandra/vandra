@@ -71,7 +71,7 @@ func (a *App) post(ctx context.Context, o outgoing) (*apppb.Message, error) {
 	if full {
 		return nil, &state.Rejection{Code: "busy", Message: "too many messages wait for their Nodes"}
 	}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { return saveMessage(tx, m) }); err != nil {
+	if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.saveMessage(tx, m) }); err != nil {
 		a.dequeue(m.GetId())
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func (a *App) mark(tx state.Tx, id string, status apppb.MessageStatus, why strin
 		return err
 	}
 	m.Status, m.Error, m.RetryMs = status, why, 0
-	return saveMessage(tx, m)
+	return a.saveMessage(tx, m)
 }
 
 func (a *App) message(ctx context.Context, id string) (*apppb.Message, error) {
