@@ -75,15 +75,25 @@ func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 		r.mu.Unlock()
 		return nil, nil
 	}
+	spent := r.spent
 	r.running, r.spent = true, 0
 	timeout := r.timeout
 	r.mu.Unlock()
 	if timeout == 0 {
 		timeout = runFor
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	b, err := run(ctx, r.Path, r.Dir, r.Env, "usage", "--json")
+	read, cancel := context.WithTimeout(ctx, timeout)
+	b, err := run(read, r.Path, r.Dir, r.Env, "usage", "--json")
 	cancel()
+	if err != nil && ctx.Err() != nil {
+		// Whoever asked went away: that says nothing of agy, which may be
+		// asked again at once, with what turns used still counted.
+		r.mu.Lock()
+		r.running = false
+		r.spent += spent
+		r.mu.Unlock()
+		return nil, ctx.Err()
+	}
 	var windows []*apppb.LimitWindow
 	if err == nil {
 		windows, err = parse(b)

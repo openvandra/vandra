@@ -187,3 +187,18 @@ func TestAPersonsAskResetsWhatTurnsUsed(t *testing.T) {
 		t.Fatalf("a turn ending read again what the ask had: %v, %d runs", got, runs())
 	}
 }
+
+func TestACallerGoingAwayIsNotAgyFailing(t *testing.T) {
+	path, _ := fakeAgy(t, usageJSON, 0, "30")
+	r := &Reader{Path: path, Version: "1.5.25", Dir: t.TempDir()}
+	r.Spent(60_000, 0, 0, 0)
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if got, _ := r.PlanLimits(ctx, true); got != nil || time.Since(start) > 10*time.Second {
+		t.Fatalf("got %v after %v", got, time.Since(start))
+	}
+	if r.running || !r.next.IsZero() || r.spent != 60_000 {
+		t.Fatalf("a cancelled read held agy off: running %v, next in %v, spent %d", r.running, time.Until(r.next), r.spent)
+	}
+}
