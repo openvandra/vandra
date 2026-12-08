@@ -10,6 +10,6 @@ export function NodeNotices({
   node: string | undefined;
   viewing: string | undefined;
 }) {
-  useNotices(model.sessions, model.requests, viewing, node);
+  useNotices(model.client, model.sessions, viewing, node);
   return null;
 }
