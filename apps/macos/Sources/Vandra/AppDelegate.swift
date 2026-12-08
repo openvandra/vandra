@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             node.start()
         }
         main.show()
+        openAtLoginOnce()
         updates.onUpdate = { [weak self] in self?.relaunch() }
         updates.start()
         #if AUTOMATION
@@ -173,6 +174,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func reload() { main.web.reload() }
+
+    /// A Node is to be there after its Mac restarts: the app opens at login
+    /// unless someone turned that off. It is turned on once, so turning it
+    /// off in the menu stays off; a trial run with its own directory leaves
+    /// it alone.
+    private func openAtLoginOnce() {
+        let key = "openAtLoginSet"
+        guard ProcessInfo.processInfo.environment["VANDRA_DIR"] == nil,
+              !UserDefaults.standard.bool(forKey: key) else { return }
+        let service = SMAppService.mainApp
+        if service.status != .enabled {
+            do { try service.register() } catch { return }
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
 
     @objc private func toggleLogin(_ item: NSMenuItem) {
         let service = SMAppService.mainApp
