@@ -65,10 +65,24 @@ export function QuotaAxes() {
       <div className="relative flex flex-col justify-end gap-1 pb-2">
         <Marks unit="day" />
         <Marks unit="hour" />
+        {/* The board's now line, from under its label. */}
+        <span className="absolute bottom-0 start-1/2 h-2 w-px bg-foreground/30" />
       </div>
       <div className="flex flex-col justify-end gap-1 pb-2">
         <Key className="bg-chart-1" label={t("quota.week")} />
         <Key className="bg-chart-3" label={t("quota.fiveHour")} />
+      </div>
+    </div>
+  );
+}
+
+// NowRule is now down the whole board, under the axes, behind what is on
+// it: in the timeline's column, at its middle.
+export function NowRule() {
+  return (
+    <div aria-hidden className={cn(quotaGrid, "pointer-events-none absolute inset-0 -z-10")}>
+      <div className="relative row-span-full sm:col-start-2">
+        <span className="absolute inset-y-0 start-1/2 w-px bg-foreground/30" />
       </div>
     </div>
   );

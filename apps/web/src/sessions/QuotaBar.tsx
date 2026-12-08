@@ -46,7 +46,7 @@ export function NowLine({ at }: { at: number }) {
   return (
     <span
       aria-hidden
-      className="absolute -inset-y-0.5 w-px rounded-full bg-foreground"
+      className="absolute inset-y-0 w-px bg-foreground"
       style={{ insetInlineStart: `${at * 100}%` }}
     />
   );
@@ -69,9 +69,6 @@ export function QuotaTrack({
 }) {
   const b = bar(window, axis, now);
   const level = window ? tone(window) : "default";
-  // A gap at each day's or hour's start, across the bar alone, to count
-  // its days or hours by.
-  const lines = boundaries();
   const nowAt = at(axis, now);
   return (
     <div className={cn("flex items-center", className)}>
@@ -80,14 +77,27 @@ export function QuotaTrack({
         <div className="relative h-3 w-full">
           {b && (
             <>
+              {/* The fill and the gaps within the window's own corners. */}
               <span
-                className={cn("absolute inset-y-0 rounded-sm", washes[kind][level])}
+                className={cn("absolute inset-y-0 overflow-hidden rounded-sm", washes[kind][level])}
                 style={span(b.from, b.to)}
-              />
-              <span
-                className={cn("absolute inset-y-0 rounded-s-sm", fills[kind][level])}
-                style={span(b.from, b.fill)}
-              />
+              >
+                <span
+                  className={cn("absolute inset-y-0 start-0", fills[kind][level])}
+                  style={{ width: `${((b.fill - b.from) / (b.to - b.from)) * 100}%` }}
+                />
+                {/* A gap at each day's or hour's start, to count them by. */}
+                {boundaries()
+                  .filter((f) => f > b.from && f < b.to)
+                  .map((f) => (
+                    <span
+                      key={f}
+                      aria-hidden
+                      className="absolute inset-y-0 w-px bg-background"
+                      style={{ insetInlineStart: `${((f - b.from) / (b.to - b.from)) * 100}%` }}
+                    />
+                  ))}
+              </span>
               {b.next && (
                 <span
                   className="absolute inset-y-0 rounded-sm inset-ring inset-ring-border"
@@ -98,23 +108,13 @@ export function QuotaTrack({
                   }}
                 />
               )}
-              {lines
-                .filter((f) => f > b.from && f < (b.next?.to ?? b.to))
-                .map((f) => (
-                  <span
-                    key={f}
-                    aria-hidden
-                    className="absolute inset-y-0 w-px bg-background"
-                    style={{ insetInlineStart: `${f * 100}%` }}
-                  />
-                ))}
             </>
           )}
-          {/* Now only on a window that runs: alone, a line says nothing. */}
+          {/* Now over a window, the board's own line behind it elsewhere. */}
           {b && <NowLine at={nowAt} />}
           {!b && kind === "fiveHour" && (
             <span
-              className="absolute inset-y-0 flex items-center text-xs text-muted-foreground"
+              className="absolute inset-y-0 flex items-center ps-2 text-xs text-muted-foreground"
               style={{ insetInlineStart: `${nowAt * 100}%` }}
             >
               {t("quota.notStarted")}

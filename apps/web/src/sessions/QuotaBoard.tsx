@@ -16,7 +16,7 @@ import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { chipVariants } from "@/components/chip";
 import { Tabs, TabsList } from "@/components/ui/tabs";
 import { OtherAgentDialog } from "./OtherAgentDialog.tsx";
-import { QuotaAxes } from "./QuotaAxes.tsx";
+import { NowRule, QuotaAxes } from "./QuotaAxes.tsx";
 import { type ChipPlace, QuotaChip } from "./QuotaChip.tsx";
 import { QuotaSourceRow } from "./QuotaSourceRow.tsx";
 import { QuotaTabTrigger, tabOf } from "./QuotaTabTrigger.tsx";
@@ -220,23 +220,26 @@ export function QuotaBoard({
             )}
             <div>
               <QuotaAxes />
-              {tab.sources.map((source) => {
-                const movers = stillStaged.filter((key) => plan(key, source)?.ok);
-                return (
-                  <QuotaSourceRow
-                    key={source.id}
-                    source={source}
-                    weeks={weeks}
-                    hours={hours}
-                    now={now}
-                    accepts={dragging !== undefined && plan(dragging, source)?.ok === true}
-                    onMoveHere={movers.length > 0 ? () => request(movers, source) : undefined}
-                    chips={
-                      source.sessions.length > 0 && source.sessions.map((s) => chip(s, "source"))
-                    }
-                  />
-                );
-              })}
+              <div className="relative isolate">
+                <NowRule />
+                {tab.sources.map((source) => {
+                  const movers = stillStaged.filter((key) => plan(key, source)?.ok);
+                  return (
+                    <QuotaSourceRow
+                      key={source.id}
+                      source={source}
+                      weeks={weeks}
+                      hours={hours}
+                      now={now}
+                      accepts={dragging !== undefined && plan(dragging, source)?.ok === true}
+                      onMoveHere={movers.length > 0 ? () => request(movers, source) : undefined}
+                      chips={
+                        source.sessions.length > 0 && source.sessions.map((s) => chip(s, "source"))
+                      }
+                    />
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
