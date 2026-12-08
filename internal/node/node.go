@@ -197,7 +197,6 @@ func Run(ctx context.Context, cfg Config) error {
 	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
 	application.Secrets = filepath.Join(cfg.Dir, "secrets")
 	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")
-	application.BridgeRecords = filepath.Join(cfg.Dir, "bridge-records")
 	application.Cloudflare = cloudflareDeployer{}
 	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")
 	application.VoiceFile = filepath.Join(cfg.Dir, "voice.json")

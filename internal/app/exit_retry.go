@@ -25,11 +25,11 @@ var exitRetryLimit = 2 * time.Minute
 // reached the agent, an Exit that cannot be reached, is busy or ends the
 // answer is tried again, for exitRetryLimit at most, so that a lender's
 // short outage only slows the answer; once any has, a failure ends it.
-func (a *App) answerThroughExit(ctx context.Context, exit string, open *apppb.EngineOpen, answers callerAnswers, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+func (a *App) answerThroughExit(ctx context.Context, exit string, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	until := time.Now().Add(exitRetryLimit)
 	wait := exitRetryFirst
 	for {
-		again, err := a.tryExit(ctx, exit, open, answers, turn, send, time.Now().Add(wait).Before(until))
+		again, err := a.tryExit(ctx, exit, open, turn, send, time.Now().Add(wait).Before(until))
 		if !again {
 			return err
 		}
@@ -44,15 +44,10 @@ func (a *App) answerThroughExit(ctx context.Context, exit string, open *apppb.En
 
 // tryExit makes one attempt; again says it failed before answering in a
 // way worth trying again, which may allows.
-func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, answers callerAnswers, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, may bool) (again bool, _ error) {
+func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, may bool) (again bool, _ error) {
 	retry := func() bool { return may && ctx.Err() == nil }
-	// The connection ends with ctx while the answer comes; one handed on
-	// to read the record of an answer that ended outlives it.
-	connCtx, endConn := context.WithCancel(context.WithoutCancel(ctx))
-	defer context.AfterFunc(ctx, endConn)()
-	cl, closeConn, err := a.exitClient(connCtx, exit)
+	cl, closeConn, err := a.exitClient(ctx, exit)
 	if err != nil {
-		endConn()
 		var rejection *state.Rejection
 		turnedAway := errors.As(err, &rejection) && rejection.Code != "busy"
 		if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || turnedAway {
@@ -63,6 +58,7 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		}
 		return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
 	}
+	defer closeConn()
 	var usage *apppb.BridgeUsage
 	defer func() { a.recordExitUsage(exit, usage) }()
 	sent := false
@@ -78,7 +74,7 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		}
 		return send(event)
 	}
-	err = exchangeBridge(ctx, cl, func() { closeConn(); endConn() }, open, answers, turn, counted, func(err error) error {
+	err = exchangeBridge(ctx, cl, open, turn, counted, func(err error) error {
 		var failure *state.Failure
 		refused := errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused")
 		// A refusal or a malformed turn would be the same again.

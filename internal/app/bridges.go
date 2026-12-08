@@ -15,7 +15,6 @@ import (
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/recordstore"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -209,15 +208,6 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		a.usedBridge(session, p.GetNode(), p.GetEngine())
 	}
 	caller := BridgeCaller{Session: open.GetSession()}
-	// The records engines give of the conversation, kept by it, not by
-	// engine: one may go on in another from what the other wrote.
-	var records RecordStore
-	if session != "" {
-		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) { return a.bridgeSeed(ctx, session) }
-		if s := a.recordStore(); s != nil {
-			records = s.For(session, open.GetAgent(), turn.GetConversation())
-		}
-	}
 	if p.GetExitId() != "" {
 		if a.exitOff.Load() {
 			return exitUnavailable()
@@ -252,7 +242,7 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		open.Session = exitConversation(kp, "session", open.Session)
 		turn = proto.CloneOf(turn)
 		turn.Conversation = exitConversation(kp, "conversation", turn.Conversation)
-		return a.answerThroughExit(ctx, p.ExitId, open, callerAnswers{seed: caller.Seed, records: records}, turn, send)
+		return a.answerThroughExit(ctx, p.ExitId, open, turn, send)
 	}
 	if a.Nodes != nil {
 		_, self := a.Nodes.Self()
@@ -262,11 +252,10 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 			if _, ok := a.networkNodeName(node); !ok {
 				return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, "the Node answering this bridge is no longer in this Network"))
 			}
-			return a.remoteBridge(ctx, node, open, callerAnswers{seed: caller.Seed, records: records}, turn, send)
+			return a.remoteBridge(ctx, node, open, turn, send)
 		}
 		caller.Node = self.String()
 	}
-	caller.Records = records
 	e, engine, err := a.engine(ctx, open.GetAgent(), open.GetProvider())
 	var r *state.Rejection
 	if errors.As(err, &r) {
@@ -286,15 +275,4 @@ func bridgeEvent(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 // bridgeEnded tells whether e ends an answer.
 func bridgeEnded(e *apppb.BridgeEvent) bool {
 	return e.GetStop() != nil || e.GetError() != nil
-}
-
-// recordStore keeps the records engines give sessions, nil where they
-// keep none.
-func (a *App) recordStore() *recordstore.Store {
-	a.recordsOnce.Do(func() {
-		if a.BridgeRecords != "" {
-			a.records = &recordstore.Store{Root: a.BridgeRecords}
-		}
-	})
-	return a.records
 }

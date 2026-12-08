@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Bowl42/vandra/internal/app/internal/recordstore"
 	"maps"
 	"slices"
 	"strings"
@@ -506,12 +505,6 @@ type App struct {
 	// bridges at; without it this Node's agents use none. Set it before Run.
 	BridgesAddr string
 	bridges     atomic.Pointer[bridgeServer]
-	// BridgeRecords holds the records engines give sessions of their
-	// conversations, to give back; without it sessions keep none. Set it
-	// before Run.
-	BridgeRecords string
-	records       *recordstore.Store
-	recordsOnce   sync.Once
 	// bridging keeps one bridge per agent and provider bridged to.
 	bridging sync.Mutex
 	// bridgeUsers are, by session id, the engines its agent used through

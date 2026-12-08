@@ -36,10 +36,6 @@ func TestBridgesTellTheEngineWhichSessionAsks(t *testing.T) {
 	if err != nil || seen.ContextWindow != engineWindow || !seen.Bridged {
 		t.Fatalf("provider %+v (%v)", seen, err)
 	}
-	// Two may ask for the session's own record, over the same channel.
-	if status, body := one.ask(id, string(key), "seed"); status != 200 || !strings.Contains(body, "seeded by gate: seed") {
-		t.Fatalf("seed: %d %s", status, body)
-	}
 	// No session shows another's key with its own id.
 	forged := strings.Replace(string(key), sidA, sidB, 1)
 	if status, _ := one.ask(id, forged, "hi"); status != http.StatusUnauthorized {
@@ -47,7 +43,7 @@ func TestBridgesTellTheEngineWhichSessionAsks(t *testing.T) {
 	}
 	// A Node speaks only for its own sessions.
 	var got *apppb.BridgeError
-	err = one.app.remoteBridge(one.ctx, twoNodes.self, &apppb.EngineOpen{Agent: "gate", Session: two.app.sessionURI(sidA)}, callerAnswers{},
+	err = one.app.remoteBridge(one.ctx, twoNodes.self, &apppb.EngineOpen{Agent: "gate", Session: two.app.sessionURI(sidA)},
 		&apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hi"}}}},
 		func(e *apppb.BridgeEvent) error {
 			got = e.GetError()

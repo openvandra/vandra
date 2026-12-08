@@ -45,14 +45,6 @@ func (c *caller) Serve(ctx context.Context, by BridgeCaller, p *Provider, turn *
 	if by.Session != "" {
 		from += " for " + by.Session
 	}
-	if items[len(items)-1].GetUser() == "seed" && by.Seed != nil {
-		// What the asking session's agent recorded, asked of its Node.
-		seed, err := by.Seed(context.Background())
-		if err != nil {
-			return err
-		}
-		from += " seeded by " + seed.GetAgent()
-	}
 	if p != nil {
 		from += " with " + seenProvider(p)
 	}

@@ -290,15 +290,6 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				Limits: func(ctx context.Context, windows []*apppb.LimitWindow) error {
 					return s.c.call(ctx, "output/bridge-limits", &apppb.PluginLimits{Out: in.GetOut(), Windows: windows}, nil)
 				}}
-			if in.GetSeedable() {
-				caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) {
-					var seed apppb.BridgeSeed
-					return &seed, s.c.call(ctx, "output/bridge-seed", &apppb.PluginOut{Out: in.GetOut()}, &seed)
-				}
-			}
-			if in.GetKeeps() {
-				caller.Records = pluginRecords{c: s.c, out: in.GetOut()}
-			}
 			return nil, e.Serve(ctx, caller, providerIn(in.GetProvider()), in.GetTurn(), send)
 		}
 	case "release":
@@ -567,21 +558,4 @@ func (o *output) Call(ctx context.Context, tool string, args json.RawMessage) (s
 	var got apppb.PluginCallResult
 	err := o.c.call(ctx, "output/call", &apppb.PluginCall{Out: o.out, Call: app.CallOf(ctx), Tool: tool, Args: string(args)}, &got)
 	return got.GetText(), err
-}
-
-// pluginRecords are a served turn's caller's records, kept and given back
-// through the Node.
-type pluginRecords struct {
-	c   *conn
-	out string
-}
-
-func (r pluginRecords) Keep(ctx context.Context, rec *apppb.BridgeRecord) error {
-	return r.c.call(ctx, "output/bridge-keep", &apppb.PluginBridgeKeep{Out: r.out, Record: rec}, nil)
-}
-
-func (r pluginRecords) Recall(ctx context.Context, recall *apppb.BridgeRecall) (*apppb.BridgeRecords, error) {
-	var got apppb.BridgeRecords
-	err := r.c.call(ctx, "output/bridge-recall", &apppb.PluginBridgeRecall{Out: r.out, Recall: recall}, &got)
-	return &got, err
 }

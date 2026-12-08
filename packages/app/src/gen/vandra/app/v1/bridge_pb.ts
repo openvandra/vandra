@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/bridge.proto.
  */
 export const file_vandra_app_v1_bridge: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2JyaWRnZS5wcm90bxINdmFuZHJhLmFwcC52MSK5AQoKQnJpZGdlVHVybhIUCgxjb252ZXJzYXRpb24YASABKAkSDgoGc3lzdGVtGAIgASgJEigKBWl0ZW1zGAMgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VJdGVtEigKBXRvb2xzGAQgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sEg0KBW1vZGVsGAUgASgJEg4KBmVmZm9ydBgGIAEoCRISCgptYXhfdG9rZW5zGAcgASgFIvsBCgpCcmlkZ2VJdGVtEg4KBHVzZXIYASABKAlIABITCglhc3Npc3RhbnQYAiABKAlIABIxCgh0aGlua2luZxgDIAEoCzIdLnZhbmRyYS5hcHAudjEuQnJpZGdlVGhpbmtpbmdIABItCgRjYWxsGAQgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sQ2FsbEgAEjEKBnJlc3VsdBgFIAEoCzIfLnZhbmRyYS5hcHAudjEuQnJpZGdlVG9vbFJlc3VsdEgAEisKBWltYWdlGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZUgAQgYKBGtpbmQiMQoOQnJpZGdlVGhpbmtpbmcSDAoEdGV4dBgBIAEoCRIRCglzaWduYXR1cmUYAiABKAkiPQoOQnJpZGdlVG9vbENhbGwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglhcmd1bWVudHMYAyABKAkibAoQQnJpZGdlVG9vbFJlc3VsdBIPCgdjYWxsX2lkGAEgASgJEgwKBHRleHQYAiABKAkSKgoGaW1hZ2VzGAMgAygLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZRINCgVlcnJvchgEIAEoCCIvCgtCcmlkZ2VJbWFnZRISCgptZWRpYV90eXBlGAEgASgJEgwKBGRhdGEYAiABKAwiPwoKQnJpZGdlVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg4KBnNjaGVtYRgDIAEoCSKLAwoLQnJpZGdlRXZlbnQSDgoEdGV4dBgBIAEoCUgAEjEKCHRoaW5raW5nGAIgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUaGlua2luZ0gAEi0KBGNhbGwYAyABKAsyHS52YW5kcmEuYXBwLnYxLkJyaWRnZVRvb2xDYWxsSAASKwoFdXNhZ2UYBCABKAsyGi52YW5kcmEuYXBwLnYxLkJyaWRnZVVzYWdlSAASKQoEc3RvcBgFIAEoCzIZLnZhbmRyYS5hcHAudjEuQnJpZGdlU3RvcEgAEisKBWVycm9yGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VFcnJvckgAEg8KBW1vZGVsGAcgASgJSAASDgoEc2VlZBgIIAEoCEgAEi0KBnJlY29yZBgJIAEoCzIbLnZhbmRyYS5hcHAudjEuQnJpZGdlUmVjb3JkSAASLQoGcmVjYWxsGAogASgLMhsudmFuZHJhLmFwcC52MS5CcmlkZ2VSZWNhbGxIAEIGCgRraW5kIloKDEJyaWRnZVJlY29yZBIPCgdzZXNzaW9uGAEgASgJEg4KBm9mZnNldBgCIAEoAxIMCgRkYXRhGAMgASgMEgwKBHNpemUYBCABKAMSDQoFc3RhdGUYBSABKAwiLgoMQnJpZGdlUmVjYWxsEg8KB3Nlc3Npb24YASABKAkSDQoFcGllY2UYAiABKAUiPQoNQnJpZGdlUmVjb3JkcxIsCgdyZWNvcmRzGAEgAygLMhsudmFuZHJhLmFwcC52MS5CcmlkZ2VSZWNvcmQiOgoKQnJpZGdlU2VlZBINCgVhZ2VudBgBIAEoCRIOCgZyZWNvcmQYAiABKAwSDQoFd2hvbGUYAyABKAgikwEKC0JyaWRnZVVzYWdlEg0KBWlucHV0GAEgASgDEg4KBm91dHB1dBgCIAEoAxISCgpjYWNoZV9yZWFkGAMgASgDEhMKC2NhY2hlX3dyaXRlGAQgASgDEhYKCXJlYXNvbmluZxgFIAEoA0gAiAEBEhYKDmNvbnRleHRfd2luZG93GAYgASgDQgwKCl9yZWFzb25pbmciPQoKQnJpZGdlU3RvcBIvCgZyZWFzb24YASABKA4yHy52YW5kcmEuYXBwLnYxLkJyaWRnZVN0b3BSZWFzb24isAEKC0JyaWRnZUVycm9yEiwKBGtpbmQYASABKA4yHi52YW5kcmEuYXBwLnYxLkJyaWRnZUVycm9yS2luZBIPCgdtZXNzYWdlGAIgASgJEhAKCHJlc2V0X21zGAMgASgDEjAKBnJlYXNvbhgEIAEoDjIgLnZhbmRyYS5hcHAudjEuQnJpZGdlRXJyb3JSZWFzb24SDgoGdG9rZW5zGAUgASgDEg4KBndpbmRvdxgGIAEoAyI+CgpFbmdpbmVPcGVuEg0KBWFnZW50GAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEg8KB3Nlc3Npb24YAyABKAkiPgoNUmVsZWFzZUJyaWRnZRINCgVhZ2VudBgBIAEoCRIPCgdzZXNzaW9uGAIgASgJEg0KBWVuZGVkGAMgASgIIg0KC0xpc3RFbmdpbmVzImAKB0VuZ2luZXMSJgoHZW5naW5lcxgBIAMoCzIVLnZhbmRyYS5hcHAudjEuRW5naW5lEi0KBmxpbWl0cxgCIAMoCzIdLnZhbmRyYS5hcHAudjEuUHJvdmlkZXJMaW1pdHMigwIKBkVuZ2luZRINCgVhZ2VudBgBIAEoCRIMCgRuYW1lGAIgASgJEiQKBm1vZGVscxgDIAMoCzIULnZhbmRyYS5hcHAudjEuTW9kZWwSMAoJcHJvdmlkZXJzGAQgAygLMh0udmFuZHJhLmFwcC52MS5FbmdpbmVQcm92aWRlchIlCgdjYXRhbG9nGAUgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbBILCgNvd24YBiABKAgSIgoaYnJpZGdlX2dsb2JhbF9pbnN0cnVjdGlvbnMYByABKAgSLAoHd2luZG93cxgIIAMoCzIbLnZhbmRyYS5hcHAudjEuRW5naW5lV2luZG93Ij8KDEVuZ2luZVdpbmRvdxIQCghwcm92aWRlchgBIAEoCRINCgVtb2RlbBgCIAEoCRIOCgZ3aW5kb3cYAyABKAMiZQoORW5naW5lUHJvdmlkZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIpCgRraW5kGAMgASgOMhsudmFuZHJhLmFwcC52MS5Qcm92aWRlcktpbmQSDgoGbW9kZWxzGAQgAygJIlEKCk9wZW5CcmlkZ2USDAoEbm9kZRgBIAEoCRIOCgZlbmdpbmUYAiABKAkSFwoPZW5naW5lX3Byb3ZpZGVyGAMgASgJEgwKBG5hbWUYBCABKAkiIAoMQnJpZGdlT3BlbmVkEhAKCHByb3ZpZGVyGAEgASgJKq4BChBCcmlkZ2VTdG9wUmVhc29uEiIKHkJSSURHRV9TVE9QX1JFQVNPTl9VTlNQRUNJRklFRBAAEhoKFkJSSURHRV9TVE9QX1JFQVNPTl9FTkQQARIbChdCUklER0VfU1RPUF9SRUFTT05fVE9PTBACEh0KGUJSSURHRV9TVE9QX1JFQVNPTl9MRU5HVEgQAxIeChpCUklER0VfU1RPUF9SRUFTT05fUkVGVVNFRBAEKuUBCg9CcmlkZ2VFcnJvcktpbmQSIQodQlJJREdFX0VSUk9SX0tJTkRfVU5TUEVDSUZJRUQQABIdChlCUklER0VfRVJST1JfS0lORF9JTlZBTElEEAESGwoXQlJJREdFX0VSUk9SX0tJTkRfUVVPVEEQAhIaChZCUklER0VfRVJST1JfS0lORF9BVVRIEAMSGgoWQlJJREdFX0VSUk9SX0tJTkRfQlVTWRAEEh0KGUJSSURHRV9FUlJPUl9LSU5EX1JFRlVTRUQQBRIcChhCUklER0VfRVJST1JfS0lORF9GQUlMRUQQBiqLAQoRQnJpZGdlRXJyb3JSZWFzb24SIwofQlJJREdFX0VSUk9SX1JFQVNPTl9VTlNQRUNJRklFRBAAEiYKIkJSSURHRV9FUlJPUl9SRUFTT05fQ09OVEVYVF9MRU5HVEgQARIpCiVCUklER0VfRVJST1JfUkVBU09OX01PREVMX05PVF9PRkZFUkVEEAJCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_app]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2JyaWRnZS5wcm90bxINdmFuZHJhLmFwcC52MSK5AQoKQnJpZGdlVHVybhIUCgxjb252ZXJzYXRpb24YASABKAkSDgoGc3lzdGVtGAIgASgJEigKBWl0ZW1zGAMgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VJdGVtEigKBXRvb2xzGAQgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sEg0KBW1vZGVsGAUgASgJEg4KBmVmZm9ydBgGIAEoCRISCgptYXhfdG9rZW5zGAcgASgFIvsBCgpCcmlkZ2VJdGVtEg4KBHVzZXIYASABKAlIABITCglhc3Npc3RhbnQYAiABKAlIABIxCgh0aGlua2luZxgDIAEoCzIdLnZhbmRyYS5hcHAudjEuQnJpZGdlVGhpbmtpbmdIABItCgRjYWxsGAQgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sQ2FsbEgAEjEKBnJlc3VsdBgFIAEoCzIfLnZhbmRyYS5hcHAudjEuQnJpZGdlVG9vbFJlc3VsdEgAEisKBWltYWdlGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZUgAQgYKBGtpbmQiMQoOQnJpZGdlVGhpbmtpbmcSDAoEdGV4dBgBIAEoCRIRCglzaWduYXR1cmUYAiABKAkiPQoOQnJpZGdlVG9vbENhbGwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglhcmd1bWVudHMYAyABKAkibAoQQnJpZGdlVG9vbFJlc3VsdBIPCgdjYWxsX2lkGAEgASgJEgwKBHRleHQYAiABKAkSKgoGaW1hZ2VzGAMgAygLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZRINCgVlcnJvchgEIAEoCCIvCgtCcmlkZ2VJbWFnZRISCgptZWRpYV90eXBlGAEgASgJEgwKBGRhdGEYAiABKAwiPwoKQnJpZGdlVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg4KBnNjaGVtYRgDIAEoCSKdAgoLQnJpZGdlRXZlbnQSDgoEdGV4dBgBIAEoCUgAEjEKCHRoaW5raW5nGAIgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUaGlua2luZ0gAEi0KBGNhbGwYAyABKAsyHS52YW5kcmEuYXBwLnYxLkJyaWRnZVRvb2xDYWxsSAASKwoFdXNhZ2UYBCABKAsyGi52YW5kcmEuYXBwLnYxLkJyaWRnZVVzYWdlSAASKQoEc3RvcBgFIAEoCzIZLnZhbmRyYS5hcHAudjEuQnJpZGdlU3RvcEgAEisKBWVycm9yGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VFcnJvckgAEg8KBW1vZGVsGAcgASgJSABCBgoEa2luZCKTAQoLQnJpZGdlVXNhZ2USDQoFaW5wdXQYASABKAMSDgoGb3V0cHV0GAIgASgDEhIKCmNhY2hlX3JlYWQYAyABKAMSEwoLY2FjaGVfd3JpdGUYBCABKAMSFgoJcmVhc29uaW5nGAUgASgDSACIAQESFgoOY29udGV4dF93aW5kb3cYBiABKANCDAoKX3JlYXNvbmluZyI9CgpCcmlkZ2VTdG9wEi8KBnJlYXNvbhgBIAEoDjIfLnZhbmRyYS5hcHAudjEuQnJpZGdlU3RvcFJlYXNvbiKwAQoLQnJpZGdlRXJyb3ISLAoEa2luZBgBIAEoDjIeLnZhbmRyYS5hcHAudjEuQnJpZGdlRXJyb3JLaW5kEg8KB21lc3NhZ2UYAiABKAkSEAoIcmVzZXRfbXMYAyABKAMSMAoGcmVhc29uGAQgASgOMiAudmFuZHJhLmFwcC52MS5CcmlkZ2VFcnJvclJlYXNvbhIOCgZ0b2tlbnMYBSABKAMSDgoGd2luZG93GAYgASgDIj4KCkVuZ2luZU9wZW4SDQoFYWdlbnQYASABKAkSEAoIcHJvdmlkZXIYAiABKAkSDwoHc2Vzc2lvbhgDIAEoCSI+Cg1SZWxlYXNlQnJpZGdlEg0KBWFnZW50GAEgASgJEg8KB3Nlc3Npb24YAiABKAkSDQoFZW5kZWQYAyABKAgiDQoLTGlzdEVuZ2luZXMiYAoHRW5naW5lcxImCgdlbmdpbmVzGAEgAygLMhUudmFuZHJhLmFwcC52MS5FbmdpbmUSLQoGbGltaXRzGAIgAygLMh0udmFuZHJhLmFwcC52MS5Qcm92aWRlckxpbWl0cyKDAgoGRW5naW5lEg0KBWFnZW50GAEgASgJEgwKBG5hbWUYAiABKAkSJAoGbW9kZWxzGAMgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbBIwCglwcm92aWRlcnMYBCADKAsyHS52YW5kcmEuYXBwLnYxLkVuZ2luZVByb3ZpZGVyEiUKB2NhdGFsb2cYBSADKAsyFC52YW5kcmEuYXBwLnYxLk1vZGVsEgsKA293bhgGIAEoCBIiChpicmlkZ2VfZ2xvYmFsX2luc3RydWN0aW9ucxgHIAEoCBIsCgd3aW5kb3dzGAggAygLMhsudmFuZHJhLmFwcC52MS5FbmdpbmVXaW5kb3ciPwoMRW5naW5lV2luZG93EhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEg4KBndpbmRvdxgDIAEoAyJlCg5FbmdpbmVQcm92aWRlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBGtpbmQYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByb3ZpZGVyS2luZBIOCgZtb2RlbHMYBCADKAkiUQoKT3BlbkJyaWRnZRIMCgRub2RlGAEgASgJEg4KBmVuZ2luZRgCIAEoCRIXCg9lbmdpbmVfcHJvdmlkZXIYAyABKAkSDAoEbmFtZRgEIAEoCSIgCgxCcmlkZ2VPcGVuZWQSEAoIcHJvdmlkZXIYASABKAkqrgEKEEJyaWRnZVN0b3BSZWFzb24SIgoeQlJJREdFX1NUT1BfUkVBU09OX1VOU1BFQ0lGSUVEEAASGgoWQlJJREdFX1NUT1BfUkVBU09OX0VORBABEhsKF0JSSURHRV9TVE9QX1JFQVNPTl9UT09MEAISHQoZQlJJREdFX1NUT1BfUkVBU09OX0xFTkdUSBADEh4KGkJSSURHRV9TVE9QX1JFQVNPTl9SRUZVU0VEEAQq5QEKD0JyaWRnZUVycm9yS2luZBIhCh1CUklER0VfRVJST1JfS0lORF9VTlNQRUNJRklFRBAAEh0KGUJSSURHRV9FUlJPUl9LSU5EX0lOVkFMSUQQARIbChdCUklER0VfRVJST1JfS0lORF9RVU9UQRACEhoKFkJSSURHRV9FUlJPUl9LSU5EX0FVVEgQAxIaChZCUklER0VfRVJST1JfS0lORF9CVVNZEAQSHQoZQlJJREdFX0VSUk9SX0tJTkRfUkVGVVNFRBAFEhwKGEJSSURHRV9FUlJPUl9LSU5EX0ZBSUxFRBAGKosBChFCcmlkZ2VFcnJvclJlYXNvbhIjCh9CUklER0VfRVJST1JfUkVBU09OX1VOU1BFQ0lGSUVEEAASJgoiQlJJREdFX0VSUk9SX1JFQVNPTl9DT05URVhUX0xFTkdUSBABEikKJUJSSURHRV9FUlJPUl9SRUFTT05fTU9ERUxfTk9UX09GRkVSRUQQAkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_app]);
 
 /**
  * BridgeTurn is one model request: the whole conversation so far, the
@@ -329,36 +329,6 @@ export type BridgeEvent = Message<"vandra.app.v1.BridgeEvent"> & {
      */
     value: string;
     case: "model";
-  } | {
-    /**
-     * seed, before anything else, asks the caller for its agent's own
-     * record of the conversation, which it answers with a BridgeSeed; it
-     * is never passed on to the agent asking.
-     *
-     * @generated from field: bool seed = 8;
-     */
-    value: boolean;
-    case: "seed";
-  } | {
-    /**
-     * record, before the stop that ends an answer, is what the engine's
-     * own agent added to its record of the conversation, for the caller
-     * to keep and give back; it is never passed on to the agent asking.
-     *
-     * @generated from field: vandra.app.v1.BridgeRecord record = 9;
-     */
-    value: BridgeRecord;
-    case: "record";
-  } | {
-    /**
-     * recall, before anything else, asks the caller for the records it
-     * keeps of the conversation, which it answers with
-     * BridgeRecords; it is never passed on to the agent asking.
-     *
-     * @generated from field: vandra.app.v1.BridgeRecall recall = 10;
-     */
-    value: BridgeRecall;
-    case: "recall";
   } | { case: undefined; value?: undefined };
 };
 
@@ -368,139 +338,6 @@ export type BridgeEvent = Message<"vandra.app.v1.BridgeEvent"> & {
  */
 export const BridgeEventSchema: GenMessage<BridgeEvent> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_bridge, 7);
-
-/**
- * BridgeRecord is a piece of an engine's agent's own record of a
- * conversation, for the caller to keep and give back to an engine of the
- * same agent, on any Node: its agent goes on from it as it was left, so
- * that the model reads what it read before. An engine takes back only a
- * record whose every entry is one its agent writes answering a bridge.
- *
- * @generated from message vandra.app.v1.BridgeRecord
- */
-export type BridgeRecord = Message<"vandra.app.v1.BridgeRecord"> & {
-  /**
-   * session is the engine's agent's own session the record is of.
-   *
-   * @generated from field: string session = 1;
-   */
-  session: string;
-
-  /**
-   * offset is how much of the record comes before data.
-   *
-   * @generated from field: int64 offset = 2;
-   */
-  offset: bigint;
-
-  /**
-   * @generated from field: bytes data = 3;
-   */
-  data: Uint8Array;
-
-  /**
-   * size and state, on the head, say what the record's first size bytes
-   * hold: state is the engine's own, of the conversation then. A piece
-   * that ends an answer carries the head.
-   *
-   * @generated from field: int64 size = 4;
-   */
-  size: bigint;
-
-  /**
-   * @generated from field: bytes state = 5;
-   */
-  state: Uint8Array;
-};
-
-/**
- * Describes the message vandra.app.v1.BridgeRecord.
- * Use `create(BridgeRecordSchema)` to create a new message.
- */
-export const BridgeRecordSchema: GenMessage<BridgeRecord> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 8);
-
-/**
- * BridgeRecall asks for the heads of the records kept, without session,
- * else for piece number piece of the record of session.
- *
- * @generated from message vandra.app.v1.BridgeRecall
- */
-export type BridgeRecall = Message<"vandra.app.v1.BridgeRecall"> & {
-  /**
-   * @generated from field: string session = 1;
-   */
-  session: string;
-
-  /**
-   * @generated from field: int32 piece = 2;
-   */
-  piece: number;
-};
-
-/**
- * Describes the message vandra.app.v1.BridgeRecall.
- * Use `create(BridgeRecallSchema)` to create a new message.
- */
-export const BridgeRecallSchema: GenMessage<BridgeRecall> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 9);
-
-/**
- * BridgeRecords answers a BridgeRecall: the heads, the most recently kept
- * first, or the piece asked, none where there is none.
- *
- * @generated from message vandra.app.v1.BridgeRecords
- */
-export type BridgeRecords = Message<"vandra.app.v1.BridgeRecords"> & {
-  /**
-   * @generated from field: repeated vandra.app.v1.BridgeRecord records = 1;
-   */
-  records: BridgeRecord[];
-};
-
-/**
- * Describes the message vandra.app.v1.BridgeRecords.
- * Use `create(BridgeRecordsSchema)` to create a new message.
- */
-export const BridgeRecordsSchema: GenMessage<BridgeRecords> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 10);
-
-/**
- * BridgeSeed is the asking session's agent's own record of its
- * conversation, as the agent wrote it, for an engine of the same agent to
- * go on from: empty where there is none.
- *
- * @generated from message vandra.app.v1.BridgeSeed
- */
-export type BridgeSeed = Message<"vandra.app.v1.BridgeSeed"> & {
-  /**
-   * agent is the asking session's agent.
-   *
-   * @generated from field: string agent = 1;
-   */
-  agent: string;
-
-  /**
-   * record is the end of its transcript, from the start of a line.
-   *
-   * @generated from field: bytes record = 2;
-   */
-  record: Uint8Array;
-
-  /**
-   * whole is set when record is the whole transcript.
-   *
-   * @generated from field: bool whole = 3;
-   */
-  whole: boolean;
-};
-
-/**
- * Describes the message vandra.app.v1.BridgeSeed.
- * Use `create(BridgeSeedSchema)` to create a new message.
- */
-export const BridgeSeedSchema: GenMessage<BridgeSeed> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 11);
 
 /**
  * @generated from message vandra.app.v1.BridgeUsage
@@ -547,7 +384,7 @@ export type BridgeUsage = Message<"vandra.app.v1.BridgeUsage"> & {
  * Use `create(BridgeUsageSchema)` to create a new message.
  */
 export const BridgeUsageSchema: GenMessage<BridgeUsage> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 12);
+  messageDesc(file_vandra_app_v1_bridge, 8);
 
 /**
  * @generated from message vandra.app.v1.BridgeStop
@@ -564,7 +401,7 @@ export type BridgeStop = Message<"vandra.app.v1.BridgeStop"> & {
  * Use `create(BridgeStopSchema)` to create a new message.
  */
 export const BridgeStopSchema: GenMessage<BridgeStop> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 13);
+  messageDesc(file_vandra_app_v1_bridge, 9);
 
 /**
  * @generated from message vandra.app.v1.BridgeError
@@ -609,7 +446,7 @@ export type BridgeError = Message<"vandra.app.v1.BridgeError"> & {
  * Use `create(BridgeErrorSchema)` to create a new message.
  */
 export const BridgeErrorSchema: GenMessage<BridgeError> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 14);
+  messageDesc(file_vandra_app_v1_bridge, 10);
 
 /**
  * EngineOpen opens a bridged turn on the Node whose agent answers it: the
@@ -643,7 +480,7 @@ export type EngineOpen = Message<"vandra.app.v1.EngineOpen"> & {
  * Use `create(EngineOpenSchema)` to create a new message.
  */
 export const EngineOpenSchema: GenMessage<EngineOpen> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 15);
+  messageDesc(file_vandra_app_v1_bridge, 11);
 
 /**
  * Query "bridge.release" tells the Node whose agent answers bridges that
@@ -679,7 +516,7 @@ export type ReleaseBridge = Message<"vandra.app.v1.ReleaseBridge"> & {
  * Use `create(ReleaseBridgeSchema)` to create a new message.
  */
 export const ReleaseBridgeSchema: GenMessage<ReleaseBridge> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 16);
+  messageDesc(file_vandra_app_v1_bridge, 12);
 
 /**
  * Query "bridges.engines" lists the agents of a Node that answer bridges, for
@@ -695,7 +532,7 @@ export type ListEngines = Message<"vandra.app.v1.ListEngines"> & {
  * Use `create(ListEnginesSchema)` to create a new message.
  */
 export const ListEnginesSchema: GenMessage<ListEngines> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 17);
+  messageDesc(file_vandra_app_v1_bridge, 13);
 
 /**
  * @generated from message vandra.app.v1.Engines
@@ -722,7 +559,7 @@ export type Engines = Message<"vandra.app.v1.Engines"> & {
  * Use `create(EnginesSchema)` to create a new message.
  */
 export const EnginesSchema: GenMessage<Engines> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 18);
+  messageDesc(file_vandra_app_v1_bridge, 14);
 
 /**
  * Engine is an agent that answers bridges, with its own sign-in or with any
@@ -790,7 +627,7 @@ export type Engine = Message<"vandra.app.v1.Engine"> & {
  * Use `create(EngineSchema)` to create a new message.
  */
 export const EngineSchema: GenMessage<Engine> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 19);
+  messageDesc(file_vandra_app_v1_bridge, 15);
 
 /**
  * EngineWindow is the context window, in tokens, of model (as asked, ""
@@ -820,7 +657,7 @@ export type EngineWindow = Message<"vandra.app.v1.EngineWindow"> & {
  * Use `create(EngineWindowSchema)` to create a new message.
  */
 export const EngineWindowSchema: GenMessage<EngineWindow> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 20);
+  messageDesc(file_vandra_app_v1_bridge, 16);
 
 /**
  * @generated from message vandra.app.v1.EngineProvider
@@ -854,7 +691,7 @@ export type EngineProvider = Message<"vandra.app.v1.EngineProvider"> & {
  * Use `create(EngineProviderSchema)` to create a new message.
  */
 export const EngineProviderSchema: GenMessage<EngineProvider> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 21);
+  messageDesc(file_vandra_app_v1_bridge, 17);
 
 /**
  * Query "bridge.open" gives a Node's agents a bridge to agent engine on
@@ -891,7 +728,7 @@ export type OpenBridge = Message<"vandra.app.v1.OpenBridge"> & {
  * Use `create(OpenBridgeSchema)` to create a new message.
  */
 export const OpenBridgeSchema: GenMessage<OpenBridge> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 22);
+  messageDesc(file_vandra_app_v1_bridge, 18);
 
 /**
  * @generated from message vandra.app.v1.BridgeOpened
@@ -910,7 +747,7 @@ export type BridgeOpened = Message<"vandra.app.v1.BridgeOpened"> & {
  * Use `create(BridgeOpenedSchema)` to create a new message.
  */
 export const BridgeOpenedSchema: GenMessage<BridgeOpened> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 23);
+  messageDesc(file_vandra_app_v1_bridge, 19);
 
 /**
  * @generated from enum vandra.app.v1.BridgeStopReason

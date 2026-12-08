@@ -85,23 +85,6 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 			caller.Session = "exit:" + peer.Key.String() + ":" + caller.Session
 		}
 	}
-	if caller.Session != "" {
-		caller.Seed = func(ctx context.Context) (*apppb.BridgeSeed, error) {
-			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Seed{Seed: true}})
-			if err != nil {
-				return nil, err
-			}
-			if err := bridge.WriteChunked(ctx, ch, b); err != nil {
-				return nil, err
-			}
-			if b, err = bridge.ReadChunked(ctx, ch, 16<<20+4096); err != nil {
-				return nil, err
-			}
-			seed := &apppb.BridgeSeed{}
-			return seed, proto.Unmarshal(b, seed)
-		}
-		caller.Records = channelRecords{ch}
-	}
 	err = e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
 		if record != nil {
 			record.event(ev)

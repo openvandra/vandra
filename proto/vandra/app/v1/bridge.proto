@@ -91,62 +91,7 @@ message BridgeEvent {
     // model is the model answering, in the engine's terms, before anything
     // else.
     string model = 7;
-    // seed, before anything else, asks the caller for its agent's own
-    // record of the conversation, which it answers with a BridgeSeed; it
-    // is never passed on to the agent asking.
-    bool seed = 8;
-    // record, before the stop that ends an answer, is what the engine's
-    // own agent added to its record of the conversation, for the caller
-    // to keep and give back; it is never passed on to the agent asking.
-    BridgeRecord record = 9;
-    // recall, before anything else, asks the caller for the records it
-    // keeps of the conversation, which it answers with
-    // BridgeRecords; it is never passed on to the agent asking.
-    BridgeRecall recall = 10;
   }
-}
-
-// BridgeRecord is a piece of an engine's agent's own record of a
-// conversation, for the caller to keep and give back to an engine of the
-// same agent, on any Node: its agent goes on from it as it was left, so
-// that the model reads what it read before. An engine takes back only a
-// record whose every entry is one its agent writes answering a bridge.
-message BridgeRecord {
-  // session is the engine's agent's own session the record is of.
-  string session = 1;
-  // offset is how much of the record comes before data.
-  int64 offset = 2;
-  bytes data = 3;
-  // size and state, on the head, say what the record's first size bytes
-  // hold: state is the engine's own, of the conversation then. A piece
-  // that ends an answer carries the head.
-  int64 size = 4;
-  bytes state = 5;
-}
-
-// BridgeRecall asks for the heads of the records kept, without session,
-// else for piece number piece of the record of session.
-message BridgeRecall {
-  string session = 1;
-  int32 piece = 2;
-}
-
-// BridgeRecords answers a BridgeRecall: the heads, the most recently kept
-// first, or the piece asked, none where there is none.
-message BridgeRecords {
-  repeated BridgeRecord records = 1;
-}
-
-// BridgeSeed is the asking session's agent's own record of its
-// conversation, as the agent wrote it, for an engine of the same agent to
-// go on from: empty where there is none.
-message BridgeSeed {
-  // agent is the asking session's agent.
-  string agent = 1;
-  // record is the end of its transcript, from the start of a line.
-  bytes record = 2;
-  // whole is set when record is the whole transcript.
-  bool whole = 3;
 }
 
 message BridgeUsage {
