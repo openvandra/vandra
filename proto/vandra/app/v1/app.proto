@@ -3072,7 +3072,15 @@ message LimitWindow {
   int64 observed_at_ms = 7;
   // agent is the id of the agent that reported this observation.
   string agent = 8;
+  // group names the allowance the window meters where a plan has several,
+  // as agy's model groups do, at most 128 bytes; empty for the plan's own.
+  string group = 9;
 }
+
+// Query "limits.read" asks the Node to read the plans of the agents that
+// say theirs only when asked, as agy does, into "limits". Each agent reads
+// at most as often as it allows; nothing is answered. Members only.
+message ReadLimits {}
 
 // BrowserState is whether the Node has a browser to open pages in.
 enum BrowserState {

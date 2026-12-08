@@ -17434,7 +17434,10 @@ type LimitWindow struct {
 	// observed_at_ms is when the Node received this window, in Unix milliseconds.
 	ObservedAtMs int64 `protobuf:"varint,7,opt,name=observed_at_ms,json=observedAtMs,proto3" json:"observed_at_ms,omitempty"`
 	// agent is the id of the agent that reported this observation.
-	Agent         string `protobuf:"bytes,8,opt,name=agent,proto3" json:"agent,omitempty"`
+	Agent string `protobuf:"bytes,8,opt,name=agent,proto3" json:"agent,omitempty"`
+	// group names the allowance the window meters where a plan has several,
+	// as agy's model groups do, at most 128 bytes; empty for the plan's own.
+	Group         string `protobuf:"bytes,9,opt,name=group,proto3" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -17525,6 +17528,52 @@ func (x *LimitWindow) GetAgent() string {
 	return ""
 }
 
+func (x *LimitWindow) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+// Query "limits.read" asks the Node to read the plans of the agents that
+// say theirs only when asked, as agy does, into "limits". Each agent reads
+// at most as often as it allows; nothing is answered. Members only.
+type ReadLimits struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadLimits) Reset() {
+	*x = ReadLimits{}
+	mi := &file_vandra_app_v1_app_proto_msgTypes[199]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadLimits) ProtoMessage() {}
+
+func (x *ReadLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_app_proto_msgTypes[199]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadLimits.ProtoReflect.Descriptor instead.
+func (*ReadLimits) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{199}
+}
+
 // Collection "browser" holds one row, "browser": the browser the Node opens
 // pages in, to show them beside conversations. It runs headless, with a
 // profile of its own, never the person's.
@@ -17541,7 +17590,7 @@ type Browser struct {
 
 func (x *Browser) Reset() {
 	*x = Browser{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[199]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17553,7 +17602,7 @@ func (x *Browser) String() string {
 func (*Browser) ProtoMessage() {}
 
 func (x *Browser) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[199]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17566,7 +17615,7 @@ func (x *Browser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Browser.ProtoReflect.Descriptor instead.
 func (*Browser) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{199}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *Browser) GetState() BrowserState {
@@ -17614,7 +17663,7 @@ type BrowserTab struct {
 
 func (x *BrowserTab) Reset() {
 	*x = BrowserTab{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[200]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17626,7 +17675,7 @@ func (x *BrowserTab) String() string {
 func (*BrowserTab) ProtoMessage() {}
 
 func (x *BrowserTab) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[200]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17639,7 +17688,7 @@ func (x *BrowserTab) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserTab.ProtoReflect.Descriptor instead.
 func (*BrowserTab) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{200}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *BrowserTab) GetId() string {
@@ -17724,7 +17773,7 @@ type BrowserOpen struct {
 
 func (x *BrowserOpen) Reset() {
 	*x = BrowserOpen{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[201]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17736,7 +17785,7 @@ func (x *BrowserOpen) String() string {
 func (*BrowserOpen) ProtoMessage() {}
 
 func (x *BrowserOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[201]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17749,7 +17798,7 @@ func (x *BrowserOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserOpen.ProtoReflect.Descriptor instead.
 func (*BrowserOpen) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{201}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *BrowserOpen) GetUrl() string {
@@ -17778,7 +17827,7 @@ type BrowserAct struct {
 
 func (x *BrowserAct) Reset() {
 	*x = BrowserAct{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[202]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17790,7 +17839,7 @@ func (x *BrowserAct) String() string {
 func (*BrowserAct) ProtoMessage() {}
 
 func (x *BrowserAct) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[202]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17803,7 +17852,7 @@ func (x *BrowserAct) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserAct.ProtoReflect.Descriptor instead.
 func (*BrowserAct) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{202}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *BrowserAct) GetTab() string {
@@ -17914,7 +17963,7 @@ type BrowserSelection struct {
 
 func (x *BrowserSelection) Reset() {
 	*x = BrowserSelection{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[203]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17926,7 +17975,7 @@ func (x *BrowserSelection) String() string {
 func (*BrowserSelection) ProtoMessage() {}
 
 func (x *BrowserSelection) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[203]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17939,7 +17988,7 @@ func (x *BrowserSelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserSelection.ProtoReflect.Descriptor instead.
 func (*BrowserSelection) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{203}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *BrowserSelection) GetTab() string {
@@ -17965,7 +18014,7 @@ type BrowserSelected struct {
 
 func (x *BrowserSelected) Reset() {
 	*x = BrowserSelected{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[204]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17977,7 +18026,7 @@ func (x *BrowserSelected) String() string {
 func (*BrowserSelected) ProtoMessage() {}
 
 func (x *BrowserSelected) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[204]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17990,7 +18039,7 @@ func (x *BrowserSelected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserSelected.ProtoReflect.Descriptor instead.
 func (*BrowserSelected) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{204}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *BrowserSelected) GetClipboard() *BrowserClipboard {
@@ -18018,7 +18067,7 @@ type BrowserClipboard struct {
 
 func (x *BrowserClipboard) Reset() {
 	*x = BrowserClipboard{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[205]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18030,7 +18079,7 @@ func (x *BrowserClipboard) String() string {
 func (*BrowserClipboard) ProtoMessage() {}
 
 func (x *BrowserClipboard) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[205]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18043,7 +18092,7 @@ func (x *BrowserClipboard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserClipboard.ProtoReflect.Descriptor instead.
 func (*BrowserClipboard) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{205}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *BrowserClipboard) GetText() string {
@@ -18089,7 +18138,7 @@ type BrowserClipboardRead struct {
 
 func (x *BrowserClipboardRead) Reset() {
 	*x = BrowserClipboardRead{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[206]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18101,7 +18150,7 @@ func (x *BrowserClipboardRead) String() string {
 func (*BrowserClipboardRead) ProtoMessage() {}
 
 func (x *BrowserClipboardRead) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[206]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18114,7 +18163,7 @@ func (x *BrowserClipboardRead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserClipboardRead.ProtoReflect.Descriptor instead.
 func (*BrowserClipboardRead) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{206}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *BrowserClipboardRead) GetTab() string {
@@ -18154,7 +18203,7 @@ type BrowserClipboardData struct {
 
 func (x *BrowserClipboardData) Reset() {
 	*x = BrowserClipboardData{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[207]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18166,7 +18215,7 @@ func (x *BrowserClipboardData) String() string {
 func (*BrowserClipboardData) ProtoMessage() {}
 
 func (x *BrowserClipboardData) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[207]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18179,7 +18228,7 @@ func (x *BrowserClipboardData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserClipboardData.ProtoReflect.Descriptor instead.
 func (*BrowserClipboardData) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{207}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *BrowserClipboardData) GetData() []byte {
@@ -18205,7 +18254,7 @@ type BrowserClipboardPart struct {
 
 func (x *BrowserClipboardPart) Reset() {
 	*x = BrowserClipboardPart{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[208]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18217,7 +18266,7 @@ func (x *BrowserClipboardPart) String() string {
 func (*BrowserClipboardPart) ProtoMessage() {}
 
 func (x *BrowserClipboardPart) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[208]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18230,7 +18279,7 @@ func (x *BrowserClipboardPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserClipboardPart.ProtoReflect.Descriptor instead.
 func (*BrowserClipboardPart) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{208}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *BrowserClipboardPart) GetId() uint64 {
@@ -18271,7 +18320,7 @@ type BrowserCheck struct {
 
 func (x *BrowserCheck) Reset() {
 	*x = BrowserCheck{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[209]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18283,7 +18332,7 @@ func (x *BrowserCheck) String() string {
 func (*BrowserCheck) ProtoMessage() {}
 
 func (x *BrowserCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[209]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18296,7 +18345,7 @@ func (x *BrowserCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserCheck.ProtoReflect.Descriptor instead.
 func (*BrowserCheck) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{209}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{210}
 }
 
 // Query "browser.frameable" answers whether url lets itself be shown in a
@@ -18311,7 +18360,7 @@ type BrowserFrameable struct {
 
 func (x *BrowserFrameable) Reset() {
 	*x = BrowserFrameable{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[210]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18323,7 +18372,7 @@ func (x *BrowserFrameable) String() string {
 func (*BrowserFrameable) ProtoMessage() {}
 
 func (x *BrowserFrameable) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[210]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18336,7 +18385,7 @@ func (x *BrowserFrameable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserFrameable.ProtoReflect.Descriptor instead.
 func (*BrowserFrameable) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{210}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *BrowserFrameable) GetUrl() string {
@@ -18355,7 +18404,7 @@ type BrowserFrameability struct {
 
 func (x *BrowserFrameability) Reset() {
 	*x = BrowserFrameability{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[211]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18367,7 +18416,7 @@ func (x *BrowserFrameability) String() string {
 func (*BrowserFrameability) ProtoMessage() {}
 
 func (x *BrowserFrameability) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[211]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18380,7 +18429,7 @@ func (x *BrowserFrameability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserFrameability.ProtoReflect.Descriptor instead.
 func (*BrowserFrameability) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{211}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *BrowserFrameability) GetFrameable() bool {
@@ -18400,7 +18449,7 @@ type BrowserDownload struct {
 
 func (x *BrowserDownload) Reset() {
 	*x = BrowserDownload{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[212]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18412,7 +18461,7 @@ func (x *BrowserDownload) String() string {
 func (*BrowserDownload) ProtoMessage() {}
 
 func (x *BrowserDownload) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[212]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18425,7 +18474,7 @@ func (x *BrowserDownload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserDownload.ProtoReflect.Descriptor instead.
 func (*BrowserDownload) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{212}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{213}
 }
 
 // Channel "browser.view", opened with a BrowserView, shows a page: the Node
@@ -18446,7 +18495,7 @@ type BrowserView struct {
 
 func (x *BrowserView) Reset() {
 	*x = BrowserView{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[213]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18458,7 +18507,7 @@ func (x *BrowserView) String() string {
 func (*BrowserView) ProtoMessage() {}
 
 func (x *BrowserView) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[213]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18471,7 +18520,7 @@ func (x *BrowserView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserView.ProtoReflect.Descriptor instead.
 func (*BrowserView) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{213}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *BrowserView) GetTab() string {
@@ -18517,7 +18566,7 @@ type BrowserScreen struct {
 
 func (x *BrowserScreen) Reset() {
 	*x = BrowserScreen{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[214]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18529,7 +18578,7 @@ func (x *BrowserScreen) String() string {
 func (*BrowserScreen) ProtoMessage() {}
 
 func (x *BrowserScreen) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[214]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18542,7 +18591,7 @@ func (x *BrowserScreen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserScreen.ProtoReflect.Descriptor instead.
 func (*BrowserScreen) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{214}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *BrowserScreen) GetKind() isBrowserScreen_Kind {
@@ -18732,7 +18781,7 @@ type BrowserAgentAct struct {
 
 func (x *BrowserAgentAct) Reset() {
 	*x = BrowserAgentAct{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[215]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18744,7 +18793,7 @@ func (x *BrowserAgentAct) String() string {
 func (*BrowserAgentAct) ProtoMessage() {}
 
 func (x *BrowserAgentAct) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[215]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18757,7 +18806,7 @@ func (x *BrowserAgentAct) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserAgentAct.ProtoReflect.Descriptor instead.
 func (*BrowserAgentAct) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{215}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *BrowserAgentAct) GetAction() string {
@@ -18783,7 +18832,7 @@ type BrowserConsole struct {
 
 func (x *BrowserConsole) Reset() {
 	*x = BrowserConsole{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[216]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18795,7 +18844,7 @@ func (x *BrowserConsole) String() string {
 func (*BrowserConsole) ProtoMessage() {}
 
 func (x *BrowserConsole) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[216]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18808,7 +18857,7 @@ func (x *BrowserConsole) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserConsole.ProtoReflect.Descriptor instead.
 func (*BrowserConsole) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{216}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *BrowserConsole) GetMessages() []*BrowserConsoleMessage {
@@ -18832,7 +18881,7 @@ type BrowserConsoleMessage struct {
 
 func (x *BrowserConsoleMessage) Reset() {
 	*x = BrowserConsoleMessage{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[217]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18844,7 +18893,7 @@ func (x *BrowserConsoleMessage) String() string {
 func (*BrowserConsoleMessage) ProtoMessage() {}
 
 func (x *BrowserConsoleMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[217]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18857,7 +18906,7 @@ func (x *BrowserConsoleMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserConsoleMessage.ProtoReflect.Descriptor instead.
 func (*BrowserConsoleMessage) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{217}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *BrowserConsoleMessage) GetId() string {
@@ -18901,7 +18950,7 @@ type BrowserBox struct {
 
 func (x *BrowserBox) Reset() {
 	*x = BrowserBox{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[218]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18913,7 +18962,7 @@ func (x *BrowserBox) String() string {
 func (*BrowserBox) ProtoMessage() {}
 
 func (x *BrowserBox) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[218]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18926,7 +18975,7 @@ func (x *BrowserBox) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserBox.ProtoReflect.Descriptor instead.
 func (*BrowserBox) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{218}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *BrowserBox) GetX() float64 {
@@ -18968,7 +19017,7 @@ type BrowserSelect struct {
 
 func (x *BrowserSelect) Reset() {
 	*x = BrowserSelect{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[219]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18980,7 +19029,7 @@ func (x *BrowserSelect) String() string {
 func (*BrowserSelect) ProtoMessage() {}
 
 func (x *BrowserSelect) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[219]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18993,7 +19042,7 @@ func (x *BrowserSelect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserSelect.ProtoReflect.Descriptor instead.
 func (*BrowserSelect) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{219}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *BrowserSelect) GetBox() *BrowserBox {
@@ -19029,7 +19078,7 @@ type BrowserOption struct {
 
 func (x *BrowserOption) Reset() {
 	*x = BrowserOption{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[220]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19041,7 +19090,7 @@ func (x *BrowserOption) String() string {
 func (*BrowserOption) ProtoMessage() {}
 
 func (x *BrowserOption) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[220]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19054,7 +19103,7 @@ func (x *BrowserOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserOption.ProtoReflect.Descriptor instead.
 func (*BrowserOption) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{220}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *BrowserOption) GetLabel() string {
@@ -19098,7 +19147,7 @@ type BrowserFrame struct {
 
 func (x *BrowserFrame) Reset() {
 	*x = BrowserFrame{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[221]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19110,7 +19159,7 @@ func (x *BrowserFrame) String() string {
 func (*BrowserFrame) ProtoMessage() {}
 
 func (x *BrowserFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[221]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19123,7 +19172,7 @@ func (x *BrowserFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserFrame.ProtoReflect.Descriptor instead.
 func (*BrowserFrame) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{221}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *BrowserFrame) GetJpeg() []byte {
@@ -19168,7 +19217,7 @@ type BrowserVideo struct {
 
 func (x *BrowserVideo) Reset() {
 	*x = BrowserVideo{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[222]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19180,7 +19229,7 @@ func (x *BrowserVideo) String() string {
 func (*BrowserVideo) ProtoMessage() {}
 
 func (x *BrowserVideo) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[222]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19193,7 +19242,7 @@ func (x *BrowserVideo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserVideo.ProtoReflect.Descriptor instead.
 func (*BrowserVideo) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{222}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *BrowserVideo) GetCodec() string {
@@ -19264,7 +19313,7 @@ type BrowserDialog struct {
 
 func (x *BrowserDialog) Reset() {
 	*x = BrowserDialog{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[223]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19276,7 +19325,7 @@ func (x *BrowserDialog) String() string {
 func (*BrowserDialog) ProtoMessage() {}
 
 func (x *BrowserDialog) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[223]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19289,7 +19338,7 @@ func (x *BrowserDialog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserDialog.ProtoReflect.Descriptor instead.
 func (*BrowserDialog) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{223}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *BrowserDialog) GetType() string {
@@ -19341,7 +19390,7 @@ type BrowserInput struct {
 
 func (x *BrowserInput) Reset() {
 	*x = BrowserInput{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[224]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19353,7 +19402,7 @@ func (x *BrowserInput) String() string {
 func (*BrowserInput) ProtoMessage() {}
 
 func (x *BrowserInput) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[224]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19366,7 +19415,7 @@ func (x *BrowserInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserInput.ProtoReflect.Descriptor instead.
 func (*BrowserInput) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{224}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *BrowserInput) GetKind() isBrowserInput_Kind {
@@ -19652,7 +19701,7 @@ type BrowserMedia struct {
 
 func (x *BrowserMedia) Reset() {
 	*x = BrowserMedia{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[225]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19664,7 +19713,7 @@ func (x *BrowserMedia) String() string {
 func (*BrowserMedia) ProtoMessage() {}
 
 func (x *BrowserMedia) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[225]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19677,7 +19726,7 @@ func (x *BrowserMedia) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserMedia.ProtoReflect.Descriptor instead.
 func (*BrowserMedia) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{225}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *BrowserMedia) GetAsk() string {
@@ -19726,7 +19775,7 @@ type BrowserMediaAnswer struct {
 
 func (x *BrowserMediaAnswer) Reset() {
 	*x = BrowserMediaAnswer{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[226]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19738,7 +19787,7 @@ func (x *BrowserMediaAnswer) String() string {
 func (*BrowserMediaAnswer) ProtoMessage() {}
 
 func (x *BrowserMediaAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[226]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19751,7 +19800,7 @@ func (x *BrowserMediaAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserMediaAnswer.ProtoReflect.Descriptor instead.
 func (*BrowserMediaAnswer) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{226}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *BrowserMediaAnswer) GetAsk() string {
@@ -19788,7 +19837,7 @@ type BrowserMediaChunk struct {
 
 func (x *BrowserMediaChunk) Reset() {
 	*x = BrowserMediaChunk{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[227]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19800,7 +19849,7 @@ func (x *BrowserMediaChunk) String() string {
 func (*BrowserMediaChunk) ProtoMessage() {}
 
 func (x *BrowserMediaChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[227]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19813,7 +19862,7 @@ func (x *BrowserMediaChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserMediaChunk.ProtoReflect.Descriptor instead.
 func (*BrowserMediaChunk) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{227}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *BrowserMediaChunk) GetVideo() bool {
@@ -19852,7 +19901,7 @@ type BrowserMediaFile struct {
 
 func (x *BrowserMediaFile) Reset() {
 	*x = BrowserMediaFile{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[228]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19864,7 +19913,7 @@ func (x *BrowserMediaFile) String() string {
 func (*BrowserMediaFile) ProtoMessage() {}
 
 func (x *BrowserMediaFile) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[228]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19877,7 +19926,7 @@ func (x *BrowserMediaFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserMediaFile.ProtoReflect.Descriptor instead.
 func (*BrowserMediaFile) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{228}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *BrowserMediaFile) GetVideo() bool {
@@ -19920,7 +19969,7 @@ type BrowserSelectAnswer struct {
 
 func (x *BrowserSelectAnswer) Reset() {
 	*x = BrowserSelectAnswer{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[229]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19932,7 +19981,7 @@ func (x *BrowserSelectAnswer) String() string {
 func (*BrowserSelectAnswer) ProtoMessage() {}
 
 func (x *BrowserSelectAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[229]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19945,7 +19994,7 @@ func (x *BrowserSelectAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserSelectAnswer.ProtoReflect.Descriptor instead.
 func (*BrowserSelectAnswer) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{229}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *BrowserSelectAnswer) GetValues() []string {
@@ -19980,7 +20029,7 @@ type BrowserPointer struct {
 
 func (x *BrowserPointer) Reset() {
 	*x = BrowserPointer{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[230]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19992,7 +20041,7 @@ func (x *BrowserPointer) String() string {
 func (*BrowserPointer) ProtoMessage() {}
 
 func (x *BrowserPointer) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[230]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20005,7 +20054,7 @@ func (x *BrowserPointer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserPointer.ProtoReflect.Descriptor instead.
 func (*BrowserPointer) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{230}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *BrowserPointer) GetType() string {
@@ -20070,7 +20119,7 @@ type BrowserWheel struct {
 
 func (x *BrowserWheel) Reset() {
 	*x = BrowserWheel{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[231]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20082,7 +20131,7 @@ func (x *BrowserWheel) String() string {
 func (*BrowserWheel) ProtoMessage() {}
 
 func (x *BrowserWheel) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[231]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20095,7 +20144,7 @@ func (x *BrowserWheel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserWheel.ProtoReflect.Descriptor instead.
 func (*BrowserWheel) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{231}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *BrowserWheel) GetX() float64 {
@@ -20150,7 +20199,7 @@ type BrowserKey struct {
 
 func (x *BrowserKey) Reset() {
 	*x = BrowserKey{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[232]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20162,7 +20211,7 @@ func (x *BrowserKey) String() string {
 func (*BrowserKey) ProtoMessage() {}
 
 func (x *BrowserKey) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[232]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20175,7 +20224,7 @@ func (x *BrowserKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserKey.ProtoReflect.Descriptor instead.
 func (*BrowserKey) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{232}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *BrowserKey) GetType() string {
@@ -20240,7 +20289,7 @@ type BrowserComposition struct {
 
 func (x *BrowserComposition) Reset() {
 	*x = BrowserComposition{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[233]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20252,7 +20301,7 @@ func (x *BrowserComposition) String() string {
 func (*BrowserComposition) ProtoMessage() {}
 
 func (x *BrowserComposition) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[233]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20265,7 +20314,7 @@ func (x *BrowserComposition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserComposition.ProtoReflect.Descriptor instead.
 func (*BrowserComposition) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{233}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *BrowserComposition) GetText() string {
@@ -20301,7 +20350,7 @@ type BrowserResize struct {
 
 func (x *BrowserResize) Reset() {
 	*x = BrowserResize{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[234]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20313,7 +20362,7 @@ func (x *BrowserResize) String() string {
 func (*BrowserResize) ProtoMessage() {}
 
 func (x *BrowserResize) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[234]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20326,7 +20375,7 @@ func (x *BrowserResize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserResize.ProtoReflect.Descriptor instead.
 func (*BrowserResize) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{234}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *BrowserResize) GetWidth() int32 {
@@ -20360,7 +20409,7 @@ type BrowserDialogAnswer struct {
 
 func (x *BrowserDialogAnswer) Reset() {
 	*x = BrowserDialogAnswer{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[235]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20372,7 +20421,7 @@ func (x *BrowserDialogAnswer) String() string {
 func (*BrowserDialogAnswer) ProtoMessage() {}
 
 func (x *BrowserDialogAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[235]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20385,7 +20434,7 @@ func (x *BrowserDialogAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserDialogAnswer.ProtoReflect.Descriptor instead.
 func (*BrowserDialogAnswer) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{235}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *BrowserDialogAnswer) GetAccept() bool {
@@ -20414,7 +20463,7 @@ type ProviderRevision struct {
 
 func (x *ProviderRevision) Reset() {
 	*x = ProviderRevision{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[236]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20426,7 +20475,7 @@ func (x *ProviderRevision) String() string {
 func (*ProviderRevision) ProtoMessage() {}
 
 func (x *ProviderRevision) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[236]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20439,7 +20488,7 @@ func (x *ProviderRevision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderRevision.ProtoReflect.Descriptor instead.
 func (*ProviderRevision) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{236}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *ProviderRevision) GetUpdatedMs() int64 {
@@ -20466,7 +20515,7 @@ type ProviderMoves struct {
 
 func (x *ProviderMoves) Reset() {
 	*x = ProviderMoves{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[237]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20478,7 +20527,7 @@ func (x *ProviderMoves) String() string {
 func (*ProviderMoves) ProtoMessage() {}
 
 func (x *ProviderMoves) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[237]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20491,7 +20540,7 @@ func (x *ProviderMoves) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderMoves.ProtoReflect.Descriptor instead.
 func (*ProviderMoves) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{237}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *ProviderMoves) GetDestinations() map[string]string {
@@ -20513,7 +20562,7 @@ type ProviderMoveSource struct {
 
 func (x *ProviderMoveSource) Reset() {
 	*x = ProviderMoveSource{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[238]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20525,7 +20574,7 @@ func (x *ProviderMoveSource) String() string {
 func (*ProviderMoveSource) ProtoMessage() {}
 
 func (x *ProviderMoveSource) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[238]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20538,7 +20587,7 @@ func (x *ProviderMoveSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderMoveSource.ProtoReflect.Descriptor instead.
 func (*ProviderMoveSource) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{238}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *ProviderMoveSource) GetNode() string {
@@ -20578,7 +20627,7 @@ type AdmissionSettings struct {
 
 func (x *AdmissionSettings) Reset() {
 	*x = AdmissionSettings{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[239]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20590,7 +20639,7 @@ func (x *AdmissionSettings) String() string {
 func (*AdmissionSettings) ProtoMessage() {}
 
 func (x *AdmissionSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[239]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20603,7 +20652,7 @@ func (x *AdmissionSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdmissionSettings.ProtoReflect.Descriptor instead.
 func (*AdmissionSettings) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{239}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *AdmissionSettings) GetId() string {
@@ -20668,7 +20717,7 @@ type ConfigureAdmission struct {
 
 func (x *ConfigureAdmission) Reset() {
 	*x = ConfigureAdmission{}
-	mi := &file_vandra_app_v1_app_proto_msgTypes[240]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20680,7 +20729,7 @@ func (x *ConfigureAdmission) String() string {
 func (*ConfigureAdmission) ProtoMessage() {}
 
 func (x *ConfigureAdmission) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_app_proto_msgTypes[240]
+	mi := &file_vandra_app_v1_app_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20693,7 +20742,7 @@ func (x *ConfigureAdmission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureAdmission.ProtoReflect.Descriptor instead.
 func (*ConfigureAdmission) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{240}
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *ConfigureAdmission) GetId() string {
@@ -21993,7 +22042,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10background_calls\x18\x0e \x03(\tR\x0fbackgroundCalls\"b\n" +
 	"\x0eProviderLimits\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x124\n" +
-	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\"\xaf\x02\n" +
+	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\"\xc5\x02\n" +
 	"\vLimitWindow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.vandra.app.v1.LimitKindR\x04kind\x12\x14\n" +
@@ -22003,8 +22052,11 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"resetsAtMs\x122\n" +
 	"\x06status\x18\x06 \x01(\x0e2\x1a.vandra.app.v1.LimitStatusR\x06status\x12$\n" +
 	"\x0eobserved_at_ms\x18\a \x01(\x03R\fobservedAtMs\x12\x14\n" +
-	"\x05agent\x18\b \x01(\tR\x05agentB\x10\n" +
-	"\x0e_used_fraction\"f\n" +
+	"\x05agent\x18\b \x01(\tR\x05agent\x12\x14\n" +
+	"\x05group\x18\t \x01(\tR\x05groupB\x10\n" +
+	"\x0e_used_fraction\"\f\n" +
+	"\n" +
+	"ReadLimits\"f\n" +
 	"\aBrowser\x121\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1b.vandra.app.v1.BrowserStateR\x05state\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -22430,7 +22482,7 @@ func file_vandra_app_v1_app_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_app_proto_enumTypes = make([]protoimpl.EnumInfo, 28)
-var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 253)
+var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 254)
 var file_vandra_app_v1_app_proto_goTypes = []any{
 	(SubagentState)(0),            // 0: vandra.app.v1.SubagentState
 	(AgentState)(0),               // 1: vandra.app.v1.AgentState
@@ -22659,62 +22711,63 @@ var file_vandra_app_v1_app_proto_goTypes = []any{
 	(*SharedSession)(nil),         // 224: vandra.app.v1.SharedSession
 	(*ProviderLimits)(nil),        // 225: vandra.app.v1.ProviderLimits
 	(*LimitWindow)(nil),           // 226: vandra.app.v1.LimitWindow
-	(*Browser)(nil),               // 227: vandra.app.v1.Browser
-	(*BrowserTab)(nil),            // 228: vandra.app.v1.BrowserTab
-	(*BrowserOpen)(nil),           // 229: vandra.app.v1.BrowserOpen
-	(*BrowserAct)(nil),            // 230: vandra.app.v1.BrowserAct
-	(*BrowserSelection)(nil),      // 231: vandra.app.v1.BrowserSelection
-	(*BrowserSelected)(nil),       // 232: vandra.app.v1.BrowserSelected
-	(*BrowserClipboard)(nil),      // 233: vandra.app.v1.BrowserClipboard
-	(*BrowserClipboardRead)(nil),  // 234: vandra.app.v1.BrowserClipboardRead
-	(*BrowserClipboardData)(nil),  // 235: vandra.app.v1.BrowserClipboardData
-	(*BrowserClipboardPart)(nil),  // 236: vandra.app.v1.BrowserClipboardPart
-	(*BrowserCheck)(nil),          // 237: vandra.app.v1.BrowserCheck
-	(*BrowserFrameable)(nil),      // 238: vandra.app.v1.BrowserFrameable
-	(*BrowserFrameability)(nil),   // 239: vandra.app.v1.BrowserFrameability
-	(*BrowserDownload)(nil),       // 240: vandra.app.v1.BrowserDownload
-	(*BrowserView)(nil),           // 241: vandra.app.v1.BrowserView
-	(*BrowserScreen)(nil),         // 242: vandra.app.v1.BrowserScreen
-	(*BrowserAgentAct)(nil),       // 243: vandra.app.v1.BrowserAgentAct
-	(*BrowserConsole)(nil),        // 244: vandra.app.v1.BrowserConsole
-	(*BrowserConsoleMessage)(nil), // 245: vandra.app.v1.BrowserConsoleMessage
-	(*BrowserBox)(nil),            // 246: vandra.app.v1.BrowserBox
-	(*BrowserSelect)(nil),         // 247: vandra.app.v1.BrowserSelect
-	(*BrowserOption)(nil),         // 248: vandra.app.v1.BrowserOption
-	(*BrowserFrame)(nil),          // 249: vandra.app.v1.BrowserFrame
-	(*BrowserVideo)(nil),          // 250: vandra.app.v1.BrowserVideo
-	(*BrowserDialog)(nil),         // 251: vandra.app.v1.BrowserDialog
-	(*BrowserInput)(nil),          // 252: vandra.app.v1.BrowserInput
-	(*BrowserMedia)(nil),          // 253: vandra.app.v1.BrowserMedia
-	(*BrowserMediaAnswer)(nil),    // 254: vandra.app.v1.BrowserMediaAnswer
-	(*BrowserMediaChunk)(nil),     // 255: vandra.app.v1.BrowserMediaChunk
-	(*BrowserMediaFile)(nil),      // 256: vandra.app.v1.BrowserMediaFile
-	(*BrowserSelectAnswer)(nil),   // 257: vandra.app.v1.BrowserSelectAnswer
-	(*BrowserPointer)(nil),        // 258: vandra.app.v1.BrowserPointer
-	(*BrowserWheel)(nil),          // 259: vandra.app.v1.BrowserWheel
-	(*BrowserKey)(nil),            // 260: vandra.app.v1.BrowserKey
-	(*BrowserComposition)(nil),    // 261: vandra.app.v1.BrowserComposition
-	(*BrowserResize)(nil),         // 262: vandra.app.v1.BrowserResize
-	(*BrowserDialogAnswer)(nil),   // 263: vandra.app.v1.BrowserDialogAnswer
-	(*ProviderRevision)(nil),      // 264: vandra.app.v1.ProviderRevision
-	(*ProviderMoves)(nil),         // 265: vandra.app.v1.ProviderMoves
-	(*ProviderMoveSource)(nil),    // 266: vandra.app.v1.ProviderMoveSource
-	(*AdmissionSettings)(nil),     // 267: vandra.app.v1.AdmissionSettings
-	(*ConfigureAdmission)(nil),    // 268: vandra.app.v1.ConfigureAdmission
-	nil,                           // 269: vandra.app.v1.CatalogTarget.EndpointsEntry
-	nil,                           // 270: vandra.app.v1.CatalogTarget.VariablesEntry
-	nil,                           // 271: vandra.app.v1.ManualTarget.BasesEntry
-	nil,                           // 272: vandra.app.v1.Provider.ModelsEntry
-	nil,                           // 273: vandra.app.v1.Provider.ListedEntry
-	nil,                           // 274: vandra.app.v1.Provider.FamiliesEntry
-	nil,                           // 275: vandra.app.v1.SaveProvider.ModelsEntry
-	nil,                           // 276: vandra.app.v1.ProviderModelList.ListedEntry
-	nil,                           // 277: vandra.app.v1.ProviderModelList.ErrorsEntry
-	nil,                           // 278: vandra.app.v1.ProviderMoves.DestinationsEntry
-	nil,                           // 279: vandra.app.v1.AdmissionSettings.SecretsEntry
-	nil,                           // 280: vandra.app.v1.ConfigureAdmission.SecretsEntry
-	(*AgentRestrictions)(nil),     // 281: vandra.app.v1.AgentRestrictions
-	(*RelaySource)(nil),           // 282: vandra.app.v1.RelaySource
+	(*ReadLimits)(nil),            // 227: vandra.app.v1.ReadLimits
+	(*Browser)(nil),               // 228: vandra.app.v1.Browser
+	(*BrowserTab)(nil),            // 229: vandra.app.v1.BrowserTab
+	(*BrowserOpen)(nil),           // 230: vandra.app.v1.BrowserOpen
+	(*BrowserAct)(nil),            // 231: vandra.app.v1.BrowserAct
+	(*BrowserSelection)(nil),      // 232: vandra.app.v1.BrowserSelection
+	(*BrowserSelected)(nil),       // 233: vandra.app.v1.BrowserSelected
+	(*BrowserClipboard)(nil),      // 234: vandra.app.v1.BrowserClipboard
+	(*BrowserClipboardRead)(nil),  // 235: vandra.app.v1.BrowserClipboardRead
+	(*BrowserClipboardData)(nil),  // 236: vandra.app.v1.BrowserClipboardData
+	(*BrowserClipboardPart)(nil),  // 237: vandra.app.v1.BrowserClipboardPart
+	(*BrowserCheck)(nil),          // 238: vandra.app.v1.BrowserCheck
+	(*BrowserFrameable)(nil),      // 239: vandra.app.v1.BrowserFrameable
+	(*BrowserFrameability)(nil),   // 240: vandra.app.v1.BrowserFrameability
+	(*BrowserDownload)(nil),       // 241: vandra.app.v1.BrowserDownload
+	(*BrowserView)(nil),           // 242: vandra.app.v1.BrowserView
+	(*BrowserScreen)(nil),         // 243: vandra.app.v1.BrowserScreen
+	(*BrowserAgentAct)(nil),       // 244: vandra.app.v1.BrowserAgentAct
+	(*BrowserConsole)(nil),        // 245: vandra.app.v1.BrowserConsole
+	(*BrowserConsoleMessage)(nil), // 246: vandra.app.v1.BrowserConsoleMessage
+	(*BrowserBox)(nil),            // 247: vandra.app.v1.BrowserBox
+	(*BrowserSelect)(nil),         // 248: vandra.app.v1.BrowserSelect
+	(*BrowserOption)(nil),         // 249: vandra.app.v1.BrowserOption
+	(*BrowserFrame)(nil),          // 250: vandra.app.v1.BrowserFrame
+	(*BrowserVideo)(nil),          // 251: vandra.app.v1.BrowserVideo
+	(*BrowserDialog)(nil),         // 252: vandra.app.v1.BrowserDialog
+	(*BrowserInput)(nil),          // 253: vandra.app.v1.BrowserInput
+	(*BrowserMedia)(nil),          // 254: vandra.app.v1.BrowserMedia
+	(*BrowserMediaAnswer)(nil),    // 255: vandra.app.v1.BrowserMediaAnswer
+	(*BrowserMediaChunk)(nil),     // 256: vandra.app.v1.BrowserMediaChunk
+	(*BrowserMediaFile)(nil),      // 257: vandra.app.v1.BrowserMediaFile
+	(*BrowserSelectAnswer)(nil),   // 258: vandra.app.v1.BrowserSelectAnswer
+	(*BrowserPointer)(nil),        // 259: vandra.app.v1.BrowserPointer
+	(*BrowserWheel)(nil),          // 260: vandra.app.v1.BrowserWheel
+	(*BrowserKey)(nil),            // 261: vandra.app.v1.BrowserKey
+	(*BrowserComposition)(nil),    // 262: vandra.app.v1.BrowserComposition
+	(*BrowserResize)(nil),         // 263: vandra.app.v1.BrowserResize
+	(*BrowserDialogAnswer)(nil),   // 264: vandra.app.v1.BrowserDialogAnswer
+	(*ProviderRevision)(nil),      // 265: vandra.app.v1.ProviderRevision
+	(*ProviderMoves)(nil),         // 266: vandra.app.v1.ProviderMoves
+	(*ProviderMoveSource)(nil),    // 267: vandra.app.v1.ProviderMoveSource
+	(*AdmissionSettings)(nil),     // 268: vandra.app.v1.AdmissionSettings
+	(*ConfigureAdmission)(nil),    // 269: vandra.app.v1.ConfigureAdmission
+	nil,                           // 270: vandra.app.v1.CatalogTarget.EndpointsEntry
+	nil,                           // 271: vandra.app.v1.CatalogTarget.VariablesEntry
+	nil,                           // 272: vandra.app.v1.ManualTarget.BasesEntry
+	nil,                           // 273: vandra.app.v1.Provider.ModelsEntry
+	nil,                           // 274: vandra.app.v1.Provider.ListedEntry
+	nil,                           // 275: vandra.app.v1.Provider.FamiliesEntry
+	nil,                           // 276: vandra.app.v1.SaveProvider.ModelsEntry
+	nil,                           // 277: vandra.app.v1.ProviderModelList.ListedEntry
+	nil,                           // 278: vandra.app.v1.ProviderModelList.ErrorsEntry
+	nil,                           // 279: vandra.app.v1.ProviderMoves.DestinationsEntry
+	nil,                           // 280: vandra.app.v1.AdmissionSettings.SecretsEntry
+	nil,                           // 281: vandra.app.v1.ConfigureAdmission.SecretsEntry
+	(*AgentRestrictions)(nil),     // 282: vandra.app.v1.AgentRestrictions
+	(*RelaySource)(nil),           // 283: vandra.app.v1.RelaySource
 }
 var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	5,   // 0: vandra.app.v1.Session.state:type_name -> vandra.app.v1.SessionState
@@ -22744,22 +22797,22 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	49,  // 24: vandra.app.v1.Agent.commands:type_name -> vandra.app.v1.Command
 	48,  // 25: vandra.app.v1.Agent.account:type_name -> vandra.app.v1.AgentAccount
 	1,   // 26: vandra.app.v1.Agent.state:type_name -> vandra.app.v1.AgentState
-	281, // 27: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	282, // 27: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	44,  // 28: vandra.app.v1.Agent.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
 	49,  // 29: vandra.app.v1.SessionCommands.commands:type_name -> vandra.app.v1.Command
 	52,  // 30: vandra.app.v1.ProviderTarget.catalog:type_name -> vandra.app.v1.CatalogTarget
 	53,  // 31: vandra.app.v1.ProviderTarget.manual:type_name -> vandra.app.v1.ManualTarget
-	269, // 32: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
-	270, // 33: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
+	270, // 32: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
+	271, // 33: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
 	3,   // 34: vandra.app.v1.ManualTarget.mode:type_name -> vandra.app.v1.BaseMode
-	271, // 35: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
+	272, // 35: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
 	3,   // 36: vandra.app.v1.DialectBase.mode:type_name -> vandra.app.v1.BaseMode
 	2,   // 37: vandra.app.v1.Provider.kind:type_name -> vandra.app.v1.ProviderKind
 	51,  // 38: vandra.app.v1.Provider.target:type_name -> vandra.app.v1.ProviderTarget
-	272, // 39: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
-	273, // 40: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
-	274, // 41: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
-	266, // 42: vandra.app.v1.Provider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
+	273, // 39: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
+	274, // 40: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
+	275, // 41: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
+	267, // 42: vandra.app.v1.Provider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
 	58,  // 43: vandra.app.v1.Model.efforts:type_name -> vandra.app.v1.Effort
 	4,   // 44: vandra.app.v1.PermissionLevel.risk:type_name -> vandra.app.v1.PermissionRisk
 	61,  // 45: vandra.app.v1.SessionUsage.models:type_name -> vandra.app.v1.ModelUsage
@@ -22812,12 +22865,12 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	93,  // 92: vandra.app.v1.Answer.start:type_name -> vandra.app.v1.StartChoice
 	2,   // 93: vandra.app.v1.SaveProvider.kind:type_name -> vandra.app.v1.ProviderKind
 	51,  // 94: vandra.app.v1.SaveProvider.target:type_name -> vandra.app.v1.ProviderTarget
-	275, // 95: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
-	266, // 96: vandra.app.v1.SaveProvider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
-	264, // 97: vandra.app.v1.DeleteProvider.expected:type_name -> vandra.app.v1.ProviderRevision
+	276, // 95: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
+	267, // 96: vandra.app.v1.SaveProvider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
+	265, // 97: vandra.app.v1.DeleteProvider.expected:type_name -> vandra.app.v1.ProviderRevision
 	51,  // 98: vandra.app.v1.ListProviderModels.target:type_name -> vandra.app.v1.ProviderTarget
-	276, // 99: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
-	277, // 100: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
+	277, // 99: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
+	278, // 100: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
 	111, // 101: vandra.app.v1.ProviderCatalog.providers:type_name -> vandra.app.v1.CatalogProvider
 	112, // 102: vandra.app.v1.CatalogProvider.sites:type_name -> vandra.app.v1.CatalogSite
 	113, // 103: vandra.app.v1.CatalogSite.endpoints:type_name -> vandra.app.v1.CatalogEndpoint
@@ -22839,7 +22892,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	148, // 119: vandra.app.v1.FoundFiles.files:type_name -> vandra.app.v1.FoundFile
 	12,  // 120: vandra.app.v1.Connection.path:type_name -> vandra.app.v1.ConnectionPath
 	173, // 121: vandra.app.v1.Relays.states:type_name -> vandra.app.v1.RelayState
-	282, // 122: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
+	283, // 122: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
 	166, // 123: vandra.app.v1.Relays.cloudflare:type_name -> vandra.app.v1.CloudflareRelay
 	14,  // 124: vandra.app.v1.CloudflareRelay.state:type_name -> vandra.app.v1.CloudflareState
 	15,  // 125: vandra.app.v1.CloudflareRelay.problem:type_name -> vandra.app.v1.CloudflareProblem
@@ -22888,39 +22941,39 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	22,  // 168: vandra.app.v1.LimitWindow.kind:type_name -> vandra.app.v1.LimitKind
 	23,  // 169: vandra.app.v1.LimitWindow.status:type_name -> vandra.app.v1.LimitStatus
 	24,  // 170: vandra.app.v1.Browser.state:type_name -> vandra.app.v1.BrowserState
-	233, // 171: vandra.app.v1.BrowserSelected.clipboard:type_name -> vandra.app.v1.BrowserClipboard
+	234, // 171: vandra.app.v1.BrowserSelected.clipboard:type_name -> vandra.app.v1.BrowserClipboard
 	25,  // 172: vandra.app.v1.BrowserView.quality:type_name -> vandra.app.v1.BrowserQuality
-	249, // 173: vandra.app.v1.BrowserScreen.frame:type_name -> vandra.app.v1.BrowserFrame
-	251, // 174: vandra.app.v1.BrowserScreen.dialog:type_name -> vandra.app.v1.BrowserDialog
-	246, // 175: vandra.app.v1.BrowserScreen.caret:type_name -> vandra.app.v1.BrowserBox
-	247, // 176: vandra.app.v1.BrowserScreen.select:type_name -> vandra.app.v1.BrowserSelect
-	243, // 177: vandra.app.v1.BrowserScreen.agent:type_name -> vandra.app.v1.BrowserAgentAct
-	244, // 178: vandra.app.v1.BrowserScreen.console:type_name -> vandra.app.v1.BrowserConsole
-	253, // 179: vandra.app.v1.BrowserScreen.media:type_name -> vandra.app.v1.BrowserMedia
-	250, // 180: vandra.app.v1.BrowserScreen.video:type_name -> vandra.app.v1.BrowserVideo
-	233, // 181: vandra.app.v1.BrowserScreen.clipboard:type_name -> vandra.app.v1.BrowserClipboard
-	246, // 182: vandra.app.v1.BrowserAgentAct.target:type_name -> vandra.app.v1.BrowserBox
-	245, // 183: vandra.app.v1.BrowserConsole.messages:type_name -> vandra.app.v1.BrowserConsoleMessage
-	246, // 184: vandra.app.v1.BrowserSelect.box:type_name -> vandra.app.v1.BrowserBox
-	248, // 185: vandra.app.v1.BrowserSelect.options:type_name -> vandra.app.v1.BrowserOption
-	258, // 186: vandra.app.v1.BrowserInput.pointer:type_name -> vandra.app.v1.BrowserPointer
-	259, // 187: vandra.app.v1.BrowserInput.wheel:type_name -> vandra.app.v1.BrowserWheel
-	260, // 188: vandra.app.v1.BrowserInput.key:type_name -> vandra.app.v1.BrowserKey
-	261, // 189: vandra.app.v1.BrowserInput.composition:type_name -> vandra.app.v1.BrowserComposition
-	262, // 190: vandra.app.v1.BrowserInput.resize:type_name -> vandra.app.v1.BrowserResize
-	263, // 191: vandra.app.v1.BrowserInput.dialog:type_name -> vandra.app.v1.BrowserDialogAnswer
-	257, // 192: vandra.app.v1.BrowserInput.select:type_name -> vandra.app.v1.BrowserSelectAnswer
-	254, // 193: vandra.app.v1.BrowserInput.media_answer:type_name -> vandra.app.v1.BrowserMediaAnswer
-	255, // 194: vandra.app.v1.BrowserInput.media_chunk:type_name -> vandra.app.v1.BrowserMediaChunk
-	256, // 195: vandra.app.v1.BrowserInput.media_file:type_name -> vandra.app.v1.BrowserMediaFile
-	236, // 196: vandra.app.v1.BrowserInput.clipboard:type_name -> vandra.app.v1.BrowserClipboardPart
+	250, // 173: vandra.app.v1.BrowserScreen.frame:type_name -> vandra.app.v1.BrowserFrame
+	252, // 174: vandra.app.v1.BrowserScreen.dialog:type_name -> vandra.app.v1.BrowserDialog
+	247, // 175: vandra.app.v1.BrowserScreen.caret:type_name -> vandra.app.v1.BrowserBox
+	248, // 176: vandra.app.v1.BrowserScreen.select:type_name -> vandra.app.v1.BrowserSelect
+	244, // 177: vandra.app.v1.BrowserScreen.agent:type_name -> vandra.app.v1.BrowserAgentAct
+	245, // 178: vandra.app.v1.BrowserScreen.console:type_name -> vandra.app.v1.BrowserConsole
+	254, // 179: vandra.app.v1.BrowserScreen.media:type_name -> vandra.app.v1.BrowserMedia
+	251, // 180: vandra.app.v1.BrowserScreen.video:type_name -> vandra.app.v1.BrowserVideo
+	234, // 181: vandra.app.v1.BrowserScreen.clipboard:type_name -> vandra.app.v1.BrowserClipboard
+	247, // 182: vandra.app.v1.BrowserAgentAct.target:type_name -> vandra.app.v1.BrowserBox
+	246, // 183: vandra.app.v1.BrowserConsole.messages:type_name -> vandra.app.v1.BrowserConsoleMessage
+	247, // 184: vandra.app.v1.BrowserSelect.box:type_name -> vandra.app.v1.BrowserBox
+	249, // 185: vandra.app.v1.BrowserSelect.options:type_name -> vandra.app.v1.BrowserOption
+	259, // 186: vandra.app.v1.BrowserInput.pointer:type_name -> vandra.app.v1.BrowserPointer
+	260, // 187: vandra.app.v1.BrowserInput.wheel:type_name -> vandra.app.v1.BrowserWheel
+	261, // 188: vandra.app.v1.BrowserInput.key:type_name -> vandra.app.v1.BrowserKey
+	262, // 189: vandra.app.v1.BrowserInput.composition:type_name -> vandra.app.v1.BrowserComposition
+	263, // 190: vandra.app.v1.BrowserInput.resize:type_name -> vandra.app.v1.BrowserResize
+	264, // 191: vandra.app.v1.BrowserInput.dialog:type_name -> vandra.app.v1.BrowserDialogAnswer
+	258, // 192: vandra.app.v1.BrowserInput.select:type_name -> vandra.app.v1.BrowserSelectAnswer
+	255, // 193: vandra.app.v1.BrowserInput.media_answer:type_name -> vandra.app.v1.BrowserMediaAnswer
+	256, // 194: vandra.app.v1.BrowserInput.media_chunk:type_name -> vandra.app.v1.BrowserMediaChunk
+	257, // 195: vandra.app.v1.BrowserInput.media_file:type_name -> vandra.app.v1.BrowserMediaFile
+	237, // 196: vandra.app.v1.BrowserInput.clipboard:type_name -> vandra.app.v1.BrowserClipboardPart
 	25,  // 197: vandra.app.v1.BrowserInput.quality:type_name -> vandra.app.v1.BrowserQuality
 	26,  // 198: vandra.app.v1.BrowserMediaAnswer.audio:type_name -> vandra.app.v1.BrowserMediaSource
 	26,  // 199: vandra.app.v1.BrowserMediaAnswer.video:type_name -> vandra.app.v1.BrowserMediaSource
-	278, // 200: vandra.app.v1.ProviderMoves.destinations:type_name -> vandra.app.v1.ProviderMoves.DestinationsEntry
-	264, // 201: vandra.app.v1.ProviderMoveSource.revision:type_name -> vandra.app.v1.ProviderRevision
-	279, // 202: vandra.app.v1.AdmissionSettings.secrets:type_name -> vandra.app.v1.AdmissionSettings.SecretsEntry
-	280, // 203: vandra.app.v1.ConfigureAdmission.secrets:type_name -> vandra.app.v1.ConfigureAdmission.SecretsEntry
+	279, // 200: vandra.app.v1.ProviderMoves.destinations:type_name -> vandra.app.v1.ProviderMoves.DestinationsEntry
+	265, // 201: vandra.app.v1.ProviderMoveSource.revision:type_name -> vandra.app.v1.ProviderRevision
+	280, // 202: vandra.app.v1.AdmissionSettings.secrets:type_name -> vandra.app.v1.AdmissionSettings.SecretsEntry
+	281, // 203: vandra.app.v1.ConfigureAdmission.secrets:type_name -> vandra.app.v1.ConfigureAdmission.SecretsEntry
 	54,  // 204: vandra.app.v1.ManualTarget.BasesEntry.value:type_name -> vandra.app.v1.DialectBase
 	55,  // 205: vandra.app.v1.Provider.ModelsEntry.value:type_name -> vandra.app.v1.ModelIds
 	55,  // 206: vandra.app.v1.Provider.ListedEntry.value:type_name -> vandra.app.v1.ModelIds
@@ -22991,14 +23044,14 @@ func file_vandra_app_v1_app_proto_init() {
 		(*CreateInvite_Pick)(nil),
 	}
 	file_vandra_app_v1_app_proto_msgTypes[198].OneofWrappers = []any{}
-	file_vandra_app_v1_app_proto_msgTypes[202].OneofWrappers = []any{
+	file_vandra_app_v1_app_proto_msgTypes[203].OneofWrappers = []any{
 		(*BrowserAct_Navigate)(nil),
 		(*BrowserAct_Go)(nil),
 		(*BrowserAct_Reload)(nil),
 		(*BrowserAct_Close)(nil),
 		(*BrowserAct_Dark)(nil),
 	}
-	file_vandra_app_v1_app_proto_msgTypes[214].OneofWrappers = []any{
+	file_vandra_app_v1_app_proto_msgTypes[215].OneofWrappers = []any{
 		(*BrowserScreen_Frame)(nil),
 		(*BrowserScreen_Dialog)(nil),
 		(*BrowserScreen_Cursor)(nil),
@@ -23010,7 +23063,7 @@ func file_vandra_app_v1_app_proto_init() {
 		(*BrowserScreen_Video)(nil),
 		(*BrowserScreen_Clipboard)(nil),
 	}
-	file_vandra_app_v1_app_proto_msgTypes[224].OneofWrappers = []any{
+	file_vandra_app_v1_app_proto_msgTypes[225].OneofWrappers = []any{
 		(*BrowserInput_Pointer)(nil),
 		(*BrowserInput_Wheel)(nil),
 		(*BrowserInput_Key)(nil),
@@ -23034,7 +23087,7 @@ func file_vandra_app_v1_app_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_app_proto_rawDesc), len(file_vandra_app_v1_app_proto_rawDesc)),
 			NumEnums:      28,
-			NumMessages:   253,
+			NumMessages:   254,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

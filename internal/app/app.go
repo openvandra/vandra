@@ -387,7 +387,9 @@ type App struct {
 	srv *state.State
 	// gens holds the agents registered now, each as its current
 	// generation; runCtx is Run's, set while it runs, under mu.
-	gens   *generations
+	gens *generations
+	// plans are the agents whose plan is being read now.
+	plans  planReads
 	runCtx context.Context
 	// accountsPoke wakes the serialized account-probe loop to drain the
 	// coalesced per-agent pending set. accountProbesAhead names the agents
@@ -831,6 +833,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(sharedAntigravityQuery, antigravitySharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(antigravityChangedQuery, antigravityTold{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery("agent.discoverModels", modelDiscoverer{a}, state.Members))
+	add(srv.HandleQuery("limits.read", limitsReader{a}, state.Members))
 	add(srv.HandleQuery(sharedDefaultsQuery, defaultsSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(sharedRouterQuery, routerSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(routerChangedQuery, routerTold{a}, state.Members|state.Nodes))

@@ -16,6 +16,8 @@ type Init struct {
 	Dir     string
 	Program string
 	Path    []string
+	// Version is Program's version as the Node found it, empty if unknown.
+	Version string
 }
 
 // Command is the program to run as name: the one the Node chose, which

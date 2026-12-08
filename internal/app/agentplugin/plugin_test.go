@@ -38,6 +38,8 @@ func TestMain(m *testing.M) {
 				return instructionAgent{testAgent{dir: dir}}, nil
 			case "catalog":
 				return catalogAgent{testAgent{dir: dir}}, nil
+			case "planning":
+				return planAgent{testAgent{dir: dir}, init.Version}, nil
 			case "reading":
 				return readingAgent{testAgent{dir: dir}}, nil
 			case "linewise":
@@ -73,6 +75,16 @@ type testAgent struct {
 }
 
 type catalogAgent struct{ testAgent }
+
+// planAgent reads its plan, a window labelled with the version it was told.
+type planAgent struct {
+	testAgent
+	version string
+}
+
+func (a planAgent) PlanLimits(_ context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	return []*apppb.LimitWindow{{Id: "w", Label: a.version, Group: fmt.Sprint(afterTurn)}}, nil
+}
 
 func (catalogAgent) Models(context.Context) ([]*apppb.Model, error) {
 	return []*apppb.Model{{Id: "opaque/model/id"}}, nil
@@ -381,6 +393,25 @@ func TestOwnProviderCatalogRequiresDeclaredCapability(t *testing.T) {
 	got, err := catalog.ModelCatalog(t.Context())
 	if err != nil || len(got.GetOwnProviders()) != 1 || got.GetOwnProviders()[0].GetId() != "provider/opaque" {
 		t.Fatalf("catalog %v, %v", got, err)
+	}
+}
+
+func TestPlanLimitsRunThroughAPluginThatDeclaresThem(t *testing.T) {
+	if start(t).Declares(reflect.TypeFor[app.PlanReader]()) {
+		t.Fatal("undeclared plan reading")
+	}
+	t.Setenv(asPlugin, "planning")
+	p, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{Dir: t.TempDir(), Version: "1.5.25"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	if !p.Declares(reflect.TypeFor[app.PlanReader]()) {
+		t.Fatal("plan reading not declared")
+	}
+	got, err := p.PlanLimits(t.Context(), true)
+	if err != nil || len(got) != 1 || got[0].GetLabel() != "1.5.25" || got[0].GetGroup() != "true" {
+		t.Fatalf("plan %v, %v", got, err)
 	}
 }
 

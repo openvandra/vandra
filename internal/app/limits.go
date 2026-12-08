@@ -20,6 +20,7 @@ func ValidLimitWindow(w *apppb.LimitWindow) bool {
 		w.GetLabel() != "" && len(w.GetLabel()) <= 128 && printable(w.GetLabel()) &&
 		w.GetKind() >= apppb.LimitKind_LIMIT_KIND_FIVE_HOUR && w.GetKind() <= apppb.LimitKind_LIMIT_KIND_OTHER &&
 		w.GetStatus() >= apppb.LimitStatus_LIMIT_STATUS_UNSPECIFIED && w.GetStatus() <= apppb.LimitStatus_LIMIT_STATUS_REACHED &&
+		len(w.GetGroup()) <= 128 && printable(w.GetGroup()) &&
 		w.GetResetsAtMs() >= 0 && (w.UsedFraction == nil || !math.IsNaN(w.GetUsedFraction()) && !math.IsInf(w.GetUsedFraction(), 0) && w.GetUsedFraction() >= 0)
 }
 

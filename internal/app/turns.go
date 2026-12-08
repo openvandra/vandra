@@ -374,6 +374,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
 	code := failureCode(err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
+	var agentID string
 	_ = a.srv.Update(endCtx, func(tx state.Tx) error {
 		// Under the store's write lock, so no step sees the session idle
 		// while this turn is still active.
@@ -385,6 +386,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if err != nil {
 			return err
 		}
+		agentID = s.GetAgent()
 		for item := range t.live {
 			if err := tx.Delete(live(id), item); err != nil {
 				return err
@@ -440,6 +442,10 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	})
 	if a.liveLogs.end(id, t) {
 		a.srv.LogChanged(liveLog(id))
+	}
+	// What the turn used of its agent's own plan may be worth reading.
+	if agentID != "" && t.ref.Provider == nil {
+		a.readPlanAfterTurn(ctx, agentID, t.agent)
 	}
 	if a.stopAsked(id) {
 		// Its process stops now the turn has ended.

@@ -76,7 +76,7 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 		if personal {
 			mode = "exit-personal"
 		}
-		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, program, nil)
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program})
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
 			continue

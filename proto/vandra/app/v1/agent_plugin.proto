@@ -51,6 +51,14 @@ import "vandra/app/v1/bridge.proto";
 //   stop-resting    PluginEmpty, PluginEmpty             capability "resting"
 //   stop-session    PluginSessionRef, PluginEmpty        capability "stops"
 //   start-session   PluginSessionRef, PluginEmpty        capability "stops"
+//   plan-limits     PluginPlanRead, PluginLimits         capability "plan_limits"
+//
+// "plan-limits" reads the plan of the agent's own sign-in, for an agent
+// that says it only when asked rather than with its turns: when a person
+// looks at the plans, or after a turn of that sign-in has ended. The
+// plugin decides whether a read is due and bounds how often it asks the
+// agent: it answers windows only when it has read them anew, none
+// otherwise or when the agent has none to say.
 //
 // "discoverModels" explicitly learns the agent's models when a person opens
 // a picker. "models" only reads the catalog; it must not perform that discovery.
@@ -144,6 +152,9 @@ message PluginInitialize {
   // path are directories to put first on the search path the program
   // runs with, such as that of the runtime an npm script needs.
   repeated string path = 4;
+  // version is the program's version as the Node found it, empty if it
+  // found none.
+  string version = 5;
 }
 
 // PluginInfo is what the plugin is and can do.
@@ -487,6 +498,12 @@ message PluginOutAccount {
   // PluginAccount.
   AgentAccount account = 2;
   AgentRestrictions restrictions = 3;
+}
+
+// PluginPlanRead asks for the agent's plan; after_turn says a turn of its
+// own sign-in has just ended, rather than a person asking.
+message PluginPlanRead {
+  bool after_turn = 1;
 }
 
 message PluginLimits {

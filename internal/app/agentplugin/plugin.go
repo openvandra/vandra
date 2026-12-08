@@ -125,7 +125,7 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	start, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	var info apppb.PluginInfo
-	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path}, &info); err != nil {
+	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
 		_ = stdin.Close()
 		_ = cmd.Process.Kill()
 		return nil, fmt.Errorf("%s: %w", p.name, err)
@@ -224,6 +224,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return info.GetTerminalProgram() != ""
 	case reflect.TypeFor[app.ModelDiscoverer]():
 		return has(capDiscoverModels)
+	case reflect.TypeFor[app.PlanReader]():
+		return has(capPlanLimits)
 	case reflect.TypeFor[app.Modeled]():
 		return has(capModels)
 	case reflect.TypeFor[app.ModelCataloger]():
@@ -751,6 +753,16 @@ func (p *Plugin) SubagentModel(ctx context.Context, s app.SessionRef, call strin
 		return "", fmt.Errorf("subagent model exceeds 256 bytes")
 	}
 	return got.GetModel(), err
+}
+
+// PlanLimits asks for what the plugin reads anew of its agent's plan;
+// the Node checks the windows before keeping them.
+func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	var got apppb.PluginLimits
+	if err := p.call(ctx, "plan-limits", &apppb.PluginPlanRead{AfterTurn: afterTurn}, &got); err != nil {
+		return nil, err
+	}
+	return got.GetWindows(), nil
 }
 
 func (p *Plugin) DiscoverModels(ctx context.Context) error {

@@ -27,6 +27,8 @@ type AgentLaunch struct {
 	// leaves the plugin to find its program.
 	Program string
 	Path    []string
+	// Version is Program's, as found; empty if unknown.
+	Version string
 	// ACP says the custom agent Argv runs speaks the Agent Client
 	// Protocol, to be run through Vandra's ACP plugin.
 	ACP bool

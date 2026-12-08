@@ -58,6 +58,7 @@ const (
 	capRunning        = "processes"
 	capStops          = "stops"
 	capFork           = "fork"
+	capPlanLimits     = "plan_limits"
 )
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -161,6 +162,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			out.Sessions = append(out.Sessions, pastOut(p))
 		}
 		return out, err
+	case "plan-limits":
+		if r, ok := a.(app.PlanReader); ok {
+			var in apppb.PluginPlanRead
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			windows, err := r.PlanLimits(ctx, in.GetAfterTurn())
+			return &apppb.PluginLimits{Windows: windows}, err
+		}
 	case "discoverModels":
 		if d, ok := a.(app.ModelDiscoverer); ok {
 			return &apppb.PluginEmpty{}, d.DiscoverModels(ctx)
@@ -413,7 +423,7 @@ func (s *server) initialize(ctx context.Context, params json.RawMessage) (proto.
 		return nil, errors.New("agentplugin: already initialized")
 	}
 	searchPath(in.GetPath())
-	a, err := s.open(ctx, Init{Dir: in.GetDir(), Program: in.GetProgram(), Path: in.GetPath()})
+	a, err := s.open(ctx, Init{Dir: in.GetDir(), Program: in.GetProgram(), Path: in.GetPath(), Version: in.GetVersion()})
 	if err != nil {
 		return nil, err
 	}
@@ -434,6 +444,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	}
 	_, discovers := a.(app.ModelDiscoverer)
 	has(discovers, capDiscoverModels)
+	_, plans := a.(app.PlanReader)
+	has(plans, capPlanLimits)
 	_, models := a.(app.Modeled)
 	has(models, capModels)
 	_, ownProviders := a.(app.ModelCataloger)

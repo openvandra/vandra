@@ -155,14 +155,14 @@ func pluginArgv(exe string, l app.AgentLaunch) ([]string, string, error) {
 }
 
 // startPlugin runs the command argv as the agent id's plugin, its files
-// under the Node's dir, running program with path first on its search
-// path where they are set.
-func startPlugin(ctx context.Context, id string, argv []string, dir, program string, path []string) (*agentplugin.Plugin, error) {
+// under the Node's dir, told what init says of the program to run.
+func startPlugin(ctx context.Context, id string, argv []string, dir string, init agentplugin.Init) (*agentplugin.Plugin, error) {
 	own := filepath.Join(dir, "agents", id)
 	if err := os.MkdirAll(own, 0o700); err != nil {
 		return nil, err
 	}
-	return agentplugin.Start(ctx, id, argv, agentplugin.Init{Dir: own, Program: program, Path: path})
+	init.Dir = own
+	return agentplugin.Start(ctx, id, argv, init)
 }
 
 // externalPlugin names an agent Vandra does not ship and the command that
@@ -236,7 +236,7 @@ func launcher(exe, dir string) func(context.Context, app.AgentLaunch) (app.Agent
 		if err != nil {
 			return nil, err
 		}
-		p, err := startPlugin(ctx, l.ID, argv, dir, program, l.Path)
+		p, err := startPlugin(ctx, l.ID, argv, dir, agentplugin.Init{Program: program, Path: l.Path, Version: l.Version})
 		if err != nil {
 			return nil, err
 		}
