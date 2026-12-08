@@ -113,7 +113,7 @@ func TestReaderStopsAgyThatTakesTooLong(t *testing.T) {
 
 func TestReaderRunsOnlyAnAgyWithItsUsageCommand(t *testing.T) {
 	path, runs := fakeAgy(t, usageJSON, 0, "0")
-	for _, v := range []string{"", "1.5.21", "1.4.99", "unknown", "1.5"} {
+	for _, v := range []string{"1.5.21", "1.4.99", "1.5"} {
 		r := &Reader{Path: path, Version: v, Dir: t.TempDir()}
 		if got, _ := r.PlanLimits(t.Context(), false); got != nil {
 			t.Errorf("version %q read %v", v, got)
@@ -134,6 +134,29 @@ func TestReaderRunsOnlyAnAgyWithItsUsageCommand(t *testing.T) {
 	missing := &Reader{Path: filepath.Join(t.TempDir(), "agy"), Version: "1.5.25"}
 	if got, err := missing.PlanLimits(context.Background(), false); got != nil || err != nil {
 		t.Errorf("a missing agy read %v, %v", got, err)
+	}
+}
+
+// A Node that only locates agy, as for its ACP mode, knows no version:
+// that agy is read, and one that fails is held off longer.
+func TestReaderTriesAnAgyOfNoKnownVersion(t *testing.T) {
+	path, runs := fakeAgy(t, usageJSON, 0, "0")
+	for _, v := range []string{"", "unknown"} {
+		r := &Reader{Path: path, Version: v, Dir: t.TempDir()}
+		if got, err := r.PlanLimits(t.Context(), false); len(got) == 0 || err != nil {
+			t.Errorf("version %q read %v, %v", v, got, err)
+		}
+	}
+	if runs() != 2 {
+		t.Fatalf("agy ran %d times", runs())
+	}
+	old, _ := fakeAgy(t, "unknown command", 1, "0")
+	r := &Reader{Path: old, Dir: t.TempDir()}
+	if got, _ := r.PlanLimits(t.Context(), false); got != nil {
+		t.Fatalf("a failing agy read %v", got)
+	}
+	if time.Until(r.next) < unknownBackoff-time.Minute {
+		t.Fatalf("a failing agy of no known version is held off only %v", time.Until(r.next))
 	}
 }
 

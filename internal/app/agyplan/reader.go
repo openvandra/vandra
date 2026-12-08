@@ -16,6 +16,9 @@ const (
 	// every is how often agy is asked at most; after a failure, backoff.
 	every   = 5 * time.Minute
 	backoff = 15 * time.Minute
+	// unknownBackoff holds off an agy of no known version that failed:
+	// it may well be one older than its usage command.
+	unknownBackoff = time.Hour
 	// runFor bounds one run of agy.
 	runFor = 15 * time.Second
 	// spentEnough is how much of the plan turns use, in weighted tokens,
@@ -31,7 +34,9 @@ var errOld = errors.New("agy is older than its usage command")
 // Reader reads agy's plan, one run at a time, at most every so often.
 type Reader struct {
 	// Path is agy's program and Version its version as the Node found it;
-	// an agy of no known version is not run.
+	// one known to be older than its usage command is not run. A Node
+	// that only locates agy knows no version: that agy is tried, and
+	// held off longer when it fails.
 	Path, Version string
 	// Dir is where agy runs; Env its environment, nil the plugin's.
 	Dir string
@@ -68,7 +73,7 @@ func (r *Reader) Spent(input, output, thought, cacheRead int64) {
 // only once turns have used enough since the last read, so an idle agy is
 // never read; asked by a person, once the last read is old enough.
 func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
-	if !supported(r.Version) {
+	if known(r.Version) && !supported(r.Version) {
 		r.fail(errOld, 0)
 		return nil, nil
 	}
@@ -113,7 +118,11 @@ func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 		windows, err = parse(b)
 	}
 	if err != nil {
-		r.fail(err, backoff)
+		wait := backoff
+		if !known(r.Version) {
+			wait = unknownBackoff
+		}
+		r.fail(err, wait)
 		return nil, nil
 	}
 	r.mu.Lock()
@@ -159,6 +168,12 @@ func (r *Reader) fail(err error, wait time.Duration) {
 }
 
 // supported says whether agy of version v has its usage command.
+// known says whether v is a version at all, as "1.5.25" or "v1.5".
+func known(v string) bool {
+	_, err := strconv.Atoi(strings.Split(strings.TrimPrefix(v, "v"), ".")[0])
+	return err == nil
+}
+
 func supported(v string) bool {
 	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
 	if len(parts) < len(since) {
