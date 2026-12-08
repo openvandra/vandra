@@ -149,3 +149,29 @@ func TestEventReadsAreBounded(t *testing.T) {
 		}
 	}
 }
+
+// A save reports exactly the settings it changed, and nothing for a
+// change of anything else.
+func TestSessionUpdatedNamesWhatChanged(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	from := f.readEvents(&apppb.ReadEvents{}).GetNext()
+	save := func(change func(*apppb.Session)) {
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			s, err := loadSession(tx, sid)
+			if err != nil {
+				return err
+			}
+			change(s)
+			return saveSession(tx, s)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(func(s *apppb.Session) { s.ActiveMs, s.Turns = 7, 3 })
+	save(func(s *apppb.Session) { s.Model, s.Router = "other", "r" })
+	page := f.readEvents(&apppb.ReadEvents{Cursor: from})
+	if len(page.GetEvents()) != 1 || !slices.Equal(page.GetEvents()[0].GetSessionUpdated().GetFields(), []string{"model", "router"}) {
+		t.Fatalf("updates %v", page.GetEvents())
+	}
+}

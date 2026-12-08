@@ -1,9 +1,13 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // maxEventText bounds an error or title an event carries.
@@ -33,21 +37,68 @@ func sessionArchived(tx state.Tx, s *apppb.Session) error {
 	return err
 }
 
-// sessionUpdated reports what of s's title and settings changed from was.
-func sessionUpdated(tx state.Tx, was, s *apppb.Session) error {
+// settingField is a session field "session.updated" tells of.
+type settingField struct {
+	name string
+	num  protowire.Number
+	get  func(*apppb.Session) string
+}
+
+// settingFields are the session fields "session.updated" tells of.
+var settingFields = func() []settingField {
+	fields := (&apppb.Session{}).ProtoReflect().Descriptor().Fields()
+	out := []settingField{
+		{name: "title", get: (*apppb.Session).GetTitle},
+		{name: "permission", get: (*apppb.Session).GetPermission},
+		{name: "model", get: (*apppb.Session).GetModel},
+		{name: "effort", get: (*apppb.Session).GetEffort},
+		{name: "provider", get: (*apppb.Session).GetProvider},
+		{name: "router", get: (*apppb.Session).GetRouter},
+	}
+	for i := range out {
+		out[i].num = fields.ByName(protoreflect.Name(out[i].name)).Number()
+	}
+	return out
+}()
+
+// settingsOf reads the setting fields of a session from its wire form,
+// decoding nothing else: sessions are saved often, and most saves change
+// none of them.
+func settingsOf(b []byte) ([][]byte, error) {
+	out := make([][]byte, len(settingFields))
+	for len(b) > 0 {
+		num, typ, n := protowire.ConsumeTag(b)
+		if n < 0 {
+			return nil, protowire.ParseError(n)
+		}
+		b = b[n:]
+		i := -1
+		if typ == protowire.BytesType {
+			i = slices.IndexFunc(settingFields, func(f settingField) bool { return f.num == num })
+		}
+		if i < 0 {
+			n = protowire.ConsumeFieldValue(num, typ, b)
+		} else {
+			out[i], n = protowire.ConsumeBytes(b)
+		}
+		if n < 0 {
+			return nil, protowire.ParseError(n)
+		}
+		b = b[n:]
+	}
+	return out, nil
+}
+
+// sessionUpdated reports what of s's title and settings changed from old,
+// its stored row.
+func sessionUpdated(tx state.Tx, old []byte, s *apppb.Session) error {
+	was, err := settingsOf(old)
+	if err != nil {
+		return err
+	}
 	var fields []string
-	for _, f := range []struct {
-		name     string
-		old, now string
-	}{
-		{"title", was.GetTitle(), s.GetTitle()},
-		{"permission", was.GetPermission(), s.GetPermission()},
-		{"model", was.GetModel(), s.GetModel()},
-		{"effort", was.GetEffort(), s.GetEffort()},
-		{"provider", was.GetProvider(), s.GetProvider()},
-		{"router", was.GetRouter(), s.GetRouter()},
-	} {
-		if f.old != f.now {
+	for i, f := range settingFields {
+		if string(was[i]) != f.get(s) {
 			fields = append(fields, f.name)
 		}
 	}
@@ -56,7 +107,7 @@ func sessionUpdated(tx state.Tx, was, s *apppb.Session) error {
 	}
 	e := sessionEvent(s)
 	e.Payload = &apppb.Event_SessionUpdated{SessionUpdated: &apppb.SessionUpdated{Fields: fields, Title: truncate(s.GetTitle(), maxEventText)}}
-	_, err := emit(tx, e)
+	_, err = emit(tx, e)
 	return err
 }
 

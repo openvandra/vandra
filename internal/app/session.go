@@ -33,11 +33,7 @@ func saveSession(tx state.Tx, s *apppb.Session) error {
 		return err
 	}
 	if ok && !bytes.Equal(old, b) {
-		was := &apppb.Session{}
-		if err := proto.Unmarshal(old, was); err != nil {
-			return err
-		}
-		if err := sessionUpdated(tx, was, s); err != nil {
+		if err := sessionUpdated(tx, old, s); err != nil {
 			return err
 		}
 	}
