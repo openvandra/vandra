@@ -18,6 +18,18 @@ func Start(cmd *exec.Cmd) (*Tree, error) {
 	return &Tree{pid: cmd.Process.Pid}, nil
 }
 
+// StartTied starts cmd as Start does, and has it killed where the system
+// can when this process dies first, as Linux does; elsewhere its caller
+// kills it as it ends.
+func StartTied(cmd *exec.Cmd) (*Tree, error) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	tie(cmd.SysProcAttr)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &Tree{pid: cmd.Process.Pid}, nil
+}
+
 func (t *Tree) Terminate() { _ = syscall.Kill(-t.pid, syscall.SIGTERM) }
 func (t *Tree) Kill()      { _ = syscall.Kill(-t.pid, syscall.SIGKILL) }
 

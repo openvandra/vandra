@@ -177,6 +177,12 @@ func (a *Agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestr
 
 var _ app.PlanReader = (*Agent)(nil)
 
+// Close ends a plan read under way with agy's sessions.
+func (a *Agent) Close() {
+	a.plan.Close()
+	a.Agent.Close()
+}
+
 // PlanLimits reads the plan of agy's sign-in, which an API key has none of.
 func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
 	return a.plan.PlanLimits(ctx, afterTurn)

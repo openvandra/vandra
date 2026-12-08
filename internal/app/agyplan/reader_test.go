@@ -24,7 +24,7 @@ func fakeAgy(t *testing.T, out string, code int, delay string) (string, func() i
 	if err := os.WriteFile(body, []byte(out), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\necho run >> '" + count + "'\n" +
+	script := "#!/bin/sh\necho $$ >> '" + count + "'\n" +
 		`[ "$1 $2 $#" = "usage --json 2" ] || exit 9` + "\n" +
 		"/bin/sleep " + delay + "\n/bin/cat '" + body + "'\nexit " + string(rune('0'+code)) + "\n"
 	path := filepath.Join(dir, "agy")
@@ -33,7 +33,7 @@ func fakeAgy(t *testing.T, out string, code int, delay string) (string, func() i
 	}
 	return path, func() int {
 		b, _ := os.ReadFile(count)
-		return strings.Count(string(b), "run")
+		return len(strings.Fields(string(b)))
 	}
 }
 

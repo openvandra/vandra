@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
@@ -45,7 +46,11 @@ func run(ctx context.Context, path, dir string, env []string, args ...string) ([
 	cmd.Dir, cmd.Env, cmd.Stdout = dir, env, out
 	// Something it started that keeps its output open does not hold the run.
 	cmd.WaitDelay = time.Second
-	tree, err := agentprocess.Start(cmd)
+	// Linux ties agy to the thread that starts it: held to this goroutine
+	// until agy has ended, that thread lives as long as the plugin does.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	tree, err := agentprocess.StartTied(cmd)
 	if err != nil {
 		return nil, errMissing
 	}

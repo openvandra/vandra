@@ -57,6 +57,9 @@ func (agent) RestrictsUses() {}
 
 var _ app.PlanReader = agent{}
 
+// Close ends a plan read under way: the plugin is ending.
+func (a agent) Close() { a.plan.Close() }
+
 // PlanLimits reads the plan of agy's sign-in when asked: its turns run in
 // its own terminal, so none ends here to read it after.
 func (a agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {

@@ -11,6 +11,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// StartTied is Start: the job's processes end when its handle closes, as
+// it does when this process dies.
+func StartTied(cmd *exec.Cmd) (*Tree, error) { return Start(cmd) }
+
 // Tree owns a job whose handle is never inherited by its processes.
 type Tree struct {
 	job  windows.Handle

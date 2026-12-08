@@ -41,7 +41,12 @@ type Reader struct {
 
 	mu      sync.Mutex
 	running bool
-	next    time.Time
+	// stop ends the read under way, done closed once it has; closed says
+	// Close was called and no read is to start.
+	stop   context.CancelFunc
+	done   chan struct{}
+	closed bool
+	next   time.Time
 	// spent is what turns used since the last read, weighted as the plan
 	// counts it.
 	spent   int64
@@ -71,28 +76,37 @@ func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 		return nil, nil
 	}
 	r.mu.Lock()
-	if r.running || time.Now().Before(r.next) || afterTurn && r.spent < spentEnough {
+	if r.closed || r.running || time.Now().Before(r.next) || afterTurn && r.spent < spentEnough {
 		r.mu.Unlock()
 		return nil, nil
 	}
 	spent := r.spent
 	r.running, r.spent = true, 0
 	timeout := r.timeout
+	stoppable, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	r.stop, r.done = stop, done
 	r.mu.Unlock()
 	if timeout == 0 {
 		timeout = runFor
 	}
-	read, cancel := context.WithTimeout(ctx, timeout)
+	read, cancel := context.WithTimeout(stoppable, timeout)
 	b, err := run(read, r.Path, r.Dir, r.Env, "usage", "--json")
 	cancel()
-	if err != nil && ctx.Err() != nil {
-		// Whoever asked went away: that says nothing of agy, which may be
-		// asked again at once, with what turns used still counted.
+	stop()
+	close(done)
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+	if err != nil && (ctx.Err() != nil || closed) {
+		// Whoever asked went away, or the plugin is ending: that says
+		// nothing of agy, which may be asked again at once, with what
+		// turns used still counted.
 		r.mu.Lock()
 		r.running = false
 		r.spent += spent
 		r.mu.Unlock()
-		return nil, ctx.Err()
+		return nil, context.Cause(stoppable)
 	}
 	var windows []*apppb.LimitWindow
 	if err == nil {
@@ -106,6 +120,24 @@ func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 	r.running, r.next = false, time.Now().Add(every)
 	r.mu.Unlock()
 	return windows, nil
+}
+
+// Close ends a read under way, agy with what it started, waiting a little
+// for it to go, and starts no more: the plugin is ending, and an agy left
+// running would outlive it.
+func (r *Reader) Close() {
+	r.mu.Lock()
+	r.closed = true
+	stop, done := r.stop, r.done
+	r.mu.Unlock()
+	if stop == nil {
+		return
+	}
+	stop()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
 }
 
 // fail ends a run that read nothing, holding the next off for wait, and
