@@ -135,7 +135,7 @@ func (a *Agent) adoptOne(ctx context.Context, socket string) {
 		return
 	}
 	a.mu.Lock()
-	if a.closing || a.procs[k.Session] != nil || len(a.procs) >= maxProcesses {
+	if a.closing || a.procs[k.Session] != nil || len(a.procs) >= maxWorking {
 		a.mu.Unlock()
 		h.Release()
 		return

@@ -21,9 +21,14 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 )
 
-// maxProcesses bounds how many Claude Code children run at once; idle ones
-// are closed first to make room. A variable for tests.
-var maxProcesses = 16
+// maxProcesses bounds how many Claude Code children are kept: past it, one
+// at rest is closed to make room for another. maxWorking bounds them while
+// none is at rest, as each may be working on a turn or in the background.
+// Variables for tests.
+var (
+	maxProcesses = 32
+	maxWorking   = 128
+)
 
 // errCarriesWork refuses a turn with another effort or provider than
 // those of a Claude Code an earlier Node left with work not known done,
@@ -311,7 +316,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			evict = a.procs[evictID]
 			evict.busy, evict.ending = true, make(chan struct{})
 		}
-		if evict == nil {
+		if evict == nil && len(a.procs) >= maxWorking {
 			a.mu.Unlock()
 			return nil, nil, errNoRoom
 		}

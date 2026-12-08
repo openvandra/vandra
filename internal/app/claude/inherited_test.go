@@ -181,8 +181,8 @@ func TestAReattachedProcessIsKeptAsTakenOn(t *testing.T) {
 // Room is never made by ending a process whose work is not known done:
 // the turn needing it fails, and the process goes on.
 func TestNoRoomIsMadeFromWorkNotKnownDone(t *testing.T) {
-	defer func(n int) { maxProcesses = n }(maxProcesses)
-	maxProcesses = 1
+	defer func(n, w int) { maxProcesses, maxWorking = n, w }(maxProcesses, maxWorking)
+	maxProcesses, maxWorking = 1, 1
 	retireAt(t, time.Hour, time.Hour)
 	h := heldHarness(t)
 	h.agent.PruneAround(func(string) (bool, bool) { return false, false })
@@ -193,6 +193,28 @@ func TestNoRoomIsMadeFromWorkNotKnownDone(t *testing.T) {
 		t.Fatalf("ended with %v", err)
 	}
 	if !aliveProc(h.agent, sid) {
+		t.Fatal("ended to make room")
+	}
+}
+
+// Past the processes kept, a turn still starts while every one may be
+// working, up to the bound on those working; none is ended for it.
+func TestTurnsStartPastTheKeptWhileAllMayWork(t *testing.T) {
+	defer func(n, w int) { maxProcesses, maxWorking = n, w }(maxProcesses, maxWorking)
+	maxProcesses, maxWorking = 1, 2
+	retireAt(t, time.Hour, time.Hour)
+	h := heldHarness(t)
+	h.agent.PruneAround(func(string) (bool, bool) { return false, false })
+	if _, err := h.turn(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-h.turnOn(ctx(t), otherSid, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-h.turnOn(ctx(t), thirdSid, "hello"); !errors.Is(err, errNoRoom) {
+		t.Fatalf("ended with %v", err)
+	}
+	if !aliveProc(h.agent, sid) || !aliveProc(h.agent, otherSid) {
 		t.Fatal("ended to make room")
 	}
 }
