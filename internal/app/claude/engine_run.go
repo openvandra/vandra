@@ -21,12 +21,13 @@ const endGrace = 5 * time.Second
 // run is a Claude Code answering one bridged conversation; conv is
 // touched only by the request that holds it busy.
 type run struct {
-	// claude is the Claude Code session answering; seeded, the copy of
-	// its caller's record it was forked from, until it answered.
+	// claude is the Claude Code session answering, in work, the folder of
+	// its conversation's key, with its transcript in project; dir is the
+	// run's own.
 	claude        string
-	seeded        string
 	p             *process
 	dir           string
+	work          string
 	project       string
 	cleanup       func()
 	frames        <-chan frame
@@ -41,8 +42,13 @@ type run struct {
 	settings string
 	model    string
 	// tools are the requester's names for the tools offered, by the name
-	// Claude Code offers each under.
+	// Claude Code offers each under; offered are those tools, defs their
+	// definitions' digests by the requester's names, base the settings but
+	// for the tools.
 	tools   map[string]string
+	offered []app.Tool
+	defs    map[string]string
+	base    string
 	windows *bridgeconv.Windows
 	// unclosed is set while Claude Code may still close a turn the model
 	// finished: its closing is not the next answer's.
@@ -50,21 +56,6 @@ type run struct {
 
 	conv    bridgeconv.Conversation
 	parking bridgeconv.Parking
-
-	// records, where its caller keeps them, are its records, the run's own
-	// given with each answer; sent is how much of it was given; unkept
-	// says no more is.
-	records app.RecordStore
-	sent    int64
-	unkept  bool
-	// said is the id of the model's last message, lastBlock the index of
-	// its last block.
-	said      string
-	lastBlock int
-	// work is the run's working directory, removed with it, where it is
-	// not dir; linked says project links to dir.
-	work   string
-	linked bool
 }
 
 func imageBlock(img *apppb.BridgeImage) map[string]any {
@@ -89,6 +80,11 @@ func (r *run) give(in bridgeconv.Input) error {
 			content = append(content, map[string]any{"type": "text", "text": part.Text})
 		}
 	}
+	return r.send(content)
+}
+
+// send gives Claude Code a message from the user.
+func (r *run) send(content []any) error {
 	return r.p.send(map[string]any{
 		"type": "user", "uuid": newID(), "session_id": "", "parent_tool_use_id": nil,
 		"message": map[string]any{"role": "user", "content": content},
@@ -102,23 +98,15 @@ func (r *run) Close()                         { r.close() }
 
 func (r *run) close() {
 	r.closeOnce.Do(func() {
-		// Nothing of the run outlives it: its caller keeps its record.
+		// Nothing of the run outlives it: its requests say the conversation.
 		if r.p != nil {
 			r.cancel()
 			r.stopListening()
 			r.p.kill()
 			r.stopServing()
 		}
-		if r.linked {
-			_ = os.Remove(r.project)
-		} else if r.project != "" {
-			_ = os.RemoveAll(r.project)
-		}
 		if r.dir != "" {
 			_ = os.RemoveAll(r.dir)
-		}
-		if r.work != "" && r.work != r.dir {
-			_ = os.RemoveAll(r.work)
 		}
 		if r.cleanup != nil {
 			r.cleanup()

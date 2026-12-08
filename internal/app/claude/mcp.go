@@ -23,6 +23,9 @@ type mcpServer struct {
 	waiting  []waitingCall
 	replies  chan mcpResponse
 	overflow sync.Once
+	// listed is closed once Claude Code has listed the tools offered
+	// since they last changed.
+	listed chan struct{}
 }
 
 type mcpTurn struct {

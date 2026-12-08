@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
-	osuser "os/user"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -101,234 +101,237 @@ func TestRealEngineExcludesHostConfiguration(t *testing.T) {
 	}
 }
 
-// realEnv has a real Claude Code, run by a test, use home and config only,
-// and a fake model at url with a synthetic key: never an account.
-func realEnv(t *testing.T, home, config, url string) {
-	for key, value := range map[string]string{
-		"HOME": home, "CLAUDE_CONFIG_DIR": config,
-		"ANTHROPIC_API_KEY": "synthetic-key", "ANTHROPIC_BASE_URL": url,
-		"ANTHROPIC_MODEL": "claude-fake", "ANTHROPIC_SMALL_FAST_MODEL": "claude-fake",
-		"DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
-	} {
-		t.Setenv(key, value)
+// callerB is another session of callerA's Node.
+var callerB = app.BridgeCaller{Node: "node-a", Session: "session-b"}
+
+// sameRequest tells whether a and b had the model read the same, byte for
+// byte: all but the request's metadata, which names its session.
+func sameRequest(a, b fakemodel.AnthropicRequest) bool {
+	strip := func(body []byte) []byte {
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal(body, &m)
+		delete(m, "metadata")
+		out, _ := json.Marshal(m)
+		return out
+	}
+	return bytes.Equal(strip(a.Body), strip(b.Body))
+}
+
+func thinking(text, signature string) *apppb.BridgeItem {
+	return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Thinking{Thinking: &apppb.BridgeThinking{Text: text, Signature: signature}}}
+}
+
+// requestsWith are the model's requests that read marker.
+func requestsWith(model *fakemodel.Anthropic, marker string) []fakemodel.AnthropicRequest {
+	var got []fakemodel.AnthropicRequest
+	for _, r := range model.Requests() {
+		if bytes.Contains(r.Body, []byte(marker)) {
+			got = append(got, r)
+		}
+	}
+	return got
+}
+
+// A conversation goes on in its run, each request reading what the one
+// before read; a run started anew (the engine having restarted, or on
+// another engine of the same caller) is given the conversation from the
+// request alone, and has the model read what a run that went on all along
+// would have, byte for byte: images, thinking and tool calls too.
+func TestRealEngineGoesOnAndStartsAnewAlike(t *testing.T) {
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		if len(r.ToolResults()) == 0 && strings.Contains(r.LastUserText(), "use the tool") {
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Thinking("plan"), fakemodel.Text("calling"), fakemodel.ToolUse("toolu_01", "echo", map[string]any{"say": "hi"})}}
+		}
+		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Thinking("thought"), fakemodel.Text("ok")}}
+	})
+	a := newRealEngine(t, model.URL())
+	turn := func(e *Agent, items []*apppb.BridgeItem) answer {
+		return serve(t, e, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool})
+	}
+	pixel := &apppb.BridgeImage{MediaType: "image/png", Data: syntheticPNG}
+	items := []*apppb.BridgeItem{user("GOES_ON look"), {Kind: &apppb.BridgeItem_Image{Image: pixel}}}
+	turn(a, items)
+	items = append(items, thinking("thought", "sig"), assistant("ok"), user("please use the tool"))
+	called := turn(a, items)
+	c := called.calls[0]
+	items = append(items, thinking("plan", "sig"), assistant("calling"), call(c), result(c.GetId(), "echoed"))
+	turn(a, items)
+	items = append(items, thinking("thought", "sig"), assistant("ok"), user("and now"))
+	turn(a, items)
+	live := requestsWith(model, "GOES_ON")
+	if len(live) != 4 {
+		t.Fatalf("%d requests", len(live))
+	}
+	reads := modelReads(t, model, "GOES_ON")
+	for i := 1; i < len(reads); i++ {
+		if !goesOn(reads[i-1], reads[i], len(reads[i-1].messages)) {
+			t.Fatalf("request %d does not go on:\n%q\n%q", i, reads[i-1].messages, reads[i].messages)
+		}
+	}
+	// The engine restarts: each request of the conversation, started anew,
+	// has the model read what it read going on.
+	a.closeAllRuns()
+	for i, again := range []int{1, 3} {
+		r := &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
+		history := map[int][]*apppb.BridgeItem{1: items[:5], 3: items}[again]
+		turn(r, history)
+		r.Close()
+		got := requestsWith(model, "GOES_ON")
+		if !sameRequest(got[len(got)-1], live[again]) {
+			t.Fatalf("restart %d: request %d read otherwise:\n%s\n%s", i, again, live[again].Body, got[len(got)-1].Body)
+		}
+	}
+	// Another engine, of the same caller, alike.
+	b := newRealEngine(t, model.URL())
+	turn(b, items)
+	got := requestsWith(model, "GOES_ON")
+	if !sameRequest(got[len(got)-1], live[3]) {
+		t.Fatalf("another engine read otherwise:\n%s\n%s", live[3].Body, got[len(got)-1].Body)
 	}
 }
 
-// What a real Claude Code sends its model goes on from what it sent
-// before, its system, tools and parameters the same, across tool calls,
-// across its run ending between turns, to make room, across the engine
-// ending altogether, as an Exit restarting does, and across the caller
-// going to another engine on another machine and back: each goes on from
-// the record the caller keeps, which names nothing of either machine.
-func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
-	realHome, _ := os.UserHomeDir()
-	host, _ := os.Hostname()
-	me, _ := osuser.Current()
+// A request the requester gave up on while the model answered, retried,
+// has the model read the same; so does one that ends on tool results, up
+// to them, Claude Code then asked on from there.
+func TestRealEngineRetriesReadAlike(t *testing.T) {
+	hold := make(chan struct{})
+	asked := make(chan struct{}, 8)
+	held := 0
 	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
-		if len(r.ToolResults()) != 0 {
-			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Thinking("synthetic thought"), fakemodel.Text("got it")}}
+		if strings.Contains(r.LastUserText(), "slow") && held == 0 {
+			held++
+			asked <- struct{}{}
+			<-hold
 		}
-		if strings.Contains(r.LastUserText(), "use the tool") {
+		if len(r.ToolResults()) == 0 && strings.Contains(r.LastUserText(), "use the tool") {
 			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("calling"), fakemodel.ToolUse("toolu_01", "echo", map[string]any{"say": "hi"})}}
 		}
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 	})
-	// Each engine its own machine: its own home, Claude Code configuration
-	// and engine folder.
-	type machine struct {
-		agent        *Agent
-		home, config string
+	defer close(hold)
+	a := newRealEngine(t, model.URL())
+	turn := &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: []*apppb.BridgeItem{
+		user("RETRIED first"), assistant("ok"), user("slow, please"),
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- a.Serve(ctx, callerA, nil, turn, func(*apppb.BridgeEvent) error { return nil }) }()
+	select {
+	case <-asked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the model was not asked")
 	}
-	newMachine := func() *machine {
-		home := t.TempDir()
-		config := filepath.Join(home, ".claude")
-		m := &machine{&Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}, home, config}
-		t.Cleanup(func() { m.agent.Close() })
-		return m
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("the request given up on was answered")
 	}
-	a, b := newMachine(), newMachine()
-	k := newKeeper(t)
-	turn := func(m *machine, items []*apppb.BridgeItem) answer {
-		realEnv(t, m.home, m.config, model.URL())
-		return serveAs(t, m.agent, k.caller(callerA), &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool})
+	if got := serve(t, a, turn); got.text != "ok" {
+		t.Fatalf("the retried request: %+v", got)
 	}
-	pixel := &apppb.BridgeImage{MediaType: "image/png", Data: syntheticPNG}
-	items := []*apppb.BridgeItem{user("look"), {Kind: &apppb.BridgeItem_Image{Image: pixel}}, user("please use the tool")}
-	first := turn(a, items)
-	if len(first.calls) != 1 {
-		t.Fatalf("first answer %+v", first)
-	}
-	c := first.calls[0]
-	items = append(items, assistant(first.text), call(c), &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{
-		CallId: c.GetId(), Text: "echoed", Images: []*apppb.BridgeImage{pixel},
-	}}})
-	second := turn(a, items)
-	// Another conversation, with one run at a time, ends this one's.
-	a.agent.bridgeRuns().Max = 1
-	serve(t, a.agent, &apppb.BridgeTurn{Conversation: "other", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: []*apppb.BridgeItem{user("another")}})
-	items = append(items, assistant(second.text), user("and now"))
-	third := turn(a, items)
-	a.agent.closeAllRuns()
-	a.agent = &Agent{Command: "claude", Projects: a.agent.Projects, Engine: a.agent.Engine}
-	items = append(items, assistant(third.text), user("and then"))
-	fourth := turn(a, items)
-	items = append(items, assistant(fourth.text), user("and elsewhere"))
-	fifth := turn(b, items)
-	items = append(items, assistant(fifth.text), user("and back"))
-	turn(a, items)
-
-	kept := 0
-	if err := filepath.WalkDir(k.store.Root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || filepath.Ext(path) != ".data" {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		kept++
-		// The test's own temporary folders, the engines' among them, not
-		// the system's: the neutral folder lies there on Linux.
-		for _, name := range []string{realHome, a.home, b.home, a.agent.Engine, b.agent.Engine, filepath.Dir(a.home), host, "/" + me.Username + "/"} {
-			if name != "" && bytes.Contains(data, []byte(name)) {
-				t.Errorf("the record kept names %q of an engine's machine", name)
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if kept != 1 {
-		t.Fatalf("%d records kept", kept)
+	reqs := requestsWith(model, "RETRIED")
+	if len(reqs) != 2 || !sameRequest(reqs[0], reqs[1]) {
+		t.Fatalf("the retried request read otherwise: %d requests", len(reqs))
 	}
 
-	type read struct {
-		System, Tools, Thinking json.RawMessage
-		Model                   string
-		Messages                []struct {
-			Role    string
-			Content json.RawMessage
-		}
+	// Ending on tool results: up to them, as the run that called went on.
+	items := []*apppb.BridgeItem{user("RESULTS please use the tool")}
+	called := serveAs(t, a, callerB, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: items})
+	c := called.calls[0]
+	items = append(items, assistant("calling"), call(c), result(c.GetId(), "echoed"))
+	results := &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: items}
+	serveAs(t, a, callerB, results)
+	a.closeAllRuns()
+	r := &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
+	defer r.Close()
+	if got := serveAs(t, r, callerB, results); got.text != "ok" {
+		t.Fatalf("results told anew: %+v", got)
 	}
-	var prev []string
-	var prevRead read
-	var requests []fakemodel.AnthropicRequest
-	for _, req := range model.Requests() {
-		if bytes.Contains(req.Body, []byte("please use the tool")) {
-			requests = append(requests, req)
-		}
-	}
-	if len(requests) != 6 {
-		t.Fatalf("%d model requests", len(requests))
-	}
-	for i, req := range requests {
-		var r read
-		if err := json.Unmarshal(req.Body, &r); err != nil {
-			t.Fatal(err)
-		}
-		var msgs []string
-		for _, m := range r.Messages {
-			msgs = append(msgs, m.Role+" "+readContent(m.Content))
-		}
-		if i > 0 && (len(msgs) <= len(prev) || !slices.Equal(msgs[:len(prev)], prev) ||
-			!bytes.Equal(r.System, prevRead.System) || !bytes.Equal(r.Tools, prevRead.Tools) ||
-			!bytes.Equal(r.Thinking, prevRead.Thinking) || r.Model != prevRead.Model) {
-			t.Fatalf("request %d does not go on from the one before:\n%q\n%q", i, prev, msgs)
-		}
-		prev, prevRead = msgs, r
+	reads := modelReads(t, model, "RESULTS")
+	if len(reads) != 3 || !goesOn(reads[1], reads[2], len(reads[1].messages)) {
+		t.Fatalf("the results' request did not read what it read before:\n%q", reads)
 	}
 }
 
-// readContent is content as the model reads it: a string is one text
-// block, and where Claude Code marks the cache is not what is read.
-func readContent(raw json.RawMessage) string {
-	var blocks []map[string]any
-	if json.Unmarshal(raw, &blocks) != nil {
-		var text string
-		_ = json.Unmarshal(raw, &text)
-		blocks = []map[string]any{{"type": "text", "text": text}}
+// A side request of the conversation that does not go on from its run,
+// as a compaction carrying the conversation, runs beside it: the main run
+// goes on undisturbed, and the side request reads what the main one read
+// up to where it parts from it.
+func TestRealEngineRunsASideRequestBesideTheMain(t *testing.T) {
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("answer to " + r.LastUserText())}}
+	})
+	a := newRealEngine(t, model.URL())
+	turn := func(items []*apppb.BridgeItem) answer {
+		return serve(t, a, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: items})
 	}
-	for _, b := range blocks {
-		delete(b, "cache_control")
+	main := []*apppb.BridgeItem{user("SIDE main task")}
+	one := turn(main)
+	main = append(main, assistant(one.text), user("next"))
+	two := turn(main)
+	side := append(slices.Clone(main[:2]), user("summarize the conversation"))
+	turn(side)
+	turn(side)
+	main = append(main, assistant(two.text), user("and on"))
+	turn(main)
+	reads := modelReads(t, model, "SIDE")
+	if len(reads) != 5 {
+		t.Fatalf("%d requests", len(reads))
 	}
-	out, _ := json.Marshal(blocks)
-	return string(out)
+	mainOne, mainTwo, sideOne, sideAgain, mainThree := reads[0], reads[1], reads[2], reads[3], reads[4]
+	if !goesOn(mainTwo, mainThree, len(mainTwo.messages)) {
+		t.Fatalf("the main run was disturbed:\n%q\n%q", mainTwo.messages, mainThree.messages)
+	}
+	if !goesOn(mainOne, sideOne, len(mainOne.messages)) || !slices.Equal(sideOne.messages, sideAgain.messages) {
+		t.Fatalf("the side request read otherwise:\n%q\n%q\n%q", mainOne.messages, sideOne.messages, sideAgain.messages)
+	}
 }
 
-// syntheticPNG is a one-pixel image.
-var syntheticPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
-
-// A conversation seeded from its caller's own Claude Code record goes on,
-// after its run ends, on another engine from the record the caller keeps,
-// its model reading what it read before.
-func TestRealEngineResumesASeededConversationElsewhere(t *testing.T) {
-	model := fakemodel.NewAnthropic(t, func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+// A conversation is its caller's and session's alone: another session's,
+// of the same name, has a run, a folder and a session of its own, and
+// never reaches the first's.
+func TestRealEngineKeepsCallersApart(t *testing.T) {
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 	})
-	const seedSession = "0f8fad5b-d9cb-469f-a165-70867728950e"
-	head := `"isSidechain":false,"userType":"external","entrypoint":"cli","cwd":"/home/someone/project","sessionId":"` + seedSession + `","version":"2.1.327","gitBranch":"main","timestamp":"2026-01-01T00:00:00Z"`
-	seed := `{"parentUuid":null,` + head + `,"type":"user","uuid":"a0000000-0000-4000-8000-000000000001","promptId":"p","permissionMode":"default","message":{"role":"user","content":"SEED_QUESTION"}}` + "\n" +
-		`{"parentUuid":"a0000000-0000-4000-8000-000000000001",` + head + `,"type":"assistant","uuid":"a0000000-0000-4000-8000-000000000002","message":{"id":"msg_seed","type":"message","role":"assistant","model":"claude-fake","content":[{"type":"text","text":"SEED_ANSWER"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":2}}}` + "\n"
-	k := newKeeper(t)
-	caller := k.caller(callerA)
-	caller.Seed = func(context.Context) (*apppb.BridgeSeed, error) {
-		return &apppb.BridgeSeed{Agent: "claude", Record: []byte(seed), Whole: true}, nil
+	a := newRealEngine(t, model.URL())
+	turn := func(by app.BridgeCaller, items []*apppb.BridgeItem) {
+		serveAs(t, a, by, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items})
 	}
-	type machine struct {
-		agent        *Agent
-		home, config string
+	turn(callerA, []*apppb.BridgeItem{user("APART first of a")})
+	other := app.BridgeCaller{Node: "node-b", Session: callerA.Session}
+	for _, by := range []app.BridgeCaller{callerB, other} {
+		turn(by, []*apppb.BridgeItem{user("APART first of another")})
 	}
-	newMachine := func() *machine {
-		home := t.TempDir()
-		config := filepath.Join(home, ".claude")
-		m := &machine{&Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}, home, config}
-		t.Cleanup(func() { m.agent.Close() })
-		return m
+	turn(callerA, []*apppb.BridgeItem{user("APART first of a"), assistant("ok"), user("APART second of a")})
+	keys := map[string]bool{}
+	for _, by := range []app.BridgeCaller{callerA, callerB, other} {
+		keys[runKey(by, &apppb.BridgeTurn{Conversation: "c"})] = true
 	}
-	a, b := newMachine(), newMachine()
-	turn := func(m *machine, items []*apppb.BridgeItem) answer {
-		realEnv(t, m.home, m.config, model.URL())
-		return serveAs(t, m.agent, caller, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items})
+	if len(keys) != 3 {
+		t.Fatal("callers share a key")
 	}
-	items := []*apppb.BridgeItem{user("SEED_QUESTION"), assistant("SEED_ANSWER"), user("and now")}
-	first := turn(a, items)
-	a.agent.closeAllRuns()
-	items = append(items, assistant(first.text), user("and elsewhere"))
-	turn(b, items)
-
-	var reads [][]string
-	for _, req := range model.Requests() {
-		if !bytes.Contains(req.Body, []byte("SEED_QUESTION")) {
-			continue
+	a.mu.Lock()
+	folders := len(a.engineFolders)
+	a.mu.Unlock()
+	if folders != 3 {
+		t.Fatalf("%d folders for three callers", folders)
+	}
+	reads := modelReads(t, model, "APART")
+	first, last := reads[0], reads[len(reads)-1]
+	if !goesOn(first, last, len(first.messages)) || strings.Contains(strings.Join(last.messages, ""), "another") {
+		t.Fatalf("a caller's conversation reached another's:\n%q\n%q", first.messages, last.messages)
+	}
+	for _, r := range reads[1:3] {
+		if r.messages[1] == first.messages[1] {
+			t.Fatal("another caller's run works in the first's folder")
 		}
-		var r struct {
-			Messages []struct {
-				Role    string
-				Content json.RawMessage
-			}
-		}
-		if err := json.Unmarshal(req.Body, &r); err != nil {
-			t.Fatal(err)
-		}
-		var msgs []string
-		for _, m := range r.Messages {
-			msgs = append(msgs, m.Role+" "+readContent(m.Content))
-		}
-		reads = append(reads, msgs)
-	}
-	if len(reads) != 2 || bytes.Contains([]byte(reads[0][0]), []byte("conversation_so_far")) {
-		t.Fatalf("model requests: %q", reads)
-	}
-	if len(reads[1]) <= len(reads[0]) || !slices.Equal(reads[1][:len(reads[0])], reads[0]) {
-		t.Fatalf("the seeded conversation did not go on from its record:\n%q\n%q", reads[0], reads[1])
 	}
 }
 
 // A long final answer after thinking, streamed slowly, reaches the caller
-// whole, stop and all, before its record is kept, as one going on to a
-// tool call reaches it whole: the record is kept here only once the
-// caller has the stop, as over a link too slow to keep it sooner.
-func TestRealEngineSendsALongAnswerWholeBeforeItsRecord(t *testing.T) {
+// whole, stop and all, as one going on to a tool call does, with nothing
+// after its stop.
+func TestRealEngineSendsALongAnswerWhole(t *testing.T) {
 	long := strings.Repeat("synthetic words of a long answer. ", 500)
 	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 		blocks := []fakemodel.Block{fakemodel.Thinking(""), fakemodel.Text(long)}
@@ -337,20 +340,12 @@ func TestRealEngineSendsALongAnswerWholeBeforeItsRecord(t *testing.T) {
 		}
 		return fakemodel.AnthropicReply{Blocks: blocks, Pieces: 200, Pace: 50 * time.Millisecond}
 	})
-	home := t.TempDir()
-	config := filepath.Join(home, ".claude")
-	realEnv(t, home, config, model.URL())
-	a := &Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}
-	t.Cleanup(a.Close)
-	k := newKeeper(t)
+	a := newRealEngine(t, model.URL())
 	ask := func(items []*apppb.BridgeItem) answer {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		var got answer
-		caller := k.caller(callerA)
-		stopped := make(chan struct{})
-		caller.Records = gatedRecords{caller.Records, stopped}
-		err := a.Serve(ctx, caller, nil, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool},
+		err := a.Serve(ctx, callerA, nil, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items, Tools: echoTool},
 			func(e *apppb.BridgeEvent) error {
 				if got.stop != 0 {
 					t.Errorf("%v after the stop", e)
@@ -362,7 +357,6 @@ func TestRealEngineSendsALongAnswerWholeBeforeItsRecord(t *testing.T) {
 					got.calls = append(got.calls, k.Call)
 				case *apppb.BridgeEvent_Stop:
 					got.stop = k.Stop.GetReason()
-					close(stopped)
 				case *apppb.BridgeEvent_Error:
 					t.Errorf("failed: %v", k.Error)
 				}
@@ -382,9 +376,5 @@ func TestRealEngineSendsALongAnswerWholeBeforeItsRecord(t *testing.T) {
 	second := ask(items)
 	if second.text != long || second.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END {
 		t.Fatalf("final answer: %d of %d bytes, stop %v", len(second.text), len(long), second.stop)
-	}
-	heads, err := k.caller(callerA).Records.Recall(context.Background(), &apppb.BridgeRecall{})
-	if err != nil || len(heads.GetRecords()) != 1 {
-		t.Fatalf("records kept: %v, %v", heads, err)
 	}
 }

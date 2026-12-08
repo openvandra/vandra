@@ -1,0 +1,208 @@
+package claude
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+// goOn asks Claude Code on from results it took as recorded.
+const goOn = "Continue from the tool results above."
+
+// startRun starts a Claude Code for turn's conversation, of key: anew for
+// its first message, else resuming a transcript written from the
+// conversation so far, in the key's folder, as the key's session or, beside
+// a run alive in it, a session of its own.
+func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string) (*run, bridgeconv.Input, error) {
+	r := &run{model: model, windows: &a.windows, settings: settings}
+	fail := func(err error) (*run, bridgeconv.Input, error) {
+		r.close()
+		return nil, bridgeconv.Input{}, err
+	}
+	history, input, ok := r.conv.Resume(turn)
+	if !ok {
+		return nil, input, &bridgeconv.Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, Msg: "the conversation does not end on a message or on the results of its last calls"}
+	}
+	if err := bridgeconv.Fits(bridgeconv.EstimateItems(turn.GetItems()), a.windows.Of(model)); err != nil {
+		return nil, input, err
+	}
+	root, err := engineWorkRoot()
+	if err != nil {
+		return nil, input, err
+	}
+	a.mu.Lock()
+	a.sweepEngine(root)
+	if a.Engine != "" {
+		err = os.MkdirAll(a.Engine, 0o700)
+	}
+	if err == nil {
+		// The run's own: its system prompt.
+		r.dir, err = os.MkdirTemp(a.Engine, "vandra-bridge-")
+	}
+	a.mu.Unlock()
+	if err != nil {
+		return fail(err)
+	}
+	r.work = filepath.Join(root, key)
+	r.project = filepath.Join(a.Projects, projectFolder(r.work))
+	if err := a.holdWork(r, key, bridgeconv.Digest(history)); err != nil {
+		return fail(err)
+	}
+	resumed := len(history) != 0
+	if input.Answers != nil {
+		// Results of calls this run did not make: Claude Code takes them
+		// only as recorded, and is asked on from there by a message.
+		for _, id := range r.conv.Pending() {
+			ans := input.Answers[id]
+			history = append(history, &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: id, Text: ans.Text, Images: ans.Images, Error: ans.Failed}}})
+		}
+		input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
+	}
+	if resumed {
+		o, err := a.openingFor(ctx, p, model, root)
+		if err != nil {
+			slog.Warn("bridge opening not learned", "agent", "claude", "error", err)
+		}
+		data, err := transcript(transcriptOf{history: history, session: r.claude, work: r.work, opening: o,
+			name: engineToolName, model: turn.GetModel(), day: today()})
+		if err == nil {
+			err = os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600)
+		}
+		if err != nil {
+			return fail(err)
+		}
+	}
+	body, appended := engineSystem(turn.GetSystem())
+	system := filepath.Join(r.dir, ".system")
+	if err := os.WriteFile(system, []byte(body), 0o600); err != nil {
+		return fail(err)
+	}
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	socket, err := a.socket("bridge/" + hex.EncodeToString(b))
+	if err != nil {
+		return fail(err)
+	}
+	r.offers(turn)
+	env, err := providerEnv(os.Environ(), p)
+	if err != nil {
+		return fail(err)
+	}
+	// No bound of the requester's on the answer: its Claude Code assumes
+	// one for a model it knows only by name, as "opus", where this Claude
+	// Code knows the model's own, as a session of its own would use.
+	env = append(settingsEnv(env), engineVars...)
+	// Its own temporary files, the images it is given among them, which it
+	// names to the model by their paths, in the key's folder: named alike
+	// for each run of the key's session, and removed with its runs.
+	env = append(env, "CLAUDE_CODE_TMPDIR="+r.work)
+	// Within this process: a run ends with the Node, its requester's
+	// conversation going on in another from what its requests say.
+	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, resumed, nil), env, r.work, r.offered, true)
+	if err != nil {
+		return fail(err)
+	}
+	r.p = proc
+	r.frames, _, _, r.stopListening = proc.listen()
+	runCtx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	r.stopServing = proc.serve(runCtx, &engineOutput{r: r}, nil)
+	return r, input, nil
+}
+
+// holdWork holds for r the key's folder, made anew for the first run in
+// it, with its project folder among the user's, and a session: the key's,
+// or beside a run alive in it, one of the history given, digested.
+func (a *Agent) holdWork(r *run, key, history string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.engineFolders == nil {
+		a.engineFolders, a.engineSessions = map[string]int{}, map[string]bool{}
+	}
+	project := filepath.Base(r.project)
+	if a.engineFolders[project] == 0 {
+		for _, dir := range []string{r.work, r.project} {
+			// Nothing a process that ended without closing its runs left.
+			if err := os.RemoveAll(dir); err != nil {
+				return err
+			}
+		}
+		if _, err := engineWork(filepath.Dir(r.work), key); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(r.project, 0o700); err != nil {
+			return err
+		}
+	}
+	session := key
+	if a.engineSessions[session] {
+		session = sideSession(key, history)
+	}
+	if a.engineSessions[session] {
+		session = newID()
+	}
+	a.engineFolders[project]++
+	a.engineSessions[session] = true
+	r.claude = session
+	r.cleanup = func() { a.releaseWork(r) }
+	return nil
+}
+
+// releaseWork lets go of what holdWork held for r, removing what r left in
+// the key's folder and project folder, and both with the last run in them.
+func (a *Agent) releaseWork(r *run) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	project := filepath.Base(r.project)
+	delete(a.engineSessions, r.claude)
+	if a.engineFolders[project]--; a.engineFolders[project] > 0 {
+		_ = os.Remove(filepath.Join(r.project, r.claude+".jsonl"))
+		_ = os.RemoveAll(filepath.Join(r.project, r.claude))
+		if tmp, err := filepath.Glob(filepath.Join(r.work, "claude-*", "*", r.claude)); err == nil {
+			for _, dir := range tmp {
+				_ = os.RemoveAll(dir)
+			}
+		}
+	} else {
+		delete(a.engineFolders, project)
+		_ = os.RemoveAll(r.project)
+		_ = os.RemoveAll(r.work)
+	}
+	if a.Engine != "" {
+		_ = os.Remove(a.Engine) // Only once empty.
+	}
+}
+
+// sweepEngine removes, once, what a process that ended without closing
+// its runs left: their own folders, and their project folders among the
+// user's, which hold the conversations they were given.
+func (a *Agent) sweepEngine(root string) {
+	if a.engineSwept {
+		return
+	}
+	a.engineSwept = true
+	if a.Engine != "" {
+		if left, err := filepath.Glob(filepath.Join(a.Engine, "vandra-bridge-*")); err == nil {
+			for _, dir := range left {
+				_ = os.RemoveAll(dir)
+			}
+		}
+	}
+	prefix := projectFolder(root) + "-"
+	if entries, err := os.ReadDir(a.Projects); err == nil {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), prefix) || e.Type()&fs.ModeSymlink != 0 && strings.HasPrefix(e.Name(), projectFolder(a.Engine)) {
+				_ = os.RemoveAll(filepath.Join(a.Projects, e.Name()))
+			}
+		}
+	}
+}

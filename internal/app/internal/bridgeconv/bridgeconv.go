@@ -269,6 +269,33 @@ func (c *Conversation) Start(turn *apppb.BridgeTurn) Input {
 	return in
 }
 
+// Resume is what a run that takes turn's conversation so far as its own
+// history is given: that history, then what the requester added since, a
+// message or the results of the calls the history ends on, as a run that
+// went on from there would be given it. ok is false for a turn that adds
+// neither.
+func (c *Conversation) Resume(turn *apppb.BridgeTurn) (history []*apppb.BridgeItem, in Input, ok bool) {
+	history, tail := split(turn.GetItems())
+	*c = Conversation{digest: ownDigest(history), calls: callIDs(history)}
+	if slices.ContainsFunc(tail, func(it *apppb.BridgeItem) bool { return it.GetResult() != nil }) {
+		c.pending = callIDs(lastSaid(history))
+	}
+	in, ok = c.Follows(turn)
+	return history, in, ok
+}
+
+// lastSaid is what the model said last in history: its last message.
+func lastSaid(history []*apppb.BridgeItem) []*apppb.BridgeItem {
+	i := len(history)
+	for i > 0 && said(history[i-1]) {
+		i--
+	}
+	return history[i:]
+}
+
+// Digest digests the requester's own items: alike for the same history.
+func Digest(items []*apppb.BridgeItem) string { return ownDigest(items) }
+
 // Served records turn as answered, with the calls emitted, up to stop.
 func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop apppb.BridgeStopReason) {
 	c.digest = ownDigest(turn.GetItems())

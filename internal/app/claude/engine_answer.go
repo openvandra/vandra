@@ -132,7 +132,7 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 		a.observe(f.Limits)
 	case "result":
 		if f.Turns != nil && *f.Turns == 0 && !f.IsError && f.Result == "" && !a.started {
-			// Not this message's turn: resuming a record whose background
+			// Not this message's turn: resuming a transcript whose background
 			// tasks never finished, Claude Code first closes one of its
 			// own for their notices, without asking the model.
 			return 0, nil
@@ -196,7 +196,6 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 	switch ev.Type {
 	case "message_start":
 		a.started, a.reason = true, ""
-		a.r.said, a.r.lastBlock = ev.Message.ID, 0
 		clear(a.blocks)
 		a.usage.Input, a.usage.CacheRead, a.usage.CacheWrite = 0, 0, 0
 		a.addUsage(ev.Message.Usage)
@@ -208,7 +207,6 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Model{Model: ev.Message.Model}})
 		}
 	case "content_block_start":
-		a.r.lastBlock = max(a.r.lastBlock, ev.Index)
 		if ev.Block.Type == "tool_use" {
 			a.blocks[ev.Index] = &callBlock{id: ev.Block.ID, name: ev.Block.Name}
 		}
@@ -282,9 +280,6 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		default:
 			a.ended = apppb.BridgeStopReason_BRIDGE_STOP_REASON_END
 		}
-		// Told at once, its record kept after: an answer whole is not
-		// held behind giving the caller its record, which over a slow
-		// link takes long enough for the link to fail.
 		return 0, a.stop(a.ended)
 	}
 	return 0, nil

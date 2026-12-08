@@ -131,8 +131,8 @@ func (a *Agent) outside() ([]outside, error) {
 		return nil, err
 	}
 	a.mu.Lock()
-	engines := make(map[string]bool, len(a.engineFolders))
-	for _, id := range a.engineFolders {
+	engines := make(map[string]bool, len(a.engineSessions))
+	for id := range a.engineSessions {
 		engines[id] = true
 	}
 	a.mu.Unlock()

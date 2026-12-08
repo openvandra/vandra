@@ -10,16 +10,15 @@ import (
 	"syscall"
 )
 
-// engineWorkBase is where the runs whose records their callers keep work,
-// one folder each, named for their session, on every machine alike:
-// Claude Code tells the model where it runs, and writes it into the
-// record, so it names nothing of this machine's and is the same wherever
-// the session goes on.
+// engineWorkBase is where runs work, one folder for each conversation's
+// key, on every machine alike: Claude Code tells the model where it runs,
+// so it names nothing of this machine's and is the same wherever the
+// conversation goes on.
 const engineWorkBase = "/tmp/vandra-engine"
 
 // engineWorkRoot is engineWorkBase as Claude Code names it, its links
-// resolved: this user's alone. Held by another, records are not kept,
-// rather than kept naming another folder.
+// resolved: this user's alone. Held by another, no run starts, rather than
+// one working elsewhere.
 func engineWorkRoot() (string, error) {
 	if err := os.Mkdir(engineWorkBase, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", err
@@ -43,11 +42,15 @@ func own(dir string) error {
 	return nil
 }
 
-// engineWork makes the working folder of session under root, this user's
-// alone.
+// engineWork makes the working folder of session under root anew, this
+// user's alone: nothing a run of the session before left, as a process
+// that ended without closing it, is there.
 func engineWork(root, session string) (string, error) {
 	dir := filepath.Join(root, session)
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.RemoveAll(dir); err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", err
 	}
 	return dir, own(dir)

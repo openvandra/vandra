@@ -103,8 +103,15 @@ func (p *process) mcpHandshake(msg mcpMessage) mcpReply {
 	case "notifications/initialized", "notifications/cancelled", "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
-		tools := make([]mcpTool, 0, len(p.mcp.tools))
-		for _, t := range p.mcp.tools {
+		p.mu.Lock()
+		offered := p.mcp.tools
+		if p.mcp.listed != nil {
+			close(p.mcp.listed)
+			p.mcp.listed = nil
+		}
+		p.mu.Unlock()
+		tools := make([]mcpTool, 0, len(offered))
+		for _, t := range offered {
 			schema := t.Schema
 			if len(schema) == 0 {
 				schema = json.RawMessage(`{"type":"object"}`)
