@@ -186,7 +186,9 @@ func TestRealEngineResumesWithWhatTheModelRead(t *testing.T) {
 			return err
 		}
 		kept++
-		for _, name := range []string{realHome, a.home, b.home, os.TempDir(), host, "/" + me.Username + "/"} {
+		// The test's own temporary folders, the engines' among them, not
+		// the system's: the neutral folder lies there on Linux.
+		for _, name := range []string{realHome, a.home, b.home, a.agent.Engine, b.agent.Engine, filepath.Dir(a.home), host, "/" + me.Username + "/"} {
 			if name != "" && bytes.Contains(data, []byte(name)) {
 				t.Errorf("the record kept names %q of an engine's machine", name)
 			}
