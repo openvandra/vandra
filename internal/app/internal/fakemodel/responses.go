@@ -135,5 +135,5 @@ func (s *Responses) respond(w http.ResponseWriter, r *http.Request) {
 		responsesError(w, 500, err.Error())
 		return
 	}
-	encodeReply(responses.Responses, w, req.Stream, resp)
+	encodeReply(responses.Responses, w, req.Stream, resp, pacing{})
 }

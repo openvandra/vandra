@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/Bowl42/modelwire/dialect"
 	"github.com/Bowl42/modelwire/neutral"
@@ -20,9 +21,19 @@ func modelError(api *chatAPI, w http.ResponseWriter, status int, message string)
 	_, _ = w.Write(body)
 }
 
+// pacing streams each part in pieces deltas, pace apart; zero is three,
+// at once.
+type pacing struct {
+	pieces int
+	pace   time.Duration
+}
+
 // encodeReply uses the same encoders as the bridge, with fragmented deltas to
 // exercise the agents' stream handling against a synthetic model.
-func encodeReply(api *chatAPI, w http.ResponseWriter, stream bool, resp *neutral.Response) {
+func encodeReply(api *chatAPI, w http.ResponseWriter, stream bool, resp *neutral.Response, pc pacing) {
+	if pc.pieces == 0 {
+		pc.pieces = 3
+	}
 	opts := dialect.WithResponseLoss("usage_unstated")
 	if !stream {
 		body, _, err := api.EncodeResponse(w.Header(), resp, opts)
@@ -76,7 +87,10 @@ func encodeReply(api *chatAPI, w http.ResponseWriter, stream bool, resp *neutral
 		if !send(neutral.Event{Type: neutral.EventPartStart, Index: i, Part: &start}) {
 			return
 		}
-		for _, s := range chunks(text, 3) {
+		for _, s := range chunks(text, pc.pieces) {
+			if pc.pace > 0 {
+				time.Sleep(pc.pace)
+			}
 			if !send(neutral.Event{Type: neutral.EventDelta, Index: i, Delta: &neutral.Delta{Text: s}}) {
 				return
 			}

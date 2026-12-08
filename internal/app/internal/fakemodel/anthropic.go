@@ -6,6 +6,7 @@ import (
 	"github.com/Bowl42/modelwire/dialect/anthropic"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // AnthropicReply scripts a message or an HTTP error.
@@ -14,6 +15,10 @@ type AnthropicReply struct {
 	StopReason string
 	Status     int
 	Message    string
+	// Pieces is how many deltas each block streams in, Pace how long
+	// before each: a slow answer.
+	Pieces int
+	Pace   time.Duration
 }
 
 // Anthropic serves the Messages API.
@@ -122,7 +127,7 @@ func (a *Anthropic) message(w http.ResponseWriter, r *http.Request, body []byte)
 		anthropicError(w, 500, err.Error())
 		return
 	}
-	encodeReply(anthropic.Messages, w, req.Stream, resp)
+	encodeReply(anthropic.Messages, w, req.Stream, resp, pacing{reply.Pieces, reply.Pace})
 }
 
 func blockWire(b Block) map[string]any {
