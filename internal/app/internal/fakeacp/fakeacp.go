@@ -374,7 +374,8 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 	switch verb {
 	case "mcp":
 		if rest != "list" {
-			a.ask(map[string]any{"sessionId": sid, "toolCall": map[string]any{"toolCallId": "mcp-test", "title": "Run mcp_vandra_" + rest, "kind": "other"}, "options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}})
+			a.ask(map[string]any{"sessionId": sid, "toolCall": map[string]any{"toolCallId": "mcp-test", "title": "MCP Tool " + rest, "kind": "execute",
+				"rawInput": map[string]any{"ServerName": "vandra", "ToolName": rest, "Arguments": map[string]any{}}}, "options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}})
 		}
 		reply, err := runMCP(s.mcp, rest)
 		if err != nil {

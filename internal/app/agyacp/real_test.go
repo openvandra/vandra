@@ -32,16 +32,12 @@ var goOn string
 var notices atomic.Int32
 
 // fakeGemini answers the last user content: "VANDRA-RUN <command>" runs
-// it with run_command, "VANDRA-HANG" never ends, anything else is answered
-// in words; a tool's result is answered "Ran it.". agy's title requests, to
-// a lite model, get a title.
+// it with run_command, "VANDRA-TOOL" calls the Node's synthetic_echo tool,
+// "VANDRA-HANG" never ends, anything else is answered in words; a tool's
+// result is answered "Ran it.". agy's title requests, to a lite model, get
+// a title.
 func fakeGemini(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Tools []struct {
-			FunctionDeclarations []struct {
-				Name string `json:"name"`
-			} `json:"functionDeclarations"`
-		} `json:"tools"`
 		Contents []struct {
 			Role  string `json:"role"`
 			Parts []struct {
@@ -49,6 +45,11 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 				FunctionResponse json.RawMessage `json:"functionResponse"`
 			} `json:"parts"`
 		} `json:"contents"`
+		SystemInstruction struct {
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"systemInstruction"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if !strings.Contains(r.URL.Path, "streamGenerateContent") {
@@ -93,13 +94,16 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 		send([]any{map[string]any{"functionCall": map[string]any{"name": "run_command",
 			"args": map[string]any{"CommandLine": "echo went-on >> " + goOn, "toolSummary": "resume work", "WaitMsBeforeAsync": 2000}}}})
 	case strings.Contains(last, "VANDRA-TOOL"):
-		for _, group := range body.Tools {
-			for _, tool := range group.FunctionDeclarations {
-				if strings.Contains(tool.Name, "synthetic_echo") {
-					send([]any{map[string]any{"functionCall": map[string]any{"name": tool.Name, "args": map[string]string{"value": "synthetic", "toolSummary": "Echo a synthetic value"}}}})
-					return
-				}
-			}
+		// agy lists an MCP server's lazy tools in its instructions, to be
+		// called through call_mcp_tool.
+		var instructions string
+		for _, p := range body.SystemInstruction.Parts {
+			instructions += p.Text
+		}
+		if name := lazyTool(instructions, "vandra", "synthetic_echo"); name != "" {
+			send([]any{map[string]any{"functionCall": map[string]any{"name": "call_mcp_tool", "args": map[string]any{
+				"ServerName": "vandra", "ToolName": name, "Arguments": map[string]string{"value": "synthetic"}}}}})
+			return
 		}
 		say("Synthetic tool missing")
 	case strings.Contains(last, "VANDRA-HANG"):
@@ -114,6 +118,30 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 	default:
 		say("Hello from the fake model.")
 	}
+}
+
+// lazyTool is the first tool of server's that agy's instructions list and
+// whose name contains part.
+func lazyTool(instructions, server, part string) string {
+	start := strings.Index(instructions, "<mcp_servers>")
+	if start < 0 {
+		return ""
+	}
+	listed := instructions[start:]
+	if end := strings.Index(listed, "</mcp_servers>"); end >= 0 {
+		listed = listed[:end]
+	}
+	in := false
+	for _, line := range strings.Split(listed, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "# "):
+			in = line == "# "+server
+		case in && strings.Contains(line, part):
+			return line
+		}
+	}
+	return ""
 }
 
 // realConfig is agy run with a home of its own against fakeGemini.
@@ -325,8 +353,8 @@ func TestRealAgyMCP(t *testing.T) {
 		if err := a.Turn(realCtx(t), ref, app.Prompt{Text: "VANDRA-TOOL"}, out); err != nil {
 			t.Fatal(err)
 		}
-		if !out.called {
-			t.Fatalf("tool %s was not called; updates: %+v", name, out.live)
+		if b, _ := json.Marshal(out.live); !out.called || !strings.Contains(string(b), "synthetic result") {
+			t.Fatalf("tool %s was not called or its result was lost; updates: %+v", name, out.live)
 		}
 		if ref.Native == "" {
 			ref.Native = out.bound

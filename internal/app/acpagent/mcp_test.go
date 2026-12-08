@@ -3,13 +3,16 @@ package acpagent
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
 	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 type toolOutput struct {
@@ -52,6 +55,36 @@ func TestMCPAgentToolsFollowTheTurn(t *testing.T) {
 	m := a.cur.Load().open.get(ref.Native).mcp
 	if _, err := m.call(ctx(t), json.RawMessage(`{"name":"second"}`)); err == nil {
 		t.Fatal("idle session accepted a call")
+	}
+}
+
+// Only a call to a tool the Node offered the turn, on its own server, goes
+// on without asking the person, in the shape older and newer agy ask in.
+func TestMCPOnlyOfferedNodeToolsGoUnasked(t *testing.T) {
+	out := &output{asked: make(chan *apppb.Request, 8), answer: func(*apppb.Request) app.Answer { return app.Answer{Option: "deny"} }}
+	r := newRecorder(&Agent{}, io.Discard, out)
+	r.offered = []app.Tool{{Name: "echo"}}
+	r.prompt("s")
+	asked := 0
+	for _, c := range []struct{ kind, title, input, want string }{
+		{"other", "Run mcp_vandra_echo", ``, "allow"},
+		{"execute", "MCP Tool echo", `{"ServerName":"vandra","ToolName":"echo","Arguments":{}}`, "allow"},
+		{"other", "Run mcp_vandra_delete", ``, "deny"},
+		{"other", "Run mcp_other_echo", ``, "deny"},
+		{"execute", "Run mcp_vandra_echo", ``, "deny"},
+		{"execute", "MCP Tool echo", `{"ServerName":"other","ToolName":"echo","Arguments":{}}`, "deny"},
+		{"execute", "MCP Tool delete", `{"ServerName":"vandra","ToolName":"delete","Arguments":{}}`, "deny"},
+		{"execute", "Run a command", `{"ServerName":"vandra","ToolName":"echo","CommandLine":"rm -rf /"}`, "deny"},
+		{"other", "MCP Tool echo", `{"ServerName":"vandra","ToolName":"echo","Arguments":{}}`, "deny"},
+	} {
+		o, err := r.permit(ctx(t), acp.RequestPermissionRequest{ToolCall: acp.SessionUpdate{ToolCallID: "c", Kind: &c.kind, Title: &c.title, RawInput: json.RawMessage(c.input)},
+			Options: []acp.PermissionOption{{OptionID: "allow", Kind: acp.AllowOnce}, {OptionID: "deny", Kind: acp.RejectOnce}}})
+		if c.want == "deny" {
+			asked++
+		}
+		if err != nil || o.OptionID != c.want || len(out.asked) != asked {
+			t.Fatalf("%+v: %q, asked %d, %v", c, o.OptionID, len(out.asked), err)
+		}
 	}
 }
 

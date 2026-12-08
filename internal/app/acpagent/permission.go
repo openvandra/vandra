@@ -2,8 +2,10 @@ package acpagent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acp"
@@ -66,4 +68,26 @@ func allowOnce(q acp.RequestPermissionRequest) string {
 		}
 	}
 	return ""
+}
+
+// nodeTool says call is one of the Node's tools offered to the turn, as
+// agy asks to call them: older agy by a title naming the tool, newer agy
+// through call_mcp_tool, naming the server and the tool in its input and
+// the tool in its title.
+func nodeTool(call acp.SessionUpdate, offered []app.Tool) bool {
+	title, kind := deref(call.Title), deref(call.Kind)
+	name, ok := strings.CutPrefix(title, "Run mcp_"+mcpServerName+"_")
+	if !ok || kind != "other" {
+		var in struct{ ServerName, ToolName string }
+		if kind != "execute" || json.Unmarshal(call.RawInput, &in) != nil || in.ServerName != mcpServerName || title != "MCP Tool "+in.ToolName {
+			return false
+		}
+		name = in.ToolName
+	}
+	for _, tool := range offered {
+		if tool.Name == name {
+			return true
+		}
+	}
+	return false
 }

@@ -319,14 +319,10 @@ func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (
 	r.mu.Lock()
 	level, prompting := r.level, r.prompting
 	r.mu.Unlock()
-	// These tools still pass through the Node's checks in Output.Call.
-	// agy names its MCP permission requests this way, even in default mode.
-	if id := allowOnce(q); prompting && id != "" {
-		for _, tool := range r.offered {
-			if deref(call.Title) == "Run mcp_vandra_"+tool.Name && deref(call.Kind) == "other" {
-				return acp.Outcome{OptionID: id}, nil
-			}
-		}
+	// These tools still pass through the Node's checks in Output.Call;
+	// agy asks for them even in default mode.
+	if id := allowOnce(q); prompting && id != "" && nodeTool(call, r.offered) {
+		return acp.Outcome{OptionID: id}, nil
 	}
 	if id := allowOnce(q); level != "" && id != "" && r.a.allows(level, call) {
 		return acp.Outcome{OptionID: id}, nil

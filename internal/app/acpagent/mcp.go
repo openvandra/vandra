@@ -19,6 +19,9 @@ import (
 
 const maxMCPCalls = 16
 
+// mcpServerName is the name agents know the Node's tools by.
+const mcpServerName = "vandra"
+
 // Each endpoint belongs to one opened session, including while it is idle.
 // The bearer is passed in the child's environment, never its command line.
 type mcpServer struct {
@@ -60,7 +63,7 @@ func (m *mcpServer) config() (acp.McpServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := json.Marshal(map[string]any{"name": "vandra", "command": exe, "args": []string{"acp-mcp"}, "env": []any{
+	b, err := json.Marshal(map[string]any{"name": mcpServerName, "command": exe, "args": []string{"acp-mcp"}, "env": []any{
 		map[string]string{"name": "VANDRA_ACP_MCP_ADDRESS", "value": m.address},
 		map[string]string{"name": "VANDRA_ACP_MCP_TOKEN", "value": m.token},
 	}})
