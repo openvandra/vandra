@@ -94,6 +94,7 @@ func serveModelwire(api *bridgewire.API, w http.ResponseWriter, r *http.Request,
 	}
 	if api == anthropic.Messages {
 		turn.Model = bridgewire.MessagesModel(turn.Model, in.Betas())
+		bridgewire.Deferred(body, turn)
 	}
 	for _, s := range in.SessionCandidates() {
 		if len(s.ID) <= 256 {
