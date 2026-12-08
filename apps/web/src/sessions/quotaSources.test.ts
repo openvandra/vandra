@@ -64,7 +64,13 @@ const nodes: QuotaNode[] = [
     agents: [claude, codex, agy],
     providers: [exitBridge],
     limits: new Map(),
-    sessions: [session("s1", "claude"), session("s2", "agy"), session("s3", "claude", "b1")],
+    sessions: [
+      session("s1", "claude"),
+      session("s2", "agy"),
+      session("s3", "claude", "b1"),
+      { ...session("w1", "claude"), parent: "vandra://n/nodes/n1/sessions/s1" },
+      { ...session("a1", "claude"), unlisted: true },
+    ],
   },
   {
     key: "k2",
@@ -97,6 +103,11 @@ describe("quotaTabs", () => {
   it("puts a bridged session under the Exit lending its agent", () => {
     expect(chip("s3").source).toBe("exit:x1:claude:");
     expect(tabs.map((t) => t.agent)).toEqual(["claude", "codex", "agy"]);
+  });
+
+  it("leaves out sessions another started and those archived", () => {
+    expect(chip("w1")).toBeUndefined();
+    expect(chip("a1")).toBeUndefined();
   });
 });
 

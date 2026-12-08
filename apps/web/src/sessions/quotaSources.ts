@@ -98,7 +98,9 @@ export function sessionSource(node: QuotaNode, session: Session): SourceRef | un
     : { kind: "own", node: p.node, agent: p.engine };
 }
 
-// Sessions shown are those that ran within the last week, or run now.
+// Sessions shown are those the user keeps in their lists, not ones
+// another session started nor ones archived, that ran within the last
+// week or run now.
 const recentMs = 7 * 24 * 3_600_000;
 
 // quotaTabs lists, by agent, every source the Network's machines can use:
@@ -172,6 +174,7 @@ export function quotaTabs(nodes: QuotaNode[], exits: QuotaExit[], now: number): 
   for (const node of nodes) {
     for (const s of node.sessions) {
       const running = s.state !== SessionState.IDLE && s.state !== SessionState.UNSPECIFIED;
+      if (s.parent || s.unlisted) continue;
       if (!running && Number(s.activeMs) < now - recentMs) continue;
       const ref = sessionSource(node, s);
       if (!ref) continue;
