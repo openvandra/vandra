@@ -2,6 +2,7 @@ package agyplan
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +71,49 @@ func TestParseRejectsWhatIsNotAgysUsage(t *testing.T) {
 		if got, err := parse([]byte(c.in)); !errors.Is(err, c.want) || got != nil {
 			t.Errorf("%s: got %v, %v; want %v", name, got, err, c.want)
 		}
+	}
+}
+
+func TestParseKeepsWhatIsGoodOfAgysUsage(t *testing.T) {
+	bucket := func(id, window, rest string) string {
+		return `{"id":"` + id + `","window":"` + window + `"` + rest + `}`
+	}
+	good := func(id, window string) string {
+		return bucket(id, window, `,"remaining_fraction":0.5,"reset_time":"2030-01-01T00:00:00Z"`)
+	}
+	group := func(name string, buckets ...string) string {
+		return `{"name":"` + name + `","buckets":[` + strings.Join(buckets, ",") + `]}`
+	}
+	doc := func(groups ...string) []byte {
+		return []byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[` + strings.Join(groups, ",") + `]}}}`)
+	}
+	ids := func(ws []*apppb.LimitWindow) string {
+		var out []string
+		for _, w := range ws {
+			out = append(out, w.GetId())
+		}
+		return strings.Join(out, " ")
+	}
+	got, err := parse(doc(
+		group("A", good("a-w", "weekly"), bucket("a-5", "5h", `,"reset_time":"2030-01-01T00:00:00Z"`)),
+		group("", good("x-w", "weekly")),
+		group("B", good("a-w", "weekly"), bucket("b-5", "5h", `,"remaining_fraction":1,"reset_time":""`), good("b-w", "weekly")),
+	))
+	if err != nil || ids(got) != "a-w b-w" {
+		t.Fatalf("bad buckets and groups not left out alone: %q, %v", ids(got), err)
+	}
+	// Nine windows do not fit in eight: the groups that do, first.
+	var groups []string
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		if n == "5" {
+			groups = append(groups, group(n, good(n+"w", "weekly")))
+			continue
+		}
+		groups = append(groups, group(n, good(n+"w", "weekly"), good(n+"5", "5h")))
+	}
+	groups[3] = group("4", good("4w", "weekly"), good("45", "5h"), good("4x", "weekly"))
+	got, err = parse(doc(groups...))
+	if err != nil || ids(got) != "1w 15 2w 25 3w 35" {
+		t.Fatalf("too many windows: %q, %v", ids(got), err)
 	}
 }

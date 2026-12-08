@@ -37,8 +37,9 @@ type usage struct {
 }
 
 // parse reads what "agy usage --json" printed: each group's weekly and
-// five-hour windows, by group. Windows of another length are left out; a
-// window not as agy documents it makes the whole read nothing.
+// five-hour windows, by group. Windows of another length are left out, as
+// is a window or group not as agy documents it, the others kept; whole
+// groups are kept, the first, while they fit in what a plan may hold.
 func parse(b []byte) ([]*apppb.LimitWindow, error) {
 	var u usage
 	if json.Unmarshal(b, &u) != nil {
@@ -54,8 +55,9 @@ func parse(b []byte) ([]*apppb.LimitWindow, error) {
 	seen := map[string]bool{}
 	for _, g := range u.Command.Data.Groups {
 		if g.Name == "" {
-			return nil, errShape
+			continue
 		}
+		var group []*apppb.LimitWindow
 		for _, k := range g.Buckets {
 			var kind apppb.LimitKind
 			var label string
@@ -67,24 +69,25 @@ func parse(b []byte) ([]*apppb.LimitWindow, error) {
 			default:
 				continue
 			}
-			if k.Remaining == nil || seen[k.ID] {
-				return nil, errShape
-			}
-			seen[k.ID] = true
 			reset, err := resetMs(k.Reset)
-			if err != nil {
-				return nil, errShape
+			if k.Remaining == nil || seen[k.ID] || err != nil {
+				continue
 			}
 			used := min(1, max(0, 1-*k.Remaining))
 			w := &apppb.LimitWindow{Id: k.ID, Kind: kind, Label: label, Group: g.Name,
 				UsedFraction: &used, ResetsAtMs: reset, Status: status(used)}
 			if !app.ValidLimitWindow(w) {
-				return nil, errShape
+				continue
 			}
-			out = append(out, w)
+			seen[k.ID] = true
+			group = append(group, w)
 		}
+		if len(out)+len(group) > app.MaxLimitWindows {
+			break
+		}
+		out = append(out, group...)
 	}
-	if len(out) == 0 || len(out) > app.MaxLimitWindows {
+	if len(out) == 0 {
 		return nil, errShape
 	}
 	return out, nil
