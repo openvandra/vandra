@@ -112,7 +112,7 @@ export function QuotaTrack({
           )}
           {/* Now over a window, the board's own line behind it elsewhere. */}
           {b && <NowLine at={nowAt} />}
-          {!b && kind === "fiveHour" && (
+          {!b && (
             <span
               className="absolute inset-y-0 flex items-center ps-2 text-xs text-muted-foreground"
               style={{ insetInlineStart: `${nowAt * 100}%` }}
@@ -139,28 +139,25 @@ export function QuotaFigures({
   now: number;
   className?: string;
 }) {
-  const live = window && Number(window.resetsAtMs) > now;
-  // A plan without such a window shows nothing for it, nor one of five
-  // hours not started: its bar says so.
-  if (!window || (!live && kind === "fiveHour")) return <div className={className} />;
+  // A plan without such a window shows nothing for it, nor one not
+  // started: its bar says so.
+  if (!window || Number(window.resetsAtMs) <= now) return <div className={className} />;
   return (
     <div className={cn("flex items-center gap-2 ps-2 text-xs tabular-nums", className)}>
-      <span className={cn("w-8 text-end", window && texts[tone(window)])}>
-        {live && window.usedFraction !== undefined
+      <span className={cn("w-8 text-end", texts[tone(window)])}>
+        {window.usedFraction !== undefined
           ? limitPercent(window.usedFraction)
           : t("limits.unknown")}
       </span>
-      {live && (
-        <time
-          className="truncate text-muted-foreground"
-          dateTime={new Date(Number(window.resetsAtMs)).toISOString()}
-          title={limitReset(window.resetsAtMs, now)}
-        >
-          {kind === "week"
-            ? weekdayTime(window.resetsAtMs, now)
-            : limitResetIn(window.resetsAtMs, now)}
-        </time>
-      )}
+      <time
+        className="truncate text-muted-foreground"
+        dateTime={new Date(Number(window.resetsAtMs)).toISOString()}
+        title={limitReset(window.resetsAtMs, now)}
+      >
+        {kind === "week"
+          ? weekdayTime(window.resetsAtMs, now)
+          : limitResetIn(window.resetsAtMs, now)}
+      </time>
     </div>
   );
 }

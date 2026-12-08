@@ -1,4 +1,5 @@
 import { useDroppable } from "@dnd-kit/core";
+import type { LimitWindow } from "@vandra/app";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { ChipList } from "@/components/chip";
@@ -60,37 +61,41 @@ export function QuotaSourceRow({
         </div>
       ) : (
         // Each allowance of the plan a row of its own, as agy's model groups.
-        groups.map(({ group, week, fiveHour }, i) => (
-          <div key={group} className={quotaGrid}>
-            {name(group, i === 0)}
-            {/* A plan of a week alone has no row for five hours. */}
-            <QuotaTrack
-              window={week}
-              kind="week"
-              axis={weeks}
-              now={now}
-              className={cn("min-h-6 sm:pt-3", !fiveHour && "pb-3")}
-            />
-            <QuotaFigures
-              window={week}
-              kind="week"
-              now={now}
-              className={cn("sm:pt-3", !fiveHour && "pb-3")}
-            />
-            {fiveHour && (
-              <>
-                <QuotaTrack
-                  window={fiveHour}
-                  kind="fiveHour"
-                  axis={hours}
-                  now={now}
-                  className="min-h-6 pb-3"
-                />
-                <QuotaFigures window={fiveHour} kind="fiveHour" now={now} className="pb-3" />
-              </>
-            )}
-          </div>
-        ))
+        groups.map(({ group, week, fiveHour: five }, i) => {
+          // A plan of a week alone has no row for five hours, nor one whose
+          // windows have none of them started: one "not started" says it.
+          const fiveHour = five && (started(week, now) || started(five, now)) ? five : undefined;
+          return (
+            <div key={group} className={quotaGrid}>
+              {name(group, i === 0)}
+              <QuotaTrack
+                window={week}
+                kind="week"
+                axis={weeks}
+                now={now}
+                className={cn("min-h-6 sm:pt-3", !fiveHour && "pb-3")}
+              />
+              <QuotaFigures
+                window={week}
+                kind="week"
+                now={now}
+                className={cn("sm:pt-3", !fiveHour && "pb-3")}
+              />
+              {fiveHour && (
+                <>
+                  <QuotaTrack
+                    window={fiveHour}
+                    kind="fiveHour"
+                    axis={hours}
+                    now={now}
+                    className="min-h-6 pb-3"
+                  />
+                  <QuotaFigures window={fiveHour} kind="fiveHour" now={now} className="pb-3" />
+                </>
+              )}
+            </div>
+          );
+        })
       )}
       {/* The sessions on it in a row under it all, as on a phone. */}
       {(chips || onMoveHere) && (
@@ -110,3 +115,6 @@ export function QuotaSourceRow({
     </section>
   );
 }
+
+const started = (w: LimitWindow | undefined, now: number) =>
+  w !== undefined && Number(w.resetsAtMs) > now;
