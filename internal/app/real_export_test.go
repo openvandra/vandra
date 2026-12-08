@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -240,4 +241,9 @@ func (n *RealNode) Requests() []*apppb.Request {
 		out = append(out, r)
 	}
 	return out
+}
+
+// RealMessages serves the bridge front for tests using a real agent engine.
+func RealMessages(w http.ResponseWriter, r *http.Request, body []byte, answer func(context.Context, *apppb.BridgeTurn, func(*apppb.BridgeEvent) error) error) {
+	anthropicMessages(w, r, body, answer)
 }

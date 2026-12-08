@@ -132,9 +132,21 @@ func callIDs(items []*apppb.BridgeItem) []string {
 // Anything else (an edited or compacted conversation, results of calls
 // not waited on) is for a new run.
 func (c *Conversation) Follows(turn *apppb.BridgeTurn) (Input, bool) {
+	in, reason := c.FollowReason(turn)
+	return in, reason == ""
+}
+
+// FollowReason returns a content-free reason when turn cannot continue c.
+func (c *Conversation) FollowReason(turn *apppb.BridgeTurn) (Input, string) {
 	history, tail := split(turn.GetItems())
-	if ownDigest(history) != c.digest || !slices.Equal(callIDs(history), c.calls) || len(tail) == 0 {
-		return Input{}, false
+	if ownDigest(history) != c.digest {
+		return Input{}, "history_changed"
+	}
+	if !slices.Equal(callIDs(history), c.calls) {
+		return Input{}, "calls_changed"
+	}
+	if len(tail) == 0 {
+		return Input{}, "no_input"
 	}
 	var in Input
 	var extra []string
@@ -156,16 +168,16 @@ func (c *Conversation) Follows(turn *apppb.BridgeTurn) (Input, bool) {
 	}
 	if len(c.pending) == 0 {
 		if in.Answers != nil || in.Message == nil {
-			return Input{}, false
+			return Input{}, "unexpected_input"
 		}
-		return in, true
+		return in, ""
 	}
 	if len(in.Answers) != len(c.pending) {
-		return Input{}, false
+		return Input{}, "results_changed"
 	}
 	for _, id := range c.pending {
 		if _, ok := in.Answers[id]; !ok {
-			return Input{}, false
+			return Input{}, "results_changed"
 		}
 	}
 	if len(extra) != 0 || len(images) != 0 {
@@ -180,7 +192,7 @@ func (c *Conversation) Follows(turn *apppb.BridgeTurn) (Input, bool) {
 		in.Answers[last] = a
 	}
 	in.Message = nil
-	return in, true
+	return in, ""
 }
 
 func answer(res *apppb.BridgeToolResult) Answer {

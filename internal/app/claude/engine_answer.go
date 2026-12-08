@@ -38,6 +38,9 @@ func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*ap
 			if a.started {
 				continue
 			}
+			if a.ended != 0 {
+				return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code did not close the answer within "+modelWait.String())
+			}
 			return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED,
 				"the model did not start answering within "+modelWait.String()+": Claude Code cannot reach it")
 		case <-r.p.done:
@@ -49,8 +52,7 @@ func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*ap
 				return a.emitted, stop, err
 			}
 			if a.ended != 0 {
-				a.finish(ctx)
-				return a.emitted, a.ended, nil
+				wait.Reset(modelWait)
 			}
 		}
 	}
@@ -67,8 +69,7 @@ type answering struct {
 	emitted []string
 	usage   usage
 	reason  string
-	// ended is set once the model finished for good, Claude Code's turn
-	// still to close.
+	// ended is the model's proposed final stop, awaiting the SDK result.
 	ended apppb.BridgeStopReason
 	// reset is when a sign-in out of its limits may answer again.
 	reset int64
@@ -138,9 +139,8 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			return 0, nil
 		}
 		a.learn(f)
-		if a.r.unclosed {
-			a.r.unclosed = false
-			return 0, nil
+		if a.ended != 0 && !f.IsError {
+			return a.ended, a.stop(a.ended)
 		}
 		// A turn that ended without the model's stop. Not marked an error,
 		// it is still one when the plan refused it or Claude Code said
@@ -195,7 +195,9 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 	}
 	switch ev.Type {
 	case "message_start":
-		a.started, a.reason = true, ""
+		// A thinking-only end_turn may be retried by Claude Code before
+		// its SDK turn ends. Keep reading; only its result confirms a final.
+		a.started, a.reason, a.ended = true, "", 0
 		clear(a.blocks)
 		a.usage.Input, a.usage.CacheRead, a.usage.CacheWrite = 0, 0, 0
 		a.addUsage(ev.Message.Usage)
@@ -280,7 +282,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		default:
 			a.ended = apppb.BridgeStopReason_BRIDGE_STOP_REASON_END
 		}
-		return 0, a.stop(a.ended)
+		return 0, nil
 	}
 	return 0, nil
 }
@@ -317,31 +319,4 @@ func (a *answering) observe(raw json.RawMessage) {
 
 func (a *answering) stop(reason apppb.BridgeStopReason) error {
 	return a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: reason}}})
-}
-
-// finish waits for Claude Code to close a turn the model finished, so
-// that the next message starts one of its own.
-func (a *answering) finish(ctx context.Context) {
-	t := time.NewTimer(endGrace)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-a.r.p.done:
-			return
-		case <-t.C:
-			a.r.unclosed = true
-			return
-		case f := <-a.r.frames:
-			switch f.Type {
-			case "rate_limit_event":
-				// Claude Code may say its plan's limits after the model stopped.
-				a.observe(f.Limits)
-			case "result":
-				a.learn(f)
-				return
-			}
-		}
-	}
 }

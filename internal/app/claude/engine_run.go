@@ -7,16 +7,11 @@ import (
 	"errors"
 	"os"
 	"sync"
-	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
-
-// endGrace bounds waiting, once an answer has ended, for Claude Code to
-// close its turn.
-const endGrace = 5 * time.Second
 
 // run is a Claude Code answering one bridged conversation; conv is
 // touched only by the request that holds it busy.
@@ -50,10 +45,6 @@ type run struct {
 	defs    map[string]string
 	base    string
 	windows *bridgeconv.Windows
-	// unclosed is set while Claude Code may still close a turn the model
-	// finished: its closing is not the next answer's.
-	unclosed bool
-
 	conv    bridgeconv.Conversation
 	parking bridgeconv.Parking
 }

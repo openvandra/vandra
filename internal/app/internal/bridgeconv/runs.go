@@ -3,6 +3,7 @@ package bridgeconv
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -109,19 +110,31 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 		}
 	}
 	var drop []*held[R]
+	var reasons []string
+	miss := func(reason string) {
+		if !slices.Contains(reasons, reason) {
+			reasons = append(reasons, reason)
+		}
+	}
 	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
 		dead := h.started && !h.busy && !h.run.Alive()
 		if dead {
+			slog.Info("bridge run ended", "reason", "process_exited")
 			drop = append(drop, h)
 		}
 		return dead
 	})
 	for i, h := range t.runs {
-		if !h.started || h.busy || h.group != group {
+		if h.group != group {
 			continue
 		}
-		in, ok := h.run.Conv().Follows(turn)
-		if !ok {
+		if !h.started || h.busy {
+			miss("answering")
+			continue
+		}
+		in, reason := h.run.Conv().FollowReason(turn)
+		if reason != "" {
+			miss(reason)
 			continue
 		}
 		if fits(h.run) {
@@ -130,6 +143,7 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 			t.end(drop, false)
 			return h.run, in, nil
 		}
+		miss("settings_changed")
 		// Its conversation, asked otherwise now: a new run takes it on.
 		t.runs = slices.Delete(t.runs, i, i+1)
 		drop = append(drop, h)
@@ -155,9 +169,14 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 			t.end(drop, false)
 			return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, Msg: "too many conversations are being answered"}
 		}
+		slog.Info("bridge run ended", "reason", "capacity_eviction")
 		drop = append(drop, t.runs[oldest])
 		t.runs = slices.Delete(t.runs, oldest, oldest+1)
 	}
+	if len(reasons) == 0 {
+		reasons = append(reasons, "no_run")
+	}
+	slog.Info("bridge run started", "reason", reasons)
 	// Held while starting, so that it counts against Max.
 	startCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -239,6 +258,7 @@ func (t *Runs[R]) Release(r R, ok bool) {
 		if h.started && any(h.run) == any(r) {
 			h.busy, h.used, h.answering = false, time.Now(), ""
 			if !ok {
+				slog.Info("bridge run ended", "reason", "request_failed")
 				t.remove(h)
 			}
 			break
@@ -285,6 +305,11 @@ func (t *Runs[R]) CloseSession(session string, ended bool) {
 			return false
 		}
 		if h.started {
+			reason := "session_ended"
+			if !ended {
+				reason = "session_interrupted"
+			}
+			slog.Info("bridge run ended", "reason", reason)
 			drop = append(drop, h)
 		} else {
 			h.cancel()
