@@ -69,6 +69,7 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on that Node"}
 	}
+	// An agent waiting for some sessions hears any other at once.
 	if err := messageReceived(tx, s, in, false); err != nil {
 		return err
 	}
@@ -86,10 +87,6 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}, false)
 	if err != nil {
 		return err
-	}
-	if !changed {
-		// An agent waiting for some sessions hears any other at once.
-		a.interrupted(s.GetId())
 	}
 	return saveIf(tx, s, dirty || changed)
 }

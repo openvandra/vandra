@@ -154,7 +154,6 @@ func (a *App) deliverOut(ctx context.Context, id string) (*apppb.Message, error)
 		if err != nil {
 			return a.conclude(ctx, id, refusal(err), err.Error())
 		}
-		a.notify(id)
 		a.dequeue(id)
 		return a.message(ctx, id)
 	}
@@ -211,7 +210,6 @@ func (a *App) conclude(ctx context.Context, id string, status apppb.MessageStatu
 	if err == nil && m.GetStatus() != apppb.MessageStatus_MESSAGE_STATUS_DELIVERED {
 		a.unpend(m)
 	}
-	a.notify(id)
 	return m, err
 }
 
@@ -242,17 +240,6 @@ func (a *App) dequeue(id string) {
 	a.mu.Lock()
 	delete(a.outbox, id)
 	a.mu.Unlock()
-}
-
-// notify wakes waiters of message id, whose status changed.
-func (a *App) notify(id string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for w := range a.waiters {
-		if _, ok := w.asks[id]; ok {
-			signal(w.wake)
-		}
-	}
 }
 
 // pend and unpend keep track of the asks each session has open.

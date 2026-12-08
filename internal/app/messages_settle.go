@@ -32,7 +32,6 @@ func (a *App) settle(tx state.Tx, in *apppb.Inbound) error {
 	if in.GetKind() == apppb.MessageKind_MESSAGE_KIND_NOTICE {
 		m.Status, m.Error = apppb.MessageStatus_MESSAGE_STATUS_FAILED, in.GetText()
 		a.unpend(m)
-		a.notify(m.GetId())
 		return a.saveMessage(tx, m)
 	}
 	m.Status, m.Reply, m.RepliedMs, m.Error, m.ReplyUri = apppb.MessageStatus_MESSAGE_STATUS_REPLIED, in.GetText(), time.Now().UnixMilli(), "", in.GetUri()

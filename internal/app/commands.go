@@ -453,12 +453,9 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	if err != nil {
 		return err
 	}
+	// An agent waiting for other sessions hears its user at once.
 	if err := userMessage(tx, s, false); err != nil {
 		return err
-	}
-	if !changed {
-		// An agent waiting for other sessions hears its user at once.
-		a.interrupted(s.GetId())
 	}
 	return saveIf(tx, s, dirty || changed)
 }

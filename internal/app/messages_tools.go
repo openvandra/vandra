@@ -85,7 +85,7 @@ func (a *App) ask(ctx context.Context, session string, in sendArgs) (string, err
 		wait = seconds(*in.WaitSeconds)
 	}
 	id := uri.NewID().String()
-	w := &waiter{session: session, asks: map[string]string{id: in.To}, wake: make(chan struct{}, 1)}
+	w := &waiter{session: session, asks: map[string]string{id: in.To}}
 	if !a.startWait(w) {
 		return "", refused("cycle", "the session asked is waiting for this one")
 	}
@@ -121,7 +121,7 @@ func (a *App) waitTool(ctx context.Context, session string, args json.RawMessage
 	if len(asks) == 0 {
 		return result([]sent{})
 	}
-	w := &waiter{session: session, asks: asks, wake: make(chan struct{}, 1)}
+	w := &waiter{session: session, asks: asks}
 	if !a.startWait(w) {
 		return "", refused("cycle", "a session asked is waiting for this one")
 	}
@@ -139,39 +139,54 @@ func (a *App) waitTool(ctx context.Context, session string, args json.RawMessage
 
 // await waits until an ask w waits for is settled, its session is told
 // something, or wait passes, and returns where each then stands. Replies
-// it returns are taken: they do not reach the session again.
+// it returns are taken: they do not reach the session again. It watches
+// the event log from where it first read them, for its session's asks
+// settling and messages coming to it.
 func (a *App) await(ctx context.Context, w *waiter, wait time.Duration) ([]*apppb.Message, error) {
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
+	until := time.Now().Add(wait)
+	watch := &apppb.ReadEvents{Filter: &apppb.EventFilter{
+		Types: []string{"message.replied", "message.received"}, Subjects: []string{a.sessionURI(w.session)}}}
 	for {
-		got, done, err := a.settled(ctx, w)
-		if err != nil || done || a.wasHeard(w) {
+		got, done, at, err := a.settled(ctx, w)
+		if err != nil || done {
 			return got, err
 		}
-		select {
-		case <-w.wake:
-		case <-timer.C:
-			a.endWait(w)
-			got, _, err := a.settled(ctx, w)
-			return got, err
-		case <-ctx.Done():
+		if watch.Cursor == nil {
+			watch.Cursor = at
+		}
+		page, err := a.watchEvents(ctx, eventReader{session: w.session}, watch, until)
+		switch {
+		case ctx.Err() != nil:
 			a.endWait(w)
 			if err := a.returnTaken(context.WithoutCancel(ctx), w); err != nil {
 				return nil, err
 			}
 			return nil, context.Cause(ctx)
+		case err != nil:
+			return nil, err
+		case len(page.GetEvents()) == 0 && !page.GetRestarted() && page.GetMissed() == 0:
+			a.endWait(w)
+			got, _, _, err := a.settled(ctx, w)
+			return got, err
 		}
+		watch.Cursor = page.GetNext()
 	}
 }
 
 // settled reads the asks w waits for, taking their replies, and says
 // whether any is settled, or something said to its session waits in its
-// queue, to hear before waiting on.
-func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, error) {
+// queue, to hear before waiting on; and where the event log stood then.
+func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, *apppb.EventCursor, error) {
 	var got []*apppb.Message
+	var at *apppb.EventCursor
 	done := false
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		got = got[:0]
+		l, err := loadEventLog(tx)
+		if err != nil {
+			return err
+		}
+		at = &apppb.EventCursor{Epoch: l.GetEpoch(), Seq: l.GetHead()}
 		q, err := loadQueue(tx, w.session)
 		if err != nil {
 			return err
@@ -201,7 +216,7 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, e
 		}
 		return nil
 	})
-	return got, done, err
+	return got, done, at, err
 }
 
 // returnTaken sends on to their sessions the replies taken for w, which

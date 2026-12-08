@@ -1,48 +1,26 @@
 package app
 
 // waiter is a tool call waiting for replies to some of its session's asks,
-// or for its user to say something.
+// or for its user to say something. It follows the event log; the App
+// keeps it only so that a reply goes to it rather than to its session,
+// and so that two sessions do not wait on each other.
 type waiter struct {
 	session string
 	// asks are the ids waited for, with the session URI each asked.
 	asks map[string]string
-	wake chan struct{}
-	// heard is set, under App.mu, once its session is told something while
-	// it waits: the wait ends for the agent to hear it.
-	heard bool
 }
 
-// take hands the reply to ask to a waiter of it, if there is one, and says
-// whether there was.
+// take says whether a waiter waits for the reply to ask, which it then
+// takes, rather than its session hearing it as a message.
 func (a *App) take(ask string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for w := range a.waiters {
 		if _, ok := w.asks[ask]; ok {
-			signal(w.wake)
 			return true
 		}
 	}
 	return false
-}
-
-// interrupted ends the waits of session, which its user or another
-// session said something to, queued until its turn ends.
-func (a *App) interrupted(session string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for w := range a.waiters {
-		if w.session == session {
-			w.heard = true
-			signal(w.wake)
-		}
-	}
-}
-
-func (a *App) wasHeard(w *waiter) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return w.heard
 }
 
 // startWait registers w unless it would close a cycle: a session it waits
