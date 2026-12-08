@@ -1,4 +1,4 @@
-import { LinkSquare02Icon } from "@hugeicons/core-free-icons";
+import { Download01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useAgentAppMainCovered } from "@/components/agent-app/agent-app";
@@ -18,6 +18,7 @@ import {
 } from "./conversationImages.ts";
 import { SHOWN } from "./imageCache.ts";
 import { askAbove, failed, ImagesContext, type OpenImage, OpenImageContext } from "./images.tsx";
+import { mediaFileName } from "./mediaFileName.ts";
 import type { ToolImage } from "./model.ts";
 import { useShow } from "./preview.tsx";
 import type { Row } from "./turns.ts";
@@ -180,13 +181,23 @@ export function ImageOverlay({
                 ? { position: { index: at + 1, count: all.length } }
                 : {})}
               actions={
-                <ViewerTool
-                  label={t("image.open")}
-                  nativeButton={false}
-                  render={<a href={src} target="_blank" rel="noreferrer" />}
-                >
-                  <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} />
-                </ViewerTool>
+                <>
+                  {/* Saved here too: of several, a thumbnail has no actions. */}
+                  <ViewerTool
+                    label={t("image.download")}
+                    nativeButton={false}
+                    render={<a href={src} download={mediaFileName(opened.image)} />}
+                  >
+                    <HugeiconsIcon icon={Download01Icon} strokeWidth={2} />
+                  </ViewerTool>
+                  <ViewerTool
+                    label={t("image.open")}
+                    nativeButton={false}
+                    render={<a href={src} target="_blank" rel="noreferrer" />}
+                  >
+                    <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} />
+                  </ViewerTool>
+                </>
               }
               labels={
                 {
