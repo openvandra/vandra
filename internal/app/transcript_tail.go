@@ -247,7 +247,7 @@ func (x *index) readBehind(gen int) error {
 				to = x.tail.end
 			}
 			unlock()
-			done, err := x.refreshSeg(i, to, gen)
+			done, err := x.refreshSeg(context.Background(), i, to, gen)
 			if err != nil || !done {
 				return err
 			}
@@ -262,7 +262,7 @@ func (x *index) readBehind(gen int) error {
 // refreshTail indexes what the agent's file has had appended since the
 // tail was last read, while the index reads behind, and starts the index
 // reading behind again if it stopped.
-func (x *index) refreshTail() error {
+func (x *index) refreshTail(ctx context.Context) error {
 	path := x.growing()
 	st, err := os.Stat(path)
 	if err != nil {
@@ -270,13 +270,13 @@ func (x *index) refreshTail() error {
 	}
 	if st.Size() < x.tail.end {
 		x.rewritten()
-		return x.refresh()
+		return x.refresh(ctx)
 	}
 	if !x.indexing {
 		x.indexBehind()
 	}
 	t := x.tail
-	err = streamRange(context.Background(), x.agent, LineRange{Path: path, From: t.end, To: st.Size()}, true, t.meter, func(got []LineRead) error {
+	err = streamRange(ctx, x.agent, LineRange{Path: path, From: t.end, To: st.Size()}, true, t.meter, func(got []LineRead) error {
 		for _, line := range got {
 			items := shown(line.Items, nil)
 			for _, it := range items {

@@ -1,0 +1,180 @@
+package app
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// failEndStore rejects the first commit containing a turn's end, after
+// the callback ran, as a store whose write deadline expired would.
+type failEndStore struct {
+	state.Store
+	failed atomic.Bool
+}
+
+func (s *failEndStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
+	return s.Store.Update(ctx, func(tx state.StoreTx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		row, ok, err := tx.Get(turnsOf(sid), turnID(1))
+		if err != nil || !ok {
+			return err
+		}
+		var r apppb.Turn
+		if err := proto.Unmarshal(row.Data, &r); err != nil {
+			return err
+		}
+		if r.GetEndedMs() != 0 && s.failed.CompareAndSwap(false, true) {
+			return context.DeadlineExceeded
+		}
+		return nil
+	})
+}
+
+func TestAFailedEndCommitIsRetriedAfterStop(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	store := memStore()
+	failing := &failEndStore{Store: store}
+	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
+	a := New(Offered{ID: "gate", Name: "Gate", Agent: g})
+	srv := openState(a, failing)
+	f := &fixture{t: t, ctx: ctx, store: store, srv: srv, app: a, agent: g}
+	f.start()
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.waitIdle(sid)
+	if !failing.failed.Load() {
+		t.Fatal("end commit was not rejected")
+	}
+	if err := srv.Update(ctx, func(tx state.Tx) error {
+		r, ok, err := loadTurn(tx, sid, turnID(1))
+		if err != nil {
+			return err
+		}
+		if !ok || r.GetEndedMs() == 0 || r.GetOutcome() == nil {
+			t.Fatalf("turn end was lost: %v", r)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// slowEndTranscript models a transcript reader that takes all the final
+// read's budget, without a large fixture or a real agent.
+type slowEndTranscript struct {
+	*gate
+	ended    atomic.Bool
+	timedOut atomic.Bool
+}
+
+func (g *slowEndTranscript) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
+	err := g.gate.Turn(ctx, s, p, out)
+	g.ended.Store(true)
+	return err
+}
+
+func (g *slowEndTranscript) ReadLines(r LineRange, project bool, m Meter) ([]LineRead, error) {
+	return readRange(g.gate, r, project, m)
+}
+
+func (g *slowEndTranscript) StreamLines(ctx context.Context, r LineRange, project bool, m Meter, each func([]LineRead) error) error {
+	if g.ended.Load() {
+		<-ctx.Done()
+		g.timedOut.Store(true)
+		return ctx.Err()
+	}
+	return streamRange(ctx, g.gate, r, project, m, each)
+}
+
+func TestTranscriptReadTimeoutDoesNotLoseTheTurnEnd(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	t.Cleanup(cancel)
+	store := memStore()
+	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
+	slow := &slowEndTranscript{gate: g}
+	a := New(Offered{ID: "gate", Name: "Gate", Agent: slow})
+	srv := openState(a, store)
+	f := &fixture{t: t, ctx: ctx, store: store, srv: srv, app: a, agent: g}
+	f.start()
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	g.release <- nil
+	f.waitIdle(sid)
+	if !slow.timedOut.Load() {
+		t.Fatal("final transcript read did not time out")
+	}
+	if got := f.lastTurn(sid); got != "TURN_STATUS_COMPLETED" {
+		t.Fatalf("turn outcome: %s", got)
+	}
+}
+
+// finishAfterStop finishes the first turn normally after cancellation,
+// as an agent that has already produced its final answer may do.
+type finishAfterStop struct{ *gate }
+
+func (g *finishAfterStop) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
+	if p.Text != "hello" {
+		return g.gate.Turn(ctx, s, p, out)
+	}
+	out.Submitted()
+	if err := out.Applied(); err != nil {
+		return err
+	}
+	if err := g.write(s, "user", "first-user", p.Text); err != nil {
+		return err
+	}
+	g.started <- p.Text
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case err := <-g.release:
+		if err != nil {
+			return err
+		}
+		return g.write(s, "agent", "first-answer", "done")
+	case <-timer.C:
+		return context.DeadlineExceeded
+	}
+}
+
+func TestAQueuedMessageStartsAfterAStoppedTurnsEndCommitIsRetried(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	store := memStore()
+	failing := &failEndStore{Store: store}
+	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
+	a := New(Offered{ID: "gate", Name: "Gate", Agent: &finishAfterStop{gate: g}})
+	srv := openState(a, failing)
+	f := &fixture{t: t, ctx: ctx, store: store, srv: srv, app: a, agent: g}
+	f.start()
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("session.send", send("next"))
+	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_CANCELLING {
+		t.Fatalf("session before the agent finishes: %v", s)
+	}
+	g.release <- nil
+	f.started("next")
+	if !failing.failed.Load() {
+		t.Fatal("end commit was not rejected")
+	}
+	g.release <- nil
+	f.waitIdle(sid)
+	if s := f.session(sid); s.GetTurns() != 2 || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		t.Fatalf("queued turn did not finish: %v", s)
+	}
+}

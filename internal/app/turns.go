@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -13,7 +14,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// endTimeout bounds recording a turn's end after the Node starts stopping.
+// endTimeout bounds each attempt to record a turn's end.
 const endTimeout = 5 * time.Second
 
 type turn struct {
@@ -362,26 +363,20 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// turn: what they wait on will not come.
 		a.releaseBridges(id, false)
 	}
-	endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
-	defer cancel()
-	_ = a.publish(endCtx, id, t)
+	readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	_ = a.publish(readCtx, id, t)
 	epoch, head := a.transcripts.head(id)
 	said := ""
 	if len(t.record.GetMessages()) > 0 {
-		said = a.lastSaid(endCtx, id, t.record, epoch, head)
+		said = a.lastSaid(readCtx, id, t.record, epoch, head)
 	}
-	used := a.turnUsage(endCtx, id, t.record, epoch, head)
+	used := a.turnUsage(readCtx, id, t.record, epoch, head)
 	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
+	cancelRead()
 	code := failureCode(err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	var agentID string
-	_ = a.srv.Update(endCtx, func(tx state.Tx) error {
-		// Under the store's write lock, so no step sees the session idle
-		// while this turn is still active.
-		a.mu.Lock()
-		delete(a.active, id)
-		delete(a.retracks, id)
-		a.mu.Unlock()
+	a.recordEnd(ctx, id, t, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
@@ -456,6 +451,51 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	if _, ok := as[Waker](t.agent); ok && (!t.woken || status != apppb.TurnStatus_TURN_STATUS_FAILED) {
 		// The agent may have begun a turn of its own as this one ended.
 		a.touch(id)
+	}
+}
+
+// recordEnd removes the active turn with its end, restoring it if the
+// write fails. Each retry has its own budget, independent of the transcript.
+func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(state.Tx) error) {
+	for {
+		endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+		err := a.srv.Update(endCtx, func(tx state.Tx) error {
+			// Under the store's write lock, so no step sees an idle session
+			// with its previous turn still active.
+			a.mu.Lock()
+			delete(a.active, id)
+			delete(a.retracks, id)
+			a.mu.Unlock()
+			return write(tx)
+		})
+		cancel()
+		if err == nil {
+			break
+		}
+		slog.Error("recording turn end failed", "session", id, "err", err)
+		a.mu.Lock()
+		current := a.active[id]
+		if current == nil {
+			a.active[id] = t
+		}
+		a.mu.Unlock()
+		if current != nil && current != t {
+			// Another look has already taken over recovery of the turn.
+			return
+		}
+		if ctx.Err() != nil {
+			// The next Node recovers the still-running record.
+			break
+		}
+		timer := time.NewTimer(retrackAfter)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
 }
 

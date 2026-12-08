@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -23,7 +24,7 @@ func TranscriptDigest(t *testing.T, agent Agent, path string) string {
 	cache := newMemTranscripts()
 	x := newIndex(agent, Transcript{Path: path}, cache)
 	x.mu.Lock()
-	err := x.refresh()
+	err := x.refresh(context.Background())
 	x.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

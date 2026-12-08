@@ -212,7 +212,7 @@ func (t *transcripts) command(ctx context.Context, session, task string) (runnin
 		return runningTask{}, nil, false, err
 	}
 	defer x.lock("command")()
-	if err := x.refresh(); err != nil {
+	if err := x.refresh(ctx); err != nil {
 		return runningTask{}, nil, false, err
 	}
 	run, end, ok := x.tasks.started(task)

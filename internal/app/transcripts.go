@@ -309,7 +309,7 @@ func (t *transcripts) warm(ctx context.Context, session string) error {
 		return err
 	}
 	defer x.lock("warm")()
-	return x.refresh()
+	return x.refresh(ctx)
 }
 
 // moved drops session's index if the session is now looked up as another
@@ -378,7 +378,7 @@ func (t *transcripts) refresh(ctx context.Context, session string) ([]string, er
 		return nil, err
 	}
 	defer x.lock("refresh")()
-	err = x.refresh()
+	err = x.refresh(ctx)
 	ids := x.fresh
 	x.fresh = nil
 	return ids, err
@@ -453,6 +453,9 @@ func (t *transcripts) readLog(ctx context.Context, log string, from uint64, limi
 }
 
 func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, maxBytes int, whole bool) (state.LogPage, error) {
+	if err := ctx.Err(); err != nil {
+		return state.LogPage{}, err
+	}
 	session := strings.TrimPrefix(log, transcriptPrefix)
 	if !validID(session) {
 		return state.LogPage{Epoch: epoch16([]byte{0})}, nil
@@ -474,13 +477,13 @@ func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, 
 	}
 	for {
 		unlock := x.lock("read")
-		if err := x.refresh(); err != nil {
+		if err := x.refresh(ctx); err != nil {
 			unlock()
 			return state.LogPage{}, err
 		}
 		if !whole || x.tail == nil {
 			defer unlock()
-			return t.page(x, session, from, limit, maxBytes)
+			return t.page(ctx, x, session, from, limit, maxBytes)
 		}
 		caught := x.caught
 		unlock()
@@ -503,7 +506,7 @@ func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, 
 
 // page reads x's items from offset from, reading back to it first where
 // the index has yet to reach it.
-func (t *transcripts) page(x *index, session string, from uint64, limit, maxBytes int) (state.LogPage, error) {
+func (t *transcripts) page(ctx context.Context, x *index, session string, from uint64, limit, maxBytes int) (state.LogPage, error) {
 	if x.back != nil && from < x.cutOffset() && (!x.based || from >= x.base+uint64(x.items)) {
 		// Short of the start known, a read near what was read back reads
 		// back to it within a bound, and one further, as a subscription's
@@ -533,6 +536,9 @@ func (t *transcripts) page(x *index, session string, from uint64, limit, maxByte
 	turnsRead := false
 	size := 0
 	for i := first; i < page.Head; {
+		if err := ctx.Err(); err != nil {
+			return state.LogPage{}, err
+		}
 		got, err := lines.next()
 		if err != nil {
 			return page, err
@@ -638,13 +644,16 @@ func (x *index) mark(item int) (TranscriptMark, error) {
 
 // refresh indexes lines appended since the last call. Each copied part is
 // indexed whole before the next segment.
-func (x *index) refresh() error {
+func (x *index) refresh(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !x.loaded {
 		x.load()
 	}
 	defer func() { x.takenUp = false }()
 	if x.tail != nil {
-		return x.refreshTail()
+		return x.refreshTail(ctx)
 	}
 	var total int64
 	shrunk := false
@@ -700,7 +709,7 @@ func (x *index) refresh() error {
 	defer x.save()
 	defer x.takeTasks()
 	for i := range x.segs {
-		done, err := x.refreshSeg(i, -1, -1)
+		done, err := x.refreshSeg(ctx, i, -1, -1)
 		if err != nil || !done {
 			return err
 		}
@@ -873,7 +882,7 @@ func (t *transcripts) indexed(session string) bool {
 // read. A copied part whose file is gone is empty. With gen negative, the
 // caller holds the index's lock; else the lines are indexed under it a
 // chunk at a time, as the index behind a tail is, until gen ends.
-func (x *index) refreshSeg(i int, to int64, gen int) (bool, error) {
+func (x *index) refreshSeg(ctx context.Context, i int, to int64, gen int) (bool, error) {
 	hold := func() (func(), error) {
 		if gen < 0 {
 			return func() {}, nil
@@ -920,7 +929,7 @@ func (x *index) refreshSeg(i int, to int64, gen int) (bool, error) {
 	// Lines are read, metered in order, and projected all at once, streamed
 	// so that the agent reads on while they are indexed. An unfinished last
 	// line is indexed once it ends.
-	err = streamRange(context.Background(), x.agent, LineRange{Path: path, From: from, To: end}, true, meter, func(got []LineRead) error {
+	err = streamRange(ctx, x.agent, LineRange{Path: path, From: from, To: end}, true, meter, func(got []LineRead) error {
 		unlock, err := hold()
 		if err != nil {
 			return err

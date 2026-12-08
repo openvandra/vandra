@@ -132,7 +132,7 @@ func (t *transcripts) image(ctx context.Context, session, epoch, at string) ([]b
 func (x *index) image(epoch string, offset uint64, n int) ([]byte, error) {
 	defer x.lock("image")()
 	if offset >= x.head() {
-		if err := x.refresh(); err != nil {
+		if err := x.refresh(context.Background()); err != nil {
 			return nil, err
 		}
 	}

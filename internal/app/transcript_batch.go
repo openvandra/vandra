@@ -101,9 +101,17 @@ func capItems(got []LineRead) []LineRead {
 // the agent where it is Batching. An error each returns stops it.
 func streamRange(ctx context.Context, agent Agent, r LineRange, project bool, m Meter, each func([]LineRead) error) error {
 	if b, ok := as[Batching](agent); ok {
-		return b.StreamLines(ctx, r, project, m, func(got []LineRead) error { return each(capItems(got)) })
+		return b.StreamLines(ctx, r, project, m, func(got []LineRead) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return each(capItems(got))
+		})
 	}
 	for r.From < r.To {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		got, err := readRange(agent, r, project, m)
 		if err != nil || len(got) == 0 {
 			return err
