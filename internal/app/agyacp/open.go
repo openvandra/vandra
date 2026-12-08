@@ -14,6 +14,6 @@ func Open(version string) agentplugin.Open {
 		if err != nil {
 			return nil, err
 		}
-		return New(ctx, Config{Path: path, Dir: init.Dir, Version: version})
+		return New(ctx, Config{Path: path, Dir: init.Dir, Version: version, AgyVersion: init.Version})
 	}
 }

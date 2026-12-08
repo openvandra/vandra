@@ -70,6 +70,9 @@ type Agent struct {
 	// Started, if set, is called as each turn starts, its session open,
 	// to report to out.
 	Started func(ctx context.Context, out app.Output) error
+	// Used, if set, is told what each turn's requests used, as the agent
+	// said when the turn ended, interrupted or not.
+	Used func(acp.PromptUsage)
 
 	mu   sync.Mutex
 	proc *proc

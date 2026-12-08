@@ -1,0 +1,135 @@
+package agyplan
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+const (
+	// every is how often agy is asked at most; after a failure, backoff.
+	every   = 5 * time.Minute
+	backoff = 15 * time.Minute
+	// runFor bounds one run of agy.
+	runFor = 15 * time.Second
+	// spentEnough is how much of the plan turns use, in weighted tokens,
+	// before it is read again after one.
+	spentEnough = 50_000
+)
+
+// since is the first agy with "agy usage --json".
+var since = []int{1, 5, 22}
+
+var errOld = errors.New("agy is older than its usage command")
+
+// Reader reads agy's plan, one run at a time, at most every so often.
+type Reader struct {
+	// Path is agy's program and Version its version as the Node found it;
+	// an agy of no known version is not run.
+	Path, Version string
+	// Dir is where agy runs; Env its environment, nil the plugin's.
+	Dir string
+	Env []string
+	// Skip says agy signs in where it has no plan, as with an API key.
+	Skip func() bool
+
+	mu      sync.Mutex
+	running bool
+	next    time.Time
+	// spent is what turns used since the last read, weighted as the plan
+	// counts it.
+	spent   int64
+	logged  map[error]bool
+	timeout time.Duration
+}
+
+// Spent counts what a turn used: its input, output and thinking, and what
+// it read from the cache at a tenth, as the plan's cost follows them.
+func (r *Reader) Spent(input, output, thought, cacheRead int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.spent += max(0, input) + max(0, output) + max(0, thought) + max(0, cacheRead)/10
+}
+
+// PlanLimits runs "agy usage --json" when it is due and no run is under
+// way, and returns its windows; nothing when it is not due, or when agy
+// says none, which holds it off for longer. Asked after a turn, it is due
+// only once turns have used enough since the last read, so an idle agy is
+// never read; asked by a person, once the last read is old enough.
+func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	if !supported(r.Version) {
+		r.fail(errOld, 0)
+		return nil, nil
+	}
+	if r.Skip != nil && r.Skip() {
+		return nil, nil
+	}
+	r.mu.Lock()
+	if r.running || time.Now().Before(r.next) || afterTurn && r.spent < spentEnough {
+		r.mu.Unlock()
+		return nil, nil
+	}
+	r.running, r.spent = true, 0
+	timeout := r.timeout
+	r.mu.Unlock()
+	if timeout == 0 {
+		timeout = runFor
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	b, err := run(ctx, r.Path, r.Dir, r.Env, "usage", "--json")
+	cancel()
+	var windows []*apppb.LimitWindow
+	if err == nil {
+		windows, err = parse(b)
+	}
+	if err != nil {
+		r.fail(err, backoff)
+		return nil, nil
+	}
+	r.mu.Lock()
+	r.running, r.next = false, time.Now().Add(every)
+	r.mu.Unlock()
+	return windows, nil
+}
+
+// fail ends a run that read nothing, holding the next off for wait, and
+// logs why once for each reason.
+func (r *Reader) fail(err error, wait time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if wait > 0 {
+		r.running, r.next = false, time.Now().Add(wait)
+	}
+	if r.logged[err] {
+		return
+	}
+	if r.logged == nil {
+		r.logged = map[error]bool{}
+	}
+	r.logged[err] = true
+	slog.Info("agy plan not read", "reason", err.Error())
+}
+
+// supported says whether agy of version v has its usage command.
+func supported(v string) bool {
+	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
+	if len(parts) < len(since) {
+		return false
+	}
+	for i, want := range since {
+		n, err := strconv.Atoi(parts[i])
+		if err != nil {
+			return false
+		}
+		if n != want {
+			return n > want
+		}
+	}
+	return true
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acp"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/Bowl42/vandra/internal/app/agyplan"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -35,6 +36,8 @@ type Config struct {
 	Dir string
 	// Version is Vandra's.
 	Version string
+	// AgyVersion is agy's, as the Node found it; empty if unknown.
+	AgyVersion string
 	// Home is agy's settings directory; empty is its usual one.
 	Home string
 	// Env is agy's environment; nil is the plugin's.
@@ -48,6 +51,7 @@ type Agent struct {
 	*acpagent.KeptModels
 	settings string
 	keySet   bool
+	plan     *agyplan.Reader
 
 	discoverMu sync.Mutex
 	discovered bool
@@ -87,6 +91,8 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		settings:   filepath.Join(cfg.Home, "settings.json"),
 		keySet:     hasKey(env),
 	}
+	a.plan = &agyplan.Reader{Path: cfg.Path, Version: cfg.AgyVersion, Dir: cfg.Dir, Env: cfg.Env,
+		Skip: func() bool { return a.Kind() == KindAPIKey }}
 	inner, err := acpagent.New(ctx, acpagent.Config{
 		Name:    "Antigravity",
 		Lazy:    true,
@@ -104,6 +110,9 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	}
 	inner.ModelOption, inner.EffortOption = modelOption, effortOption
 	inner.Setup = a.setup
+	inner.Used = func(u acp.PromptUsage) {
+		a.plan.Spent(u.InputTokens, u.OutputTokens, u.ThoughtTokens, u.CachedReadTokens)
+	}
 	inner.Started = func(ctx context.Context, out app.Output) error {
 		account, restrictions, err := a.Account(ctx)
 		if err != nil {
@@ -164,6 +173,13 @@ func (a *Agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestr
 	a.mu.Unlock()
 	k := a.Kind()
 	return account(k, tier), Restrictions(k), nil
+}
+
+var _ app.PlanReader = (*Agent)(nil)
+
+// PlanLimits reads the plan of agy's sign-in, which an API key has none of.
+func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	return a.plan.PlanLimits(ctx, afterTurn)
 }
 
 // RestrictsUses declares the personal account limits on proxying and guests.

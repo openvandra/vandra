@@ -104,6 +104,9 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	}
 	out.Submitted()
 	res, err := p.p.Prompt(ctx, acp.PromptRequest{SessionID: id, Prompt: blocks})
+	if a.Used != nil && res.Usage != nil {
+		a.Used(*res.Usage)
+	}
 	a.sinks.drop(id, rec)
 	ferr := rec.finish()
 	interrupted := ctx.Err() != nil || res.StopReason == acp.StopCancelled

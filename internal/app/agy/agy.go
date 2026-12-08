@@ -9,10 +9,14 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/app/agyplan"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-type agent struct{ program, dir string }
+type agent struct {
+	program, dir string
+	plan         *agyplan.Reader
+}
 
 func Open(_ context.Context, init agentplugin.Init) (app.Agent, error) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -22,7 +26,7 @@ func Open(_ context.Context, init agentplugin.Init) (app.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return agent{program: path, dir: init.Dir}, nil
+	return agent{program: path, dir: init.Dir, plan: &agyplan.Reader{Path: path, Version: init.Version, Dir: init.Dir}}, nil
 }
 
 func (a agent) TerminalProgram() string { return a.program }
@@ -45,6 +49,14 @@ func (a agent) Transcript(s app.SessionRef) app.Transcript {
 func (agent) Project(b []byte) ([]*apppb.Item, error) { return acpagent.ProjectLine(b) }
 
 func (agent) RestrictsUses() {}
+
+var _ app.PlanReader = agent{}
+
+// PlanLimits reads the plan of agy's sign-in when asked: its turns run in
+// its own terminal, so none ends here to read it after.
+func (a agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	return a.plan.PlanLimits(ctx, afterTurn)
+}
 
 func (agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
 	return &apppb.AgentAccount{}, &apppb.AgentRestrictions{
