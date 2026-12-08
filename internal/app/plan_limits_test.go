@@ -50,6 +50,11 @@ func TestLimitsReadKeepsEachAgentsPlanAlone(t *testing.T) {
 		bad = &planGate{gate: acp.gate, windows: []*apppb.LimitWindow{groupWindow("w", "bad\x00group")}}
 		a.gens.register(Offered{ID: "bad", Name: "Bad", Agent: bad}, "")
 	})
+	f.eventually("the Node to run", func() bool {
+		f.app.mu.Lock()
+		defer f.app.mu.Unlock()
+		return f.app.runCtx != nil
+	})
 	ask, _ := proto.Marshal(&apppb.ReadLimits{})
 	query := limitsReader{f.app}
 	var rejection *state.Rejection
@@ -62,6 +67,9 @@ func TestLimitsReadKeepsEachAgentsPlanAlone(t *testing.T) {
 	if _, err := query.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, ask); err != nil {
 		t.Fatal(err)
 	}
+	f.eventually("reads to end", func() bool {
+		return f.rows(limits)["home:agy-acp"] != nil && failing.calls.Load() == 1 && bad.calls.Load() == 1
+	})
 	rows := f.rows(limits)
 	row := &apppb.ProviderLimits{}
 	if err := proto.Unmarshal(rows["home:agy-acp"], row); err != nil || len(row.GetWindows()) != 2 ||
@@ -73,7 +81,7 @@ func TestLimitsReadKeepsEachAgentsPlanAlone(t *testing.T) {
 	if terminal.calls.Load() != 0 || rows["home:agy"] != nil {
 		t.Fatal("the terminal mode's agy was read while ACP is in use")
 	}
-	if failing.calls.Load() != 1 || bad.calls.Load() != 1 || rows["home:failing"] != nil || rows["home:bad"] != nil {
+	if rows["home:failing"] != nil || rows["home:bad"] != nil {
 		t.Fatalf("failing or malformed reads kept: %v", rows)
 	}
 	// A plan read moments ago is not read again for a person asking, even
@@ -82,20 +90,51 @@ func TestLimitsReadKeepsEachAgentsPlanAlone(t *testing.T) {
 	if _, err := query.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, ask); err != nil {
 		t.Fatal(err)
 	}
-	if acp.calls.Load() != before || failing.calls.Load() != 2 {
-		t.Fatalf("asked again: agy-acp %d, failing %d times", acp.calls.Load(), failing.calls.Load())
+	f.eventually("the failed read to be asked again", func() bool { return failing.calls.Load() == 2 && bad.calls.Load() == 2 })
+	time.Sleep(50 * time.Millisecond)
+	if acp.calls.Load() != before {
+		t.Fatalf("a fresh plan read again: %d times", acp.calls.Load()-before)
 	}
+}
+
+func TestLimitsReadAnswersAtOnceAndOutlivesItsCaller(t *testing.T) {
+	var plan *slowPlanGate
+	f := newFixtureWith(t, func(g *gate) Agent {
+		plan = &slowPlanGate{planGate: planGate{gate: g, windows: []*apppb.LimitWindow{groupWindow("gemini-weekly", "Gemini Models")}}, let: make(chan struct{})}
+		return plan
+	})
+	f.eventually("the Node to run", func() bool {
+		f.app.mu.Lock()
+		defer f.app.mu.Unlock()
+		return f.app.runCtx != nil
+	})
+	ask, _ := proto.Marshal(&apppb.ReadLimits{})
+	caller, leave := context.WithCancel(f.ctx)
+	// The read waits; the query must not.
+	if _, err := (limitsReader{f.app}).Query(caller, keywire.Peer{Role: keywire.RoleMember}, ask); err != nil {
+		t.Fatal(err)
+	}
+	leave()
+	f.eventually("the read to start", func() bool { return plan.waiting.Load() })
+	close(plan.let)
+	f.eventually("the read to be kept after its caller left", func() bool { return f.rows(limits)["home:gate"] != nil })
 }
 
 // slowPlanGate reads its plan only once let, to show a turn never waits
 // for it.
 type slowPlanGate struct {
 	planGate
-	let chan struct{}
+	let     chan struct{}
+	waiting atomic.Bool
 }
 
 func (g *slowPlanGate) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
-	<-g.let
+	g.waiting.Store(true)
+	select {
+	case <-g.let:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	return g.planGate.PlanLimits(ctx, afterTurn)
 }
 
@@ -115,12 +154,7 @@ func TestATurnEndingReadsThePlanBehindIt(t *testing.T) {
 		t.Fatalf("turn ended %s", f.lastTurn(sid))
 	}
 	close(plan.let)
-	for f.rows(limits)["home:gate"] == nil {
-		if f.ctx.Err() != nil {
-			t.Fatal("the plan read after the turn was not kept")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	f.eventually("the plan read after the turn to be kept", func() bool { return f.rows(limits)["home:gate"] != nil })
 	if plan.afterTurns.Load() != 1 {
 		t.Fatalf("asked %d times as a turn ended", plan.afterTurns.Load())
 	}

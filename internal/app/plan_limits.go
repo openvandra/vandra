@@ -55,7 +55,9 @@ func (p *planReads) done(agent string) {
 	delete(p.busy, agent)
 }
 
-// limitsReader answers "limits.read".
+// limitsReader answers "limits.read" at once, with what is kept: the
+// reads it asks for run in the background, on the Node's own context, so
+// neither the query's deadline nor its caller leaving cuts one short.
 type limitsReader struct{ a *App }
 
 func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
@@ -65,43 +67,48 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	if proto.Unmarshal(args, &apppb.ReadLimits{}) != nil {
 		return nil, invalid("malformed limits read")
 	}
-	var acp bool
-	fresh := map[string]bool{}
-	offered := q.a.offeredNow()
-	if err := q.a.srv.Update(ctx, func(tx state.Tx) error {
-		mode, err := loadAntigravity(tx)
-		if err != nil {
-			return err
-		}
-		acp = usesACP(mode)
-		for _, o := range offered {
-			if fresh[o.ID], err = planIsFresh(tx, o.ID); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
+	q.a.mu.Lock()
+	run := q.a.runCtx
+	q.a.mu.Unlock()
+	if run == nil {
+		return nil, nil
+	}
+	mode := &apppb.Antigravity{}
+	row, ok, err := q.a.srv.Get(ctx, antigravity, antigravityID)
+	if err != nil {
 		return nil, err
 	}
-	for _, o := range offered {
+	if ok {
+		if err := proto.Unmarshal(row.Data, mode); err != nil {
+			return nil, err
+		}
+	}
+	acp := usesACP(mode)
+	for _, o := range q.a.offeredNow() {
 		gen := q.a.gens.currentOf(o.ID)
-		if gen == nil || antigravityOff(o.ID, acp) || fresh[o.ID] {
+		if gen == nil || antigravityOff(o.ID, acp) {
 			continue
 		}
-		q.a.readPlan(ctx, o.ID, gen.Agent, false)
+		if _, ok := as[PlanReader](gen.Agent); !ok {
+			continue
+		}
+		if fresh, err := q.a.planIsFresh(ctx, o.ID); err != nil || fresh {
+			continue
+		}
+		go q.a.readPlan(run, o.ID, gen.Agent, false)
 	}
 	return nil, nil
 }
 
 // planIsFresh says whether agent's own plan was read lately enough that
 // a person asking needs no new read, whatever its plugin remembers.
-func planIsFresh(tx state.Tx, agent string) (bool, error) {
-	b, ok, err := tx.Get(limits, "home:"+agent)
+func (a *App) planIsFresh(ctx context.Context, agent string) (bool, error) {
+	b, ok, err := a.srv.Get(ctx, limits, "home:"+agent)
 	if err != nil || !ok {
 		return false, err
 	}
 	row := &apppb.ProviderLimits{}
-	if err := proto.Unmarshal(b, row); err != nil {
+	if err := proto.Unmarshal(b.Data, row); err != nil {
 		return false, err
 	}
 	since := time.Now().Add(-planFresh).UnixMilli()
