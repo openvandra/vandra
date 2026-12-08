@@ -72,12 +72,9 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 		if err != nil {
 			slog.Warn("bridge opening not learned", "agent", "claude", "error", err)
 		}
-		data, err := transcript(transcriptOf{history: history, session: r.claude, work: r.work, opening: o,
+		data := transcript(transcriptOf{history: history, session: r.claude, work: r.work, opening: o,
 			name: engineToolName, model: turn.GetModel(), day: today()})
-		if err == nil {
-			err = os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600)
-		}
-		if err != nil {
+		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
 		}
 	}
@@ -105,9 +102,11 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 	// names to the model by their paths, in the key's folder: named alike
 	// for each run of the key's session, and removed with its runs.
 	env = append(env, "CLAUDE_CODE_TMPDIR="+r.work)
-	// Within this process: a run ends with the Node, its requester's
-	// conversation going on in another from what its requests say.
-	proc, err := start(ctx, nil, socket, a.Command, engineArgs(p, turn, model, system, appended, r.claude, resumed, nil), env, r.work, r.offered, true)
+	// The requester carries history. Persistence would add image-source
+	// notes containing this run's session ID, changing inherited prefixes
+	// when a side run or a cold resume reconstructs the same conversation.
+	args := append(engineArgs(p, turn, model, system, appended, r.claude, resumed, nil), "--no-session-persistence")
+	proc, err := start(ctx, nil, socket, a.Command, args, env, r.work, r.offered, true)
 	if err != nil {
 		return fail(err)
 	}

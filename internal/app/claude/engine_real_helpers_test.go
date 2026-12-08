@@ -82,11 +82,12 @@ func goesOn(prev, next modelRead, n int) bool {
 // readContent is content as the model reads it: a string is one text
 // block, and where Claude Code marks the cache is not what is read.
 func readContent(raw json.RawMessage) string {
-	var blocks []map[string]any
+	var blocks []map[string]json.RawMessage
 	if json.Unmarshal(raw, &blocks) != nil {
 		var text string
 		_ = json.Unmarshal(raw, &text)
-		blocks = []map[string]any{{"type": "text", "text": text}}
+		encoded, _ := json.Marshal(text)
+		blocks = []map[string]json.RawMessage{{"type": json.RawMessage(`"text"`), "text": encoded}}
 	}
 	for _, b := range blocks {
 		delete(b, "cache_control")

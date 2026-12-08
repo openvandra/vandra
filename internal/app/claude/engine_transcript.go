@@ -3,8 +3,6 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +17,7 @@ import (
 // the entries Claude Code writes itself for such a conversation, each as
 // Claude Code writes it, as it sends the model what its transcript holds:
 // the messages, what it adds after a session's first message (opening),
-// and the note it adds of where it put each image the user gave.
+// with no session-specific image notes, as persistence is disabled.
 
 // transcriptTime is when every entry written says it was: the time is not
 // the model's to read, and the same history writes the same transcript.
@@ -39,14 +37,13 @@ type transcriptOf struct {
 	day string
 }
 
-// transcript writes t, and the images its notes name, under t.work.
-func transcript(t transcriptOf) ([]byte, error) {
+// transcript writes the history Claude Code resumes.
+func transcript(t transcriptOf) []byte {
 	w := transcriptWriter{transcriptOf: t}
 	var said []any
 	var user []any
-	var images []*apppb.BridgeImage
 	var results []*resultEntry
-	flush := func() error {
+	flush := func() {
 		switch {
 		case len(said) != 0:
 			w.entry("assistant", map[string]any{}, assistantMessage{
@@ -65,23 +62,13 @@ func transcript(t transcriptOf) ([]byte, error) {
 			w.entry("user", map[string]any{}, userMessage{Role: "user", Content: user})
 			if w.messages == 1 && w.opening != nil {
 				for _, e := range w.opening.entries {
-					if e == nil {
-						if err := w.note(images); err != nil {
-							return err
-						}
-						continue
-					}
 					w.attachment(e)
 				}
-			} else if err := w.note(images); err != nil {
-				return err
 			}
-			user, images = nil, nil
+			user = nil
 		}
-		return nil
 	}
 	for _, it := range t.history {
-		var err error
 		switch k := it.GetKind().(type) {
 		case *apppb.BridgeItem_User:
 			if len(results) != 0 {
@@ -91,7 +78,7 @@ func transcript(t transcriptOf) ([]byte, error) {
 				continue
 			}
 			if len(user) == 0 {
-				err = flush()
+				flush()
 			}
 			user = append(user, textBlock{Text: k.User, Type: "text"})
 		case *apppb.BridgeItem_Image:
@@ -100,23 +87,22 @@ func transcript(t transcriptOf) ([]byte, error) {
 				continue
 			}
 			if len(user) == 0 {
-				err = flush()
+				flush()
 			}
 			user = append(user, imagePart(k.Image))
-			images = append(images, k.Image)
 		case *apppb.BridgeItem_Thinking:
 			if len(said) == 0 {
-				err = flush()
+				flush()
 			}
 			said = append(said, thinkingBlock{Type: "thinking", Thinking: k.Thinking.GetText(), Signature: k.Thinking.GetSignature()})
 		case *apppb.BridgeItem_Assistant:
 			if len(said) == 0 {
-				err = flush()
+				flush()
 			}
 			said = append(said, saidText{Type: "text", Text: k.Assistant})
 		case *apppb.BridgeItem_Call:
 			if len(said) == 0 {
-				err = flush()
+				flush()
 			}
 			input := json.RawMessage(k.Call.GetArguments())
 			if !json.Valid(input) {
@@ -125,18 +111,13 @@ func transcript(t transcriptOf) ([]byte, error) {
 			said = append(said, toolUse{Type: "tool_use", ID: k.Call.GetId(), Name: t.name(k.Call.GetName()), Input: input})
 		case *apppb.BridgeItem_Result:
 			if len(results) == 0 {
-				err = flush()
+				flush()
 			}
 			results = append(results, &resultEntry{res: k.Result})
 		}
-		if err != nil {
-			return nil, err
-		}
 	}
-	if err := flush(); err != nil {
-		return nil, err
-	}
-	return w.buf.Bytes(), nil
+	flush()
+	return w.buf.Bytes()
 }
 
 // The blocks of the messages, their fields in the order Claude Code writes
@@ -222,9 +203,9 @@ func (r *resultEntry) block() resultBlockOf {
 type transcriptWriter struct {
 	transcriptOf
 	parent string
-	// n counts the entries, messages the messages, notes the images noted.
-	n, messages, notes int
-	buf                bytes.Buffer
+	// n counts the entries, messages the messages.
+	n, messages int
+	buf         bytes.Buffer
 }
 
 // id is an id of the transcript's, derived from its session and the
@@ -270,28 +251,6 @@ func (w *transcriptWriter) attachment(raw json.RawMessage) {
 		att["date"] = w.day
 	}
 	w.line(map[string]any{"type": "attachment", "attachment": att})
-}
-
-// note writes the note Claude Code adds of where it put the images the
-// user gave, and puts them there, numbered as it numbers them.
-func (w *transcriptWriter) note(images []*apppb.BridgeImage) error {
-	if len(images) == 0 || w.opening == nil || w.opening.note == "" {
-		return nil
-	}
-	content := make([]any, 0, len(images))
-	for _, img := range images {
-		w.notes++
-		path := w.opening.path(w.work, w.session, w.notes, img.GetMediaType())
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, img.GetData(), 0o600); err != nil {
-			return err
-		}
-		content = append(content, saidText{Type: "text", Text: "[Image: source: " + path + "]"})
-	}
-	w.line(map[string]any{"type": "user", "isMeta": true, "turnCompanion": true, "message": userMessage{Role: "user", Content: content}})
-	return nil
 }
 
 // today is the date Claude Code says it is.
