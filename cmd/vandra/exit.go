@@ -36,8 +36,16 @@ func runExit(args []string) error {
 	personal := fl.Bool("node-hosted", false, "use personal agent homes for Node lending")
 	tethered := fl.Bool("stdin-tether", false, "stop when the supervising Node exits")
 	providers := fl.String("providers", "", "JSON file of endpoint provider descriptors; secrets stay in the named files")
+	logPath := fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
 	if err := fl.Parse(args); err != nil {
 		return err
+	}
+	if *logPath != "" {
+		f, err := openLog(*logPath, maxLog)
+		if err != nil {
+			return err
+		}
+		slog.SetDefault(slog.New(slog.NewTextHandler(f, nil)))
 	}
 	if runtime.GOOS == "windows" && !*personal {
 		return errors.New("standalone Exit hosting is not supported on Windows")

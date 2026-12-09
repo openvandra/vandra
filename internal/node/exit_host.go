@@ -87,7 +87,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 				continue
 			}
 		}
-		args := []string{"exit", "--node-hosted", "--stdin-tether", "--dir", h.dir, "--listen", "127.0.0.1:0", "--lan", "--providers", filepath.Join(h.dir, "providers.json")}
+		args := []string{"exit", "--node-hosted", "--stdin-tether", "--dir", h.dir, "--listen", "127.0.0.1:0", "--lan", "--providers", filepath.Join(h.dir, "providers.json"), "--log", filepath.Join(h.dir, "exit.log")}
 		for _, relay := range h.relays() {
 			args = append(args, "--relay", relay)
 		}
