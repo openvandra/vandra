@@ -102,12 +102,14 @@ func (a *Agent) holdKept(r *run) error {
 	return nil
 }
 
-// beginKept ensures a partial or cancelled turn cannot be exported.
+// beginKept ensures a partial or cancelled turn cannot be exported, and
+// marks the run used: one going on through tool calls, never ending a
+// turn, is not expired or trimmed as idle.
 func (a *Agent) beginKept(r *run) error {
 	r.assistantUUID = ""
 	if r.kept != nil {
 		a.mu.Lock()
-		r.kept.Ready = false
+		r.kept.Ready, r.kept.Used = false, time.Now()
 		a.mu.Unlock()
 	}
 	return nil
