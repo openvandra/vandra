@@ -120,7 +120,7 @@ func TestRealEngineKeptLengthDoesNotCheckpoint(t *testing.T) {
 	assertNoNativeFiles(t, a)
 }
 
-func TestRealEngineKeptPendingReconstructs(t *testing.T) {
+func TestRealEngineKeptPendingResumes(t *testing.T) {
 	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 		if len(r.ToolResults()) == 0 && !strings.Contains(r.LastUserText(), goOn) {
 			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.ToolUse("toolu_kept", "echo", map[string]any{"say": "hi"})}}
@@ -132,8 +132,8 @@ func TestRealEngineKeptPendingReconstructs(t *testing.T) {
 	caller.Session = "kept-test-session"
 	turn := &apppb.BridgeTurn{Conversation: "pending", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: []*apppb.BridgeItem{user("KEPT_PENDING use the tool")}}
 	got := nativeServe(t, a, caller, turn)
-	if got.native != nil {
-		t.Fatal("pending tools produced a native checkpoint")
+	if got.native == nil {
+		t.Fatal("pending tools produced no native checkpoint")
 	}
 	if len(got.calls) != 1 {
 		t.Fatalf("calls: %v", got.calls)

@@ -116,7 +116,7 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil
 	}
 	var b nativeBinding
-	if json.Unmarshal(blob.Binding, &b) != nil || b.Stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || len(b.State.Pending) != 0 || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
+	if json.Unmarshal(blob.Binding, &b) != nil || !checkpointStop(b.Stop, b.State.Pending) || b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
 		return nil
 	}
 	sum := sha256.Sum256(a.nativeKey)
@@ -127,32 +127,83 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}
 }
 
-func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, send func(*apppb.BridgeEvent) error) error {
+// checkpointStop tells whether a session stopped for stop, waiting on
+// pending, may be resumed: one that ended its turn, or that waits on the
+// calls of its last answer, whose results its resumption is given.
+func checkpointStop(stop apppb.BridgeStopReason, pending []string) bool {
+	return stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END && len(pending) == 0 ||
+		stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL && len(pending) != 0
+}
+
+// appendResults records, after data, a session's transcript ending on
+// the calls pending, their answers, as the transcript written of a
+// requester's history records results.
+func appendResults(data []byte, session, work string, pending []string, answers map[string]bridgeconv.Answer) []byte {
+	var parent string
+	for line := range bytes.Lines(data) {
+		var entry struct{ UUID string }
+		if json.Unmarshal(line, &entry) == nil && entry.UUID != "" {
+			parent = entry.UUID
+		}
+	}
+	// Its ids, derived from the session and the lines before, differ from
+	// those of results recorded at any other point of it.
+	w := transcriptWriter{transcriptOf: transcriptOf{session: session, work: work}, parent: parent, n: bytes.Count(data, []byte("\n"))}
+	content := make([]any, len(pending))
+	for i, id := range pending {
+		a := answers[id]
+		content[i] = (&resultEntry{res: &apppb.BridgeToolResult{CallId: id, Text: a.Text, Images: a.Images, Error: a.Failed}}).block()
+	}
+	w.entry("user", map[string]any{}, userMessage{Role: "user", Content: content})
+	return append(bytes.Clone(data), w.buf.Bytes()...)
+}
+
+// recorded tells whether data, Claude Code's transcript, holds the answer
+// r stopped on: its message, or its calls.
+func (r *run) recorded(data []byte, pending []string) bool {
+	if !bytes.HasSuffix(data, []byte("\n")) {
+		return false
+	}
+	if len(pending) == 0 {
+		return bytes.Contains(data, []byte(r.assistantUUID))
+	}
+	for _, id := range pending {
+		if !bytes.Contains(data, []byte(`"id":"`+id+`"`)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.BridgeStopReason, send func(*apppb.BridgeEvent) error) error {
 	if r.kept == nil {
 		return nil
 	}
 	a.mu.Lock()
 	k := r.kept
 	k.State, k.Settings, k.Used = r.conv.State(), r.settings, time.Now()
-	k.Ready = len(k.State.Pending) == 0
+	k.Ready = checkpointStop(stop, k.State.Pending)
 	a.mu.Unlock()
-	if !k.Ready || k.Account == "" || r.assistantUUID == "" {
+	if !k.Ready || k.Account == "" || len(k.State.Pending) == 0 && r.assistantUUID == "" {
 		return nil
 	}
 	path := filepath.Join(r.project, r.claude+".jsonl")
 	var data []byte
 	deadline := time.Now().Add(time.Second)
 	for {
+		// Claude Code writes its transcript a moment after it says what
+		// is in it, and opens it with its first lines.
 		f, err := os.Open(path)
-		if err != nil {
+		if err == nil {
+			data, err = io.ReadAll(io.LimitReader(f, maxNative+1))
+			_ = f.Close()
+			if err != nil || len(data) > maxNative {
+				return nil
+			}
+		} else if !os.IsNotExist(err) {
 			return nil
 		}
-		data, err = io.ReadAll(io.LimitReader(f, maxNative+1))
-		_ = f.Close()
-		if err != nil || len(data) > maxNative {
-			return nil
-		}
-		if bytes.Contains(data, []byte(r.assistantUUID)) && bytes.HasSuffix(data, []byte("\n")) {
+		if err == nil && r.recorded(data, k.State.Pending) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -162,7 +213,7 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, send func(*ap
 	}
 	a.mu.Lock()
 	sum := sha256.Sum256(a.nativeKey)
-	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
+	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
 	mac := a.nativeMAC(binding)
 	a.mu.Unlock()
 	if err != nil || len(binding) > 1<<20 {

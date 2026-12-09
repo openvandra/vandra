@@ -115,6 +115,9 @@ func (a *Agent) beginKept(r *run) error {
 	return nil
 }
 
+// nativeCheckpointReady tells whether r's session is between turns, its
+// checkpoint ready: its process may finish writing before it ends. One
+// waiting on calls is killed, as their results will not come.
 func (r *run) nativeCheckpointReady() bool {
 	if r.kept == nil {
 		return false
@@ -122,5 +125,5 @@ func (r *run) nativeCheckpointReady() bool {
 	a := r.retryOwner
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return r.kept.Ready
+	return r.kept.Ready && len(r.kept.State.Pending) == 0
 }

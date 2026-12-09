@@ -78,7 +78,15 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
 		}
-		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), turn.GetNative().GetData(), 0o600); err != nil {
+		data := turn.GetNative().GetData()
+		if input.Answers != nil {
+			// Waiting on calls a process now ended made: their results
+			// recorded after them, as a live run would have, before Claude
+			// Code resumes and takes the calls for interrupted.
+			data = appendResults(data, r.claude, r.work, r.conv.Pending(), input.Answers)
+			input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
+		}
+		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
 		}
 		resumed = true
