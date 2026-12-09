@@ -16,7 +16,7 @@ import { updateEach, updateOrder } from "./update.ts";
 
 // useUpdateInstall asks Nodes to install their releases, the one this
 // client goes through last, and keeps why each failed; those that refused
-// for running agent turns wait in its dialog, to ask again with force.
+// for agents at work wait in its dialog, to ask again with force.
 export function useUpdateInstall(entryKey: string) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [running, setRunning] = useState<NodeClient[]>([]);

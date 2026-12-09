@@ -13,6 +13,9 @@ import (
 const (
 	updateName    = "update"
 	maxUpdateText = 4 << 10
+	// forceCancelWait bounds how long a forced update waits for the
+	// installs and updates of agents it cancels to end.
+	forceCancelWait = 20 * time.Second
 )
 
 // ErrNoUpdate is returned by an Updates implementation, possibly wrapped,

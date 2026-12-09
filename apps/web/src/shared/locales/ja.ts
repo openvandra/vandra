@@ -299,7 +299,7 @@ export const ja = {
   "update.badge": "アップデート",
   "update.runningTitle": "エージェントが動作中にアップデートを行いますか？",
   "update.runningHint":
-    "{name} でエージェントが動作中です。Vandra はそこで再起動してアップデートを完了させ、再起動で停止する処理は中断されます。",
+    "{name} でエージェントが動作中、またはインストール中です。Vandra はそこで再起動してアップデートを完了させます。完了していないエージェントのインストールは取り消され、再起動後に続行できない処理は停止します。",
   "update.anyway": "とにかくアップデートを実行",
   "updates.title": "アップデート",
   "language.title": "言語",

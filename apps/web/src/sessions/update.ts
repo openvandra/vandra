@@ -51,10 +51,10 @@ export function updateStatus(
   };
 }
 
-// turnsRunning says whether the Node refused to install because agent
-// turns run there, which a person may override.
-export function turnsRunning(error: unknown): boolean {
-  return error instanceof Failure && error.code === "running";
+// forceable says whether the Node refused to install because agent turns
+// run there or agents are being installed, which a person may override.
+export function forceable(error: unknown): boolean {
+  return error instanceof Failure && (error.code === "running" || error.code === "installing");
 }
 
 // updateError words why a query about updates failed.
@@ -69,8 +69,8 @@ export function updateOrder<T>(nodes: T[], isEntry: (node: T) => boolean): T[] {
 }
 
 // updateEach asks each target in turn to install, going on past one that
-// refuses or fails. It answers with those that refused for running agent
-// turns, to ask again with force, and why the others failed.
+// refuses or fails. It answers with those that refused for agents at
+// work, to ask again with force, and why the others failed.
 export async function updateEach<T>(
   targets: T[],
   install: (target: T) => Promise<unknown>,
@@ -81,7 +81,7 @@ export async function updateEach<T>(
     try {
       await install(target);
     } catch (e) {
-      if (turnsRunning(e)) running.push(target);
+      if (forceable(e)) running.push(target);
       else failed.set(target, updateError(e));
     }
   }

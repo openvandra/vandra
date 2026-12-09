@@ -2,7 +2,7 @@ import { Failure } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
 import { UpdateSchema, UpdateState } from "@vandra/app";
 import { expect, it } from "vitest";
-import { turnsRunning, updateEach, updateOffered, updateOrder, updateStatus } from "./update.ts";
+import { forceable, updateEach, updateOffered, updateOrder, updateStatus } from "./update.ts";
 
 const update = (fields: Parameters<typeof create<typeof UpdateSchema>>[1]) =>
   create(UpdateSchema, { version: "1.0.0", state: UpdateState.IDLE, ...fields });
@@ -21,10 +21,11 @@ it("says a failure as the Node told it", () => {
   expect(status).toMatchObject({ text: "signature", tone: "destructive" });
 });
 
-it("lets only a refusal for running turns be overridden", () => {
-  expect(turnsRunning(new Failure("running", "turns"))).toBe(true);
-  expect(turnsRunning(new Failure("unavailable", "none"))).toBe(false);
-  expect(turnsRunning(new Error("lost"))).toBe(false);
+it("lets only a refusal for agents at work be overridden", () => {
+  expect(forceable(new Failure("running", "turns"))).toBe(true);
+  expect(forceable(new Failure("installing", "agents"))).toBe(true);
+  expect(forceable(new Failure("unavailable", "none"))).toBe(false);
+  expect(forceable(new Error("lost"))).toBe(false);
 });
 
 it("updates the Node it goes through last, and the others past one that refuses", async () => {

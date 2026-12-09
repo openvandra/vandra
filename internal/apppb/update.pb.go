@@ -267,8 +267,9 @@ func (*CheckUpdate) Descriptor() ([]byte, []int) {
 // "running" while agent turns run on the Node unless force is set, since
 // the Node restarts once the release is in place, and as "unavailable"
 // when there is nothing to install or the Node cannot install it. It
-// fails as "installing", forced or not, while an AgentOperation has not
-// ended, as the restart would cut its installer off.
+// fails as "installing" while an AgentOperation has not ended, as the
+// restart would cut its installer off; forced, it first cancels those
+// not ended, and fails so only if one has still not ended 20 s later.
 type InstallUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Force         bool                   `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`

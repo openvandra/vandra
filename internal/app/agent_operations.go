@@ -656,6 +656,50 @@ func (a *App) ReserveUpdate(ctx context.Context) (release func(), err error) {
 	}, nil
 }
 
+// cancelOperations cancels every install or update of an agent not ended,
+// for an update of the Node asked with force, and waits until each has
+// ended or ctx ends. One verifying has installed and cannot be canceled;
+// it is waited for.
+func (a *App) cancelOperations(ctx context.Context) error {
+	if a.mgr == nil {
+		return nil
+	}
+	t := time.NewTicker(drainEvery)
+	defer t.Stop()
+	canceled := map[string]bool{}
+	for {
+		open := 0
+		err := a.srv.Update(ctx, func(tx state.Tx) error {
+			ops, err := loadOperations(tx)
+			if err != nil {
+				return err
+			}
+			for _, o := range ops {
+				if agentops.Final(o.GetPhase()) {
+					continue
+				}
+				open++
+				if canceled[o.GetId()] || o.GetPhase() == apppb.AgentPhase_AGENT_PHASE_VERIFYING {
+					continue
+				}
+				if err := a.mgr.Cancel(tx, Origin{}, &apppb.CancelAgentOperation{Id: o.GetId()}); err != nil {
+					return err
+				}
+				canceled[o.GetId()] = true
+			}
+			return nil
+		})
+		if err != nil || open == 0 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
 func (a *App) updateReservedNow() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()

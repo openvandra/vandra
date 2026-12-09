@@ -601,3 +601,44 @@ func TestAnInstallersOutputCarriesNoProxyLogin(t *testing.T) {
 		t.Fatalf("the long line was not left out, or the unfinished last one was lost: %q", all)
 	}
 }
+
+// reservingUpdates installs nothing but takes the Node's reservation, as
+// the Node's own updates do.
+type reservingUpdates struct {
+	fakeUpdates
+	a *App
+}
+
+func (u *reservingUpdates) InstallUpdate() (UpdateInfo, error) {
+	release, err := u.a.ReserveUpdate(context.Background())
+	if err != nil {
+		return UpdateInfo{}, err
+	}
+	release()
+	return u.fakeUpdates.InstallUpdate()
+}
+
+func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {
+	f, _, _ := newInstalling(t, "sleep 60")
+	f.app.Updates = &reservingUpdates{a: f.app}
+	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.manage("agent.install", member, &apppb.InstallAgent{OperationId: op1, Agent: "alpha", ExpectedRevision: 1, Method: apppb.InstallMethod_INSTALL_METHOD_NPM}); err != nil {
+		t.Fatal(err)
+	}
+	f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_RUNNING)
+	var r *state.Rejection
+	if _, err := install(t, f, false); !errors.As(err, &r) || r.Code != "installing" {
+		t.Fatalf("unforced update while an agent installs = %v", err)
+	}
+	if p := f.operation(op1).GetPhase(); p != apppb.AgentPhase_AGENT_PHASE_RUNNING {
+		t.Fatalf("an unforced update left the install %v", p)
+	}
+	if _, err := install(t, f, true); err != nil {
+		t.Fatalf("forced update = %v", err)
+	}
+	if p := f.operation(op1).GetPhase(); p != apppb.AgentPhase_AGENT_PHASE_CANCELED {
+		t.Fatalf("a forced update left the install %v", p)
+	}
+}

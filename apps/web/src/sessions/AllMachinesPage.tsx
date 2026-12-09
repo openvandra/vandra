@@ -51,7 +51,7 @@ import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { type AgentLine, machineAgents } from "./machineAgents.ts";
 import { relative } from "./PastSessions.tsx";
 import { routeHref } from "./route.ts";
-import { turnsRunning, updateError, updateOffered, updateStatus } from "./update.ts";
+import { forceable, updateError, updateOffered, updateStatus } from "./update.ts";
 
 // AllMachinesPage is every machine's Vandra and agents: a section each
 // machine, a row each agent, and updating every one that has a newer
@@ -136,7 +136,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
             answered(
               p,
               key,
-              turnsRunning(e) ? { kind: "running" } : { kind: "failed", error: updateError(e) },
+              forceable(e) ? { kind: "running" } : { kind: "failed", error: updateError(e) },
             ),
           ),
       );

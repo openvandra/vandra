@@ -34,7 +34,7 @@ func (h updateChecker) Query(_ context.Context, _ keywire.Peer, args []byte) ([]
 // updateInstaller answers the "update.install" query.
 type updateInstaller struct{ a *App }
 
-func (h updateInstaller) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h updateInstaller) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.InstallUpdate
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed update.install query")
@@ -46,6 +46,16 @@ func (h updateInstaller) Query(_ context.Context, _ keywire.Peer, args []byte) (
 	// those of agents that carry on are taken up again after it.
 	if !q.GetForce() && h.a.turnsRunning() {
 		return nil, &state.Rejection{Code: "running", Message: "agent turns are running on this Node"}
+	}
+	// Forced, it cancels the installs and updates of agents it would
+	// otherwise wait for; one that has not ended in time still refuses it.
+	if q.GetForce() {
+		wait, cancel := context.WithTimeout(ctx, forceCancelWait)
+		err := h.a.cancelOperations(wait)
+		cancel()
+		if err != nil && wait.Err() == nil {
+			return nil, err
+		}
 	}
 	info, err := h.a.Updates.InstallUpdate()
 	if errors.Is(err, ErrAgentsInstalling) {

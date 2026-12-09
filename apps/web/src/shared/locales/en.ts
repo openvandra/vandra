@@ -297,7 +297,7 @@ export const en = {
   "update.badge": "Update",
   "update.runningTitle": "Update while agents work?",
   "update.runningHint":
-    "Agents are working on {name}. Vandra restarts there to finish the update, and turns that cannot carry on through a restart stop.",
+    "Agents are working or being installed on {name}. Vandra restarts there to finish the update: agent installs not finished are canceled, and turns that cannot carry on through a restart stop.",
   "update.anyway": "Update anyway",
   "updates.title": "Update",
   "language.title": "Language",

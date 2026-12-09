@@ -293,7 +293,7 @@ export const zhHans = {
   "update.badge": "更新",
   "update.runningTitle": "Agent 运行时进行更新？",
   "update.runningHint":
-    "Agent 正在 {name} 上工作。Vandra 将在那里重启以完成更新，无法在重启后继续的回合将停止。",
+    "{name} 上有 Agent 正在工作或正在安装。Vandra 将在那里重启以完成更新：未完成的 Agent 安装会被取消，无法在重启后继续的回合将停止。",
   "update.anyway": "无论如何进行更新",
   "updates.title": "更新",
   "language.title": "语言",
