@@ -3195,14 +3195,16 @@ func (x *PluginSubagentResult) GetModel() string {
 // the Node the turn comes from and session the uri of its session asking,
 // empty for none; provider is unset for the agent's own sign-in.
 type PluginServe struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
-	Caller        string                 `protobuf:"bytes,2,opt,name=caller,proto3" json:"caller,omitempty"`
-	Provider      *PluginProvider        `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
-	Turn          *BridgeTurn            `protobuf:"bytes,4,opt,name=turn,proto3" json:"turn,omitempty"`
-	Session       string                 `protobuf:"bytes,5,opt,name=session,proto3" json:"session,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Out      string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
+	Caller   string                 `protobuf:"bytes,2,opt,name=caller,proto3" json:"caller,omitempty"`
+	Provider *PluginProvider        `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
+	Turn     *BridgeTurn            `protobuf:"bytes,4,opt,name=turn,proto3" json:"turn,omitempty"`
+	Session  string                 `protobuf:"bytes,5,opt,name=session,proto3" json:"session,omitempty"`
+	// Set by the Node only for callers in the same Network.
+	KeepTranscripts bool `protobuf:"varint,6,opt,name=keep_transcripts,json=keepTranscripts,proto3" json:"keep_transcripts,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PluginServe) Reset() {
@@ -3268,6 +3270,13 @@ func (x *PluginServe) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *PluginServe) GetKeepTranscripts() bool {
+	if x != nil {
+		return x.KeepTranscripts
+	}
+	return false
 }
 
 // PluginRelease ends the runs answering session's conversations: all of
@@ -4682,13 +4691,14 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x13.vandra.app.v1.ItemR\x05items\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x122\n" +
 	"\x05state\x18\x03 \x01(\x0e2\x1c.vandra.app.v1.SubagentStateR\x05state\x12\x14\n" +
-	"\x05model\x18\x04 \x01(\tR\x05model\"\xbb\x01\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\"\xe6\x01\n" +
 	"\vPluginServe\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x16\n" +
 	"\x06caller\x18\x02 \x01(\tR\x06caller\x129\n" +
 	"\bprovider\x18\x03 \x01(\v2\x1d.vandra.app.v1.PluginProviderR\bprovider\x12-\n" +
 	"\x04turn\x18\x04 \x01(\v2\x19.vandra.app.v1.BridgeTurnR\x04turn\x12\x18\n" +
-	"\asession\x18\x05 \x01(\tR\asession\"?\n" +
+	"\asession\x18\x05 \x01(\tR\asession\x12)\n" +
+	"\x10keep_transcripts\x18\x06 \x01(\bR\x0fkeepTranscripts\"?\n" +
 	"\rPluginRelease\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
 	"\x05ended\x18\x02 \x01(\bR\x05ended\"W\n" +

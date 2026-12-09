@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -80,9 +81,11 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	key := runKey(caller, turn)
 	settings, base := bridgeconv.Settings(turn), baseSettings(turn)
 	r, input, err := a.bridgeRuns().Claim(ctx, group, caller.Session, turn,
-		func(r *run) bool { return r.settings == settings || r.grown(turn, base) },
+		func(r *run) bool {
+			return (r.kept == nil || caller.KeepTranscripts) && (r.settings == settings || r.grown(turn, base))
+		},
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
-			return a.startRun(ctx, p, turn, model, key, settings)
+			return a.startKeptRun(ctx, caller, p, turn, model, key, settings, group)
 		})
 	if err != nil {
 		var refused *bridgeconv.Refusal
@@ -97,7 +100,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 // serveOn has r answer turn, given input.
 func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, turn *apppb.BridgeTurn, settings string, input bridgeconv.Input, send func(*apppb.BridgeEvent) error) error {
 	ok := false
-	defer func() { a.bridgeRuns().Release(r, ok) }()
+	defer func() { a.bridgeRuns().Release(r, ok); a.trimKept() }()
 	r.retryAnchor = retryDigest(turn.GetItems())
 	if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
 		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude", "error", err)
@@ -107,6 +110,9 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 			return err
 		}
 	}
+	if err := a.beginKept(r); err != nil {
+		return err
+	}
 	if err := r.give(input); err != nil {
 		return err
 	}
@@ -115,6 +121,9 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
+	if err := a.saveKept(r); err != nil {
+		return err
+	}
 	ok = true
 	return nil
 }
@@ -243,7 +252,11 @@ func (r *run) String() string { return fmt.Sprintf("bridge run in %s", r.dir) }
 func (a *Agent) engineProjects() map[string]bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	folders := make(map[string]bool, len(a.engineFolders))
+	_ = a.loadKept()
+	folders := make(map[string]bool, len(a.engineFolders)+len(a.kept))
+	for _, k := range a.kept {
+		folders[filepath.Base(a.keptStore().link(k.ID))] = true
+	}
 	for folder := range a.engineFolders {
 		folders[folder] = true
 	}

@@ -53,6 +53,10 @@ func (a *Agent) PrepareDetach() {
 func (a *Agent) stop(detach bool) {
 	a.mu.Lock()
 	a.closing = true
+	if a.keptTimer != nil {
+		a.keptTimer.Stop()
+		a.keptTimer = nil
+	}
 	procs := a.procs
 	a.procs = nil
 	handover := a.handover

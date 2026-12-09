@@ -19,6 +19,7 @@ type run struct {
 	// claude is the Claude Code session answering, in work, the folder of
 	// its conversation's key, with its transcript in project; dir is the
 	// run's own.
+	kept          *keptRun
 	claude        string
 	p             *process
 	dir           string
@@ -92,14 +93,20 @@ func (r *run) Close()                         { r.close() }
 
 func (r *run) close() {
 	r.closeOnce.Do(func() {
-		// Only bounded retry metadata outlives the run; requests say the history.
+		// Native runs between turns finish writing before their process ends.
 		if r.p != nil {
-			r.cancel()
 			r.stopListening()
-			r.p.kill()
+			if r.nativeCheckpointReady() {
+				r.p.close()
+			} else {
+				// End the process before cancelling parked handlers: returning
+				// interrupted tool results would invite another model request.
+				r.p.kill()
+			}
+			r.cancel()
 			r.stopServing()
 		}
-		if r.dir != "" {
+		if r.dir != "" && r.kept == nil {
 			_ = os.RemoveAll(r.dir)
 		}
 		if r.cleanup != nil {

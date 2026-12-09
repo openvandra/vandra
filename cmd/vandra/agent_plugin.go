@@ -80,6 +80,9 @@ var shipped = map[string]agentplugin.Open{
 		nodeDir := filepath.Dir(filepath.Dir(dir))
 		c.Files = node.UploadsDir(nodeDir)
 		c.Engine = filepath.Join(dir, "engine")
+		if err := c.PrepareEngine(); err != nil {
+			return nil, err
+		}
 		c.Holds = node.HoldsDir(nodeDir)
 		if c.Holder, err = holder(); err != nil {
 			return nil, err

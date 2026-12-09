@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -23,7 +24,11 @@ const goOn = "Continue from the tool results above."
 // conversation so far, in the key's folder, as the key's session or, beside
 // a run alive in it, a session of its own.
 func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string) (*run, bridgeconv.Input, error) {
-	r := &run{model: model, windows: &a.windows, settings: settings}
+	return a.launchRun(ctx, p, turn, model, key, settings, nil)
+}
+
+func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun) (*run, bridgeconv.Input, error) {
+	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept}
 	r.retryOwner = a
 	r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
 	fail := func(err error) (*run, bridgeconv.Input, error) {
@@ -46,7 +51,7 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 	if a.Engine != "" {
 		err = os.MkdirAll(a.Engine, 0o700)
 	}
-	if err == nil {
+	if err == nil && kept == nil {
 		// The run's own: its system prompt.
 		r.dir, err = os.MkdirTemp(a.Engine, "vandra-bridge-")
 	}
@@ -56,11 +61,26 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 	}
 	r.work = filepath.Join(root, key)
 	r.project = filepath.Join(a.Projects, projectFolder(r.work))
-	if err := a.holdWork(r, key, bridgeconv.Digest(history)); err != nil {
-		return fail(err)
+	var holdErr error
+	if kept != nil {
+		holdErr = a.holdKept(r)
+	} else {
+		holdErr = a.holdWork(r, key, bridgeconv.Digest(history))
+	}
+	if holdErr != nil {
+		return fail(holdErr)
 	}
 	resumed := len(history) != 0
-	if input.Answers != nil {
+	native := kept != nil && kept.Ready
+	if native {
+		r.conv = bridgeconv.Restore(kept.State)
+		input, ok = r.conv.Follows(turn)
+		if !ok {
+			return fail(errors.New("claude: retained conversation changed"))
+		}
+		resumed = true
+	}
+	if input.Answers != nil && !native {
 		// Results of calls this run did not make: Claude Code takes them
 		// only as recorded, and is asked on from there by a message.
 		for _, id := range r.conv.Pending() {
@@ -69,7 +89,7 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 		}
 		input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
 	}
-	if resumed {
+	if resumed && !native {
 		o, err := a.openingFor(ctx, p, turn, model, root)
 		if err != nil {
 			slog.Warn("bridge opening not learned", "agent", "claude", "error", err)
@@ -108,10 +128,12 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 	// names to the model by their paths, in the key's folder: named alike
 	// for each run of the key's session, and removed with its runs.
 	env = append(env, "CLAUDE_CODE_TMPDIR="+r.work)
-	// The requester carries history. Persistence would add image-source
-	// notes containing this run's session ID, changing inherited prefixes
-	// when a side run or a cold resume reconstructs the same conversation.
-	args := append(engineArgs(p, turn, model, system, appended, r.claude, resumed, nil), "--no-session-persistence")
+	// Reconstructed runs use the caller's history. Native runs keep their own
+	// session and image-source notes, so subsequent resumes preserve them.
+	args := engineArgs(p, turn, model, system, appended, r.claude, resumed, nil)
+	if kept == nil {
+		args = append(args, "--no-session-persistence")
+	}
 	proc, err := start(ctx, nil, socket, a.Command, args, env, r.work, r.offered, true)
 	if err != nil {
 		return fail(err)
@@ -205,7 +227,7 @@ func (a *Agent) sweepEngine(root string) {
 	prefix := projectFolder(root) + "-"
 	if entries, err := os.ReadDir(a.Projects); err == nil {
 		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), prefix) || e.Type()&fs.ModeSymlink != 0 && strings.HasPrefix(e.Name(), projectFolder(a.Engine)) {
+			if strings.HasPrefix(e.Name(), prefix) || e.Type()&fs.ModeSymlink != 0 && (strings.HasPrefix(e.Name(), projectFolder(a.Engine)) || a.keptRoot != "" && strings.HasPrefix(e.Name(), projectFolder(a.keptRoot))) {
 				_ = os.RemoveAll(filepath.Join(a.Projects, e.Name()))
 			}
 		}

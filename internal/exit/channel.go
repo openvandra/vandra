@@ -78,7 +78,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 	}
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
-		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine)}
+		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine), KeepTranscripts: peer.Role != keywire.RoleGuest}
 	if peer.Role == keywire.RoleGuest {
 		caller.Node = peer.Key.String()
 		if caller.Session != "" {

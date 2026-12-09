@@ -207,7 +207,7 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		open.Session = a.sessionURI(session)
 		a.usedBridge(session, p.GetNode(), p.GetEngine())
 	}
-	caller := BridgeCaller{Session: open.GetSession()}
+	caller := BridgeCaller{Session: open.GetSession(), KeepTranscripts: true}
 	if p.GetExitId() != "" {
 		if a.exitOff.Load() {
 			return exitUnavailable()

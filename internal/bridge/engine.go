@@ -25,6 +25,8 @@ type Engine interface {
 
 // BridgeCaller is who a bridged turn comes from.
 type BridgeCaller struct {
+	// KeepTranscripts is set only for callers in this Network.
+	KeepTranscripts bool
 	// Node is the id of the Node the turn comes from.
 	Node string
 	// Session is the uri of that Node's session asking; empty for a caller

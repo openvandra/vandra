@@ -321,7 +321,7 @@ func TestExitGuestPermissionsOnTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ch.Close() }()
-	turn, _ := proto.Marshal(&apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}})
+	turn, _ := proto.Marshal(&apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "retention"}}}})
 	if err := bridge.WriteChunked(f.ctx, ch, turn); err != nil {
 		t.Fatal(err)
 	}
@@ -333,6 +333,9 @@ func TestExitGuestPermissionsOnTransport(t *testing.T) {
 		e := &apppb.BridgeEvent{}
 		if err := proto.Unmarshal(b, e); err != nil {
 			t.Fatal(err)
+		}
+		if e.GetText() != "" && !strings.Contains(e.GetText(), " ephemeral") {
+			t.Fatal("cross-Network grant retained native transcripts")
 		}
 		if e.GetText() != "" && !strings.Contains(e.GetText(), "exit:"+kp.Public.String()+":same-session") {
 			t.Fatal("guest session was not namespaced")

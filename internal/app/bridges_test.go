@@ -36,6 +36,13 @@ func (c *caller) Serve(ctx context.Context, by BridgeCaller, p *Provider, turn *
 		}
 	}
 	from := by.Node
+	if items[len(items)-1].GetUser() == "retention" {
+		if by.KeepTranscripts {
+			from += " kept"
+		} else {
+			from += " ephemeral"
+		}
+	}
 	if items[len(items)-1].GetUser() == "effort" {
 		from += " effort=" + turn.GetEffort() + ";"
 	}
@@ -154,4 +161,14 @@ func TestBridgesAnswerOnlyTheirOwnKey(t *testing.T) {
 	}
 	// A bridge takes no key or URL of the user's.
 	one.reject("invalid", "provider.save", &apppb.SaveProvider{Id: pid, Name: "Here", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: oneNodes.self.String(), Engine: "gate", Secret: "sk-mine-0000000000000000"})
+}
+
+func TestNetworkBridgesKeepNativeTranscripts(t *testing.T) {
+	one, _, self, remote := bridgeNodes(t)
+	for _, node := range []*testNodes{self, remote} {
+		id, key := bridgeTo(t, one, node.self, "gate", "")
+		if status, body := one.ask(id, key, "retention"); status != 200 || !strings.Contains(body, " kept: retention") {
+			t.Fatalf("same-Network bridge: %d %s", status, body)
+		}
+	}
 }

@@ -79,7 +79,7 @@ type Agent struct {
 	// and end with it.
 	Holds  string
 	Holder []string
-	// Engine holds temporary bridge runs and bounded native retry metadata.
+	// Engine holds bridge runs, bounded native transcripts and retry metadata.
 	Engine string
 	// engineFolders are the project folders of the folders runs work in,
 	// by how many runs work there: excluded from history before a CLI can
@@ -108,6 +108,9 @@ type Agent struct {
 	runsOnce sync.Once
 	// engineSwept says what runs of an earlier process left is gone.
 	engineSwept bool
+	kept        map[string]*keptRun
+	keptTimer   *time.Timer
+	keptRoot    string
 	closing     bool
 	// handover holds the sessions at rest with background tasks running,
 	// as asked while the Node could still answer, for Detach.

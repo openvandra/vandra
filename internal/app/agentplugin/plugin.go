@@ -486,7 +486,7 @@ func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Pro
 	id, done := p.withBridge(served{send, caller.Limits})
 	defer done()
 	return p.call(ctx, "serve", &apppb.PluginServe{Out: id, Caller: caller.Node, Session: caller.Session,
-		Provider: providerOut(pr), Turn: turn}, nil)
+		Provider: providerOut(pr), Turn: turn, KeepTranscripts: caller.KeepTranscripts}, nil)
 }
 
 func (p *Plugin) Release(ctx context.Context, session string, ended bool) error {
