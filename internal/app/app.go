@@ -358,6 +358,7 @@ type Missing struct {
 }
 
 type App struct {
+	nativeMu sync.Mutex
 	// Routers are configured by the owning Node before Run.
 	Routers                   map[string]*router.Plugin
 	routerChanged, routerPull chan struct{}

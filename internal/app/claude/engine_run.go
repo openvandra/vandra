@@ -20,6 +20,7 @@ type run struct {
 	// its conversation's key, with its transcript in project; dir is the
 	// run's own.
 	kept          *keptRun
+	assistantUUID string
 	claude        string
 	p             *process
 	dir           string

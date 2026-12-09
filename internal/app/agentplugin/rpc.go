@@ -23,7 +23,7 @@ import (
 
 const (
 	// maxLine bounds a message, a line of JSON.
-	maxLine = 32 << 20
+	maxLine = 64 << 20
 	// maxServing bounds the calls a side answers at once.
 	maxServing = 256
 

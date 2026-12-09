@@ -71,9 +71,8 @@ func TestRealEngineExcludesHostConfiguration(t *testing.T) {
 	if err := a.Release(context.Background(), callerA.Session, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(a.Engine); !os.IsNotExist(err) {
-		t.Fatalf("engine retained: %v", err)
-	}
+	assertNoNativeFiles(t, a)
+
 	folders, err := os.ReadDir(a.Projects)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)

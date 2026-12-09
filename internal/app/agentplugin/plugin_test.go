@@ -179,9 +179,6 @@ func (testAgent) Subagent(_ context.Context, _ app.SessionRef, call string) ([]*
 
 func (testAgent) Serve(_ context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	who := caller.Node + ":" + caller.Session
-	if caller.KeepTranscripts {
-		who += " kept"
-	}
 	if p != nil {
 		who += "/" + p.ID
 	}
@@ -468,16 +465,10 @@ func TestReattachSubagentAndServeRunThroughThePlugin(t *testing.T) {
 		got = append(got, "limits "+windows[0].GetId())
 		return nil
 	}
-	for _, keep := range []bool{false, true} {
-		got = nil
-		err = p.Serve(t.Context(), app.BridgeCaller{Node: "nodeX", Session: "sY", Limits: limits, KeepTranscripts: keep}, &app.Provider{ID: "pv"}, &apppb.BridgeTurn{Model: "m1"}, func(e *apppb.BridgeEvent) error { got = append(got, e.GetModel()+e.GetText()); return nil })
-		who := "nodeX:sY"
-		if keep {
-			who += " kept"
-		}
-		if err != nil || strings.Join(got, "|") != "m1|limits five_hour|served "+who+"/pv" {
-			t.Fatalf("serve keep=%v: %v %v", keep, got, err)
-		}
+	err = p.Serve(t.Context(), app.BridgeCaller{Node: "nodeX", Session: "sY", Limits: limits}, &app.Provider{ID: "pv"}, &apppb.BridgeTurn{Model: "m1"},
+		func(e *apppb.BridgeEvent) error { got = append(got, e.GetModel()+e.GetText()); return nil })
+	if err != nil || strings.Join(got, "|") != "m1|limits five_hour|served nodeX:sY/pv" {
+		t.Fatalf("serve: %v %v", got, err)
 	}
 }
 

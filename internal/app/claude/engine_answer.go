@@ -138,6 +138,10 @@ type eventUsage struct {
 
 func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 	switch f.Type {
+	case "assistant":
+		if f.Parent == nil {
+			a.r.assistantUUID = f.UUID
+		}
 	case "user":
 		if f.Synthetic && f.Parent == nil && a.ended == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END && !a.visible && a.retryBytes > 0 && retryMessage(f.Message) && len(a.retryMessages) < 2 {
 			a.retryMessages = append(a.retryMessages, f.Message)

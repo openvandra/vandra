@@ -21,7 +21,8 @@ func (a *Agent) keptStore() keptStore {
 	return keptStore{root: root, projects: a.Projects}
 }
 
-// PrepareEngine sweeps dormant runs at plugin startup and starts bounded upkeep.
+// PrepareEngine removes abandoned run files, loads the private MAC key and
+// starts bounded upkeep of live runs.
 func (a *Agent) PrepareEngine() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -46,8 +47,16 @@ func (a *Agent) loadKept() error {
 	}
 	a.keptRoot = root
 	a.kept = map[string]*keptRun{}
-	for _, k := range a.keptStore().load() {
-		a.kept[k.ID] = k
+	_ = os.RemoveAll(filepath.Join(a.keptRoot, "retry-replay"))
+	entries, _ := os.ReadDir(filepath.Join(a.keptRoot, "kept"))
+	for _, e := range entries {
+		if e.IsDir() && validKeptID(e.Name()) {
+			a.keptStore().remove(e.Name())
+		}
+	}
+	if err := a.loadNativeKey(); err != nil {
+		a.kept = nil
+		return err
 	}
 	a.sweepKept(time.Now())
 	a.scheduleKept()

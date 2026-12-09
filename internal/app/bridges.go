@@ -42,6 +42,7 @@ func (a *App) startBridges(ctx context.Context) error {
 	if a.BridgesAddr == "" {
 		return nil
 	}
+	a.turns.Go(func() { a.nativeLoop(ctx) })
 	addr := "127.0.0.1:0"
 	if b, err := os.ReadFile(a.BridgesAddr); err == nil {
 		if h, p, err := net.SplitHostPort(strings.TrimSpace(string(b))); err == nil && h == "127.0.0.1" && p != "" {
@@ -201,13 +202,14 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 			turn.Model = selected.model
 		}
 	}
+	turn, send = a.nativeBridge(p, session, turn, send)
 	open := &apppb.EngineOpen{Agent: p.GetEngine(), Provider: p.GetEngineProvider()}
 	node, _ := parseNodeID(p.GetNode())
 	if session != "" {
 		open.Session = a.sessionURI(session)
 		a.usedBridge(session, p.GetNode(), p.GetEngine())
 	}
-	caller := BridgeCaller{Session: open.GetSession(), KeepTranscripts: true}
+	caller := BridgeCaller{Session: open.GetSession()}
 	if p.GetExitId() != "" {
 		if a.exitOff.Load() {
 			return exitUnavailable()

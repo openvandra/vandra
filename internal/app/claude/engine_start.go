@@ -78,6 +78,9 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
 		}
+		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), turn.GetNative().GetData(), 0o600); err != nil {
+			return fail(err)
+		}
 		resumed = true
 	}
 	if input.Answers != nil && !native {
@@ -166,7 +169,18 @@ func (a *Agent) holdWork(r *run, key, history string) error {
 		if _, err := engineWork(filepath.Dir(r.work), key); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(r.project, 0o700); err != nil {
+		if a.Engine != "" {
+			physical := filepath.Join(a.Engine, "projects", project)
+			if err := os.MkdirAll(physical, 0o700); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(a.Projects, 0o700); err != nil {
+				return err
+			}
+			if err := os.Symlink(physical, r.project); err != nil {
+				return err
+			}
+		} else if err := os.MkdirAll(r.project, 0o700); err != nil {
 			return err
 		}
 	}
@@ -190,6 +204,7 @@ func (a *Agent) releaseWork(r *run) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	project := filepath.Base(r.project)
+	_ = os.Remove(filepath.Join(a.Engine, "retry-replay", r.retryKey+".json"))
 	delete(a.engineSessions, r.claude)
 	if a.engineFolders[project]--; a.engineFolders[project] > 0 {
 		_ = os.Remove(filepath.Join(r.project, r.claude+".jsonl"))
@@ -201,6 +216,10 @@ func (a *Agent) releaseWork(r *run) {
 		}
 	} else {
 		delete(a.engineFolders, project)
+		if a.Engine != "" {
+			_ = os.RemoveAll(filepath.Join(a.Engine, "projects", project))
+			_ = os.Remove(filepath.Join(a.Engine, "projects"))
+		}
 		_ = os.RemoveAll(r.project)
 		_ = os.RemoveAll(r.work)
 	}
@@ -217,6 +236,10 @@ func (a *Agent) sweepEngine(root string) {
 		return
 	}
 	a.engineSwept = true
+	if a.Engine != "" {
+		_ = os.RemoveAll(filepath.Join(a.Engine, "projects"))
+		_ = os.RemoveAll(filepath.Join(a.Engine, "retry-replay"))
+	}
 	if a.Engine != "" {
 		if left, err := filepath.Glob(filepath.Join(a.Engine, "vandra-bridge-*")); err == nil {
 			for _, dir := range left {

@@ -77,15 +77,21 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if unlisted != nil {
 		return send(bridgeError(unlisted.Kind, unlisted.Error()))
 	}
-	group := bridgeconv.Group(caller.Node, caller.Session, providerKey(p), turn)
+	identity := a.nativeIdentity()
+	if a.Engine != "" {
+		if err := a.nativeAccountChanged(identity); err != nil {
+			return err
+		}
+	}
+	group := bridgeconv.Group(caller.Node, caller.Session, providerKey(p)+"\x00"+identity, turn)
 	key := runKey(caller, turn)
 	settings, base := bridgeconv.Settings(turn), baseSettings(turn)
 	r, input, err := a.bridgeRuns().Claim(ctx, group, caller.Session, turn,
 		func(r *run) bool {
-			return (r.kept == nil || caller.KeepTranscripts) && (r.settings == settings || r.grown(turn, base))
+			return (r.settings == settings || r.grown(turn, base))
 		},
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
-			return a.startKeptRun(ctx, caller, p, turn, model, key, settings, group)
+			return a.startKeptRun(ctx, caller, p, turn, model, key, settings, group, identity)
 		})
 	if err != nil {
 		var refused *bridgeconv.Refusal
@@ -116,13 +122,25 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 	if err := r.give(input); err != nil {
 		return err
 	}
-	emitted, stop, err := r.answer(ctx, caller, send)
+	var terminal *apppb.BridgeEvent
+	emitted, stop, err := r.answer(ctx, caller, func(e *apppb.BridgeEvent) error {
+		if e.GetStop() != nil {
+			terminal = e
+			return nil
+		}
+		return send(e)
+	})
 	if err != nil || stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED {
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
-	if err := a.saveKept(r); err != nil {
+	if err := a.exportNative(r, turn.GetNative(), send); err != nil {
 		return err
+	}
+	if terminal != nil {
+		if err := send(terminal); err != nil {
+			return err
+		}
 	}
 	ok = true
 	return nil

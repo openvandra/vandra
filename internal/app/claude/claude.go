@@ -107,11 +107,13 @@ type Agent struct {
 	runs     *bridgeconv.Runs[*run]
 	runsOnce sync.Once
 	// engineSwept says what runs of an earlier process left is gone.
-	engineSwept bool
-	kept        map[string]*keptRun
-	keptTimer   *time.Timer
-	keptRoot    string
-	closing     bool
+	engineSwept   bool
+	kept          map[string]*keptRun
+	keptTimer     *time.Timer
+	keptRoot      string
+	nativeKey     []byte
+	nativeAccount string
+	closing       bool
 	// handover holds the sessions at rest with background tasks running,
 	// as asked while the Node could still answer, for Detach.
 	handover map[string]bool

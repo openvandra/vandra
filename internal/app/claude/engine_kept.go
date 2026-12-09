@@ -14,15 +14,15 @@ import (
 )
 
 type keptRun struct {
-	ID, Group, Settings string
-	State               bridgeconv.State
-	Used                time.Time
-	Ready               bool
-	active              bool
+	ID, Group, Settings, Account, Provider, Model string
+	State                                         bridgeconv.State
+	Used                                          time.Time
+	Ready                                         bool
+	active                                        bool
 }
 
-func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings, group string) (*run, bridgeconv.Input, error) {
-	if !caller.KeepTranscripts || a.Engine == "" {
+func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings, group, identity string) (*run, bridgeconv.Input, error) {
+	if a.Engine == "" || identity == "" {
 		return a.startRun(ctx, p, turn, model, key, settings)
 	}
 	a.mu.Lock()
@@ -31,20 +31,17 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		return nil, bridgeconv.Input{}, err
 	}
 	a.sweepKept(time.Now())
-	var chosen *keptRun
-	for _, k := range a.kept {
-		if k.active || !k.Ready || k.Group != group || k.Settings != settings {
-			continue
-		}
-		conv := bridgeconv.Restore(k.State)
-		if _, ok := conv.Follows(turn); ok && (chosen == nil || k.Used.After(chosen.Used)) {
-			chosen = k
+	chosen := a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p))
+	if chosen != nil {
+		conv := bridgeconv.Restore(chosen.State)
+		if _, ok := conv.Follows(turn); !ok {
+			chosen = nil
 		}
 	}
 	if chosen == nil {
-		chosen = &keptRun{ID: newID(), Group: group, Settings: settings, Used: time.Now()}
-		a.kept[chosen.ID] = chosen
+		chosen = &keptRun{ID: newID(), Group: group, Settings: settings, Account: identity, Provider: nativeProvider(p), Model: model, Used: time.Now()}
 	}
+	a.kept[chosen.ID] = chosen
 	chosen.active = true
 	a.mu.Unlock()
 	r, in, err := a.launchRun(ctx, p, turn, model, key, settings, chosen)
@@ -92,38 +89,22 @@ func (a *Agent) holdKept(r *run) error {
 		delete(a.engineSessions, r.claude)
 		delete(a.engineFolders, filepath.Base(r.project))
 		k.active = false
-		if !k.Ready {
-			a.removeKept(k)
-		}
+		_ = os.Remove(filepath.Join(a.Engine, "retry-replay", r.retryKey+".json"))
+		a.removeKept(k)
 		a.sweepKept(time.Now())
 	}
 	return nil
 }
 
-// beginKept invalidates the on-disk checkpoint before input is sent. A crash
-// during an answer must never resume native history past the caller's state.
+// beginKept ensures a partial or cancelled turn cannot be exported.
 func (a *Agent) beginKept(r *run) error {
-	if r.kept == nil {
-		return nil
+	r.assistantUUID = ""
+	if r.kept != nil {
+		a.mu.Lock()
+		r.kept.Ready = false
+		a.mu.Unlock()
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	r.kept.Ready = false
-	return a.keptStore().save(r.kept)
-}
-
-func (a *Agent) saveKept(r *run) error {
-	if r.kept == nil {
-		return nil
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	k := r.kept
-	k.State, k.Settings, k.Used = r.conv.State(), r.settings, time.Now()
-	// A cold native resume repairs parked tool calls with interrupted results.
-	// Reconstruct those runs to give the model the caller's actual results.
-	k.Ready = len(k.State.Pending) == 0
-	return a.keptStore().save(k)
+	return nil
 }
 
 func (r *run) nativeCheckpointReady() bool {

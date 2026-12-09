@@ -1,0 +1,189 @@
+package claude
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+const maxNative = 8 << 20
+const nativeChunk = 1 << 20
+
+type nativeBinding struct {
+	ID, Group, Account, Provider, Model, Settings, Work, Agent, KeyID string
+	State                                                             bridgeconv.State
+	Digest                                                            [32]byte
+	Used                                                              time.Time
+}
+
+func nativeProvider(p *app.Provider) string {
+	sum := sha256.Sum256([]byte(providerKey(p)))
+	return hex.EncodeToString(sum[:])
+}
+
+func (a *Agent) nativeIdentity() string {
+	a.probeMu.Lock()
+	defer a.probeMu.Unlock()
+	if a.probed == nil || a.probed.signedOut || a.probed.account == nil {
+		return ""
+	}
+	b, _ := json.Marshal(a.probed.account)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+type nativeAuthority struct {
+	Key     []byte
+	Account string
+}
+
+func (a *Agent) writeNativeKey(key []byte, account string) error {
+	path := filepath.Join(a.keptRoot, "native.key")
+	b, err := json.Marshal(nativeAuthority{Key: key, Account: account})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(path+".tmp", path); err != nil {
+		return err
+	}
+	a.nativeKey, a.nativeAccount = key, account
+	return nil
+}
+
+func (a *Agent) loadNativeKey() error {
+	f, err := os.Open(filepath.Join(a.keptRoot, "native.key"))
+	var b []byte
+	if err == nil {
+		b, err = io.ReadAll(io.LimitReader(f, 4097))
+		_ = f.Close()
+	}
+	var record nativeAuthority
+	if err == nil && len(b) <= 4096 && json.Unmarshal(b, &record) == nil && len(record.Key) == 32 {
+		a.nativeKey, a.nativeAccount = record.Key, record.Account
+		return nil
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	return a.writeNativeKey(key, "")
+}
+
+// An observed sign-out or identity change invalidates all earlier seals,
+// including blobs for an account later signed back in.
+func (a *Agent) nativeAccountChanged(identity string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.loadKept(); err != nil {
+		return err
+	}
+	if a.nativeAccount == identity {
+		return nil
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	return a.writeNativeKey(key, identity)
+}
+
+func (a *Agent) nativeMAC(binding []byte) []byte {
+	h := hmac.New(sha256.New, a.nativeKey)
+	_, _ = h.Write(binding)
+	return h.Sum(nil)
+}
+
+func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, model, provider string) *keptRun {
+	if blob == nil || identity == "" || len(blob.Data) > maxNative || len(blob.Binding) > 1<<20 || !hmac.Equal(a.nativeMAC(blob.Binding), blob.Mac) {
+		return nil
+	}
+	var b nativeBinding
+	if json.Unmarshal(blob.Binding, &b) != nil || b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || len(b.State.Pending) != 0 || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
+		return nil
+	}
+	sum := sha256.Sum256(a.nativeKey)
+	if b.KeyID != hex.EncodeToString(sum[:]) || sha256.Sum256(blob.Data) != b.Digest || b.Work != filepath.Join(a.keptStore().dir(b.ID), "work") || a.engineSessions[b.ID] || a.kept[b.ID] != nil {
+		return nil
+	}
+	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}
+}
+
+func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, send func(*apppb.BridgeEvent) error) error {
+	if r.kept == nil {
+		return nil
+	}
+	a.mu.Lock()
+	k := r.kept
+	k.State, k.Settings, k.Used = r.conv.State(), r.settings, time.Now()
+	k.Ready = len(k.State.Pending) == 0
+	a.mu.Unlock()
+	if !k.Ready || k.Account == "" || r.assistantUUID == "" {
+		return nil
+	}
+	path := filepath.Join(r.project, r.claude+".jsonl")
+	var data []byte
+	deadline := time.Now().Add(time.Second)
+	for {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+		data, err = io.ReadAll(io.LimitReader(f, maxNative+1))
+		_ = f.Close()
+		if err != nil || len(data) > maxNative {
+			return nil
+		}
+		if bytes.Contains(data, []byte(r.assistantUUID)) && bytes.HasSuffix(data, []byte("\n")) {
+			break
+		}
+		if time.Now().After(deadline) {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	a.mu.Lock()
+	sum := sha256.Sum256(a.nativeKey)
+	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
+	mac := a.nativeMAC(binding)
+	a.mu.Unlock()
+	if err != nil || len(binding) > 1<<20 {
+		return nil
+	}
+	offset := 0
+	if previous != nil && len(previous.Data) <= len(data) && bytes.Equal(previous.Data, data[:len(previous.Data)]) {
+		offset = len(previous.Data)
+	}
+	// An empty final delta refreshes the authenticated binding too.
+	for {
+		end := min(len(data), offset+nativeChunk)
+		delta := &apppb.BridgeNativeDelta{Offset: uint64(offset), Data: data[offset:end]}
+		if end == len(data) {
+			delta.Binding = binding
+			delta.Mac = mac
+		}
+		if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Native{Native: delta}}); err != nil {
+			return err
+		}
+		if end == len(data) {
+			return nil
+		}
+		offset = end
+	}
+}

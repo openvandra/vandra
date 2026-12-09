@@ -219,7 +219,8 @@ type BridgeTurn struct {
 	// empty is the engine's own.
 	Effort string `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`
 	// max_tokens bounds the answer; zero is the engine's own.
-	MaxTokens     int32 `protobuf:"varint,7,opt,name=max_tokens,json=maxTokens,proto3" json:"max_tokens,omitempty"`
+	MaxTokens     int32         `protobuf:"varint,7,opt,name=max_tokens,json=maxTokens,proto3" json:"max_tokens,omitempty"`
+	Native        *BridgeNative `protobuf:"bytes,8,opt,name=native,proto3" json:"native,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -301,6 +302,13 @@ func (x *BridgeTurn) GetMaxTokens() int32 {
 		return x.MaxTokens
 	}
 	return 0
+}
+
+func (x *BridgeTurn) GetNative() *BridgeNative {
+	if x != nil {
+		return x.Native
+	}
+	return nil
 }
 
 // BridgeItem is one part of a conversation, in order.
@@ -763,6 +771,7 @@ type BridgeEvent struct {
 	//	*BridgeEvent_Stop
 	//	*BridgeEvent_Error
 	//	*BridgeEvent_Model
+	//	*BridgeEvent_Native
 	Kind          isBridgeEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -868,6 +877,15 @@ func (x *BridgeEvent) GetModel() string {
 	return ""
 }
 
+func (x *BridgeEvent) GetNative() *BridgeNativeDelta {
+	if x != nil {
+		if x, ok := x.Kind.(*BridgeEvent_Native); ok {
+			return x.Native
+		}
+	}
+	return nil
+}
+
 type isBridgeEvent_Kind interface {
 	isBridgeEvent_Kind()
 }
@@ -902,6 +920,10 @@ type BridgeEvent_Model struct {
 	Model string `protobuf:"bytes,7,opt,name=model,proto3,oneof"`
 }
 
+type BridgeEvent_Native struct {
+	Native *BridgeNativeDelta `protobuf:"bytes,8,opt,name=native,proto3,oneof"`
+}
+
 func (*BridgeEvent_Text) isBridgeEvent_Kind() {}
 
 func (*BridgeEvent_Thinking) isBridgeEvent_Kind() {}
@@ -915,6 +937,8 @@ func (*BridgeEvent_Stop) isBridgeEvent_Kind() {}
 func (*BridgeEvent_Error) isBridgeEvent_Kind() {}
 
 func (*BridgeEvent_Model) isBridgeEvent_Kind() {}
+
+func (*BridgeEvent_Native) isBridgeEvent_Kind() {}
 
 type BridgeUsage struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -1716,11 +1740,142 @@ func (x *BridgeOpened) GetProvider() string {
 	return ""
 }
 
+// BridgeNative is an opaque transcript authenticated by its answering engine.
+type BridgeNative struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Binding       []byte                 `protobuf:"bytes,2,opt,name=binding,proto3" json:"binding,omitempty"`
+	Mac           []byte                 `protobuf:"bytes,3,opt,name=mac,proto3" json:"mac,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BridgeNative) Reset() {
+	*x = BridgeNative{}
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BridgeNative) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BridgeNative) ProtoMessage() {}
+
+func (x *BridgeNative) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BridgeNative.ProtoReflect.Descriptor instead.
+func (*BridgeNative) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *BridgeNative) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *BridgeNative) GetBinding() []byte {
+	if x != nil {
+		return x.Binding
+	}
+	return nil
+}
+
+func (x *BridgeNative) GetMac() []byte {
+	if x != nil {
+		return x.Mac
+	}
+	return nil
+}
+
+// BridgeNativeDelta appends bytes to a checkpoint. Offset zero replaces it.
+// Only a delta with binding and mac commits a checkpoint.
+type BridgeNativeDelta struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Offset        uint64                 `protobuf:"varint,1,opt,name=offset,proto3" json:"offset,omitempty"`
+	Data          []byte                 `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	Binding       []byte                 `protobuf:"bytes,3,opt,name=binding,proto3" json:"binding,omitempty"`
+	Mac           []byte                 `protobuf:"bytes,4,opt,name=mac,proto3" json:"mac,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BridgeNativeDelta) Reset() {
+	*x = BridgeNativeDelta{}
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BridgeNativeDelta) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BridgeNativeDelta) ProtoMessage() {}
+
+func (x *BridgeNativeDelta) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BridgeNativeDelta.ProtoReflect.Descriptor instead.
+func (*BridgeNativeDelta) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *BridgeNativeDelta) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *BridgeNativeDelta) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *BridgeNativeDelta) GetBinding() []byte {
+	if x != nil {
+		return x.Binding
+	}
+	return nil
+}
+
+func (x *BridgeNativeDelta) GetMac() []byte {
+	if x != nil {
+		return x.Mac
+	}
+	return nil
+}
+
 var File_vandra_app_v1_bridge_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/bridge.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"\xf7\x01\n" +
+	"\x1avandra/app/v1/bridge.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"\xac\x02\n" +
 	"\n" +
 	"BridgeTurn\x12\"\n" +
 	"\fconversation\x18\x01 \x01(\tR\fconversation\x12\x16\n" +
@@ -1730,7 +1885,8 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x05model\x18\x05 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x06 \x01(\tR\x06effort\x12\x1d\n" +
 	"\n" +
-	"max_tokens\x18\a \x01(\x05R\tmaxTokens\"\xab\x02\n" +
+	"max_tokens\x18\a \x01(\x05R\tmaxTokens\x123\n" +
+	"\x06native\x18\b \x01(\v2\x1b.vandra.app.v1.BridgeNativeR\x06native\"\xab\x02\n" +
 	"\n" +
 	"BridgeItem\x12\x14\n" +
 	"\x04user\x18\x01 \x01(\tH\x00R\x04user\x12\x1e\n" +
@@ -1760,7 +1916,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"BridgeTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x16\n" +
-	"\x06schema\x18\x03 \x01(\tR\x06schema\"\xce\x02\n" +
+	"\x06schema\x18\x03 \x01(\tR\x06schema\"\x8a\x03\n" +
 	"\vBridgeEvent\x12\x14\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12;\n" +
 	"\bthinking\x18\x02 \x01(\v2\x1d.vandra.app.v1.BridgeThinkingH\x00R\bthinking\x123\n" +
@@ -1768,7 +1924,8 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x05usage\x18\x04 \x01(\v2\x1a.vandra.app.v1.BridgeUsageH\x00R\x05usage\x12/\n" +
 	"\x04stop\x18\x05 \x01(\v2\x19.vandra.app.v1.BridgeStopH\x00R\x04stop\x122\n" +
 	"\x05error\x18\x06 \x01(\v2\x1a.vandra.app.v1.BridgeErrorH\x00R\x05error\x12\x16\n" +
-	"\x05model\x18\a \x01(\tH\x00R\x05modelB\x06\n" +
+	"\x05model\x18\a \x01(\tH\x00R\x05model\x12:\n" +
+	"\x06native\x18\b \x01(\v2 .vandra.app.v1.BridgeNativeDeltaH\x00R\x06nativeB\x06\n" +
 	"\x04kind\"\xd3\x01\n" +
 	"\vBridgeUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x16\n" +
@@ -1829,7 +1986,16 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x0fengine_provider\x18\x03 \x01(\tR\x0eengineProvider\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\"*\n" +
 	"\fBridgeOpened\x12\x1a\n" +
-	"\bprovider\x18\x01 \x01(\tR\bprovider*\xae\x01\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\"N\n" +
+	"\fBridgeNative\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x18\n" +
+	"\abinding\x18\x02 \x01(\fR\abinding\x12\x10\n" +
+	"\x03mac\x18\x03 \x01(\fR\x03mac\"k\n" +
+	"\x11BridgeNativeDelta\x12\x16\n" +
+	"\x06offset\x18\x01 \x01(\x04R\x06offset\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\x12\x18\n" +
+	"\abinding\x18\x03 \x01(\fR\abinding\x12\x10\n" +
+	"\x03mac\x18\x04 \x01(\fR\x03mac*\xae\x01\n" +
 	"\x10BridgeStopReason\x12\"\n" +
 	"\x1eBRIDGE_STOP_REASON_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16BRIDGE_STOP_REASON_END\x10\x01\x12\x1b\n" +
@@ -1862,63 +2028,67 @@ func file_vandra_app_v1_bridge_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_bridge_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_vandra_app_v1_bridge_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_vandra_app_v1_bridge_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_vandra_app_v1_bridge_proto_goTypes = []any{
-	(BridgeStopReason)(0),    // 0: vandra.app.v1.BridgeStopReason
-	(BridgeErrorKind)(0),     // 1: vandra.app.v1.BridgeErrorKind
-	(BridgeErrorReason)(0),   // 2: vandra.app.v1.BridgeErrorReason
-	(*BridgeTurn)(nil),       // 3: vandra.app.v1.BridgeTurn
-	(*BridgeItem)(nil),       // 4: vandra.app.v1.BridgeItem
-	(*BridgeThinking)(nil),   // 5: vandra.app.v1.BridgeThinking
-	(*BridgeToolCall)(nil),   // 6: vandra.app.v1.BridgeToolCall
-	(*BridgeToolResult)(nil), // 7: vandra.app.v1.BridgeToolResult
-	(*BridgeImage)(nil),      // 8: vandra.app.v1.BridgeImage
-	(*BridgeTool)(nil),       // 9: vandra.app.v1.BridgeTool
-	(*BridgeEvent)(nil),      // 10: vandra.app.v1.BridgeEvent
-	(*BridgeUsage)(nil),      // 11: vandra.app.v1.BridgeUsage
-	(*BridgeStop)(nil),       // 12: vandra.app.v1.BridgeStop
-	(*BridgeError)(nil),      // 13: vandra.app.v1.BridgeError
-	(*EngineOpen)(nil),       // 14: vandra.app.v1.EngineOpen
-	(*ReleaseBridge)(nil),    // 15: vandra.app.v1.ReleaseBridge
-	(*ListEngines)(nil),      // 16: vandra.app.v1.ListEngines
-	(*Engines)(nil),          // 17: vandra.app.v1.Engines
-	(*Engine)(nil),           // 18: vandra.app.v1.Engine
-	(*EngineWindow)(nil),     // 19: vandra.app.v1.EngineWindow
-	(*EngineProvider)(nil),   // 20: vandra.app.v1.EngineProvider
-	(*OpenBridge)(nil),       // 21: vandra.app.v1.OpenBridge
-	(*BridgeOpened)(nil),     // 22: vandra.app.v1.BridgeOpened
-	(*ProviderLimits)(nil),   // 23: vandra.app.v1.ProviderLimits
-	(*Model)(nil),            // 24: vandra.app.v1.Model
-	(ProviderKind)(0),        // 25: vandra.app.v1.ProviderKind
+	(BridgeStopReason)(0),     // 0: vandra.app.v1.BridgeStopReason
+	(BridgeErrorKind)(0),      // 1: vandra.app.v1.BridgeErrorKind
+	(BridgeErrorReason)(0),    // 2: vandra.app.v1.BridgeErrorReason
+	(*BridgeTurn)(nil),        // 3: vandra.app.v1.BridgeTurn
+	(*BridgeItem)(nil),        // 4: vandra.app.v1.BridgeItem
+	(*BridgeThinking)(nil),    // 5: vandra.app.v1.BridgeThinking
+	(*BridgeToolCall)(nil),    // 6: vandra.app.v1.BridgeToolCall
+	(*BridgeToolResult)(nil),  // 7: vandra.app.v1.BridgeToolResult
+	(*BridgeImage)(nil),       // 8: vandra.app.v1.BridgeImage
+	(*BridgeTool)(nil),        // 9: vandra.app.v1.BridgeTool
+	(*BridgeEvent)(nil),       // 10: vandra.app.v1.BridgeEvent
+	(*BridgeUsage)(nil),       // 11: vandra.app.v1.BridgeUsage
+	(*BridgeStop)(nil),        // 12: vandra.app.v1.BridgeStop
+	(*BridgeError)(nil),       // 13: vandra.app.v1.BridgeError
+	(*EngineOpen)(nil),        // 14: vandra.app.v1.EngineOpen
+	(*ReleaseBridge)(nil),     // 15: vandra.app.v1.ReleaseBridge
+	(*ListEngines)(nil),       // 16: vandra.app.v1.ListEngines
+	(*Engines)(nil),           // 17: vandra.app.v1.Engines
+	(*Engine)(nil),            // 18: vandra.app.v1.Engine
+	(*EngineWindow)(nil),      // 19: vandra.app.v1.EngineWindow
+	(*EngineProvider)(nil),    // 20: vandra.app.v1.EngineProvider
+	(*OpenBridge)(nil),        // 21: vandra.app.v1.OpenBridge
+	(*BridgeOpened)(nil),      // 22: vandra.app.v1.BridgeOpened
+	(*BridgeNative)(nil),      // 23: vandra.app.v1.BridgeNative
+	(*BridgeNativeDelta)(nil), // 24: vandra.app.v1.BridgeNativeDelta
+	(*ProviderLimits)(nil),    // 25: vandra.app.v1.ProviderLimits
+	(*Model)(nil),             // 26: vandra.app.v1.Model
+	(ProviderKind)(0),         // 27: vandra.app.v1.ProviderKind
 }
 var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
 	4,  // 0: vandra.app.v1.BridgeTurn.items:type_name -> vandra.app.v1.BridgeItem
 	9,  // 1: vandra.app.v1.BridgeTurn.tools:type_name -> vandra.app.v1.BridgeTool
-	5,  // 2: vandra.app.v1.BridgeItem.thinking:type_name -> vandra.app.v1.BridgeThinking
-	6,  // 3: vandra.app.v1.BridgeItem.call:type_name -> vandra.app.v1.BridgeToolCall
-	7,  // 4: vandra.app.v1.BridgeItem.result:type_name -> vandra.app.v1.BridgeToolResult
-	8,  // 5: vandra.app.v1.BridgeItem.image:type_name -> vandra.app.v1.BridgeImage
-	8,  // 6: vandra.app.v1.BridgeToolResult.images:type_name -> vandra.app.v1.BridgeImage
-	5,  // 7: vandra.app.v1.BridgeEvent.thinking:type_name -> vandra.app.v1.BridgeThinking
-	6,  // 8: vandra.app.v1.BridgeEvent.call:type_name -> vandra.app.v1.BridgeToolCall
-	11, // 9: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
-	12, // 10: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
-	13, // 11: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
-	0,  // 12: vandra.app.v1.BridgeStop.reason:type_name -> vandra.app.v1.BridgeStopReason
-	1,  // 13: vandra.app.v1.BridgeError.kind:type_name -> vandra.app.v1.BridgeErrorKind
-	2,  // 14: vandra.app.v1.BridgeError.reason:type_name -> vandra.app.v1.BridgeErrorReason
-	18, // 15: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
-	23, // 16: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
-	24, // 17: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
-	20, // 18: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
-	24, // 19: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
-	19, // 20: vandra.app.v1.Engine.windows:type_name -> vandra.app.v1.EngineWindow
-	25, // 21: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	23, // 2: vandra.app.v1.BridgeTurn.native:type_name -> vandra.app.v1.BridgeNative
+	5,  // 3: vandra.app.v1.BridgeItem.thinking:type_name -> vandra.app.v1.BridgeThinking
+	6,  // 4: vandra.app.v1.BridgeItem.call:type_name -> vandra.app.v1.BridgeToolCall
+	7,  // 5: vandra.app.v1.BridgeItem.result:type_name -> vandra.app.v1.BridgeToolResult
+	8,  // 6: vandra.app.v1.BridgeItem.image:type_name -> vandra.app.v1.BridgeImage
+	8,  // 7: vandra.app.v1.BridgeToolResult.images:type_name -> vandra.app.v1.BridgeImage
+	5,  // 8: vandra.app.v1.BridgeEvent.thinking:type_name -> vandra.app.v1.BridgeThinking
+	6,  // 9: vandra.app.v1.BridgeEvent.call:type_name -> vandra.app.v1.BridgeToolCall
+	11, // 10: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
+	12, // 11: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
+	13, // 12: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
+	24, // 13: vandra.app.v1.BridgeEvent.native:type_name -> vandra.app.v1.BridgeNativeDelta
+	0,  // 14: vandra.app.v1.BridgeStop.reason:type_name -> vandra.app.v1.BridgeStopReason
+	1,  // 15: vandra.app.v1.BridgeError.kind:type_name -> vandra.app.v1.BridgeErrorKind
+	2,  // 16: vandra.app.v1.BridgeError.reason:type_name -> vandra.app.v1.BridgeErrorReason
+	18, // 17: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
+	25, // 18: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
+	26, // 19: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
+	20, // 20: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
+	26, // 21: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
+	19, // 22: vandra.app.v1.Engine.windows:type_name -> vandra.app.v1.EngineWindow
+	27, // 23: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_bridge_proto_init() }
@@ -1943,6 +2113,7 @@ func file_vandra_app_v1_bridge_proto_init() {
 		(*BridgeEvent_Stop)(nil),
 		(*BridgeEvent_Error)(nil),
 		(*BridgeEvent_Model)(nil),
+		(*BridgeEvent_Native)(nil),
 	}
 	file_vandra_app_v1_bridge_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
@@ -1951,7 +2122,7 @@ func file_vandra_app_v1_bridge_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_bridge_proto_rawDesc), len(file_vandra_app_v1_bridge_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

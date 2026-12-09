@@ -305,7 +305,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			send := func(ev *apppb.BridgeEvent) error {
 				return s.c.call(ctx, "output/bridge", &apppb.PluginBridgeEvent{Out: in.GetOut(), Event: ev}, nil)
 			}
-			caller := app.BridgeCaller{Node: in.GetCaller(), Session: in.GetSession(), KeepTranscripts: in.GetKeepTranscripts(),
+			caller := app.BridgeCaller{Node: in.GetCaller(), Session: in.GetSession(),
 				Limits: func(ctx context.Context, windows []*apppb.LimitWindow) error {
 					return s.c.call(ctx, "output/bridge-limits", &apppb.PluginLimits{Out: in.GetOut(), Windows: windows}, nil)
 				}}

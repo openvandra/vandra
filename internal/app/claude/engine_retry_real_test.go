@@ -33,9 +33,9 @@ func retryHistory(t *testing.T, modelName string) {
 		}
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Thinking("kept reasoning"), fakemodel.Text("ok")}}
 	})
-	a := newRealEngine(t, model.URL())
+	a := nativeRealEngine(t, model.URL())
 	turn := &apppb.BridgeTurn{Conversation: "retry", System: "BRIDGE_SYSTEM", Model: modelName, Items: []*apppb.BridgeItem{user("RETRY_HISTORY")}}
-	serve(t, a, turn)
+	nativeServe(t, a, callerA, turn)
 	// Consecutive thinking deltas merge. Streaming clients concatenate the
 	// signatures; buffered replies keep the last. Both carry discarded text.
 	signature := "sig"
@@ -65,13 +65,15 @@ func retryHistory(t *testing.T, modelName string) {
 	if !strings.Contains(live[2].messages[0], "previous response had no visible output") || strings.Contains(strings.Join(live[2].messages, ""), "discarded reasoning") {
 		t.Fatal("fake model did not exercise a native retry")
 	}
-	serve(t, a, turn)
+	nativeServe(t, a, callerA, turn)
 	afterCancel := modelReads(t, model, "RETRY_HISTORY")
 	assertCachedPrefix(t, live[2], afterCancel[len(afterCancel)-1], len(live[2].messages))
 	a.Close()
 	a = &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
 	t.Cleanup(a.Close)
-	serve(t, a, turn)
+	setNativeAccount(a, "synthetic@example.invalid")
+	turn.Items = append(turn.Items, thinking("kept reasoning", "sig"), assistant("ok"), user("after restart"))
+	nativeServe(t, a, callerA, turn)
 	afterRestart := modelReads(t, model, "RETRY_HISTORY")
 	assertCachedPrefix(t, live[2], afterRestart[len(afterRestart)-1], len(live[2].messages))
 	// Neither another caller nor edited input inherits the first run's nudge.
@@ -81,7 +83,7 @@ func retryHistory(t *testing.T, modelName string) {
 		t.Fatal("retry metadata crossed callers")
 	}
 	turn.Items[0] = user("RETRY_HISTORY edited")
-	serve(t, a, turn)
+	nativeServe(t, a, callerA, turn)
 	edited := modelReads(t, model, "RETRY_HISTORY")
 	if strings.Contains(strings.Join(edited[len(edited)-1].messages, ""), "previous response had no visible output") {
 		t.Fatal("retry metadata applied to edited input")
@@ -90,12 +92,13 @@ func retryHistory(t *testing.T, modelName string) {
 	// no native retry, so a subsequent cold run must not inherit the old one.
 	turn.Items = turn.Items[:1]
 	turn.Items[0] = user("RETRY_HISTORY")
-	serve(t, a, turn)
+	nativeServe(t, a, callerA, turn)
 	a.Close()
 	a = &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
 	t.Cleanup(a.Close)
+	setNativeAccount(a, "synthetic@example.invalid")
 	turn.Items = append(turn.Items, thinking("discarded reasoningkept reasoning", "sig"), assistant("ok"), user("continue again"))
-	serve(t, a, turn)
+	nativeServe(t, a, callerA, turn)
 	replaced := modelReads(t, model, "RETRY_HISTORY")
 	if strings.Contains(strings.Join(replaced[len(replaced)-1].messages, ""), "previous response had no visible output") {
 		t.Fatal("a replaced answer inherited a stale retry")

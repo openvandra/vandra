@@ -280,6 +280,7 @@ func newEngine(t *testing.T) *Agent {
 }
 
 type answer struct {
+	native *apppb.BridgeNative
 	window int64
 	text   string
 	calls  []*apppb.BridgeToolCall
@@ -299,8 +300,21 @@ func serveAs(t *testing.T, a *Agent, caller app.BridgeCaller, turn *apppb.Bridge
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var got answer
+	data := append([]byte(nil), turn.GetNative().GetData()...)
 	err := a.Serve(ctx, caller, nil, turn, func(e *apppb.BridgeEvent) error {
 		switch k := e.GetKind().(type) {
+		case *apppb.BridgeEvent_Native:
+			d := k.Native
+			if d.Offset == 0 {
+				data = nil
+			}
+			if d.Offset != uint64(len(data)) {
+				t.Fatal("native delta offset")
+			}
+			data = append(data, d.Data...)
+			if len(d.Mac) != 0 {
+				got.native = &apppb.BridgeNative{Data: append([]byte(nil), data...), Binding: d.Binding, Mac: d.Mac}
+			}
 		case *apppb.BridgeEvent_Text:
 			got.text += k.Text
 		case *apppb.BridgeEvent_Call:
@@ -591,7 +605,7 @@ func TestEngineErasesReleasedRunsAndHidesThemWhileRunning(t *testing.T) {
 	if err := a.Release(context.Background(), callerA.Session, true); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{a.Engine, filepath.Dir(transcripts[0])} {
+	for _, path := range []string{filepath.Dir(transcripts[0])} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("released run retained %s: %v", path, err)
 		}

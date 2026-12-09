@@ -27,6 +27,7 @@ message BridgeTurn {
   string effort = 6;
   // max_tokens bounds the answer; zero is the engine's own.
   int32 max_tokens = 7;
+  BridgeNative native = 8;
 }
 
 // BridgeItem is one part of a conversation, in order.
@@ -91,6 +92,7 @@ message BridgeEvent {
     // model is the model answering, in the engine's terms, before anything
     // else.
     string model = 7;
+    BridgeNativeDelta native = 8;
   }
 }
 
@@ -249,4 +251,20 @@ message OpenBridge {
 message BridgeOpened {
   // provider is the bridge's id, as a session's provider.
   string provider = 1;
+}
+
+// BridgeNative is an opaque transcript authenticated by its answering engine.
+message BridgeNative {
+ bytes data = 1;
+ bytes binding = 2;
+ bytes mac = 3;
+}
+
+// BridgeNativeDelta appends bytes to a checkpoint. Offset zero replaces it.
+// Only a delta with binding and mac commits a checkpoint.
+message BridgeNativeDelta {
+ uint64 offset = 1;
+ bytes data = 2;
+ bytes binding = 3;
+ bytes mac = 4;
 }

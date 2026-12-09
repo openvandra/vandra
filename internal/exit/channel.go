@@ -43,7 +43,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	if record != nil && engine != nil {
 		record.providerKind = engine.Kind
 	}
-	b, err := bridge.ReadChunked(ctx, ch, 32<<20)
+	b, err := bridge.ReadChunked(ctx, ch, 64<<20)
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 	}
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
-		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine), KeepTranscripts: peer.Role != keywire.RoleGuest}
+		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine)}
 	if peer.Role == keywire.RoleGuest {
 		caller.Node = peer.Key.String()
 		if caller.Session != "" {

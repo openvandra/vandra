@@ -5,7 +5,9 @@ package claude
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -23,15 +26,14 @@ func TestRealEngineKeptPrefix(t *testing.T) {
 			model := fakemodel.NewAnthropic(t, func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 				return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 			})
-			a := newRealEngine(t, model.URL())
+			a := nativeRealEngine(t, model.URL())
 			caller := callerA
 			caller.Session = "kept-test-session"
-			caller.KeepTranscripts = true
 			turn := &apppb.BridgeTurn{Conversation: "kept", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: []*apppb.BridgeItem{user("KEPT_PREFIX " + strings.Repeat("synthetic content. ", 1000))}}
 			turn.Items = append(turn.Items, &apppb.BridgeItem{Kind: &apppb.BridgeItem_Image{Image: &apppb.BridgeImage{MediaType: "image/png", Data: syntheticPNG}}})
-			serveAs(t, a, caller, turn)
+			nativeServe(t, a, caller, turn)
 			turn.Items = append(turn.Items, assistant("ok"), user("second"))
-			serveAs(t, a, caller, turn)
+			nativeServe(t, a, caller, turn)
 			live := modelReads(t, model, "KEPT_PREFIX")
 			var original string
 			for id := range a.kept {
@@ -66,8 +68,10 @@ func TestRealEngineKeptPrefix(t *testing.T) {
 			switch mode {
 			case "restart":
 				a.Close()
+				assertNoNativeFiles(t, a)
 				a = &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
 				t.Cleanup(a.Close)
+				setNativeAccount(a, "synthetic@example.invalid")
 			case "session_end":
 				if err := a.Release(context.Background(), caller.Session, true); err != nil {
 					t.Fatal(err)
@@ -77,7 +81,7 @@ func TestRealEngineKeptPrefix(t *testing.T) {
 				serveAs(t, a, caller, &apppb.BridgeTurn{Conversation: "other", Model: "claude-fake", Items: []*apppb.BridgeItem{user("other")}})
 			}
 			turn.Items = append(turn.Items, assistant("ok"), user("third"))
-			serveAs(t, a, caller, turn)
+			nativeServe(t, a, caller, turn)
 			if k := a.kept[original]; k == nil || !k.active {
 				t.Fatal("native session was reconstructed instead of resumed")
 			}
@@ -106,12 +110,11 @@ func TestRealEngineKeptPendingReconstructs(t *testing.T) {
 		}
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 	})
-	a := newRealEngine(t, model.URL())
+	a := nativeRealEngine(t, model.URL())
 	caller := callerA
 	caller.Session = "kept-test-session"
-	caller.KeepTranscripts = true
 	turn := &apppb.BridgeTurn{Conversation: "pending", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: []*apppb.BridgeItem{user("KEPT_PENDING use the tool")}}
-	got := serveAs(t, a, caller, turn)
+	got := nativeServe(t, a, caller, turn)
 	if len(got.calls) != 1 {
 		t.Fatalf("calls: %v", got.calls)
 	}
@@ -125,7 +128,7 @@ func TestRealEngineKeptPendingReconstructs(t *testing.T) {
 		t.Fatal("closing parked tools made an unrequested model call")
 	}
 	turn.Items = append(turn.Items, call(got.calls[0]), result(got.calls[0].Id, "result"))
-	got = serveAs(t, a, caller, turn)
+	got = nativeServe(t, a, caller, turn)
 	if got.text != "ok" {
 		t.Fatalf("answer: %+v", got)
 	}
@@ -135,14 +138,13 @@ func TestRealEngineKeptFork(t *testing.T) {
 	model := fakemodel.NewAnthropic(t, func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 	})
-	a := newRealEngine(t, model.URL())
+	a := nativeRealEngine(t, model.URL())
 	caller := callerA
 	caller.Session = "kept-test-session"
-	caller.KeepTranscripts = true
 	turn := &apppb.BridgeTurn{Conversation: "fork", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: []*apppb.BridgeItem{user("KEPT_FORK original")}}
-	serveAs(t, a, caller, turn)
+	nativeServe(t, a, caller, turn)
 	turn.Items = append(turn.Items, assistant("ok"), user("second"))
-	serveAs(t, a, caller, turn)
+	nativeServe(t, a, caller, turn)
 	live := modelReads(t, model, "KEPT_FORK")
 	var original string
 	for id := range a.kept {
@@ -151,15 +153,18 @@ func TestRealEngineKeptFork(t *testing.T) {
 	a.Close()
 	a = &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
 	t.Cleanup(a.Close)
+	setNativeAccount(a, "synthetic@example.invalid")
+	originalBlob := turn.Native
 	turn.Items = append(turn.Items, assistant("ok"), user("fork continuation"))
 	turn.Items[0] = user("KEPT_FORK edited")
-	serveAs(t, a, caller, turn)
-	if len(a.kept) != 2 || a.kept[original] == nil || a.kept[original].active {
+	nativeServe(t, a, caller, turn)
+	if len(a.kept) != 1 || a.kept[original] != nil {
 		t.Fatal("fork resumed the original native session")
 	}
+	turn.Native = originalBlob
 	turn.Items[0] = user("KEPT_FORK original")
 	turn.Items[len(turn.Items)-1] = user("third")
-	serveAs(t, a, caller, turn)
+	nativeServe(t, a, caller, turn)
 	reads := modelReads(t, model, "KEPT_FORK")
 	if len(reads) != 4 {
 		t.Fatalf("requests: %d", len(reads))
@@ -176,12 +181,11 @@ func TestRealEngineKeptCancelledAnswer(t *testing.T) {
 		}
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 	})
-	a := newRealEngine(t, model.URL())
+	a := nativeRealEngine(t, model.URL())
 	caller := callerA
 	caller.Session = "kept-test-session"
-	caller.KeepTranscripts = true
 	turn := &apppb.BridgeTurn{Conversation: "cancel", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: []*apppb.BridgeItem{user("KEPT_CANCEL first")}}
-	serveAs(t, a, caller, turn)
+	nativeServe(t, a, caller, turn)
 	turn.Items = append(turn.Items, assistant("ok"), user("cancel input"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -209,11 +213,100 @@ func TestRealEngineKeptCancelledAnswer(t *testing.T) {
 		t.Fatal("interrupted native checkpoint remained resumable")
 	}
 	turn.Items[len(turn.Items)-1] = user("recovered input")
-	if got := serveAs(t, a, caller, turn); got.text != "ok" {
+	if got := nativeServe(t, a, caller, turn); got.text != "ok" {
 		t.Fatalf("recovered answer: %+v", got)
 	}
 	requests := model.Requests()
 	if strings.Contains(string(requests[len(requests)-1].Body), "cancel input") {
 		t.Fatal("cancelled input leaked into reconstructed history")
+	}
+}
+
+func setNativeAccount(a *Agent, email string) {
+	a.probed = &probeResult{account: &apppb.AgentAccount{Label: "Synthetic", Email: email}}
+}
+func nativeRealEngine(t *testing.T, url string) *Agent {
+	a := newRealEngine(t, url)
+	setNativeAccount(a, "synthetic@example.invalid")
+	return a
+}
+func nativeServe(t *testing.T, a *Agent, caller app.BridgeCaller, turn *apppb.BridgeTurn) answer {
+	got := serveAs(t, a, caller, turn)
+	if got.native != nil {
+		turn.Native = got.native
+	}
+	return got
+}
+
+func assertNoNativeFiles(t *testing.T, a *Agent) {
+	t.Helper()
+	err := filepath.WalkDir(a.Engine, func(path string, e fs.DirEntry, err error) error {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if e.Type().IsRegular() && e.Name() != "native.key" {
+			t.Errorf("engine retained a run file: %s", filepath.Base(path))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRealNativeSwitchTargets(t *testing.T) {
+	for _, atB := range []bool{false, true} {
+		t.Run(fmt.Sprint("turns-at-B=", atB), func(t *testing.T) {
+			model := fakemodel.NewAnthropic(t, func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+				return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
+			})
+			a := nativeRealEngine(t, model.URL())
+			caller := callerA
+			caller.Session = "native-switch-session"
+			turn := &apppb.BridgeTurn{Conversation: "switch", Model: "claude-fake", System: "BRIDGE_SYSTEM", Items: []*apppb.BridgeItem{user("NATIVE_SWITCH first")}}
+			nativeServe(t, a, caller, turn)
+			blobA := turn.Native
+			if blobA == nil {
+				t.Fatal("no caller checkpoint")
+			}
+			var bound nativeBinding
+			if err := json.Unmarshal(blobA.Binding, &bound); err != nil {
+				t.Fatal(err)
+			}
+			live := modelReads(t, model, "NATIVE_SWITCH")[0]
+			a.Close()
+			assertNoNativeFiles(t, a)
+			b := &Agent{Command: a.Command, Projects: a.Projects, Engine: filepath.Join(filepath.Dir(a.Engine), "engine-B")}
+			setNativeAccount(b, "synthetic@example.invalid")
+			t.Cleanup(b.Close)
+			if atB {
+				turn.Items = append(turn.Items, assistant("ok"), user("at B"))
+				nativeServe(t, b, caller, turn)
+				if b.kept[bound.ID] != nil {
+					t.Fatal("B accepted A's native session")
+				}
+			}
+			b.Close()
+			assertNoNativeFiles(t, b)
+			a = &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
+			setNativeAccount(a, "synthetic@example.invalid")
+			t.Cleanup(a.Close)
+			turn.Native = blobA
+			turn.Items = append(turn.Items, assistant("ok"), user("back at A"))
+			if got := nativeServe(t, a, caller, turn); got.text != "ok" {
+				t.Fatalf("answer: %+v", got)
+			}
+			resumed := a.kept[bound.ID] != nil
+			if resumed == atB {
+				t.Fatalf("resumed=%v with turns-at-B=%v", resumed, atB)
+			}
+			if !atB {
+				reads := modelReads(t, model, "NATIVE_SWITCH")
+				assertCachedPrefix(t, live, reads[len(reads)-1], len(live.messages))
+			}
+		})
 	}
 }
