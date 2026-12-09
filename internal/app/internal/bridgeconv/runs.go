@@ -192,6 +192,11 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 	attrs := []any{"group", short(group), "siblings", siblings}
 	if own != nil {
 		attrs = append(attrs, "previous", own.id)
+		if reason == "history_changed" && !own.busy {
+			if i, kind := diverged(own.run.Conv().seen, turn.GetItems()); i >= 0 {
+				attrs = append(attrs, "diverged_at", i, "diverged_kind", kind, "run_items", len(own.run.Conv().seen))
+			}
+		}
 	} else {
 		reason = "no_run"
 		why := "new_conversation"
@@ -206,6 +211,19 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 			}
 		}
 		attrs = append(attrs, "gone", why)
+		// A sibling it did not follow at all: where the turn left the one
+		// let go last, as an edit of what it was given shows.
+		var last *held[R]
+		for _, h := range t.runs {
+			if h.group == group && h.started && !h.busy && (last == nil || h.used.After(last.used)) {
+				last = h
+			}
+		}
+		if last != nil {
+			if i, kind := diverged(last.run.Conv().seen, turn.GetItems()); i >= 0 {
+				attrs = append(attrs, "nearest", last.id, "diverged_at", i, "diverged_kind", kind, "run_items", len(last.run.Conv().seen))
+			}
+		}
 	}
 	if len(t.runs) >= t.Max {
 		// The least recently used makes room; one between turns first, as
@@ -235,7 +253,7 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 	startCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	slot := &held[R]{id: newRunID(), group: group, session: session, busy: true, answering: answering, used: now, ready: make(chan struct{}), cancel: cancel}
-	slog.Info("bridge run started", append([]any{"reason", reason, "run", slot.id}, attrs...)...)
+	attrs = append([]any{"reason", reason, "run", slot.id}, attrs...)
 	defer close(slot.ready)
 	t.runs = append(t.runs, slot)
 	t.starting.Add(1)
@@ -264,6 +282,10 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 	}
 	slot.run, slot.started, slot.thread = r, true, r.Conv().digest
 	t.mu.Unlock()
+	if o, ok := any(r).(interface{ Origin() string }); ok {
+		attrs = append(attrs, "from", o.Origin())
+	}
+	slog.Info("bridge run started", attrs...)
 	return r, in, nil
 }
 
@@ -324,6 +346,18 @@ func (t *Runs[R]) Release(r R, ok bool) {
 	if !ok {
 		r.Close()
 	}
+}
+
+// ID is r's id in the log, "" for a run not held.
+func (t *Runs[R]) ID(r R) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, h := range t.runs {
+		if h.started && any(h.run) == any(r) {
+			return h.id
+		}
+	}
+	return ""
 }
 
 // Retry lets r go after a request whose answer failed with r intact, its

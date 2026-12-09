@@ -30,7 +30,8 @@ func TestNativeCheckpointBinding(t *testing.T) {
 	binding, _ := json.Marshal(b)
 	good := &apppb.BridgeNative{Data: data, Binding: binding, Mac: a.nativeMAC(binding)}
 	open := func(a *Agent, s *apppb.BridgeNative, group, account, model, settings string) bool {
-		return a.openNative(s, group, account, settings, model, "synthetic-provider") != nil
+		k, _ := a.openNative(s, group, account, settings, model, "synthetic-provider")
+		return k != nil
 	}
 	if !open(a, good, b.Group, b.Account, b.Model, b.Settings) {
 		t.Fatal("authentic checkpoint refused")

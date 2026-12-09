@@ -6,6 +6,7 @@ package bridgeconv
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"slices"
 	"strconv"
@@ -68,6 +69,9 @@ type Conversation struct {
 	// given counts them. Its retry goes on from there.
 	failed string
 	given  int
+	// seen are the prefixes of the requester's own items it was given
+	// last: a turn that does not follow says where it diverged.
+	seen []uint64
 }
 
 // State is a Conversation as an engine keeps it beside the session it
@@ -140,6 +144,55 @@ func Thread(turn *apppb.BridgeTurn) string {
 		h.Write(b)
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// prefixes are short digests of items' own at each point, for telling,
+// without their content, where another turn's diverge.
+func prefixes(items []*apppb.BridgeItem) []uint64 {
+	h := sha256.New()
+	var out []uint64
+	for _, it := range items {
+		if !said(it) {
+			b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(it)
+			h.Write(b)
+			sum := h.Sum(nil)
+			out = append(out, binary.BigEndian.Uint64(sum))
+		}
+	}
+	return out
+}
+
+// diverged is the index of the first of items' own that differs from
+// those prefixes were taken of, and its kind; -1 where none does.
+func diverged(was []uint64, items []*apppb.BridgeItem) (int, string) {
+	now := prefixes(items)
+	own := make([]*apppb.BridgeItem, 0, len(now))
+	for _, it := range items {
+		if !said(it) {
+			own = append(own, it)
+		}
+	}
+	for i := range min(len(was), len(now)) {
+		if was[i] != now[i] {
+			return i, itemKind(own[i])
+		}
+	}
+	if len(now) < len(was) {
+		return len(now), "missing"
+	}
+	return -1, ""
+}
+
+func itemKind(it *apppb.BridgeItem) string {
+	switch it.GetKind().(type) {
+	case *apppb.BridgeItem_User:
+		return "user"
+	case *apppb.BridgeItem_Image:
+		return "image"
+	case *apppb.BridgeItem_Result:
+		return "result"
+	}
+	return "other"
 }
 
 // threadDigests are the digests of items' own at each point: those of the
@@ -364,7 +417,7 @@ func (c *Conversation) Start(turn *apppb.BridgeTurn) Input {
 // neither.
 func (c *Conversation) Resume(turn *apppb.BridgeTurn) (history []*apppb.BridgeItem, in Input, ok bool) {
 	history, tail := split(turn.GetItems())
-	*c = Conversation{digest: ownDigest(history), calls: callIDs(history)}
+	*c = Conversation{digest: ownDigest(history), calls: callIDs(history), seen: prefixes(history)}
 	if slices.ContainsFunc(tail, func(it *apppb.BridgeItem) bool { return it.GetResult() != nil }) {
 		c.pending = callIDs(lastSaid(history))
 	}
@@ -387,6 +440,7 @@ func Digest(items []*apppb.BridgeItem) string { return ownDigest(items) }
 // Served records turn as answered, with the calls emitted, up to stop.
 func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop apppb.BridgeStopReason) {
 	c.digest = ownDigest(turn.GetItems())
+	c.seen = prefixes(turn.GetItems())
 	c.failed, c.given = "", 0
 	c.calls = append(c.calls, emitted...)
 	c.pending = nil

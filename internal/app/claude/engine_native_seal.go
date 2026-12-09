@@ -111,20 +111,47 @@ func (a *Agent) nativeMAC(binding []byte) []byte {
 	return h.Sum(nil)
 }
 
-func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, model, provider string) *keptRun {
-	if blob == nil || identity == "" || len(blob.Data) > maxNative || blob.Size > maxNative || len(blob.Binding) > 1<<20 || !hmac.Equal(a.nativeMAC(blob.Binding), blob.Mac) {
-		return nil
+// openNative is the run blob checkpoints, or why it is refused: a
+// content-free reason, "" for no checkpoint offered.
+func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, model, provider string) (*keptRun, string) {
+	switch {
+	case blob == nil:
+		return nil, ""
+	case identity == "":
+		return nil, "signed_out"
+	case len(blob.Data) > maxNative || blob.Size > maxNative || len(blob.Binding) > 1<<20:
+		return nil, "size"
+	case !hmac.Equal(a.nativeMAC(blob.Binding), blob.Mac):
+		return nil, "mac"
 	}
 	var b nativeBinding
-	if json.Unmarshal(blob.Binding, &b) != nil || !checkpointStop(b.Stop, b.State.Pending) || b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
-		return nil
-	}
 	sum := sha256.Sum256(a.nativeKey)
 	reference := len(blob.Data) == 0 && blob.Size > 0
-	if b.KeyID != hex.EncodeToString(sum[:]) || (!reference && sha256.Sum256(blob.Data) != b.Digest) || b.Work != filepath.Join(a.keptStore().dir(b.ID), "work") || a.engineSessions[b.ID] || a.kept[b.ID] != nil {
-		return nil
+	switch {
+	case json.Unmarshal(blob.Binding, &b) != nil || b.Agent != "claude" || !validKeptID(b.ID) || b.State.Digest == "":
+		return nil, "binding"
+	case !checkpointStop(b.Stop, b.State.Pending):
+		return nil, "stop"
+	case b.Group != group:
+		return nil, "group"
+	case b.Account != identity:
+		return nil, "account"
+	case b.Settings != settings:
+		return nil, "settings"
+	case b.Model != model || b.Provider != provider:
+		return nil, "model"
+	case time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)):
+		return nil, "ttl"
+	case b.KeyID != hex.EncodeToString(sum[:]):
+		return nil, "key"
+	case !reference && sha256.Sum256(blob.Data) != b.Digest:
+		return nil, "digest"
+	case b.Work != filepath.Join(a.keptStore().dir(b.ID), "work"):
+		return nil, "work"
+	case a.engineSessions[b.ID] || a.kept[b.ID] != nil:
+		return nil, "live"
 	}
-	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}
+	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}, "ok"
 }
 
 // checkpointStop tells whether a session stopped for stop, waiting on

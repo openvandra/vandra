@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -33,16 +34,24 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		return nil, bridgeconv.Input{}, err
 	}
 	a.sweepKept(time.Now())
-	chosen := a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p))
+	chosen, why := a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p))
 	if chosen != nil {
 		conv := bridgeconv.Restore(chosen.State)
 		if _, ok := conv.Follows(turn); !ok {
-			chosen = nil
+			chosen, why = nil, "follows"
 		}
 	}
 	if chosen != nil && len(turn.GetNative().GetData()) == 0 {
 		a.mu.Unlock()
+		slog.Info("bridge checkpoint needed", "group", shortID(group))
 		return nil, bridgeconv.Input{}, errNativeNeeded
+	}
+	if why != "" {
+		outcome := "accepted"
+		if chosen == nil {
+			outcome = "rejected"
+		}
+		slog.Info("bridge checkpoint "+outcome, "group", shortID(group), "reason", why)
 	}
 	if chosen == nil {
 		chosen = &keptRun{ID: newID(), Group: group, Settings: settings, Account: identity, Provider: nativeProvider(p), Model: model, Used: time.Now()}
@@ -57,11 +66,14 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		a.mu.Unlock()
 		// A missing or damaged native session changes cache reuse, never authority.
 		if ctx.Err() == nil {
+			slog.Info("bridge checkpoint not launched", "group", shortID(group), "resumed", chosen.Ready, "error", err)
 			return a.startRun(ctx, p, turn, model, key, settings)
 		}
 	}
 	return r, in, err
 }
+
+func shortID(digest string) string { return digest[:min(len(digest), 8)] }
 
 func (a *Agent) holdKept(r *run) error {
 	a.mu.Lock()

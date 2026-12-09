@@ -118,4 +118,12 @@ func TestStartSaysWhyTheConversationsOwnRunIsGone(t *testing.T) {
 	if !strings.Contains(line, "bridge run started") || !strings.Contains(line, "gone=request_failed") || strings.Contains(line, "history_changed") {
 		t.Fatalf("start line: %s", line)
 	}
+	// A conversation whose earlier own item changed says which one, and
+	// of what kind, without its content.
+	runs.Release(claim(u("a"), said, u("b"), said, u("c")), true)
+	logged.Reset()
+	claim(u("a"), said, u("edited"), said, u("c"), said, u("d"))
+	if line := logged.String(); !strings.Contains(line, "diverged_at=1 diverged_kind=user run_items=3") || strings.Contains(line, "edited") {
+		t.Fatalf("start line: %s", line)
+	}
 }

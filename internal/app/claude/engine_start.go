@@ -72,7 +72,12 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	}
 	resumed := len(history) != 0
 	native := kept != nil && kept.Ready
+	r.origin = "new"
+	if resumed {
+		r.origin = "history"
+	}
 	if native {
+		r.origin = "checkpoint"
 		r.conv = bridgeconv.Restore(kept.State)
 		input, ok = r.conv.Follows(turn)
 		if !ok {

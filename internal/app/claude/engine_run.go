@@ -52,6 +52,8 @@ type run struct {
 	windows *bridgeconv.Windows
 	conv    bridgeconv.Conversation
 	parking bridgeconv.Parking
+	// origin is where it started from, as its start is logged.
+	origin string
 }
 
 func imageBlock(img *apppb.BridgeImage) map[string]any {
@@ -89,6 +91,7 @@ func (r *run) send(content []any) error {
 }
 
 func (r *run) Conv() *bridgeconv.Conversation { return &r.conv }
+func (r *run) Origin() string                 { return r.origin }
 func (r *run) Alive() bool                    { return r.p != nil && r.p.alive() }
 func (r *run) Close()                         { r.close() }
 

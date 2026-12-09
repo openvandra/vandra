@@ -109,7 +109,16 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 // serveOn has r answer turn, given input.
 func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, turn *apppb.BridgeTurn, settings string, input bridgeconv.Input, send func(*apppb.BridgeEvent) error) error {
 	ok, retry := false, false
+	var stop apppb.BridgeStopReason
 	defer func() {
+		outcome := strings.ToLower(strings.TrimPrefix(stop.String(), "BRIDGE_STOP_REASON_"))
+		switch {
+		case retry:
+			outcome = "failed_kept"
+		case !ok:
+			outcome = "failed"
+		}
+		slog.Info("bridge turn answered", "run", a.bridgeRuns().ID(r), "outcome", outcome, "pending", len(r.conv.Pending()))
 		if retry {
 			a.bridgeRuns().Retry(r)
 		} else {
@@ -133,7 +142,10 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	var terminal *apppb.BridgeEvent
-	emitted, stop, settled, err := r.answer(ctx, caller, func(e *apppb.BridgeEvent) error {
+	var emitted []string
+	var settled bool
+	var err error
+	emitted, stop, settled, err = r.answer(ctx, caller, func(e *apppb.BridgeEvent) error {
 		if e.GetStop() != nil {
 			terminal = e
 			return nil
