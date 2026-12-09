@@ -110,6 +110,7 @@ import {
   type Request,
   RequestSchema,
   ResolveProviderSchema,
+  ResumeAtResetSchema,
   RetrySessionSchema,
   RevokeDeviceSchema,
   RewindSessionSchema,
@@ -739,6 +740,12 @@ export class AppCommands {
   // with drop, not at all.
   retry(sessionId: string, drop = false): Promise<CommandOutcome> {
     return this.#send("session.retry", RetrySessionSchema, { sessionId, drop });
+  }
+
+  // resumeAtReset goes on with a session whose last turn stopped at a
+  // plan limit once the limit resets, saying text.
+  resumeAtReset(sessionId: string, text: string): Promise<CommandOutcome> {
+    return this.#send("session.resumeAtReset", ResumeAtResetSchema, { sessionId, text });
   }
 
   // takeOver ends the process outside the Node running a session, so that

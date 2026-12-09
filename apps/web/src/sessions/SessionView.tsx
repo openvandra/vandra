@@ -99,6 +99,7 @@ import {
   turnNotice,
   turnPrompts,
 } from "./model.ts";
+import { moment } from "./moment.ts";
 import { NameVia } from "./NameVia.ts";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
@@ -809,13 +810,24 @@ export function SessionView({
                               <RequestWaiting request={current} />
                             </MessageScrollerItem>
                           )}
-                          {(working || session.retry) && (
+                          {(working || (session.retry && !session.retry.limit)) && (
                             <MessageScrollerItem>
                               {summarizing ? (
                                 <MessageDivider running>{t("compaction.running")}</MessageDivider>
                               ) : (
                                 <PendingTurn since={since} />
                               )}
+                            </MessageScrollerItem>
+                          )}
+                          {session.retry?.limit && (
+                            <MessageScrollerItem>
+                              <Marker role="status">
+                                <MarkerContent>
+                                  {t("session.limitResume", {
+                                    at: moment(Number(session.retry.atMs)),
+                                  })}
+                                </MarkerContent>
+                              </Marker>
                             </MessageScrollerItem>
                           )}
                           {session.quietSinceMs !== 0n && session.state !== SessionState.IDLE && (
@@ -840,6 +852,13 @@ export function SessionView({
                                   )}
                                   title={t(notice.key)}
                                   onChooseModel={() => setModelOpen(true)}
+                                  onResumeAtReset={() =>
+                                    void commands
+                                      .resumeAtReset(session.id, t("turn.resumeText"))
+                                      .then((out) =>
+                                        setModelError(out.accepted ? undefined : out.message),
+                                      )
+                                  }
                                   onStop={() =>
                                     void commands
                                       .stopSession(session.id)

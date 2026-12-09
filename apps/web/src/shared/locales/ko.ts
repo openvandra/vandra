@@ -1232,6 +1232,8 @@ export const ko = {
   "notice.permission": "{title} 요청",
   "notice.question": "질문이 있습니다",
   "notice.quiet": "에이전트가 한동안 아무 반응이 없습니다",
+  "session.limitResume":
+    "사용 한도에 도달했습니다. 한도가 초기화된 뒤 {at}에 Vandra가 이 대화를 이어갑니다. 중지하면 취소됩니다.",
   "session.quiet":
     "에이전트가 {since} 이후 아무 반응이 없습니다. 반응이 없으면 Vandra가 {stop}에 턴을 중지합니다.",
   "mentions.conversations": "대화",
@@ -1419,6 +1421,9 @@ export const ko = {
   "turn.modelUnavailable": "모델을 사용할 수 없음",
   "turn.bridgeUnavailable": "브리지 기기가 오프라인임",
   "turn.providerUnavailable": "공급자를 사용할 수 없음",
+  "turn.limitReached": "사용 한도에 도달함 · {at}에 초기화",
+  "turn.resumeAtReset": "초기화되면 계속",
+  "turn.resumeText": "중단된 부분부터 계속해 주세요.",
   "turn.earlierWork": "이전 작업이 다른 설정을 사용 중",
   "turn.chooseModel": "모델 선택",
   "turn.stopEarlierWork": "이전 작업 중지",

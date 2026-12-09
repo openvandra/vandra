@@ -1207,6 +1207,8 @@ export const zhHans = {
   "notice.permission": "请求{title}",
   "notice.question": "有一个问题要问你",
   "notice.quiet": "Agent 一段时间内没有任何活动迹象",
+  "session.limitResume":
+    "已达到用量限额。限额重置后，Vandra 将于 {at} 自动继续这个对话，点停止可取消。",
   "session.quiet":
     "自 {since} 起 Agent 没有任何活动迹象。若仍无动静，Vandra 将于 {stop} 停止当前回合。",
   "mentions.conversations": "对话",
@@ -1394,6 +1396,9 @@ export const zhHans = {
   "turn.modelUnavailable": "模型不可用",
   "turn.bridgeUnavailable": "桥接机器离线",
   "turn.providerUnavailable": "提供商不可用",
+  "turn.limitReached": "已达到用量限额 · {at} 重置",
+  "turn.resumeAtReset": "重置后自动继续",
+  "turn.resumeText": "从中断的地方继续。",
   "turn.earlierWork": "先前任务使用了不同设置",
   "turn.chooseModel": "选择模型",
   "turn.stopEarlierWork": "停止先前任务",

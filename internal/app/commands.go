@@ -33,6 +33,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.start":          handler(a.startProcess),
 		"session.rewind":         handler(a.rewind),
 		"session.retry":          handler(a.retrySession),
+		"session.resumeAtReset":  handler(a.resumeAtReset),
 		"request.answer":         a.answerRequest,
 		"session.takeOver":       handler(a.takeOver),
 		"history.refresh":        handler(a.refreshHistory),

@@ -28,6 +28,7 @@ func (o *output) Limits(windows []*apppb.LimitWindow) error {
 	if !validLimits(windows) {
 		return nil
 	}
+	o.t.noteLimits(windows)
 	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, o.id)
 		if err != nil {

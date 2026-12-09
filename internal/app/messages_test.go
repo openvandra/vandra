@@ -28,6 +28,9 @@ type caller struct {
 	// failedOnce is set once a "fail once" turn failed; failAll fails
 	// every turn of B as a busy service would.
 	failedOnce, failAll atomic.Bool
+	// limitAll stops every turn of B, once submitted, at a plan limit
+	// that resets a moment later.
+	limitAll atomic.Bool
 	// released are the sessions told they are over, their bridged runs
 	// to end.
 	relMu    sync.Mutex
@@ -55,6 +58,14 @@ func (c *caller) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) e
 		}
 		if l == "fail" || l == "fail once" && !c.failedOnce.Swap(true) || c.failAll.Load() && s.ID == sidB {
 			return errors.New("503 Service Unavailable: no capacity right now")
+		}
+		if c.limitAll.Load() && s.ID == sidB {
+			out.Submitted()
+			reset := time.Now().Add(500 * time.Millisecond).UnixMilli()
+			if err := out.Limits([]*apppb.LimitWindow{{Id: "five_hour", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, Label: "5 hours", Status: apppb.LimitStatus_LIMIT_STATUS_REACHED, ResetsAtMs: reset}}); err != nil {
+				return err
+			}
+			return errors.New("You've hit your limit")
 		}
 		if l == "break" {
 			return errors.New("the agent broke")

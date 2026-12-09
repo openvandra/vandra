@@ -24,8 +24,11 @@ type turn struct {
 	upstream           *routedUpstream
 	submitted          atomic.Bool
 	recoveredTransient bool
-	customModel        bool
-	agent              Agent
+	// limitReset is when the latest plan limit the turn reached resets,
+	// in Unix milliseconds; 0 while it has reached none.
+	limitReset  atomic.Int64
+	customModel bool
+	agent       Agent
 	// lease holds the generation agent belongs to while the turn runs.
 	lease   *lease
 	ref     SessionRef
@@ -402,11 +405,14 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 
 		// A turn failed for a passing reason resumes later, still carrying
-		// its asks; it is the user's to stop.
+		// its asks; it is the user's to stop. One stopped at a plan limit
+		// goes on once it resets only if the user asks.
 		carried := t.record.GetMessages()
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
+		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED {
+			markLimited(s.LastTurn, t)
 		}
 		if err := t.saveRecord(tx, id); err != nil {
 			return err

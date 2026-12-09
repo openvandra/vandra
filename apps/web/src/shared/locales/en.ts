@@ -1231,6 +1231,8 @@ export const en = {
   "notice.permission": "Asks to {title}",
   "notice.question": "Has a question for you",
   "notice.quiet": "The agent has shown no sign of life for a while",
+  "session.limitResume":
+    "Usage limit reached. Vandra goes on with this conversation at {at}, once it has reset. Stop to cancel.",
   "session.quiet":
     "The agent has shown no sign of life since {since}. Unless it does, Vandra stops the turn at {stop}.",
   "mentions.conversations": "Conversations",
@@ -1418,6 +1420,9 @@ export const en = {
   "turn.modelUnavailable": "Model unavailable",
   "turn.bridgeUnavailable": "Bridge machine offline",
   "turn.providerUnavailable": "Provider unavailable",
+  "turn.limitReached": "Usage limit reached · resets {at}",
+  "turn.resumeAtReset": "Go on when it resets",
+  "turn.resumeText": "Continue where you left off.",
   "turn.earlierWork": "Earlier work uses different settings",
   "turn.chooseModel": "Choose model",
   "turn.stopEarlierWork": "Stop earlier work",

@@ -14,7 +14,7 @@ func useOf(m *apppb.QueuedMessage) apppb.AgentUse {
 	switch {
 	case m.GetGuest() != nil:
 		return apppb.AgentUse_AGENT_USE_GUEST
-	case m.GetRetry() > 0:
+	case m.GetRetry() > 0 || m.GetLimit():
 		return apppb.AgentUse_AGENT_USE_SCHEDULED
 	case len(m.GetMessages()) > 0:
 		return apppb.AgentUse_AGENT_USE_AGENT

@@ -54,6 +54,9 @@ func (a *App) retryLater(s *apppb.Session, attempt uint32, why string, messages 
 
 // retryText is the message that resumes a turn as r says.
 func retryText(r *apppb.Retry) string {
+	if r.GetText() != "" {
+		return r.GetText()
+	}
 	return fmt.Sprintf(`<vandra-retry attempt="%d" of="%d">Your last turn stopped before it finished: %s
 Go on from where you left off; what you did before it stopped is kept.</vandra-retry>`,
 		r.GetAttempt(), r.GetOf(), html.EscapeString(r.GetWhy()))
@@ -64,7 +67,7 @@ Go on from where you left off; what you did before it stopped is kept.</vandra-r
 // reports whether s changed.
 func (a *App) takeRetry(s *apppb.Session, m *apppb.QueuedMessage) bool {
 	r := s.GetRetry()
-	if r == nil || m.GetCommand() != nil || m.GetRetry() != 0 {
+	if r == nil || m.GetCommand() != nil || m.GetRetry() != 0 || m.GetLimit() {
 		return false
 	}
 	m.Messages = append(r.GetMessages(), m.GetMessages()...)
@@ -154,7 +157,7 @@ func (a *App) resumeFailed(ctx context.Context, id string) error {
 			return nil
 		}
 		s.Retry = nil
-		if _, err := a.submit(tx, s, &apppb.QueuedMessage{Text: retryText(r), Messages: r.GetMessages(), Retry: r.GetAttempt()}, true); err != nil {
+		if _, err := a.submit(tx, s, &apppb.QueuedMessage{Text: retryText(r), Messages: r.GetMessages(), Retry: r.GetAttempt(), Limit: r.GetLimit()}, true); err != nil {
 			return err
 		}
 		return saveSession(tx, s)

@@ -3,11 +3,13 @@ import type { ComponentProps, ReactNode } from "react";
 import { MessageError } from "@/components/message-error";
 import { Button } from "@/components/ui/button";
 import { t } from "../shared/messages.ts";
+import { moment } from "./moment.ts";
 import type { ViaName } from "./turnVia.ts";
 
 export function TurnFailure({
   outcome,
   onChooseModel,
+  onResumeAtReset,
   onStop,
   title,
   via,
@@ -16,15 +18,25 @@ export function TurnFailure({
   title?: string;
   // via is where the failed turn's model requests left from, if bridged.
   via?: ViaName | undefined;
-  outcome: Pick<TurnOutcome, "error" | "code" | "providerName">;
+  outcome: Pick<TurnOutcome, "error" | "code" | "providerName"> &
+    Partial<Pick<TurnOutcome, "limitResetMs">>;
   onChooseModel?: (() => void) | undefined;
+  onResumeAtReset?: (() => void) | undefined;
   onStop?: (() => void) | undefined;
 }) {
   const provider = outcome.code === "provider_unavailable";
   const model = outcome.code === "model_unavailable";
   const bridge = outcome.code === "bridge_unavailable";
   const earlier = outcome.code === "earlier_work";
-  const recover = provider || model || bridge ? onChooseModel : earlier ? onStop : undefined;
+  const limited = outcome.code === "limit_reached" && !!outcome.limitResetMs;
+  const recover =
+    provider || model || bridge
+      ? onChooseModel
+      : earlier
+        ? onStop
+        : limited
+          ? onResumeAtReset
+          : undefined;
   return (
     <MessageError
       {...props}
@@ -35,9 +47,11 @@ export function TurnFailure({
             ? t("turn.bridgeUnavailable")
             : provider
               ? t("turn.providerUnavailable")
-              : earlier
-                ? t("turn.earlierWork")
-                : (title ?? t("turn.failed"))
+              : limited
+                ? t("turn.limitReached", { at: moment(Number(outcome.limitResetMs)) })
+                : earlier
+                  ? t("turn.earlierWork")
+                  : (title ?? t("turn.failed"))
       }
       description={withVia(
         provider
@@ -50,7 +64,13 @@ export function TurnFailure({
       action={
         recover ? (
           <Button size="sm" variant="outline" onClick={recover}>
-            {t(provider || model || bridge ? "turn.chooseModel" : "turn.stopEarlierWork")}
+            {t(
+              provider || model || bridge
+                ? "turn.chooseModel"
+                : limited
+                  ? "turn.resumeAtReset"
+                  : "turn.stopEarlierWork",
+            )}
           </Button>
         ) : (
           props.action

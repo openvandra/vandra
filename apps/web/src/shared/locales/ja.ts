@@ -1249,6 +1249,8 @@ export const ja = {
   "notice.permission": "{title} を要求しています",
   "notice.question": "あなたへの質問があります",
   "notice.quiet": "しばらくエージェントから反応がありません",
+  "session.limitResume":
+    "利用上限に達しました。上限のリセット後、{at} に Vandra がこの会話を続けます。停止すると取り消します。",
   "session.quiet":
     "{since} 以降、エージェントから反応がありません。それ以上なければ、Vandra は {stop} でターンを停止します。",
   "mentions.conversations": "会話",
@@ -1436,6 +1438,9 @@ export const ja = {
   "turn.modelUnavailable": "モデルを利用できません",
   "turn.bridgeUnavailable": "ブリッジのマシンがオフラインです",
   "turn.providerUnavailable": "プロバイダーを利用できません",
+  "turn.limitReached": "利用上限に達しました · {at} にリセット",
+  "turn.resumeAtReset": "リセット後に続ける",
+  "turn.resumeText": "中断したところから続けてください。",
   "turn.earlierWork": "以前の処理は異なる設定を使用しています",
   "turn.chooseModel": "モデルを選択",
   "turn.stopEarlierWork": "以前の処理を停止",

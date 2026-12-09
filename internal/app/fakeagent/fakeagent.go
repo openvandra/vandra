@@ -19,6 +19,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // FailPrompt makes a turn fail.
@@ -26,6 +27,12 @@ const FailPrompt = "fail"
 
 // WaitPrompt makes a turn run until it is stopped.
 const WaitPrompt = "wait"
+
+// LimitPrompt makes a turn stop at a plan limit that resets in LimitReset.
+const LimitPrompt = "limit"
+
+// LimitReset is how soon the limit LimitPrompt reaches resets.
+const LimitReset = 2 * time.Minute
 
 // DelegatePrefix starts a prompt that makes the agent hand the rest of it
 // to a pretend subagent, which runs a pretend command, before it replies.
@@ -166,6 +173,14 @@ func (a Agent) Turn(ctx context.Context, session app.SessionRef, p app.Prompt, o
 	if prompt == WaitPrompt {
 		<-ctx.Done()
 		return ctx.Err()
+	}
+	if prompt == LimitPrompt {
+		reset := time.Now().Add(LimitReset)
+		w := &apppb.LimitWindow{Id: "five_hour", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, Label: "5 hours", UsedFraction: proto.Float64(1), Status: apppb.LimitStatus_LIMIT_STATUS_REACHED, ResetsAtMs: reset.UnixMilli()}
+		if err := out.Limits([]*apppb.LimitWindow{w}); err != nil {
+			return err
+		}
+		return errors.New("fake agent hit its usage limit, which resets at " + reset.Format(time.Kitchen))
 	}
 	said, allowed, err := a.asked(ctx, prompt, out)
 	if err != nil {

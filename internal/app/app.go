@@ -455,6 +455,9 @@ type App struct {
 	retries     map[string]time.Time
 	retryPoke   chan struct{}
 	retryDelays []time.Duration
+	// limitSlack is how long after a plan limit resets a turn stopped at
+	// it resumes.
+	limitSlack time.Duration
 	// childSweep is where the quiet-child sweep goes on from.
 	childSweep childSweep
 	// providersListed says an endpoint is to have its models listed.
@@ -693,6 +696,7 @@ func New(offered ...Offered) *App {
 		retries:              map[string]time.Time{},
 		retryPoke:            make(chan struct{}, 1),
 		retryDelays:          defaultRetryDelays,
+		limitSlack:           defaultLimitSlack,
 		relaysChanged:        make(chan struct{}, 1),
 		relaysPull:           make(chan struct{}, 1),
 		pendingAsks:          map[string]map[string]struct{}{},
