@@ -282,6 +282,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capStops)
 	case reflect.TypeFor[app.Forking]():
 		return has(capFork)
+	case reflect.TypeFor[app.ForkChecker]():
+		return has(capFork) && has(capForkPoints)
 	case reflect.TypeFor[app.Resumable]():
 		return info.GetResume() != ""
 	case reflect.TypeFor[app.Interleaving]():
@@ -414,6 +416,10 @@ func (p *Plugin) Forks() {}
 
 func (p *Plugin) PrepareRewind(s app.SessionRef) error {
 	return p.quick("prepare-rewind", sessionOut(s), nil)
+}
+
+func (p *Plugin) CheckFork(s app.SessionRef) error {
+	return p.quick("check-fork", sessionOut(s), nil)
 }
 
 func (p *Plugin) StopResting(ctx context.Context) error {

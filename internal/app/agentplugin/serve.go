@@ -59,6 +59,7 @@ const (
 	capStops          = "stops"
 	capFork           = "fork"
 	capPlanLimits     = "plan_limits"
+	capForkPoints     = "fork_points"
 )
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -247,6 +248,14 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			return nil, f.PrepareRewind(sessionIn(&in))
+		}
+	case "check-fork":
+		if f, ok := a.(app.ForkChecker); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, f.CheckFork(sessionIn(&in))
 		}
 	case "stop-resting":
 		if r, ok := a.(app.Resting); ok {
@@ -500,6 +509,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(stops, capStops)
 	_, forking := a.(app.Forking)
 	has(forking, capFork)
+	_, forkPoints := a.(app.ForkChecker)
+	has(forking && forkPoints, capForkPoints)
 	_, namer := a.(app.TerminalNamer)
 	has(namer, capTerminalTitle)
 	if t, ok := a.(app.TerminalAgent); ok {

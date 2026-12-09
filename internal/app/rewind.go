@@ -61,6 +61,11 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 	if from == "" {
 		return invalid("the conversation has nothing to take back yet")
 	}
+	target := ref(s)
+	target.Native, target.ForkFrom, target.ForkAt = "", from, m.GetAt()
+	if err := checkFork(forking, target); err != nil {
+		return err
+	}
 	if err := forking.PrepareRewind(ref(s)); err != nil {
 		return &state.Rejection{Code: "busy", Message: err.Error()}
 	}

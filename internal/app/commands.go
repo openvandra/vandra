@@ -170,6 +170,9 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 	if agent == nil {
 		return &state.Rejection{Code: "unavailable", Message: "no agent " + s.GetAgent() + " on this Node"}
 	}
+	if err := checkFork(agent, ref(s)); err != nil {
+		return err
+	}
 	terminal, terminalOnly := as[TerminalAgent](agent)
 	legacyTerminalView := terminalOnly && m.GetFrom() != "" && !m.GetFork() && !m.GetNativeTerminal()
 	if legacyTerminalView {

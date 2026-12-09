@@ -230,6 +230,13 @@ func (testAgent) PrepareRewind(s app.SessionRef) error {
 	return nil
 }
 
+func (testAgent) CheckFork(s app.SessionRef) error {
+	if s.ForkFrom != "n1" || s.ForkAt != "r1" {
+		return fmt.Errorf("%w: compacted since", app.ErrForkPoint)
+	}
+	return nil
+}
+
 func (testAgent) StopSession(_ context.Context, s app.SessionRef) error {
 	if s.ID != "s1" {
 		return errors.New("no process for " + s.ID)
@@ -478,11 +485,18 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
 		reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
-		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](),
+		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](), reflect.TypeFor[app.ForkChecker](),
 	} {
 		if !p.Declares(c) {
 			t.Fatalf("%v not declared", c)
 		}
+	}
+
+	if err := p.CheckFork(app.SessionRef{ID: "s2", ForkFrom: "n1", ForkAt: "r1"}); err != nil {
+		t.Fatalf("check fork: %v", err)
+	}
+	if err := p.CheckFork(app.SessionRef{ID: "s2", ForkFrom: "n1", ForkAt: "r0"}); !errors.Is(err, app.ErrForkPoint) || !strings.Contains(err.Error(), "compacted since") {
+		t.Fatalf("check fork at a point it cannot go on from: %v", err)
 	}
 
 	if err := p.PrepareRewind(app.SessionRef{ID: "s1", Native: "n1", Rewinds: 3}); err != nil {

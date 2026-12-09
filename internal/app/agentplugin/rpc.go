@@ -44,6 +44,7 @@ var kinds = []struct {
 	{"transient", app.ErrTransient},
 	{"no_turn", app.ErrNoTurn},
 	{"lost_track", app.ErrLostTrack},
+	{"fork_point", app.ErrForkPoint},
 	{"canceled", context.Canceled},
 }
 
