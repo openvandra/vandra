@@ -55,19 +55,19 @@ func TestCallerNativeDeltasAreOpaqueAndBounded(t *testing.T) {
 	delta(0, "one", false)
 	delta(3, "two", true)
 	got, _ := a.nativeBridge(p, "synthetic-session", turn, func(*apppb.BridgeEvent) error { return nil })
-	if string(got.GetNative().GetData()) != "onetwo" || forwarded != 0 {
+	if len(got.GetNative().GetData()) != 0 || got.GetNative().GetSize() != 6 || forwarded != 0 {
 		t.Fatal("opaque delta not assembled at caller")
 	}
 	delta(99, "wrong", true)
 	got, _ = a.nativeBridge(p, "synthetic-session", turn, func(*apppb.BridgeEvent) error { return nil })
-	if string(got.GetNative().GetData()) != "onetwo" {
+	if got.GetNative().GetSize() != 6 {
 		t.Fatal("out-of-order delta replaced checkpoint")
 	}
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Native{Native: &apppb.BridgeNativeDelta{Data: make([]byte, maxNativeBlob+1), Mac: make([]byte, 32)}}}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = a.nativeBridge(p, "synthetic-session", turn, func(*apppb.BridgeEvent) error { return nil })
-	if string(got.GetNative().GetData()) != "onetwo" {
+	if got.GetNative().GetSize() != 6 {
 		t.Fatal("oversized delta replaced checkpoint")
 	}
 	other, _ := a.nativeBridge(&apppb.Provider{ExitId: "synthetic-B", Engine: "claude"}, "synthetic-session", turn, func(*apppb.BridgeEvent) error { return nil })

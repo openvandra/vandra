@@ -13,6 +13,8 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+var errNativeNeeded = errors.New("claude: native checkpoint needed")
+
 type keptRun struct {
 	ID, Group, Settings, Account, Provider, Model string
 	State                                         bridgeconv.State
@@ -37,6 +39,10 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		if _, ok := conv.Follows(turn); !ok {
 			chosen = nil
 		}
+	}
+	if chosen != nil && len(turn.GetNative().GetData()) == 0 {
+		a.mu.Unlock()
+		return nil, bridgeconv.Input{}, errNativeNeeded
 	}
 	if chosen == nil {
 		chosen = &keptRun{ID: newID(), Group: group, Settings: settings, Account: identity, Provider: nativeProvider(p), Model: model, Used: time.Now()}

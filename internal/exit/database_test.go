@@ -178,3 +178,18 @@ func TestHistoryPrunesAgeAndCount(t *testing.T) {
 		t.Fatal("newer schema was accepted")
 	}
 }
+
+func TestCheckpointNegotiationIsNotRecordedAsAnAnswer(t *testing.T) {
+	db, err := OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	r := &turnRecord{started: time.Now(), outcome: "failed"}
+	r.event(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_NativeNeeded{NativeNeeded: &apppb.BridgeNativeNeeded{}}})
+	db.finish(r, nil)
+	var count int
+	if err := db.db.QueryRow("SELECT count(*) FROM turns").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("checkpoint-only answers: %d %v", count, err)
+	}
+}

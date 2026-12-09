@@ -202,7 +202,12 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 			turn.Model = selected.model
 		}
 	}
-	turn, send = a.nativeBridge(p, session, turn, send)
+	return a.answerNative(p, session, turn, send, func(turn *apppb.BridgeTurn, next func(*apppb.BridgeEvent) error) error {
+		return a.answerBridgeTarget(ctx, p, session, turn, next, send)
+	})
+}
+
+func (a *App) answerBridgeTarget(ctx context.Context, p *apppb.Provider, session string, turn *apppb.BridgeTurn, send, fallbackSend func(*apppb.BridgeEvent) error) error {
 	open := &apppb.EngineOpen{Agent: p.GetEngine(), Provider: p.GetEngineProvider()}
 	node, _ := parseNodeID(p.GetNode())
 	if session != "" {
@@ -228,7 +233,7 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 					if next != nil {
 						retry := proto.CloneOf(originalTurn)
 						retry.Model = next.model
-						return a.answerBridge(ctx, next.provider, session, retry, originalSend)
+						return a.answerBridge(ctx, next.provider, session, retry, fallbackSend)
 					}
 				}
 			} else {
@@ -276,5 +281,5 @@ func bridgeEvent(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 
 // bridgeEnded tells whether e ends an answer.
 func bridgeEnded(e *apppb.BridgeEvent) bool {
-	return e.GetStop() != nil || e.GetError() != nil
+	return e.GetStop() != nil || e.GetError() != nil || e.GetNativeNeeded() != nil
 }

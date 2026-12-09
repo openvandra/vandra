@@ -112,7 +112,7 @@ func (a *Agent) nativeMAC(binding []byte) []byte {
 }
 
 func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, model, provider string) *keptRun {
-	if blob == nil || identity == "" || len(blob.Data) > maxNative || len(blob.Binding) > 1<<20 || !hmac.Equal(a.nativeMAC(blob.Binding), blob.Mac) {
+	if blob == nil || identity == "" || len(blob.Data) > maxNative || blob.Size > maxNative || len(blob.Binding) > 1<<20 || !hmac.Equal(a.nativeMAC(blob.Binding), blob.Mac) {
 		return nil
 	}
 	var b nativeBinding
@@ -120,7 +120,8 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil
 	}
 	sum := sha256.Sum256(a.nativeKey)
-	if b.KeyID != hex.EncodeToString(sum[:]) || sha256.Sum256(blob.Data) != b.Digest || b.Work != filepath.Join(a.keptStore().dir(b.ID), "work") || a.engineSessions[b.ID] || a.kept[b.ID] != nil {
+	reference := len(blob.Data) == 0 && blob.Size > 0
+	if b.KeyID != hex.EncodeToString(sum[:]) || (!reference && sha256.Sum256(blob.Data) != b.Digest) || b.Work != filepath.Join(a.keptStore().dir(b.ID), "work") || a.engineSessions[b.ID] || a.kept[b.ID] != nil {
 		return nil
 	}
 	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}
@@ -170,6 +171,15 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, send func(*ap
 	offset := 0
 	if previous != nil && len(previous.Data) <= len(data) && bytes.Equal(previous.Data, data[:len(previous.Data)]) {
 		offset = len(previous.Data)
+	}
+	if previous != nil && len(previous.Data) == 0 && len(previous.Binding) <= 1<<20 && len(previous.Mac) == 32 && previous.Size > 0 && previous.Size <= uint64(len(data)) {
+		var b nativeBinding
+		a.mu.Lock()
+		authentic := hmac.Equal(a.nativeMAC(previous.Binding), previous.Mac)
+		a.mu.Unlock()
+		if authentic && json.Unmarshal(previous.Binding, &b) == nil && sha256.Sum256(data[:previous.Size]) == b.Digest {
+			offset = int(previous.Size)
+		}
 	}
 	// An empty final delta refreshes the authenticated binding too.
 	for {

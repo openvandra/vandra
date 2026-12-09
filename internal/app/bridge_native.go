@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"time"
@@ -40,13 +42,15 @@ func (a *App) nativeBridge(p *apppb.Provider, session string, turn *apppb.Bridge
 	if a.BridgesAddr == "" {
 		return turn, send
 	}
-	conversation := nativeName(session + "\x00" + turn.GetConversation())
-	target := nativeName(p.GetExitId() + "\x00" + p.GetNode() + "\x00" + p.GetEngine() + "\x00" + p.GetEngineProvider())
+	conversation, target := nativeKeys(p, session, turn)
 	a.nativeMu.Lock()
 	previous := a.nativeStore().get(conversation, target)
 	a.nativeMu.Unlock()
 	turn = proto.CloneOf(turn)
-	turn.Native = previous
+	turn.Native = nil
+	if previous != nil {
+		turn.Native = &apppb.BridgeNative{Size: uint64(len(previous.Data)), Binding: previous.Binding, Mac: previous.Mac}
+	}
 	var data []byte
 	if previous != nil {
 		data = append(data, previous.Data...)
@@ -82,4 +86,47 @@ func (a *App) nativeBridge(p *apppb.Provider, session string, turn *apppb.Bridge
 		}
 		return nil
 	}
+}
+
+func nativeKeys(p *apppb.Provider, session string, turn *apppb.BridgeTurn) (string, string) {
+	return nativeName(session + "\x00" + turn.GetConversation()), nativeName(p.GetExitId() + "\x00" + p.GetNode() + "\x00" + p.GetEngine() + "\x00" + p.GetEngineProvider())
+}
+
+// answerNative performs at most one checkpoint resend, before any answer.
+func (a *App) answerNative(p *apppb.Provider, session string, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, answer func(*apppb.BridgeTurn, func(*apppb.BridgeEvent) error) error) error {
+	turn, send = a.nativeBridge(p, session, turn, send)
+	requested, started := false, false
+	err := answer(turn, func(e *apppb.BridgeEvent) error {
+		if e.GetNativeNeeded() != nil {
+			if requested || started || turn.Native == nil {
+				return errors.New("engine requested an unexpected native checkpoint")
+			}
+			requested = true
+			return nil
+		}
+		if requested {
+			return errors.New("engine answered after requesting a native checkpoint")
+		}
+		started = true
+		return send(e)
+	})
+	if err != nil || !requested {
+		return err
+	}
+	retry := proto.CloneOf(turn)
+	retry.Native = nil
+	conversation, target := nativeKeys(p, session, turn)
+	a.nativeMu.Lock()
+	checkpoint := a.nativeStore().get(conversation, target)
+	a.nativeMu.Unlock()
+	reference := turn.Native
+	if checkpoint != nil && uint64(len(checkpoint.Data)) == reference.Size && bytes.Equal(checkpoint.Binding, reference.Binding) && bytes.Equal(checkpoint.Mac, reference.Mac) {
+		retry.Native = checkpoint
+	}
+	return answer(retry, func(e *apppb.BridgeEvent) error {
+		if e.GetNativeNeeded() != nil {
+			return errors.New("engine requested a native checkpoint more than once")
+		}
+		return send(e)
+	})
 }

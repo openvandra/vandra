@@ -22,6 +22,7 @@ type turnRecord struct {
 	kind                                         apppb.BridgeErrorKind
 	reason                                       apppb.BridgeErrorReason
 	usage                                        *apppb.BridgeUsage
+	checkpoint                                   bool
 }
 
 func (h Server) record(peer keywire.Peer) *turnRecord {
@@ -36,6 +37,9 @@ func (h Server) record(peer keywire.Peer) *turnRecord {
 	return r
 }
 func (r *turnRecord) event(ev *apppb.BridgeEvent) {
+	if ev.GetNativeNeeded() != nil {
+		r.checkpoint = true
+	}
 	if u := ev.GetUsage(); u != nil {
 		r.usage = &apppb.BridgeUsage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, ContextWindow: u.ContextWindow}
 	}
@@ -53,6 +57,9 @@ func (r *turnRecord) event(ev *apppb.BridgeEvent) {
 	}
 }
 func (d *Database) finish(r *turnRecord, err error) {
+	if r.checkpoint && err == nil {
+		return
+	}
 	if err != nil && r.outcome != "cancelled" {
 		r.outcome = "failed"
 		r.kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED

@@ -93,6 +93,9 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 		func(ctx context.Context) (*run, bridgeconv.Input, error) {
 			return a.startKeptRun(ctx, caller, p, turn, model, key, settings, group, identity)
 		})
+	if errors.Is(err, errNativeNeeded) {
+		return send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_NativeNeeded{NativeNeeded: &apppb.BridgeNativeNeeded{}}})
+	}
 	if err != nil {
 		var refused *bridgeconv.Refusal
 		if errors.As(err, &refused) {

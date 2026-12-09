@@ -27,6 +27,7 @@ message BridgeTurn {
   string effort = 6;
   // max_tokens bounds the answer; zero is the engine's own.
   int32 max_tokens = 7;
+  // native is a checkpoint reference; data is sent only when requested.
   BridgeNative native = 8;
 }
 
@@ -92,7 +93,10 @@ message BridgeEvent {
     // model is the model answering, in the engine's terms, before anything
     // else.
     string model = 7;
+    // native appends an opaque checkpoint at a completed turn end.
     BridgeNativeDelta native = 8;
+    // native_needed ends this exchange before answering, requesting one resend.
+    BridgeNativeNeeded native_needed = 9;
   }
 }
 
@@ -255,16 +259,29 @@ message BridgeOpened {
 
 // BridgeNative is an opaque transcript authenticated by its answering engine.
 message BridgeNative {
- bytes data = 1;
- bytes binding = 2;
- bytes mac = 3;
+  // data is the native jsonl, omitted for a reference on the first attempt.
+  bytes data = 1;
+  // binding describes the checkpoint and contains its authenticated digest.
+  bytes binding = 2;
+  // mac authenticates binding with the answering engine's private key.
+  bytes mac = 3;
+  // size is the byte length of the referenced checkpoint.
+  uint64 size = 4;
 }
 
 // BridgeNativeDelta appends bytes to a checkpoint. Offset zero replaces it.
 // Only a delta with binding and mac commits a checkpoint.
 message BridgeNativeDelta {
- uint64 offset = 1;
- bytes data = 2;
- bytes binding = 3;
- bytes mac = 4;
+  // offset is the byte position at which data appends.
+  uint64 offset = 1;
+  // data is the next bounded piece of the native jsonl.
+  bytes data = 2;
+  // binding commits the assembled checkpoint on the final delta.
+  bytes binding = 3;
+  // mac authenticates the final binding with the answering engine's key.
+  bytes mac = 4;
 }
+
+// BridgeNativeNeeded requests the referenced checkpoint before any answer.
+// The caller resends once with its data, or without native if it is unavailable.
+message BridgeNativeNeeded {}
