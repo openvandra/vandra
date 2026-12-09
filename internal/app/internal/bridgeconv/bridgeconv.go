@@ -123,6 +123,25 @@ func ownDigest(items []*apppb.BridgeItem) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// Thread digests how turn's conversation opens: its system prompt and
+// what the requester said before the model first answered. Claude Code's
+// subagents and side requests, named as their session's conversation,
+// open otherwise, each on a thread of its own; a compacted conversation
+// opens anew, as its next run does.
+func Thread(turn *apppb.BridgeTurn) string {
+	h := sha256.New()
+	h.Write([]byte(turn.GetSystem()))
+	h.Write([]byte{0})
+	for _, it := range turn.GetItems() {
+		if said(it) {
+			break
+		}
+		b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(it)
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // threadDigests are the digests of items' own at each point: those of the
 // conversations a run on the thread items go on may be at.
 func threadDigests(items []*apppb.BridgeItem) map[string]bool {

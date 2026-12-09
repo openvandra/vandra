@@ -5,11 +5,12 @@ import (
 	"encoding/hex"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // A conversation's runs are its caller's and session's alone: its key is
-// its caller (a Node, or a grant's key), session and name, hashed, so
+// its caller (a Node, or a grant's key), session, name and thread, hashed, so
 // that nothing of the caller shows. The key names the folder its runs
 // work in, which Claude Code names to the model, and its run's session:
 // both the same across runs, restarts and Exits, so that a run started
@@ -32,7 +33,7 @@ func derived(parts ...string) string {
 
 // runKey is the key of the conversation turn is of, for caller.
 func runKey(caller app.BridgeCaller, turn *apppb.BridgeTurn) string {
-	return derived("vandra engine conversation", caller.Node, caller.Session, turn.GetConversation())
+	return derived("vandra engine conversation", caller.Node, caller.Session, turn.GetConversation(), bridgeconv.Thread(turn))
 }
 
 // sideSession is the session of a run of key's conversation given history
