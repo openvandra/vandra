@@ -16,7 +16,17 @@ const maxNativeBlob = 8 << 20
 const maxNativeFiles = 128
 const maxNativeTotal = 256 << 20
 
+// A session's subagents and side requests each keep a checkpoint of their
+// thread: at most maxSessionNative of them, of maxSessionNativeBytes, the
+// least recently used going first.
+const (
+	maxSessionNative      = 32
+	maxSessionNativeBytes = 64 << 20
+)
+
 type nativeRecord struct {
+	// Session is the session's name, hashed; Conversation, its thread's.
+	Session              string
 	Conversation, Target string
 	Used                 time.Time
 	Native               *apppb.BridgeNative
@@ -95,13 +105,18 @@ func (s nativeStore) sweep(now time.Time) {
 		total += info.Size()
 	}
 	slices.SortFunc(all, func(a, b entry) int { return b.r.Used.Compare(a.r.Used) })
-	conversations := map[string]int{}
+	conversations, sessions, sessionBytes := map[string]int{}, map[string]int{}, map[string]int64{}
 	count := 0
 	for _, e := range all {
 		conversations[e.r.Conversation]++
-		if conversations[e.r.Conversation] > 2 || count >= maxNativeFiles {
+		sessions[e.r.Session]++
+		sessionBytes[e.r.Session] += e.size
+		if conversations[e.r.Conversation] > 2 || sessions[e.r.Session] > maxSessionNative ||
+			sessionBytes[e.r.Session] > maxSessionNativeBytes || count >= maxNativeFiles {
 			_ = os.Remove(e.path)
 			total -= e.size
+			sessions[e.r.Session]--
+			sessionBytes[e.r.Session] -= e.size
 			continue
 		}
 		count++

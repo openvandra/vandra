@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCallerNativeTargetsAndExpiry(t *testing.T) {
@@ -80,7 +81,7 @@ func TestCallerNativeCountBound(t *testing.T) {
 	store := nativeStore{root: t.TempDir()}
 	now := time.Now()
 	for i := 0; i < maxNativeFiles+1; i++ {
-		r := nativeRecord{Conversation: nativeName(fmt.Sprint("synthetic-conversation-", i)), Target: nativeName("A"), Used: now.Add(time.Duration(i) * time.Millisecond), Native: &apppb.BridgeNative{Data: []byte("synthetic"), Mac: make([]byte, 32)}}
+		r := nativeRecord{Session: nativeName(fmt.Sprint("synthetic-session-", i)), Conversation: nativeName(fmt.Sprint("synthetic-conversation-", i)), Target: nativeName("A"), Used: now.Add(time.Duration(i) * time.Millisecond), Native: &apppb.BridgeNative{Data: []byte("synthetic"), Mac: make([]byte, 32)}}
 		if err := store.save(r); err != nil {
 			t.Fatal(err)
 		}
@@ -91,5 +92,33 @@ func TestCallerNativeCountBound(t *testing.T) {
 	}
 	if store.get(nativeName("synthetic-conversation-0"), nativeName("A")) != nil {
 		t.Fatal("eviction was not LRU")
+	}
+}
+
+// A session's subagents name its conversation too: each thread's
+// checkpoint is its own, not overwritten by the one that ended last.
+func TestCallerNativeKeepsAThreadEach(t *testing.T) {
+	a := &App{BridgesAddr: filepath.Join(t.TempDir(), "bridges.addr")}
+	p := &apppb.Provider{ExitId: "synthetic-A", Engine: "claude"}
+	threads := []*apppb.BridgeTurn{
+		{Conversation: "shared", System: "main", Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "main task"}}}},
+		{Conversation: "shared", System: "subagent", Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "first subtask"}}}},
+		{Conversation: "shared", System: "subagent", Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "second subtask"}}}},
+	}
+	for i, turn := range threads {
+		_, send := a.nativeBridge(p, "synthetic-session", turn, func(*apppb.BridgeEvent) error { return nil })
+		d := &apppb.BridgeNativeDelta{Data: []byte(fmt.Sprint("checkpoint ", i)), Binding: []byte("opaque"), Mac: make([]byte, 32)}
+		if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Native{Native: d}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, turn := range threads {
+		// The thread's next turn: its opening unchanged.
+		next := proto.CloneOf(turn)
+		next.Items = append(next.Items, &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: "ok"}}, &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: "go on"}})
+		conversation, target := nativeKeys(p, "synthetic-session", next)
+		if got := a.nativeStore().get(conversation, target); got == nil || string(got.Data) != fmt.Sprint("checkpoint ", i) {
+			t.Fatalf("thread %d checkpoint: %v", i, got)
+		}
 	}
 }

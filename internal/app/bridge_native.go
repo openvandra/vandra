@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -43,6 +44,7 @@ func (a *App) nativeBridge(p *apppb.Provider, session string, turn *apppb.Bridge
 		return turn, send
 	}
 	conversation, target := nativeKeys(p, session, turn)
+	sessionKey := nativeName(session)
 	a.nativeMu.Lock()
 	previous := a.nativeStore().get(conversation, target)
 	a.nativeMu.Unlock()
@@ -77,7 +79,7 @@ func (a *App) nativeBridge(p *apppb.Provider, session string, turn *apppb.Bridge
 			valid = false
 			return nil
 		}
-		record := nativeRecord{Conversation: conversation, Target: target, Used: time.Now(), Native: &apppb.BridgeNative{Data: data, Binding: d.Binding, Mac: d.Mac}}
+		record := nativeRecord{Session: sessionKey, Conversation: conversation, Target: target, Used: time.Now(), Native: &apppb.BridgeNative{Data: data, Binding: d.Binding, Mac: d.Mac}}
 		a.nativeMu.Lock()
 		err := a.nativeStore().save(record)
 		a.nativeMu.Unlock()
@@ -88,8 +90,11 @@ func (a *App) nativeBridge(p *apppb.Provider, session string, turn *apppb.Bridge
 	}
 }
 
+// nativeKeys key a checkpoint by its session's conversation thread, as
+// Claude Code's subagents and side requests share its conversation's name
+// but each answer on a thread of its own, and by the Exit answering.
 func nativeKeys(p *apppb.Provider, session string, turn *apppb.BridgeTurn) (string, string) {
-	return nativeName(session + "\x00" + turn.GetConversation()), nativeName(p.GetExitId() + "\x00" + p.GetNode() + "\x00" + p.GetEngine() + "\x00" + p.GetEngineProvider())
+	return nativeName(session + "\x00" + turn.GetConversation() + "\x00" + bridgeconv.Thread(turn)), nativeName(p.GetExitId() + "\x00" + p.GetNode() + "\x00" + p.GetEngine() + "\x00" + p.GetEngineProvider())
 }
 
 // answerNative performs at most one checkpoint resend, before any answer.
