@@ -8,6 +8,7 @@ import (
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -28,8 +29,8 @@ var exitRetryLimit = 2 * time.Minute
 func (a *App) answerThroughExit(ctx context.Context, exit string, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	until := time.Now().Add(exitRetryLimit)
 	wait := exitRetryFirst
-	for {
-		again, err := a.tryExit(ctx, exit, open, turn, send, time.Now().Add(wait).Before(until))
+	for first := true; ; first = false {
+		again, err := a.tryExit(ctx, exit, open, turn, send, first, time.Now().Add(wait).Before(until))
 		if !again {
 			return err
 		}
@@ -43,8 +44,11 @@ func (a *App) answerThroughExit(ctx context.Context, exit string, open *apppb.En
 }
 
 // tryExit makes one attempt; again says it failed before answering in a
-// way worth trying again, which may allows.
-func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, may bool) (again bool, _ error) {
+// way worth trying again, which may allows. An Exit that cannot be
+// reached on a request's first attempt is offline: told at once, as
+// overloaded, which the agent tries again in its own time, rather than
+// waited on for a restart it shows no sign of.
+func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, first, may bool) (again bool, _ error) {
 	retry := func() bool { return may && ctx.Err() == nil }
 	cl, closeConn, err := a.exitClient(ctx, exit)
 	if err != nil {
@@ -53,10 +57,14 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || turnedAway {
 			return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, err.Error()))
 		}
-		if retry() {
+		// Busy is an Exit restarting, which says so: waited on.
+		if (!first || rejection != nil) && retry() {
 			return true, nil
 		}
-		return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
+		if rejection != nil {
+			return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
+		}
+		return false, send(exitOffline(err))
 	}
 	defer closeConn()
 	var usage *apppb.BridgeUsage
@@ -83,10 +91,16 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 			again = true
 			return nil
 		}
+		if !sent && !final && failure == nil {
+			// Still gone once the wait is over: offline, as busy, which
+			// agents try again, rather than a failure they give up on.
+			return counted(exitOffline(err))
+		}
 		kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()
+		if failure == nil {
+			msg = "the connection to the Exit was lost mid-answer: " + msg
+		}
 		if !sent && !final {
-			// Still gone once the wait is over: busy, which agents try
-			// again, rather than a failure they give up on.
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
 		}
 		if failure != nil {
@@ -99,4 +113,11 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		return counted(bridgeEvent(kind, msg))
 	})
 	return again && err == nil, err
+}
+
+// exitOffline tells the agent its Exit's Node cannot be reached, as an
+// overload, before any of the answer: its agent tries again.
+func exitOffline(err error) *apppb.BridgeEvent {
+	return bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY,
+		bridge.ExitOffline+": its Node cannot be reached ("+bridge.Bound(err.Error(), maxLinkError)+")")
 }

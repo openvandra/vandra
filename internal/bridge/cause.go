@@ -39,18 +39,23 @@ const (
 	CauseUpstreamTimeout = "upstream_timeout"   // the engine's request to the model timed out
 	CauseModelStart      = "timeout_model_start"
 	CauseAnswerClose     = "timeout_answer_close"
-	CauseEngineExited    = "engine_exited"  // the engine's process ended
-	CauseEngineEnded     = "engine_ended"   // the engine ended its turn with no answer
-	CauseEngineIO        = "engine_io"      // the engine could not be started or given the request
-	CauseCancelled       = "cancelled"      // the requester went away or stopped the request
-	CauseRequesterGone   = "requester_gone" // the answer could not be passed on to the requester
-	CauseDeadline        = "deadline"       // a deadline of the bridge's own ran out
-	CauseRefused         = "refused"        // the engine or Exit turned the request away
-	CauseBusy            = "busy"           // the engine had no room for the request
-	CauseLinkLost        = "link_lost"      // the link between the Nodes broke
-	CauseNoStop          = "no_stop"        // the answer ended without a stop
+	CauseEngineExited    = "engine_exited"    // the engine's process ended
+	CauseEngineEnded     = "engine_ended"     // the engine ended its turn with no answer
+	CauseEngineIO        = "engine_io"        // the engine could not be started or given the request
+	CauseCancelled       = "cancelled"        // the requester went away or stopped the request
+	CauseRequesterGone   = "requester_gone"   // the answer could not be passed on to the requester
+	CauseDeadline        = "deadline"         // a deadline of the bridge's own ran out
+	CauseRefused         = "refused"          // the engine or Exit turned the request away
+	CauseBusy            = "busy"             // the engine had no room for the request
+	CauseLinkLost        = "link_lost"        // the link between the Nodes broke
+	CauseExitUnreachable = "exit_unreachable" // the Exit's Node could not be reached
+	CauseNoStop          = "no_stop"          // the answer ended without a stop
 	CauseUnknown         = "unknown"
 )
+
+// ExitOffline begins what a requester is told when the Exit's Node cannot
+// be reached at all, before any of an answer.
+const ExitOffline = "the Exit is offline"
 
 // Attrs are c as a log line's attributes, under stable keys, those not
 // known left out.
@@ -95,6 +100,8 @@ func ParseCause(msg string) Cause {
 	}
 	low := strings.ToLower(msg)
 	switch {
+	case strings.HasPrefix(msg, ExitOffline):
+		c.Class = CauseExitUnreachable
 	case tooLong.MatchString(msg):
 		c.Class = CauseTooLong
 	case c.Status == 529 || c.Type == "overloaded_error" || strings.Contains(low, "overloaded"):
