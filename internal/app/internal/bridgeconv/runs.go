@@ -104,9 +104,10 @@ type goneRun struct {
 // maxGone bounds the runs ended that are remembered.
 const maxGone = 64
 
-// ended logs h's end for reason and remembers it; mu is held.
-func (t *Runs[R]) ended(h *held[R], reason string) {
-	slog.Info("bridge run ended", "reason", reason, "group", short(h.group), "run", h.id)
+// ended logs h's end for reason, with why where it says more, and
+// remembers it; mu is held.
+func (t *Runs[R]) ended(h *held[R], reason string, why ...any) {
+	slog.Info("bridge run ended", append([]any{"reason", reason, "group", short(h.group), "run", h.id}, why...)...)
 	if len(t.gone) == maxGone {
 		t.gone = slices.Delete(t.gone, 0, 1)
 	}
@@ -328,15 +329,15 @@ func (t *Runs[R]) end(drop []*held[R], wait bool) {
 }
 
 // Release lets r go after a request; a request that did not end well ends
-// it.
-func (t *Runs[R]) Release(r R, ok bool) {
+// it, logged with why it failed.
+func (t *Runs[R]) Release(r R, ok bool, why ...any) {
 	t.mu.Lock()
 	for _, h := range t.runs {
 		if h.started && any(h.run) == any(r) {
 			// Its holder is done with its conversation.
 			h.busy, h.used, h.answering, h.thread = false, time.Now(), "", r.Conv().digest
 			if !ok {
-				t.ended(h, "request_failed")
+				t.ended(h, "request_failed", why...)
 				t.remove(h)
 			}
 			break
@@ -381,13 +382,14 @@ func (t *Runs[R]) Take(group, reason string, pick func(r R, id string) bool) (ok
 }
 
 // Retry lets r go after a request whose answer failed with r intact, its
-// conversation marked Failed: the request's retry goes on in it.
-func (t *Runs[R]) Retry(r R) {
+// conversation marked Failed: the request's retry goes on in it. why is
+// why it failed.
+func (t *Runs[R]) Retry(r R, why ...any) {
 	t.mu.Lock()
 	for _, h := range t.runs {
 		if h.started && any(h.run) == any(r) {
 			h.busy, h.used, h.answering, h.thread = false, time.Now(), "", r.Conv().digest
-			slog.Info("bridge run kept", "reason", "request_failed", "group", short(h.group), "run", h.id)
+			slog.Info("bridge run kept", append([]any{"reason", "request_failed", "group", short(h.group), "run", h.id}, why...)...)
 			break
 		}
 	}

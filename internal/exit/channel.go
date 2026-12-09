@@ -3,6 +3,8 @@ package exit
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -12,6 +14,16 @@ import (
 )
 
 func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) (result error) {
+	began, asked := time.Now(), ctx
+	defer func() {
+		if result != nil {
+			// The grant's context where it began one, with its deadline.
+			if ctx == nil {
+				ctx = asked
+			}
+			slog.Info("exit turn failed", append(exitCause(ctx, result).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
+		}
+	}()
 	var record *turnRecord
 	if h.Database != nil {
 		record = h.record(peer)
@@ -152,4 +164,24 @@ func reportedWindow(event *apppb.BridgeEvent) int64 {
 		return window
 	}
 	return event.GetUsage().GetContextWindow()
+}
+
+// exitCause is why the Exit failed a turn, its engine's failures aside,
+// which it passes on as events: a grant's limits or deadline, the
+// requester gone, or the engine's error.
+func exitCause(ctx context.Context, err error) bridge.Cause {
+	var rejection *state.Rejection
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return bridge.Cause{Class: bridge.CauseDeadline}
+	case errors.Is(err, context.Canceled) || ctx.Err() != nil:
+		return bridge.Cause{Class: bridge.CauseCancelled}
+	case errors.Is(err, keywire.ErrBusy):
+		return bridge.Cause{Class: bridge.CauseBusy}
+	case errors.As(err, &rejection) && rejection.Code == "busy":
+		return bridge.Cause{Class: bridge.CauseBusy}
+	case errors.As(err, &rejection) && (rejection.Code == "forbidden" || rejection.Code == "refused" || rejection.Code == "invalid"):
+		return bridge.Cause{Class: bridge.CauseRefused}
+	}
+	return bridge.Cause{Class: bridge.CauseEngineIO}
 }

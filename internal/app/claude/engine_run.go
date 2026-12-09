@@ -11,6 +11,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 // run is a Claude Code answering one bridged conversation; conv is
@@ -56,6 +57,8 @@ type run struct {
 	// origin is where it started from, as its start is logged.
 	points []point
 	origin string
+	// failure is why its last request failed, as the log says.
+	failure bridge.Cause
 }
 
 func imageBlock(img *apppb.BridgeImage) map[string]any {

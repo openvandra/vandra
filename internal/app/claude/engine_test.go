@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -242,6 +243,13 @@ func fakeEngine() {
 				emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "You've hit your 5-hour limit · resets 5:30pm"})
 				continue
 			}
+			if strings.Contains(text, "overloaded") {
+				// The API overloaded past Claude Code's retries, its error's
+				// body quoted as Claude Code does.
+				emit(map[string]any{"type": "result", "subtype": "success", "is_error": true,
+					"result": `API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`})
+				continue
+			}
 			if strings.Contains(text, "too long") {
 				// The API's refusal of a prompt over the window, as
 				// Claude Code reports it.
@@ -429,6 +437,32 @@ func TestEngineReportsAPromptTooLong(t *testing.T) {
 	if e := got.err; e.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID || e.GetReason() != apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH ||
 		e.GetTokens() != 1234 || e.GetWindow() != 1000 {
 		t.Fatalf("failure %v", e)
+	}
+}
+
+// A request the model's API fails is logged with why, by the API's status
+// and error type, and none of the conversation.
+func TestEngineLogsWhyARequestFailed(t *testing.T) {
+	var logged bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	got := serve(t, newEngine(t), &apppb.BridgeTurn{Conversation: "c", Items: []*apppb.BridgeItem{user("private words, overloaded")}})
+	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY {
+		t.Fatalf("failure %v", got.err)
+	}
+	var line string
+	for l := range strings.Lines(logged.String()) {
+		if strings.Contains(l, `msg="bridge turn answered"`) {
+			line = l
+		}
+	}
+	for _, want := range []string{"outcome=failed", "cause=overloaded", "status=529", "error_type=overloaded_error"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("no %s in %q", want, line)
+		}
+	}
+	if strings.Contains(logged.String(), "private") {
+		t.Error("the log carries the conversation")
 	}
 }
 

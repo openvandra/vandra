@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 // reservedTools are names Claude Code keeps for tools of its own and
@@ -99,17 +101,21 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if err != nil {
 		var refused *bridgeconv.Refusal
 		if errors.As(err, &refused) {
+			slog.Info("bridge turn refused", append([]any{"group", group[:8]}, bridge.FailureCause(refused.Event().GetError()).Attrs()...)...)
 			return send(refused.Event())
 		}
+		slog.Info("bridge turn not started", append([]any{"group", group[:8]}, turnCause(ctx, bridge.Cause{}, err).Attrs()...)...)
 		return err
 	}
 	return a.serveOn(ctx, r, caller, turn, settings, input, send)
 }
 
 // serveOn has r answer turn, given input.
-func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, turn *apppb.BridgeTurn, settings string, input bridgeconv.Input, send func(*apppb.BridgeEvent) error) error {
+func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, turn *apppb.BridgeTurn, settings string, input bridgeconv.Input, send func(*apppb.BridgeEvent) error) (err error) {
 	ok, retry := false, false
 	var stop apppb.BridgeStopReason
+	began := time.Now()
+	r.failure = bridge.Cause{}
 	defer func() {
 		outcome := strings.ToLower(strings.TrimPrefix(stop.String(), "BRIDGE_STOP_REASON_"))
 		switch {
@@ -118,11 +124,17 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		case !ok:
 			outcome = "failed"
 		}
-		slog.Info("bridge turn answered", "run", a.bridgeRuns().ID(r), "outcome", outcome, "pending", len(r.conv.Pending()))
+		attrs := []any{"run", a.bridgeRuns().ID(r), "outcome", outcome, "pending", len(r.conv.Pending()), "took", time.Since(began).Round(time.Millisecond).String()}
+		var why []any
+		if !ok {
+			why = turnCause(ctx, r.failure, err).Attrs()
+			attrs = append(attrs, why...)
+		}
+		slog.Info("bridge turn answered", attrs...)
 		if retry {
-			a.bridgeRuns().Retry(r)
+			a.bridgeRuns().Retry(r, why...)
 		} else {
-			a.bridgeRuns().Release(r, ok)
+			a.bridgeRuns().Release(r, ok, why...)
 		}
 		a.trimKept()
 	}()
@@ -144,13 +156,18 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 	var terminal *apppb.BridgeEvent
 	var emitted []string
 	var settled bool
-	var err error
 	emitted, stop, settled, err = r.answer(ctx, caller, func(e *apppb.BridgeEvent) error {
 		if e.GetStop() != nil {
 			terminal = e
 			return nil
 		}
-		return send(e)
+		if err := send(e); err != nil {
+			if r.failure.Class == "" {
+				r.failure = bridge.Cause{Class: bridge.CauseRequesterGone}
+			}
+			return err
+		}
+		return nil
 	})
 	if err == nil && stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED && settled && ctx.Err() == nil && r.Alive() {
 		// The model's request failed, Claude Code's session intact: its
@@ -173,6 +190,23 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 	}
 	ok = true
 	return nil
+}
+
+// turnCause is why a request failed: as its answer said, else as its
+// context or error does, an error of the engine's own being its process's
+// or files'.
+func turnCause(ctx context.Context, said bridge.Cause, err error) bridge.Cause {
+	switch {
+	case said.Class != "":
+		return said
+	case errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded):
+		return bridge.Cause{Class: bridge.CauseDeadline}
+	case ctx.Err() != nil || errors.Is(err, context.Canceled):
+		return bridge.Cause{Class: bridge.CauseCancelled}
+	case err != nil:
+		return bridge.Cause{Class: bridge.CauseEngineIO}
+	}
+	return bridge.Cause{Class: bridge.CauseNoStop}
 }
 
 // Release ends the runs answering session, all or those a stopped turn

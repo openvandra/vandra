@@ -43,12 +43,14 @@ func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*ap
 				continue
 			}
 			if a.ended != 0 {
-				return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code did not close the answer within "+modelWait.String())
+				return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code did not close the answer within "+modelWait.String(),
+					bridge.Cause{Class: bridge.CauseAnswerClose, Waited: modelWait})
 			}
 			return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED,
-				"the model did not start answering within "+modelWait.String()+": Claude Code cannot reach it")
+				"the model did not start answering within "+modelWait.String()+": Claude Code cannot reach it",
+				bridge.Cause{Class: bridge.CauseModelStart, Waited: modelWait})
 		case <-r.p.done:
-			return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, r.p.err.Error())
+			return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, r.p.err.Error(), bridge.ExitCause(r.p.err))
 		case f := <-r.frames:
 			stop, err := a.frame(f)
 			// A failure told ends the answer: nothing more comes for it.
@@ -171,19 +173,22 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 		// why, as it does of a usage limit; else it was stopped.
 		if !f.IsError && a.reset == 0 && f.Result == "" {
 			a.settled = true
-			return 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code ended the answer")
+			return 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code ended the answer", bridge.Cause{Class: bridge.CauseEngineEnded})
 		}
 		kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED
 		msg := f.Result
 		if msg == "" {
 			msg = string(f.Errors)
 		}
+		cause := bridge.ParseCause(msg)
 		if msg == "" {
 			msg = "Claude Code ended the answer"
+			cause.Class = bridge.CauseEngineEnded
 		}
 		if tokens, window, ok := bridge.ParseTooLong(msg); ok {
 			// The requester's agent compacts on this, as on its own API's.
 			a.failed = true
+			a.r.failure = cause
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}})
 		}
 		a.settled = true
@@ -191,18 +196,22 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 		switch {
 		case a.reset != 0 || strings.Contains(low, "limit"):
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA
+			cause.Class = bridge.CauseUsageLimit
 		case strings.Contains(low, "auth") || strings.Contains(low, "log in") || strings.Contains(low, "login"):
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH
 		case strings.Contains(low, "overloaded"):
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
 		}
-		return 0, a.fail(kind, msg)
+		return 0, a.fail(kind, msg, cause)
 	}
 	return 0, nil
 }
 
-func (a *answering) fail(kind apppb.BridgeErrorKind, msg string) error {
+// fail tells the requester the answer failed, and keeps its cause for the
+// log.
+func (a *answering) fail(kind apppb.BridgeErrorKind, msg string, cause bridge.Cause) error {
 	a.failed = true
+	a.r.failure = cause
 	e := bridgeError(kind, truncate(msg, 4096))
 	if kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA && a.reset != 0 {
 		e.GetError().ResetMs = a.reset * 1000

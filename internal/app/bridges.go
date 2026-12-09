@@ -150,12 +150,20 @@ func (a *App) serveBridge(w http.ResponseWriter, r *http.Request) {
 	}
 	f.serve(w, r, body, func(ctx context.Context, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 		model := turn.GetModel()
-		return a.answerBridge(ctx, p, session, turn, func(e *apppb.BridgeEvent) error {
+		watch := bridgeWatch{began: time.Now()}
+		err := a.answerBridge(ctx, p, session, turn, func(e *apppb.BridgeEvent) error {
 			if n := e.GetUsage().GetContextWindow(); n > 0 {
 				a.learnBridgeWindow(id, model, n)
 			}
-			return send(e)
+			watch.saw(e)
+			err := send(e)
+			if err != nil {
+				watch.unsent = true
+			}
+			return err
 		})
+		watch.log(ctx, id, err)
+		return err
 	})
 }
 
