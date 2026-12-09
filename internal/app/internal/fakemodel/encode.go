@@ -26,6 +26,7 @@ func modelError(api *chatAPI, w http.ResponseWriter, status int, message string)
 type pacing struct {
 	pieces int
 	pace   time.Duration
+	cut    bool
 }
 
 // encodeReply uses the same encoders as the bridge, with fragmented deltas to
@@ -103,6 +104,9 @@ func encodeReply(api *chatAPI, w http.ResponseWriter, stream bool, resp *neutral
 		if !send(neutral.Event{Type: neutral.EventPartEnd, Index: i, Part: &p}) {
 			return
 		}
+	}
+	if pc.cut {
+		return
 	}
 	if !send(neutral.Event{Type: neutral.EventEnd, Response: resp}) {
 		return

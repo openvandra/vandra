@@ -326,6 +326,20 @@ func (t *Runs[R]) Release(r R, ok bool) {
 	}
 }
 
+// Retry lets r go after a request whose answer failed with r intact, its
+// conversation marked Failed: the request's retry goes on in it.
+func (t *Runs[R]) Retry(r R) {
+	t.mu.Lock()
+	for _, h := range t.runs {
+		if h.started && any(h.run) == any(r) {
+			h.busy, h.used, h.answering, h.thread = false, time.Now(), "", r.Conv().digest
+			slog.Info("bridge run kept", "reason", "request_failed", "group", short(h.group), "run", h.id)
+			break
+		}
+	}
+	t.mu.Unlock()
+}
+
 // Drop ends the runs that match and are not answering, for reason, and
 // waits for them: as one whose agent's session another run is to go on
 // from, as its caller kept it since. busy says one that matched is

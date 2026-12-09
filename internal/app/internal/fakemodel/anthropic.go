@@ -19,6 +19,9 @@ type AnthropicReply struct {
 	// before each: a slow answer.
 	Pieces int
 	Pace   time.Duration
+	// Cut ends a streamed answer after its blocks, before the message
+	// ends: a connection lost mid-answer.
+	Cut bool
 }
 
 // Anthropic serves the Messages API.
@@ -127,7 +130,7 @@ func (a *Anthropic) message(w http.ResponseWriter, r *http.Request, body []byte)
 		anthropicError(w, 500, err.Error())
 		return
 	}
-	encodeReply(anthropic.Messages, w, req.Stream, resp, pacing{reply.Pieces, reply.Pace})
+	encodeReply(anthropic.Messages, w, req.Stream, resp, pacing{reply.Pieces, reply.Pace, reply.Cut})
 }
 
 func blockWire(b Block) map[string]any {

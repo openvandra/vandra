@@ -108,8 +108,15 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 
 // serveOn has r answer turn, given input.
 func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, turn *apppb.BridgeTurn, settings string, input bridgeconv.Input, send func(*apppb.BridgeEvent) error) error {
-	ok := false
-	defer func() { a.bridgeRuns().Release(r, ok); a.trimKept() }()
+	ok, retry := false, false
+	defer func() {
+		if retry {
+			a.bridgeRuns().Retry(r)
+		} else {
+			a.bridgeRuns().Release(r, ok)
+		}
+		a.trimKept()
+	}()
 	r.retryAnchor = retryDigest(turn.GetItems())
 	if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
 		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude", "error", err)
@@ -126,13 +133,20 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	var terminal *apppb.BridgeEvent
-	emitted, stop, err := r.answer(ctx, caller, func(e *apppb.BridgeEvent) error {
+	emitted, stop, settled, err := r.answer(ctx, caller, func(e *apppb.BridgeEvent) error {
 		if e.GetStop() != nil {
 			terminal = e
 			return nil
 		}
 		return send(e)
 	})
+	if err == nil && stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED && settled && ctx.Err() == nil && r.Alive() {
+		// The model's request failed, Claude Code's session intact: its
+		// retry goes on in this run, its cache warm.
+		r.conv.Failed(turn)
+		retry = true
+		return nil
+	}
 	if err != nil || stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED {
 		return err
 	}

@@ -28,31 +28,32 @@ var modelWait = 2 * time.Minute
 // answer passes on what Claude Code answers until the model stops: for
 // tool calls, which Claude Code then waits on, or for good. It returns the
 // calls made and why it stopped; an unspecified stop is an answer that
-// failed, already told.
-func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*apppb.BridgeEvent) error) ([]string, apppb.BridgeStopReason, error) {
+// failed, already told, and settled says Claude Code ended its turn on it,
+// ready for the next message.
+func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*apppb.BridgeEvent) error) (emitted []string, stop apppb.BridgeStopReason, settled bool, err error) {
 	a := answering{ctx: ctx, r: r, limits: caller.Limits, send: send, blocks: map[int]*callBlock{}}
 	wait := time.NewTimer(modelWait)
 	defer wait.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, 0, ctx.Err()
+			return nil, 0, false, ctx.Err()
 		case <-wait.C:
 			if a.started {
 				continue
 			}
 			if a.ended != 0 {
-				return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code did not close the answer within "+modelWait.String())
+				return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code did not close the answer within "+modelWait.String())
 			}
-			return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED,
+			return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED,
 				"the model did not start answering within "+modelWait.String()+": Claude Code cannot reach it")
 		case <-r.p.done:
-			return nil, 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, r.p.err.Error())
+			return nil, 0, false, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, r.p.err.Error())
 		case f := <-r.frames:
 			stop, err := a.frame(f)
 			// A failure told ends the answer: nothing more comes for it.
 			if err != nil || stop != 0 || a.failed {
-				return a.emitted, stop, err
+				return a.emitted, stop, a.settled && !a.shown, err
 			}
 			if a.ended != 0 {
 				wait.Reset(modelWait)
@@ -78,8 +79,12 @@ type answering struct {
 	reset int64
 	// model is the model answering, as it says.
 	model string
-	// failed is set once a failure was told.
-	failed bool
+	// failed is set once a failure was told, settled where Claude Code
+	// ended its turn on it, the conversation still its own to go on.
+	failed, settled bool
+	// shown is set once text or a call reached the requester: a failed
+	// answer that showed some is not retried as one that showed none.
+	shown bool
 	// Retry reasoning can be merged by the caller into one thinking block.
 	// Keep only its length and hash, plus the native synthetic user messages.
 	visible             bool
@@ -165,6 +170,7 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 		// it is still one when the plan refused it or Claude Code said
 		// why, as it does of a usage limit; else it was stopped.
 		if !f.IsError && a.reset == 0 && f.Result == "" {
+			a.settled = true
 			return 0, a.fail(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "Claude Code ended the answer")
 		}
 		kind := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED
@@ -180,6 +186,7 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			a.failed = true
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}})
 		}
+		a.settled = true
 		low := strings.ToLower(msg)
 		switch {
 		case a.reset != 0 || strings.Contains(low, "limit"):
@@ -246,7 +253,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		switch ev.Delta.Type {
 		case "text_delta":
 			if ev.Delta.Text != "" {
-				a.visible = true
+				a.visible, a.shown = true, true
 				return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Text{Text: ev.Delta.Text}})
 			}
 		case "thinking_delta":
@@ -289,7 +296,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		if strings.TrimSpace(args) == "" || b.long {
 			args = "{}"
 		}
-		a.emitted = append(a.emitted, b.id)
+		a.emitted, a.shown = append(a.emitted, b.id), true
 		return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Call{Call: &apppb.BridgeToolCall{
 			Id: b.id, Name: name, Arguments: args,
 		}}})

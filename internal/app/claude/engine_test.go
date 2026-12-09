@@ -227,6 +227,15 @@ func fakeEngine() {
 				emit(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "error": "unknown"})
 				continue
 			}
+			if strings.Contains(text, "drop the stream") {
+				// The model's stream lost after some reasoning, as Claude
+				// Code ends its turn on it with retries spent.
+				event(map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_cut", "model": "claude-fake"}})
+				event(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "thinking", "thinking": ""}})
+				event(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": "partial"}})
+				emit(map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "API Error: Connection lost before a response was produced."})
+				continue
+			}
 			if strings.Contains(text, "over the plan") {
 				// A usage limit, as Claude Code may end a turn on one:
 				// without the model's stop, and not marked an error.
@@ -499,6 +508,35 @@ func TestEngineStartsAnewWhenTheConversationChanged(t *testing.T) {
 	odd := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items})
 	if odd.text != "message 1" {
 		t.Fatalf("unknown results %+v", odd)
+	}
+}
+
+// An answer cut off before it said anything keeps its run: the
+// requester's retry, the same request with a note added, goes on in it,
+// its cache warm, where an edited one starts anew.
+func TestEngineRetriesACutAnswerInTheSameRun(t *testing.T) {
+	a := newEngine(t)
+	items := []*apppb.BridgeItem{user("hello")}
+	first := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items})
+	items = append(items, assistant(first.text), user("drop the stream"))
+	if got := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: items}); got.err == nil {
+		t.Fatalf("cut answer: %+v", got)
+	}
+	retry := append(slices.Clone(items), user("Your response above was cut off."))
+	if got := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: retry}); got.text != "message 3" {
+		t.Fatalf("retry did not go on in the run: %+v", got)
+	}
+	// After it, the run goes on as usual.
+	retry = append(retry, assistant("message 3"), user("next"))
+	if got := serve(t, a, &apppb.BridgeTurn{Conversation: "c", Items: retry}); got.text != "message 4" {
+		t.Fatalf("after the retry: %+v", got)
+	}
+	// A retry whose history changed is a new run's.
+	items = []*apppb.BridgeItem{user("hi"), assistant("x"), user("drop the stream")}
+	serve(t, a, &apppb.BridgeTurn{Conversation: "d", Items: items})
+	items = []*apppb.BridgeItem{user("edited"), assistant("x"), user("again")}
+	if got := serve(t, a, &apppb.BridgeTurn{Conversation: "d", Items: items}); got.text != "message 1" {
+		t.Fatalf("edited retry: %+v", got)
 	}
 }
 

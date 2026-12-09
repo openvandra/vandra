@@ -63,6 +63,11 @@ type Conversation struct {
 	digest  string
 	calls   []string
 	pending []string
+	// failed digests the requester's own items of a request the run took
+	// but whose answer failed, the model's turn ended with nothing said;
+	// given counts them. Its retry goes on from there.
+	failed string
+	given  int
 }
 
 // State is a Conversation as an engine keeps it beside the session it
@@ -153,6 +158,9 @@ func (c *Conversation) Follows(turn *apppb.BridgeTurn) (Input, bool) {
 
 // FollowReason returns a content-free reason when turn cannot continue c.
 func (c *Conversation) FollowReason(turn *apppb.BridgeTurn) (Input, string) {
+	if c.failed != "" {
+		return c.retry(turn)
+	}
 	history, tail := split(turn.GetItems())
 	if ownDigest(history) != c.digest {
 		return Input{}, "history_changed"
@@ -213,6 +221,40 @@ func (c *Conversation) FollowReason(turn *apppb.BridgeTurn) (Input, string) {
 func answer(res *apppb.BridgeToolResult) Answer {
 	return Answer{Text: res.GetText(), Images: res.GetImages(), Failed: res.GetError()}
 }
+
+// Failed records that the run took turn's input but its answer failed
+// before anything final: the model's turn ended, nothing of it kept.
+func (c *Conversation) Failed(turn *apppb.BridgeTurn) {
+	c.failed, c.given, c.pending = ownDigest(turn.GetItems()), len(turn.GetItems()), nil
+}
+
+// retry follows a request after a failed one: the same items, then only
+// what the requester added, as Claude Code does on an interrupted
+// answer; or nothing added, asked on with goOn.
+func (c *Conversation) retry(turn *apppb.BridgeTurn) (Input, string) {
+	items := turn.GetItems()
+	if len(items) < c.given || ownDigest(items[:c.given]) != c.failed || !slices.Equal(callIDs(items[:c.given]), c.calls) {
+		return Input{}, "history_changed"
+	}
+	var in Input
+	for _, it := range items[c.given:] {
+		switch k := it.GetKind().(type) {
+		case *apppb.BridgeItem_User:
+			in.Message = append(in.Message, Part{Text: k.User})
+		case *apppb.BridgeItem_Image:
+			in.Message = append(in.Message, Part{Image: k.Image})
+		default:
+			return Input{}, "retry_changed"
+		}
+	}
+	if in.Message == nil {
+		in.Message = []Part{{Text: GoOn}}
+	}
+	return in, ""
+}
+
+// GoOn asks a run on from where its conversation is, given nothing new.
+const GoOn = "Continue from where you left off."
 
 // Seed is what a new run for turn is given where the engine takes the
 // conversation so far as its own history: that history, then what the
@@ -326,6 +368,7 @@ func Digest(items []*apppb.BridgeItem) string { return ownDigest(items) }
 // Served records turn as answered, with the calls emitted, up to stop.
 func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop apppb.BridgeStopReason) {
 	c.digest = ownDigest(turn.GetItems())
+	c.failed, c.given = "", 0
 	c.calls = append(c.calls, emitted...)
 	c.pending = nil
 	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
