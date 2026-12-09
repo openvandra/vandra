@@ -25,6 +25,7 @@ func TestCauseSaysWhatFailedWithoutItsWords(t *testing.T) {
 		{"API Error: Server error mid-response. " + secret, CauseStreamCut, 0, ""},
 		{"API Error: Request timed out. " + secret, CauseUpstreamTimeout, 0, ""},
 		{"API Error: Connection error. " + secret, CauseConnection, 0, ""},
+		{"API Error: 500 mux: stream reset by remote side (code 0) " + secret, CauseLinkLost, 500, ""},
 		{secret, CauseUnknown, 0, ""},
 	} {
 		got := ParseCause(c.msg)

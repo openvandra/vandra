@@ -47,6 +47,7 @@ const (
 	CauseDeadline        = "deadline"       // a deadline of the bridge's own ran out
 	CauseRefused         = "refused"        // the engine or Exit turned the request away
 	CauseBusy            = "busy"           // the engine had no room for the request
+	CauseLinkLost        = "link_lost"      // the link between the Nodes broke
 	CauseNoStop          = "no_stop"        // the answer ended without a stop
 	CauseUnknown         = "unknown"
 )
@@ -102,6 +103,10 @@ func ParseCause(msg string) Cause {
 		c.Class = CauseUsageLimit
 	case c.Status == 401 || c.Status == 403 || strings.Contains(low, "auth") || strings.Contains(low, "log in") || strings.Contains(low, "login"):
 		c.Class = CauseAuth
+	// A link's failure the requester's Node reported as a 500.
+	case strings.Contains(low, "stream reset") || strings.Contains(low, "ended the answer early") ||
+		strings.Contains(low, "broken pipe") || strings.Contains(low, "closed network connection"):
+		c.Class = CauseLinkLost
 	case c.Class == CauseAPI:
 	case strings.Contains(low, "mid-response"):
 		c.Class = CauseStreamCut

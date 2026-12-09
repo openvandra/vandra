@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -39,6 +41,15 @@ func (a *App) remoteBridge(ctx context.Context, node keywire.NodeID, open *apppb
 }
 
 func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+	began := time.Now()
+	events := 0
+	// broke logs where the exchange with the answering Node broke, before
+	// fail tells the agent: the link, not the engine, as the agent sees
+	// either as "Server error mid-response".
+	broke := func(stage string, err error) error {
+		slog.Info("bridge link failed", linkAttrs(ctx, stage, events, time.Since(began), err)...)
+		return fail(err)
+	}
 	head, err := proto.Marshal(open)
 	if err != nil {
 		return err
@@ -47,9 +58,10 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 	if err != nil {
 		var failure *state.Failure
 		if !errors.As(err, &failure) {
+			slog.Info("bridge link failed", linkAttrs(ctx, "open", 0, time.Since(began), err)...)
 			return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the Node answering this bridge cannot be reached: "+err.Error()))
 		}
-		return fail(err)
+		return broke("open", err)
 	}
 	defer func() { _ = ch.Close() }()
 	b, err := proto.Marshal(turn)
@@ -57,20 +69,21 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 		return err
 	}
 	if err := bridge.WriteChunked(ctx, ch, b); err != nil {
-		return fail(err)
+		return broke("send", err)
 	}
 	for {
 		b, err := bridge.ReadChunked(ctx, ch, maxBridgeEvent)
 		if errors.Is(err, io.EOF) {
-			return fail(errors.New("the answering Node ended the answer early"))
+			return broke("read", errors.New("the answering Node ended the answer early"))
 		}
 		if err != nil {
-			return fail(err)
+			return broke("read", err)
 		}
 		e := &apppb.BridgeEvent{}
 		if err := proto.Unmarshal(b, e); err != nil {
 			return fail(err)
 		}
+		events++
 		if err := send(e); err != nil {
 			return err
 		}
@@ -78,6 +91,27 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 			return nil
 		}
 	}
+}
+
+// maxLinkError bounds the transport's words a log line carries.
+const maxLinkError = 160
+
+// linkAttrs say where and how an exchange broke: the stage, the events
+// passed on before, how long it ran, and the transport's own words, as
+// "mux: stream reset by remote side"; of a failure the answering Node
+// sent, only its code, its message being the engine's.
+func linkAttrs(ctx context.Context, stage string, events int, took time.Duration, err error) []any {
+	attrs := []any{"stage", stage, "events", events, "took", took.Round(time.Millisecond).String()}
+	var failure *state.Failure
+	switch {
+	case ctx.Err() != nil:
+		attrs = append(attrs, "cause", bridge.CauseCancelled)
+	case errors.As(err, &failure):
+		attrs = append(attrs, "cause", "remote_failure", "code", failure.Code)
+	default:
+		attrs = append(attrs, "cause", bridge.CauseLinkLost, "error", bridge.Bound(err.Error(), maxLinkError))
+	}
+	return attrs
 }
 
 // networkNode tells whether peer is another Node of this Network, as the
