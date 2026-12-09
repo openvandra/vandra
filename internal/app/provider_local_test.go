@@ -91,12 +91,12 @@ func TestABridgeCannotBeMarkedLocal(t *testing.T) {
 
 // listedStore runs then, once, right after the providers are first read.
 type listedStore struct {
-	state.Store
+	state.FeedStore
 	then func()
 }
 
 func (s *listedStore) ReadRows(ctx context.Context, collection string, after uint64, limit, maxBytes int) (state.Page, error) {
-	page, err := s.Store.ReadRows(ctx, collection, after, limit, maxBytes)
+	page, err := s.FeedStore.ReadRows(ctx, collection, after, limit, maxBytes)
 	if then := s.then; collection == providers && then != nil {
 		s.then = nil
 		then()
@@ -108,7 +108,7 @@ func TestAKeyMadeLocalDuringAPullIsNotGiven(t *testing.T) {
 	// The App does not run: no loop of its own reads the providers.
 	a := New()
 	a.Secrets = t.TempDir()
-	store := &listedStore{Store: memStore()}
+	store := &listedStore{FeedStore: memStore()}
 	srv := openState(a, store)
 	save := func(m *apppb.SaveProvider) {
 		if err := srv.Update(t.Context(), func(tx state.Tx) error { return a.saveProvider(tx, m) }); err != nil {

@@ -12,40 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/events.proto.
  */
 export const file_vandra_app_v1_events: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSI2CghFdmVudExvZxINCgVlcG9jaBgBIAEoDBINCgVmbG9vchgCIAEoBBIMCgRoZWFkGAMgASgEIqYFCgVFdmVudBILCgNzZXEYASABKAQSDQoFYXRfbXMYAiABKAMSDAoEdHlwZRgDIAEoCRIPCgdzdWJqZWN0GAQgASgJEg8KB3Nlc3Npb24YCCABKAkSDwoHcHJvamVjdBgFIAEoCRIoCgVhY3RvchgGIAEoCzIZLnZhbmRyYS5hcHAudjEuRXZlbnRBY3RvchINCgVjYXVzZRgHIAEoCRI4Cg9zZXNzaW9uX2NyZWF0ZWQYCiABKAsyHS52YW5kcmEuYXBwLnYxLlNlc3Npb25DcmVhdGVkSAASOgoQc2Vzc2lvbl9hcmNoaXZlZBgLIAEoCzIeLnZhbmRyYS5hcHAudjEuU2Vzc2lvbkFyY2hpdmVkSAASOAoPc2Vzc2lvbl91cGRhdGVkGAwgASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uVXBkYXRlZEgAEjIKDHR1cm5fc3RhcnRlZBgNIAEoCzIaLnZhbmRyYS5hcHAudjEuVHVyblN0YXJ0ZWRIABIuCgp0dXJuX2VuZGVkGA4gASgLMhgudmFuZHJhLmFwcC52MS5UdXJuRW5kZWRIABI2Cg5yZXF1ZXN0X29wZW5lZBgPIAEoCzIcLnZhbmRyYS5hcHAudjEuUmVxdWVzdE9wZW5lZEgAEjoKEHJlcXVlc3RfYW5zd2VyZWQYECABKAsyHi52YW5kcmEuYXBwLnYxLlJlcXVlc3RBbnN3ZXJlZEgAEjoKEG1lc3NhZ2VfcmVjZWl2ZWQYESABKAsyHi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZWNlaXZlZEgAEjgKD21lc3NhZ2VfcmVwbGllZBgSIAEoCzIdLnZhbmRyYS5hcHAudjEuTWVzc2FnZVJlcGxpZWRIAEIJCgdwYXlsb2FkIkgKCkV2ZW50QWN0b3ISEAoGZGV2aWNlGAEgASgJSAASEQoHc2Vzc2lvbhgCIAEoCUgAEg4KBG5vZGUYAyABKAhIAEIFCgN3aG8iPgoOU2Vzc2lvbkNyZWF0ZWQSDQoFYWdlbnQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGcGFyZW50GAMgASgJIhEKD1Nlc3Npb25BcmNoaXZlZCIvCg5TZXNzaW9uVXBkYXRlZBIOCgZmaWVsZHMYASADKAkSDQoFdGl0bGUYAiABKAkiPAoLVHVyblN0YXJ0ZWQSDAoEdHVybhgBIAEoCRINCgV3b2tlbhgCIAEoCBIQCghtZXNzYWdlcxgDIAMoCSLGAQoJVHVybkVuZGVkEgwKBHR1cm4YASABKAkSJwoHb3V0Y29tZRgCIAEoDjIWLnZhbmRyYS5hcHAudjEuVHVybkVuZBINCgVlcnJvchgDIAEoCRIMCgRjb2RlGAQgASgJEicKBXVzYWdlGAUgASgLMhgudmFuZHJhLmFwcC52MS5UdXJuVXNhZ2USFAoMcmVzZXRzX2F0X21zGAYgASgDEhMKC3JldHJ5X2F0X21zGAcgASgDEhEKCWNvbnRpbnVlcxgIIAEoCCJZCg1SZXF1ZXN0T3BlbmVkEg8KB3JlcXVlc3QYASABKAkSKAoEa2luZBgCIAEoDjIaLnZhbmRyYS5hcHAudjEuUmVxdWVzdEtpbmQSDQoFdGl0bGUYAyABKAkiIgoPUmVxdWVzdEFuc3dlcmVkEg8KB3JlcXVlc3QYASABKAkiawoPTWVzc2FnZVJlY2VpdmVkEg8KB21lc3NhZ2UYASABKAkSKAoEa2luZBgCIAEoDjIaLnZhbmRyYS5hcHAudjEuTWVzc2FnZUtpbmQSDAoEZnJvbRgDIAEoCRIPCgdzdGVlcmVkGAQgASgIIk8KDk1lc3NhZ2VSZXBsaWVkEg8KB21lc3NhZ2UYASABKAkSLAoGc3RhdHVzGAIgASgOMhwudmFuZHJhLmFwcC52MS5NZXNzYWdlU3RhdHVzIikKC0V2ZW50Q3Vyc29yEg0KBWVwb2NoGAEgASgMEgsKA3NlcRgCIAEoBCJACgtFdmVudEZpbHRlchINCgV0eXBlcxgBIAMoCRIQCghzdWJqZWN0cxgCIAMoCRIQCghwcm9qZWN0cxgDIAMoCSKDAQoKUmVhZEV2ZW50cxIqCgZjdXJzb3IYASABKAsyGi52YW5kcmEuYXBwLnYxLkV2ZW50Q3Vyc29yEg4KBm9sZGVzdBgCIAEoCBIqCgZmaWx0ZXIYAyABKAsyGi52YW5kcmEuYXBwLnYxLkV2ZW50RmlsdGVyEg0KBWxpbWl0GAQgASgNIkoKC1dhdGNoRXZlbnRzEicKBHJlYWQYASABKAsyGS52YW5kcmEuYXBwLnYxLlJlYWRFdmVudHMSEgoKdGltZW91dF9tcxgCIAEoDSJ+CglFdmVudFBhZ2USJAoGZXZlbnRzGAEgAygLMhQudmFuZHJhLmFwcC52MS5FdmVudBIoCgRuZXh0GAIgASgLMhoudmFuZHJhLmFwcC52MS5FdmVudEN1cnNvchIRCglyZXN0YXJ0ZWQYAyABKAgSDgoGbWlzc2VkGAQgASgEKp4BCgdUdXJuRW5kEhgKFFRVUk5fRU5EX1VOU1BFQ0lGSUVEEAASFgoSVFVSTl9FTkRfQ09NUExFVEVEEAESEwoPVFVSTl9FTkRfRkFJTEVEEAISFgoSVFVSTl9FTkRfQ0FOQ0VMTEVEEAMSGAoUVFVSTl9FTkRfSU5URVJSVVBURUQQBBIaChZUVVJOX0VORF9MSU1JVF9SRUFDSEVEEAUqfAoLUmVxdWVzdEtpbmQSHAoYUkVRVUVTVF9LSU5EX1VOU1BFQ0lGSUVEEAASGwoXUkVRVUVTVF9LSU5EX1BFUk1JU1NJT04QARIaChZSRVFVRVNUX0tJTkRfUVVFU1RJT05TEAISFgoSUkVRVUVTVF9LSU5EX1NUQVJUEANCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_app]);
-
-/**
- * EventLog is where the log stands.
- *
- * @generated from message vandra.app.v1.EventLog
- */
-export type EventLog = Message<"vandra.app.v1.EventLog"> & {
-  /**
-   * epoch names this log: a cursor of another epoch reads from its floor.
-   *
-   * @generated from field: bytes epoch = 1;
-   */
-  epoch: Uint8Array;
-
-  /**
-   * floor is the oldest seq held, head the next to be written.
-   *
-   * @generated from field: uint64 floor = 2;
-   */
-  floor: bigint;
-
-  /**
-   * @generated from field: uint64 head = 3;
-   */
-  head: bigint;
-};
-
-/**
- * Describes the message vandra.app.v1.EventLog.
- * Use `create(EventLogSchema)` to create a new message.
- */
-export const EventLogSchema: GenMessage<EventLog> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 0);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSKmBQoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBWF0X21zGAIgASgDEgwKBHR5cGUYAyABKAkSDwoHc3ViamVjdBgEIAEoCRIPCgdzZXNzaW9uGAggASgJEg8KB3Byb2plY3QYBSABKAkSKAoFYWN0b3IYBiABKAsyGS52YW5kcmEuYXBwLnYxLkV2ZW50QWN0b3ISDQoFY2F1c2UYByABKAkSOAoPc2Vzc2lvbl9jcmVhdGVkGAogASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uQ3JlYXRlZEgAEjoKEHNlc3Npb25fYXJjaGl2ZWQYCyABKAsyHi52YW5kcmEuYXBwLnYxLlNlc3Npb25BcmNoaXZlZEgAEjgKD3Nlc3Npb25fdXBkYXRlZBgMIAEoCzIdLnZhbmRyYS5hcHAudjEuU2Vzc2lvblVwZGF0ZWRIABIyCgx0dXJuX3N0YXJ0ZWQYDSABKAsyGi52YW5kcmEuYXBwLnYxLlR1cm5TdGFydGVkSAASLgoKdHVybl9lbmRlZBgOIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVybkVuZGVkSAASNgoOcmVxdWVzdF9vcGVuZWQYDyABKAsyHC52YW5kcmEuYXBwLnYxLlJlcXVlc3RPcGVuZWRIABI6ChByZXF1ZXN0X2Fuc3dlcmVkGBAgASgLMh4udmFuZHJhLmFwcC52MS5SZXF1ZXN0QW5zd2VyZWRIABI6ChBtZXNzYWdlX3JlY2VpdmVkGBEgASgLMh4udmFuZHJhLmFwcC52MS5NZXNzYWdlUmVjZWl2ZWRIABI4Cg9tZXNzYWdlX3JlcGxpZWQYEiABKAsyHS52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZXBsaWVkSABCCQoHcGF5bG9hZCJICgpFdmVudEFjdG9yEhAKBmRldmljZRgBIAEoCUgAEhEKB3Nlc3Npb24YAiABKAlIABIOCgRub2RlGAMgASgISABCBQoDd2hvIj4KDlNlc3Npb25DcmVhdGVkEg0KBWFnZW50GAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnBhcmVudBgDIAEoCSIRCg9TZXNzaW9uQXJjaGl2ZWQiLwoOU2Vzc2lvblVwZGF0ZWQSDgoGZmllbGRzGAEgAygJEg0KBXRpdGxlGAIgASgJIjwKC1R1cm5TdGFydGVkEgwKBHR1cm4YASABKAkSDQoFd29rZW4YAiABKAgSEAoIbWVzc2FnZXMYAyADKAkixgEKCVR1cm5FbmRlZBIMCgR0dXJuGAEgASgJEicKB291dGNvbWUYAiABKA4yFi52YW5kcmEuYXBwLnYxLlR1cm5FbmQSDQoFZXJyb3IYAyABKAkSDAoEY29kZRgEIAEoCRInCgV1c2FnZRgFIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVyblVzYWdlEhQKDHJlc2V0c19hdF9tcxgGIAEoAxITCgtyZXRyeV9hdF9tcxgHIAEoAxIRCgljb250aW51ZXMYCCABKAgiWQoNUmVxdWVzdE9wZW5lZBIPCgdyZXF1ZXN0GAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLlJlcXVlc3RLaW5kEg0KBXRpdGxlGAMgASgJIiIKD1JlcXVlc3RBbnN3ZXJlZBIPCgdyZXF1ZXN0GAEgASgJImsKD01lc3NhZ2VSZWNlaXZlZBIPCgdtZXNzYWdlGAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VLaW5kEgwKBGZyb20YAyABKAkSDwoHc3RlZXJlZBgEIAEoCCJPCg5NZXNzYWdlUmVwbGllZBIPCgdtZXNzYWdlGAEgASgJEiwKBnN0YXR1cxgCIAEoDjIcLnZhbmRyYS5hcHAudjEuTWVzc2FnZVN0YXR1cyqeAQoHVHVybkVuZBIYChRUVVJOX0VORF9VTlNQRUNJRklFRBAAEhYKElRVUk5fRU5EX0NPTVBMRVRFRBABEhMKD1RVUk5fRU5EX0ZBSUxFRBACEhYKElRVUk5fRU5EX0NBTkNFTExFRBADEhgKFFRVUk5fRU5EX0lOVEVSUlVQVEVEEAQSGgoWVFVSTl9FTkRfTElNSVRfUkVBQ0hFRBAFKnwKC1JlcXVlc3RLaW5kEhwKGFJFUVVFU1RfS0lORF9VTlNQRUNJRklFRBAAEhsKF1JFUVVFU1RfS0lORF9QRVJNSVNTSU9OEAESGgoWUkVRVUVTVF9LSU5EX1FVRVNUSU9OUxACEhYKElJFUVVFU1RfS0lORF9TVEFSVBADQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_app]);
 
 /**
  * Event is one thing that happened. type names its payload:
@@ -57,6 +24,8 @@ export const EventLogSchema: GenMessage<EventLog> = /*@__PURE__*/
  */
 export type Event = Message<"vandra.app.v1.Event"> & {
   /**
+   * seq and at_ms are the feed entry's, not stored in the event.
+   *
    * @generated from field: uint64 seq = 1;
    */
   seq: bigint;
@@ -72,16 +41,15 @@ export type Event = Message<"vandra.app.v1.Event"> & {
   type: string;
 
   /**
-   * subject is the vandra: URI of what it happened to: a session. The
-   * log stores session in its place, and fills subject in as it serves.
+   * subject is the vandra: URI of what it happened to, when that is not
+   * one of the Node's sessions; an event of a session names it by
+   * session, its id on the Node whose feed holds the event.
    *
    * @generated from field: string subject = 4;
    */
   subject: string;
 
   /**
-   * session is the subject's id on this Node.
-   *
    * @generated from field: string session = 8;
    */
   session: string;
@@ -170,7 +138,7 @@ export type Event = Message<"vandra.app.v1.Event"> & {
  * Use `create(EventSchema)` to create a new message.
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 1);
+  messageDesc(file_vandra_app_v1_events, 0);
 
 /**
  * EventActor is who made it happen.
@@ -213,7 +181,7 @@ export type EventActor = Message<"vandra.app.v1.EventActor"> & {
  * Use `create(EventActorSchema)` to create a new message.
  */
 export const EventActorSchema: GenMessage<EventActor> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 2);
+  messageDesc(file_vandra_app_v1_events, 1);
 
 /**
  * @generated from message vandra.app.v1.SessionCreated
@@ -242,7 +210,7 @@ export type SessionCreated = Message<"vandra.app.v1.SessionCreated"> & {
  * Use `create(SessionCreatedSchema)` to create a new message.
  */
 export const SessionCreatedSchema: GenMessage<SessionCreated> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 3);
+  messageDesc(file_vandra_app_v1_events, 2);
 
 /**
  * @generated from message vandra.app.v1.SessionArchived
@@ -255,7 +223,7 @@ export type SessionArchived = Message<"vandra.app.v1.SessionArchived"> & {
  * Use `create(SessionArchivedSchema)` to create a new message.
  */
 export const SessionArchivedSchema: GenMessage<SessionArchived> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 4);
+  messageDesc(file_vandra_app_v1_events, 3);
 
 /**
  * SessionUpdated names the fields that changed: "title", "permission",
@@ -280,7 +248,7 @@ export type SessionUpdated = Message<"vandra.app.v1.SessionUpdated"> & {
  * Use `create(SessionUpdatedSchema)` to create a new message.
  */
 export const SessionUpdatedSchema: GenMessage<SessionUpdated> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 5);
+  messageDesc(file_vandra_app_v1_events, 4);
 
 /**
  * @generated from message vandra.app.v1.TurnStarted
@@ -313,7 +281,7 @@ export type TurnStarted = Message<"vandra.app.v1.TurnStarted"> & {
  * Use `create(TurnStartedSchema)` to create a new message.
  */
 export const TurnStartedSchema: GenMessage<TurnStarted> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 6);
+  messageDesc(file_vandra_app_v1_events, 5);
 
 /**
  * @generated from message vandra.app.v1.TurnEnded
@@ -372,7 +340,7 @@ export type TurnEnded = Message<"vandra.app.v1.TurnEnded"> & {
  * Use `create(TurnEndedSchema)` to create a new message.
  */
 export const TurnEndedSchema: GenMessage<TurnEnded> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 7);
+  messageDesc(file_vandra_app_v1_events, 6);
 
 /**
  * @generated from message vandra.app.v1.RequestOpened
@@ -403,7 +371,7 @@ export type RequestOpened = Message<"vandra.app.v1.RequestOpened"> & {
  * Use `create(RequestOpenedSchema)` to create a new message.
  */
 export const RequestOpenedSchema: GenMessage<RequestOpened> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 8);
+  messageDesc(file_vandra_app_v1_events, 7);
 
 /**
  * @generated from message vandra.app.v1.RequestAnswered
@@ -420,7 +388,7 @@ export type RequestAnswered = Message<"vandra.app.v1.RequestAnswered"> & {
  * Use `create(RequestAnsweredSchema)` to create a new message.
  */
 export const RequestAnsweredSchema: GenMessage<RequestAnswered> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 9);
+  messageDesc(file_vandra_app_v1_events, 8);
 
 /**
  * MessageReceived: the subject session was sent a message, by its user or
@@ -462,7 +430,7 @@ export type MessageReceived = Message<"vandra.app.v1.MessageReceived"> & {
  * Use `create(MessageReceivedSchema)` to create a new message.
  */
 export const MessageReceivedSchema: GenMessage<MessageReceived> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 10);
+  messageDesc(file_vandra_app_v1_events, 9);
 
 /**
  * MessageReplied: an ask the subject session sent is settled.
@@ -490,171 +458,7 @@ export type MessageReplied = Message<"vandra.app.v1.MessageReplied"> & {
  * Use `create(MessageRepliedSchema)` to create a new message.
  */
 export const MessageRepliedSchema: GenMessage<MessageReplied> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 11);
-
-/**
- * EventCursor is where a reader is: the next seq it reads, of the log
- * named by epoch.
- *
- * @generated from message vandra.app.v1.EventCursor
- */
-export type EventCursor = Message<"vandra.app.v1.EventCursor"> & {
-  /**
-   * @generated from field: bytes epoch = 1;
-   */
-  epoch: Uint8Array;
-
-  /**
-   * @generated from field: uint64 seq = 2;
-   */
-  seq: bigint;
-};
-
-/**
- * Describes the message vandra.app.v1.EventCursor.
- * Use `create(EventCursorSchema)` to create a new message.
- */
-export const EventCursorSchema: GenMessage<EventCursor> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 12);
-
-/**
- * EventFilter keeps the events matching every field set: types, by name
- * or by a prefix ending in "." ("turn."); subjects, by URI, which matches
- * a subject equal to it or under it (a Node's matches all its sessions);
- * projects, by directory.
- *
- * @generated from message vandra.app.v1.EventFilter
- */
-export type EventFilter = Message<"vandra.app.v1.EventFilter"> & {
-  /**
-   * @generated from field: repeated string types = 1;
-   */
-  types: string[];
-
-  /**
-   * @generated from field: repeated string subjects = 2;
-   */
-  subjects: string[];
-
-  /**
-   * @generated from field: repeated string projects = 3;
-   */
-  projects: string[];
-};
-
-/**
- * Describes the message vandra.app.v1.EventFilter.
- * Use `create(EventFilterSchema)` to create a new message.
- */
-export const EventFilterSchema: GenMessage<EventFilter> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 13);
-
-/**
- * Query "events.read" answers ReadEvents with an EventPage. Query
- * "events.watch" answers WatchEvents the same, once an event matches or
- * its timeout passes. Each answers only events the caller may read.
- *
- * @generated from message vandra.app.v1.ReadEvents
- */
-export type ReadEvents = Message<"vandra.app.v1.ReadEvents"> & {
-  /**
-   * cursor is where to read from; without one, from the head: nothing
-   * yet, and the cursor to read on from.
-   *
-   * @generated from field: vandra.app.v1.EventCursor cursor = 1;
-   */
-  cursor?: EventCursor | undefined;
-
-  /**
-   * oldest reads from the floor instead.
-   *
-   * @generated from field: bool oldest = 2;
-   */
-  oldest: boolean;
-
-  /**
-   * @generated from field: vandra.app.v1.EventFilter filter = 3;
-   */
-  filter?: EventFilter | undefined;
-
-  /**
-   * limit bounds the events answered: 1 to 256, 100 if 0.
-   *
-   * @generated from field: uint32 limit = 4;
-   */
-  limit: number;
-};
-
-/**
- * Describes the message vandra.app.v1.ReadEvents.
- * Use `create(ReadEventsSchema)` to create a new message.
- */
-export const ReadEventsSchema: GenMessage<ReadEvents> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 14);
-
-/**
- * @generated from message vandra.app.v1.WatchEvents
- */
-export type WatchEvents = Message<"vandra.app.v1.WatchEvents"> & {
-  /**
-   * @generated from field: vandra.app.v1.ReadEvents read = 1;
-   */
-  read?: ReadEvents | undefined;
-
-  /**
-   * timeout_ms bounds the wait: at most 8000, 8000 if 0.
-   *
-   * @generated from field: uint32 timeout_ms = 2;
-   */
-  timeoutMs: number;
-};
-
-/**
- * Describes the message vandra.app.v1.WatchEvents.
- * Use `create(WatchEventsSchema)` to create a new message.
- */
-export const WatchEventsSchema: GenMessage<WatchEvents> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 15);
-
-/**
- * @generated from message vandra.app.v1.EventPage
- */
-export type EventPage = Message<"vandra.app.v1.EventPage"> & {
-  /**
-   * @generated from field: repeated vandra.app.v1.Event events = 1;
-   */
-  events: Event[];
-
-  /**
-   * next is the cursor to read on from.
-   *
-   * @generated from field: vandra.app.v1.EventCursor next = 2;
-   */
-  next?: EventCursor | undefined;
-
-  /**
-   * restarted: the cursor's epoch is not the log's, which was made anew;
-   * the page reads from its floor.
-   *
-   * @generated from field: bool restarted = 3;
-   */
-  restarted: boolean;
-
-  /**
-   * missed counts the events the cursor was behind the floor by: they
-   * are gone, and the page reads from the floor.
-   *
-   * @generated from field: uint64 missed = 4;
-   */
-  missed: bigint;
-};
-
-/**
- * Describes the message vandra.app.v1.EventPage.
- * Use `create(EventPageSchema)` to create a new message.
- */
-export const EventPageSchema: GenMessage<EventPage> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 16);
+  messageDesc(file_vandra_app_v1_events, 10);
 
 /**
  * @generated from enum vandra.app.v1.TurnEnd

@@ -21,6 +21,7 @@ func openState(a *App, store state.Store) *state.State {
 	srv, err := state.Open(context.Background(), state.Options{
 		Store:        store,
 		Collections:  a.Collections(),
+		Feeds:        a.Feeds(),
 		OnRefused:    a.GuestRefused,
 		OnSubscribed: a.GuestSubscribed,
 	})

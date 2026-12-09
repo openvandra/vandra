@@ -138,7 +138,9 @@ func startCommandsLoop(t *testing.T, g commandedGate) (*App, *state.MemStore, co
 	ctx, cancel := context.WithCancel(context.Background())
 	store := memStore()
 	a := New(Offered{ID: "gate", Name: "Gate", Agent: g})
-	openState(a, store)
+	srv := openState(a, store)
+	// Its feeds' sweeper runs until it closes, inside a test's bubble too.
+	t.Cleanup(func() { _ = srv.Close() })
 	if err := a.publishAgents(ctx); err != nil {
 		cancel()
 		t.Fatal(err)

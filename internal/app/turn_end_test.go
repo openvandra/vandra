@@ -14,12 +14,12 @@ import (
 // failEndStore rejects the first commit containing a turn's end, after
 // the callback ran, as a store whose write deadline expired would.
 type failEndStore struct {
-	state.Store
+	state.FeedStore
 	failed atomic.Bool
 }
 
 func (s *failEndStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
-	return s.Store.Update(ctx, func(tx state.StoreTx) error {
+	return s.FeedStore.Update(ctx, func(tx state.StoreTx) error {
 		if err := fn(tx); err != nil {
 			return err
 		}
@@ -42,7 +42,7 @@ func TestAFailedEndCommitIsRetriedAfterStop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	store := memStore()
-	failing := &failEndStore{Store: store}
+	failing := &failEndStore{FeedStore: store}
 	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
 	a := New(Offered{ID: "gate", Name: "Gate", Agent: g})
 	srv := openState(a, failing)
@@ -153,7 +153,7 @@ func TestAQueuedMessageStartsAfterAStoppedTurnsEndCommitIsRetried(t *testing.T) 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	store := memStore()
-	failing := &failEndStore{Store: store}
+	failing := &failEndStore{FeedStore: store}
 	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
 	a := New(Offered{ID: "gate", Name: "Gate", Agent: &finishAfterStop{gate: g}})
 	srv := openState(a, failing)

@@ -56,7 +56,9 @@ func accountApp(t *testing.T, fetch func(context.Context) (*apppb.AgentAccount, 
 	ctx, cancel := context.WithCancel(context.Background())
 	store := memStore()
 	a := New(Offered{ID: "gate", Name: "Gate", Agent: accountedGate{gate: &gate{}, account: fetch}})
-	openState(a, store)
+	srv := openState(a, store)
+	// Its feeds' sweeper runs until it closes, inside a test's bubble too.
+	t.Cleanup(func() { _ = srv.Close() })
 	if err := a.publishAgents(ctx); err != nil {
 		t.Fatal(err)
 	}

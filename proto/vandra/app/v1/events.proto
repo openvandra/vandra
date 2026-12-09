@@ -7,36 +7,25 @@ import "vandra/app/v1/app.proto";
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 // Events: what happened on a Node, in the order it happened. Each is
-// written in the transaction of the change it reports, so none is lost
-// and their order is the state's. They are for reacting to changes; what
-// things are now is read from the collections, never rebuilt from events.
-//
-// Collection "events" (the Node's own, served to no peer) holds them by
-// seq, as 16 lower-case hex digits; "event-log" holds the log's EventLog
-// as row "log". The log keeps at most 100000 events and none older than
-// 30 days: past either, the oldest go first.
-
-// EventLog is where the log stands.
-message EventLog {
-  // epoch names this log: a cursor of another epoch reads from its floor.
-  bytes epoch = 1;
-  // floor is the oldest seq held, head the next to be written.
-  uint64 floor = 2;
-  uint64 head = 3;
-}
+// appended to the Node's feed "events" in the transaction of the change
+// it reports, so none is lost and their order is the state's. They are
+// for reacting to changes; what things are now is read from the
+// collections, never rebuilt from events. The feed keeps a week of
+// events, at most 100000; its members follow it.
 
 // Event is one thing that happened. type names its payload:
 // "session.created", "session.archived", "session.updated",
 // "turn.started", "turn.ended", "request.opened", "request.answered",
 // "message.received", "message.replied".
 message Event {
+  // seq and at_ms are the feed entry's, not stored in the event.
   uint64 seq = 1;
   int64 at_ms = 2;
   string type = 3;
-  // subject is the vandra: URI of what it happened to: a session. The
-  // log stores session in its place, and fills subject in as it serves.
+  // subject is the vandra: URI of what it happened to, when that is not
+  // one of the Node's sessions; an event of a session names it by
+  // session, its id on the Node whose feed holds the event.
   string subject = 4;
-  // session is the subject's id on this Node.
   string session = 8;
   // project is the directory of the subject's project, if it has one.
   string project = 5;
@@ -157,53 +146,4 @@ message MessageReplied {
   string message = 1;
   // status is REPLIED, FAILED or REFUSED.
   MessageStatus status = 2;
-}
-
-// EventCursor is where a reader is: the next seq it reads, of the log
-// named by epoch.
-message EventCursor {
-  bytes epoch = 1;
-  uint64 seq = 2;
-}
-
-// EventFilter keeps the events matching every field set: types, by name
-// or by a prefix ending in "." ("turn."); subjects, by URI, which matches
-// a subject equal to it or under it (a Node's matches all its sessions);
-// projects, by directory.
-message EventFilter {
-  repeated string types = 1;
-  repeated string subjects = 2;
-  repeated string projects = 3;
-}
-
-// Query "events.read" answers ReadEvents with an EventPage. Query
-// "events.watch" answers WatchEvents the same, once an event matches or
-// its timeout passes. Each answers only events the caller may read.
-message ReadEvents {
-  // cursor is where to read from; without one, from the head: nothing
-  // yet, and the cursor to read on from.
-  EventCursor cursor = 1;
-  // oldest reads from the floor instead.
-  bool oldest = 2;
-  EventFilter filter = 3;
-  // limit bounds the events answered: 1 to 256, 100 if 0.
-  uint32 limit = 4;
-}
-
-message WatchEvents {
-  ReadEvents read = 1;
-  // timeout_ms bounds the wait: at most 8000, 8000 if 0.
-  uint32 timeout_ms = 2;
-}
-
-message EventPage {
-  repeated Event events = 1;
-  // next is the cursor to read on from.
-  EventCursor next = 2;
-  // restarted: the cursor's epoch is not the log's, which was made anew;
-  // the page reads from its floor.
-  bool restarted = 3;
-  // missed counts the events the cursor was behind the floor by: they
-  // are gone, and the page reads from the floor.
-  uint64 missed = 4;
 }

@@ -14,7 +14,7 @@ import (
 
 // SQLite readers can see the old committed snapshot while a write is open.
 type projectSnapshotStore struct {
-	state.Store
+	*state.MemStore
 	writing          atomic.Bool
 	snapshot         state.Page
 	sessionsSnapshot *state.Page
@@ -24,7 +24,7 @@ type projectSnapshotStore struct {
 func (s *projectSnapshotStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
 	s.writing.Store(true)
 	defer s.writing.Store(false)
-	return s.Store.Update(ctx, fn)
+	return s.MemStore.Update(ctx, fn)
 }
 
 func (s *projectSnapshotStore) ReadRows(ctx context.Context, collection string, after uint64, limit, maxBytes int) (state.Page, error) {
@@ -45,17 +45,17 @@ func (s *projectSnapshotStore) ReadRows(ctx context.Context, collection string, 
 		}
 		return page, nil
 	}
-	return s.Store.ReadRows(ctx, collection, after, limit, maxBytes)
+	return s.MemStore.ReadRows(ctx, collection, after, limit, maxBytes)
 }
 
 func TestProjectWorkerRefreshesAfterAConcurrentSnapshotRead(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	a := New()
-	store := &projectSnapshotStore{Store: memStore(), read: make(chan struct{}, 1)}
+	store := &projectSnapshotStore{MemStore: memStore(), read: make(chan struct{}, 1)}
 	srv := openState(a, store)
 	var err error
-	store.snapshot, err = store.Store.ReadRows(ctx, projects, 0, sessionPage, 4<<20)
+	store.snapshot, err = store.MemStore.ReadRows(ctx, projects, 0, sessionPage, 4<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSessionPlacementUsesRowsWhenProjectRefreshRunsBeforeSessionCommit(t *te
 	f := newFixture(t)
 	f.stop()
 	a := New(f.offered)
-	store := &projectSnapshotStore{Store: memStore(), read: make(chan struct{}, 1)}
+	store := &projectSnapshotStore{MemStore: memStore(), read: make(chan struct{}, 1)}
 	srv := openState(a, store)
 	reported(a)
 	root := realDir(t.TempDir())
@@ -129,11 +129,11 @@ func TestSessionPlacementUsesRowsWhenProjectRefreshRunsBeforeSessionCommit(t *te
 	if a.ownProject(wt) {
 		t.Fatal("test needs an ownership cache that has not refreshed")
 	}
-	store.snapshot, err = store.Store.ReadRows(f.ctx, projects, 0, sessionPage, 4<<20)
+	store.snapshot, err = store.MemStore.ReadRows(f.ctx, projects, 0, sessionPage, 4<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	priorSessions, err := store.Store.ReadRows(f.ctx, sessions, 0, sessionPage, 4<<20)
+	priorSessions, err := store.MemStore.ReadRows(f.ctx, sessions, 0, sessionPage, 4<<20)
 	if err != nil {
 		t.Fatal(err)
 	}

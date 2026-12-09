@@ -90,7 +90,8 @@ func TestRetiredCatalogCannotOverwriteReplacement(t *testing.T) {
 			return gatedCatalog("old"), nil
 		}}
 		a := New(Offered{ID: "gate", Name: "Gate", Agent: old})
-		openState(a, memStore())
+		srv := openState(a, memStore())
+		defer func() { _ = srv.Close() }()
 		defer func() { cancel(); a.turns.Wait() }()
 		a.startGeneration(ctx, a.gens.currentOf("gate"))
 		synctest.Wait()

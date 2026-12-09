@@ -133,82 +133,20 @@ func (RequestKind) EnumDescriptor() ([]byte, []int) {
 	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{1}
 }
 
-// EventLog is where the log stands.
-type EventLog struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// epoch names this log: a cursor of another epoch reads from its floor.
-	Epoch []byte `protobuf:"bytes,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	// floor is the oldest seq held, head the next to be written.
-	Floor         uint64 `protobuf:"varint,2,opt,name=floor,proto3" json:"floor,omitempty"`
-	Head          uint64 `protobuf:"varint,3,opt,name=head,proto3" json:"head,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EventLog) Reset() {
-	*x = EventLog{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EventLog) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EventLog) ProtoMessage() {}
-
-func (x *EventLog) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EventLog.ProtoReflect.Descriptor instead.
-func (*EventLog) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *EventLog) GetEpoch() []byte {
-	if x != nil {
-		return x.Epoch
-	}
-	return nil
-}
-
-func (x *EventLog) GetFloor() uint64 {
-	if x != nil {
-		return x.Floor
-	}
-	return 0
-}
-
-func (x *EventLog) GetHead() uint64 {
-	if x != nil {
-		return x.Head
-	}
-	return 0
-}
-
 // Event is one thing that happened. type names its payload:
 // "session.created", "session.archived", "session.updated",
 // "turn.started", "turn.ended", "request.opened", "request.answered",
 // "message.received", "message.replied".
 type Event struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Seq   uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
-	AtMs  int64                  `protobuf:"varint,2,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
-	Type  string                 `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
-	// subject is the vandra: URI of what it happened to: a session. The
-	// log stores session in its place, and fills subject in as it serves.
+	// seq and at_ms are the feed entry's, not stored in the event.
+	Seq  uint64 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	AtMs int64  `protobuf:"varint,2,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
+	Type string `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
+	// subject is the vandra: URI of what it happened to, when that is not
+	// one of the Node's sessions; an event of a session names it by
+	// session, its id on the Node whose feed holds the event.
 	Subject string `protobuf:"bytes,4,opt,name=subject,proto3" json:"subject,omitempty"`
-	// session is the subject's id on this Node.
 	Session string `protobuf:"bytes,8,opt,name=session,proto3" json:"session,omitempty"`
 	// project is the directory of the subject's project, if it has one.
 	Project string      `protobuf:"bytes,5,opt,name=project,proto3" json:"project,omitempty"`
@@ -233,7 +171,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[1]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -245,7 +183,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[1]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -258,7 +196,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{1}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *Event) GetSeq() uint64 {
@@ -478,7 +416,7 @@ type EventActor struct {
 
 func (x *EventActor) Reset() {
 	*x = EventActor{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -490,7 +428,7 @@ func (x *EventActor) String() string {
 func (*EventActor) ProtoMessage() {}
 
 func (x *EventActor) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -503,7 +441,7 @@ func (x *EventActor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventActor.ProtoReflect.Descriptor instead.
 func (*EventActor) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{2}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *EventActor) GetWho() isEventActor_Who {
@@ -577,7 +515,7 @@ type SessionCreated struct {
 
 func (x *SessionCreated) Reset() {
 	*x = SessionCreated{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -589,7 +527,7 @@ func (x *SessionCreated) String() string {
 func (*SessionCreated) ProtoMessage() {}
 
 func (x *SessionCreated) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -602,7 +540,7 @@ func (x *SessionCreated) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCreated.ProtoReflect.Descriptor instead.
 func (*SessionCreated) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{3}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SessionCreated) GetAgent() string {
@@ -634,7 +572,7 @@ type SessionArchived struct {
 
 func (x *SessionArchived) Reset() {
 	*x = SessionArchived{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -646,7 +584,7 @@ func (x *SessionArchived) String() string {
 func (*SessionArchived) ProtoMessage() {}
 
 func (x *SessionArchived) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -659,7 +597,7 @@ func (x *SessionArchived) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionArchived.ProtoReflect.Descriptor instead.
 func (*SessionArchived) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{4}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{3}
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",
@@ -674,7 +612,7 @@ type SessionUpdated struct {
 
 func (x *SessionUpdated) Reset() {
 	*x = SessionUpdated{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -686,7 +624,7 @@ func (x *SessionUpdated) String() string {
 func (*SessionUpdated) ProtoMessage() {}
 
 func (x *SessionUpdated) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -699,7 +637,7 @@ func (x *SessionUpdated) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionUpdated.ProtoReflect.Descriptor instead.
 func (*SessionUpdated) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{5}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SessionUpdated) GetFields() []string {
@@ -730,7 +668,7 @@ type TurnStarted struct {
 
 func (x *TurnStarted) Reset() {
 	*x = TurnStarted{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -742,7 +680,7 @@ func (x *TurnStarted) String() string {
 func (*TurnStarted) ProtoMessage() {}
 
 func (x *TurnStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -755,7 +693,7 @@ func (x *TurnStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnStarted.ProtoReflect.Descriptor instead.
 func (*TurnStarted) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{6}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TurnStarted) GetTurn() string {
@@ -799,7 +737,7 @@ type TurnEnded struct {
 
 func (x *TurnEnded) Reset() {
 	*x = TurnEnded{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -811,7 +749,7 @@ func (x *TurnEnded) String() string {
 func (*TurnEnded) ProtoMessage() {}
 
 func (x *TurnEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -824,7 +762,7 @@ func (x *TurnEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEnded.ProtoReflect.Descriptor instead.
 func (*TurnEnded) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{7}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *TurnEnded) GetTurn() string {
@@ -896,7 +834,7 @@ type RequestOpened struct {
 
 func (x *RequestOpened) Reset() {
 	*x = RequestOpened{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -908,7 +846,7 @@ func (x *RequestOpened) String() string {
 func (*RequestOpened) ProtoMessage() {}
 
 func (x *RequestOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -921,7 +859,7 @@ func (x *RequestOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestOpened.ProtoReflect.Descriptor instead.
 func (*RequestOpened) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{8}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RequestOpened) GetRequest() string {
@@ -954,7 +892,7 @@ type RequestAnswered struct {
 
 func (x *RequestAnswered) Reset() {
 	*x = RequestAnswered{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -966,7 +904,7 @@ func (x *RequestAnswered) String() string {
 func (*RequestAnswered) ProtoMessage() {}
 
 func (x *RequestAnswered) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -979,7 +917,7 @@ func (x *RequestAnswered) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestAnswered.ProtoReflect.Descriptor instead.
 func (*RequestAnswered) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{9}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RequestAnswered) GetRequest() string {
@@ -1007,7 +945,7 @@ type MessageReceived struct {
 
 func (x *MessageReceived) Reset() {
 	*x = MessageReceived{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1019,7 +957,7 @@ func (x *MessageReceived) String() string {
 func (*MessageReceived) ProtoMessage() {}
 
 func (x *MessageReceived) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1032,7 +970,7 @@ func (x *MessageReceived) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageReceived.ProtoReflect.Descriptor instead.
 func (*MessageReceived) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{10}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MessageReceived) GetMessage() string {
@@ -1076,7 +1014,7 @@ type MessageReplied struct {
 
 func (x *MessageReplied) Reset() {
 	*x = MessageReplied{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1088,7 +1026,7 @@ func (x *MessageReplied) String() string {
 func (*MessageReplied) ProtoMessage() {}
 
 func (x *MessageReplied) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_events_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1101,7 +1039,7 @@ func (x *MessageReplied) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageReplied.ProtoReflect.Descriptor instead.
 func (*MessageReplied) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{11}
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MessageReplied) GetMessage() string {
@@ -1118,334 +1056,11 @@ func (x *MessageReplied) GetStatus() MessageStatus {
 	return MessageStatus_MESSAGE_STATUS_UNSPECIFIED
 }
 
-// EventCursor is where a reader is: the next seq it reads, of the log
-// named by epoch.
-type EventCursor struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Epoch         []byte                 `protobuf:"bytes,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	Seq           uint64                 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EventCursor) Reset() {
-	*x = EventCursor{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EventCursor) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EventCursor) ProtoMessage() {}
-
-func (x *EventCursor) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EventCursor.ProtoReflect.Descriptor instead.
-func (*EventCursor) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *EventCursor) GetEpoch() []byte {
-	if x != nil {
-		return x.Epoch
-	}
-	return nil
-}
-
-func (x *EventCursor) GetSeq() uint64 {
-	if x != nil {
-		return x.Seq
-	}
-	return 0
-}
-
-// EventFilter keeps the events matching every field set: types, by name
-// or by a prefix ending in "." ("turn."); subjects, by URI, which matches
-// a subject equal to it or under it (a Node's matches all its sessions);
-// projects, by directory.
-type EventFilter struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Types         []string               `protobuf:"bytes,1,rep,name=types,proto3" json:"types,omitempty"`
-	Subjects      []string               `protobuf:"bytes,2,rep,name=subjects,proto3" json:"subjects,omitempty"`
-	Projects      []string               `protobuf:"bytes,3,rep,name=projects,proto3" json:"projects,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EventFilter) Reset() {
-	*x = EventFilter{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EventFilter) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EventFilter) ProtoMessage() {}
-
-func (x *EventFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EventFilter.ProtoReflect.Descriptor instead.
-func (*EventFilter) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{13}
-}
-
-func (x *EventFilter) GetTypes() []string {
-	if x != nil {
-		return x.Types
-	}
-	return nil
-}
-
-func (x *EventFilter) GetSubjects() []string {
-	if x != nil {
-		return x.Subjects
-	}
-	return nil
-}
-
-func (x *EventFilter) GetProjects() []string {
-	if x != nil {
-		return x.Projects
-	}
-	return nil
-}
-
-// Query "events.read" answers ReadEvents with an EventPage. Query
-// "events.watch" answers WatchEvents the same, once an event matches or
-// its timeout passes. Each answers only events the caller may read.
-type ReadEvents struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// cursor is where to read from; without one, from the head: nothing
-	// yet, and the cursor to read on from.
-	Cursor *EventCursor `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	// oldest reads from the floor instead.
-	Oldest bool         `protobuf:"varint,2,opt,name=oldest,proto3" json:"oldest,omitempty"`
-	Filter *EventFilter `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
-	// limit bounds the events answered: 1 to 256, 100 if 0.
-	Limit         uint32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReadEvents) Reset() {
-	*x = ReadEvents{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReadEvents) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReadEvents) ProtoMessage() {}
-
-func (x *ReadEvents) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReadEvents.ProtoReflect.Descriptor instead.
-func (*ReadEvents) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *ReadEvents) GetCursor() *EventCursor {
-	if x != nil {
-		return x.Cursor
-	}
-	return nil
-}
-
-func (x *ReadEvents) GetOldest() bool {
-	if x != nil {
-		return x.Oldest
-	}
-	return false
-}
-
-func (x *ReadEvents) GetFilter() *EventFilter {
-	if x != nil {
-		return x.Filter
-	}
-	return nil
-}
-
-func (x *ReadEvents) GetLimit() uint32 {
-	if x != nil {
-		return x.Limit
-	}
-	return 0
-}
-
-type WatchEvents struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Read  *ReadEvents            `protobuf:"bytes,1,opt,name=read,proto3" json:"read,omitempty"`
-	// timeout_ms bounds the wait: at most 8000, 8000 if 0.
-	TimeoutMs     uint32 `protobuf:"varint,2,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *WatchEvents) Reset() {
-	*x = WatchEvents{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[15]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *WatchEvents) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*WatchEvents) ProtoMessage() {}
-
-func (x *WatchEvents) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[15]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use WatchEvents.ProtoReflect.Descriptor instead.
-func (*WatchEvents) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *WatchEvents) GetRead() *ReadEvents {
-	if x != nil {
-		return x.Read
-	}
-	return nil
-}
-
-func (x *WatchEvents) GetTimeoutMs() uint32 {
-	if x != nil {
-		return x.TimeoutMs
-	}
-	return 0
-}
-
-type EventPage struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Events []*Event               `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
-	// next is the cursor to read on from.
-	Next *EventCursor `protobuf:"bytes,2,opt,name=next,proto3" json:"next,omitempty"`
-	// restarted: the cursor's epoch is not the log's, which was made anew;
-	// the page reads from its floor.
-	Restarted bool `protobuf:"varint,3,opt,name=restarted,proto3" json:"restarted,omitempty"`
-	// missed counts the events the cursor was behind the floor by: they
-	// are gone, and the page reads from the floor.
-	Missed        uint64 `protobuf:"varint,4,opt,name=missed,proto3" json:"missed,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EventPage) Reset() {
-	*x = EventPage{}
-	mi := &file_vandra_app_v1_events_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EventPage) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EventPage) ProtoMessage() {}
-
-func (x *EventPage) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_events_proto_msgTypes[16]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EventPage.ProtoReflect.Descriptor instead.
-func (*EventPage) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *EventPage) GetEvents() []*Event {
-	if x != nil {
-		return x.Events
-	}
-	return nil
-}
-
-func (x *EventPage) GetNext() *EventCursor {
-	if x != nil {
-		return x.Next
-	}
-	return nil
-}
-
-func (x *EventPage) GetRestarted() bool {
-	if x != nil {
-		return x.Restarted
-	}
-	return false
-}
-
-func (x *EventPage) GetMissed() uint64 {
-	if x != nil {
-		return x.Missed
-	}
-	return 0
-}
-
 var File_vandra_app_v1_events_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/events.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"J\n" +
-	"\bEventLog\x12\x14\n" +
-	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x14\n" +
-	"\x05floor\x18\x02 \x01(\x04R\x05floor\x12\x12\n" +
-	"\x04head\x18\x03 \x01(\x04R\x04head\"\xea\x06\n" +
+	"\x1avandra/app/v1/events.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"\xea\x06\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x12\n" +
@@ -1508,29 +1123,7 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\asteered\x18\x04 \x01(\bR\asteered\"`\n" +
 	"\x0eMessageReplied\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x124\n" +
-	"\x06status\x18\x02 \x01(\x0e2\x1c.vandra.app.v1.MessageStatusR\x06status\"5\n" +
-	"\vEventCursor\x12\x14\n" +
-	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq\"[\n" +
-	"\vEventFilter\x12\x14\n" +
-	"\x05types\x18\x01 \x03(\tR\x05types\x12\x1a\n" +
-	"\bsubjects\x18\x02 \x03(\tR\bsubjects\x12\x1a\n" +
-	"\bprojects\x18\x03 \x03(\tR\bprojects\"\xa2\x01\n" +
-	"\n" +
-	"ReadEvents\x122\n" +
-	"\x06cursor\x18\x01 \x01(\v2\x1a.vandra.app.v1.EventCursorR\x06cursor\x12\x16\n" +
-	"\x06oldest\x18\x02 \x01(\bR\x06oldest\x122\n" +
-	"\x06filter\x18\x03 \x01(\v2\x1a.vandra.app.v1.EventFilterR\x06filter\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\rR\x05limit\"[\n" +
-	"\vWatchEvents\x12-\n" +
-	"\x04read\x18\x01 \x01(\v2\x19.vandra.app.v1.ReadEventsR\x04read\x12\x1d\n" +
-	"\n" +
-	"timeout_ms\x18\x02 \x01(\rR\ttimeoutMs\"\x9f\x01\n" +
-	"\tEventPage\x12,\n" +
-	"\x06events\x18\x01 \x03(\v2\x14.vandra.app.v1.EventR\x06events\x12.\n" +
-	"\x04next\x18\x02 \x01(\v2\x1a.vandra.app.v1.EventCursorR\x04next\x12\x1c\n" +
-	"\trestarted\x18\x03 \x01(\bR\trestarted\x12\x16\n" +
-	"\x06missed\x18\x04 \x01(\x04R\x06missed*\x9e\x01\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x1c.vandra.app.v1.MessageStatusR\x06status*\x9e\x01\n" +
 	"\aTurnEnd\x12\x18\n" +
 	"\x14TURN_END_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12TURN_END_COMPLETED\x10\x01\x12\x13\n" +
@@ -1557,57 +1150,46 @@ func file_vandra_app_v1_events_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_events_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_vandra_app_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_vandra_app_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_vandra_app_v1_events_proto_goTypes = []any{
 	(TurnEnd)(0),            // 0: vandra.app.v1.TurnEnd
 	(RequestKind)(0),        // 1: vandra.app.v1.RequestKind
-	(*EventLog)(nil),        // 2: vandra.app.v1.EventLog
-	(*Event)(nil),           // 3: vandra.app.v1.Event
-	(*EventActor)(nil),      // 4: vandra.app.v1.EventActor
-	(*SessionCreated)(nil),  // 5: vandra.app.v1.SessionCreated
-	(*SessionArchived)(nil), // 6: vandra.app.v1.SessionArchived
-	(*SessionUpdated)(nil),  // 7: vandra.app.v1.SessionUpdated
-	(*TurnStarted)(nil),     // 8: vandra.app.v1.TurnStarted
-	(*TurnEnded)(nil),       // 9: vandra.app.v1.TurnEnded
-	(*RequestOpened)(nil),   // 10: vandra.app.v1.RequestOpened
-	(*RequestAnswered)(nil), // 11: vandra.app.v1.RequestAnswered
-	(*MessageReceived)(nil), // 12: vandra.app.v1.MessageReceived
-	(*MessageReplied)(nil),  // 13: vandra.app.v1.MessageReplied
-	(*EventCursor)(nil),     // 14: vandra.app.v1.EventCursor
-	(*EventFilter)(nil),     // 15: vandra.app.v1.EventFilter
-	(*ReadEvents)(nil),      // 16: vandra.app.v1.ReadEvents
-	(*WatchEvents)(nil),     // 17: vandra.app.v1.WatchEvents
-	(*EventPage)(nil),       // 18: vandra.app.v1.EventPage
-	(*TurnUsage)(nil),       // 19: vandra.app.v1.TurnUsage
-	(MessageKind)(0),        // 20: vandra.app.v1.MessageKind
-	(MessageStatus)(0),      // 21: vandra.app.v1.MessageStatus
+	(*Event)(nil),           // 2: vandra.app.v1.Event
+	(*EventActor)(nil),      // 3: vandra.app.v1.EventActor
+	(*SessionCreated)(nil),  // 4: vandra.app.v1.SessionCreated
+	(*SessionArchived)(nil), // 5: vandra.app.v1.SessionArchived
+	(*SessionUpdated)(nil),  // 6: vandra.app.v1.SessionUpdated
+	(*TurnStarted)(nil),     // 7: vandra.app.v1.TurnStarted
+	(*TurnEnded)(nil),       // 8: vandra.app.v1.TurnEnded
+	(*RequestOpened)(nil),   // 9: vandra.app.v1.RequestOpened
+	(*RequestAnswered)(nil), // 10: vandra.app.v1.RequestAnswered
+	(*MessageReceived)(nil), // 11: vandra.app.v1.MessageReceived
+	(*MessageReplied)(nil),  // 12: vandra.app.v1.MessageReplied
+	(*TurnUsage)(nil),       // 13: vandra.app.v1.TurnUsage
+	(MessageKind)(0),        // 14: vandra.app.v1.MessageKind
+	(MessageStatus)(0),      // 15: vandra.app.v1.MessageStatus
 }
 var file_vandra_app_v1_events_proto_depIdxs = []int32{
-	4,  // 0: vandra.app.v1.Event.actor:type_name -> vandra.app.v1.EventActor
-	5,  // 1: vandra.app.v1.Event.session_created:type_name -> vandra.app.v1.SessionCreated
-	6,  // 2: vandra.app.v1.Event.session_archived:type_name -> vandra.app.v1.SessionArchived
-	7,  // 3: vandra.app.v1.Event.session_updated:type_name -> vandra.app.v1.SessionUpdated
-	8,  // 4: vandra.app.v1.Event.turn_started:type_name -> vandra.app.v1.TurnStarted
-	9,  // 5: vandra.app.v1.Event.turn_ended:type_name -> vandra.app.v1.TurnEnded
-	10, // 6: vandra.app.v1.Event.request_opened:type_name -> vandra.app.v1.RequestOpened
-	11, // 7: vandra.app.v1.Event.request_answered:type_name -> vandra.app.v1.RequestAnswered
-	12, // 8: vandra.app.v1.Event.message_received:type_name -> vandra.app.v1.MessageReceived
-	13, // 9: vandra.app.v1.Event.message_replied:type_name -> vandra.app.v1.MessageReplied
+	3,  // 0: vandra.app.v1.Event.actor:type_name -> vandra.app.v1.EventActor
+	4,  // 1: vandra.app.v1.Event.session_created:type_name -> vandra.app.v1.SessionCreated
+	5,  // 2: vandra.app.v1.Event.session_archived:type_name -> vandra.app.v1.SessionArchived
+	6,  // 3: vandra.app.v1.Event.session_updated:type_name -> vandra.app.v1.SessionUpdated
+	7,  // 4: vandra.app.v1.Event.turn_started:type_name -> vandra.app.v1.TurnStarted
+	8,  // 5: vandra.app.v1.Event.turn_ended:type_name -> vandra.app.v1.TurnEnded
+	9,  // 6: vandra.app.v1.Event.request_opened:type_name -> vandra.app.v1.RequestOpened
+	10, // 7: vandra.app.v1.Event.request_answered:type_name -> vandra.app.v1.RequestAnswered
+	11, // 8: vandra.app.v1.Event.message_received:type_name -> vandra.app.v1.MessageReceived
+	12, // 9: vandra.app.v1.Event.message_replied:type_name -> vandra.app.v1.MessageReplied
 	0,  // 10: vandra.app.v1.TurnEnded.outcome:type_name -> vandra.app.v1.TurnEnd
-	19, // 11: vandra.app.v1.TurnEnded.usage:type_name -> vandra.app.v1.TurnUsage
+	13, // 11: vandra.app.v1.TurnEnded.usage:type_name -> vandra.app.v1.TurnUsage
 	1,  // 12: vandra.app.v1.RequestOpened.kind:type_name -> vandra.app.v1.RequestKind
-	20, // 13: vandra.app.v1.MessageReceived.kind:type_name -> vandra.app.v1.MessageKind
-	21, // 14: vandra.app.v1.MessageReplied.status:type_name -> vandra.app.v1.MessageStatus
-	14, // 15: vandra.app.v1.ReadEvents.cursor:type_name -> vandra.app.v1.EventCursor
-	15, // 16: vandra.app.v1.ReadEvents.filter:type_name -> vandra.app.v1.EventFilter
-	16, // 17: vandra.app.v1.WatchEvents.read:type_name -> vandra.app.v1.ReadEvents
-	3,  // 18: vandra.app.v1.EventPage.events:type_name -> vandra.app.v1.Event
-	14, // 19: vandra.app.v1.EventPage.next:type_name -> vandra.app.v1.EventCursor
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	14, // 13: vandra.app.v1.MessageReceived.kind:type_name -> vandra.app.v1.MessageKind
+	15, // 14: vandra.app.v1.MessageReplied.status:type_name -> vandra.app.v1.MessageStatus
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_events_proto_init() }
@@ -1616,7 +1198,7 @@ func file_vandra_app_v1_events_proto_init() {
 		return
 	}
 	file_vandra_app_v1_app_proto_init()
-	file_vandra_app_v1_events_proto_msgTypes[1].OneofWrappers = []any{
+	file_vandra_app_v1_events_proto_msgTypes[0].OneofWrappers = []any{
 		(*Event_SessionCreated)(nil),
 		(*Event_SessionArchived)(nil),
 		(*Event_SessionUpdated)(nil),
@@ -1627,7 +1209,7 @@ func file_vandra_app_v1_events_proto_init() {
 		(*Event_MessageReceived)(nil),
 		(*Event_MessageReplied)(nil),
 	}
-	file_vandra_app_v1_events_proto_msgTypes[2].OneofWrappers = []any{
+	file_vandra_app_v1_events_proto_msgTypes[1].OneofWrappers = []any{
 		(*EventActor_Device)(nil),
 		(*EventActor_Session)(nil),
 		(*EventActor_Node)(nil),
@@ -1638,7 +1220,7 @@ func file_vandra_app_v1_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_events_proto_rawDesc), len(file_vandra_app_v1_events_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   17,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

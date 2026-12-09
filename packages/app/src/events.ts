@@ -1,27 +1,38 @@
-import type { Remote } from "@bowl42/keywire/state";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import {
-  type EventCursor,
-  type EventPage,
-  EventPageSchema,
-  ReadEventsSchema,
-  WatchEventsSchema,
-} from "./gen/vandra/app/v1/events_pb.ts";
+import type { FeedEntry, Remote } from "@bowl42/keywire/state";
+import { fromBinary } from "@bufbuild/protobuf";
+import { type Event, EventSchema } from "./gen/vandra/app/v1/events_pb.ts";
 
 export * from "./gen/vandra/app/v1/events_pb.ts";
 
-// watchEvents answers with the events after cursor that pass filter, once
-// there are some or timeoutMs passes; without a cursor, from now on.
-export async function watchEvents(
-  client: Pick<Remote, "query">,
-  cursor: EventCursor | undefined,
-  filter: { types?: string[]; subjects?: string[]; projects?: string[] },
-  opts: { timeoutMs?: number; signal?: AbortSignal } = {},
-): Promise<EventPage> {
-  const read = create(ReadEventsSchema, { filter, ...(cursor ? { cursor } : {}) });
-  const args = create(WatchEventsSchema, { read, timeoutMs: opts.timeoutMs ?? 0 });
-  const answer = await client.query("events.watch", toBinary(WatchEventsSchema, args), {
-    ...(opts.signal ? { signal: opts.signal } : {}),
+// EVENTS is the feed of a Node's events.
+export const EVENTS = "events";
+
+// eventOf is the event entry holds; its seq and time are the entry's.
+export function eventOf(entry: FeedEntry): Event {
+  const e = fromBinary(EventSchema, entry.data);
+  e.seq = entry.seq;
+  e.atMs = BigInt(entry.timeMs);
+  return e;
+}
+
+// followEvents hands on each event of the Node from now on, until the
+// returned function is called. What the feed held when it started, or
+// when it was made anew (a new store), is passed over: the reader reads
+// state for that. Across a lost connection or a stall the subscription
+// resumes from its cursor, so what happened meanwhile is still handed on.
+export function followEvents(
+  client: Pick<Remote, "feed" | "remove">,
+  on: (e: Event) => void,
+): () => void {
+  let live = false;
+  const sub = client.feed(EVENTS, {
+    reset() {
+      live = false;
+    },
+    entries(entries, _cursor, { synced }) {
+      if (live) for (const entry of entries) on(eventOf(entry));
+      if (synced) live = true;
+    },
   });
-  return fromBinary(EventPageSchema, answer);
+  return () => client.remove(sub);
 }

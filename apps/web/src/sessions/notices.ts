@@ -1,12 +1,5 @@
 import type { Remote } from "@bowl42/keywire/state";
-import {
-  type Event,
-  type EventCursor,
-  RequestKind,
-  type Session,
-  TurnEnd,
-  watchEvents,
-} from "@vandra/app";
+import { type Event, followEvents, RequestKind, type Session, TurnEnd } from "@vandra/app";
 import { useEffect, useRef } from "react";
 import { t } from "../shared/messages.ts";
 import { notify } from "../shared/shell.ts";
@@ -16,9 +9,6 @@ import { routeHref } from "./route.ts";
 export type Notice = { session: string; title: string; body: string };
 
 const short = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n)}…` : s);
-
-// noticeTypes are the events notices come from.
-export const noticeTypes = ["turn.ended", "request.opened"];
 
 // noticeOf is what the reader should hear of e, if anything: a turn that
 // ended, unless the reader stopped it or another follows at once, and a
@@ -67,14 +57,11 @@ export function quietNotices(seen: Seen, sessions: Session[]): Notice[] {
     .map((s) => ({ session: s.id, title: sessionTitle(s), body: t("notice.quiet") }));
 }
 
-// retryMs is how long a watch that failed waits to be made again.
-const retryMs = 2_000;
-
 // useNotices tells the reader of what happens on a Node, as its events
 // say, unless they are looking at that conversation. What happened
 // before it started watching is not news.
 export function useNotices(
-  client: Pick<Remote, "query">,
+  client: Pick<Remote, "feed" | "remove">,
   sessions: Session[],
   viewing: string | undefined,
   node?: string,
@@ -95,30 +82,14 @@ export function useNotices(
   };
   const tellRef = useRef(tell);
   tellRef.current = tell;
-  useEffect(() => {
-    const stop = new AbortController();
-    void (async () => {
-      let cursor: EventCursor | undefined;
-      while (!stop.signal.aborted) {
-        try {
-          const page = await watchEvents(
-            client,
-            cursor,
-            { types: noticeTypes },
-            { signal: stop.signal },
-          );
-          cursor = page.next;
-          for (const e of page.events) {
-            const n = noticeOf(e, sessionsRef.current);
-            if (n) tellRef.current(n);
-          }
-        } catch {
-          await new Promise((done) => setTimeout(done, retryMs));
-        }
-      }
-    })();
-    return () => stop.abort();
-  }, [client]);
+  useEffect(
+    () =>
+      followEvents(client, (e) => {
+        const n = noticeOf(e, sessionsRef.current);
+        if (n) tellRef.current(n);
+      }),
+    [client],
+  );
   useEffect(() => {
     const was = seen.current;
     seen.current = seenOf(sessions);

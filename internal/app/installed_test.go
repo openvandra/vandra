@@ -43,7 +43,8 @@ func TestAnUpgradedAgentIsAskedForItsModelsAtOnce(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		g := &upgradedGate{gate: &gate{}, version: "1.0"}
 		a := New(Offered{ID: "gate", Name: "Gate", Agent: g})
-		openState(a, memStore())
+		srv := openState(a, memStore())
+		defer func() { _ = srv.Close() }()
 		defer func() { cancel(); a.turns.Wait() }()
 		a.startGeneration(ctx, a.gens.currentOf("gate"))
 		offered := func() (string, int) {

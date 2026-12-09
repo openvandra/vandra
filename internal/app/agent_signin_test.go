@@ -29,7 +29,8 @@ func TestSignInWaitsForItsSerializedAccountRefresh(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		slow := newSlowAccountGate(&gate{})
 		a := New(Offered{ID: "gate", Agent: accountedSigningGate{slow}})
-		openState(a, memStore())
+		srv := openState(a, memStore())
+		defer func() { _ = srv.Close() }()
 		if err := a.publishAgents(ctx); err != nil {
 			t.Fatal(err)
 		}

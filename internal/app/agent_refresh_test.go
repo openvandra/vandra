@@ -152,7 +152,8 @@ func TestAccountRefreshCoalescesAgentsStillWaiting(t *testing.T) {
 			return Offered{ID: id, Agent: g}
 		}
 		a := New(offer("alpha"), offer("beta"))
-		openState(a, memStore())
+		srv := openState(a, memStore())
+		defer func() { _ = srv.Close() }()
 		if err := a.publishAgents(ctx); err != nil {
 			t.Fatal(err)
 		}

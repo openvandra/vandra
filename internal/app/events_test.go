@@ -4,85 +4,75 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
 
-// readAs reads events as peer would through the query.
-func (f *fixture) readAs(peer keywire.Peer, q *apppb.ReadEvents) (*apppb.EventPage, error) {
+// feed reads the events feed on from from (nil: its start) to its head.
+func (f *fixture) feed(from *state.FeedCursor) ([]*apppb.Event, state.FeedBatch) {
 	f.t.Helper()
-	args, err := proto.Marshal(q)
-	if err != nil {
-		f.t.Fatal(err)
+	var out []*apppb.Event
+	var first state.FeedBatch
+	for i := 0; ; i++ {
+		b, err := f.srv.ReadFeed(f.ctx, eventsFeed, from, 256)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		if i == 0 {
+			first = b
+		}
+		for _, entry := range b.Entries {
+			e, err := eventOf(entry)
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			out = append(out, e)
+		}
+		from = &b.Cursor
+		if b.Synced {
+			first.Cursor = b.Cursor
+			return out, first
+		}
 	}
-	b, err := eventQuery{a: f.app}.Query(f.ctx, peer, args)
-	if err != nil {
-		return nil, err
-	}
-	page := &apppb.EventPage{}
-	return page, proto.Unmarshal(b, page)
 }
 
-func (f *fixture) readEvents(q *apppb.ReadEvents) *apppb.EventPage {
-	f.t.Helper()
-	page, err := f.readAs(keywire.Peer{Role: keywire.RoleMember}, q)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return page
-}
-
-func types(page *apppb.EventPage) []string {
+func types(events []*apppb.Event) []string {
 	var out []string
-	for _, e := range page.GetEvents() {
+	for _, e := range events {
 		out = append(out, e.GetType())
 	}
 	return out
 }
 
-// A turn is in the log as it ran, its end caused by its start, and a
-// watch from before it wakes with it.
-func TestTurnIsInTheLog(t *testing.T) {
+// A turn is in the feed as it ran, after the message that started it,
+// its end caused by its start.
+func TestTurnIsInTheFeed(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	from := f.readEvents(&apppb.ReadEvents{}).GetNext()
-	watched := make(chan *apppb.EventPage, 1)
-	go func() {
-		page, _ := f.app.watchEvents(f.ctx, eventReader{session: sid}, &apppb.ReadEvents{Cursor: from,
-			Filter: &apppb.EventFilter{Types: []string{"turn."}}}, time.Now().Add(time.Minute))
-		watched <- page
-	}()
+	_, at := f.feed(nil)
 	f.must("session.send", send("hello"))
 	f.started("hello")
 	f.agent.release <- nil
 	f.waitIdle(sid)
 
-	if got := types(<-watched); len(got) == 0 || got[0] != "turn.started" {
-		t.Fatalf("watch woke with %v", got)
-	}
-	page := f.readEvents(&apppb.ReadEvents{Cursor: from})
-	if got := types(page); !slices.Equal(got, []string{"message.received", "turn.started", "turn.ended"}) {
+	events, _ := f.feed(&at.Cursor)
+	if got := types(events); !slices.Equal(got, []string{"message.received", "turn.started", "turn.ended"}) {
 		t.Fatalf("events %v", got)
 	}
-	started, ended := page.GetEvents()[1], page.GetEvents()[2]
+	started, ended := events[1], events[2]
 	if ended.GetTurnEnded().GetOutcome() != apppb.TurnEnd_TURN_END_COMPLETED || ended.GetCause() != f.app.eventURI(started.GetSeq()) ||
-		ended.GetSubject() != f.app.sessionURI(sid) {
+		ended.GetSession() != sid || ended.GetSeq() <= started.GetSeq() || ended.GetAtMs() == 0 {
 		t.Fatalf("turn.ended %v", ended)
-	}
-	if again := f.readEvents(&apppb.ReadEvents{Cursor: page.GetNext()}); len(again.GetEvents()) != 0 {
-		t.Fatalf("read on past the head: %v", types(again))
 	}
 }
 
-// An event of a change that is not committed is not written either.
+// An event of a change that is not committed is not appended either.
 func TestEventGoesWithItsTransaction(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	from := f.readEvents(&apppb.ReadEvents{}).GetNext()
+	_, at := f.feed(nil)
 	err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, sid)
 		if err != nil {
@@ -96,57 +86,72 @@ func TestEventGoesWithItsTransaction(t *testing.T) {
 	if err == nil {
 		t.Fatal("committed")
 	}
-	if page := f.readEvents(&apppb.ReadEvents{Cursor: from}); len(page.GetEvents()) != 0 || page.GetNext().GetSeq() != from.GetSeq() {
-		t.Fatalf("an event of a change undone: %v", types(page))
+	if events, _ := f.feed(&at.Cursor); len(events) != 0 {
+		t.Fatalf("an event of a change undone: %v", types(events))
 	}
 }
 
-// A cursor older than the log's floor, or of another log, is told so and
-// reads on from the floor.
-func TestCursorBehindTheFloorIsTold(t *testing.T) {
-	bounds := eventBounds
-	eventBounds.count = 2
-	t.Cleanup(func() { eventBounds = bounds })
+// A reader behind what the feed keeps is told how many it missed, and
+// reads on from the oldest kept, in order.
+func TestReaderBehindTheFeedIsTold(t *testing.T) {
+	kept := eventRetention
+	eventRetention.entries = 2
+	t.Cleanup(func() { eventRetention = kept })
 	f := newFixture(t)
-	first := f.readEvents(&apppb.ReadEvents{}).GetNext()
 	create(f)
+	_, at := f.feed(nil)
 	for _, title := range []string{"a", "b", "c", "d"} {
 		f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: title})
 	}
-	page := f.readEvents(&apppb.ReadEvents{Cursor: first})
-	if page.GetMissed() == 0 || len(page.GetEvents()) != 2 || page.GetEvents()[0].GetSeq() != first.GetSeq()+page.GetMissed() {
-		t.Fatalf("behind the floor: missed %d, %v", page.GetMissed(), types(page))
-	}
-	other := &apppb.EventCursor{Epoch: make([]byte, 16), Seq: first.GetSeq()}
-	if page := f.readEvents(&apppb.ReadEvents{Cursor: other}); !page.GetRestarted() || len(page.GetEvents()) != 2 {
-		t.Fatalf("another log's cursor: %v", page)
+	events, b := f.feed(&at.Cursor)
+	if b.Missed != 2 || len(events) != 2 || events[0].GetSessionUpdated().GetTitle() != "c" || events[1].GetSessionUpdated().GetTitle() != "d" {
+		t.Fatalf("behind: missed %d, %v", b.Missed, events)
 	}
 }
 
-// Only members read events, within the bounds of a read.
-func TestEventReadsAreBounded(t *testing.T) {
+// Only member devices may read the feed: not guests, and not other
+// Nodes, which are refused over the wire.
+func TestOnlyMembersReadEvents(t *testing.T) {
+	for role, want := range map[keywire.Role]bool{keywire.RoleMember: true, keywire.RoleGuest: false, keywire.RoleOwner: false} {
+		if got := eventVisible(keywire.Peer{Role: role}, eventsFeed, state.FeedEntry{}); got != want {
+			t.Errorf("role %v sees events: %v", role, got)
+		}
+	}
+	one, two, oneNodes, _ := newNodeFixtures(t)
+	two.must("session.rename", &apppb.RenameSession{SessionId: sidA, Title: "seen?"})
+	cl, err := oneNodes.Client(one.ctx, oneNodes.other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.ReadFeed(one.ctx, eventsFeed, nil, 16); err == nil {
+		t.Fatal("another Node read the events")
+	}
+	sub, err := cl.SubscribeFeed(one.ctx, eventsFeed, nil)
+	if err == nil {
+		defer func() { _ = sub.Close() }()
+		if b, err := sub.Next(one.ctx); err == nil {
+			t.Fatalf("another Node followed the events: %v", b)
+		}
+	}
+}
+
+// A wait taken before its state is read wakes for an event of its
+// session committed after that read, and not for another's.
+func TestWaitWakesForAnEventAfterItsRead(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	guest := keywire.Peer{Role: keywire.RoleGuest}
-	if page, err := f.readAs(guest, &apppb.ReadEvents{Oldest: true}); err != nil || len(page.GetEvents()) != 0 {
-		t.Fatalf("a guest read %v, %v", types(page), err)
+	woken := eventWaits.watch(sid)
+	other := eventWaits.watch("cccccccccccccccccccccccccc")
+	f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "news"})
+	select {
+	case <-woken:
+	default:
+		t.Fatal("not woken by its session's event")
 	}
-	member := keywire.Peer{Role: keywire.RoleMember}
-	head := f.readEvents(&apppb.ReadEvents{}).GetNext()
-	past := &apppb.EventCursor{Epoch: head.GetEpoch(), Seq: head.GetSeq() + 1}
-	terms := make([]string, maxFilterTerms+1)
-	for i := range terms {
-		terms[i] = "turn."
-	}
-	for _, q := range []*apppb.ReadEvents{
-		{Cursor: past},
-		{Limit: maxEventPage + 1},
-		{Filter: &apppb.EventFilter{Types: terms}},
-	} {
-		var r *state.Rejection
-		if _, err := f.readAs(member, q); !errors.As(err, &r) || r.Code != "invalid" {
-			t.Fatalf("%v: %v", q, err)
-		}
+	select {
+	case <-other:
+		t.Fatal("woken by another session's event")
+	default:
 	}
 }
 
@@ -155,7 +160,7 @@ func TestEventReadsAreBounded(t *testing.T) {
 func TestSessionUpdatedNamesWhatChanged(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	from := f.readEvents(&apppb.ReadEvents{}).GetNext()
+	_, at := f.feed(nil)
 	save := func(change func(*apppb.Session)) {
 		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 			s, err := loadSession(tx, sid)
@@ -170,8 +175,8 @@ func TestSessionUpdatedNamesWhatChanged(t *testing.T) {
 	}
 	save(func(s *apppb.Session) { s.ActiveMs, s.Turns = 7, 3 })
 	save(func(s *apppb.Session) { s.Model, s.Router = "other", "r" })
-	page := f.readEvents(&apppb.ReadEvents{Cursor: from})
-	if len(page.GetEvents()) != 1 || !slices.Equal(page.GetEvents()[0].GetSessionUpdated().GetFields(), []string{"model", "router"}) {
-		t.Fatalf("updates %v", page.GetEvents())
+	events, _ := f.feed(&at.Cursor)
+	if len(events) != 1 || !slices.Equal(events[0].GetSessionUpdated().GetFields(), []string{"model", "router"}) {
+		t.Fatalf("updates %v", events)
 	}
 }

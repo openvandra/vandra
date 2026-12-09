@@ -98,9 +98,9 @@ func BenchmarkSaveSession(b *testing.B) {
 // BenchmarkEmitEvent measures appending an event to a full log, which
 // drops its oldest with it.
 func BenchmarkEmitEvent(b *testing.B) {
-	bounds := eventBounds
-	eventBounds.count = 1000
-	b.Cleanup(func() { eventBounds = bounds })
+	kept := eventRetention
+	eventRetention.entries = 1000
+	b.Cleanup(func() { eventRetention = kept })
 	benchStores(b, benchEmit)
 }
 
@@ -115,7 +115,7 @@ func benchEmit(b *testing.B, store state.Store) {
 		_, err := emit(tx, e)
 		return err
 	}
-	for range eventBounds.count {
+	for range eventRetention.entries {
 		if err := srv.Update(ctx, ended); err != nil {
 			b.Fatal(err)
 		}

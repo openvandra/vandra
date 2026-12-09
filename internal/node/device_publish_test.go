@@ -86,7 +86,7 @@ func testApp(t *testing.T) *app.App {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := state.Open(context.Background(), state.Options{Store: store, Collections: application.Collections()})
+	srv, err := state.Open(context.Background(), state.Options{Store: store, Collections: application.Collections(), Feeds: application.Feeds()})
 	if err != nil {
 		t.Fatal(err)
 	}
