@@ -19,6 +19,7 @@ import (
 	"github.com/Bowl42/modelwire/dialect/anthropic"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
 	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // A requester's Claude Code loading a deferred tool by its tool search
@@ -27,6 +28,9 @@ import (
 // tool's result, with no conversation told anew.
 func TestRealEngineGoesOnInItsRunAsAToolSearchLoadsATool(t *testing.T) {
 	engineModel := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		if bytes.Contains(r.Body, []byte("OTHER_OPENING")) {
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
+		}
 		// Once: told anew, the tool's result is in the conversation's text.
 		if !bytes.Contains(r.Body, []byte("Loaded: Monitor")) {
 			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.ToolUse("toolu_search", "mcp__vandra__ToolSearch", map[string]any{"query": "select:Monitor"})}}
@@ -34,6 +38,7 @@ func TestRealEngineGoesOnInItsRunAsAToolSearchLoadsATool(t *testing.T) {
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("loaded")}}
 	})
 	a := newRealEngine(t, engineModel.URL())
+	var last *apppb.BridgeTurn
 	// What Vandra's front does with an Anthropic Messages request.
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/messages" {
@@ -57,6 +62,7 @@ func TestRealEngineGoesOnInItsRunAsAToolSearchLoadsATool(t *testing.T) {
 		}
 		turn.Conversation = "c"
 		bridgewire.Deferred(body, turn)
+		last = turn
 		out, _ := bridgewire.NewWriter(anthropic.Messages, w, req)
 		if err := a.Serve(context.Background(), callerA, nil, turn, out.Send); err != nil {
 			t.Error(err)
@@ -67,7 +73,7 @@ func TestRealEngineGoesOnInItsRunAsAToolSearchLoadsATool(t *testing.T) {
 	home := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	c := exec.CommandContext(ctx, "claude", "-p", "--allowedTools=ToolSearch", "TOOL_SEARCH_TASK")
+	c := exec.CommandContext(ctx, "claude", "-p", "--allowedTools=ToolSearch", "--model", "claude-opus-4-6[1m]", "TOOL_SEARCH_TASK")
 	c.Dir = t.TempDir()
 	c.Env = append(os.Environ(), "HOME="+home, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"), "ANTHROPIC_BASE_URL="+front.URL, "ENABLE_TOOL_SEARCH=true")
 	out, err := c.CombinedOutput()
@@ -90,6 +96,21 @@ func TestRealEngineGoesOnInItsRunAsAToolSearchLoadsATool(t *testing.T) {
 	if !strings.Contains(second.messages[len(second.messages)-1], "Loaded: Monitor") {
 		t.Fatalf("the tool search's result: %q", second.messages[len(second.messages)-1])
 	}
+	// Rebuilding after the deferred tools loaded preserves the cached prefix,
+	// including the caller's ToolSearch result and the expanded tool list.
+	a.closeAllRuns()
+	// Prime an opening without Agent first: it must not be reused for
+	// the caller whose tool list caused an agent-types attachment.
+	serve(t, a, &apppb.BridgeTurn{Conversation: "other", System: last.GetSystem(), Model: last.GetModel(), Tools: echoTool,
+		Items: []*apppb.BridgeItem{user("OTHER_OPENING"), assistant("ok"), user("continue")}})
+	a.closeAllRuns()
+	serve(t, a, last)
+	rebuilt := modelReads(t, engineModel, "TOOL_SEARCH_TASK")
+	if len(rebuilt) != 3 {
+		t.Fatalf("%d requests after resume", len(rebuilt))
+	}
+	assertCachedPrefix(t, second, rebuilt[2], len(second.messages))
+
 }
 
 func slicesEqual(a, b []string) bool {

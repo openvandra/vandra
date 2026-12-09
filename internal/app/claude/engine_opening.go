@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -32,17 +33,17 @@ type opening struct {
 	entries []json.RawMessage
 }
 
-// openingFor is the opening of runs started with p and model, learned
-// under root once.
-func (a *Agent) openingFor(ctx context.Context, p *app.Provider, model, root string) (*opening, error) {
-	key := providerKey(p) + "\x00" + model
+// openingFor learns the opening for these run settings under root once.
+// Tools affect the opening too: offering Agent adds agent types.
+func (a *Agent) openingFor(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, root string) (*opening, error) {
+	key := providerKey(p) + "\x00" + model + "\x00" + bridgeconv.Settings(turn)
 	a.mu.Lock()
 	o := a.openings[key]
 	a.mu.Unlock()
 	if o != nil {
 		return o, nil
 	}
-	o, err := a.prime(ctx, p, model, root)
+	o, err := a.prime(ctx, p, turn, model, root)
 	if err != nil {
 		return nil, err
 	}
@@ -55,10 +56,10 @@ func (a *Agent) openingFor(ctx context.Context, p *app.Provider, model, root str
 	return o, nil
 }
 
-// prime learns the opening of runs started with p and model, from a
+// prime learns the opening of runs started with these settings, from a
 // Claude Code started as they are, in a folder of its own under root,
 // whose every connection is refused: it asks no model.
-func (a *Agent) prime(ctx context.Context, p *app.Provider, model, root string) (*opening, error) {
+func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, root string) (*opening, error) {
 	session := newID()
 	work := filepath.Join(root, session)
 	project := filepath.Join(a.Projects, projectFolder(work))
@@ -98,7 +99,8 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, model, root string) 
 	refused := "http://" + l.Addr().String()
 	_ = l.Close()
 	system := filepath.Join(dir, ".system")
-	if err := os.WriteFile(system, nil, 0o600); err != nil {
+	body, appended := engineSystem(turn.GetSystem())
+	if err := os.WriteFile(system, []byte(body), 0o600); err != nil {
 		return nil, err
 	}
 	b := make([]byte, 16)
@@ -119,8 +121,10 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, model, root string) 
 	for k, v := range unreached {
 		env = append(env, k+"="+v)
 	}
-	args := engineArgs(p, &apppb.BridgeTurn{}, model, system, false, session, false, unreached)
-	proc, err := start(ctx, nil, socket, a.Command, args, env, work, nil, true)
+	args := engineArgs(p, turn, model, system, appended, session, false, unreached)
+	r := &run{}
+	r.offers(turn)
+	proc, err := start(ctx, nil, socket, a.Command, args, env, work, r.offered, true)
 	if err != nil {
 		return nil, err
 	}

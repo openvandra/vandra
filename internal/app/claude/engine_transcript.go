@@ -3,6 +3,7 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,15 +44,35 @@ func transcript(t transcriptOf) []byte {
 	var said []any
 	var user []any
 	var results []*resultEntry
+	var extra []string
+	var images []*apppb.BridgeImage
+	var calls []string
 	flush := func() {
 		switch {
 		case len(said) != 0:
+			calls = nil
+			for _, block := range said {
+				if call, ok := block.(toolUse); ok {
+					calls = append(calls, call.ID)
+				}
+			}
 			w.entry("assistant", map[string]any{}, assistantMessage{
 				ID: "msg_" + w.id("message")[:8], Type: "message", Role: "assistant", Model: t.model,
 				Content: said, Usage: map[string]int{"input_tokens": 0, "output_tokens": 0},
 			})
 			said = nil
 		case len(results) != 0:
+			// Live MCP results follow call order, regardless of the order
+			// the requester returned them in. Beside-result input belongs
+			// to the last call too (as bridgeconv gives the live run).
+			order := make(map[string]int, len(calls))
+			for i, id := range calls {
+				order[id] = i
+			}
+			slices.SortStableFunc(results, func(a, b *resultEntry) int { return order[a.res.GetCallId()] - order[b.res.GetCallId()] })
+			last := results[len(results)-1]
+			last.extra, last.images = extra, images
+			extra, images = nil, nil
 			content := make([]any, len(results))
 			for i, r := range results {
 				content[i] = r.block()
@@ -74,7 +95,7 @@ func transcript(t transcriptOf) []byte {
 			if len(results) != 0 {
 				// Said beside the results: read with the last of them, as a
 				// run waiting on them is given it.
-				results[len(results)-1].extra = append(results[len(results)-1].extra, k.User)
+				extra = append(extra, k.User)
 				continue
 			}
 			if len(user) == 0 {
@@ -83,7 +104,7 @@ func transcript(t transcriptOf) []byte {
 			user = append(user, textBlock{Text: k.User, Type: "text"})
 		case *apppb.BridgeItem_Image:
 			if len(results) != 0 {
-				results[len(results)-1].images = append(results[len(results)-1].images, k.Image)
+				images = append(images, k.Image)
 				continue
 			}
 			if len(user) == 0 {

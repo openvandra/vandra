@@ -68,7 +68,7 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 		input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
 	}
 	if resumed {
-		o, err := a.openingFor(ctx, p, model, root)
+		o, err := a.openingFor(ctx, p, turn, model, root)
 		if err != nil {
 			slog.Warn("bridge opening not learned", "agent", "claude", "error", err)
 		}

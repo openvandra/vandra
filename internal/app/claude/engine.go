@@ -48,6 +48,9 @@ const maxRuns = 24
 var engineVars = []string{
 	"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 	"DISABLE_AUTO_COMPACT=1",
+	// The requester owns the token budget. Claude Code's per-turn countdown
+	// depends on usage absent from the history and cannot be reconstructed.
+	"CLAUDE_CODE_TOTAL_TOKENS_REMINDER=off",
 	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 	"ENABLE_CLAUDEAI_MCP_SERVERS=0",
 	"ENABLE_TOOL_SEARCH=false",
