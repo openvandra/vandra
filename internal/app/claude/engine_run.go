@@ -100,9 +100,10 @@ func (r *run) close() {
 			if r.nativeCheckpointReady() {
 				r.p.close()
 			} else {
-				// End the process before cancelling parked handlers: returning
-				// interrupted tool results would invite another model request.
-				r.p.kill()
+				// End the process before cancelling parked handlers, and at
+				// once: told to end, Claude Code would take its calls for
+				// interrupted and ask the model again.
+				r.p.abort()
 			}
 			r.cancel()
 			r.stopServing()

@@ -811,6 +811,15 @@ func (p *process) kill() {
 	p.h.Forget()
 }
 
+// abort ends Claude Code at once, without a word to it: told its input
+// ended, or asked to end, one waiting on a tool call takes the call for
+// interrupted and asks the model on, before it ends.
+func (p *process) abort() {
+	p.h.Kill()
+	<-p.done
+	p.h.Forget()
+}
+
 // close lets an idle Claude Code finish writing its transcript, then kills
 // it if it lingers; what it leaves running goes with it. It says whether
 // Claude Code ended by itself.
