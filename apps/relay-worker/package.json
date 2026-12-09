@@ -10,8 +10,8 @@
     "typecheck": "wrangler types && tsc --noEmit"
   },
   "dependencies": {
-    "@bowl42/keywire": "0.7.5",
-    "@bowl42/keywire-relay-cloudflare": "0.7.5"
+    "@bowl42/keywire": "0.7.6",
+    "@bowl42/keywire-relay-cloudflare": "0.7.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

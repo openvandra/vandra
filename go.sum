@@ -1,9 +1,9 @@
 github.com/Bowl42/hark v0.0.0-20261123115619-5bd6654a59c6 h1:vCtP8JmeYcGWKAXiii1pjQ63YRGsCaHVioHcTUrjvM4=
 github.com/Bowl42/hark v0.0.0-20261123115619-5bd6654a59c6/go.mod h1:FeYAUvdrKOdp+ooO+Xmf5/bRduTnYHLbtBn4LFicvkg=
-github.com/Bowl42/keywire/go v0.7.5 h1:AauLlJQwDfL6TG3cEpwN6tKfprAlBk2yYM8ZYHJf0cU=
-github.com/Bowl42/keywire/go v0.7.5/go.mod h1:PuZukeshqwc00SVcmTx4SFwa7WschPS8zQyWByA7xRU=
-github.com/Bowl42/keywire/go/state/sqlitestore v0.7.5 h1:I4mV5p9Sa9E7Vl84a65YxBMGPPWJPbAKzIbQ75piN4c=
-github.com/Bowl42/keywire/go/state/sqlitestore v0.7.5/go.mod h1:uTqIFAjQf9s93kwXuMDWonmsbIzrJUATjQlMbFVomSk=
+github.com/Bowl42/keywire/go v0.7.6 h1:7ZRlWHYxknPhjYuwlusy/hh1CFt63jguvSMdWCElLlc=
+github.com/Bowl42/keywire/go v0.7.6/go.mod h1:PuZukeshqwc00SVcmTx4SFwa7WschPS8zQyWByA7xRU=
+github.com/Bowl42/keywire/go/state/sqlitestore v0.7.6 h1:QQCyBreYFWrlrpnqaeDrmUY3vFTXXVXuexly9+t1oRk=
+github.com/Bowl42/keywire/go/state/sqlitestore v0.7.6/go.mod h1:TWZaAsfdH/zeDQbYTcX+N5qfl7K1NYl78UEm0MXQqmQ=
 github.com/Bowl42/modelwire v0.4.21 h1:/Ae8kxrp29OgIEAwmTa7K+32eMPkl0w14G5O1ANO4Qs=
 github.com/Bowl42/modelwire v0.4.21/go.mod h1:Udq0vqLfC4QdLUTdhEqYjq/vLZ/Mf/UTaOWpx+11Y7E=
 github.com/aymanbagabas/go-pty v0.2.3 h1:hsqcTIUV8I4iTSh3HQl61CR2wh0YPS6gHOYLhAfWu/E=
