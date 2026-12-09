@@ -19,7 +19,8 @@ func TestRealEngineCacheHistory(t *testing.T) {
 		images              bool
 	}{
 		{"basic", "claude-fake", "BRIDGE_SYSTEM", false},
-		{"long-context", "claude-opus-4-6[1m]", "BRIDGE_SYSTEM", true},
+		{"opus", "opus", "BRIDGE_SYSTEM", true},
+		{"fable", "claude-fable-5-2[1m]", "BRIDGE_SYSTEM", true},
 		{"sdk", "claude-opus-5-5", sdkLine + "\n\nBRIDGE_SYSTEM", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) { cacheHistory(t, tc.images, tc.system, tc.model) })
@@ -57,6 +58,9 @@ func cacheHistory(t *testing.T, images bool, system, modelName string) {
 	items = append(items, thinking("thought", "sig"), assistant("ok"), user("next"))
 	turn(items)
 	live := modelReads(t, model, "CACHE_HISTORY")
+	for _, read := range live {
+		t.Logf("model=%s total_tokens_reminder=%v", read.model, strings.Contains(strings.Join(read.messages, ""), "total_tokens"))
+	}
 	if len(live) != 4 {
 		t.Fatalf("%d live requests", len(live))
 	}

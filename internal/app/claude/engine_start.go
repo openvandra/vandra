@@ -72,8 +72,12 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 		if err != nil {
 			slog.Warn("bridge opening not learned", "agent", "claude", "error", err)
 		}
+		transcriptModel := turn.GetModel()
+		if o != nil && o.model != "" {
+			transcriptModel = o.model
+		}
 		data := transcript(transcriptOf{history: history, session: r.claude, work: r.work, opening: o,
-			name: engineToolName, model: turn.GetModel(), day: today()})
+			name: engineToolName, model: transcriptModel, day: today()})
 		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
 		}

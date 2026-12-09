@@ -73,7 +73,7 @@ func TestRealEngineGoesOnInItsRunAsAToolSearchLoadsATool(t *testing.T) {
 	home := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	c := exec.CommandContext(ctx, "claude", "-p", "--allowedTools=ToolSearch", "--model", "claude-opus-4-6[1m]", "TOOL_SEARCH_TASK")
+	c := exec.CommandContext(ctx, "claude", "-p", "--allowedTools=ToolSearch", "--model", "claude-fable-5-2[1m]", "TOOL_SEARCH_TASK")
 	c.Dir = t.TempDir()
 	c.Env = append(os.Environ(), "HOME="+home, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"), "ANTHROPIC_BASE_URL="+front.URL, "ENABLE_TOOL_SEARCH=true")
 	out, err := c.CombinedOutput()

@@ -31,6 +31,7 @@ const (
 // opening is what Claude Code adds after a session's first message.
 type opening struct {
 	entries []json.RawMessage
+	model   string
 }
 
 // openingFor learns the opening for these run settings under root once.
@@ -164,6 +165,7 @@ func readOpening(path string) (o *opening, done bool) {
 		return nil, false
 	}
 	var entries []json.RawMessage
+	var model string
 	opened := false
 	lines := bufio.NewScanner(bytes.NewReader(b))
 	lines.Buffer(nil, 1<<20)
@@ -181,16 +183,22 @@ func readOpening(path string) (o *opening, done bool) {
 			if !opened || len(entries) == 0 {
 				return nil, true
 			}
-			return &opening{entries: entries}, true
+			return &opening{entries: entries, model: model}, true
 		case e.Type == "user" && !e.IsMeta:
 			opened = true
 		case !opened:
 		case e.Type == "attachment":
 			var kind struct {
-				Type string `json:"type"`
+				Type     string `json:"type"`
+				Identity struct {
+					ModelID string `json:"modelId"`
+				} `json:"identity"`
 			}
 			if json.Unmarshal(e.Attachment, &kind) == nil && kind.Type != "prompt_snapshot" {
 				entries = append(entries, e.Attachment)
+				if kind.Type == "model" {
+					model = kind.Identity.ModelID
+				}
 			}
 		}
 	}

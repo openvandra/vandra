@@ -210,8 +210,8 @@ func TestRealEngineRetriesReadAlike(t *testing.T) {
 	})
 	defer close(hold)
 	a := newRealEngine(t, model.URL())
-	serve(t, a, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-opus-4-6[1m]", Tools: echoTool, Items: []*apppb.BridgeItem{user("RETRIED first")}})
-	turn := &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-opus-4-6[1m]", Tools: echoTool, Items: []*apppb.BridgeItem{
+	serve(t, a, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fable-5-2[1m]", Tools: echoTool, Items: []*apppb.BridgeItem{user("RETRIED first")}})
+	turn := &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fable-5-2[1m]", Tools: echoTool, Items: []*apppb.BridgeItem{
 		user("RETRIED first"), assistant("ok"), user("slow, please"),
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -236,10 +236,10 @@ func TestRealEngineRetriesReadAlike(t *testing.T) {
 
 	// Ending on tool results: up to them, as the run that called went on.
 	items := []*apppb.BridgeItem{user("RESULTS please use the tool")}
-	called := serveAs(t, a, callerB, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-opus-4-6[1m]", Tools: echoTool, Items: items})
+	called := serveAs(t, a, callerB, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fable-5-2[1m]", Tools: echoTool, Items: items})
 	c := called.calls[0]
 	items = append(items, assistant("calling"), call(c), result(c.GetId(), "echoed"))
-	results := &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-opus-4-6[1m]", Tools: echoTool, Items: items}
+	results := &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fable-5-2[1m]", Tools: echoTool, Items: items}
 	serveAs(t, a, callerB, results)
 	a.closeAllRuns()
 	r := &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
