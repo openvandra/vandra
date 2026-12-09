@@ -22,6 +22,7 @@ import (
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/discovery"
 	"github.com/Bowl42/keywire/go/nodekit"
+	"github.com/Bowl42/keywire/go/observe"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/keywire/go/state/sqlitestore"
 	"github.com/Bowl42/vandra/internal/admission"
@@ -353,6 +354,8 @@ func Run(ctx context.Context, cfg Config) error {
 		MapPorts: true,
 		STUN:     publicSTUN,
 		Relays:   relays.URLs,
+		// Why connections and streams end, without content.
+		Observer: observe.Log(slog.Default()),
 		Network:  id.Network,
 		Keypair:  id.Keypair,
 		Roster:   id.Roster,
