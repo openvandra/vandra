@@ -2,6 +2,8 @@ package bridgeconv
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"slices"
@@ -65,8 +67,10 @@ type Run interface {
 type Runs[R Run] struct {
 	Max int
 
-	mu       sync.Mutex
-	runs     []*held[R]
+	mu   sync.Mutex
+	runs []*held[R]
+	// gone are the runs ended last, to say why a conversation's is gone.
+	gone     []goneRun
 	closing  bool
 	starting sync.WaitGroup
 	// ending are runs being closed, by group, until they are: a run of the
@@ -76,7 +80,11 @@ type Runs[R Run] struct {
 
 type held[R Run] struct {
 	run     R
+	id      string
 	started bool
+	// thread digests the conversation the run was at when last let go:
+	// a turn whose own items pass through it is of its thread.
+	thread  string
 	group   string
 	session string
 	busy    bool
@@ -86,6 +94,32 @@ type held[R Run] struct {
 	used      time.Time
 	ready     chan struct{}
 	cancel    context.CancelFunc
+}
+
+// goneRun is a run ended, as its thread's next turn is told: no content.
+type goneRun struct {
+	group, thread, id, reason string
+}
+
+// maxGone bounds the runs ended that are remembered.
+const maxGone = 64
+
+// ended logs h's end for reason and remembers it; mu is held.
+func (t *Runs[R]) ended(h *held[R], reason string) {
+	slog.Info("bridge run ended", "reason", reason, "group", short(h.group), "run", h.id)
+	if len(t.gone) == maxGone {
+		t.gone = slices.Delete(t.gone, 0, 1)
+	}
+	t.gone = append(t.gone, goneRun{group: h.group, thread: h.thread, id: h.id, reason: reason})
+}
+
+// short is a few characters of a digest, to match log lines by.
+func short(digest string) string { return digest[:min(len(digest), 8)] }
+
+func newRunID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // ErrClosed is a claim on Runs being closed.
@@ -110,31 +144,36 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 		}
 	}
 	var drop []*held[R]
-	var reasons []string
-	miss := func(reason string) {
-		if !slices.Contains(reasons, reason) {
-			reasons = append(reasons, reason)
-		}
-	}
 	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
 		dead := h.started && !h.busy && !h.run.Alive()
 		if dead {
-			slog.Info("bridge run ended", "reason", "process_exited")
+			t.ended(h, "process_exited")
 			drop = append(drop, h)
 		}
 		return dead
 	})
+	// Why no run goes on: that of the run of turn's own thread last let
+	// go, as siblings in the group miss for reasons of their own.
+	threads := threadDigests(turn.GetItems())
+	var own *held[R]
+	reason, siblings := "", 0
+	miss := func(h *held[R], why string) {
+		siblings++
+		if threads[h.thread] && (own == nil || h.used.After(own.used)) {
+			own, reason = h, why
+		}
+	}
 	for i, h := range t.runs {
 		if h.group != group {
 			continue
 		}
 		if !h.started || h.busy {
-			miss("answering")
+			miss(h, "answering")
 			continue
 		}
-		in, reason := h.run.Conv().FollowReason(turn)
-		if reason != "" {
-			miss(reason)
+		in, why := h.run.Conv().FollowReason(turn)
+		if why != "" {
+			miss(h, why)
 			continue
 		}
 		if fits(h.run) {
@@ -143,11 +182,30 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 			t.end(drop, false)
 			return h.run, in, nil
 		}
-		miss("settings_changed")
 		// Its conversation, asked otherwise now: a new run takes it on.
+		own, reason = h, "settings_changed"
+		t.ended(h, reason)
 		t.runs = slices.Delete(t.runs, i, i+1)
 		drop = append(drop, h)
 		break
+	}
+	attrs := []any{"group", short(group), "siblings", siblings}
+	if own != nil {
+		attrs = append(attrs, "previous", own.id)
+	} else {
+		reason = "no_run"
+		why := "new_conversation"
+		if history, _ := split(turn.GetItems()); len(history) != 0 {
+			why = "unknown"
+		}
+		for _, g := range slices.Backward(t.gone) {
+			if g.group == group && threads[g.thread] {
+				why = g.reason
+				attrs = append(attrs, "previous", g.id)
+				break
+			}
+		}
+		attrs = append(attrs, "gone", why)
 	}
 	if len(t.runs) >= t.Max {
 		// The least recently used makes room; one between turns first, as
@@ -169,18 +227,15 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 			t.end(drop, false)
 			return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, Msg: "too many conversations are being answered"}
 		}
-		slog.Info("bridge run ended", "reason", "capacity_eviction")
+		t.ended(t.runs[oldest], "capacity_eviction")
 		drop = append(drop, t.runs[oldest])
 		t.runs = slices.Delete(t.runs, oldest, oldest+1)
 	}
-	if len(reasons) == 0 {
-		reasons = append(reasons, "no_run")
-	}
-	slog.Info("bridge run started", "reason", reasons)
 	// Held while starting, so that it counts against Max.
 	startCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	slot := &held[R]{group: group, session: session, busy: true, answering: answering, used: now, ready: make(chan struct{}), cancel: cancel}
+	slot := &held[R]{id: newRunID(), group: group, session: session, busy: true, answering: answering, used: now, ready: make(chan struct{}), cancel: cancel}
+	slog.Info("bridge run started", append([]any{"reason", reason, "run", slot.id}, attrs...)...)
 	defer close(slot.ready)
 	t.runs = append(t.runs, slot)
 	t.starting.Add(1)
@@ -207,7 +262,7 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 		var zero R
 		return zero, Input{}, ErrClosed
 	}
-	slot.run, slot.started = r, true
+	slot.run, slot.started, slot.thread = r, true, r.Conv().digest
 	t.mu.Unlock()
 	return r, in, nil
 }
@@ -256,9 +311,10 @@ func (t *Runs[R]) Release(r R, ok bool) {
 	t.mu.Lock()
 	for _, h := range t.runs {
 		if h.started && any(h.run) == any(r) {
-			h.busy, h.used, h.answering = false, time.Now(), ""
+			// Its holder is done with its conversation.
+			h.busy, h.used, h.answering, h.thread = false, time.Now(), "", r.Conv().digest
 			if !ok {
-				slog.Info("bridge run ended", "reason", "request_failed")
+				t.ended(h, "request_failed")
 				t.remove(h)
 			}
 			break
@@ -270,10 +326,11 @@ func (t *Runs[R]) Release(r R, ok bool) {
 	}
 }
 
-// Drop ends the runs that match and are not answering, and waits for
-// them: as one whose agent's session another run is to go on from, as its
-// caller kept it since. busy says one that matched is answering.
-func (t *Runs[R]) Drop(match func(R) bool) (busy bool) {
+// Drop ends the runs that match and are not answering, for reason, and
+// waits for them: as one whose agent's session another run is to go on
+// from, as its caller kept it since. busy says one that matched is
+// answering.
+func (t *Runs[R]) Drop(reason string, match func(R) bool) (busy bool) {
 	t.mu.Lock()
 	var drop []*held[R]
 	t.runs = slices.DeleteFunc(t.runs, func(h *held[R]) bool {
@@ -284,6 +341,7 @@ func (t *Runs[R]) Drop(match func(R) bool) (busy bool) {
 			busy = true
 			return false
 		}
+		t.ended(h, reason)
 		drop = append(drop, h)
 		return true
 	})
@@ -309,7 +367,7 @@ func (t *Runs[R]) CloseSession(session string, ended bool) {
 			if !ended {
 				reason = "session_interrupted"
 			}
-			slog.Info("bridge run ended", "reason", reason)
+			t.ended(h, reason)
 			drop = append(drop, h)
 		} else {
 			h.cancel()
@@ -335,7 +393,7 @@ func (t *Runs[R]) CloseAll() {
 			drop = append(drop, h)
 		}
 	}
-	t.runs = nil
+	t.runs, t.gone = nil, nil
 	t.mu.Unlock()
 	t.end(drop, true)
 	t.starting.Wait()

@@ -69,7 +69,7 @@ func (a *Agent) scheduleKept() {
 	}
 	a.keptTimer = time.AfterFunc(time.Minute, func() {
 		// Drop holds the pool lock, so it may only acquire mu, never the reverse.
-		a.bridgeRuns().Drop(func(r *run) bool {
+		a.bridgeRuns().Drop("expired", func(r *run) bool {
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			return r.kept != nil && time.Since(r.kept.Used) > keptTTL
@@ -133,7 +133,7 @@ func (a *Agent) trimKept() {
 			break
 		}
 		// A busy oldest run cannot be ended; try the next idle one instead.
-		a.bridgeRuns().Drop(func(r *run) bool { return r.kept != nil && r.kept.ID == k.ID })
+		a.bridgeRuns().Drop("kept_trimmed", func(r *run) bool { return r.kept != nil && r.kept.ID == k.ID })
 		a.mu.Lock()
 		a.sweepKept(time.Now())
 		a.mu.Unlock()

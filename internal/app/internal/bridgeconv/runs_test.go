@@ -1,10 +1,13 @@
 package bridgeconv
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,4 +84,38 @@ func TestRetryOfARequestBeingAnsweredIsBusy(t *testing.T) {
 		t.Fatalf("another conversation: %v, %d runs started", err, starts)
 	}
 	runs.Release(first, true)
+}
+
+// A run started for a conversation says why its own run is gone, not
+// why a sibling of its group, another conversation, did not follow.
+func TestStartSaysWhyTheConversationsOwnRunIsGone(t *testing.T) {
+	var logged bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	ctx := context.Background()
+	runs := &Runs[*diskRun]{Max: 4}
+	fits := func(*diskRun) bool { return true }
+	claim := func(items ...*apppb.BridgeItem) *diskRun {
+		turn := &apppb.BridgeTurn{Items: items}
+		r, _, err := runs.Claim(ctx, "group", "session", turn, fits, func(context.Context) (*diskRun, Input, error) {
+			r := &diskRun{path: filepath.Join(t.TempDir(), "run")}
+			r.Resume(turn)
+			return r, Input{}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Served(turn, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END)
+		return r
+	}
+	u := func(s string) *apppb.BridgeItem { return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}} }
+	said := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: "ok"}}
+	runs.Release(claim(u("sibling")), true)
+	runs.Release(claim(u("own")), false)
+	logged.Reset()
+	claim(u("own"), said, u("retry"))
+	line := logged.String()
+	if !strings.Contains(line, "bridge run started") || !strings.Contains(line, "gone=request_failed") || strings.Contains(line, "history_changed") {
+		t.Fatalf("start line: %s", line)
+	}
 }

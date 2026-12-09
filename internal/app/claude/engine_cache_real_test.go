@@ -68,7 +68,7 @@ func cacheHistory(t *testing.T, images bool, system, modelName string) {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "eviction" {
 				key := runKey(callerA, &apppb.BridgeTurn{Conversation: "c"})
-				a.bridgeRuns().Drop(func(r *run) bool { return r.claude != key })
+				a.bridgeRuns().Drop("test", func(r *run) bool { return r.claude != key })
 				a.bridgeRuns().Max = 1
 				serve(t, a, &apppb.BridgeTurn{Conversation: "evict", System: system, Model: modelName, Items: []*apppb.BridgeItem{user("another conversation")}})
 			}

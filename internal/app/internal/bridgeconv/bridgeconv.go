@@ -118,6 +118,21 @@ func ownDigest(items []*apppb.BridgeItem) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// threadDigests are the digests of items' own at each point: those of the
+// conversations a run on the thread items go on may be at.
+func threadDigests(items []*apppb.BridgeItem) map[string]bool {
+	h := sha256.New()
+	threads := map[string]bool{hex.EncodeToString(h.Sum(nil)): true}
+	for _, it := range items {
+		if !said(it) {
+			b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(it)
+			h.Write(b)
+			threads[hex.EncodeToString(h.Sum(nil))] = true
+		}
+	}
+	return threads
+}
+
 func callIDs(items []*apppb.BridgeItem) []string {
 	var ids []string
 	for _, it := range items {
