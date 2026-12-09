@@ -45,6 +45,9 @@ type Server struct {
 	Catalog   Catalog
 	// Windows, when set, keeps the windows its engines report.
 	Windows *Windows
+	// Answers keeps the answers given, as a requester's link drops; when
+	// nil, each turn's is kept only while it runs.
+	Answers *Answers
 	// Database, when set, records bridge metadata without content.
 	Database *Database
 	// HideEngineErrors, when set and true, tells borrowers a failure only

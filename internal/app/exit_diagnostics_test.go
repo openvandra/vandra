@@ -60,7 +60,7 @@ func TestExitDiagnosticSecretsStayOffWireAndLogs(t *testing.T) {
 			kp, share, _ := f.redeem(t)
 			cl := f.client(t, kp, share)
 			usageSeen := false
-			err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate", Session: "opaque-session"}, &apppb.BridgeTurn{}, func(event *apppb.BridgeEvent) error {
+			err := exchangeBridge(f.ctx, cl, nil, &apppb.EngineOpen{Agent: "gate", Session: "opaque-session"}, &apppb.BridgeTurn{}, func(event *apppb.BridgeEvent) error {
 				b, err := proto.Marshal(event)
 				if err != nil {
 					return err

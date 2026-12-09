@@ -33,7 +33,7 @@ func TestABrokenExitAnswerIsLoggedAtBothEnds(t *testing.T) {
 	f.app.gens.register(Offered{ID: "gate", Name: "Synthetic broken engine", Agent: &brokenExitEngine{f.app.agent("gate").(*caller)}}, "")
 	cl := f.client(t, kp, share)
 	var got []*apppb.BridgeEvent
-	err := exchangeBridge(f.ctx, cl, &apppb.EngineOpen{Agent: "gate"}, &apppb.BridgeTurn{},
+	err := exchangeBridge(f.ctx, cl, nil, &apppb.EngineOpen{Agent: "gate"}, &apppb.BridgeTurn{},
 		func(e *apppb.BridgeEvent) error { got = append(got, e); return nil }, func(err error) error { return err })
 	if err == nil || len(got) != 1 {
 		t.Fatalf("events %v, err %v", got, err)

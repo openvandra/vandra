@@ -45,6 +45,8 @@ type exitEngines struct {
 	database   *exit.Database
 	// windows are the context windows of the models its agents answered.
 	windows exit.Windows
+	// answers are the answers given, kept as a requester's link drops.
+	answers exit.Answers
 }
 
 func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
@@ -164,7 +166,7 @@ func (e *exitEngines) status(ctx context.Context) (string, error) {
 	return string(b), err
 }
 func (e *exitEngines) server() exit.Server {
-	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e, Windows: &e.windows, Database: e.database}
+	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e, Windows: &e.windows, Answers: &e.answers, Database: e.database}
 }
 func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	e.mu.Lock()

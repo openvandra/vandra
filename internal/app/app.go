@@ -376,8 +376,11 @@ type App struct {
 	// engineWindows are the windows of the models this Node's agents
 	// answered bridges with, as they reported them.
 	engineWindows exit.Windows
-	exitMu        sync.Mutex
-	exitOff       atomic.Bool
+	// exitAnswers are the answers this Node's agents give through bridges,
+	// kept as a requester's link drops.
+	exitAnswers exit.Answers
+	exitMu      sync.Mutex
+	exitOff     atomic.Bool
 	// exitHideErrors is the lender's choice that its Exit tell borrowers
 	// a failure only in its own words.
 	exitHideErrors atomic.Bool
@@ -786,6 +789,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.Handle(deliverCommand, a.deliverHandler, state.Members|state.Nodes))
 	add(srv.HandleQuery(actQuery, sessionActor{a}, state.Members|state.Nodes))
 	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Members|state.Nodes))
+	add(srv.HandleChannel(resumeChannel, a.resumeRemoteBridge, state.Members|state.Nodes))
 	add(srv.HandleQuery(searchQuery, searcher{a}, state.Members))
 	add(srv.HandleQuery(filesQuery, filer{a}, state.Members))
 	add(srv.HandleQuery(inviteQuery, inviter{a}, state.Members))

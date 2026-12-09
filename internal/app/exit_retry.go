@@ -82,7 +82,8 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		}
 		return send(event)
 	}
-	err = exchangeBridge(ctx, cl, open, turn, counted, func(err error) error {
+	redial := func(ctx context.Context) (*state.Client, func(), error) { return a.exitClient(ctx, exit) }
+	err = exchangeBridge(ctx, cl, redial, open, turn, counted, func(err error) error {
 		var failure *state.Failure
 		refused := errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused")
 		// A refusal or a malformed turn would be the same again.

@@ -171,12 +171,21 @@ message BridgeError {
 // EngineOpen opens a bridged turn on the Node whose agent answers it: the
 // agent, and the answering Node's provider it answers with, empty for its
 // own sign-in. Only the Nodes of the Network open one.
+//
+// On channel "bridge.turn" the turn follows, then the answer's events.
+// After the turn the opening side sends one thing only, an empty message,
+// to stop the answer; its side ending, or its link dropping, does not: the
+// answer goes on, kept for a while to be sent again whole, as to the same
+// turn opened again, or from an event on, as channel "bridge.resume" asks.
 message EngineOpen {
   string agent = 1;
   string provider = 2;
   // session is the uri of the opening Node's session asking, empty for a
   // caller outside a session.
   string session = 3;
+  // resume_from is, on channel "bridge.resume", how many of the answer's
+  // events the opening side has: the answer goes on after them.
+  uint32 resume_from = 4;
 }
 
 // Query "bridge.release" tells the Node whose agent answers bridges that

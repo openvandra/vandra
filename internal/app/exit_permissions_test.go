@@ -92,6 +92,9 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	if err := srv.HandleChannel(bridgeChannel, active.Server.ServeRemote, state.Guests); err != nil {
 		t.Fatal(err)
 	}
+	if err := srv.HandleChannel(resumeChannel, active.Server.ServeResume, state.Guests); err != nil {
+		t.Fatal(err)
+	}
 	if err := srv.HandleQuery("exit.addresses", exit.ReachQuery{Host: active}, state.Guests); err != nil {
 		t.Fatal(err)
 	}

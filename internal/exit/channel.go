@@ -3,6 +3,7 @@ package exit
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"time"
 
@@ -13,23 +14,33 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) (result error) {
+// ServeRemote serves channel "bridge.turn": a turn, answered, or, asked
+// again, answered from the answer kept.
+func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
+	return h.serve(ctx, peer, payload, ch, false)
+}
+
+// ServeResume serves channel "bridge.resume": the answer to a turn whose
+// requester's link dropped, from the event it asks on.
+func (h Server) ServeResume(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
+	return h.serve(ctx, peer, payload, ch, true)
+}
+
+func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel, resume bool) (result error) {
 	began := time.Now()
-	// served is the engine's own error, before a guest's is worded anew.
-	var served error
+	// record is the turn's, until a run takes it, or it follows a kept
+	// answer, which has its own.
+	var record *turnRecord
 	defer func() {
-		if result != nil {
-			why := result
-			if served != nil {
-				why = served
-			}
-			slog.Info("exit turn failed", append(exitCause(why).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
+		if record != nil {
+			h.Database.finish(record, result)
+		}
+		if result != nil && !errors.Is(result, errFollowed) {
+			slog.Info("exit turn failed", append(exitCause(result).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
 		}
 	}()
-	var record *turnRecord
 	if h.Database != nil {
 		record = h.record(peer)
-		defer func() { h.Database.finish(record, result) }()
 	}
 	if err := h.Grants.Peer(peer); err != nil {
 		return err
@@ -44,12 +55,6 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 	if err := h.Grants.Open(peer, open); err != nil {
 		return err
 	}
-	ctx, finish, err := h.Grants.Begin(ctx, peer, open)
-	if err != nil {
-		return err
-	}
-	var usage *apppb.BridgeUsage
-	defer func() { finish(usage) }()
 	e, engine, err := h.Resolve(ctx, open.GetAgent(), open.GetProvider())
 	if err != nil {
 		return err
@@ -91,6 +96,55 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 			return bridge.WriteChunked(ctx, ch, b)
 		}
 	}
+	answers := h.Answers
+	if answers == nil {
+		answers = &Answers{}
+	}
+	key, err := answerKey(peer, open, b)
+	if err != nil {
+		return err
+	}
+	from := int(open.GetResumeFrom())
+	if !resume {
+		from = 0
+	}
+	a, start, err := answers.join(key, from, resume)
+	if err != nil {
+		return err
+	}
+	if start {
+		runCtx, finish, err := h.Grants.Begin(context.WithoutCancel(ctx), peer, open)
+		if err != nil {
+			answers.end(a, err, false)
+			answers.leave(a, false, true)
+			return err
+		}
+		go h.run(runCtx, finish, answers, a, peer, open, e, engine, turn, record, began)
+	} else {
+		slog.Info("exit answer followed again", "from", from, "resume", resume)
+	}
+	record = nil
+	return h.follow(ctx, ch, answers, a, from)
+}
+
+// errFollowed marks a turn's failure told by its run, not again by each
+// requester following it.
+var errFollowed = errors.New("exit: followed")
+
+// run answers turn into a, on ctx, which the requester's link dropping
+// does not end: its asking to stop, a grant's end or KeepAnswersFor do.
+func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answers *Answers, a *answer, peer keywire.Peer,
+	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began time.Time) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers.mu.Lock()
+	a.cancel = cancel
+	if a.gone {
+		cancel()
+	}
+	answers.mu.Unlock()
+	var usage *apppb.BridgeUsage
+	whole := false
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
 		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine)}
 	if peer.Role == keywire.RoleGuest {
@@ -99,7 +153,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 			caller.Session = "exit:" + peer.Key.String() + ":" + caller.Session
 		}
 	}
-	err = e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+	err := e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
 		if record != nil {
 			record.event(ev)
 		}
@@ -119,20 +173,122 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		if err != nil {
 			return err
 		}
-		return bridge.WriteChunked(ctx, ch, b)
+		if err := answers.add(a, b); err != nil {
+			return err
+		}
+		whole = ev.GetStop() != nil
+		return nil
 	})
-	served = err
-	if record != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-		record.outcome = "cancelled"
+	finish(usage)
+	if err != nil {
+		slog.Info("exit turn failed", append(exitCause(err).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
 	}
+	if record != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			record.outcome = "cancelled"
+		}
+		h.Database.finish(record, err)
+	}
+	told := err
 	if err != nil && peer.Role == keywire.RoleGuest {
 		message := "the Exit engine could not answer this turn"
 		if !h.hides() {
 			message = bridge.Bound(err.Error(), bridge.MaxFailureMessage)
 		}
-		return &state.Rejection{Code: "failed", Message: message}
+		told = &state.Rejection{Code: "failed", Message: message}
+	}
+	if told != nil {
+		told = followedError{told}
+	}
+	answers.end(a, told, whole && err == nil)
+}
+
+// followedError is a run's failure as its requesters are told it: logged
+// and recorded once, by the run.
+type followedError struct{ error }
+
+func (f followedError) Unwrap() []error { return []error{f.error, errFollowed} }
+
+// givenWait bounds the wait, once all of an answer is sent, for its
+// requester to end its side, which tells it has it all.
+const givenWait = 10 * time.Second
+
+// follow sends a's events from from on to ch until a ends, and ends with
+// what a did. The requester sending a message asks it to stop; its link
+// dropping, or its side ending before a does, leaves a running, kept.
+func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, a *answer, from int) error {
+	asked := make(chan error, 1)
+	go func() { asked <- requesterLeft(ctx, ch) }()
+	sent := from
+	for {
+		events, done, more, err := answers.next(a, sent)
+		for _, b := range events {
+			if werr := bridge.WriteChunked(ctx, ch, b); werr != nil {
+				return h.left(answers, a, sent, <-asked)
+			}
+			sent++
+		}
+		if done {
+			given := err != nil
+			if !given {
+				select {
+				case r := <-asked:
+					given = r == nil || errors.Is(r, io.EOF)
+				case <-time.After(givenWait):
+				}
+			}
+			if !given {
+				slog.Info("exit answer kept", "reason", "not_confirmed", "events", sent)
+			}
+			answers.leave(a, false, given)
+			return err
+		}
+		select {
+		case <-more:
+		case r := <-asked:
+			return h.left(answers, a, sent, r)
+		}
+	}
+}
+
+// errChannelHeld is a channel whose handler was ended while the
+// requester's side was still there: refused, past its deadline, or the
+// Node closing.
+var errChannelHeld = errors.New("exit: the channel was ended here")
+
+// channelEndWithin bounds the wait, once a channel's handler is ended,
+// for the channel to tell why: its link dropped, or it is held still.
+const channelEndWithin = 2 * time.Second
+
+// requesterLeft waits for the requester to send, which asks the answer to
+// stop, or for its side to end: nil, the link's error, or errChannelHeld.
+func requesterLeft(ctx context.Context, ch state.Channel) error {
+	_, err := ch.Recv(ctx)
+	if ctx.Err() == nil || !errors.Is(err, ctx.Err()) {
+		return err
+	}
+	// The handler ends as the connection does, maybe before the channel
+	// tells it: a channel still held is ended here.
+	wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), channelEndWithin)
+	defer cancel()
+	if _, err = ch.Recv(wait); wait.Err() != nil {
+		return errChannelHeld
 	}
 	return err
+}
+
+// left stops following a, its requester having sent a message, or its
+// side ended, as asked says: a message, or the channel ended here, stops
+// a; the link dropping, or the requester's side ending, keeps it.
+func (Server) left(answers *Answers, a *answer, sent int, asked error) error {
+	if asked == nil || errors.Is(asked, errChannelHeld) {
+		slog.Info("exit answer stopped", "events", sent)
+		answers.leave(a, true, false)
+		return nil
+	}
+	slog.Info("exit answer kept", "reason", "link_lost", "events", sent)
+	answers.leave(a, false, false)
+	return nil
 }
 
 // guestEngineEvent is event as a grantee sees it: only its declared
@@ -184,7 +340,7 @@ func exitCause(err error) bridge.Cause {
 		return bridge.Cause{Class: bridge.CauseBusy}
 	case errors.As(err, &rejection) && rejection.Code == "busy":
 		return bridge.Cause{Class: bridge.CauseBusy}
-	case errors.As(err, &rejection) && (rejection.Code == "forbidden" || rejection.Code == "refused" || rejection.Code == "invalid"):
+	case errors.As(err, &rejection) && (rejection.Code == "forbidden" || rejection.Code == "refused" || rejection.Code == "invalid" || rejection.Code == "gone"):
 		return bridge.Cause{Class: bridge.CauseRefused}
 	}
 	return bridge.Cause{Class: bridge.CauseEngineIO}

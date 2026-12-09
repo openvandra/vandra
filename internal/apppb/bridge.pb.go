@@ -1179,13 +1179,22 @@ func (x *BridgeError) GetWindow() int64 {
 // EngineOpen opens a bridged turn on the Node whose agent answers it: the
 // agent, and the answering Node's provider it answers with, empty for its
 // own sign-in. Only the Nodes of the Network open one.
+//
+// On channel "bridge.turn" the turn follows, then the answer's events.
+// After the turn the opening side sends one thing only, an empty message,
+// to stop the answer; its side ending, or its link dropping, does not: the
+// answer goes on, kept for a while to be sent again whole, as to the same
+// turn opened again, or from an event on, as channel "bridge.resume" asks.
 type EngineOpen struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Agent    string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
 	Provider string                 `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
 	// session is the uri of the opening Node's session asking, empty for a
 	// caller outside a session.
-	Session       string `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`
+	Session string `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`
+	// resume_from is, on channel "bridge.resume", how many of the answer's
+	// events the opening side has: the answer goes on after them.
+	ResumeFrom    uint32 `protobuf:"varint,4,opt,name=resume_from,json=resumeFrom,proto3" json:"resume_from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1239,6 +1248,13 @@ func (x *EngineOpen) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *EngineOpen) GetResumeFrom() uint32 {
+	if x != nil {
+		return x.ResumeFrom
+	}
+	return 0
 }
 
 // Query "bridge.release" tells the Node whose agent answers bridges that
@@ -2021,12 +2037,14 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\breset_ms\x18\x03 \x01(\x03R\aresetMs\x128\n" +
 	"\x06reason\x18\x04 \x01(\x0e2 .vandra.app.v1.BridgeErrorReasonR\x06reason\x12\x16\n" +
 	"\x06tokens\x18\x05 \x01(\x03R\x06tokens\x12\x16\n" +
-	"\x06window\x18\x06 \x01(\x03R\x06window\"X\n" +
+	"\x06window\x18\x06 \x01(\x03R\x06window\"y\n" +
 	"\n" +
 	"EngineOpen\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x18\n" +
-	"\asession\x18\x03 \x01(\tR\asession\"U\n" +
+	"\asession\x18\x03 \x01(\tR\asession\x12\x1f\n" +
+	"\vresume_from\x18\x04 \x01(\rR\n" +
+	"resumeFrom\"U\n" +
 	"\rReleaseBridge\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +

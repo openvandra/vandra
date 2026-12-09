@@ -59,8 +59,10 @@ func TestRelaunchLetsBorrowedRunsFinishFirst(t *testing.T) {
 	case <-time.After(2 * drainPoll):
 	}
 
-	// The borrower's run finishes; the Node goes.
-	_ = running.Close()
+	// The borrower stops its run; the Node goes.
+	if err := running.Send(ctx, []byte{}); err != nil {
+		t.Fatal(err)
+	}
 	<-e.ended
 	select {
 	case <-detached:

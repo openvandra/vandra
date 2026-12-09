@@ -37,10 +37,20 @@ func (a *App) remoteBridge(ctx context.Context, node keywire.NodeID, open *apppb
 	if err != nil {
 		return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the Node answering this bridge cannot be reached: "+err.Error()))
 	}
-	return exchangeBridge(ctx, c, open, turn, send, fail)
+	redial := func(ctx context.Context) (*state.Client, func(), error) {
+		c, err := a.Nodes.Client(ctx, node)
+		return c, func() {}, err
+	}
+	return exchangeBridge(ctx, c, redial, open, turn, send, fail)
 }
 
-func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+// exchangeBridge has c answer turn, passing its events to send. Should
+// the link drop mid-answer, redial, unless nil, reaches the answering
+// Node again, for resumeWithin, to go on with the answer from the event
+// it broke at: the answering Node finishes it anyway. Stopping, as ctx
+// ends or send fails, tells the answering Node to stop.
+func exchangeBridge(ctx context.Context, c *state.Client, redial func(context.Context) (*state.Client, func(), error),
+	open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
 	began := time.Now()
 	events := 0
 	// broke logs where the exchange with the answering Node broke, before
@@ -54,7 +64,7 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 	if err != nil {
 		return err
 	}
-	ch, err := c.OpenChannel(ctx, bridgeChannel, head)
+	ch, err := openAnswer(ctx, c, bridgeChannel, head)
 	if err != nil {
 		var failure *state.Failure
 		if !errors.As(err, &failure) {
@@ -63,34 +73,160 @@ func exchangeBridge(ctx context.Context, c *state.Client, open *apppb.EngineOpen
 		}
 		return broke("open", err)
 	}
-	defer func() { _ = ch.Close() }()
+	stop := true
+	var closers []func()
+	defer func() {
+		if stop {
+			stopAnswer(ch)
+		}
+		_ = ch.Close()
+		for _, close := range closers {
+			close()
+		}
+	}()
 	b, err := proto.Marshal(turn)
 	if err != nil {
 		return err
 	}
 	if err := bridge.WriteChunked(ctx, ch, b); err != nil {
+		stop = false
 		return broke("send", err)
 	}
+	lost, err := answerOn(ctx, ch, &events, send)
+	if lost != nil && redial != nil && events > 0 && ctx.Err() == nil && !remoteFailure(lost) {
+		slog.Info("bridge link failed", append(linkAttrs(ctx, "read", events, time.Since(began), lost), "resuming", true)...)
+		until := time.Now().Add(resumeWithin)
+		for lost != nil && ctx.Err() == nil && !remoteFailure(lost) {
+			again, closeConn, rerr := reattach(ctx, redial, open, b, events, until)
+			if rerr != nil {
+				slog.Info("bridge answer not resumed", linkAttrs(ctx, "resume", events, time.Since(began), rerr)...)
+				break
+			}
+			_ = ch.Close()
+			ch = again
+			closers = append(closers, closeConn)
+			slog.Info("bridge answer resumed", "events", events)
+			lost, err = answerOn(ctx, ch, &events, send)
+		}
+	}
+	switch {
+	case err != nil:
+		return err
+	case lost != nil && ctx.Err() != nil:
+		return broke("read", lost)
+	case lost != nil:
+		stop = false
+		return broke("read", lost)
+	}
+	stop = false
+	return nil
+}
+
+// resumeChannel goes on with an answer whose link dropped, from the event
+// EngineOpen.resume_from on.
+const resumeChannel = "bridge.resume"
+
+// resumeWithin bounds how long an answer whose link dropped is resumed:
+// within the five minutes an agent waits on an answer gone silent.
+var resumeWithin = 4 * time.Minute
+
+// answerOn passes the events ch brings to send until one ends the answer.
+// lost is why ch broke before; err is send's or a malformed event's.
+func answerOn(ctx context.Context, ch state.Channel, events *int, send func(*apppb.BridgeEvent) error) (lost, err error) {
 	for {
 		b, err := bridge.ReadChunked(ctx, ch, maxBridgeEvent)
 		if errors.Is(err, io.EOF) {
-			return broke("read", errors.New("the answering Node ended the answer early"))
+			return errors.New("the answering Node ended the answer early"), nil
 		}
 		if err != nil {
-			return broke("read", err)
+			return err, nil
 		}
 		e := &apppb.BridgeEvent{}
 		if err := proto.Unmarshal(b, e); err != nil {
-			return fail(err)
+			return nil, err
 		}
-		events++
+		*events++
 		if err := send(e); err != nil {
-			return err
+			return nil, err
 		}
 		if bridgeEnded(e) {
-			return nil
+			return nil, nil
 		}
 	}
+}
+
+// reattach opens the answer to turn again, from event from on, through a
+// client redial gives, trying until until.
+func reattach(ctx context.Context, redial func(context.Context) (*state.Client, func(), error),
+	open *apppb.EngineOpen, turn []byte, from int, until time.Time) (state.Channel, func(), error) {
+	open = proto.CloneOf(open)
+	open.ResumeFrom = uint32(from)
+	head, err := proto.Marshal(open)
+	if err != nil {
+		return nil, nil, err
+	}
+	wait := exitRetryFirst
+	for {
+		c, closeConn, err := redial(ctx)
+		if err == nil {
+			var ch state.Channel
+			if ch, err = openAnswer(ctx, c, resumeChannel, head); err == nil {
+				if err = bridge.WriteChunked(ctx, ch, turn); err == nil {
+					return ch, closeConn, nil
+				}
+				_ = ch.Close()
+			}
+			closeConn()
+			// Kept no longer, not known to an older Node, or refused.
+			if remoteFailure(err) {
+				return nil, nil, err
+			}
+		}
+		if time.Now().Add(wait).After(until) {
+			return nil, nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, exitRetryMost)
+	}
+}
+
+// remoteFailure tells whether err is the answering Node's own failure, not
+// the link's, but for busy, which passes.
+func remoteFailure(err error) bool {
+	var f *state.Failure
+	return errors.As(err, &f) && f.Code != "busy"
+}
+
+// openAnswer opens channel name on c, the open bound to ctx, the channel
+// not: ctx ending would reset it, and the answering Node would take that
+// for a link dropping rather than the stop stopAnswer tells.
+func openAnswer(ctx context.Context, c *state.Client, name string, head []byte) (state.Channel, error) {
+	open, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, cancel)
+	ch, err := c.OpenChannel(open, name, head)
+	if !stop() || err != nil {
+		cancel()
+		if err == nil {
+			err = ctx.Err()
+		}
+		return nil, err
+	}
+	return ch, nil
+}
+
+// stopAnswerWithin bounds telling the answering Node to stop.
+const stopAnswerWithin = 2 * time.Second
+
+// stopAnswer asks the Node answering on ch to stop: an empty message, the
+// only one sent after the turn.
+func stopAnswer(ch state.Channel) {
+	ctx, cancel := context.WithTimeout(context.Background(), stopAnswerWithin)
+	defer cancel()
+	_ = ch.Send(ctx, []byte{})
 }
 
 // maxLinkError bounds the transport's words a log line carries.

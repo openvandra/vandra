@@ -111,6 +111,9 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	if err = srv.HandleChannel("bridge.turn", host.Server.ServeRemote, state.Guests); err != nil {
 		return err
 	}
+	if err = srv.HandleChannel("bridge.resume", host.Server.ServeResume, state.Guests); err != nil {
+		return err
+	}
 	if err = srv.HandleQuery("exit.addresses", exit.ReachQuery{Host: host}, state.Guests); err != nil {
 		return err
 	}

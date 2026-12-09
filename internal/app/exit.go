@@ -14,7 +14,7 @@ type exitAdapter struct{ a *App }
 
 func (a *App) exitServer() exit.Server {
 	b := exitAdapter{a}
-	return exit.Server{Grants: b, Engines: b, Providers: b, Limits: b, Catalog: b, Windows: &a.engineWindows}
+	return exit.Server{Grants: b, Engines: b, Providers: b, Limits: b, Catalog: b, Windows: &a.engineWindows, Answers: &a.exitAnswers}
 }
 func (b exitAdapter) Peer(peer keywire.Peer) error {
 	if peer.Role == keywire.RoleGuest {
@@ -52,6 +52,9 @@ func (a *App) engine(ctx context.Context, agent, id string) (Engine, *Provider, 
 func (a *App) engines(ctx context.Context) *apppb.Engines { return a.exitServer().List(ctx) }
 func (a *App) serveRemoteBridge(ctx context.Context, p keywire.Peer, head []byte, ch state.Channel) error {
 	return a.exitServer().ServeRemote(ctx, p, head, ch)
+}
+func (a *App) resumeRemoteBridge(ctx context.Context, p keywire.Peer, head []byte, ch state.Channel) error {
+	return a.exitServer().ServeResume(ctx, p, head, ch)
 }
 
 type engineLister struct{ a *App }
