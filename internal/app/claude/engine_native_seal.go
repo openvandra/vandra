@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -231,6 +232,10 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 			return nil
 		}
 		if err == nil && r.recorded(data, k.State.Pending) {
+			if len(r.points) == maxPoints {
+				r.points = slices.Delete(r.points, 0, 1)
+			}
+			r.points = append(r.points, point{state: k.State, size: len(data)})
 			break
 		}
 		if time.Now().After(deadline) {

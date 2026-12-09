@@ -360,6 +360,26 @@ func (t *Runs[R]) ID(r R) string {
 	return ""
 }
 
+// Take ends, for reason, the run of group between requests that pick
+// chooses, and waits for it: as one a new run goes on from where it was,
+// which only one of them may be. pick runs with the runs held, and says
+// the run's id. ok says one was.
+func (t *Runs[R]) Take(group, reason string, pick func(r R, id string) bool) (ok bool) {
+	t.mu.Lock()
+	var drop []*held[R]
+	for i, h := range t.runs {
+		if h.group == group && h.started && !h.busy && pick(h.run, h.id) {
+			t.ended(h, reason)
+			drop = append(drop, h)
+			t.runs = slices.Delete(t.runs, i, i+1)
+			break
+		}
+	}
+	t.mu.Unlock()
+	t.end(drop, true)
+	return len(drop) != 0
+}
+
 // Retry lets r go after a request whose answer failed with r intact, its
 // conversation marked Failed: the request's retry goes on in it.
 func (t *Runs[R]) Retry(r R) {

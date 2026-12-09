@@ -78,12 +78,18 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	}
 	if native {
 		r.origin = "checkpoint"
+		if kept.data != nil {
+			r.origin = "taken_back"
+		}
 		r.conv = bridgeconv.Restore(kept.State)
 		input, ok = r.conv.Follows(turn)
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
 		}
 		data := turn.GetNative().GetData()
+		if kept.data != nil {
+			data = kept.data
+		}
 		if input.Answers != nil {
 			// Waiting on calls a process now ended made: their results
 			// recorded after them, as a live run would have, before Claude

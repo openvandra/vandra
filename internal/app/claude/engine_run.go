@@ -52,7 +52,9 @@ type run struct {
 	windows *bridgeconv.Windows
 	conv    bridgeconv.Conversation
 	parking bridgeconv.Parking
+	// points are its last stops, which a request sent again goes on from;
 	// origin is where it started from, as its start is logged.
+	points []point
 	origin string
 }
 
