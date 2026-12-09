@@ -255,7 +255,7 @@ export function Workspace({
       ),
     [model.limits, models, selected.entry.key],
   );
-  const connection = entry.entry.state;
+  const connection = selected.entry.state;
   // Submit sidebar moves to their Nodes.
   const { arrange, pin } = useArrangement(models);
   const locale = useMessageLocale();
@@ -535,12 +535,12 @@ export function Workspace({
   // Node's own pages once its mirrors hold something, as kept from before.
   const open = route.kind === "shared" || (unreachable && machinePage) || model.synced;
   const running = views.sessions.filter((s) => sessionRunning(s.row)).length;
-  // The bar names the Network; a mark follows only while its Node is not
-  // reached, and at its end, how many conversations run across it.
+  // The bar names the Network; its warning follows the Node being viewed,
+  // which can lose its link while the entry Node stays connected.
   const sidebarHeader = (
     <span className="flex w-full min-w-0 items-center gap-2">
       <NetworkName name={networkName} client={entry.client} />
-      {connection !== "connected" && <NodeConnectionMark node={entry} state={connection} />}
+      {connection !== "connected" && <NodeConnectionMark node={selected} state={connection} />}
       {running > 0 && (
         <Badge
           variant="secondary"
