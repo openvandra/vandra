@@ -15,6 +15,7 @@ import (
 
 type keptRun struct {
 	ID, Group, Settings, Account, Provider, Model string
+	Stop                                          apppb.BridgeStopReason
 	State                                         bridgeconv.State
 	Used                                          time.Time
 	Ready                                         bool
@@ -96,7 +97,7 @@ func (a *Agent) holdKept(r *run) error {
 	return nil
 }
 
-// beginKept ensures a partial or cancelled turn cannot be exported.
+// beginKept prevents graceful shutdown from completing an unsettled turn.
 func (a *Agent) beginKept(r *run) error {
 	r.assistantUUID = ""
 	if r.kept != nil {

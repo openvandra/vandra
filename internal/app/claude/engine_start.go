@@ -72,18 +72,21 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	}
 	resumed := len(history) != 0
 	native := kept != nil && kept.Ready
+	hybrid := native && kept.Stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END
 	if native {
 		r.conv = bridgeconv.Restore(kept.State)
 		input, ok = r.conv.Follows(turn)
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
 		}
-		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), turn.GetNative().GetData(), 0o600); err != nil {
-			return fail(err)
+		if !hybrid {
+			if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), turn.GetNative().GetData(), 0o600); err != nil {
+				return fail(err)
+			}
 		}
 		resumed = true
 	}
-	if input.Answers != nil && !native {
+	if input.Answers != nil && (!native || hybrid) {
 		// Results of calls this run did not make: Claude Code takes them
 		// only as recorded, and is asked on from there by a message.
 		for _, id := range r.conv.Pending() {
@@ -91,6 +94,15 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 			history = append(history, &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: id, Text: ans.Text, Images: ans.Images, Error: ans.Failed}}})
 		}
 		input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
+	}
+	if hybrid {
+		data, ok := nativeTail(turn.GetNative().GetData(), transcriptOf{history: history, session: r.claude, work: r.work, retries: a.retryPoints(r.retryKey), name: engineToolName, model: turn.GetModel(), day: today()})
+		if !ok {
+			return fail(errors.New("claude: native history coverage is ambiguous"))
+		}
+		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
+			return fail(err)
+		}
 	}
 	if resumed && !native {
 		o, err := a.openingFor(ctx, p, turn, model, root)

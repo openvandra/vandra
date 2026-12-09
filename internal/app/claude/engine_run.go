@@ -102,7 +102,9 @@ func (r *run) close() {
 			} else {
 				// End the process before cancelling parked handlers: returning
 				// interrupted tool results would invite another model request.
-				r.p.kill()
+				r.p.h.Kill()
+				<-r.p.done
+				r.p.h.Forget()
 			}
 			r.cancel()
 			r.stopServing()

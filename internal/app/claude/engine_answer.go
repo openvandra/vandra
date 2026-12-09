@@ -36,7 +36,7 @@ func (r *run) answer(ctx context.Context, caller app.BridgeCaller, send func(*ap
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, 0, ctx.Err()
+			return a.emitted, 0, ctx.Err()
 		case <-wait.C:
 			if a.started {
 				continue

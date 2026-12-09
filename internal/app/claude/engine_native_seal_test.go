@@ -40,7 +40,7 @@ func TestNativeCheckpointBinding(t *testing.T) {
 		t.Fatal("checkpoint was claimed concurrently")
 	}
 	delete(a.kept, id)
-	for _, change := range []string{"data", "mac", "caller", "account", "model", "settings", "expired", "path", "length"} {
+	for _, change := range []string{"data", "mac", "caller", "account", "model", "settings", "expired", "path", "unknown_stop"} {
 		t.Run(change, func(t *testing.T) {
 			s := proto.CloneOf(good)
 			group, account, model, settings := b.Group, b.Account, b.Model, b.Settings
@@ -57,13 +57,13 @@ func TestNativeCheckpointBinding(t *testing.T) {
 				model = "another-model"
 			case "settings":
 				settings = "another-settings"
-			case "expired", "path", "length":
+			case "expired", "path", "unknown_stop":
 				altered := b
 				switch change {
 				case "expired":
 					altered.Used = time.Now().Add(-keptTTL - time.Second)
-				case "length":
-					altered.Stop = apppb.BridgeStopReason_BRIDGE_STOP_REASON_LENGTH
+				case "unknown_stop":
+					altered.Stop = apppb.BridgeStopReason(99)
 				case "path":
 					altered.Work = filepath.Join(t.TempDir(), "outside")
 				}
