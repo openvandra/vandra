@@ -89,7 +89,10 @@ func (g *slowEndTranscript) ReadLines(r LineRange, project bool, m Meter) ([]Lin
 }
 
 func (g *slowEndTranscript) StreamLines(ctx context.Context, r LineRange, project bool, m Meter, each func([]LineRead) error) error {
-	if g.ended.Load() {
+	// Only the turn's final read, bounded by endTimeout, is slow: another
+	// reader blocked here would hold the transcript's lock as no real read
+	// of a file does.
+	if d, ok := ctx.Deadline(); g.ended.Load() && ok && time.Until(d) <= endTimeout {
 		<-ctx.Done()
 		g.timedOut.Store(true)
 		return ctx.Err()

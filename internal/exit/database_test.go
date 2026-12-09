@@ -90,11 +90,23 @@ func TestRecordedTurnsSurviveWithoutBodies(t *testing.T) {
 		t.Fatalf("grant label disclosed to another caller: %q", label)
 	}
 
-	for _, e := range []recordEngine{{}, {refusal: true}, {err: context.Canceled}, {err: errors.New(privateTurnText)}} {
+	for i, e := range []recordEngine{{}, {refusal: true}, {err: context.Canceled}, {err: errors.New(privateTurnText)}} {
 		h.Server = Server{Grants: h, Engines: e, Limits: e, Database: db}
 		payload, _ := proto.Marshal(&apppb.EngineOpen{Agent: "gate"})
 		turn, _ := proto.Marshal(&apppb.BridgeTurn{System: privateTurnText, Tools: []*apppb.BridgeTool{{Description: privateTurnText}}})
 		_ = h.Server.ServeRemote(t.Context(), peer, payload, &recordChannel{request: append(binary.AppendUvarint(nil, uint64(len(turn))), turn...)})
+		// A turn whose requester's side ended goes on, and is recorded
+		// when it ends: wait for it, to keep the records in order.
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			var n int
+			if err := db.db.QueryRow(`SELECT count(*) FROM turns`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n > i || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
