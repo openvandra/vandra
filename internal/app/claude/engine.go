@@ -134,8 +134,10 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
-	if err := a.exportNative(r, turn.GetNative(), send); err != nil {
-		return err
+	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END {
+		if err := a.exportNative(r, turn.GetNative(), send); err != nil {
+			return err
+		}
 	}
 	if terminal != nil {
 		if err := send(terminal); err != nil {

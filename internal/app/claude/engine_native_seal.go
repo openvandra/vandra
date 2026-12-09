@@ -22,6 +22,7 @@ const nativeChunk = 1 << 20
 
 type nativeBinding struct {
 	ID, Group, Account, Provider, Model, Settings, Work, Agent, KeyID string
+	Stop                                                              apppb.BridgeStopReason
 	State                                                             bridgeconv.State
 	Digest                                                            [32]byte
 	Used                                                              time.Time
@@ -115,7 +116,7 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil
 	}
 	var b nativeBinding
-	if json.Unmarshal(blob.Binding, &b) != nil || b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || len(b.State.Pending) != 0 || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
+	if json.Unmarshal(blob.Binding, &b) != nil || b.Stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || len(b.State.Pending) != 0 || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
 		return nil
 	}
 	sum := sha256.Sum256(a.nativeKey)
@@ -160,7 +161,7 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, send func(*ap
 	}
 	a.mu.Lock()
 	sum := sha256.Sum256(a.nativeKey)
-	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
+	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
 	mac := a.nativeMAC(binding)
 	a.mu.Unlock()
 	if err != nil || len(binding) > 1<<20 {

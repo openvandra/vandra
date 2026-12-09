@@ -26,7 +26,7 @@ func TestNativeCheckpointBinding(t *testing.T) {
 	id := newID()
 	keyID := sha256.Sum256(a.nativeKey)
 	data := []byte("synthetic native record\n")
-	b := nativeBinding{ID: id, Group: "caller-conversation", Account: "synthetic-account", Provider: "synthetic-provider", Model: "synthetic-model", Settings: "synthetic-settings", Agent: "claude", Work: filepath.Join(a.keptStore().dir(id), "work"), KeyID: hex.EncodeToString(keyID[:]), State: bridgeconv.State{Digest: "synthetic-history"}, Digest: sha256.Sum256(data), Used: time.Now()}
+	b := nativeBinding{ID: id, Group: "caller-conversation", Account: "synthetic-account", Provider: "synthetic-provider", Model: "synthetic-model", Settings: "synthetic-settings", Agent: "claude", Work: filepath.Join(a.keptStore().dir(id), "work"), KeyID: hex.EncodeToString(keyID[:]), Stop: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, State: bridgeconv.State{Digest: "synthetic-history"}, Digest: sha256.Sum256(data), Used: time.Now()}
 	binding, _ := json.Marshal(b)
 	good := &apppb.BridgeNative{Data: data, Binding: binding, Mac: a.nativeMAC(binding)}
 	open := func(a *Agent, s *apppb.BridgeNative, group, account, model, settings string) bool {
@@ -40,7 +40,7 @@ func TestNativeCheckpointBinding(t *testing.T) {
 		t.Fatal("checkpoint was claimed concurrently")
 	}
 	delete(a.kept, id)
-	for _, change := range []string{"data", "mac", "caller", "account", "model", "settings", "expired", "path"} {
+	for _, change := range []string{"data", "mac", "caller", "account", "model", "settings", "expired", "path", "length"} {
 		t.Run(change, func(t *testing.T) {
 			s := proto.CloneOf(good)
 			group, account, model, settings := b.Group, b.Account, b.Model, b.Settings
@@ -57,11 +57,14 @@ func TestNativeCheckpointBinding(t *testing.T) {
 				model = "another-model"
 			case "settings":
 				settings = "another-settings"
-			case "expired", "path":
+			case "expired", "path", "length":
 				altered := b
-				if change == "expired" {
+				switch change {
+				case "expired":
 					altered.Used = time.Now().Add(-keptTTL - time.Second)
-				} else {
+				case "length":
+					altered.Stop = apppb.BridgeStopReason_BRIDGE_STOP_REASON_LENGTH
+				case "path":
 					altered.Work = filepath.Join(t.TempDir(), "outside")
 				}
 				s.Binding, _ = json.Marshal(altered)
