@@ -135,26 +135,6 @@ func TestOnlyMembersReadEvents(t *testing.T) {
 	}
 }
 
-// A wait taken before its state is read wakes for an event of its
-// session committed after that read, and not for another's.
-func TestWaitWakesForAnEventAfterItsRead(t *testing.T) {
-	f := newFixture(t)
-	create(f)
-	woken := eventWaits.watch(sid)
-	other := eventWaits.watch("cccccccccccccccccccccccccc")
-	f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "news"})
-	select {
-	case <-woken:
-	default:
-		t.Fatal("not woken by its session's event")
-	}
-	select {
-	case <-other:
-		t.Fatal("woken by another session's event")
-	default:
-	}
-}
-
 // A save reports exactly the settings it changed, and nothing for a
 // change of anything else.
 func TestSessionUpdatedNamesWhatChanged(t *testing.T) {

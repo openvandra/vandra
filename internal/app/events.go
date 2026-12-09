@@ -50,7 +50,6 @@ func emit(tx state.Tx, e *apppb.Event) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	eventWaits.tell(e.GetSession())
 	return entry.Seq, nil
 }
 

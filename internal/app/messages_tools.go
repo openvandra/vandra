@@ -140,42 +140,80 @@ func (a *App) waitTool(ctx context.Context, session string, args json.RawMessage
 // await waits until an ask w waits for is settled, its session is told
 // something, or wait passes, and returns where each then stands. Replies
 // it returns are taken: they do not reach the session again. It reads
-// them again at each event of its session: its asks settling, messages
-// coming to it.
+// them again at each event of its session in the Node's event log, as any
+// client follows it: its asks settling, messages coming to it.
 func (a *App) await(ctx context.Context, w *waiter, wait time.Duration) ([]*apppb.Message, error) {
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
+	got, done, at, err := a.settled(ctx, w)
+	if err != nil || done {
+		return got, err
+	}
+	timed, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	// From the head read with the asks, so no event after that read goes
+	// unseen.
+	sub, err := a.srv.SubscribeFeed(timed, eventsFeed, &at)
+	if err == nil {
+		defer func() { _ = sub.Close() }()
+	}
 	for {
-		// Taken before the read, so that no event after it goes unseen.
-		woken := eventWaits.watch(w.session)
-		got, done, err := a.settled(ctx, w)
-		if err != nil || done {
-			return got, err
+		var b state.FeedBatch
+		if err == nil {
+			b, err = sub.Next(timed)
 		}
-		select {
-		case <-woken:
-		case <-timer.C:
-			a.endWait(w)
-			got, _, err := a.settled(ctx, w)
-			return got, err
-		case <-ctx.Done():
+		switch {
+		case err == nil:
+			if !concerns(b, w.session) {
+				continue
+			}
+			got, done, _, err := a.settled(ctx, w)
+			if err != nil || done {
+				return got, err
+			}
+		case ctx.Err() != nil:
 			a.endWait(w)
 			if err := a.returnTaken(context.WithoutCancel(ctx), w); err != nil {
 				return nil, err
 			}
 			return nil, context.Cause(ctx)
+		case timed.Err() != nil:
+			a.endWait(w)
+			got, _, _, err := a.settled(ctx, w)
+			return got, err
+		default:
+			return nil, err
 		}
 	}
 }
 
+// concerns says whether b may hold news of session: an event of it, or a
+// reset or loss that leaves that unknown.
+func concerns(b state.FeedBatch, session string) bool {
+	if b.Reset || b.Missed > 0 {
+		return true
+	}
+	for _, entry := range b.Entries {
+		e, err := eventOf(entry)
+		if err != nil || e.GetSession() == session {
+			return true
+		}
+	}
+	return false
+}
+
 // settled reads the asks w waits for, taking their replies, and says
 // whether any is settled, or something said to its session waits in its
-// queue, to hear before waiting on.
-func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, error) {
+// queue, to hear before waiting on; and the event log's head as it read
+// them.
+func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, state.FeedCursor, error) {
 	var got []*apppb.Message
+	var at state.FeedCursor
 	done := false
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		got = got[:0]
+		var err error
+		if at, err = tx.FeedHead(eventsFeed); err != nil {
+			return err
+		}
 		q, err := loadQueue(tx, w.session)
 		if err != nil {
 			return err
@@ -205,7 +243,7 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, e
 		}
 		return nil
 	})
-	return got, done, err
+	return got, done, at, err
 }
 
 // returnTaken sends on to their sessions the replies taken for w, which
