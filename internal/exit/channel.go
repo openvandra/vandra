@@ -14,14 +14,16 @@ import (
 )
 
 func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) (result error) {
-	began, asked := time.Now(), ctx
+	began := time.Now()
+	// served is the engine's own error, before a guest's is worded anew.
+	var served error
 	defer func() {
 		if result != nil {
-			// The grant's context where it began one, with its deadline.
-			if ctx == nil {
-				ctx = asked
+			why := result
+			if served != nil {
+				why = served
 			}
-			slog.Info("exit turn failed", append(exitCause(ctx, result).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
+			slog.Info("exit turn failed", append(exitCause(why).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
 		}
 	}()
 	var record *turnRecord
@@ -119,6 +121,7 @@ func (h Server) ServeRemote(ctx context.Context, peer keywire.Peer, payload []by
 		}
 		return bridge.WriteChunked(ctx, ch, b)
 	})
+	served = err
 	if record != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		record.outcome = "cancelled"
 	}
@@ -169,12 +172,13 @@ func reportedWindow(event *apppb.BridgeEvent) int64 {
 // exitCause is why the Exit failed a turn, its engine's failures aside,
 // which it passes on as events: a grant's limits or deadline, the
 // requester gone, or the engine's error.
-func exitCause(ctx context.Context, err error) bridge.Cause {
+func exitCause(err error) bridge.Cause {
 	var rejection *state.Rejection
 	switch {
-	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+	// By the error alone: the turn's context is cancelled as it ends.
+	case errors.Is(err, context.DeadlineExceeded):
 		return bridge.Cause{Class: bridge.CauseDeadline}
-	case errors.Is(err, context.Canceled) || ctx.Err() != nil:
+	case errors.Is(err, context.Canceled):
 		return bridge.Cause{Class: bridge.CauseCancelled}
 	case errors.Is(err, keywire.ErrBusy):
 		return bridge.Cause{Class: bridge.CauseBusy}
