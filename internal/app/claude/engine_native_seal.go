@@ -116,34 +116,26 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil
 	}
 	var b nativeBinding
-	if json.Unmarshal(blob.Binding, &b) != nil {
-		return nil
-	}
-	switch b.Stop {
-	case apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL, apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED, apppb.BridgeStopReason_BRIDGE_STOP_REASON_LENGTH, apppb.BridgeStopReason_BRIDGE_STOP_REASON_REFUSED:
-	default:
-		return nil
-	}
-	if b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
+	if json.Unmarshal(blob.Binding, &b) != nil || b.Stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END || b.Agent != "claude" || b.Group != group || b.Account != identity || b.Settings != settings || b.Model != model || b.Provider != provider || !validKeptID(b.ID) || len(b.State.Pending) != 0 || b.State.Digest == "" || time.Since(b.Used) > keptTTL || b.Used.After(time.Now().Add(time.Minute)) {
 		return nil
 	}
 	sum := sha256.Sum256(a.nativeKey)
 	if b.KeyID != hex.EncodeToString(sum[:]) || sha256.Sum256(blob.Data) != b.Digest || b.Work != filepath.Join(a.keptStore().dir(b.ID), "work") || a.engineSessions[b.ID] || a.kept[b.ID] != nil {
 		return nil
 	}
-	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true, Stop: b.Stop}
+	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}
 }
 
-func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.BridgeStopReason, send func(*apppb.BridgeEvent) error) error {
+func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, send func(*apppb.BridgeEvent) error) error {
 	if r.kept == nil {
 		return nil
 	}
 	a.mu.Lock()
 	k := r.kept
 	k.State, k.Settings, k.Used = r.conv.State(), r.settings, time.Now()
-	k.Ready = stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END && len(k.State.Pending) == 0
+	k.Ready = len(k.State.Pending) == 0
 	a.mu.Unlock()
-	if k.Account == "" {
+	if !k.Ready || k.Account == "" || r.assistantUUID == "" {
 		return nil
 	}
 	path := filepath.Join(r.project, r.claude+".jsonl")
@@ -151,10 +143,6 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 	deadline := time.Now().Add(time.Second)
 	for {
 		f, err := os.Open(path)
-		if os.IsNotExist(err) && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-			continue
-		}
 		if err != nil {
 			return nil
 		}
@@ -163,26 +151,17 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 		if err != nil || len(data) > maxNative {
 			return nil
 		}
-		if r.assistantUUID != "" && bytes.Contains(data, []byte(r.assistantUUID)) && bytes.HasSuffix(data, []byte("\n")) {
+		if bytes.Contains(data, []byte(r.assistantUUID)) && bytes.HasSuffix(data, []byte("\n")) {
 			break
 		}
 		if time.Now().After(deadline) {
-			if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END {
-				// Without the final assistant entry, even a completed turn needs
-				// coverage matching before its native prefix can be resumed.
-				stop = apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED
-			}
-			data = data[:bytes.LastIndexByte(data, '\n')+1]
-			break
+			return nil
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(data) == 0 {
-		return nil
-	}
 	a.mu.Lock()
 	sum := sha256.Sum256(a.nativeKey)
-	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
+	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
 	mac := a.nativeMAC(binding)
 	a.mu.Unlock()
 	if err != nil || len(binding) > 1<<20 {

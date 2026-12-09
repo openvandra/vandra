@@ -124,32 +124,20 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 	}
 	var terminal *apppb.BridgeEvent
 	emitted, stop, err := r.answer(ctx, caller, func(e *apppb.BridgeEvent) error {
-		if e.GetStop() != nil || e.GetError() != nil {
+		if e.GetStop() != nil {
 			terminal = e
 			return nil
 		}
 		return send(e)
 	})
 	if err != nil || stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED {
-		// Capture only bytes already persisted, before cleanup removes this run.
-		r.p.h.Kill()
-		<-r.p.done
-		pending := apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED
-		if len(emitted) != 0 {
-			pending = apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL
-		}
-		r.conv.Served(turn, emitted, pending)
-		_ = a.exportNative(r, turn.GetNative(), apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED, send)
-		if terminal != nil {
-			if sendErr := send(terminal); sendErr != nil && err == nil {
-				return sendErr
-			}
-		}
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
-	if err := a.exportNative(r, turn.GetNative(), stop, send); err != nil {
-		return err
+	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END {
+		if err := a.exportNative(r, turn.GetNative(), send); err != nil {
+			return err
+		}
 	}
 	if terminal != nil {
 		if err := send(terminal); err != nil {

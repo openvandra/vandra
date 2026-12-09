@@ -103,7 +103,7 @@ func TestRealEngineKeptPrefix(t *testing.T) {
 	}
 }
 
-func TestRealEngineKeptLengthExportsPersistedPrefix(t *testing.T) {
+func TestRealEngineKeptLengthDoesNotCheckpoint(t *testing.T) {
 	model := fakemodel.NewAnthropic(t, func(fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("partial")}, StopReason: "max_tokens"}
 	})
@@ -113,85 +113,44 @@ func TestRealEngineKeptLengthExportsPersistedPrefix(t *testing.T) {
 	if !strings.Contains(got.text, "partial") || got.err == nil {
 		t.Fatalf("length-limited answer: %+v", got)
 	}
-	if got.native == nil {
-		t.Fatal("length-limited answer lost its persisted prefix")
+	if got.native != nil {
+		t.Fatal("length-limited answer produced a native checkpoint")
 	}
 	a.Close()
 	assertNoNativeFiles(t, a)
 }
 
-func TestRealEngineKeptPendingHybrid(t *testing.T) {
-	for _, mode := range []string{"live_reference", "restart_pending", "ambiguous"} {
-		t.Run(mode, func(t *testing.T) {
-			model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
-				if len(r.ToolResults()) == 0 && !strings.Contains(r.LastUserText(), goOn) {
-					return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("calling"), fakemodel.ToolUse("toolu_kept", "echo", map[string]any{"say": "hi"})}}
-				}
-				return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
-			})
-			a := nativeRealEngine(t, model.URL())
-			caller := callerA
-			caller.Session = "kept-test-session"
-			turn := &apppb.BridgeTurn{Conversation: "pending", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: []*apppb.BridgeItem{user("KEPT_PENDING use the tool")}}
-			got := nativeServe(t, a, caller, turn)
-			if got.native == nil || len(got.calls) != 1 {
-				t.Fatalf("pending answer: %+v", got)
-			}
-			pending := got.native
-			var binding nativeBinding
-			if err := json.Unmarshal(pending.Binding, &binding); err != nil {
-				t.Fatal(err)
-			}
-			turn.Items = append(turn.Items, assistant(got.text), call(got.calls[0]), result(got.calls[0].Id, "result"))
-			if mode == "live_reference" {
-				if got := nativeServe(t, a, caller, turn); got.text != "ok" {
-					t.Fatalf("live answer: %+v", got)
-				}
-			}
-			live := modelReads(t, model, "KEPT_PENDING")
-			a.Close()
-			assertNoNativeFiles(t, a)
-			if mode != "live_reference" && len(model.Requests()) != 1 {
-				t.Fatal("closing parked tools made an unrequested model call")
-			}
-			a = &Agent{Command: a.Command, Projects: a.Projects, Engine: a.Engine}
-			t.Cleanup(a.Close)
-			setNativeAccount(a, "synthetic@example.invalid")
-			turn.Native = pending
-			if mode == "ambiguous" {
-				turn.Items[1] = assistant("edited assistant")
-			}
-			if got := nativeServe(t, a, caller, turn); got.text != "ok" {
-				t.Fatalf("hybrid answer: %+v", got)
-			}
-			if mode == "ambiguous" {
-				if a.kept[binding.ID] != nil {
-					t.Fatal("ambiguous history resumed the native session")
-				}
-			} else {
-				if a.kept[binding.ID] == nil {
-					t.Fatal("pending session was reconstructed")
-				}
-				reads := modelReads(t, model, "KEPT_PENDING")
-				if mode == "live_reference" {
-					if len(reads) != 3 {
-						t.Fatalf("requests: %d", len(reads))
-					}
-					assertCachedPrefix(t, live[1], reads[2], len(live[1].messages)-1)
-				} else {
-					if len(reads) != 2 {
-						t.Fatalf("requests: %d", len(reads))
-					}
-					assertCachedPrefix(t, live[0], reads[1], len(live[0].messages))
-					blocks, _ := json.Marshal([]any{saidText{Type: "text", Text: "calling"}, toolUse{Type: "tool_use", ID: "toolu_kept", Name: "echo", Input: json.RawMessage(`{"say":"hi"}`)}})
-					if reads[1].messages[len(live[0].messages)] != "assistant "+readContent(blocks) {
-						t.Fatal("native assistant tool_use prefix changed")
-					}
-				}
-			}
-			a.Close()
-			assertNoNativeFiles(t, a)
-		})
+func TestRealEngineKeptPendingReconstructs(t *testing.T) {
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		if len(r.ToolResults()) == 0 && !strings.Contains(r.LastUserText(), goOn) {
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.ToolUse("toolu_kept", "echo", map[string]any{"say": "hi"})}}
+		}
+		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
+	})
+	a := nativeRealEngine(t, model.URL())
+	caller := callerA
+	caller.Session = "kept-test-session"
+	turn := &apppb.BridgeTurn{Conversation: "pending", System: "BRIDGE_SYSTEM", Model: "claude-fake", Tools: echoTool, Items: []*apppb.BridgeItem{user("KEPT_PENDING use the tool")}}
+	got := nativeServe(t, a, caller, turn)
+	if got.native != nil {
+		t.Fatal("pending tools produced a native checkpoint")
+	}
+	if len(got.calls) != 1 {
+		t.Fatalf("calls: %v", got.calls)
+	}
+	if err := a.Release(context.Background(), caller.Session, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.kept) != 0 {
+		t.Fatal("pending native checkpoint retained")
+	}
+	if len(model.Requests()) != 1 {
+		t.Fatal("closing parked tools made an unrequested model call")
+	}
+	turn.Items = append(turn.Items, call(got.calls[0]), result(got.calls[0].Id, "result"))
+	got = nativeServe(t, a, caller, turn)
+	if got.text != "ok" {
+		t.Fatalf("answer: %+v", got)
 	}
 }
 
@@ -251,25 +210,7 @@ func TestRealEngineKeptCancelledAnswer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	var interrupted *apppb.BridgeNative
-	data := append([]byte(nil), turn.Native.Data...)
-	go func() {
-		done <- a.Serve(ctx, caller, nil, turn, func(e *apppb.BridgeEvent) error {
-			if d := e.GetNative(); d != nil {
-				if d.Offset == 0 {
-					data = nil
-				}
-				if d.Offset != uint64(len(data)) {
-					return fmt.Errorf("native offset")
-				}
-				data = append(data, d.Data...)
-				if len(d.Mac) != 0 {
-					interrupted = &apppb.BridgeNative{Data: append([]byte(nil), data...), Binding: d.Binding, Mac: d.Mac}
-				}
-			}
-			return nil
-		})
-	}()
+	go func() { done <- a.Serve(ctx, caller, nil, turn, func(*apppb.BridgeEvent) error { return nil }) }()
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
@@ -298,26 +239,6 @@ func TestRealEngineKeptCancelledAnswer(t *testing.T) {
 	requests := model.Requests()
 	if strings.Contains(string(requests[len(requests)-1].Body), "cancel input") {
 		t.Fatal("cancelled input leaked into reconstructed history")
-	}
-
-	if interrupted == nil {
-		t.Fatal("interrupted run lost its persisted prefix")
-	}
-	if err := a.Release(context.Background(), caller.Session, true); err != nil {
-		t.Fatal(err)
-	}
-	turn.Native = interrupted
-	turn.Items[len(turn.Items)-1] = user("cancel input")
-	turn.Items = append(turn.Items, assistant("stopped"), user("continue after interruption"))
-	if got := nativeServe(t, a, caller, turn); got.text != "ok" {
-		t.Fatalf("hybrid interrupted answer: %+v", got)
-	}
-	var binding nativeBinding
-	if err := json.Unmarshal(interrupted.Binding, &binding); err != nil {
-		t.Fatal(err)
-	}
-	if a.kept[binding.ID] == nil {
-		t.Fatal("interrupted run was reconstructed")
 	}
 }
 
