@@ -33,11 +33,8 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if err != nil {
 		return err
 	}
-	if s.Native == "" {
-		// Bound before Claude Code writes under it.
-		if err := out.Bind(native(s)); err != nil {
-			return err
-		}
+	needBind := s.Native == ""
+	if needBind {
 		s.Native = native(s)
 	}
 	p, err := a.acquire(ctx, s)
@@ -56,6 +53,13 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	// A process kept from an earlier turn may run at another level.
 	if err := p.setMode(ctx, mode(s)); err != nil {
 		return err
+	}
+	if needBind {
+		// Bound after Claude Code initialized the session, before the first
+		// prompt is sent, so a failed start or fork leaves ForkFrom intact.
+		if err := out.Bind(s.Native); err != nil {
+			return err
+		}
 	}
 	frames, commands, owed, stop := p.listen()
 	defer stop()

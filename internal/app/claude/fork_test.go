@@ -151,9 +151,13 @@ func TestForkAtWhatNoEntryIsFails(t *testing.T) {
 	if _, err := h.turn(ctx(t), "one"); err != nil {
 		t.Fatal(err)
 	}
+	boundBefore := len(h.bound)
 	h.ref = app.SessionRef{ID: otherSid, Cwd: h.ref.Cwd, ForkFrom: native(app.SessionRef{ID: sid}), ForkAt: "usage:msg_1"}
 	if _, err := h.turn(ctx(t), "two"); err == nil || !strings.Contains(err.Error(), "fork at") {
 		t.Fatalf("turn: %v", err)
+	}
+	if len(h.bound) != boundBefore {
+		t.Fatalf("bound changed after failed fork: %q", h.bound)
 	}
 }
 

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"google.golang.org/protobuf/proto"
@@ -176,5 +177,39 @@ func TestRewindEditsAScannedExternalMessage(t *testing.T) {
 				t.Fatalf("edited turn resumed discarded conversation %q", got)
 			}
 		})
+	}
+}
+
+type failingForkGate struct{ *gate }
+
+func (g failingForkGate) Turn(ctx context.Context, session SessionRef, p Prompt, out Output) error {
+	if session.Native == "" && session.ForkFrom != "" {
+		return errors.New("claude: initialize: missing entry")
+	}
+	return g.gate.Turn(ctx, session, p, out)
+}
+
+func TestFailedRewindTurnKeepsOriginalTranscript(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return failingForkGate{g} })
+	f.agent.bind = true
+	create(f)
+	f.turned("a")
+	f.turned("b")
+
+	f.must("session.rewind", &apppb.RewindSession{SessionId: sid, At: "r1", Turn: turnID(2)})
+	f.must("session.send", send("retry"))
+	f.waitIdle(sid)
+
+	s := f.session(sid)
+	if s.GetNative() != "" || s.GetForkFrom() != "n1" || s.GetForkAt() != "r1" {
+		t.Fatalf("session state corrupted after failed rewind turn: %v", s)
+	}
+	if got := f.items(sid); len(got) == 0 {
+		t.Fatal("original transcript disappeared after failed rewind turn")
+	}
+	// Another rewind still falls back to the original ForkFrom.
+	f.must("session.rewind", &apppb.RewindSession{SessionId: sid, At: "r1", Turn: turnID(2)})
+	if s := f.session(sid); s.GetForkFrom() != "n1" || s.GetRewinds() != 2 {
+		t.Fatalf("second rewind lost original ForkFrom: %v", s)
 	}
 }
