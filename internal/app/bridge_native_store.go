@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -25,8 +26,7 @@ const (
 )
 
 type nativeRecord struct {
-	// Session is the session's name, hashed; Conversation, its thread's.
-	Session              string
+	// Conversation keys the thread, after its session's key and a dot.
 	Conversation, Target string
 	Used                 time.Time
 	Native               *apppb.BridgeNative
@@ -74,8 +74,41 @@ func (s nativeStore) save(r nativeRecord) error {
 	if err := os.Rename(path+".tmp", path); err != nil {
 		return err
 	}
-	s.sweep(time.Now())
+	if s.over(time.Now()) {
+		s.sweep(time.Now())
+	}
 	return nil
+}
+
+// nativeSession is the key of the session a thread's key is of.
+func nativeSession(conversation string) string {
+	session, _, _ := strings.Cut(conversation, ".")
+	return session
+}
+
+// over tells, from the files' names, sizes and times alone, whether the
+// store may be past a bound: saved at each of an answer's tool stops, it
+// reads its records only then.
+func (s nativeStore) over(now time.Time) bool {
+	entries, _ := os.ReadDir(s.root)
+	var total int64
+	conversations, sessions, sessionBytes := map[string]int{}, map[string]int{}, map[string]int64{}
+	for _, e := range entries {
+		info, err := e.Info()
+		conversation, _, ok := strings.Cut(e.Name(), "-")
+		if err != nil || e.IsDir() || !ok || now.Sub(info.ModTime()) > nativeTTL {
+			return true
+		}
+		session := nativeSession(conversation)
+		total += info.Size()
+		conversations[conversation]++
+		sessions[session]++
+		sessionBytes[session] += info.Size()
+		if conversations[conversation] > 2 || sessions[session] > maxSessionNative || sessionBytes[session] > maxSessionNativeBytes {
+			return true
+		}
+	}
+	return len(entries) > maxNativeFiles || total > maxNativeTotal
 }
 
 func (s nativeStore) sweep(now time.Time) {
@@ -108,15 +141,16 @@ func (s nativeStore) sweep(now time.Time) {
 	conversations, sessions, sessionBytes := map[string]int{}, map[string]int{}, map[string]int64{}
 	count := 0
 	for _, e := range all {
+		session := nativeSession(e.r.Conversation)
 		conversations[e.r.Conversation]++
-		sessions[e.r.Session]++
-		sessionBytes[e.r.Session] += e.size
-		if conversations[e.r.Conversation] > 2 || sessions[e.r.Session] > maxSessionNative ||
-			sessionBytes[e.r.Session] > maxSessionNativeBytes || count >= maxNativeFiles {
+		sessions[session]++
+		sessionBytes[session] += e.size
+		if conversations[e.r.Conversation] > 2 || sessions[session] > maxSessionNative ||
+			sessionBytes[session] > maxSessionNativeBytes || count >= maxNativeFiles {
 			_ = os.Remove(e.path)
 			total -= e.size
-			sessions[e.r.Session]--
-			sessionBytes[e.r.Session] -= e.size
+			sessions[session]--
+			sessionBytes[session] -= e.size
 			continue
 		}
 		count++

@@ -81,7 +81,7 @@ func TestCallerNativeCountBound(t *testing.T) {
 	store := nativeStore{root: t.TempDir()}
 	now := time.Now()
 	for i := 0; i < maxNativeFiles+1; i++ {
-		r := nativeRecord{Session: nativeName(fmt.Sprint("synthetic-session-", i)), Conversation: nativeName(fmt.Sprint("synthetic-conversation-", i)), Target: nativeName("A"), Used: now.Add(time.Duration(i) * time.Millisecond), Native: &apppb.BridgeNative{Data: []byte("synthetic"), Mac: make([]byte, 32)}}
+		r := nativeRecord{Conversation: nativeName(fmt.Sprint("synthetic-conversation-", i)), Target: nativeName("A"), Used: now.Add(time.Duration(i) * time.Millisecond), Native: &apppb.BridgeNative{Data: []byte("synthetic"), Mac: make([]byte, 32)}}
 		if err := store.save(r); err != nil {
 			t.Fatal(err)
 		}
@@ -120,5 +120,31 @@ func TestCallerNativeKeepsAThreadEach(t *testing.T) {
 		if got := a.nativeStore().get(conversation, target); got == nil || string(got.Data) != fmt.Sprint("checkpoint ", i) {
 			t.Fatalf("thread %d checkpoint: %v", i, got)
 		}
+	}
+}
+
+// A session's threads are bounded as they are saved, the least recently
+// used going first, without touching another session's.
+func TestCallerNativeSessionBound(t *testing.T) {
+	store := nativeStore{root: t.TempDir()}
+	now := time.Now()
+	thread := func(session string, i int) string {
+		return nativeName(session) + "." + nativeName(fmt.Sprint(session, i))
+	}
+	save := func(session string, i int) {
+		r := nativeRecord{Conversation: thread(session, i), Target: nativeName("A"), Used: now.Add(time.Duration(i) * time.Millisecond), Native: &apppb.BridgeNative{Data: []byte("synthetic"), Mac: make([]byte, 32)}}
+		if err := store.save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("other", 0)
+	for i := range maxSessionNative + 1 {
+		save("busy", i)
+	}
+	if store.get(thread("busy", 0), nativeName("A")) != nil || store.get(thread("busy", 1), nativeName("A")) == nil {
+		t.Fatal("the session's least recently used thread was not the one dropped")
+	}
+	if store.get(thread("other", 0), nativeName("A")) == nil {
+		t.Fatal("another session's checkpoint was dropped")
 	}
 }
