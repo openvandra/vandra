@@ -63,6 +63,7 @@ type frame struct {
 	Event     json.RawMessage `json:"event"`
 	Message   json.RawMessage `json:"message"`
 	IsError   bool            `json:"is_error"`
+	Synthetic bool            `json:"isSynthetic"`
 	Result    string          `json:"result"`
 	Reason    string          `json:"terminal_reason"`
 	Mode      string          `json:"permissionMode"`

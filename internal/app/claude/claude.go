@@ -79,7 +79,7 @@ type Agent struct {
 	// and end with it.
 	Holds  string
 	Holder []string
-	// Engine is the parent of temporary bridge working directories.
+	// Engine holds temporary bridge runs and bounded native retry metadata.
 	Engine string
 	// engineFolders are the project folders of the folders runs work in,
 	// by how many runs work there: excluded from history before a CLI can
@@ -87,7 +87,7 @@ type Agent struct {
 	engineFolders  map[string]int
 	engineSessions map[string]bool
 	// openings are what Claude Code adds after a session's first message,
-	// by provider and model.
+	// by provider, model and request settings.
 	openings map[string]*opening
 	// windows are the engine's models' context windows, as answers said.
 	windows bridgeconv.Windows

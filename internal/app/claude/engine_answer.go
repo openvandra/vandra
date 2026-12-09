@@ -2,7 +2,10 @@ package claude
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"hash"
 	"log/slog"
 	"strings"
 	"time"
@@ -77,6 +80,14 @@ type answering struct {
 	model string
 	// failed is set once a failure was told.
 	failed bool
+	// Retry reasoning can be merged by the caller into one thinking block.
+	// Keep only its length and hash, plus the native synthetic user messages.
+	visible             bool
+	retryHash           hash.Hash
+	retryBytes          int
+	retryMessages       []json.RawMessage
+	retrySignatureHash  hash.Hash
+	retrySignatureBytes int
 }
 
 // learn keeps the context window a result says the model answering has.
@@ -127,6 +138,10 @@ type eventUsage struct {
 
 func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 	switch f.Type {
+	case "user":
+		if f.Synthetic && f.Parent == nil && a.ended == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END && !a.visible && a.retryBytes > 0 && retryMessage(f.Message) && len(a.retryMessages) < 2 {
+			a.retryMessages = append(a.retryMessages, f.Message)
+		}
 	case "stream_event":
 		return a.event(f.Event)
 	case "rate_limit_event":
@@ -195,9 +210,19 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 	}
 	switch ev.Type {
 	case "message_start":
+		if a.ended == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END && !a.visible && a.retryBytes > 0 && a.retryBytes <= 16<<20 && len(a.retryMessages) != 0 && a.r.retryOwner != nil {
+			point := retryPoint{Anchor: a.r.retryAnchor, Bytes: a.retryBytes, Thinking: hex.EncodeToString(a.retryHash.Sum(nil)), Messages: a.retryMessages}
+			if a.retrySignatureHash != nil {
+				point.SignatureBytes, point.Signature = a.retrySignatureBytes, hex.EncodeToString(a.retrySignatureHash.Sum(nil))
+			}
+			if err := a.r.retryOwner.saveRetryPoint(a.r.retryKey, point); err != nil {
+				slog.Warn("bridge retry replay not retained", "agent", "claude", "error", err)
+			}
+		}
 		// A thinking-only end_turn may be retried by Claude Code before
 		// its SDK turn ends. Keep reading; only its result confirms a final.
 		a.started, a.reason, a.ended = true, "", 0
+		a.visible = false
 		clear(a.blocks)
 		a.usage.Input, a.usage.CacheRead, a.usage.CacheWrite = 0, 0, 0
 		a.addUsage(ev.Message.Usage)
@@ -210,19 +235,31 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		}
 	case "content_block_start":
 		if ev.Block.Type == "tool_use" {
+			a.visible = true
 			a.blocks[ev.Index] = &callBlock{id: ev.Block.ID, name: ev.Block.Name}
 		}
 	case "content_block_delta":
 		switch ev.Delta.Type {
 		case "text_delta":
 			if ev.Delta.Text != "" {
+				a.visible = true
 				return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Text{Text: ev.Delta.Text}})
 			}
 		case "thinking_delta":
 			if ev.Delta.Thinking != "" {
+				if a.retryHash == nil {
+					a.retryHash = sha256.New()
+				}
+				a.retryHash.Write([]byte(ev.Delta.Thinking))
+				a.retryBytes += len(ev.Delta.Thinking)
 				return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Thinking{Thinking: &apppb.BridgeThinking{Text: ev.Delta.Thinking}}})
 			}
 		case "signature_delta":
+			if a.retrySignatureHash == nil {
+				a.retrySignatureHash = sha256.New()
+			}
+			a.retrySignatureHash.Write([]byte(ev.Delta.Signature))
+			a.retrySignatureBytes += len(ev.Delta.Signature)
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Thinking{Thinking: &apppb.BridgeThinking{Signature: ev.Delta.Signature}}})
 		case "input_json_delta":
 			if b := a.blocks[ev.Index]; b != nil && !b.long {

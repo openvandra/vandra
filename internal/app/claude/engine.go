@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -97,6 +98,10 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, turn *apppb.BridgeTurn, settings string, input bridgeconv.Input, send func(*apppb.BridgeEvent) error) error {
 	ok := false
 	defer func() { a.bridgeRuns().Release(r, ok) }()
+	r.retryAnchor = retryDigest(turn.GetItems())
+	if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
+		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude", "error", err)
+	}
 	if r.settings != settings {
 		if err := r.grow(ctx, turn, settings); err != nil {
 			return err
@@ -164,7 +169,7 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, a
 	args := []string{
 		"--print", "--verbose",
 		"--input-format", "stream-json", "--output-format", "stream-json",
-		"--include-partial-messages",
+		"--include-partial-messages", "--replay-user-messages",
 		// No tool of its own: every call is the requester's, through MCP.
 		"--tools", "", "--strict-mcp-config",
 		"--safe-mode", "--setting-sources", "", "--disable-slash-commands",

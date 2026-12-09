@@ -30,6 +30,9 @@ type run struct {
 	stopServing   func()
 	cancel        context.CancelFunc
 	closeOnce     sync.Once
+	retryOwner    *Agent
+	retryKey      string
+	retryAnchor   string
 
 	// settings digests how it was started to answer; model is the one it
 	// was asked to answer with, "" for Claude Code's choice, whose window
@@ -89,7 +92,7 @@ func (r *run) Close()                         { r.close() }
 
 func (r *run) close() {
 	r.closeOnce.Do(func() {
-		// Nothing of the run outlives it: its requests say the conversation.
+		// Only bounded retry metadata outlives the run; requests say the history.
 		if r.p != nil {
 			r.cancel()
 			r.stopListening()

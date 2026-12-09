@@ -24,6 +24,8 @@ const goOn = "Continue from the tool results above."
 // a run alive in it, a session of its own.
 func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string) (*run, bridgeconv.Input, error) {
 	r := &run{model: model, windows: &a.windows, settings: settings}
+	r.retryOwner = a
+	r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
 	fail := func(err error) (*run, bridgeconv.Input, error) {
 		r.close()
 		return nil, bridgeconv.Input{}, err
@@ -76,7 +78,7 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 		if o != nil && o.model != "" {
 			transcriptModel = o.model
 		}
-		data := transcript(transcriptOf{history: history, session: r.claude, work: r.work, opening: o,
+		data := transcript(transcriptOf{history: history, session: r.claude, work: r.work, opening: o, retries: a.retryPoints(r.retryKey),
 			name: engineToolName, model: transcriptModel, day: today()})
 		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)

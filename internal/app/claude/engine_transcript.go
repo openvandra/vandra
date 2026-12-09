@@ -2,6 +2,8 @@ package claude
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -14,7 +16,7 @@ import (
 // Claude Code takes a conversation's history only by resuming a
 // transcript of it. A run that goes on from no run of its conversation
 // starts from one written from the request's own history: the engine's own
-// file, written anew each time, the same request giving the same bytes, of
+// file, written anew from the request and retained native retry metadata, of
 // the entries Claude Code writes itself for such a conversation, each as
 // Claude Code writes it, as it sends the model what its transcript holds:
 // the messages, what it adds after a session's first message (opening),
@@ -29,9 +31,10 @@ type transcriptOf struct {
 	history       []*apppb.BridgeItem
 	session, work string
 	opening       *opening
+	retries       []retryPoint
 	// name is the name the engine offers a requester's tool under; model
-	// the one its messages say they are of. Thinking is written as the
-	// request has it.
+	// the one its messages say they are of. Only verified reasoning prefixes
+	// discarded by native retries are omitted.
 	name  func(string) string
 	model string
 	// day is the date Claude Code says it is, as the opening tells it.
@@ -47,19 +50,35 @@ func transcript(t transcriptOf) []byte {
 	var extra []string
 	var images []*apppb.BridgeImage
 	var calls []string
+	historyHash := sha256.New()
+	var anchor string
 	flush := func() {
 		switch {
 		case len(said) != 0:
+			for _, point := range t.retries {
+				if point.Anchor != anchor {
+					continue
+				}
+				if kept, ok := retrySaid(said, point); ok {
+					said = kept
+					for _, message := range point.Messages {
+						w.entry("user", map[string]any{"isMeta": true, "turnCompanion": true}, message)
+					}
+				}
+				break
+			}
 			calls = nil
 			for _, block := range said {
 				if call, ok := block.(toolUse); ok {
 					calls = append(calls, call.ID)
 				}
 			}
-			w.entry("assistant", map[string]any{}, assistantMessage{
-				ID: "msg_" + w.id("message")[:8], Type: "message", Role: "assistant", Model: t.model,
-				Content: said, Usage: map[string]int{"input_tokens": 0, "output_tokens": 0},
-			})
+			if len(said) != 0 {
+				w.entry("assistant", map[string]any{}, assistantMessage{
+					ID: "msg_" + w.id("message")[:8], Type: "message", Role: "assistant", Model: t.model,
+					Content: said, Usage: map[string]int{"input_tokens": 0, "output_tokens": 0},
+				})
+			}
 			said = nil
 		case len(results) != 0:
 			// Live MCP results follow call order, regardless of the order
@@ -90,6 +109,13 @@ func transcript(t transcriptOf) []byte {
 		}
 	}
 	for _, it := range t.history {
+		if len(said) == 0 {
+			switch it.GetKind().(type) {
+			case *apppb.BridgeItem_Thinking, *apppb.BridgeItem_Assistant, *apppb.BridgeItem_Call:
+				anchor = hex.EncodeToString(historyHash.Sum(nil))
+			}
+		}
+		retryItem(historyHash, it)
 		switch k := it.GetKind().(type) {
 		case *apppb.BridgeItem_User:
 			if len(results) != 0 {
