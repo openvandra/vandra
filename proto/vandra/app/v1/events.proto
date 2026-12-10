@@ -10,7 +10,7 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 // appended to the Node's feed "events" in the transaction of the change
 // it reports, so none is lost and their order is the state's. They are
 // for reacting to changes; what things are now is read from the
-// collections, never rebuilt from events. The feed keeps a week of
+// collections, never rebuilt from events. The feed keeps a day of
 // events, at most 100000; its members follow it.
 
 // Event is one thing that happened. type names its payload:

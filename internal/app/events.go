@@ -14,11 +14,12 @@ import (
 const eventsFeed = "events"
 
 // eventRetention bounds the log: events older than age go, and past
-// entries the oldest go first.
+// entries the oldest go first (keywire's state.Feed bounds by age and
+// entry count rather than bytes).
 var eventRetention = struct {
 	age     time.Duration
 	entries int
-}{age: 7 * 24 * time.Hour, entries: 100_000}
+}{age: 24 * time.Hour, entries: 100_000}
 
 // Feeds declares the Node's feeds.
 func (a *App) Feeds() []state.Feed {
