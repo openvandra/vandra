@@ -10,10 +10,10 @@ import (
 )
 
 // Levels are Claude Code's permission modes, by the names it reports them
-// under; the first is the default.
+// under, from least risky to most risky.
 var levels = []*apppb.PermissionLevel{
-	{Id: "default", Label: "Ask", Description: "Asks before editing files or running commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
 	{Id: "plan", Label: "Plan", Description: "Reads and plans; changes nothing until a plan is approved", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+	{Id: "default", Label: "Ask", Description: "Asks before editing files or running commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK, Default: true},
 	{Id: "acceptEdits", Label: "Accept edits", Description: "Edits files without asking; asks before running commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 	{Id: "bypassPermissions", Label: "Full access", Description: "Does anything without asking", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL},
 }
@@ -23,7 +23,7 @@ func (*Agent) Permissions() []*apppb.PermissionLevel { return levels }
 // mode is the permission mode s is to run in.
 func mode(s app.SessionRef) string {
 	if s.Permission == "" {
-		return levels[0].GetId()
+		return "default"
 	}
 	return s.Permission
 }

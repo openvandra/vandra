@@ -1,9 +1,10 @@
 import type { Agent, Provider, StartChoice } from "@vandra/app";
+import { defaultPermission } from "./draftChoices.ts";
 
 // fitChoice keeps a start's choice to what its Node offers, as the user
 // moves it to another Node or agent: the agent if the Node has it, else
 // its first; the provider if the Node has it, else the agent's own
-// sign-in, with no model; the level if the agent has it, else its first.
+// sign-in, with no model; the level if the agent has it, else its default.
 export function fitChoice(
   choice: StartChoice,
   agents: readonly Agent[],
@@ -18,7 +19,7 @@ export function fitChoice(
     next.effort = "";
   }
   if (!agent.permissions.some((l) => l.id === next.permission))
-    next.permission = agent.permissions[0]?.id ?? "";
+    next.permission = defaultPermission(agent);
   return next;
 }
 

@@ -3,12 +3,13 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { type Agent, PermissionRisk } from "@vandra/app";
 import { ComposerModePicker } from "@/components/composer-select";
 import { t } from "../shared/messages.ts";
+import { defaultPermission } from "./draftChoices.ts";
 
 export const levelIcon = <HugeiconsIcon icon={Shield01Icon} strokeWidth={2} />;
 
 // levelOf is the level a session runs at: the one picked, else the
-// agent's first.
-const levelOf = (agent: Agent, value: string) => value || (agent.permissions[0]?.id ?? "");
+// agent's default.
+const levelOf = (agent: Agent, value: string) => value || defaultPermission(agent);
 
 // levelName names the level a session runs at.
 export function levelName(agent: Agent, value: string): string {

@@ -338,7 +338,7 @@ func risk(agent Agent, level string) apppb.PermissionRisk {
 		return dangerousRisk
 	}
 	if level == "" {
-		return levels[0].GetRisk()
+		level = defaultLevel(agent)
 	}
 	for _, l := range levels {
 		if l.GetId() == level {
@@ -350,11 +350,12 @@ func risk(agent Agent, level string) apppb.PermissionRisk {
 
 // startLevel is the level a session starts at when none is asked for:
 // as near its starter's as its agent has, the riskiest of its agent's
-// levels within limit (the first listed of equals), else its safest.
+// levels within limit (the last listed of equals, as levels run from
+// least to most risky), else its safest.
 func startLevel(agent Agent, limit apppb.PermissionRisk) string {
 	best, r := "", apppb.PermissionRisk_PERMISSION_RISK_UNSPECIFIED
 	for _, l := range agent.Permissions() {
-		if l.GetRisk() <= limit && l.GetRisk() > r {
+		if l.GetRisk() <= limit && l.GetRisk() >= r {
 			best, r = l.GetId(), l.GetRisk()
 		}
 	}

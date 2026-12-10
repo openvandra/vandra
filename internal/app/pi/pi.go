@@ -177,9 +177,9 @@ const (
 // Permissions are held by Vandra's extension, as pi itself asks for none.
 func (*Agent) Permissions() []*apppb.PermissionLevel {
 	return []*apppb.PermissionLevel{
-		{Id: levelAsk, Label: "Ask", Description: "Asks before running commands or changing files", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
-		{Id: levelAutoEdit, Label: "Auto-edit", Description: "Changes files in the project without asking; asks before running commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 		{Id: levelReadOnly, Label: "Read only", Description: "Reads and searches; runs and changes nothing", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+		{Id: levelAsk, Label: "Ask", Description: "Asks before running commands or changing files", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK, Default: true},
+		{Id: levelAutoEdit, Label: "Auto-edit", Description: "Changes files in the project without asking; asks before running commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 		{Id: levelFull, Label: "Full access", Description: "Runs commands and changes files without asking", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL},
 	}
 }

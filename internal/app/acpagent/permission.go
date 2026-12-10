@@ -14,6 +14,15 @@ import (
 
 var errNoTurn = errors.New("the session is not running a turn")
 
+func (a *Agent) defaultPermission() string {
+	for _, l := range a.Levels {
+		if l.GetDefault() {
+			return l.GetId()
+		}
+	}
+	return a.Levels[0].GetId()
+}
+
 // SetPermission puts s's level in force within the turn its session is
 // running: the agent takes a mode between its steps, as it does at a
 // turn's start, so a person who allows more mid-turn is not asked again.

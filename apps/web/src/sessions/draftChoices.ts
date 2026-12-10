@@ -79,9 +79,14 @@ export function draftChoices(
     provider: providerKey,
     model,
     effort: models.find((m) => m.id === model)?.efforts.some((e) => e.id === effort) ? effort : "",
-    permission:
-      agent.permissions.find((p) => p.id === permission)?.id ?? agent.permissions[0]?.id ?? "",
+    permission: agent.permissions.find((p) => p.id === permission)?.id ?? defaultPermission(agent),
   };
+}
+
+// defaultPermission is the level a new session starts at: the one marked
+// default, else the agent's first.
+export function defaultPermission(agent: Agent): string {
+  return agent.permissions.find((p) => p.default)?.id ?? agent.permissions[0]?.id ?? "";
 }
 
 export function changeDraftChoice(

@@ -129,3 +129,26 @@ func TestDangerousApprovesWhatIsAlreadyWaiting(t *testing.T) {
 	f.must("request.answer", answers(r.GetId(), "", reply("db", "SQLite"), reply("extras", "Docs")))
 	f.waitIdle(sid)
 }
+
+// Levels run least-risky first: defaultLevel chooses the one marked default,
+// and riskiest / startLevel pick the last (strongest) of equal-risk levels.
+func TestDefaultAndRiskiestFollowOrderedLevels(t *testing.T) {
+	a := levelled{levels: []*apppb.PermissionLevel{
+		{Id: "plan", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+		{Id: "default", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK, Default: true},
+		{Id: "accept-edits", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
+		{Id: "auto", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
+	}}
+	if got := defaultLevel(a); got != "default" {
+		t.Errorf("defaultLevel = %q, want default", got)
+	}
+	if got := risk(a, ""); got != apppb.PermissionRisk_PERMISSION_RISK_ASK {
+		t.Errorf("risk(empty) = %v, want ASK", got)
+	}
+	if got := riskiest(a); got != "auto" {
+		t.Errorf("riskiest = %q, want auto", got)
+	}
+	if got := startLevel(a, apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT); got != "auto" {
+		t.Errorf("startLevel(AUTO_EDIT) = %q, want auto", got)
+	}
+}

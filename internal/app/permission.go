@@ -39,7 +39,13 @@ func noLevel(name string, agent Agent, level string) error {
 }
 
 func defaultLevel(agent Agent) string {
-	if ls := agent.Permissions(); len(ls) > 0 {
+	ls := agent.Permissions()
+	for _, l := range ls {
+		if l.GetDefault() {
+			return l.GetId()
+		}
+	}
+	if len(ls) > 0 {
 		return ls[0].GetId()
 	}
 	return ""

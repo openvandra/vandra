@@ -181,3 +181,21 @@ it("keeps a bridge's engine default rather than naming one of the agent's", () =
     draftChoices(agents, [bridge], [], { agent: "codex", provider: "there", model: "" }),
   ).toMatchObject({ provider: "there", model: "" });
 });
+
+it("uses the level marked default rather than the first level", () => {
+  const ordered = [
+    create(AgentSchema, {
+      id: "agy-acp",
+      permissions: [
+        { id: "plan" },
+        { id: "default", default: true },
+        { id: "accept-edits" },
+        { id: "auto" },
+      ],
+    }),
+  ];
+  expect(draftChoices(ordered, [], [])).toMatchObject({ permission: "default" });
+  expect(draftChoices(ordered, [], [], { permission: "gone" })).toMatchObject({
+    permission: "default",
+  });
+});

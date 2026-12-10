@@ -4793,7 +4793,10 @@ type PermissionLevel struct {
 	Label       string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	// risk is a hint for showing the level, not a guarantee.
-	Risk          PermissionRisk `protobuf:"varint,4,opt,name=risk,proto3,enum=vandra.app.v1.PermissionRisk" json:"risk,omitempty"`
+	Risk PermissionRisk `protobuf:"varint,4,opt,name=risk,proto3,enum=vandra.app.v1.PermissionRisk" json:"risk,omitempty"`
+	// default marks the level a new session starts at when none is chosen.
+	// When no level sets it, the first level is the default.
+	Default       bool `protobuf:"varint,5,opt,name=default,proto3" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4854,6 +4857,13 @@ func (x *PermissionLevel) GetRisk() PermissionRisk {
 		return x.Risk
 	}
 	return PermissionRisk_PERMISSION_RISK_UNSPECIFIED
+}
+
+func (x *PermissionLevel) GetDefault() bool {
+	if x != nil {
+		return x.Default
+	}
+	return false
 }
 
 // Collection "usage" holds what each session's models used, by "<agent
@@ -22028,12 +22038,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06Effort\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\x8c\x01\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xa6\x01\n" +
 	"\x0fPermissionLevel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x121\n" +
-	"\x04risk\x18\x04 \x01(\x0e2\x1d.vandra.app.v1.PermissionRiskR\x04risk\"\xe8\x01\n" +
+	"\x04risk\x18\x04 \x01(\x0e2\x1d.vandra.app.v1.PermissionRiskR\x04risk\x12\x18\n" +
+	"\adefault\x18\x05 \x01(\bR\adefault\"\xe8\x01\n" +
 	"\fSessionUsage\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06native\x18\x02 \x01(\tR\x06native\x12\x10\n" +

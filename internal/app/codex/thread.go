@@ -36,8 +36,8 @@ var codexLevels = map[string]level{
 }
 
 var levels = []*apppb.PermissionLevel{
-	{Id: "workspace", Label: "Workspace", Description: "Edits within the session's folder without asking; asks to go further, and has no network", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 	{Id: "read-only", Label: "Read only", Description: "Reads without asking; asks before changing anything", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+	{Id: "workspace", Label: "Workspace", Description: "Edits within the session's folder without asking; asks to go further, and has no network", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT, Default: true},
 	{Id: "full", Label: "Full access", Description: "Does anything, anywhere, without asking", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL},
 }
 
@@ -46,7 +46,7 @@ func (*Agent) Permissions() []*apppb.PermissionLevel { return levels }
 // levelOf is s's level id.
 func levelOf(s app.SessionRef) string {
 	if s.Permission == "" {
-		return levels[0].GetId()
+		return "workspace"
 	}
 	return s.Permission
 }

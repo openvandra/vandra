@@ -219,7 +219,7 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 	if account, r, err := p.Account(ctx(t)); err != nil || account.GetLabel() == "" || !r.GetRestricted() || !slices.Equal(r.GetAllowed(), []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON, apppb.AgentUse_AGENT_USE_AGENT, apppb.AgentUse_AGENT_USE_SCHEDULED}) {
 		t.Fatalf("account %v, restrictions %v, %v", account, r, err)
 	}
-	if levels := p.Permissions(); len(levels) != 4 || levels[0].GetId() != "default" {
+	if levels := p.Permissions(); len(levels) != 4 || levels[0].GetId() != "plan" || !levels[1].GetDefault() || levels[1].GetId() != "default" {
 		t.Fatalf("levels %v", levels)
 	}
 	out := &output{}

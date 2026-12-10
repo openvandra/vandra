@@ -67,14 +67,15 @@ type Agent struct {
 	tier Tier
 }
 
-// The levels agy runs sessions at, each one of its modes by the same id.
-// Auto comes before accept-edits, which it does more than, as the first
-// listed of equal risk is what a session started within that risk gets.
+// The levels agy runs sessions at, each one of its modes by the same id,
+// from least risky to most risky. Accept edits comes before auto so auto
+// (which also runs safe commands) is the last of equal risk and chosen
+// for auto-edit and Dangerous.
 var levels = []*apppb.PermissionLevel{
-	{Id: "default", Label: "Default", Description: "Asks before edits and commands, as agy's settings say", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
-	{Id: "auto", Label: "Auto", Description: "Edits and runs safe commands without asking; asks before irreversible actions", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
-	{Id: "accept-edits", Label: "Accept edits", Description: "Edits files in the workspace without asking", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 	{Id: "plan", Label: "Plan", Description: "Plans before doing anything", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+	{Id: "default", Label: "Default", Description: "Asks before edits and commands, as agy's settings say", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK, Default: true},
+	{Id: "accept-edits", Label: "Accept edits", Description: "Edits files in the workspace without asking", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
+	{Id: "auto", Label: "Auto", Description: "Edits and runs safe commands without asking; asks before irreversible actions", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 }
 
 // New prepares the plugin without starting agy.

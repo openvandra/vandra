@@ -704,6 +704,9 @@ message PermissionLevel {
   string description = 3;
   // risk is a hint for showing the level, not a guarantee.
   PermissionRisk risk = 4;
+  // default marks the level a new session starts at when none is chosen.
+  // When no level sets it, the first level is the default.
+  bool default = 5;
 }
 
 enum PermissionRisk {

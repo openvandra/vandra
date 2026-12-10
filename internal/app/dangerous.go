@@ -31,11 +31,12 @@ func levelsOf(agent Agent) []*apppb.PermissionLevel {
 	return append(slices.Clip(own), dangerousLevel)
 }
 
-// riskiest is agent's own riskiest level, the first listed of equals.
+// riskiest is agent's own riskiest level, the last listed of equals
+// (as levels run from least to most risky).
 func riskiest(agent Agent) string {
 	best, r := "", apppb.PermissionRisk_PERMISSION_RISK_UNSPECIFIED-1
 	for _, l := range agent.Permissions() {
-		if l.GetRisk() > r {
+		if l.GetRisk() >= r {
 			best, r = l.GetId(), l.GetRisk()
 		}
 	}

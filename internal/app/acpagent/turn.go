@@ -268,7 +268,7 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if len(a.Levels) > 0 {
 		level := s.Permission
 		if level == "" {
-			level = a.Levels[0].GetId()
+			level = a.defaultPermission()
 		}
 		mode, ok := a.Modes[level]
 		if !ok {
