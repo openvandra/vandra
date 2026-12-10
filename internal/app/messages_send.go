@@ -72,9 +72,25 @@ func (a *App) post(ctx context.Context, o outgoing) (*apppb.Message, error) {
 	if full {
 		return nil, &state.Rejection{Code: "busy", Message: "too many messages wait for their Nodes"}
 	}
-	if err := a.update(ctx, func(tx state.Tx) error { return a.saveMessage(tx, m) }); err != nil {
+	var existing *apppb.Message
+	if err := a.update(ctx, func(tx state.Tx) error {
+		if got, ok, err := loadMessage(tx, m.GetId()); err != nil {
+			return err
+		} else if ok {
+			existing = got
+			return nil
+		}
+		return a.saveMessage(tx, m)
+	}); err != nil {
 		a.dequeue(m.GetId())
 		return nil, err
+	}
+	if existing != nil {
+		if existing.GetStatus() != apppb.MessageStatus_MESSAGE_STATUS_QUEUED {
+			a.dequeue(existing.GetId())
+			return existing, nil
+		}
+		return a.deliverOut(ctx, existing.GetId())
 	}
 	a.pend(m)
 	return a.deliverOut(ctx, m.GetId())

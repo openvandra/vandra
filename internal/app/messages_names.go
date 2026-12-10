@@ -27,6 +27,19 @@ func deviceSenderID(key keywire.Key) uri.ID {
 	return id
 }
 
+// deviceMessageIDForCommand derives a deterministic message id from a device's
+// command key so a resend after a timeout or crash finds the existing message
+// instead of posting a second one.
+func deviceMessageIDForCommand(peer keywire.Key, cmdID [16]byte) string {
+	h := sha256.New()
+	h.Write([]byte("vandra device message\x00"))
+	h.Write(peer[:])
+	h.Write(cmdID[:])
+	var id uri.ID
+	copy(id[:], h.Sum(nil))
+	return id.String()
+}
+
 func deviceOwner(id uri.ID) string { return deviceSenderPrefix + id.String() }
 
 func deviceOwnerID(owner string) (uri.ID, bool) {

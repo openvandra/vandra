@@ -118,28 +118,57 @@ func (a *App) deliverHandler(ctx context.Context, call state.UnlockedCall) error
 	if !device(call.Peer) {
 		return &state.Rejection{Code: "forbidden", Message: "only Nodes and devices send messages"}
 	}
+	b, err := a.deliverDevice(ctx, call.Peer, call.ID, call.Payload)
+	if err != nil {
+		return err
+	}
+	return setUnlockedResult(call, b)
+}
+
+func (a *App) deliverDevice(ctx context.Context, peer keywire.Peer, cmdID [16]byte, payload []byte) ([]byte, error) {
 	var q apppb.SendSessionMessage
-	if err := proto.Unmarshal(call.Payload, &q); err != nil {
-		return invalid("malformed message.send")
+	if err := proto.Unmarshal(payload, &q); err != nil {
+		return nil, invalid("malformed message.send")
 	}
 	if q.GetTo() == "" {
-		return invalid("recipient uri required")
+		return nil, invalid("recipient uri required")
 	}
 	if q.GetText() == "" {
-		return invalid("message text required")
+		return nil, invalid("message text required")
 	}
 	kind := apppb.MessageKind_MESSAGE_KIND_MESSAGE
 	if q.GetReply() {
 		kind = apppb.MessageKind_MESSAGE_KIND_ASK
 	}
-	owner := deviceOwner(deviceSenderID(call.Peer.Key))
-	m, err := a.postSession(withActor(WithoutTx(ctx), deviceActor(call.Peer)), owner, outgoing{to: q.GetTo(), kind: kind, text: q.GetText()})
-	if err != nil {
-		return err
+	owner := deviceOwner(deviceSenderID(peer.Key))
+	msgID := deviceMessageIDForCommand(peer.Key, cmdID)
+	actCtx := withActor(WithoutTx(ctx), deviceActor(peer))
+	var existing *apppb.Message
+	if err := a.update(actCtx, func(tx state.Tx) error {
+		got, ok, err := loadMessage(tx, msgID)
+		if err != nil || !ok {
+			return err
+		}
+		existing = got
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	b, err := proto.Marshal(a.describeProto(m, q.GetReply()))
-	if err != nil {
-		return err
+	var (
+		m   *apppb.Message
+		err error
+	)
+	if existing != nil {
+		if existing.GetStatus() == apppb.MessageStatus_MESSAGE_STATUS_QUEUED {
+			m, err = a.deliverOut(actCtx, existing.GetId())
+		} else {
+			m = existing
+		}
+	} else {
+		m, err = a.postSession(actCtx, owner, outgoing{id: msgID, to: q.GetTo(), kind: kind, text: q.GetText()})
 	}
-	return setUnlockedResult(call, b)
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(a.describeProto(m, q.GetReply()))
 }

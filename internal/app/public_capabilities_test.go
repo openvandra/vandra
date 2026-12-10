@@ -238,6 +238,47 @@ func TestMessageSendAndWaitPublicCommands(t *testing.T) {
 	}
 }
 
+// Rerunning device message.send under the same command key (e.g. after a
+// timeout or crash before the outcome was recorded) must return the existing
+// message instead of posting a second one.
+func TestDeviceMessageSendIdempotentByCommandKey(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	payload, _ := proto.Marshal(&apppb.SendSessionMessage{
+		To:   f.app.sessionURI(sidB),
+		Text: "deliver once",
+	})
+	peer := keywire.Peer{Role: keywire.RoleMember, Key: keywire.Key{42}}
+	cmdID := [16]byte{21, 22, 23}
+
+	firstBytes, err := f.app.deliverDevice(ctx, peer, cmdID, payload)
+	if err != nil {
+		t.Fatalf("first deliverDevice: %v", err)
+	}
+	secondBytes, err := f.app.deliverDevice(ctx, peer, cmdID, payload)
+	if err != nil {
+		t.Fatalf("second deliverDevice: %v", err)
+	}
+	var res1, res2 apppb.MessageResult
+	if err := proto.Unmarshal(firstBytes, &res1); err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(secondBytes, &res2); err != nil {
+		t.Fatal(err)
+	}
+	if res1.GetMessage() == "" || res1.GetMessage() != res2.GetMessage() {
+		t.Fatalf("message URI changed on rerun: %q vs %q", res1.GetMessage(), res2.GetMessage())
+	}
+	if got := len(f.rows(messages)); got != 1 {
+		t.Fatalf("stored messages = %d, want 1", got)
+	}
+	if got := len(f.rows(inbox)); got != 1 {
+		t.Fatalf("delivered inbox rows = %d, want 1", got)
+	}
+}
+
 func connectTwoMemberClients(t *testing.T, f *fixture) (*state.Client, *state.Client) {
 	t.Helper()
 	p := newNodePair(t)
