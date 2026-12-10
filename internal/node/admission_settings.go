@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/admission"
 	"github.com/Bowl42/vandra/internal/app"
 )
@@ -94,14 +95,14 @@ func (a *admissionSettings) ConfigureAdmission(ctx context.Context, id string, e
 	defer a.mu.Unlock()
 	p := a.plugins[id]
 	if p == nil || id == "password" {
-		return app.AdmissionInfo{}, errors.New("admission plugin unavailable")
+		return app.AdmissionInfo{}, &state.Rejection{Code: "unavailable", Message: "admission plugin unavailable"}
 	}
 	a.ready[id] = false
 	p.InvalidateConfiguration()
 	fail := func(err error) (app.AdmissionInfo, error) { return a.info(id), err }
 	var v map[string]any
 	if len(values) > 6000 || json.Unmarshal(values, &v) != nil {
-		return fail(admission.ErrConfiguration)
+		return fail(&state.Rejection{Code: "invalid", Message: admission.ErrConfiguration.Error()})
 	}
 	schema, _ := admission.DecodeSchema(p.Identity().Config)
 	q := admission.Configuration{Values: v, Secrets: secrets}
@@ -109,7 +110,7 @@ func (a *admissionSettings) ConfigureAdmission(ctx context.Context, id string, e
 	configure := enabled || len(v) > 0 || len(secrets) > 0
 	if configure {
 		if err := schema.Validate(q); err != nil {
-			return fail(err)
+			return fail(&state.Rejection{Code: "invalid", Message: err.Error()})
 		}
 	}
 	next := make(map[string]admissionStored, len(a.stored))

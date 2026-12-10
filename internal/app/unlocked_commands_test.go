@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -96,20 +97,24 @@ func TestUnlockedCommandDoesNotBlockConcurrentStateWrites(t *testing.T) {
 
 type failingAdmission struct {
 	calls atomic.Int32
+	err   error
 }
 
 func (a *failingAdmission) ConfigureAdmission(_ context.Context, id string, enabled bool, _ []byte, _ map[string]string) (AdmissionInfo, error) {
 	a.calls.Add(1)
-	return AdmissionInfo{ID: id, Name: "Synthetic", Enabled: enabled, Active: false}, errors.New("plugin failed to start")
+	if a.err != nil {
+		return AdmissionInfo{ID: id, Name: "Synthetic", Enabled: enabled, Active: false}, a.err
+	}
+	return AdmissionInfo{ID: id, Name: "Synthetic", Enabled: enabled, Active: true}, nil
 }
 
 func (a *failingAdmission) AdmissionInfos() []AdmissionInfo { return nil }
 
-// When admission.configure runs unlocked and rejects after updating plugin
-// health, the published AdmissionInfo must survive the rejection, while an
-// unauthorized caller must trigger no ConfigureAdmission call or write.
-func TestAdmissionConfigureRefusalPreservesPublishedState(t *testing.T) {
-	adm := &failingAdmission{}
+// When admission.configure hits a plugin internal error or busy lock, it must
+// return a plain error (not a recorded *state.Rejection) so a resend reruns,
+// while any updated AdmissionInfo still persists.
+func TestAdmissionConfigureTransientFailurePreservesStateAndReruns(t *testing.T) {
+	adm := &failingAdmission{err: errors.New("plugin failed to start")}
 	devs := newFakeDevices()
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
 		a.Admission = adm
@@ -120,14 +125,18 @@ func TestAdmissionConfigureRefusalPreservesPublishedState(t *testing.T) {
 	defer cancel()
 
 	args, _ := proto.Marshal(&apppb.ConfigureAdmission{Id: "tailscale", Enabled: true})
-	_, err := cl.CommandResult(ctx, [16]byte{9, 1}, "admission.configure", args)
+	cmdID := [16]byte{9, 1}
+	_, err := cl.CommandResult(ctx, cmdID, "admission.configure", args)
+	if err == nil {
+		t.Fatal("expected admission.configure error")
+	}
 	var rej *state.Rejection
-	if !errors.As(err, &rej) || rej.Code != "invalid" {
-		t.Fatalf("admission.configure err = %v, want invalid rejection", err)
+	if errors.As(err, &rej) {
+		t.Fatalf("plugin internal error recorded rejection %v; must stay transient", rej)
 	}
 	raw, ok := f.rows(admissionName)["tailscale"]
 	if !ok {
-		t.Fatal("admission row was discarded on refusal")
+		t.Fatal("admission row was discarded on failure")
 	}
 	var saved apppb.AdmissionSettings
 	if err := proto.Unmarshal(raw, &saved); err != nil {
@@ -135,6 +144,64 @@ func TestAdmissionConfigureRefusalPreservesPublishedState(t *testing.T) {
 	}
 	if !saved.GetEnabled() || saved.GetActive() || saved.GetName() != "Synthetic" {
 		t.Fatalf("saved admission = %+v", &saved)
+	}
+
+	// Concurrent TryLock contention must also return a plain error.
+	f.app.admissionMu.Lock()
+	_, busyErr := cl.CommandResult(ctx, [16]byte{9, 2}, "admission.configure", args)
+	f.app.admissionMu.Unlock()
+	if busyErr == nil || errors.As(busyErr, &rej) {
+		t.Fatalf("admission busy err = %v, want non-rejection error", busyErr)
+	}
+
+	// Once the plugin recovers, resending under the SAME command key reruns and succeeds.
+	adm.err = nil
+	if _, err := cl.CommandResult(ctx, cmdID, "admission.configure", args); err != nil {
+		t.Fatalf("admission.configure resend: %v", err)
+	}
+	if got := adm.calls.Load(); got != 2 {
+		t.Fatalf("ConfigureAdmission calls = %d, want 2", got)
+	}
+}
+
+// A transient Cloudflare network failure on disconnect must return a plain
+// error so a resend under the same command key retries and succeeds.
+func TestCloudflareDisconnectNetworkFailureRerunsOnResend(t *testing.T) {
+	fake := &fakeDeployer{fail: errors.New("network timeout")}
+	r := &testRelays{}
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.Relays = r
+		a.Nodes = &testNodes{network: keywire.NetworkID{0xab, 0xcd}, self: keywire.NodeID{1}, down: true}
+		a.Cloudflare = fake
+		a.CloudflareFile = t.TempDir() + "/cf.json"
+		a.cf.jobs = make(chan cloudflareJob, 1)
+		a.cf.poke = make(chan struct{}, 1)
+	})
+	keepToken(t, f.app)
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	args, _ := proto.Marshal(&apppb.DisconnectCloudflare{DeleteWorker: true})
+	cmdID := [16]byte{9, 3}
+	_, err := cl.CommandResult(ctx, cmdID, disconnectCloudflareQuery, args)
+	if err == nil {
+		t.Fatal("expected disconnect error on network failure")
+	}
+	var rej *state.Rejection
+	if errors.As(err, &rej) {
+		t.Fatalf("network disconnect failure recorded rejection %v; must stay transient", rej)
+	}
+
+	fake.mu.Lock()
+	fake.fail = nil
+	fake.mu.Unlock()
+
+	if _, err := cl.CommandResult(ctx, cmdID, disconnectCloudflareQuery, args); err != nil {
+		t.Fatalf("disconnect resend after network recovery: %v", err)
+	}
+	if f.app.heldCloudflare().live() {
+		t.Fatal("Cloudflare token was not forgotten after disconnect resend")
 	}
 }
 

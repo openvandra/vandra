@@ -47,7 +47,7 @@ func (q cloudflareConnector) Query(ctx context.Context, peer keywire.Peer, args 
 		return nil, invalid("the relay list is full")
 	}
 	if !a.cf.claim() {
-		return nil, &state.Rejection{Code: "busy", Message: "a relay Worker deploy is under way"}
+		return nil, errors.New("a relay Worker deploy is under way")
 	}
 	account := m.GetAccount()
 	if account == "" {
@@ -121,7 +121,7 @@ func (q cloudflareDisconnector) Query(ctx context.Context, peer keywire.Peer, ar
 		return nil, &state.Rejection{Code: "unavailable", Message: "this Node holds no Cloudflare token"}
 	}
 	if !a.cf.claim() {
-		return nil, &state.Rejection{Code: "busy", Message: "a relay Worker deploy is under way"}
+		return nil, errors.New("a relay Worker deploy is under way")
 	}
 	held := a.heldCloudflare()
 	if !held.live() {
@@ -131,7 +131,15 @@ func (q cloudflareDisconnector) Query(ctx context.Context, peer keywire.Peer, ar
 	if m.GetDeleteWorker() {
 		if err := a.Cloudflare.Remove(ctx, held.Token, held.Account, held.Script); err != nil {
 			a.cf.release()
-			return nil, &state.Rejection{Code: "unavailable", Message: cloudflareProblemText(cloudflareProblem(err))}
+			p := cloudflareProblem(err)
+			switch p {
+			case apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_TOKEN,
+				apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_PERMISSION,
+				apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_NEWER:
+				return nil, &state.Rejection{Code: "unavailable", Message: cloudflareProblemText(p)}
+			default:
+				return nil, errors.New(cloudflareProblemText(p))
+			}
 		}
 	}
 	_, err := a.editRelays(func(held SharedRelays) (SharedRelays, bool, error) {
@@ -140,11 +148,11 @@ func (q cloudflareDisconnector) Query(ctx context.Context, peer keywire.Peer, ar
 	})
 	if err != nil && !errors.Is(err, ErrRelaysFixed) {
 		a.cf.release()
-		return nil, &state.Rejection{Code: "unavailable", Message: "the relay list was not changed"}
+		return nil, errors.New("the relay list was not changed")
 	}
 	if err := a.changeCloudflare(cloudflareToken{Removed: true}); err != nil {
 		a.cf.release()
-		return nil, &state.Rejection{Code: "unavailable", Message: "the Cloudflare token was not forgotten"}
+		return nil, errors.New("the Cloudflare token was not forgotten")
 	}
 	a.cf.settle(apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0)
 	return proto.Marshal(a.relaysRow(a.Relays.RelaysInfo()))

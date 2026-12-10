@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
+
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -50,7 +52,7 @@ func (h admissionSetter) Query(ctx context.Context, peer keywire.Peer, args []by
 		return nil, err
 	}
 	if !h.a.admissionMu.TryLock() {
-		return nil, busy()
+		return nil, errors.New("admission settings busy")
 	}
 	defer h.a.admissionMu.Unlock()
 	var q apppb.ConfigureAdmission
@@ -67,7 +69,7 @@ func (h admissionSetter) Query(ctx context.Context, peer keywire.Peer, args []by
 		}
 	}
 	if err != nil {
-		return nil, invalid(err.Error())
+		return nil, err
 	}
 	return proto.Marshal(admissionMessage(i))
 }
