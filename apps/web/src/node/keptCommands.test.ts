@@ -528,3 +528,17 @@ it("isolates colliding sent ids by authenticated sender and session", async () =
   expect(kept.unsent()).toEqual([]);
   kept.close();
 });
+
+it("sends a message even while device storage never answers", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubGlobal("indexedDB", { open: () => ({}) });
+  const c = client();
+  const kept = new KeptCommands("n", "device", c);
+  // Reading what was kept never ends either.
+  void kept.start(() => {});
+  void kept.command("session.send", message("hi", { sentId: "a" }));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(c.sent.map((s) => s.name)).toEqual(["session.send"]);
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});

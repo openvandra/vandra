@@ -28,6 +28,9 @@ const maxTaken = 64;
 // reload: their message then waits for the user to attach them again.
 export const maxKeptFileBytes = 64 << 20;
 
+// putWaitMs bounds a wait for storage to keep a command.
+const putWaitMs = 5000;
+
 // Upload waits, while it fails, from minUploadWaitMs doubling to
 // maxUploadWaitMs, or until the client links again.
 const minUploadWaitMs = 1000;
@@ -521,12 +524,22 @@ export class KeptCommands {
     });
   }
 
+  // #put keeps s in storage, waiting at most putWaitMs: keywire holds a
+  // command until it is kept, so storage that hangs must not hold it.
   async #put(s: Stored) {
+    if (this.#held.get(hex(s.id)) !== s || s.takenAtMs !== undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      if (this.#held.get(hex(s.id)) !== s || s.takenAtMs !== undefined) return;
-      await transaction([OUTBOX], "readwrite", (tx) => tx.objectStore(OUTBOX).put(s, hex(s.id)));
+      await Promise.race([
+        transaction([OUTBOX], "readwrite", (tx) => tx.objectStore(OUTBOX).put(s, hex(s.id))),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, putWaitMs);
+        }),
+      ]);
     } catch {
       // Held in memory still; kept again at its next change.
+    } finally {
+      clearTimeout(timer);
     }
   }
 

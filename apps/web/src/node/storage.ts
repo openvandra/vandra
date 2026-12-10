@@ -26,6 +26,9 @@ function open(): Promise<IDBDatabase> {
       resolve(req.result);
     };
     req.onerror = () => reject(req.error);
+    // Another tab holding the database open at an older version would
+    // leave this waiting for as long as that tab stays.
+    req.onblocked = () => reject(new Error("Device storage is held by another tab"));
   });
 }
 
