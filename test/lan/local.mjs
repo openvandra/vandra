@@ -195,7 +195,7 @@ try {
       await page.getByText("Vandra was not found on this computer.", { exact: true }).waitFor();
     }
     assert.equal(
-      await page.getByRole("link", { name: "No Vandra yet? Download" }).getAttribute("href"),
+      await page.getByRole("link", { name: "Download Vandra" }).getAttribute("href"),
       "https://vandra.live",
     );
     await delay(6000);
