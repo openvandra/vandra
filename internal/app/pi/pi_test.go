@@ -17,6 +17,7 @@ import (
 type recorder struct {
 	mu       sync.Mutex
 	live     []*apppb.Item
+	dropped  []string
 	asked    []*apppb.Request
 	bound    []string
 	applied  int
@@ -35,6 +36,11 @@ type recorder struct {
 
 func (r *recorder) Live(l app.Live) error {
 	r.mu.Lock()
+	if l.Item == nil {
+		r.dropped = append(r.dropped, l.Replaces)
+		r.mu.Unlock()
+		return nil
+	}
 	r.live = append(r.live, l.Item)
 	f := r.onLive
 	r.mu.Unlock()

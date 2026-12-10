@@ -31,6 +31,8 @@ type turn struct {
 	// path is the session's file.
 	path string
 	live streaming
+	// activity is the tools' output and the retries pi tells as it runs.
+	activity activity
 
 	readyOnce sync.Once
 	ready     chan struct{}
@@ -255,10 +257,14 @@ func (t *turn) follow(ctx context.Context, looping <-chan struct{}) error {
 
 // loop takes pi's events until it ends.
 func (t *turn) loop(ctx context.Context) {
+	tick := time.NewTicker(liveEvery)
+	defer tick.Stop()
 	for {
 		select {
 		case r := <-t.p.events:
 			t.handle(ctx, r)
+		case <-tick.C:
+			t.activity.flush(t.out)
 		case <-t.p.done:
 			for {
 				select {
@@ -279,6 +285,12 @@ func (t *turn) handle(ctx context.Context, r record) {
 		var q uiRequest
 		if json.Unmarshal(r.raw, &q) != nil {
 			return
+		}
+		var n struct {
+			Kind string `json:"notifyType"`
+		}
+		if q.Method == "notify" && q.Message != "" && json.Unmarshal(r.raw, &n) == nil {
+			notified(q, n.Kind, t.out)
 		}
 		if q.dialog() && !t.answered[q.ID] {
 			t.asks.Add(1)
@@ -323,6 +335,8 @@ func (t *turn) handle(ctx context.Context, r record) {
 		t.live.event(r, t.out)
 	case "compaction_start", "compaction_end":
 		t.compaction(r)
+	case "tool_execution_update", "tool_execution_end", "auto_retry_start", "auto_retry_end":
+		t.activity.event(r, t.out)
 	}
 }
 
