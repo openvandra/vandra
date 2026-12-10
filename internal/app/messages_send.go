@@ -128,16 +128,29 @@ func (a *App) deliverOut(ctx context.Context, id string) (*apppb.Message, error)
 		return m, err
 	}
 	target, err := a.parseIn(m.GetTo(), uri.KindSession)
+	if err != nil && (m.GetKind() == apppb.MessageKind_MESSAGE_KIND_REPLY || (m.GetKind() == apppb.MessageKind_MESSAGE_KIND_NOTICE && m.GetReplyTo() != "")) {
+		target, err = a.parseIn(m.GetTo(), uri.KindDevice)
+	}
 	if err != nil {
 		return a.conclude(ctx, id, apppb.MessageStatus_MESSAGE_STATUS_FAILED, err.Error())
 	}
 	var d *apppb.Deliver
 	if err := a.update(ctx, func(tx state.Tx) error {
-		from, err := a.party(tx, m.GetSession())
-		if err != nil {
-			return err
+		var from *apppb.MessageParty
+		if devID, ok := deviceOwnerID(m.GetSession()); ok {
+			from = &apppb.MessageParty{Uri: a.deviceURI(devID)}
+		} else {
+			var err error
+			from, err = a.party(tx, m.GetSession())
+			if err != nil {
+				return err
+			}
 		}
-		d = &apppb.Deliver{Uri: a.messageURI(m.GetSession(), id), To: target.Session.String(), Kind: m.GetKind(), Text: m.GetText(),
+		to := ""
+		if target.Kind == uri.KindSession {
+			to = target.Session.String()
+		}
+		d = &apppb.Deliver{Uri: a.messageURI(m.GetSession(), id), To: to, Kind: m.GetKind(), Text: m.GetText(),
 			ReplyTo: m.GetReplyTo(), From: from, Hops: m.GetHops()}
 		return nil
 	}); err != nil {

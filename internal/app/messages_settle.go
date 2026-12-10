@@ -23,7 +23,11 @@ func (a *App) settle(tx state.Tx, in *apppb.Inbound) error {
 	if err != nil {
 		return err
 	}
-	if !ok || m.GetKind() != apppb.MessageKind_MESSAGE_KIND_ASK || m.GetTo() != in.GetFrom().GetUri() || ask.Session.String() != m.GetSession() {
+	owner := ask.Session.String()
+	if ask.Device != (uri.ID{}) {
+		owner = deviceOwner(ask.Device)
+	}
+	if !ok || m.GetKind() != apppb.MessageKind_MESSAGE_KIND_ASK || m.GetTo() != in.GetFrom().GetUri() || owner != m.GetSession() {
 		return &state.Rejection{Code: "not_found", Message: "no such ask"}
 	}
 	if m.GetStatus() == apppb.MessageStatus_MESSAGE_STATUS_REPLIED || m.GetStatus() == apppb.MessageStatus_MESSAGE_STATUS_FAILED {
@@ -40,7 +44,7 @@ func (a *App) settle(tx state.Tx, in *apppb.Inbound) error {
 	if err := a.saveMessage(tx, m); err != nil {
 		return err
 	}
-	if m.GetTaken() {
+	if m.GetTaken() || ask.Device != (uri.ID{}) {
 		return nil
 	}
 	in.Session = m.GetSession()

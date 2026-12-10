@@ -25,12 +25,22 @@ func (a *App) accept(tx state.Tx, node keywire.NodeID, d *apppb.Deliver) error {
 	if err != nil {
 		return err
 	}
-	from, err := a.parseIn(d.GetFrom().GetUri(), uri.KindSession)
-	if err != nil {
-		return err
-	}
-	if m.Node != uri.ID(node) || from.Node != m.Node || from.Session != m.Session {
-		return &state.Rejection{Code: "forbidden", Message: "a Node delivers only what its own sessions send"}
+	if m.Device != (uri.ID{}) {
+		from, err := a.parseIn(d.GetFrom().GetUri(), uri.KindDevice)
+		if err != nil {
+			return err
+		}
+		if m.Node != uri.ID(node) || from.Node != m.Node || from.Device != m.Device {
+			return &state.Rejection{Code: "forbidden", Message: "a Node delivers only what its own devices send"}
+		}
+	} else {
+		from, err := a.parseIn(d.GetFrom().GetUri(), uri.KindSession)
+		if err != nil {
+			return err
+		}
+		if m.Node != uri.ID(node) || from.Node != m.Node || from.Session != m.Session {
+			return &state.Rejection{Code: "forbidden", Message: "a Node delivers only what its own sessions send"}
+		}
 	}
 	switch {
 	case len(d.GetText()) > maxMessageText:
@@ -92,8 +102,9 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 }
 
 // deliverHandler serves "message.send": another Node delivers a Deliver
-// payload for one of its sessions, while a member device posts a
-// SendSessionMessage from a local session and gets back a MessageResult.
+// payload for one of its sessions or devices, while a member device posts a
+// SendSessionMessage from its own authenticated device identity and gets
+// back a MessageResult.
 func (a *App) deliverHandler(ctx context.Context, call state.Call) error {
 	if call.Peer.Role == keywire.RoleOwner {
 		var d apppb.Deliver
@@ -109,23 +120,20 @@ func (a *App) deliverHandler(ctx context.Context, call state.Call) error {
 	if err := proto.Unmarshal(call.Payload, &q); err != nil {
 		return invalid("malformed message.send")
 	}
-	if !validID(q.GetSession()) {
-		return invalid("session id required")
-	}
 	if q.GetTo() == "" {
 		return invalid("recipient uri required")
 	}
 	if q.GetText() == "" {
 		return invalid("message text required")
 	}
-	if _, err := loadSession(call.Tx, q.GetSession()); err != nil {
-		return err
-	}
 	kind := apppb.MessageKind_MESSAGE_KIND_MESSAGE
 	if q.GetReply() {
 		kind = apppb.MessageKind_MESSAGE_KIND_ASK
 	}
-	m, err := a.postSession(withTx(ctx, call.Tx), q.GetSession(), outgoing{to: q.GetTo(), kind: kind, text: q.GetText()})
+	owner := deviceOwner(deviceSenderID(call.Peer.Key))
+	// Note: cross-Node delivery runs inside call.Tx for now and moves out of
+	// the write tx once out-of-tx command handlers land.
+	m, err := a.postSession(withTx(ctx, call.Tx), owner, outgoing{to: q.GetTo(), kind: kind, text: q.GetText()})
 	if err != nil {
 		return err
 	}

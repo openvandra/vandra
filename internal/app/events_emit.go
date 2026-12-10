@@ -345,17 +345,22 @@ func userMessage(tx state.Tx, s *apppb.Session, steered bool) error {
 
 // messageSettled reports outgoing message m reaching its outcome.
 func (a *App) messageSettled(tx state.Tx, m *apppb.Message) error {
-	s, err := loadSession(tx, m.GetSession())
-	if isNotFound(err) {
-		return nil
+	var e *apppb.Event
+	if _, isDev := deviceOwnerID(m.GetSession()); isDev {
+		e = &apppb.Event{}
+	} else {
+		s, err := loadSession(tx, m.GetSession())
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		e = sessionEvent(s)
 	}
-	if err != nil {
-		return err
-	}
-	e := sessionEvent(s)
 	e.Payload = &apppb.Event_MessageSettled{MessageSettled: &apppb.MessageSettled{
 		Message: a.messageURI(m.GetSession(), m.GetId()), Status: m.GetStatus(), Kind: m.GetKind()}}
-	_, err = emit(tx, e)
+	_, err := emit(tx, e)
 	return err
 }
 

@@ -13,6 +13,7 @@ type Kind uint8
 const (
 	KindNode Kind = iota + 1
 	KindSession
+	KindDevice
 	KindThread
 	KindMessage
 	KindAgent
@@ -39,6 +40,8 @@ type URI struct {
 	Node    ID
 	// Session is a session's, or the session of a thread or message.
 	Session ID
+	// Device is a member device's, or the device of a message it sent.
+	Device  ID
 	Thread  ID
 	Message ID
 	Project ID
@@ -90,6 +93,12 @@ func parseResource(net Network, segs []string) (URI, error) {
 		}
 		u.Kind = KindSession
 		return u.under(segs[2:])
+	case "devices":
+		if u.Device, err = ParseID(segs[1]); err != nil {
+			return URI{}, ErrInvalid
+		}
+		u.Kind = KindDevice
+		return u.underDevice(segs[2:])
 	case "agents":
 		if !validAgent(segs[1]) || len(segs) != 2 {
 			return URI{}, ErrInvalid
@@ -135,6 +144,25 @@ func (u URI) under(segs []string) (URI, error) {
 	return u, nil
 }
 
+// underDevice reads what follows a device.
+func (u URI) underDevice(segs []string) (URI, error) {
+	if len(segs) == 0 {
+		return u, nil
+	}
+	if len(segs) != 2 {
+		return URI{}, ErrInvalid
+	}
+	if segs[0] != "messages" {
+		return URI{}, unknownOrInvalid(segs)
+	}
+	id, err := ParseID(segs[1])
+	if err != nil {
+		return URI{}, ErrInvalid
+	}
+	u.Kind, u.Message = KindMessage, id
+	return u, nil
+}
+
 // unknownOrInvalid tells a type of thing not known apart from a malformed
 // path: the first is a lower-case word.
 func unknownOrInvalid(segs []string) error {
@@ -166,9 +194,14 @@ func (u URI) String() string {
 	switch u.Kind {
 	case KindSession:
 		return b + "/sessions/" + u.Session.String()
+	case KindDevice:
+		return b + "/devices/" + u.Device.String()
 	case KindThread:
 		return b + "/sessions/" + u.Session.String() + "/threads/" + u.Thread.String()
 	case KindMessage:
+		if u.Device != (ID{}) {
+			return b + "/devices/" + u.Device.String() + "/messages/" + u.Message.String()
+		}
 		return b + "/sessions/" + u.Session.String() + "/messages/" + u.Message.String()
 	case KindAgent:
 		return b + "/agents/" + u.Agent

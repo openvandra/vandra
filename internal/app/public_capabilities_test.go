@@ -157,30 +157,17 @@ func TestTurnShowPublicCommandAndReplay(t *testing.T) {
 
 func TestMessageSendAndWaitPublicCommands(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	cl := connectMemberClient(t, f)
+	cl1, cl2 := connectTwoMemberClients(t, f)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	// Self-messaging is rejected.
-	selfPayload, _ := proto.Marshal(&apppb.SendSessionMessage{
-		Session: sidA,
-		To:      f.app.sessionURI(sidA),
-		Text:    "hello self",
-	})
-	_, err := cl.CommandResult(ctx, [16]byte{10}, deliverCommand, selfPayload)
-	var rej *state.Rejection
-	if !errors.As(err, &rej) || rej.Code != "self" {
-		t.Fatalf("self message.send err = %v, want self rejection", err)
-	}
-
-	// Send an ask from sidA to sidB via public command "message.send".
+	// Send an ask from device 1 (its own identity, never impersonating a session) to sidB.
 	askPayload, _ := proto.Marshal(&apppb.SendSessionMessage{
-		Session: sidA,
-		To:      f.app.sessionURI(sidB),
-		Text:    "reply with pong",
-		Reply:   true,
+		To:    f.app.sessionURI(sidB),
+		Text:  "reply with pong",
+		Reply: true,
 	})
-	rawSent, err := cl.CommandResult(ctx, [16]byte{11}, deliverCommand, askPayload)
+	rawSent, err := cl1.CommandResult(ctx, [16]byte{11}, deliverCommand, askPayload)
 	if err != nil {
 		t.Fatalf("message.send: %v", err)
 	}
@@ -188,23 +175,40 @@ func TestMessageSendAndWaitPublicCommands(t *testing.T) {
 	if err := proto.Unmarshal(rawSent, &sentRes); err != nil {
 		t.Fatal(err)
 	}
-	if sentRes.GetStatus() != "working" || sentRes.GetMessage() == "" {
-		t.Fatalf("message.send result = %+v", &sentRes)
+	if sentRes.GetStatus() != "working" || !strings.Contains(sentRes.GetMessage(), "/devices/") {
+		t.Fatalf("message.send result = %+v, want working status with device message URI", &sentRes)
+	}
+	// sidA was not touched or impersonated.
+	if len(f.session(sidA).GetAsks()) != 0 {
+		t.Fatalf("sidA asks = %v, want empty", f.session(sidA).GetAsks())
 	}
 
 	// Wait for sidB to finish its turn and settle the ask.
 	f.waitIdle(sidB)
 	deadline := time.Now().Add(3 * time.Second)
 	waitPayload, _ := proto.Marshal(&apppb.WaitMessages{
-		Session:  sidA,
 		Messages: []string{sentRes.GetMessage()},
 	})
+
+	// Another member device cannot see or take device 1's ask.
+	rawOther, err := cl2.CommandResult(ctx, [16]byte{13}, waitCommand, waitPayload)
+	if err != nil {
+		t.Fatalf("other device message.wait: %v", err)
+	}
+	var otherWaited apppb.WaitedMessages
+	if err := proto.Unmarshal(rawOther, &otherWaited); err != nil {
+		t.Fatal(err)
+	}
+	if len(otherWaited.GetResults()) != 0 {
+		t.Fatalf("other device saw asks = %+v, want empty", otherWaited.GetResults())
+	}
+
 	var waited apppb.WaitedMessages
 	var firstWait []byte
 	waitCmdID := [16]byte{12}
 	for i := byte(0); ; i++ {
 		waitCmdID = [16]byte{12, i}
-		raw, err := cl.CommandResult(ctx, waitCmdID, waitCommand, waitPayload)
+		raw, err := cl1.CommandResult(ctx, waitCmdID, waitCommand, waitPayload)
 		if err != nil {
 			t.Fatalf("message.wait: %v", err)
 		}
@@ -225,13 +229,61 @@ func TestMessageSendAndWaitPublicCommands(t *testing.T) {
 		t.Fatalf("expected non-empty reply: %+v", waited.GetResults()[0])
 	}
 	// Replay of the settled message.wait command returns identical bytes.
-	replayed, err := cl.CommandResult(ctx, waitCmdID, waitCommand, waitPayload)
+	replayed, err := cl1.CommandResult(ctx, waitCmdID, waitCommand, waitPayload)
 	if err != nil {
 		t.Fatalf("message.wait replay: %v", err)
 	}
 	if !bytes.Equal(firstWait, replayed) {
 		t.Fatalf("message.wait replay mismatch")
 	}
+}
+
+func connectTwoMemberClients(t *testing.T, f *fixture) (*state.Client, *state.Client) {
+	t.Helper()
+	p := newNodePair(t)
+	node, err := keywire.New(keywire.Config{
+		Domain: Domain, App: "vandra", Network: p.network, Keypair: p.k1, Signer: p.s1, Roster: p.roster,
+		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{f.srv.Extension()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(node)
+	t.Cleanup(func() { _ = node.Close(); hs.Close() })
+	if err := p.roster.Grant(p.s1, keywire.Grant{Kind: keywire.GrantNode, Name: "one", Endpoints: []string{"ws" + strings.TrimPrefix(hs.URL, "http")}}); err != nil {
+		t.Fatal(err)
+	}
+	dial := func(name string) *state.Client {
+		mk, _ := keywire.GenerateKeypair()
+		if err := p.roster.Grant(p.s1, keywire.Grant{Kind: keywire.GrantMember, Noise: mk.Public, Name: name, Expires: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		devState, err := state.Open(t.Context(), state.Options{Store: memStore()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dev, err := keywire.New(keywire.Config{
+			Domain: Domain, App: "vandra", Network: p.network, Keypair: mk, Roster: p.roster,
+			Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{devState.Extension()},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = dev.Close() })
+		cl, err := state.NewClient(state.ForPeer(dev, p.k1.Public), state.ClientOptions{RequestTimeout: 10 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for !dev.Connected(p.k1.Public) {
+			if time.Now().After(deadline) {
+				t.Fatalf("device %s did not connect", name)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return cl
+	}
+	return dial("phone-1"), dial("phone-2")
 }
 
 func TestBrowserPublicMethodsValidationAndAccess(t *testing.T) {

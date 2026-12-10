@@ -15537,14 +15537,13 @@ func (x *Deliver) GetHops() uint32 {
 	return 0
 }
 
-// Command "message.send" from a member device posts a message from one
-// session of this Node to another session, returning a MessageResult.
+// Command "message.send" from a member device posts a message from the
+// calling device's own identity to a session, returning a MessageResult.
 type SendSessionMessage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	To            string                 `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Reply         bool                   `protobuf:"varint,4,opt,name=reply,proto3" json:"reply,omitempty"`
+	To            string                 `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Reply         bool                   `protobuf:"varint,3,opt,name=reply,proto3" json:"reply,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15577,13 +15576,6 @@ func (x *SendSessionMessage) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SendSessionMessage.ProtoReflect.Descriptor instead.
 func (*SendSessionMessage) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{173}
-}
-
-func (x *SendSessionMessage) GetSession() string {
-	if x != nil {
-		return x.Session
-	}
-	return ""
 }
 
 func (x *SendSessionMessage) GetTo() string {
@@ -15685,13 +15677,11 @@ func (x *MessageResult) GetError() string {
 	return ""
 }
 
-// Command "message.wait" checks a session's open asks (or the named ones),
-// takes any settled replies so they are not re-delivered, and returns
-// where each stands.
+// Command "message.wait" checks the calling device's open asks (or the
+// named ones), takes any settled replies, and returns where each stands.
 type WaitMessages struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	Messages      []string               `protobuf:"bytes,2,rep,name=messages,proto3" json:"messages,omitempty"`
+	Messages      []string               `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15724,13 +15714,6 @@ func (x *WaitMessages) ProtoReflect() protoreflect.Message {
 // Deprecated: Use WaitMessages.ProtoReflect.Descriptor instead.
 func (*WaitMessages) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{175}
-}
-
-func (x *WaitMessages) GetSession() string {
-	if x != nil {
-		return x.Session
-	}
-	return ""
 }
 
 func (x *WaitMessages) GetMessages() []string {
@@ -22890,21 +22873,19 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x19\n" +
 	"\breply_to\x18\x05 \x01(\tR\areplyTo\x12/\n" +
 	"\x04from\x18\x06 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\x04from\x12\x12\n" +
-	"\x04hops\x18\a \x01(\rR\x04hops\"h\n" +
-	"\x12SendSessionMessage\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\x12\x0e\n" +
-	"\x02to\x18\x02 \x01(\tR\x02to\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\x12\x14\n" +
-	"\x05reply\x18\x04 \x01(\bR\x05reply\"\xa2\x01\n" +
+	"\x04hops\x18\a \x01(\rR\x04hops\"N\n" +
+	"\x12SendSessionMessage\x12\x0e\n" +
+	"\x02to\x18\x01 \x01(\tR\x02to\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x14\n" +
+	"\x05reply\x18\x03 \x01(\bR\x05reply\"\xa2\x01\n" +
 	"\rMessageResult\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x123\n" +
 	"\x06target\x18\x03 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\x06target\x12\x14\n" +
 	"\x05reply\x18\x04 \x01(\tR\x05reply\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"D\n" +
-	"\fWaitMessages\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\x12\x1a\n" +
-	"\bmessages\x18\x02 \x03(\tR\bmessages\"H\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"*\n" +
+	"\fWaitMessages\x12\x1a\n" +
+	"\bmessages\x18\x01 \x03(\tR\bmessages\"H\n" +
 	"\x0eWaitedMessages\x126\n" +
 	"\aresults\x18\x01 \x03(\v2\x1c.vandra.app.v1.MessageResultR\aresults\"\xc9\x01\n" +
 	"\n" +

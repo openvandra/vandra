@@ -218,11 +218,13 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, s
 		if at, err = tx.FeedHead(eventsFeed); err != nil {
 			return err
 		}
-		q, err := loadQueue(tx, w.session)
-		if err != nil {
-			return err
+		if _, isDev := deviceOwnerID(w.session); !isDev {
+			q, err := loadQueue(tx, w.session)
+			if err != nil {
+				return err
+			}
+			done = len(q.index.GetOrder()) > 0
 		}
-		done = len(q.index.GetOrder()) > 0
 		for id := range w.asks {
 			m, ok, err := loadMessage(tx, id)
 			if err != nil {
@@ -277,9 +279,9 @@ func (a *App) returnTaken(ctx context.Context, w *waiter) error {
 	})
 }
 
-// postSession posts o for session, returning a *state.Rejection when refused.
+// postSession posts o for session or device owner, returning a *state.Rejection when refused.
 func (a *App) postSession(ctx context.Context, session string, o outgoing) (*apppb.Message, error) {
-	if o.to == a.sessionURI(session) {
+	if _, isDev := deviceOwnerID(session); !isDev && o.to == a.sessionURI(session) {
 		return nil, &state.Rejection{Code: "self", Message: "a session cannot message itself"}
 	}
 	if !a.sendAllowed(session) {
@@ -391,10 +393,9 @@ func (a *App) describeProto(m *apppb.Message, asked bool) *apppb.MessageResult {
 	return out
 }
 
-// messageWaiter serves command "message.wait": checks a session's open
-// asks (or the named ones), takes any settled replies atomically in the
-// command's transaction so they are not re-delivered, and returns where
-// each stands.
+// messageWaiter serves command "message.wait": checks the calling device's
+// open asks (or the named ones), takes any settled replies atomically in the
+// command's transaction, and returns where each stands.
 type messageWaiter struct{ a *App }
 
 func (h messageWaiter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
@@ -405,23 +406,15 @@ func (h messageWaiter) Query(ctx context.Context, peer keywire.Peer, args []byte
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed message.wait")
 	}
-	if !validID(q.GetSession()) {
-		return nil, invalid("session id required")
-	}
-	if err := h.a.update(ctx, func(tx state.Tx) error {
-		_, err := loadSession(tx, q.GetSession())
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	asks, err := h.a.openAsks(ctx, q.GetSession(), q.GetMessages())
+	owner := deviceOwner(deviceSenderID(peer.Key))
+	asks, err := h.a.openAsks(ctx, owner, q.GetMessages())
 	if err != nil {
 		return nil, err
 	}
 	if len(asks) == 0 {
 		return proto.Marshal(&apppb.WaitedMessages{})
 	}
-	got, _, _, err := h.a.settled(ctx, &waiter{session: q.GetSession(), asks: asks})
+	got, _, _, err := h.a.settled(ctx, &waiter{session: owner, asks: asks})
 	if err != nil {
 		return nil, err
 	}

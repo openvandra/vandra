@@ -2652,13 +2652,12 @@ message Deliver {
   uint32 hops = 7;
 }
 
-// Command "message.send" from a member device posts a message from one
-// session of this Node to another session, returning a MessageResult.
+// Command "message.send" from a member device posts a message from the
+// calling device's own identity to a session, returning a MessageResult.
 message SendSessionMessage {
-  string session = 1;
-  string to = 2;
-  string text = 3;
-  bool reply = 4;
+  string to = 1;
+  string text = 2;
+  bool reply = 3;
 }
 
 // MessageResult is the state of a session-to-session message as
@@ -2671,12 +2670,10 @@ message MessageResult {
   string error = 5;
 }
 
-// Command "message.wait" checks a session's open asks (or the named ones),
-// takes any settled replies so they are not re-delivered, and returns
-// where each stands.
+// Command "message.wait" checks the calling device's open asks (or the
+// named ones), takes any settled replies, and returns where each stands.
 message WaitMessages {
-  string session = 1;
-  repeated string messages = 2;
+  repeated string messages = 1;
 }
 
 message WaitedMessages {

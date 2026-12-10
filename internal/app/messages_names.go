@@ -1,7 +1,9 @@
 package app
 
 import (
+	"crypto/sha256"
 	"path/filepath"
+	"strings"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/internal/refs"
@@ -10,9 +12,31 @@ import (
 
 // Collections of the messages sessions send and receive.
 const (
-	messages = "messages"
-	inbox    = "inbox"
+	messages           = "messages"
+	inbox              = "inbox"
+	deviceSenderPrefix = "device:"
 )
+
+// deviceSenderID is the deterministic resource id of a member device key.
+func deviceSenderID(key keywire.Key) uri.ID {
+	h := sha256.New()
+	h.Write([]byte("vandra device sender\x00"))
+	h.Write(key[:])
+	var id uri.ID
+	copy(id[:], h.Sum(nil))
+	return id
+}
+
+func deviceOwner(id uri.ID) string { return deviceSenderPrefix + id.String() }
+
+func deviceOwnerID(owner string) (uri.ID, bool) {
+	raw, ok := strings.CutPrefix(owner, deviceSenderPrefix)
+	if !ok {
+		return uri.ID{}, false
+	}
+	id, err := uri.ParseID(raw)
+	return id, err == nil
+}
 
 // self names this Node's Network and the Node; a Node not told how to
 // reach others is alone in a Network of its own.
@@ -30,11 +54,20 @@ func (a *App) sessionURI(id string) string {
 	return uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: s}.String()
 }
 
-// messageURI names message id, which session id of this Node sent.
-func (a *App) messageURI(session, id string) string {
+// deviceURI names member device id on this Node.
+func (a *App) deviceURI(id uri.ID) string {
 	network, node := a.self()
-	s, _ := uri.ParseID(session)
+	return uri.URI{Kind: uri.KindDevice, Network: uri.Network(network), Node: uri.ID(node), Device: id}.String()
+}
+
+// messageURI names message id, which session or device owner of this Node sent.
+func (a *App) messageURI(owner, id string) string {
+	network, node := a.self()
 	m, _ := uri.ParseID(id)
+	if devID, ok := deviceOwnerID(owner); ok {
+		return uri.URI{Kind: uri.KindMessage, Network: uri.Network(network), Node: uri.ID(node), Device: devID, Message: m}.String()
+	}
+	s, _ := uri.ParseID(owner)
 	return uri.URI{Kind: uri.KindMessage, Network: uri.Network(network), Node: uri.ID(node), Session: s, Message: m}.String()
 }
 
@@ -85,6 +118,8 @@ func kindName(k uri.Kind) string {
 	switch k {
 	case uri.KindSession:
 		return "session"
+	case uri.KindDevice:
+		return "device"
 	case uri.KindMessage:
 		return "message"
 	case uri.KindAgent:

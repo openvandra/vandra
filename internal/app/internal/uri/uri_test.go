@@ -130,3 +130,24 @@ func TestNewIDsReadBack(t *testing.T) {
 		t.Fatalf("%s read back as %s, %v", a, got, err)
 	}
 }
+
+func TestDeviceURIsRoundTrip(t *testing.T) {
+	net := Network{1, 2, 3}
+	node, dev, msg := NewID(), NewID(), NewID()
+	for _, want := range []URI{
+		{Kind: KindDevice, Network: net, Node: node, Device: dev},
+		{Kind: KindMessage, Network: net, Node: node, Device: dev, Message: msg},
+	} {
+		got, err := Parse(want.String())
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", want.String(), err)
+		}
+		if got != want {
+			t.Fatalf("Parse(%q) = %+v, want %+v", want.String(), got, want)
+		}
+	}
+	bad := URI{Kind: KindDevice, Network: net, Node: node, Device: dev}.String() + "/threads/" + NewID().String()
+	if _, err := Parse(bad); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Parse(%q) err = %v, want ErrUnsupported", bad, err)
+	}
+}
