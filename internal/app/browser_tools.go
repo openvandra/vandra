@@ -25,76 +25,28 @@ const (
 	maxEvaluated = 32 << 10
 )
 
-const pageSchema = `{"type":"object","properties":{"page":{"type":"string","description":"The page's id, as browser_open or browser_list gave it."}},"required":["page"]}`
-
-const actSchema = `{"type":"object","properties":{"page":{"type":"string","description":"The page's id, as browser_open or browser_list gave it."},"action":{"type":"string","enum":["click","type","navigate","back","forward","reload","close"],"description":"What to do on the page."},"target":{"type":"object","description":"For click and type: either an element ref from the outline (e.g. e12) or a point in CSS pixels.","properties":{"ref":{"type":"string","description":"The element's number in the outline, as e12."},"point":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}},"required":["x","y"]}}},"text":{"type":"string","description":"For type: the text to enter."},"submit":{"type":"boolean","description":"For type: press Enter after typing."},"url":{"type":"string","description":"For navigate: an http or https address."}},"required":["page","action"]}`
-
 // offerBrowser gives every session's agent the Node's browser: the pages
 // it opens are shown to the user beside the conversation, and what it
 // does in them.
 func (a *App) offerBrowser() {
-	a.offer("browser_open", `{"type":"object","properties":{"url":{"type":"string","description":"An http or https address."}},"required":["url"]}`, a.browserOpenTool)
-	a.offer("browser_list", `{"type":"object","properties":{}}`, a.browserListTool)
-	a.offer("browser_outline", pageSchema, a.browserOutlineTool)
-	a.offer("browser_act", actSchema, a.browserActTool)
-	a.offer("browser_screenshot", pageSchema, a.browserScreenshotTool)
-	a.offer("browser_console", `{"type":"object","properties":{"page":{"type":"string"},"stop":{"type":"boolean","description":"Stop following the console."}},"required":["page"]}`, a.browserConsoleTool)
-	a.offer("browser_evaluate", `{"type":"object","properties":{"page":{"type":"string"},"expression":{"type":"string"}},"required":["page","expression"]}`, a.browserEvaluateTool)
-	a.offer("browser_media", `{"type":"object","properties":{"page":{"type":"string"},"microphone":{"type":"string","description":"An audio file's absolute path."},"camera":{"type":"string","description":"A video file's absolute path."}},"required":["page"]}`, a.browserMediaTool)
+	a.offer("browser_open", "", a.browserOpenTool)
+	a.offer("browser_list", "", a.browserListTool)
+	a.offer("browser_outline", "", a.browserOutlineTool)
+	a.offer("browser_act", "", a.browserActTool)
+	a.offer("browser_screenshot", "", a.browserScreenshotTool)
+	a.offer("browser_console", "", a.browserConsoleTool)
+	a.offer("browser_evaluate", "", a.browserEvaluateTool)
+	a.offer("browser_media", "", a.browserMediaTool)
 }
 
-type pointArg struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-}
-
-type targetArg struct {
-	Ref   string    `json:"ref"`
-	Point *pointArg `json:"point"`
-}
-
-func (t *targetArg) proto() (*apppb.BrowserTarget, error) {
-	if t == nil {
-		return nil, errors.New("target is required (ref or point)")
-	}
-	hasRef := strings.TrimSpace(t.Ref) != ""
-	hasPoint := t.Point != nil
-	switch {
-	case hasRef && hasPoint:
-		return nil, errors.New("target takes either ref or point, not both")
-	case hasRef:
-		return &apppb.BrowserTarget{Kind: &apppb.BrowserTarget_Ref{Ref: t.Ref}}, nil
-	case hasPoint:
-		return &apppb.BrowserTarget{Kind: &apppb.BrowserTarget_Point{Point: &apppb.BrowserPoint{X: t.Point.X, Y: t.Point.Y}}}, nil
-	default:
-		return nil, errors.New("target must specify ref or point")
-	}
-}
-
-type pageArgs struct {
-	Page       string     `json:"page"`
-	URL        string     `json:"url"`
-	Target     *targetArg `json:"target"`
-	Text       string     `json:"text"`
-	Submit     bool       `json:"submit"`
-	Action     string     `json:"action"`
-	Expression string     `json:"expression"`
-	Stop       bool       `json:"stop"`
-	Microphone string     `json:"microphone"`
-	Camera     string     `json:"camera"`
-}
-
-func (a *App) pageOf(raw json.RawMessage) (*tab, pageArgs, error) {
-	var args pageArgs
-	if err := json.Unmarshal(raw, &args); err != nil {
-		return nil, args, errors.New("malformed arguments")
-	}
-	t, err := a.browse.tab(args.Page)
+// pageOf is the open page with id page.
+func (a *App) pageOf(page string) (*tab, error) {
+	t, err := a.browse.tab(page)
 	if err != nil {
-		return nil, args, fmt.Errorf("no page %q is open; browser_list lists them", args.Page)
+		return nil, fmt.Errorf("no page %q is open; browser_list lists them", page)
 	}
 	a.browse.used()
-	return t, args, nil
+	return t, nil
 }
 
 // outlined answers with what the page is and its outline.
@@ -112,11 +64,11 @@ func outlined(ctx context.Context, t *tab, said string) (string, error) {
 }
 
 func (a *App) browserOpenTool(ctx context.Context, session string, raw json.RawMessage) (string, error) {
-	var args pageArgs
-	if err := json.Unmarshal(raw, &args); err != nil {
-		return "", errors.New("malformed arguments")
+	var q apppb.BrowserOpen
+	if err := toolRequest("browser_open", raw, &q); err != nil {
+		return "", err
 	}
-	row, err := a.browse.openFor(ctx, args.URL, session)
+	row, err := a.browse.openFor(ctx, q.GetUrl(), session)
 	if err != nil {
 		var rej *state.Rejection
 		if errors.As(err, &rej) && (rej.Code == "missing" || rej.Code == "unavailable") {
@@ -129,7 +81,7 @@ func (a *App) browserOpenTool(ctx context.Context, session string, raw json.RawM
 		return "", err
 	}
 	a.browse.used()
-	t.act("Opening "+args.URL, nil)
+	t.act("Opening "+q.GetUrl(), nil)
 	return outlined(ctx, t, "")
 }
 
@@ -146,7 +98,11 @@ func (a *App) browserListTool(ctx context.Context, _ string, _ json.RawMessage) 
 }
 
 func (a *App) browserOutlineTool(ctx context.Context, _ string, raw json.RawMessage) (string, error) {
-	t, _, err := a.pageOf(raw)
+	var q apppb.BrowserOutlineRequest
+	if err := toolRequest("browser_outline", raw, &q); err != nil {
+		return "", err
+	}
+	t, err := a.pageOf(q.GetTab())
 	if err != nil {
 		return "", err
 	}
@@ -154,33 +110,35 @@ func (a *App) browserOutlineTool(ctx context.Context, _ string, raw json.RawMess
 }
 
 func (a *App) browserActTool(ctx context.Context, _ string, raw json.RawMessage) (string, error) {
-	t, args, err := a.pageOf(raw)
+	var q apppb.BrowserAct
+	if err := toolRequest("browser_act", raw, &q); err != nil {
+		return "", err
+	}
+	t, err := a.pageOf(q.GetTab())
 	if err != nil {
 		return "", err
 	}
-	switch args.Action {
-	case "click":
-		target, err := args.Target.proto()
-		if err != nil {
-			return "", err
+	switch kind := q.GetKind().(type) {
+	case *apppb.BrowserAct_Click:
+		if kind.Click.GetTarget().GetKind() == nil {
+			return "", errors.New("click needs a target: a ref or a point")
 		}
-		said, err := actClick(ctx, t, target)
-		if err != nil {
-			return "", err
-		}
-		return outlined(ctx, t, said)
-	case "type":
-		target, err := args.Target.proto()
-		if err != nil {
-			return "", err
-		}
-		said, err := actType(ctx, t, target, args.Text, args.Submit)
+		said, err := actClick(ctx, t, kind.Click.GetTarget())
 		if err != nil {
 			return "", err
 		}
 		return outlined(ctx, t, said)
-	case "navigate":
-		address, err := webURL(args.URL)
+	case *apppb.BrowserAct_Type:
+		if kind.Type.GetTarget().GetKind() == nil {
+			return "", errors.New("type needs a target: a ref or a point")
+		}
+		said, err := actType(ctx, t, kind.Type.GetTarget(), kind.Type.GetText(), kind.Type.GetSubmit())
+		if err != nil {
+			return "", err
+		}
+		return outlined(ctx, t, said)
+	case *apppb.BrowserAct_Navigate:
+		address, err := webURL(kind.Navigate)
 		if err != nil {
 			return "", errors.New("not an http or https address")
 		}
@@ -190,42 +148,53 @@ func (a *App) browserActTool(ctx context.Context, _ string, raw json.RawMessage)
 		}
 		time.Sleep(100 * time.Millisecond)
 		return outlined(ctx, t, "")
-	case "back", "forward":
-		steps := -1
-		if args.Action == "forward" {
-			steps = 1
+	case *apppb.BrowserAct_Go:
+		way := "back"
+		switch kind.Go {
+		case -1:
+		case 1:
+			way = "forward"
+		default:
+			return "", errors.New("go is -1, back, or 1, forward")
 		}
-		t.act("Going "+args.Action, nil)
-		if err := t.page.Go(ctx, steps); errors.Is(err, browser.ErrNoEntry) {
+		t.act("Going "+way, nil)
+		if err := t.page.Go(ctx, int(kind.Go)); errors.Is(err, browser.ErrNoEntry) {
 			return "", errors.New("no page that way in the history")
 		} else if err != nil {
 			return "", err
 		}
 		time.Sleep(100 * time.Millisecond)
 		return outlined(ctx, t, "")
-	case "reload":
+	case *apppb.BrowserAct_Reload:
 		t.act("Reloading", nil)
 		if err := t.page.Reload(ctx); err != nil {
 			return "", err
 		}
 		time.Sleep(100 * time.Millisecond)
 		return outlined(ctx, t, "")
-	case "close":
+	case *apppb.BrowserAct_Close:
 		if err := a.browse.close(ctx, t); err != nil {
 			return "", err
 		}
 		return "Closed.", nil
-	default:
-		return "", errors.New("action must be one of: click, type, navigate, back, forward, reload, close")
 	}
+	return "", errors.New("pass one of navigate, go, reload, close, click or type")
 }
 
 func (a *App) browserScreenshotTool(ctx context.Context, _ string, raw json.RawMessage) (string, error) {
-	t, _, err := a.pageOf(raw)
+	var q apppb.BrowserScreenshotRequest
+	if err := toolRequest("browser_screenshot", raw, &q); err != nil {
+		return "", err
+	}
+	t, err := a.pageOf(q.GetTab())
 	if err != nil {
 		return "", err
 	}
-	shot, err := screenshotPage(ctx, t, 80)
+	quality := q.GetQuality()
+	if quality == 0 {
+		quality = 80
+	}
+	shot, err := screenshotPage(ctx, t, int(quality))
 	if err != nil {
 		return "", err
 	}
@@ -241,19 +210,27 @@ func (a *App) browserScreenshotTool(ctx context.Context, _ string, raw json.RawM
 }
 
 func (a *App) browserEvaluateTool(ctx context.Context, _ string, raw json.RawMessage) (string, error) {
-	t, args, err := a.pageOf(raw)
+	var q apppb.BrowserEvaluate
+	if err := toolRequest("browser_evaluate", raw, &q); err != nil {
+		return "", err
+	}
+	t, err := a.pageOf(q.GetTab())
 	if err != nil {
 		return "", err
 	}
-	return evaluatePage(ctx, t, args.Expression)
+	return evaluatePage(ctx, t, q.GetExpression())
 }
 
 func (a *App) browserConsoleTool(ctx context.Context, _ string, raw json.RawMessage) (string, error) {
-	t, args, err := a.pageOf(raw)
+	var q apppb.BrowserConsoleRequest
+	if err := toolRequest("browser_console", raw, &q); err != nil {
+		return "", err
+	}
+	t, err := a.pageOf(q.GetTab())
 	if err != nil {
 		return "", err
 	}
-	res, err := consolePage(ctx, t, args.Stop)
+	res, err := consolePage(ctx, t, q.GetStop())
 	if err != nil {
 		return "", err
 	}
@@ -277,11 +254,15 @@ func (a *App) browserConsoleTool(ctx context.Context, _ string, raw json.RawMess
 }
 
 func (a *App) browserMediaTool(_ context.Context, _ string, raw json.RawMessage) (string, error) {
-	t, args, err := a.pageOf(raw)
+	var q apppb.BrowserMediaRequest
+	if err := toolRequest("browser_media", raw, &q); err != nil {
+		return "", err
+	}
+	t, err := a.pageOf(q.GetTab())
 	if err != nil {
 		return "", err
 	}
-	cleared, err := mediaPage(t, args.Microphone, args.Camera)
+	cleared, err := mediaPage(t, q.GetMicrophone(), q.GetCamera())
 	if err != nil {
 		return "", err
 	}

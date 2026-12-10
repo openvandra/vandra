@@ -3307,7 +3307,8 @@ message BrowserTab {
 // with its BrowserTab. It fails as "missing" with no browser yet, which
 // "browser.download" can fetch, and as "unavailable" where none can run.
 message BrowserOpen {
-  string url = 1;
+  // url is an http or https address.
+  string url = 1 [(required) = true];
 }
 
 // BrowserPoint is a position on a page in CSS pixels.
@@ -3320,18 +3321,23 @@ message BrowserPoint {
 // (such as "e12") or a point in CSS pixels.
 message BrowserTarget {
   oneof kind {
+    // ref is the element's number in the outline, as e12.
     string ref = 1;
     BrowserPoint point = 2;
   }
 }
 
 message BrowserClick {
-  BrowserTarget target = 1;
+  // target is an element ref from the outline or a point in CSS pixels.
+  BrowserTarget target = 1 [(required) = true];
 }
 
 message BrowserType {
-  BrowserTarget target = 1;
+  // target is an element ref from the outline or a point in CSS pixels.
+  BrowserTarget target = 1 [(required) = true];
+  // text is the text to enter.
   string text = 2;
+  // submit presses Enter after typing.
   bool submit = 3;
 }
 
@@ -3339,19 +3345,24 @@ message BrowserType {
 // page no longer open. When outline is set and the page stays open, the
 // command result is a BrowserOutline.
 message BrowserAct {
-  string tab = 1;
+  // page is the page's id, as browser.open or browser.list gave it.
+  string tab = 1 [json_name = "page", (required) = true];
   oneof kind {
     // navigate loads an http or https address.
     string navigate = 2;
     // go moves in the history: -1 back, 1 forward.
     int32 go = 3;
+    // reload loads the page again.
     bool reload = 4;
+    // close closes the page.
     bool close = 5;
     // dark asks the page for its dark scheme, or not.
     bool dark = 6;
     BrowserClick click = 7;
     BrowserType type = 8;
   }
+  // outline answers with the page's outline after; an agent's act always
+  // does, unless it closes the page.
   bool outline = 9;
 }
 
@@ -3373,12 +3384,14 @@ message BrowserTabs {
 
 // Query "browser.outline" reads a page's accessibility outline.
 message BrowserOutlineRequest {
-  string tab = 1;
+  // page is the page's id, as browser.open or browser.list gave it.
+  string tab = 1 [json_name = "page", (required) = true];
 }
 
 // Query "browser.screenshot" captures a JPEG snapshot of a page.
 message BrowserScreenshotRequest {
-  string tab = 1;
+  // page is the page's id, as browser.open or browser.list gave it.
+  string tab = 1 [json_name = "page", (required) = true];
   int32 quality = 2;
 }
 
@@ -3391,8 +3404,9 @@ message BrowserScreenshot {
 // Command "browser.evaluate" runs a JavaScript expression in a page and
 // returns its JSON value (or "undefined").
 message BrowserEvaluate {
-  string tab = 1;
-  string expression = 2;
+  // page is the page's id, as browser.open or browser.list gave it.
+  string tab = 1 [json_name = "page", (required) = true];
+  string expression = 2 [(required) = true];
 }
 
 message BrowserEvaluated {
@@ -3402,7 +3416,9 @@ message BrowserEvaluated {
 // Command "browser.console" starts or stops following a page's console and
 // returns the buffered messages.
 message BrowserConsoleRequest {
-  string tab = 1;
+  // page is the page's id, as browser.open or browser.list gave it.
+  string tab = 1 [json_name = "page", (required) = true];
+  // stop stops following the console.
   bool stop = 2;
 }
 
@@ -3415,8 +3431,11 @@ message BrowserConsoleResult {
 // Command "browser.media" loads synthetic audio/video files on this machine
 // as a page's microphone and camera, or clears them when empty.
 message BrowserMediaRequest {
-  string tab = 1;
+  // page is the page's id, as browser.open or browser.list gave it.
+  string tab = 1 [json_name = "page", (required) = true];
+  // microphone is an audio file's absolute path.
   string microphone = 2;
+  // camera is a video file's absolute path.
   string camera = 3;
 }
 

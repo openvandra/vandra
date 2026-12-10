@@ -13,4 +13,6 @@ extend google.protobuf.FieldOptions {
   // on, by id: a guest may name only the session its share covers, or
   // none, for that one.
   bool session = 51000;
+  // required marks a field a request must set, as its tool's schema says.
+  bool required = 51001;
 }

@@ -18724,8 +18724,9 @@ func (x *BrowserTab) GetSession() string {
 // with its BrowserTab. It fails as "missing" with no browser yet, which
 // "browser.download" can fetch, and as "unavailable" where none can run.
 type BrowserOpen struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// url is an http or https address.
+	Url           string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -18893,6 +18894,7 @@ type isBrowserTarget_Kind interface {
 }
 
 type BrowserTarget_Ref struct {
+	// ref is the element's number in the outline, as e12.
 	Ref string `protobuf:"bytes,1,opt,name=ref,proto3,oneof"`
 }
 
@@ -18905,8 +18907,9 @@ func (*BrowserTarget_Ref) isBrowserTarget_Kind() {}
 func (*BrowserTarget_Point) isBrowserTarget_Kind() {}
 
 type BrowserClick struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Target        *BrowserTarget         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// target is an element ref from the outline or a point in CSS pixels.
+	Target        *BrowserTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -18949,10 +18952,13 @@ func (x *BrowserClick) GetTarget() *BrowserTarget {
 }
 
 type BrowserType struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Target        *BrowserTarget         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	Submit        bool                   `protobuf:"varint,3,opt,name=submit,proto3" json:"submit,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// target is an element ref from the outline or a point in CSS pixels.
+	Target *BrowserTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	// text is the text to enter.
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// submit presses Enter after typing.
+	Submit        bool `protobuf:"varint,3,opt,name=submit,proto3" json:"submit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19013,7 +19019,8 @@ func (x *BrowserType) GetSubmit() bool {
 // command result is a BrowserOutline.
 type BrowserAct struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Tab   string                 `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
+	// page is the page's id, as browser.open or browser.list gave it.
+	Tab string `protobuf:"bytes,1,opt,name=tab,json=page,proto3" json:"tab,omitempty"`
 	// Types that are valid to be assigned to Kind:
 	//
 	//	*BrowserAct_Navigate
@@ -19023,8 +19030,10 @@ type BrowserAct struct {
 	//	*BrowserAct_Dark
 	//	*BrowserAct_Click
 	//	*BrowserAct_Type
-	Kind          isBrowserAct_Kind `protobuf_oneof:"kind"`
-	Outline       bool              `protobuf:"varint,9,opt,name=outline,proto3" json:"outline,omitempty"`
+	Kind isBrowserAct_Kind `protobuf_oneof:"kind"`
+	// outline answers with the page's outline after; an agent's act always
+	// does, unless it closes the page.
+	Outline       bool `protobuf:"varint,9,opt,name=outline,proto3" json:"outline,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19158,10 +19167,12 @@ type BrowserAct_Go struct {
 }
 
 type BrowserAct_Reload struct {
+	// reload loads the page again.
 	Reload bool `protobuf:"varint,4,opt,name=reload,proto3,oneof"`
 }
 
 type BrowserAct_Close struct {
+	// close closes the page.
 	Close bool `protobuf:"varint,5,opt,name=close,proto3,oneof"`
 }
 
@@ -19345,8 +19356,9 @@ func (x *BrowserTabs) GetTabs() []*BrowserTab {
 
 // Query "browser.outline" reads a page's accessibility outline.
 type BrowserOutlineRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tab           string                 `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// page is the page's id, as browser.open or browser.list gave it.
+	Tab           string `protobuf:"bytes,1,opt,name=tab,json=page,proto3" json:"tab,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19390,9 +19402,10 @@ func (x *BrowserOutlineRequest) GetTab() string {
 
 // Query "browser.screenshot" captures a JPEG snapshot of a page.
 type BrowserScreenshotRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tab           string                 `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
-	Quality       int32                  `protobuf:"varint,2,opt,name=quality,proto3" json:"quality,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// page is the page's id, as browser.open or browser.list gave it.
+	Tab           string `protobuf:"bytes,1,opt,name=tab,json=page,proto3" json:"tab,omitempty"`
+	Quality       int32  `protobuf:"varint,2,opt,name=quality,proto3" json:"quality,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19504,9 +19517,10 @@ func (x *BrowserScreenshot) GetHeight() int32 {
 // Command "browser.evaluate" runs a JavaScript expression in a page and
 // returns its JSON value (or "undefined").
 type BrowserEvaluate struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tab           string                 `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
-	Expression    string                 `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// page is the page's id, as browser.open or browser.list gave it.
+	Tab           string `protobuf:"bytes,1,opt,name=tab,json=page,proto3" json:"tab,omitempty"`
+	Expression    string `protobuf:"bytes,2,opt,name=expression,proto3" json:"expression,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19602,9 +19616,11 @@ func (x *BrowserEvaluated) GetValue() string {
 // Command "browser.console" starts or stops following a page's console and
 // returns the buffered messages.
 type BrowserConsoleRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tab           string                 `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
-	Stop          bool                   `protobuf:"varint,2,opt,name=stop,proto3" json:"stop,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// page is the page's id, as browser.open or browser.list gave it.
+	Tab string `protobuf:"bytes,1,opt,name=tab,json=page,proto3" json:"tab,omitempty"`
+	// stop stops following the console.
+	Stop          bool `protobuf:"varint,2,opt,name=stop,proto3" json:"stop,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19716,10 +19732,13 @@ func (x *BrowserConsoleResult) GetMessages() []*BrowserConsoleMessage {
 // Command "browser.media" loads synthetic audio/video files on this machine
 // as a page's microphone and camera, or clears them when empty.
 type BrowserMediaRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tab           string                 `protobuf:"bytes,1,opt,name=tab,proto3" json:"tab,omitempty"`
-	Microphone    string                 `protobuf:"bytes,2,opt,name=microphone,proto3" json:"microphone,omitempty"`
-	Camera        string                 `protobuf:"bytes,3,opt,name=camera,proto3" json:"camera,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// page is the page's id, as browser.open or browser.list gave it.
+	Tab string `protobuf:"bytes,1,opt,name=tab,json=page,proto3" json:"tab,omitempty"`
+	// microphone is an audio file's absolute path.
+	Microphone string `protobuf:"bytes,2,opt,name=microphone,proto3" json:"microphone,omitempty"`
+	// camera is a video file's absolute path.
+	Camera        string `protobuf:"bytes,3,opt,name=camera,proto3" json:"camera,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -23990,25 +24009,25 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05error\x18\b \x01(\tR\x05error\x12\x16\n" +
 	"\x06opener\x18\t \x01(\tR\x06opener\x12\x18\n" +
 	"\asession\x18\n" +
-	" \x01(\tR\asession\"\x1f\n" +
-	"\vBrowserOpen\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"*\n" +
+	" \x01(\tR\asession\"%\n" +
+	"\vBrowserOpen\x12\x16\n" +
+	"\x03url\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x03url\"*\n" +
 	"\fBrowserPoint\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x01R\x01y\"`\n" +
 	"\rBrowserTarget\x12\x12\n" +
 	"\x03ref\x18\x01 \x01(\tH\x00R\x03ref\x123\n" +
 	"\x05point\x18\x02 \x01(\v2\x1b.vandra.app.v1.BrowserPointH\x00R\x05pointB\x06\n" +
-	"\x04kind\"D\n" +
-	"\fBrowserClick\x124\n" +
-	"\x06target\x18\x01 \x01(\v2\x1c.vandra.app.v1.BrowserTargetR\x06target\"o\n" +
-	"\vBrowserType\x124\n" +
-	"\x06target\x18\x01 \x01(\v2\x1c.vandra.app.v1.BrowserTargetR\x06target\x12\x12\n" +
+	"\x04kind\"J\n" +
+	"\fBrowserClick\x12:\n" +
+	"\x06target\x18\x01 \x01(\v2\x1c.vandra.app.v1.BrowserTargetB\x04\xc8\xf3\x18\x01R\x06target\"u\n" +
+	"\vBrowserType\x12:\n" +
+	"\x06target\x18\x01 \x01(\v2\x1c.vandra.app.v1.BrowserTargetB\x04\xc8\xf3\x18\x01R\x06target\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
-	"\x06submit\x18\x03 \x01(\bR\x06submit\"\x9f\x02\n" +
+	"\x06submit\x18\x03 \x01(\bR\x06submit\"\xa6\x02\n" +
 	"\n" +
-	"BrowserAct\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x1c\n" +
+	"BrowserAct\x12\x17\n" +
+	"\x03tab\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04page\x12\x1c\n" +
 	"\bnavigate\x18\x02 \x01(\tH\x00R\bnavigate\x12\x10\n" +
 	"\x02go\x18\x03 \x01(\x05H\x00R\x02go\x12\x18\n" +
 	"\x06reload\x18\x04 \x01(\bH\x00R\x06reload\x12\x16\n" +
@@ -24025,32 +24044,32 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\aoutline\x18\x04 \x01(\tR\aoutline\"\r\n" +
 	"\vBrowserList\"<\n" +
 	"\vBrowserTabs\x12-\n" +
-	"\x04tabs\x18\x01 \x03(\v2\x19.vandra.app.v1.BrowserTabR\x04tabs\")\n" +
-	"\x15BrowserOutlineRequest\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\"F\n" +
-	"\x18BrowserScreenshotRequest\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x18\n" +
+	"\x04tabs\x18\x01 \x03(\v2\x19.vandra.app.v1.BrowserTabR\x04tabs\"0\n" +
+	"\x15BrowserOutlineRequest\x12\x17\n" +
+	"\x03tab\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04page\"M\n" +
+	"\x18BrowserScreenshotRequest\x12\x17\n" +
+	"\x03tab\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04page\x12\x18\n" +
 	"\aquality\x18\x02 \x01(\x05R\aquality\"U\n" +
 	"\x11BrowserScreenshot\x12\x12\n" +
 	"\x04jpeg\x18\x01 \x01(\fR\x04jpeg\x12\x14\n" +
 	"\x05width\x18\x02 \x01(\x05R\x05width\x12\x16\n" +
-	"\x06height\x18\x03 \x01(\x05R\x06height\"C\n" +
-	"\x0fBrowserEvaluate\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x1e\n" +
+	"\x06height\x18\x03 \x01(\x05R\x06height\"P\n" +
+	"\x0fBrowserEvaluate\x12\x17\n" +
+	"\x03tab\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04page\x12$\n" +
 	"\n" +
-	"expression\x18\x02 \x01(\tR\n" +
+	"expression\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\n" +
 	"expression\"(\n" +
 	"\x10BrowserEvaluated\x12\x14\n" +
-	"\x05value\x18\x01 \x01(\tR\x05value\"=\n" +
-	"\x15BrowserConsoleRequest\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x12\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\"D\n" +
+	"\x15BrowserConsoleRequest\x12\x17\n" +
+	"\x03tab\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04page\x12\x12\n" +
 	"\x04stop\x18\x02 \x01(\bR\x04stop\"\x8c\x01\n" +
 	"\x14BrowserConsoleResult\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x18\n" +
 	"\astopped\x18\x02 \x01(\bR\astopped\x12@\n" +
-	"\bmessages\x18\x03 \x03(\v2$.vandra.app.v1.BrowserConsoleMessageR\bmessages\"_\n" +
-	"\x13BrowserMediaRequest\x12\x10\n" +
-	"\x03tab\x18\x01 \x01(\tR\x03tab\x12\x1e\n" +
+	"\bmessages\x18\x03 \x03(\v2$.vandra.app.v1.BrowserConsoleMessageR\bmessages\"f\n" +
+	"\x13BrowserMediaRequest\x12\x17\n" +
+	"\x03tab\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04page\x12\x1e\n" +
 	"\n" +
 	"microphone\x18\x02 \x01(\tR\n" +
 	"microphone\x12\x16\n" +

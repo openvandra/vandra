@@ -291,8 +291,8 @@ func TestAnAgentUsesThePages(t *testing.T) {
 		t.Fatalf("no %q in\n%s", what, outline)
 		return ""
 	}
-	call("browser_act", map[string]any{"page": page, "action": "type", "target": map[string]any{"ref": ref(opened, `textbox "Name"`)}, "text": "Ada"})
-	after := call("browser_act", map[string]any{"page": page, "action": "click", "target": map[string]any{"ref": ref(opened, `button "Greet"`)}})
+	call("browser_act", map[string]any{"page": page, "type": map[string]any{"target": map[string]any{"ref": ref(opened, `textbox "Name"`)}, "text": "Ada"}})
+	after := call("browser_act", map[string]any{"page": page, "click": map[string]any{"target": map[string]any{"ref": ref(opened, `button "Greet"`)}}})
 	if !strings.Contains(after, `"hi Ada"`) {
 		t.Fatalf("after the click:\n%s", after)
 	}
@@ -301,7 +301,7 @@ func TestAnAgentUsesThePages(t *testing.T) {
 	if row.GetSession() != "s1" {
 		t.Fatalf("listed as %v", &row)
 	}
-	if _, err := f.app.toolFuncs["browser_act"](ctx, "s1", nil, json.RawMessage(`{"page":"`+page+`","action":"click","target":{"ref":"e999999"}}`)); err == nil {
+	if _, err := f.app.toolFuncs["browser_act"](ctx, "s1", nil, json.RawMessage(`{"page":"`+page+`","click":{"target":{"ref":"e999999"}}}`)); err == nil {
 		t.Fatal("clicked an element not on the page")
 	}
 }

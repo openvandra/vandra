@@ -30,6 +30,14 @@ var file_vandra_app_v1_api_fields_proto_extTypes = []protoimpl.ExtensionInfo{
 		Tag:           "varint,51000,opt,name=session",
 		Filename:      "vandra/app/v1/api_fields.proto",
 	},
+	{
+		ExtendedType:  (*descriptorpb.FieldOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51001,
+		Name:          "vandra.app.v1.required",
+		Tag:           "varint,51001,opt,name=required",
+		Filename:      "vandra/app/v1/api_fields.proto",
+	},
 }
 
 // Extension fields to descriptorpb.FieldOptions.
@@ -40,6 +48,10 @@ var (
 	//
 	// optional bool session = 51000;
 	E_Session = &file_vandra_app_v1_api_fields_proto_extTypes[0]
+	// required marks a field a request must set, as its tool's schema says.
+	//
+	// optional bool required = 51001;
+	E_Required = &file_vandra_app_v1_api_fields_proto_extTypes[1]
 )
 
 var File_vandra_app_v1_api_fields_proto protoreflect.FileDescriptor
@@ -47,17 +59,19 @@ var File_vandra_app_v1_api_fields_proto protoreflect.FileDescriptor
 const file_vandra_app_v1_api_fields_proto_rawDesc = "" +
 	"\n" +
 	"\x1evandra/app/v1/api_fields.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto:9\n" +
-	"\asession\x12\x1d.google.protobuf.FieldOptions\x18\xb8\x8e\x03 \x01(\bR\asessionB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\asession\x12\x1d.google.protobuf.FieldOptions\x18\xb8\x8e\x03 \x01(\bR\asession:;\n" +
+	"\brequired\x12\x1d.google.protobuf.FieldOptions\x18\xb9\x8e\x03 \x01(\bR\brequiredB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var file_vandra_app_v1_api_fields_proto_goTypes = []any{
 	(*descriptorpb.FieldOptions)(nil), // 0: google.protobuf.FieldOptions
 }
 var file_vandra_app_v1_api_fields_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.session:extendee -> google.protobuf.FieldOptions
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	0, // [0:1] is the sub-list for extension extendee
+	0, // 1: vandra.app.v1.required:extendee -> google.protobuf.FieldOptions
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	0, // [0:2] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
 }
 
@@ -73,7 +87,7 @@ func file_vandra_app_v1_api_fields_proto_init() {
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_api_fields_proto_rawDesc), len(file_vandra_app_v1_api_fields_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   0,
-			NumExtensions: 1,
+			NumExtensions: 2,
 			NumServices:   0,
 		},
 		GoTypes:           file_vandra_app_v1_api_fields_proto_goTypes,

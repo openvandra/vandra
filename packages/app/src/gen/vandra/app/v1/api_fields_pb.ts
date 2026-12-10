@@ -11,7 +11,7 @@ import { file_google_protobuf_descriptor } from "@bufbuild/protobuf/wkt";
  * Describes the file vandra/app/v1/api_fields.proto.
  */
 export const file_vandra_app_v1_api_fields: GenFile = /*@__PURE__*/
-  fileDesc("Ch52YW5kcmEvYXBwL3YxL2FwaV9maWVsZHMucHJvdG8SDXZhbmRyYS5hcHAudjE6OQoHc2Vzc2lvbhIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuI4DIAEoCFIHc2Vzc2lvbkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_google_protobuf_descriptor]);
+  fileDesc("Ch52YW5kcmEvYXBwL3YxL2FwaV9maWVsZHMucHJvdG8SDXZhbmRyYS5hcHAudjE6OQoHc2Vzc2lvbhIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuI4DIAEoCFIHc2Vzc2lvbjo7CghyZXF1aXJlZBIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuY4DIAEoCFIIcmVxdWlyZWRCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_google_protobuf_descriptor]);
 
 /**
  * session marks the request field naming the session an operation acts
@@ -22,4 +22,12 @@ export const file_vandra_app_v1_api_fields: GenFile = /*@__PURE__*/
  */
 export const session: GenExtension<FieldOptions, boolean> = /*@__PURE__*/
   extDesc(file_vandra_app_v1_api_fields, 0);
+
+/**
+ * required marks a field a request must set, as its tool's schema says.
+ *
+ * @generated from extension: bool required = 51001;
+ */
+export const required: GenExtension<FieldOptions, boolean> = /*@__PURE__*/
+  extDesc(file_vandra_app_v1_api_fields, 1);
 
