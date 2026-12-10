@@ -14,6 +14,7 @@ import (
 
 const (
 	deliverCommand = "message.send"
+	waitCommand    = "message.wait"
 	// expireAfter is how long a message waits for its Node to be reached.
 	expireAfter = 24 * time.Hour
 	// retryAfter is how long until an undelivered message is tried again.
@@ -71,7 +72,7 @@ func (a *App) post(ctx context.Context, o outgoing) (*apppb.Message, error) {
 	if full {
 		return nil, &state.Rejection{Code: "busy", Message: "too many messages wait for their Nodes"}
 	}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.saveMessage(tx, m) }); err != nil {
+	if err := a.update(ctx, func(tx state.Tx) error { return a.saveMessage(tx, m) }); err != nil {
 		a.dequeue(m.GetId())
 		return nil, err
 	}
@@ -84,7 +85,7 @@ func (a *App) post(ctx context.Context, o outgoing) (*apppb.Message, error) {
 func (a *App) resolve(ctx context.Context, target uri.URI) *apppb.MessageParty {
 	p := &apppb.MessageParty{Uri: target.String()}
 	if a.local(target) {
-		_ = a.srv.Update(ctx, func(tx state.Tx) error {
+		_ = a.update(ctx, func(tx state.Tx) error {
 			if got, err := a.party(tx, target.Session.String()); err == nil {
 				p = got
 			}
@@ -131,7 +132,7 @@ func (a *App) deliverOut(ctx context.Context, id string) (*apppb.Message, error)
 		return a.conclude(ctx, id, apppb.MessageStatus_MESSAGE_STATUS_FAILED, err.Error())
 	}
 	var d *apppb.Deliver
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := a.update(ctx, func(tx state.Tx) error {
 		from, err := a.party(tx, m.GetSession())
 		if err != nil {
 			return err
@@ -143,7 +144,7 @@ func (a *App) deliverOut(ctx context.Context, id string) (*apppb.Message, error)
 		return a.conclude(ctx, id, apppb.MessageStatus_MESSAGE_STATUS_FAILED, err.Error())
 	}
 	if a.local(target) {
-		err := a.srv.Update(ctx, func(tx state.Tx) error {
+		err := a.update(ctx, func(tx state.Tx) error {
 			_, self := a.self()
 			// What accept wrote before refusing stays unwritten.
 			if err := a.accept(tx, self, d); err != nil {
@@ -202,7 +203,7 @@ func refusal(err error) apppb.MessageStatus {
 
 // conclude settles queued message id at status and returns its record.
 func (a *App) conclude(ctx context.Context, id string, status apppb.MessageStatus, why string) (*apppb.Message, error) {
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.mark(tx, id, status, why) }); err != nil {
+	if err := a.update(ctx, func(tx state.Tx) error { return a.mark(tx, id, status, why) }); err != nil {
 		return nil, err
 	}
 	a.dequeue(id)
@@ -225,7 +226,7 @@ func (a *App) mark(tx state.Tx, id string, status apppb.MessageStatus, why strin
 
 func (a *App) message(ctx context.Context, id string) (*apppb.Message, error) {
 	var m *apppb.Message
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		got, ok, err := loadMessage(tx, id)
 		if err == nil && !ok {
 			err = &state.Rejection{Code: "not_found", Message: "no message " + id}

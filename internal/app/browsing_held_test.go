@@ -75,7 +75,7 @@ func TestAPageOutlivesTheNodeRestarting(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := strings.TrimSuffix(strings.Fields(opened)[1], ":")
-	if _, err := call(before, "browser_type", map[string]any{"page": page, "element": "e" + elementOf(t, opened, `textbox "Name"`), "text": "Ada"}); err != nil {
+	if _, err := call(before, "browser_act", map[string]any{"page": page, "action": "type", "target": map[string]any{"ref": "e" + elementOf(t, opened, `textbox "Name"`)}, "text": "Ada"}); err != nil {
 		t.Fatal(err)
 	}
 	before.stopWith(ErrDetached)

@@ -273,7 +273,7 @@ func (x *PrepareEntry) GetUpdatedMs() int64 {
 	return 0
 }
 
-// Command "shown.prepare" has the Node hash a file shown by reference so
+// Command "file.prepare" has the Node hash a file shown by reference so
 // that it can be read. One queued or hashing already is left to run, and
 // a file shown twice is hashed once. It is rejected as "invalid" for a
 // blob not shown by reference, "not_found" for one the Node no longer
@@ -323,6 +323,188 @@ func (x *PrepareShown) GetBlob() string {
 	return ""
 }
 
+// Command "turn.show" attaches files on this machine to a session's
+// running turn and returns the shown files.
+type ShowTurnFiles struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Paths         []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShowTurnFiles) Reset() {
+	*x = ShowTurnFiles{}
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShowTurnFiles) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShowTurnFiles) ProtoMessage() {}
+
+func (x *ShowTurnFiles) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShowTurnFiles.ProtoReflect.Descriptor instead.
+func (*ShowTurnFiles) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_shown_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ShowTurnFiles) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *ShowTurnFiles) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+type ShownTurnFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	MediaType     string                 `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
+	Size          uint64                 `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	Blob          string                 `protobuf:"bytes,4,opt,name=blob,proto3" json:"blob,omitempty"`
+	Width         uint32                 `protobuf:"varint,5,opt,name=width,proto3" json:"width,omitempty"`
+	Height        uint32                 `protobuf:"varint,6,opt,name=height,proto3" json:"height,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShownTurnFile) Reset() {
+	*x = ShownTurnFile{}
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShownTurnFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShownTurnFile) ProtoMessage() {}
+
+func (x *ShownTurnFile) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShownTurnFile.ProtoReflect.Descriptor instead.
+func (*ShownTurnFile) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_shown_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ShownTurnFile) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ShownTurnFile) GetMediaType() string {
+	if x != nil {
+		return x.MediaType
+	}
+	return ""
+}
+
+func (x *ShownTurnFile) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *ShownTurnFile) GetBlob() string {
+	if x != nil {
+		return x.Blob
+	}
+	return ""
+}
+
+func (x *ShownTurnFile) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *ShownTurnFile) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+type ShownTurnFiles struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Shown         []*ShownTurnFile       `protobuf:"bytes,1,rep,name=shown,proto3" json:"shown,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShownTurnFiles) Reset() {
+	*x = ShownTurnFiles{}
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShownTurnFiles) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShownTurnFiles) ProtoMessage() {}
+
+func (x *ShownTurnFiles) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_shown_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShownTurnFiles.ProtoReflect.Descriptor instead.
+func (*ShownTurnFiles) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_shown_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ShownTurnFiles) GetShown() []*ShownTurnFile {
+	if x != nil {
+		return x.Shown
+	}
+	return nil
+}
+
 var File_vandra_app_v1_shown_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_shown_proto_rawDesc = "" +
@@ -343,7 +525,20 @@ const file_vandra_app_v1_shown_proto_rawDesc = "" +
 	"\n" +
 	"updated_ms\x18\x04 \x01(\x03R\tupdatedMs\"\"\n" +
 	"\fPrepareShown\x12\x12\n" +
-	"\x04blob\x18\x01 \x01(\tR\x04blob*\xb0\x01\n" +
+	"\x04blob\x18\x01 \x01(\tR\x04blob\"?\n" +
+	"\rShowTurnFiles\x12\x18\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\"\x98\x01\n" +
+	"\rShownTurnFile\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x12\n" +
+	"\x04size\x18\x03 \x01(\x04R\x04size\x12\x12\n" +
+	"\x04blob\x18\x04 \x01(\tR\x04blob\x12\x14\n" +
+	"\x05width\x18\x05 \x01(\rR\x05width\x12\x16\n" +
+	"\x06height\x18\x06 \x01(\rR\x06height\"D\n" +
+	"\x0eShownTurnFiles\x122\n" +
+	"\x05shown\x18\x01 \x03(\v2\x1c.vandra.app.v1.ShownTurnFileR\x05shown*\xb0\x01\n" +
 	"\fPreparePhase\x12\x1d\n" +
 	"\x19PREPARE_PHASE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PREPARE_PHASE_QUEUED\x10\x01\x12\x19\n" +
@@ -365,23 +560,27 @@ func file_vandra_app_v1_shown_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_shown_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_vandra_app_v1_shown_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_vandra_app_v1_shown_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_vandra_app_v1_shown_proto_goTypes = []any{
-	(PreparePhase)(0),    // 0: vandra.app.v1.PreparePhase
-	(*ShownPrepare)(nil), // 1: vandra.app.v1.ShownPrepare
-	(*PrepareIndex)(nil), // 2: vandra.app.v1.PrepareIndex
-	(*PrepareEntry)(nil), // 3: vandra.app.v1.PrepareEntry
-	(*PrepareShown)(nil), // 4: vandra.app.v1.PrepareShown
+	(PreparePhase)(0),      // 0: vandra.app.v1.PreparePhase
+	(*ShownPrepare)(nil),   // 1: vandra.app.v1.ShownPrepare
+	(*PrepareIndex)(nil),   // 2: vandra.app.v1.PrepareIndex
+	(*PrepareEntry)(nil),   // 3: vandra.app.v1.PrepareEntry
+	(*PrepareShown)(nil),   // 4: vandra.app.v1.PrepareShown
+	(*ShowTurnFiles)(nil),  // 5: vandra.app.v1.ShowTurnFiles
+	(*ShownTurnFile)(nil),  // 6: vandra.app.v1.ShownTurnFile
+	(*ShownTurnFiles)(nil), // 7: vandra.app.v1.ShownTurnFiles
 }
 var file_vandra_app_v1_shown_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.ShownPrepare.phase:type_name -> vandra.app.v1.PreparePhase
 	3, // 1: vandra.app.v1.PrepareIndex.entries:type_name -> vandra.app.v1.PrepareEntry
 	0, // 2: vandra.app.v1.PrepareEntry.phase:type_name -> vandra.app.v1.PreparePhase
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	6, // 3: vandra.app.v1.ShownTurnFiles.shown:type_name -> vandra.app.v1.ShownTurnFile
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_shown_proto_init() }
@@ -395,7 +594,7 @@ func file_vandra_app_v1_shown_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_shown_proto_rawDesc), len(file_vandra_app_v1_shown_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

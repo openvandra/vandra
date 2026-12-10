@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/shown.proto.
  */
 export const file_vandra_app_v1_shown: GenFile = /*@__PURE__*/
-  fileDesc("Chl2YW5kcmEvYXBwL3YxL3Nob3duLnByb3RvEg12YW5kcmEuYXBwLnYxImwKDFNob3duUHJlcGFyZRIqCgVwaGFzZRgBIAEoDjIbLnZhbmRyYS5hcHAudjEuUHJlcGFyZVBoYXNlEg4KBmhhc2hlZBgCIAEoBBIMCgRzaXplGAMgASgEEhIKCnVwZGF0ZWRfbXMYBCABKAMiPAoMUHJlcGFyZUluZGV4EiwKB2VudHJpZXMYASADKAsyGy52YW5kcmEuYXBwLnYxLlByZXBhcmVFbnRyeSJpCgxQcmVwYXJlRW50cnkSDAoEYmxvYhgBIAEoCRILCgNyZWYYAiABKAkSKgoFcGhhc2UYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByZXBhcmVQaGFzZRISCgp1cGRhdGVkX21zGAQgASgDIhwKDFByZXBhcmVTaG93bhIMCgRibG9iGAEgASgJKrABCgxQcmVwYXJlUGhhc2USHQoZUFJFUEFSRV9QSEFTRV9VTlNQRUNJRklFRBAAEhgKFFBSRVBBUkVfUEhBU0VfUVVFVUVEEAESGQoVUFJFUEFSRV9QSEFTRV9IQVNISU5HEAISFwoTUFJFUEFSRV9QSEFTRV9SRUFEWRADEhkKFVBSRVBBUkVfUEhBU0VfQ0hBTkdFRBAEEhgKFFBSRVBBUkVfUEhBU0VfRkFJTEVEEAVCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chl2YW5kcmEvYXBwL3YxL3Nob3duLnByb3RvEg12YW5kcmEuYXBwLnYxImwKDFNob3duUHJlcGFyZRIqCgVwaGFzZRgBIAEoDjIbLnZhbmRyYS5hcHAudjEuUHJlcGFyZVBoYXNlEg4KBmhhc2hlZBgCIAEoBBIMCgRzaXplGAMgASgEEhIKCnVwZGF0ZWRfbXMYBCABKAMiPAoMUHJlcGFyZUluZGV4EiwKB2VudHJpZXMYASADKAsyGy52YW5kcmEuYXBwLnYxLlByZXBhcmVFbnRyeSJpCgxQcmVwYXJlRW50cnkSDAoEYmxvYhgBIAEoCRILCgNyZWYYAiABKAkSKgoFcGhhc2UYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByZXBhcmVQaGFzZRISCgp1cGRhdGVkX21zGAQgASgDIhwKDFByZXBhcmVTaG93bhIMCgRibG9iGAEgASgJIi8KDVNob3dUdXJuRmlsZXMSDwoHc2Vzc2lvbhgBIAEoCRINCgVwYXRocxgCIAMoCSJsCg1TaG93blR1cm5GaWxlEgwKBG5hbWUYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIMCgRzaXplGAMgASgEEgwKBGJsb2IYBCABKAkSDQoFd2lkdGgYBSABKA0SDgoGaGVpZ2h0GAYgASgNIj0KDlNob3duVHVybkZpbGVzEisKBXNob3duGAEgAygLMhwudmFuZHJhLmFwcC52MS5TaG93blR1cm5GaWxlKrABCgxQcmVwYXJlUGhhc2USHQoZUFJFUEFSRV9QSEFTRV9VTlNQRUNJRklFRBAAEhgKFFBSRVBBUkVfUEhBU0VfUVVFVUVEEAESGQoVUFJFUEFSRV9QSEFTRV9IQVNISU5HEAISFwoTUFJFUEFSRV9QSEFTRV9SRUFEWRADEhkKFVBSRVBBUkVfUEhBU0VfQ0hBTkdFRBAEEhgKFFBSRVBBUkVfUEhBU0VfRkFJTEVEEAVCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
 
 /**
  * Collection "prepares" holds, by a shown file's blob name
@@ -108,7 +108,7 @@ export const PrepareEntrySchema: GenMessage<PrepareEntry> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_shown, 2);
 
 /**
- * Command "shown.prepare" has the Node hash a file shown by reference so
+ * Command "file.prepare" has the Node hash a file shown by reference so
  * that it can be read. One queued or hashing already is left to run, and
  * a file shown twice is hashed once. It is rejected as "invalid" for a
  * blob not shown by reference, "not_found" for one the Node no longer
@@ -130,6 +130,90 @@ export type PrepareShown = Message<"vandra.app.v1.PrepareShown"> & {
  */
 export const PrepareShownSchema: GenMessage<PrepareShown> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_shown, 3);
+
+/**
+ * Command "turn.show" attaches files on this machine to a session's
+ * running turn and returns the shown files.
+ *
+ * @generated from message vandra.app.v1.ShowTurnFiles
+ */
+export type ShowTurnFiles = Message<"vandra.app.v1.ShowTurnFiles"> & {
+  /**
+   * @generated from field: string session = 1;
+   */
+  session: string;
+
+  /**
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message vandra.app.v1.ShowTurnFiles.
+ * Use `create(ShowTurnFilesSchema)` to create a new message.
+ */
+export const ShowTurnFilesSchema: GenMessage<ShowTurnFiles> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_shown, 4);
+
+/**
+ * @generated from message vandra.app.v1.ShownTurnFile
+ */
+export type ShownTurnFile = Message<"vandra.app.v1.ShownTurnFile"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string media_type = 2;
+   */
+  mediaType: string;
+
+  /**
+   * @generated from field: uint64 size = 3;
+   */
+  size: bigint;
+
+  /**
+   * @generated from field: string blob = 4;
+   */
+  blob: string;
+
+  /**
+   * @generated from field: uint32 width = 5;
+   */
+  width: number;
+
+  /**
+   * @generated from field: uint32 height = 6;
+   */
+  height: number;
+};
+
+/**
+ * Describes the message vandra.app.v1.ShownTurnFile.
+ * Use `create(ShownTurnFileSchema)` to create a new message.
+ */
+export const ShownTurnFileSchema: GenMessage<ShownTurnFile> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_shown, 5);
+
+/**
+ * @generated from message vandra.app.v1.ShownTurnFiles
+ */
+export type ShownTurnFiles = Message<"vandra.app.v1.ShownTurnFiles"> & {
+  /**
+   * @generated from field: repeated vandra.app.v1.ShownTurnFile shown = 1;
+   */
+  shown: ShownTurnFile[];
+};
+
+/**
+ * Describes the message vandra.app.v1.ShownTurnFiles.
+ * Use `create(ShownTurnFilesSchema)` to create a new message.
+ */
+export const ShownTurnFilesSchema: GenMessage<ShownTurnFiles> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_shown, 6);
 
 /**
  * @generated from enum vandra.app.v1.PreparePhase

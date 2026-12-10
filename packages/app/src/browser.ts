@@ -9,19 +9,32 @@ import {
   BrowserClipboardDataSchema,
   BrowserClipboardReadSchema,
   BrowserClipboardSchema,
+  BrowserConsoleRequestSchema,
+  type BrowserConsoleResult,
+  BrowserConsoleResultSchema,
+  BrowserEvaluatedSchema,
+  BrowserEvaluateSchema,
   BrowserFrameabilitySchema,
   BrowserFrameableSchema,
   type BrowserInput,
   BrowserInputSchema,
+  BrowserMediaRequestSchema,
   BrowserOpenSchema,
+  type BrowserOutline,
+  BrowserOutlineRequestSchema,
+  BrowserOutlineSchema,
   BrowserQuality,
   BrowserSchema,
   type BrowserScreen,
   BrowserScreenSchema,
+  type BrowserScreenshot,
+  BrowserScreenshotRequestSchema,
+  BrowserScreenshotSchema,
   BrowserSelectedSchema,
   BrowserSelectionSchema,
   type BrowserTab,
   BrowserTabSchema,
+  BrowserTabsSchema,
   BrowserViewSchema,
 } from "./gen/vandra/app/v1/app_pb.ts";
 
@@ -42,13 +55,87 @@ export async function openBrowserPage(
   return decodeBrowserTab(await commandResult(client, "browser.open", args));
 }
 
-// actOnBrowserPage navigates, reloads, closes or recolours page tab.
+// listBrowserPages lists the pages open in the Node's browser.
+export async function listBrowserPages(client: Pick<Remote, "query">): Promise<BrowserTab[]> {
+  return fromBinary(BrowserTabsSchema, await client.query("browser.list", new Uint8Array())).tabs;
+}
+
+// browserOutline reads a page's accessibility outline.
+export async function browserOutline(
+  client: Pick<Remote, "query">,
+  tab: string,
+): Promise<BrowserOutline> {
+  const args = toBinary(BrowserOutlineRequestSchema, create(BrowserOutlineRequestSchema, { tab }));
+  return fromBinary(BrowserOutlineSchema, await client.query("browser.outline", args));
+}
+
+// browserScreenshot captures a JPEG snapshot of a page.
+export async function browserScreenshot(
+  client: Pick<Remote, "query">,
+  tab: string,
+  quality = 80,
+): Promise<BrowserScreenshot> {
+  const args = toBinary(
+    BrowserScreenshotRequestSchema,
+    create(BrowserScreenshotRequestSchema, { tab, quality }),
+  );
+  return fromBinary(BrowserScreenshotSchema, await client.query("browser.screenshot", args));
+}
+
+// actOnBrowserPage acts on page tab (navigate, go, reload, close, dark, click, type).
 export async function actOnBrowserPage(
   client: Pick<Remote, "command">,
   tab: string,
   kind: NonNullable<MessageInitShape<typeof BrowserActSchema>["kind"]>,
+  outline = false,
+): Promise<BrowserOutline | undefined> {
+  const res = await commandResult(
+    client,
+    "browser.act",
+    toBinary(ActSchema, create(ActSchema, { tab, kind, outline })),
+  );
+  return res.length > 0 ? fromBinary(BrowserOutlineSchema, res) : undefined;
+}
+
+// evaluateBrowserPage runs a JavaScript expression in page tab and returns its JSON value.
+export async function evaluateBrowserPage(
+  client: Pick<Remote, "command">,
+  tab: string,
+  expression: string,
+): Promise<string> {
+  const args = toBinary(BrowserEvaluateSchema, create(BrowserEvaluateSchema, { tab, expression }));
+  return fromBinary(BrowserEvaluatedSchema, await commandResult(client, "browser.evaluate", args))
+    .value;
+}
+
+// browserConsole starts or stops following a page's console and returns buffered messages.
+export async function browserConsole(
+  client: Pick<Remote, "command">,
+  tab: string,
+  stop = false,
+): Promise<BrowserConsoleResult> {
+  const args = toBinary(
+    BrowserConsoleRequestSchema,
+    create(BrowserConsoleRequestSchema, { tab, stop }),
+  );
+  return fromBinary(
+    BrowserConsoleResultSchema,
+    await commandResult(client, "browser.console", args),
+  );
+}
+
+// setBrowserMedia configures synthetic microphone/camera files on page tab.
+export async function setBrowserMedia(
+  client: Pick<Remote, "command">,
+  tab: string,
+  microphone = "",
+  camera = "",
 ): Promise<void> {
-  await commandResult(client, "browser.act", toBinary(ActSchema, create(ActSchema, { tab, kind })));
+  const args = toBinary(
+    BrowserMediaRequestSchema,
+    create(BrowserMediaRequestSchema, { tab, microphone, camera }),
+  );
+  await commandResult(client, "browser.media", args);
 }
 
 // copySelection copies what is selected in page tab, or cuts it, for

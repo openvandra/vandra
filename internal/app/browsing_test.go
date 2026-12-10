@@ -313,8 +313,8 @@ func TestAnAgentUsesThePages(t *testing.T) {
 		t.Fatalf("no %q in\n%s", what, outline)
 		return ""
 	}
-	call("browser_type", map[string]any{"page": page, "element": ref(opened, `textbox "Name"`), "text": "Ada"})
-	after := call("browser_click", map[string]any{"page": page, "element": ref(opened, `button "Greet"`)})
+	call("browser_act", map[string]any{"page": page, "action": "type", "target": map[string]any{"ref": ref(opened, `textbox "Name"`)}, "text": "Ada"})
+	after := call("browser_act", map[string]any{"page": page, "action": "click", "target": map[string]any{"ref": ref(opened, `button "Greet"`)}})
 	if !strings.Contains(after, `"hi Ada"`) {
 		t.Fatalf("after the click:\n%s", after)
 	}
@@ -323,7 +323,7 @@ func TestAnAgentUsesThePages(t *testing.T) {
 	if row.GetSession() != "s1" {
 		t.Fatalf("listed as %v", &row)
 	}
-	if _, err := f.app.toolFuncs["browser_click"](ctx, "s1", nil, json.RawMessage(`{"page":"`+page+`","element":"e999999"}`)); err == nil {
+	if _, err := f.app.toolFuncs["browser_act"](ctx, "s1", nil, json.RawMessage(`{"page":"`+page+`","action":"click","target":{"ref":"e999999"}}`)); err == nil {
 		t.Fatal("clicked an element not on the page")
 	}
 }
@@ -365,7 +365,7 @@ func TestAnAgentKeepsTheBrowserOpen(t *testing.T) {
 		}
 	}
 	for end := time.Now().Add(10 * idle); ; time.Sleep(idle / 4) {
-		if _, err := call("browser_pages", map[string]string{}); err != nil {
+		if _, err := call("browser_list", map[string]string{}); err != nil {
 			t.Fatal(err)
 		}
 		f.app.browse.mu.Lock()

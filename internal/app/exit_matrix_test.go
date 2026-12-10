@@ -29,6 +29,9 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		searchQuery,
 		filesQuery,
 		"relay.list",
+		browserListQuery,
+		browserOutlineQuery,
+		browserScreenshotQuery,
 		browserClipboardQuery,
 		browserFrameableQuery,
 		dirsQuery,
@@ -60,10 +63,10 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		t.Run("query/"+name, func(t *testing.T) { _, err := cl.Query(f.ctx, name, nil); mustDenyExitOperation(t, err) })
 	}
 	commands := []string{
-		deliverCommand,
+		deliverCommand, waitCommand, turnShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
 		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
-		browserOpenQuery, browserActQuery, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
+		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
 		"agent.discoverModels", "agent.refreshLimits", "file.prepare",
 		"exit.offer", "exit.revoke", "exit.setExpiry", "exit.add", "exit.remove", "exit.setParticipation", "exit.setErrors",

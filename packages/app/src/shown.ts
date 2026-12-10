@@ -1,9 +1,13 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { commandResult } from "./command.ts";
 import {
   PrepareShownSchema,
   type ShownPrepare,
   ShownPrepareSchema,
+  type ShownTurnFile,
+  ShownTurnFilesSchema,
+  ShowTurnFilesSchema,
 } from "./gen/vandra/app/v1/shown_pb.ts";
 
 export * from "./gen/vandra/app/v1/shown_pb.ts";
@@ -25,3 +29,13 @@ export const prepareShown = (
     "file.prepare",
     toBinary(PrepareShownSchema, create(PrepareShownSchema, { blob })),
   );
+
+// showTurnFiles attaches files on the Node's machine to session's active turn.
+export async function showTurnFiles(
+  client: Pick<Remote, "command">,
+  session: string,
+  paths: string[],
+): Promise<ShownTurnFile[]> {
+  const args = toBinary(ShowTurnFilesSchema, create(ShowTurnFilesSchema, { session, paths }));
+  return fromBinary(ShownTurnFilesSchema, await commandResult(client, "turn.show", args)).shown;
+}

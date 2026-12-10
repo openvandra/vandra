@@ -69,6 +69,14 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on that Node"}
 	}
+	// Also one archived while it runs, as a turn the Node recovered may
+	// be, which a queued message would not list again.
+	dirty := s.GetUnlisted()
+	s.Unlisted = false
+	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}, false)
+	if err != nil {
+		return err
+	}
 	// An agent waiting for some sessions hears any other at once.
 	if err := messageReceived(tx, s, in, false); err != nil {
 		return err
@@ -80,26 +88,50 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	if err := tx.Put(inbox, id, b); err != nil {
 		return err
 	}
-	// Also one archived while it runs, as a turn the Node recovered may
-	// be, which a queued message would not list again.
-	dirty := s.GetUnlisted()
-	s.Unlisted = false
-	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}, false)
-	if err != nil {
-		return err
-	}
 	return saveIf(tx, s, dirty || changed)
 }
 
-// deliverHandler takes "messages.deliver" from another Node, which must be
-// the Node its sender is on.
-func (a *App) deliverHandler(_ context.Context, call state.Call) error {
-	if call.Peer.Role != keywire.RoleOwner {
-		return &state.Rejection{Code: "forbidden", Message: "only Nodes deliver messages"}
+// deliverHandler serves "message.send": another Node delivers a Deliver
+// payload for one of its sessions, while a member device posts a
+// SendSessionMessage from a local session and gets back a MessageResult.
+func (a *App) deliverHandler(ctx context.Context, call state.Call) error {
+	if call.Peer.Role == keywire.RoleOwner {
+		var d apppb.Deliver
+		if err := proto.Unmarshal(call.Payload, &d); err != nil {
+			return invalid("malformed message")
+		}
+		return a.accept(call.Tx, call.Peer.Node, &d)
 	}
-	var d apppb.Deliver
-	if err := proto.Unmarshal(call.Payload, &d); err != nil {
-		return invalid("malformed message")
+	if !device(call.Peer) {
+		return &state.Rejection{Code: "forbidden", Message: "only Nodes and devices send messages"}
 	}
-	return a.accept(call.Tx, call.Peer.Node, &d)
+	var q apppb.SendSessionMessage
+	if err := proto.Unmarshal(call.Payload, &q); err != nil {
+		return invalid("malformed message.send")
+	}
+	if !validID(q.GetSession()) {
+		return invalid("session id required")
+	}
+	if q.GetTo() == "" {
+		return invalid("recipient uri required")
+	}
+	if q.GetText() == "" {
+		return invalid("message text required")
+	}
+	if _, err := loadSession(call.Tx, q.GetSession()); err != nil {
+		return err
+	}
+	kind := apppb.MessageKind_MESSAGE_KIND_MESSAGE
+	if q.GetReply() {
+		kind = apppb.MessageKind_MESSAGE_KIND_ASK
+	}
+	m, err := a.postSession(withTx(ctx, call.Tx), q.GetSession(), outgoing{to: q.GetTo(), kind: kind, text: q.GetText()})
+	if err != nil {
+		return err
+	}
+	b, err := proto.Marshal(a.describeProto(m, q.GetReply()))
+	if err != nil {
+		return err
+	}
+	return setCallResult(call, b)
 }

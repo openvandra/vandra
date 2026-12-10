@@ -1,10 +1,16 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -14,12 +20,18 @@ import (
 )
 
 const (
-	browserOpenQuery     = "browser.open"
-	browserActQuery      = "browser.act"
-	browserDownloadQuery = "browser.download"
-	browserSelectedQuery = "browser.selection"
-	browserCheckQuery    = "browser.check"
-	browserViewChannel   = "browser.view"
+	browserOpenQuery       = "browser.open"
+	browserListQuery       = "browser.list"
+	browserOutlineQuery    = "browser.outline"
+	browserActQuery        = "browser.act"
+	browserScreenshotQuery = "browser.screenshot"
+	browserEvaluateCommand = "browser.evaluate"
+	browserConsoleCommand  = "browser.console"
+	browserMediaCommand    = "browser.media"
+	browserDownloadQuery   = "browser.download"
+	browserSelectedQuery   = "browser.selection"
+	browserCheckQuery      = "browser.check"
+	browserViewChannel     = "browser.view"
 )
 
 // errNotDevice refuses all but the Network's devices: the browser reaches
@@ -118,6 +130,135 @@ func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []b
 	return proto.Marshal(&apppb.BrowserSelected{Clipboard: viewing.offer(clip, generation)})
 }
 
+func (bs *browsing) list(ctx context.Context) []*apppb.BrowserTab {
+	bs.resume(ctx)
+	bs.mu.Lock()
+	tabs := make([]*tab, 0, len(bs.tabs))
+	for _, t := range bs.tabs {
+		tabs = append(tabs, t)
+	}
+	bs.mu.Unlock()
+	rows := make([]*apppb.BrowserTab, 0, len(tabs))
+	for _, t := range tabs {
+		t.mu.Lock()
+		rows = append(rows, proto.Clone(t.row).(*apppb.BrowserTab))
+		t.mu.Unlock()
+	}
+	slices.SortFunc(rows, func(a, b *apppb.BrowserTab) int { return cmp.Compare(a.GetId(), b.GetId()) })
+	return rows
+}
+
+type browserLister struct{ bs *browsing }
+
+func (h browserLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, errNotDevice
+	}
+	return proto.Marshal(&apppb.BrowserTabs{Tabs: h.bs.list(ctx)})
+}
+
+func outlinePage(ctx context.Context, t *tab) (*apppb.BrowserOutline, error) {
+	t.page.Settle(ctx, settleWait)
+	outline, err := t.page.Outline(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var url, title string
+	_ = t.page.Inspect(ctx, "location.href", &url)
+	_ = t.page.Inspect(ctx, "document.title", &title)
+	return &apppb.BrowserOutline{Tab: t.row.GetId(), Url: url, Title: title, Outline: outline}, nil
+}
+
+type browserOutliner struct{ bs *browsing }
+
+func (h browserOutliner) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, errNotDevice
+	}
+	var q apppb.BrowserOutlineRequest
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed browser.outline query")
+	}
+	t, err := h.bs.tab(q.GetTab())
+	if err != nil {
+		return nil, err
+	}
+	h.bs.used()
+	ctx, cancel := context.WithTimeout(ctx, browserCall)
+	defer cancel()
+	out, err := outlinePage(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(out)
+}
+
+func targetBox(ctx context.Context, t *tab, target *apppb.BrowserTarget) (browser.Box, int, string, error) {
+	if target == nil {
+		return browser.Box{}, 0, "", invalid("target required")
+	}
+	switch k := target.GetKind().(type) {
+	case *apppb.BrowserTarget_Ref:
+		n, err := browser.ParseRef(k.Ref)
+		if err != nil {
+			return browser.Box{}, 0, "", invalid(err.Error())
+		}
+		box, err := t.page.Locate(ctx, n)
+		if err != nil {
+			return browser.Box{}, 0, "", &state.Rejection{Code: "not_found", Message: fmt.Sprintf("element %s is not on the page; read its outline again", k.Ref)}
+		}
+		return box, n, k.Ref, nil
+	case *apppb.BrowserTarget_Point:
+		p := k.Point
+		if p == nil || math.IsNaN(p.GetX()) || math.IsInf(p.GetX(), 0) || p.GetX() < 0 ||
+			math.IsNaN(p.GetY()) || math.IsInf(p.GetY(), 0) || p.GetY() < 0 {
+			return browser.Box{}, 0, "", invalid("point requires non-negative finite x and y")
+		}
+		return browser.Box{X: p.GetX(), Y: p.GetY()}, 0, fmt.Sprintf("(%g, %g)", p.GetX(), p.GetY()), nil
+	default:
+		return browser.Box{}, 0, "", invalid("target must specify ref or point")
+	}
+}
+
+func actClick(ctx context.Context, t *tab, target *apppb.BrowserTarget) (string, error) {
+	box, _, label, err := targetBox(ctx, t, target)
+	if err != nil {
+		return "", err
+	}
+	t.act("Clicking", &box)
+	if err := t.page.Click(ctx, box); err != nil {
+		return "", err
+	}
+	return "Clicked " + label + ".", nil
+}
+
+func actType(ctx context.Context, t *tab, target *apppb.BrowserTarget, text string, submit bool) (string, error) {
+	box, ref, label, err := targetBox(ctx, t, target)
+	if err != nil {
+		return "", err
+	}
+	t.act("Typing", &box)
+	// Clicked into, as a person would; focused, where something covers it.
+	if err := t.page.Click(ctx, box); err != nil {
+		return "", err
+	}
+	if ref > 0 {
+		_ = t.page.Focus(ctx, ref)
+	}
+	if err := t.page.SelectAll(ctx); err != nil {
+		return "", err
+	}
+	if err := t.page.Type(ctx, text); err != nil {
+		return "", err
+	}
+	if submit {
+		if err := t.page.Enter(ctx); err != nil {
+			return "", err
+		}
+	}
+	return "Typed into " + label + ".", nil
+}
+
 type browserActor struct{ bs *browsing }
 
 func (h browserActor) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
@@ -126,14 +267,17 @@ func (h browserActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	}
 	var q apppb.BrowserAct
 	if err := proto.Unmarshal(args, &q); err != nil {
-		return nil, invalid("malformed browser.act query")
+		return nil, invalid("malformed browser.act")
 	}
 	t, err := h.bs.tab(q.GetTab())
 	if err != nil {
 		return nil, err
 	}
+	h.bs.used()
 	ctx, cancel := context.WithTimeout(ctx, browserCall)
 	defer cancel()
+	navigated := false
+	closed := false
 	switch k := q.GetKind().(type) {
 	case *apppb.BrowserAct_Navigate:
 		address, err := webURL(k.Navigate)
@@ -148,20 +292,24 @@ func (h browserActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		}
 		t.mu.Unlock()
 		t.refresh(ctx)
+		navigated = true
 	case *apppb.BrowserAct_Go:
 		if err := t.page.Go(ctx, int(k.Go)); errors.Is(err, browser.ErrNoEntry) {
 			return nil, invalid("no page that far in the history")
 		} else if err != nil {
 			return nil, err
 		}
+		navigated = true
 	case *apppb.BrowserAct_Reload:
 		if err := t.page.Reload(ctx); err != nil {
 			return nil, err
 		}
+		navigated = true
 	case *apppb.BrowserAct_Close:
 		if err := h.bs.close(ctx, t); err != nil {
 			return nil, err
 		}
+		closed = true
 	case *apppb.BrowserAct_Dark:
 		scheme := "light"
 		if k.Dark {
@@ -177,8 +325,190 @@ func (h browserActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		row := proto.Clone(t.row).(*apppb.BrowserTab)
 		t.mu.Unlock()
 		t.save(ctx, row)
+	case *apppb.BrowserAct_Click:
+		if k.Click == nil {
+			return nil, invalid("click requires target")
+		}
+		if _, err := actClick(ctx, t, k.Click.GetTarget()); err != nil {
+			return nil, err
+		}
+	case *apppb.BrowserAct_Type:
+		if k.Type == nil {
+			return nil, invalid("type requires target")
+		}
+		if _, err := actType(ctx, t, k.Type.GetTarget(), k.Type.GetText(), k.Type.GetSubmit()); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, invalid("browser.act names no act")
+	}
+	if !q.GetOutline() || closed {
+		return nil, nil
+	}
+	if navigated {
+		time.Sleep(100 * time.Millisecond)
+	}
+	out, err := outlinePage(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(out)
+}
+
+func screenshotPage(ctx context.Context, t *tab, quality int) (*apppb.BrowserScreenshot, error) {
+	if quality < 0 || quality > 100 {
+		return nil, invalid("quality must be between 0 and 100")
+	}
+	if quality == 0 {
+		quality = 80
+	}
+	f, err := t.page.Snapshot(ctx, quality)
+	if err != nil {
+		return nil, err
+	}
+	return &apppb.BrowserScreenshot{Jpeg: f.JPEG, Width: int32(f.Width), Height: int32(f.Height)}, nil
+}
+
+type browserScreenshotter struct{ bs *browsing }
+
+func (h browserScreenshotter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, errNotDevice
+	}
+	var q apppb.BrowserScreenshotRequest
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed browser.screenshot query")
+	}
+	t, err := h.bs.tab(q.GetTab())
+	if err != nil {
+		return nil, err
+	}
+	h.bs.used()
+	ctx, cancel := context.WithTimeout(ctx, browserCall)
+	defer cancel()
+	shot, err := screenshotPage(ctx, t, int(q.GetQuality()))
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(shot)
+}
+
+func evaluatePage(ctx context.Context, t *tab, expression string) (string, error) {
+	if strings.TrimSpace(expression) == "" {
+		return "", invalid("expression required")
+	}
+	t.act("Running a script", nil)
+	var v json.RawMessage
+	if err := t.page.Evaluate(ctx, expression, &v); err != nil {
+		return "", err
+	}
+	out := string(v)
+	if out == "" {
+		out = "undefined"
+	}
+	if len(out) > maxEvaluated {
+		out = out[:maxEvaluated] + "…"
+	}
+	return out, nil
+}
+
+type browserEvaluator struct{ bs *browsing }
+
+func (h browserEvaluator) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, errNotDevice
+	}
+	var q apppb.BrowserEvaluate
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed browser.evaluate")
+	}
+	t, err := h.bs.tab(q.GetTab())
+	if err != nil {
+		return nil, err
+	}
+	h.bs.used()
+	ctx, cancel := context.WithTimeout(ctx, browserCall)
+	defer cancel()
+	val, err := evaluatePage(ctx, t, q.GetExpression())
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(&apppb.BrowserEvaluated{Value: val})
+}
+
+func consolePage(ctx context.Context, t *tab, stop bool) (*apppb.BrowserConsoleResult, error) {
+	t.mu.Lock()
+	was := t.agentConsole
+	t.agentConsole = !stop
+	list := make([]*apppb.BrowserConsoleMessage, len(t.console))
+	for i, m := range t.console {
+		list[i] = proto.CloneOf(m)
+	}
+	t.mu.Unlock()
+	if err := t.followConsole(ctx); err != nil {
+		return nil, err
+	}
+	return &apppb.BrowserConsoleResult{
+		Started:  !stop && !was,
+		Stopped:  stop,
+		Messages: list,
+	}, nil
+}
+
+type browserConsoler struct{ bs *browsing }
+
+func (h browserConsoler) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, errNotDevice
+	}
+	var q apppb.BrowserConsoleRequest
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed browser.console")
+	}
+	t, err := h.bs.tab(q.GetTab())
+	if err != nil {
+		return nil, err
+	}
+	h.bs.used()
+	ctx, cancel := context.WithTimeout(ctx, browserCall)
+	defer cancel()
+	res, err := consolePage(ctx, t, q.GetStop())
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(res)
+}
+
+func mediaPage(t *tab, microphone, camera string) (bool, error) {
+	audio, err := readMediaFile(microphone)
+	if err != nil {
+		return false, invalid(err.Error())
+	}
+	video, err := readMediaFile(camera)
+	if err != nil {
+		return false, invalid(err.Error())
+	}
+	t.setMediaFiles(audio, video)
+	return audio == nil && video == nil, nil
+}
+
+type browserMediar struct{ bs *browsing }
+
+func (h browserMediar) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, errNotDevice
+	}
+	var q apppb.BrowserMediaRequest
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed browser.media")
+	}
+	t, err := h.bs.tab(q.GetTab())
+	if err != nil {
+		return nil, err
+	}
+	h.bs.used()
+	if _, err := mediaPage(t, q.GetMicrophone(), q.GetCamera()); err != nil {
+		return nil, err
 	}
 	return nil, nil
 }

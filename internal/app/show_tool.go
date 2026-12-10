@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	turnShowCommand = "turn.show"
 	// maxShowFiles bounds the files of one call, and maxShown those a
 	// turn shows.
 	maxShowFiles = 8
@@ -64,32 +65,47 @@ func (a *App) showTool(ctx context.Context, session string, args json.RawMessage
 	if err := json.Unmarshal(args, &q); err != nil || len(q.Paths) == 0 {
 		return "", errors.New("paths: the files to show")
 	}
-	if len(q.Paths) > maxShowFiles {
-		return "", fmt.Errorf("at most %d files at once", maxShowFiles)
+	told, err := a.showTurnFiles(ctx, session, q.Paths)
+	if err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(map[string]any{"shown": told})
+	return string(out), err
+}
+
+func (a *App) showTurnFiles(ctx context.Context, session string, paths []string) ([]shownFile, error) {
+	if !validID(session) {
+		return nil, invalid("session id required")
+	}
+	if len(paths) == 0 {
+		return nil, invalid("paths: the files to show")
+	}
+	if len(paths) > maxShowFiles {
+		return nil, invalid(fmt.Sprintf("at most %d files at once", maxShowFiles))
 	}
 	if a.Uploads == "" {
-		return "", errors.New("this Node keeps no files")
+		return nil, &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
 	}
 	a.mu.Lock()
 	t := a.active[session]
 	a.mu.Unlock()
 	if t == nil {
-		return "", errors.New("no turn of this conversation runs")
+		return nil, &state.Rejection{Code: "not_found", Message: "no turn of this conversation runs"}
 	}
 	var files []*apppb.Attachment
 	var told []shownFile
-	for _, p := range q.Paths {
+	for _, p := range paths {
 		at, sizes, err := a.showFile(ctx, t.ref.Cwd, p)
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", p, err)
+			return nil, invalid(fmt.Sprintf("%s: %s", p, err.Error()))
 		}
 		files = append(files, at)
 		told = append(told, shownFile{Name: at.GetName(), MediaType: at.GetMediaType(), Size: int64(at.GetSize()), Width: sizes.X, Height: sizes.Y})
 	}
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		r := t.record
 		if len(r.GetShown())+len(files) > maxShown {
-			return fmt.Errorf("at most %d files a turn", maxShown)
+			return invalid(fmt.Sprintf("at most %d files a turn", maxShown))
 		}
 		for i, f := range files {
 			told[i].Blob = shownBlob(session, r.GetId(), len(r.GetShown()))
@@ -98,10 +114,37 @@ func (a *App) showTool(ctx context.Context, session string, args json.RawMessage
 		return saveTurn(tx, session, r)
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	out, err := json.Marshal(map[string]any{"shown": told})
-	return string(out), err
+	return told, nil
+}
+
+type turnShower struct{ a *App }
+
+func (h turnShower) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices may show turn files"}
+	}
+	var q apppb.ShowTurnFiles
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed turn.show")
+	}
+	told, err := h.a.showTurnFiles(ctx, q.GetSession(), q.GetPaths())
+	if err != nil {
+		return nil, err
+	}
+	res := &apppb.ShownTurnFiles{Shown: make([]*apppb.ShownTurnFile, len(told))}
+	for i, f := range told {
+		res.Shown[i] = &apppb.ShownTurnFile{
+			Name:      f.Name,
+			MediaType: f.MediaType,
+			Size:      uint64(max(f.Size, 0)),
+			Blob:      f.Blob,
+			Width:     uint32(max(f.Width, 0)),
+			Height:    uint32(max(f.Height, 0)),
+		}
+	}
+	return proto.Marshal(res)
 }
 
 // showFile keeps the file at path, in dir if relative, as an upload,

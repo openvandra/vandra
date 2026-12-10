@@ -2638,9 +2638,8 @@ message Inbound {
   uint64 event = 10;
 }
 
-// Command "messages.deliver" hands a message to a session on this Node.
-// Other Nodes send it; the Node a message comes from must be the one its
-// sender is on.
+// Command "message.send" from another Node hands a message to a session on
+// this Node; the Node a message comes from must be the one its sender is on.
 message Deliver {
   // uri names the message, under the session that sent it.
   string uri = 1;
@@ -2651,6 +2650,37 @@ message Deliver {
   string reply_to = 5;
   MessageParty from = 6;
   uint32 hops = 7;
+}
+
+// Command "message.send" from a member device posts a message from one
+// session of this Node to another session, returning a MessageResult.
+message SendSessionMessage {
+  string session = 1;
+  string to = 2;
+  string text = 3;
+  bool reply = 4;
+}
+
+// MessageResult is the state of a session-to-session message as
+// "message.send" and "message.wait" report it.
+message MessageResult {
+  string message = 1;
+  string status = 2;
+  MessageParty target = 3;
+  string reply = 4;
+  string error = 5;
+}
+
+// Command "message.wait" checks a session's open asks (or the named ones),
+// takes any settled replies so they are not re-delivered, and returns
+// where each stands.
+message WaitMessages {
+  string session = 1;
+  repeated string messages = 2;
+}
+
+message WaitedMessages {
+  repeated MessageResult results = 1;
 }
 
 // Query "sessions.act" has a session of the asking Node start, stop or
@@ -3117,15 +3147,41 @@ message BrowserTab {
   string session = 10;
 }
 
-// Query "browser.open" opens url, http or https, in a new page, and answers
+// Command "browser.open" opens url, http or https, in a new page, and answers
 // with its BrowserTab. It fails as "missing" with no browser yet, which
 // "browser.download" can fetch, and as "unavailable" where none can run.
 message BrowserOpen {
   string url = 1;
 }
 
-// Query "browser.act" acts on the page tab, and answers with nothing. It
-// fails as "not_found" for a page no longer open.
+// BrowserPoint is a position on a page in CSS pixels.
+message BrowserPoint {
+  double x = 1;
+  double y = 2;
+}
+
+// BrowserTarget names what to act on: an element from the page's outline
+// (such as "e12") or a point in CSS pixels.
+message BrowserTarget {
+  oneof kind {
+    string ref = 1;
+    BrowserPoint point = 2;
+  }
+}
+
+message BrowserClick {
+  BrowserTarget target = 1;
+}
+
+message BrowserType {
+  BrowserTarget target = 1;
+  string text = 2;
+  bool submit = 3;
+}
+
+// Command "browser.act" acts on the page tab. It fails as "not_found" for a
+// page no longer open. When outline is set and the page stays open, the
+// command result is a BrowserOutline.
 message BrowserAct {
   string tab = 1;
   oneof kind {
@@ -3137,7 +3193,75 @@ message BrowserAct {
     bool close = 5;
     // dark asks the page for its dark scheme, or not.
     bool dark = 6;
+    BrowserClick click = 7;
+    BrowserType type = 8;
   }
+  bool outline = 9;
+}
+
+// BrowserOutline is a page's accessibility tree as read by "browser.outline"
+// or returned from "browser.act" when outline is set.
+message BrowserOutline {
+  string tab = 1;
+  string url = 2;
+  string title = 3;
+  string outline = 4;
+}
+
+// Query "browser.list" lists the pages open in the Node's browser.
+message BrowserList {}
+
+message BrowserTabs {
+  repeated BrowserTab tabs = 1;
+}
+
+// Query "browser.outline" reads a page's accessibility outline.
+message BrowserOutlineRequest {
+  string tab = 1;
+}
+
+// Query "browser.screenshot" captures a JPEG snapshot of a page.
+message BrowserScreenshotRequest {
+  string tab = 1;
+  int32 quality = 2;
+}
+
+message BrowserScreenshot {
+  bytes jpeg = 1;
+  int32 width = 2;
+  int32 height = 3;
+}
+
+// Command "browser.evaluate" runs a JavaScript expression in a page and
+// returns its JSON value (or "undefined").
+message BrowserEvaluate {
+  string tab = 1;
+  string expression = 2;
+}
+
+message BrowserEvaluated {
+  string value = 1;
+}
+
+// Command "browser.console" starts or stops following a page's console and
+// returns the buffered messages.
+message BrowserConsoleRequest {
+  string tab = 1;
+  bool stop = 2;
+}
+
+message BrowserConsoleResult {
+  bool started = 1;
+  bool stopped = 2;
+  repeated BrowserConsoleMessage messages = 3;
+}
+
+// Command "browser.media" loads synthetic audio/video files on this machine
+// as a page's microphone and camera, or clears them when empty.
+message BrowserMediaRequest {
+  string tab = 1;
+  string microphone = 2;
+  string camera = 3;
 }
 
 // Query "browser.selection" copies what is selected in page tab, or cuts

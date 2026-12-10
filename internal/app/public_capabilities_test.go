@@ -1,0 +1,424 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/browser"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+func connectMemberClient(t *testing.T, f *fixture) *state.Client {
+	t.Helper()
+	p := newNodePair(t)
+	node, err := keywire.New(keywire.Config{
+		Domain: Domain, App: "vandra", Network: p.network, Keypair: p.k1, Signer: p.s1, Roster: p.roster,
+		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{f.srv.Extension()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(node)
+	t.Cleanup(func() { _ = node.Close(); hs.Close() })
+	if err := p.roster.Grant(p.s1, keywire.Grant{Kind: keywire.GrantNode, Name: "one", Endpoints: []string{"ws" + strings.TrimPrefix(hs.URL, "http")}}); err != nil {
+		t.Fatal(err)
+	}
+	mk, _ := keywire.GenerateKeypair()
+	if err := p.roster.Grant(p.s1, keywire.Grant{Kind: keywire.GrantMember, Noise: mk.Public, Name: "phone", Expires: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	devState, err := state.Open(t.Context(), state.Options{Store: memStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := keywire.New(keywire.Config{
+		Domain: Domain, App: "vandra", Network: p.network, Keypair: mk, Roster: p.roster,
+		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{devState.Extension()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dev.Close() })
+	cl, err := state.NewClient(state.ForPeer(dev, p.k1.Public), state.ClientOptions{RequestTimeout: 10 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !dev.Connected(p.k1.Public) {
+		if time.Now().After(deadline) {
+			t.Fatal("member device did not connect")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return cl
+}
+
+func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
+	a := New()
+	want := []string{
+		"browser_act",
+		"browser_console",
+		"browser_evaluate",
+		"browser_list",
+		"browser_media",
+		"browser_open",
+		"browser_outline",
+		"browser_screenshot",
+		"message_send",
+		"message_wait",
+		"session_archive",
+		"session_create",
+		"session_list",
+		"session_read",
+		"session_update",
+		"turn_cancel",
+		"turn_show",
+	}
+	var got []string
+	for _, tool := range a.tools {
+		got = append(got, tool.Name)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("offered tools = %v, want %v", got, want)
+	}
+}
+
+func TestTurnShowPublicCommandAndReplay(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Uploads = t.TempDir() })
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	dir := t.TempDir()
+	report := []byte("quarterly report")
+	if err := os.WriteFile(filepath.Join(dir, "report.txt"), report, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.must("session.create", &apppb.CreateSession{Id: sidA, Agent: "gate", Cwd: dir})
+
+	// No active turn: rejected as not_found.
+	payload, _ := proto.Marshal(&apppb.ShowTurnFiles{Session: sidA, Paths: []string{"report.txt"}})
+	_, err := cl.CommandResult(ctx, [16]byte{1}, turnShowCommand, payload)
+	var rej *state.Rejection
+	if !errors.As(err, &rej) || rej.Code != "not_found" {
+		t.Fatalf("inactive turn.show err = %v, want not_found rejection", err)
+	}
+
+	// Start a turn so it is active, then call turn.show and replay with the same command key.
+	f.must("session.send", &apppb.SendMessage{SessionId: sidA, Text: "go"})
+	<-f.agent.started
+	defer func() {
+		f.agent.release <- nil
+		f.waitIdle(sidA)
+	}()
+
+	cmdID := [16]byte{2}
+	first, err := cl.CommandResult(ctx, cmdID, turnShowCommand, payload)
+	if err != nil {
+		t.Fatalf("turn.show: %v", err)
+	}
+	second, err := cl.CommandResult(ctx, cmdID, turnShowCommand, payload)
+	if err != nil {
+		t.Fatalf("turn.show replay: %v", err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatalf("turn.show replay mismatch")
+	}
+	var res apppb.ShownTurnFiles
+	if err := proto.Unmarshal(first, &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.GetShown()) != 1 || res.GetShown()[0].GetName() != "report.txt" {
+		t.Fatalf("shown = %v", res.GetShown())
+	}
+	if got := readBlob(t, f, res.GetShown()[0].GetBlob()); !bytes.Equal(got, report) {
+		t.Fatalf("blob = %q, want %q", got, report)
+	}
+
+	// Non-device member/node peer is refused.
+	if _, err := (turnShower{f.app}).Query(ctx, keywire.Peer{Role: keywire.RoleOwner}, payload); !errors.As(err, &rej) || rej.Code != "forbidden" {
+		t.Fatalf("non-device turn.show err = %v, want forbidden", err)
+	}
+}
+
+func TestMessageSendAndWaitPublicCommands(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Self-messaging is rejected.
+	selfPayload, _ := proto.Marshal(&apppb.SendSessionMessage{
+		Session: sidA,
+		To:      f.app.sessionURI(sidA),
+		Text:    "hello self",
+	})
+	_, err := cl.CommandResult(ctx, [16]byte{10}, deliverCommand, selfPayload)
+	var rej *state.Rejection
+	if !errors.As(err, &rej) || rej.Code != "self" {
+		t.Fatalf("self message.send err = %v, want self rejection", err)
+	}
+
+	// Send an ask from sidA to sidB via public command "message.send".
+	askPayload, _ := proto.Marshal(&apppb.SendSessionMessage{
+		Session: sidA,
+		To:      f.app.sessionURI(sidB),
+		Text:    "reply with pong",
+		Reply:   true,
+	})
+	rawSent, err := cl.CommandResult(ctx, [16]byte{11}, deliverCommand, askPayload)
+	if err != nil {
+		t.Fatalf("message.send: %v", err)
+	}
+	var sentRes apppb.MessageResult
+	if err := proto.Unmarshal(rawSent, &sentRes); err != nil {
+		t.Fatal(err)
+	}
+	if sentRes.GetStatus() != "working" || sentRes.GetMessage() == "" {
+		t.Fatalf("message.send result = %+v", &sentRes)
+	}
+
+	// Wait for sidB to finish its turn and settle the ask.
+	f.waitIdle(sidB)
+	deadline := time.Now().Add(3 * time.Second)
+	waitPayload, _ := proto.Marshal(&apppb.WaitMessages{
+		Session:  sidA,
+		Messages: []string{sentRes.GetMessage()},
+	})
+	var waited apppb.WaitedMessages
+	var firstWait []byte
+	waitCmdID := [16]byte{12}
+	for i := byte(0); ; i++ {
+		waitCmdID = [16]byte{12, i}
+		raw, err := cl.CommandResult(ctx, waitCmdID, waitCommand, waitPayload)
+		if err != nil {
+			t.Fatalf("message.wait: %v", err)
+		}
+		waited.Reset()
+		if err := proto.Unmarshal(raw, &waited); err != nil {
+			t.Fatal(err)
+		}
+		if len(waited.GetResults()) == 1 && waited.GetResults()[0].GetStatus() == "replied" {
+			firstWait = raw
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("ask never settled: %+v", &waited)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if waited.GetResults()[0].GetReply() == "" {
+		t.Fatalf("expected non-empty reply: %+v", waited.GetResults()[0])
+	}
+	// Replay of the settled message.wait command returns identical bytes.
+	replayed, err := cl.CommandResult(ctx, waitCmdID, waitCommand, waitPayload)
+	if err != nil {
+		t.Fatalf("message.wait replay: %v", err)
+	}
+	if !bytes.Equal(firstWait, replayed) {
+		t.Fatalf("message.wait replay mismatch")
+	}
+}
+
+func TestBrowserPublicMethodsValidationAndAccess(t *testing.T) {
+	f := newFixture(t)
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// browser.list returns empty list when no browser pages are open.
+	rawTabs, err := cl.Query(ctx, browserListQuery, nil)
+	if err != nil {
+		t.Fatalf("browser.list: %v", err)
+	}
+	var tabs apppb.BrowserTabs
+	if err := proto.Unmarshal(rawTabs, &tabs); err != nil {
+		t.Fatal(err)
+	}
+	if len(tabs.GetTabs()) != 0 {
+		t.Fatalf("tabs = %v, want empty", tabs.GetTabs())
+	}
+
+	// Unknown tab returns not_found across all new browser queries and commands.
+	var fail *state.Failure
+	var rej *state.Rejection
+	for _, q := range []struct {
+		name string
+		msg  proto.Message
+	}{
+		{browserOutlineQuery, &apppb.BrowserOutlineRequest{Tab: "missing"}},
+		{browserScreenshotQuery, &apppb.BrowserScreenshotRequest{Tab: "missing"}},
+	} {
+		b, _ := proto.Marshal(q.msg)
+		if _, err := cl.Query(ctx, q.name, b); !errors.As(err, &fail) || fail.Code != "not_found" {
+			t.Fatalf("%s missing tab err = %v, want not_found failure", q.name, err)
+		}
+	}
+	for i, c := range []struct {
+		name string
+		msg  proto.Message
+	}{
+		{browserEvaluateCommand, &apppb.BrowserEvaluate{Tab: "missing", Expression: "1"}},
+		{browserConsoleCommand, &apppb.BrowserConsoleRequest{Tab: "missing"}},
+		{browserMediaCommand, &apppb.BrowserMediaRequest{Tab: "missing"}},
+		{browserActQuery, &apppb.BrowserAct{Tab: "missing", Kind: &apppb.BrowserAct_Click{Click: &apppb.BrowserClick{
+			Target: &apppb.BrowserTarget{Kind: &apppb.BrowserTarget_Point{Point: &apppb.BrowserPoint{X: 1, Y: 2}}},
+		}}}},
+	} {
+		b, _ := proto.Marshal(c.msg)
+		if _, err := cl.CommandResult(ctx, [16]byte{30, byte(i)}, c.name, b); !errors.As(err, &rej) || rej.Code != "not_found" {
+			t.Fatalf("%s missing tab err = %v, want not_found", c.name, err)
+		}
+	}
+
+	// Non-device (Node owner) peer is refused on every new browser handler.
+	nodePeer := keywire.Peer{Role: keywire.RoleOwner}
+	for _, fn := range []func() error{
+		func() error { _, err := (browserLister{f.app.browse}).Query(ctx, nodePeer, nil); return err },
+		func() error { _, err := (browserOutliner{f.app.browse}).Query(ctx, nodePeer, nil); return err },
+		func() error { _, err := (browserScreenshotter{f.app.browse}).Query(ctx, nodePeer, nil); return err },
+		func() error { _, err := (browserEvaluator{f.app.browse}).Query(ctx, nodePeer, nil); return err },
+		func() error { _, err := (browserConsoler{f.app.browse}).Query(ctx, nodePeer, nil); return err },
+		func() error { _, err := (browserMediar{f.app.browse}).Query(ctx, nodePeer, nil); return err },
+	} {
+		if err := fn(); !errors.As(err, &rej) || rej.Code != "forbidden" {
+			t.Fatalf("non-device browser err = %v, want forbidden", err)
+		}
+	}
+}
+
+func TestBrowserPublicMethodsEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	if from := os.Getenv("VANDRA_TEST_BROWSER_DIR"); from != "" {
+		if err := os.Symlink(filepath.Join(from, "chrome"), filepath.Join(dir, "chrome")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := browser.Find(dir); !ok {
+		t.Skip("no Chromium-based browser on this machine")
+	}
+	startsBrowsers(t)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `<title>Public</title><style>body{margin:0}button{position:fixed;left:10px;top:10px;width:120px;height:40px}</style><button onclick="document.title='clicked';console.log('hit')">Hit</button><label>Name <input id=n style="position:fixed;left:10px;top:70px;width:120px;height:30px"></label>`)
+	}))
+	defer site.Close()
+
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	// browser.open
+	openPayload, _ := proto.Marshal(&apppb.BrowserOpen{Url: site.URL})
+	rawTab, err := cl.CommandResult(ctx, [16]byte{40}, browserOpenQuery, openPayload)
+	if err != nil {
+		t.Fatalf("browser.open: %v", err)
+	}
+	var tab apppb.BrowserTab
+	if err := proto.Unmarshal(rawTab, &tab); err != nil {
+		t.Fatal(err)
+	}
+
+	// browser.list
+	rawList, err := cl.Query(ctx, browserListQuery, nil)
+	if err != nil {
+		t.Fatalf("browser.list: %v", err)
+	}
+	var listed apppb.BrowserTabs
+	if err := proto.Unmarshal(rawList, &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.GetTabs()) != 1 || listed.GetTabs()[0].GetId() != tab.GetId() {
+		t.Fatalf("browser.list = %v", listed.GetTabs())
+	}
+
+	// browser.outline
+	outlineReq, _ := proto.Marshal(&apppb.BrowserOutlineRequest{Tab: tab.GetId()})
+	rawOutline, err := cl.Query(ctx, browserOutlineQuery, outlineReq)
+	if err != nil {
+		t.Fatalf("browser.outline: %v", err)
+	}
+	var outline apppb.BrowserOutline
+	if err := proto.Unmarshal(rawOutline, &outline); err != nil {
+		t.Fatal(err)
+	}
+	if outline.GetTitle() != "Public" || !strings.Contains(outline.GetOutline(), `button "Hit"`) {
+		t.Fatalf("browser.outline = %+v", &outline)
+	}
+
+	// browser.console start
+	conStartReq, _ := proto.Marshal(&apppb.BrowserConsoleRequest{Tab: tab.GetId()})
+	rawCon, err := cl.CommandResult(ctx, [16]byte{41}, browserConsoleCommand, conStartReq)
+	if err != nil {
+		t.Fatalf("browser.console start: %v", err)
+	}
+	var conStart apppb.BrowserConsoleResult
+	if err := proto.Unmarshal(rawCon, &conStart); err != nil || !conStart.GetStarted() {
+		t.Fatalf("browser.console start = %+v, %v", &conStart, err)
+	}
+
+	// browser.act click by point (40, 25 hits the fixed button) with outline: true
+	clickReq, _ := proto.Marshal(&apppb.BrowserAct{
+		Tab:     tab.GetId(),
+		Outline: true,
+		Kind: &apppb.BrowserAct_Click{Click: &apppb.BrowserClick{
+			Target: &apppb.BrowserTarget{Kind: &apppb.BrowserTarget_Point{Point: &apppb.BrowserPoint{X: 40, Y: 25}}},
+		}},
+	})
+	rawAfterClick, err := cl.CommandResult(ctx, [16]byte{42}, browserActQuery, clickReq)
+	if err != nil {
+		t.Fatalf("browser.act point click: %v", err)
+	}
+	var afterClick apppb.BrowserOutline
+	if err := proto.Unmarshal(rawAfterClick, &afterClick); err != nil || afterClick.GetTitle() != "clicked" {
+		t.Fatalf("after point click = %+v, %v", &afterClick, err)
+	}
+
+	// browser.evaluate
+	evalReq, _ := proto.Marshal(&apppb.BrowserEvaluate{Tab: tab.GetId(), Expression: "document.title"})
+	rawEval, err := cl.CommandResult(ctx, [16]byte{43}, browserEvaluateCommand, evalReq)
+	if err != nil {
+		t.Fatalf("browser.evaluate: %v", err)
+	}
+	var evalRes apppb.BrowserEvaluated
+	if err := proto.Unmarshal(rawEval, &evalRes); err != nil || evalRes.GetValue() != `"clicked"` {
+		t.Fatalf("browser.evaluate = %+v, %v", &evalRes, err)
+	}
+
+	// browser.screenshot
+	shotReq, _ := proto.Marshal(&apppb.BrowserScreenshotRequest{Tab: tab.GetId()})
+	rawShot, err := cl.Query(ctx, browserScreenshotQuery, shotReq)
+	if err != nil {
+		t.Fatalf("browser.screenshot: %v", err)
+	}
+	var shot apppb.BrowserScreenshot
+	if err := proto.Unmarshal(rawShot, &shot); err != nil || len(shot.GetJpeg()) == 0 || shot.GetWidth() <= 0 || shot.GetHeight() <= 0 {
+		t.Fatalf("browser.screenshot invalid: len=%d %dx%d err=%v", len(shot.GetJpeg()), shot.GetWidth(), shot.GetHeight(), err)
+	}
+
+	// browser.media clear
+	mediaReq, _ := proto.Marshal(&apppb.BrowserMediaRequest{Tab: tab.GetId()})
+	if _, err := cl.CommandResult(ctx, [16]byte{44}, browserMediaCommand, mediaReq); err != nil {
+		t.Fatalf("browser.media: %v", err)
+	}
+
+	// browser.act close
+	closeReq, _ := proto.Marshal(&apppb.BrowserAct{Tab: tab.GetId(), Kind: &apppb.BrowserAct_Close{Close: true}})
+	if _, err := cl.CommandResult(ctx, [16]byte{45}, browserActQuery, closeReq); err != nil {
+		t.Fatalf("browser.act close: %v", err)
+	}
+}

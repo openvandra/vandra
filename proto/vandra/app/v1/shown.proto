@@ -51,7 +51,7 @@ message PrepareEntry {
   int64 updated_ms = 4;
 }
 
-// Command "shown.prepare" has the Node hash a file shown by reference so
+// Command "file.prepare" has the Node hash a file shown by reference so
 // that it can be read. One queued or hashing already is left to run, and
 // a file shown twice is hashed once. It is rejected as "invalid" for a
 // blob not shown by reference, "not_found" for one the Node no longer
@@ -59,4 +59,24 @@ message PrepareEntry {
 // file.
 message PrepareShown {
   string blob = 1;
+}
+
+// Command "turn.show" attaches files on this machine to a session's
+// running turn and returns the shown files.
+message ShowTurnFiles {
+  string session = 1;
+  repeated string paths = 2;
+}
+
+message ShownTurnFile {
+  string name = 1;
+  string media_type = 2;
+  uint64 size = 3;
+  string blob = 4;
+  uint32 width = 5;
+  uint32 height = 6;
+}
+
+message ShownTurnFiles {
+  repeated ShownTurnFile shown = 1;
 }

@@ -1,16 +1,20 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -208,7 +212,7 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, s
 	var got []*apppb.Message
 	var at state.FeedCursor
 	done := false
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		got = got[:0]
 		var err error
 		if at, err = tx.FeedHead(eventsFeed); err != nil {
@@ -273,13 +277,13 @@ func (a *App) returnTaken(ctx context.Context, w *waiter) error {
 	})
 }
 
-// postFrom posts o for session, within the bounds its sending keeps to.
-func (a *App) postFrom(ctx context.Context, session string, o outgoing) (*apppb.Message, error) {
+// postSession posts o for session, returning a *state.Rejection when refused.
+func (a *App) postSession(ctx context.Context, session string, o outgoing) (*apppb.Message, error) {
 	if o.to == a.sessionURI(session) {
-		return nil, refused("self", "a session cannot message itself")
+		return nil, &state.Rejection{Code: "self", Message: "a session cannot message itself"}
 	}
 	if !a.sendAllowed(session) {
-		return nil, refused("rate", fmt.Sprintf("a session sends at most %d messages a minute", maxSends))
+		return nil, &state.Rejection{Code: "rate", Message: fmt.Sprintf("a session sends at most %d messages a minute", maxSends)}
 	}
 	o.session = session
 	hops, err := a.hopsOf(ctx, session)
@@ -287,7 +291,12 @@ func (a *App) postFrom(ctx context.Context, session string, o outgoing) (*apppb.
 		return nil, err
 	}
 	o.hops = hops + 1
-	m, err := a.post(ctx, o)
+	return a.post(ctx, o)
+}
+
+// postFrom posts o for session, within the bounds its sending keeps to.
+func (a *App) postFrom(ctx context.Context, session string, o outgoing) (*apppb.Message, error) {
+	m, err := a.postSession(ctx, session, o)
 	var rej *state.Rejection
 	if errors.As(err, &rej) {
 		return nil, refused(rej.Code, rej.Message)
@@ -305,7 +314,7 @@ func (a *App) hopsOf(ctx context.Context, session string) (uint32, error) {
 		return 0, nil
 	}
 	var hops uint32
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		for _, id := range t.record.GetMessages() {
 			in, ok, err := loadInbound(tx, id)
 			if err != nil {
@@ -342,7 +351,7 @@ func (a *App) sendAllowed(session string) bool {
 // openAsks are the asks of session named in ids, or all it has open.
 func (a *App) openAsks(ctx context.Context, session string, ids []string) (map[string]string, error) {
 	out := map[string]string{}
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		if len(ids) == 0 {
 			a.mu.Lock()
 			for id := range a.pendingAsks[session] {
@@ -366,6 +375,62 @@ func (a *App) openAsks(ctx context.Context, session string, ids []string) (map[s
 		return nil
 	})
 	return out, err
+}
+
+func (a *App) describeProto(m *apppb.Message, asked bool) *apppb.MessageResult {
+	s := a.describe(m, asked)
+	out := &apppb.MessageResult{
+		Message: s.Message,
+		Status:  s.Status,
+		Reply:   s.Reply,
+		Error:   s.Error,
+	}
+	if t := m.GetTarget(); t != nil {
+		out.Target = proto.CloneOf(t)
+	}
+	return out
+}
+
+// messageWaiter serves command "message.wait": checks a session's open
+// asks (or the named ones), takes any settled replies atomically in the
+// command's transaction so they are not re-delivered, and returns where
+// each stands.
+type messageWaiter struct{ a *App }
+
+func (h messageWaiter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices may wait on messages"}
+	}
+	var q apppb.WaitMessages
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed message.wait")
+	}
+	if !validID(q.GetSession()) {
+		return nil, invalid("session id required")
+	}
+	if err := h.a.update(ctx, func(tx state.Tx) error {
+		_, err := loadSession(tx, q.GetSession())
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	asks, err := h.a.openAsks(ctx, q.GetSession(), q.GetMessages())
+	if err != nil {
+		return nil, err
+	}
+	if len(asks) == 0 {
+		return proto.Marshal(&apppb.WaitedMessages{})
+	}
+	got, _, _, err := h.a.settled(ctx, &waiter{session: q.GetSession(), asks: asks})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(got, func(x, y *apppb.Message) int { return cmp.Compare(x.GetId(), y.GetId()) })
+	res := &apppb.WaitedMessages{Results: make([]*apppb.MessageResult, len(got))}
+	for i, m := range got {
+		res.Results[i] = h.a.describeProto(m, true)
+	}
+	return proto.Marshal(res)
 }
 
 func (a *App) describe(m *apppb.Message, asked bool) sent {

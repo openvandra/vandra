@@ -293,10 +293,10 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 
 	// 4. EVERY disallowed command across the entire public contract is refused to MANAGE guest!
 	refusedCommands := []string{
-		deliverCommand,
+		deliverCommand, waitCommand, turnShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
 		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
-		browserOpenQuery, browserActQuery, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
+		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
 		"agent.discoverModels", "agent.refreshLimits",
 		"exit.offer", "exit.revoke", "exit.setExpiry", "exit.add", "exit.remove", "exit.setParticipation", "exit.setErrors",
@@ -317,7 +317,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	refusedQueries := []string{
 		listSessionsQuery, readSessionQuery, transcriptFromQuery, transcriptBackQuery,
 		partyQuery, actQuery, searchQuery, "relay.list",
-		browserClipboardQuery, browserFrameableQuery,
+		browserListQuery, browserOutlineQuery, browserScreenshotQuery, browserClipboardQuery, browserFrameableQuery,
 		dirsQuery, worktreesQuery, branchQuery,
 		enginesQuery, providerModelsQuery, providerCatalogQuery, providerResolveQuery,
 		"provider.cleanup", stampsQuery, pullQuery, changedQuery,
