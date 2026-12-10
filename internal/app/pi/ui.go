@@ -110,7 +110,7 @@ func question(q uiRequest) *apppb.Question {
 
 // permit asks the user whether a tool call may go ahead.
 func (t *turn) permit(ctx context.Context, m marked) string {
-	ans, err := t.out.Ask(ctx, &apppb.Request{Id: "call:" + m.Call, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
+	ans, err := t.out.Ask(ctx, &apppb.Request{Id: "call:" + m.Call, Call: m.Call, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
 		Tool:   m.Tool,
 		Title:  truncate(callTitle(m.Tool, m.Input), maxTitle),
 		Input:  truncate(string(m.Input), maxInput),

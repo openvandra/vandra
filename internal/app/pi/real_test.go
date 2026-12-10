@@ -293,6 +293,11 @@ func TestRealPermissions(t *testing.T) {
 			turnOn(t, a, s, out, tc.prompt)
 			if asked := len(out.asked) > 0; asked != tc.asks {
 				t.Errorf("asked %v", out.asked)
+			} else if asked && out.asked[0].GetCall() == "" || asked && !slices.ContainsFunc(out.live, func(it *apppb.Item) bool {
+				return it.GetToolCall().GetCallId() == out.asked[0].GetCall()
+			}) {
+				// An approval is shown under the call it let run.
+				t.Errorf("asked about call %q, none live", out.asked[0].GetCall())
 			}
 			_, err := os.Stat(filepath.Join(s.Cwd, tc.file))
 			if ran := err == nil; ran != tc.ran {
