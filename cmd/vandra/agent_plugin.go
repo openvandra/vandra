@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
 	"github.com/Bowl42/vandra/internal/app/agy"
@@ -29,9 +30,32 @@ const pluginCommand = "agent-plugin"
 
 // shipped are the agents Vandra ships as plugins, by id.
 var shipped = map[string]agentplugin.Open{
-	"agy":     agy.Open,
-	"agy-acp": agyacp.Open(buildVersion()),
-	"omp":     omp.Open("", buildVersion()),
+	"agy": agy.Open,
+	"agy-acp": func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
+		path, err := init.Command("agy")
+		if err != nil {
+			return nil, err
+		}
+		holds, h, err := acpHolds(init.Dir)
+		if err != nil {
+			return nil, err
+		}
+		return agyacp.New(ctx, agyacp.Config{Path: path, Dir: init.Dir, Version: buildVersion(), AgyVersion: init.Version, Holds: holds, Holder: h})
+	},
+	"omp": func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
+		path := ""
+		if init.Program != "" {
+			var err error
+			if path, err = init.Command("omp"); err != nil {
+				return nil, err
+			}
+		}
+		holds, h, err := acpHolds(init.Dir)
+		if err != nil {
+			return nil, err
+		}
+		return omp.New(ctx, omp.Config{Path: path, Dir: init.Dir, Version: buildVersion(), Holds: holds, Holder: h})
+	},
 	"pi": func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
 		dir := init.Dir
 		cmd, err := init.Command("pi")
@@ -112,7 +136,7 @@ func runAgentPlugin(args []string) error {
 		if err != nil {
 			return err
 		}
-		open = acpagent.Open(id, argv, buildVersion())
+		open = openACPPlugin(id, argv)
 	} else {
 		if len(args) != 1 {
 			return errors.New("usage: vandra " + pluginCommand + " <agent>, or " + acpPlugin + " <id> -- <command>")
@@ -131,6 +155,41 @@ func runAgentPlugin(args []string) error {
 // acpPlugin is the shipped plugin that runs any agent speaking the Agent
 // Client Protocol, given its id and command: "acp <id> -- <command>".
 const acpPlugin = "acp"
+
+func acpHolds(dir string) (string, []string, error) {
+	h, err := holder()
+	if err != nil {
+		return "", nil, err
+	}
+	return filepath.Join(node.HoldsDir(filepath.Dir(filepath.Dir(dir))), "acp"), h, nil
+}
+
+func openACPPlugin(name string, argv []string) agentplugin.Open {
+	return func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
+		if len(argv) == 0 || argv[0] == "" {
+			return nil, errors.New("acpagent: no program to run")
+		}
+		if init.Program != "" {
+			cmd, err := init.Command(argv[0])
+			if err != nil {
+				return nil, err
+			}
+			argv = append([]string{cmd}, argv[1:]...)
+		}
+		holds, h, err := acpHolds(init.Dir)
+		if err != nil {
+			return nil, err
+		}
+		return acpagent.New(ctx, acpagent.Config{
+			Name:    name,
+			Command: acp.Command{Path: argv[0], Args: argv[1:], Dir: init.Dir},
+			Dir:     init.Dir,
+			Version: buildVersion(),
+			Holds:   holds,
+			Holder:  h,
+		})
+	}
+}
 
 // acpArgs reads the id and command the ACP plugin is given, each argument
 // as it is.

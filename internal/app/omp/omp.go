@@ -30,6 +30,12 @@ type Config struct {
 	Version string
 	// Env is omp's environment; nil is the plugin's.
 	Env []string
+	// Holds is the directory of Unix sockets this agent's holder and MCP
+	// endpoints serve on; empty uses a temporary directory. Unused on Windows.
+	Holds string
+	// Holder runs a detached holder process; empty runs the holder within
+	// this process. Unused on Windows.
+	Holder []string
 }
 
 // Agent is omp as an app.Agent.
@@ -59,6 +65,8 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		Command: acp.Command{Path: cfg.Path, Args: []string{"acp"}, Dir: cfg.Dir, Env: cfg.Env},
 		Dir:     cfg.Dir,
 		Version: cfg.Version,
+		Holds:   cfg.Holds,
+		Holder:  cfg.Holder,
 	})
 	if err != nil {
 		return nil, err
