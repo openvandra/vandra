@@ -1,7 +1,14 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { FileDiffIcon, GitBranchIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ChangeScope, type Changes, listChanges, type Session, SessionState } from "@vandra/app";
+import {
+  ChangeScope,
+  type Changes,
+  followEvents,
+  listChanges,
+  type Session,
+  SessionState,
+} from "@vandra/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BrowserPage } from "@/components/browser";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
@@ -19,17 +26,20 @@ interface Loaded {
   error?: string;
 }
 
+type ChangesClient = Pick<Remote, "query"> & Partial<Pick<Remote, "feed" | "remove">>;
+
 // useChanges keeps what session's directory changed in scope: asked again
 // when a turn ends, when the page comes back into view, and while a turn
 // runs if watching.
 function useChanges(
-  client: Pick<Remote, "query">,
+  client: ChangesClient,
   session: Session,
   scope: ChangeScope,
   watching: boolean,
 ) {
   const [loaded, setLoaded] = useState<Loaded>({});
   const running = session.state !== SessionState.IDLE;
+  const hasFeed = typeof client.feed === "function" && typeof client.remove === "function";
   // Only the answer to the latest ask is kept.
   const asked = useRef(0);
   const refresh = useCallback(() => {
@@ -45,12 +55,23 @@ function useChanges(
       asked.current++;
     };
   }, [refresh]);
-  // A turn ending, or a page shown again, may have changed files.
+  // Refresh on turn.ended via the events feed for member clients; guests
+  // cannot read the feed and fall back to watching running -> idle.
+  useEffect(() => {
+    if (!hasFeed || !client.feed || !client.remove) return;
+    return followEvents(
+      { feed: client.feed.bind(client), remove: client.remove.bind(client) },
+      (e) => {
+        if (e.session === session.id && e.payload.case === "turnEnded") refresh();
+      },
+      refresh,
+    );
+  }, [client, hasFeed, session.id, refresh]);
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (wasRunning.current && !running) refresh();
+    if (!hasFeed && wasRunning.current && !running) refresh();
     wasRunning.current = running;
-  }, [running, refresh]);
+  }, [hasFeed, running, refresh]);
   useEffect(() => {
     const seen = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", seen);
@@ -175,7 +196,7 @@ function changesPage(
 // useChangesPage is the side page of the session's changes, which follows
 // them while it shows, and opens it; none where there is no side page.
 export function useChangesPage(
-  client: Pick<Remote, "query">,
+  client: ChangesClient,
   session: Session,
 ): { page: BrowserPage; open: (() => void) | undefined } {
   const show = useShow();

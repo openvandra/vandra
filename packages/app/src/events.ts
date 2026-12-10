@@ -19,19 +19,28 @@ export function eventOf(entry: FeedEntry): Event {
 // returned function is called. What the feed held when it started, or
 // when it was made anew (a new store), is passed over: the reader reads
 // state for that. Across a lost connection or a stall the subscription
-// resumes from its cursor, so what happened meanwhile is still handed on.
+// resumes from its cursor, so what happened meanwhile is still handed on;
+// if the feed dropped entries past the cursor or reset after initial sync,
+// onGap is called so the reader can recover from state.
 export function followEvents(
   client: Pick<Remote, "feed" | "remove">,
   on: (e: Event) => void,
+  onGap?: () => void,
 ): () => void {
   let live = false;
+  let seen = false;
   const sub = client.feed(EVENTS, {
     reset() {
       live = false;
+      if (seen) onGap?.();
     },
-    entries(entries, _cursor, { synced }) {
+    entries(entries, _cursor, { missed, synced }) {
+      if (live && missed > 0n) onGap?.();
       if (live) for (const entry of entries) on(eventOf(entry));
-      if (synced) live = true;
+      if (synced) {
+        live = true;
+        seen = true;
+      }
     },
   });
   return () => client.remove(sub);

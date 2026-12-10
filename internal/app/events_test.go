@@ -458,3 +458,22 @@ func TestNodeDevicePairingAndAgentEvents(t *testing.T) {
 		t.Fatalf("counts node=%d version=%d signin=%d op=%d (events=%v)", nodeUpdates, agentVersions, agentSignIns, agentOps, gotTypes)
 	}
 }
+
+// Ask waits on request.closed via the feed and recovers from state even when
+// retention trims entries while the request is open.
+func TestAskRecoversWhenFeedTrims(t *testing.T) {
+	kept := eventRetention
+	eventRetention.entries = 1
+	t.Cleanup(func() { eventRetention = kept })
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("ask"))
+	f.started("ask")
+	r := f.pending()
+	for _, title := range []string{"a", "b", "c"} {
+		f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: title})
+	}
+	f.must("request.answer", answer(r.GetId(), "allow", ""))
+	f.waitIdle(sid)
+	equal(t, f.items(sid), "user:ask", "agent:answer:allow:")
+}

@@ -91,9 +91,9 @@ func (o *output) Bind(native string) error {
 	return err
 }
 
-// Ask publishes r and waits until an answer is recorded on it. The answer
-// is taken in a transaction of its own, so an answer whose command failed
-// to commit is never delivered.
+// Ask publishes r and waits for an answer via the Node's event log. The
+// answer is taken in a transaction of its own, so an answer whose command
+// failed to commit is never delivered.
 func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 	a := o.a
 	ctx, cancel := context.WithCancel(ctx)
@@ -103,19 +103,16 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 	r = proto.CloneOf(r)
 	r.Guest = proto.CloneOf(o.t.record.GetGuest())
 	r.Id, r.SessionId, r.CreatedMs, r.Answer = requestID(o.id, r.GetId()), o.id, time.Now().UnixMilli(), nil
-	wake := make(chan struct{}, 1)
 	a.mu.Lock()
 	if o.t.asks >= maxAsks {
 		a.mu.Unlock()
 		return Answer{}, errors.New("app: too many pending requests")
 	}
 	o.t.asks++
-	a.asks[r.GetId()] = wake
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
 		o.t.asks--
-		delete(a.asks, r.GetId())
 		a.mu.Unlock()
 		// Silence is measured from when the user stopped being waited on.
 		o.Alive()
@@ -132,51 +129,95 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 	if landed, err := a.transcripts.refresh(ctx, o.id); err == nil && len(landed) > 0 {
 		a.transcriptChanged(o.id)
 	}
+	var at state.FeedCursor
+	var got *apppb.Answer
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
-		_, open, err := tx.Get(requests, r.GetId())
+		got = nil
+		cur, open, err := loadRequest(tx, r.GetId())
 		if err != nil {
 			return err
 		}
-		if err := tx.Put(requests, r.GetId(), b); err != nil || open {
+		if open && cur.GetAnswer() != nil {
+			got = cur.GetAnswer()
+			return tx.Delete(requests, r.GetId())
+		}
+		if err := tx.Put(requests, r.GetId(), b); err != nil {
 			return err
 		}
-		s, err := loadSession(tx, o.id)
-		if isNotFound(err) {
-			return nil
+		if !open {
+			s, err := loadSession(tx, o.id)
+			if err != nil && !isNotFound(err) {
+				return err
+			}
+			if s != nil {
+				if err := requestOpened(tx, s, r); err != nil {
+					return err
+				}
+			}
 		}
-		if err != nil {
-			return err
-		}
-		return requestOpened(tx, s, r)
+		at, err = tx.FeedHead(eventsFeed)
+		return err
 	}); err != nil {
 		return Answer{}, err
 	}
+	if got != nil {
+		return answerOf(got), nil
+	}
+	sub, err := a.srv.SubscribeFeed(ctx, eventsFeed, &at)
+	if err != nil {
+		a.withdraw(r.GetId())
+		return Answer{}, err
+	}
+	defer func() { _ = sub.Close() }()
 	for {
-		select {
-		case <-wake:
-			var got *apppb.Answer
-			err := a.srv.Update(ctx, func(tx state.Tx) error {
-				got = nil
-				cur, ok, err := loadRequest(tx, r.GetId())
-				if err != nil || !ok || cur.GetAnswer() == nil {
-					return err
-				}
-				got = cur.GetAnswer()
-				return tx.Delete(requests, r.GetId())
-			})
-			if err == nil && got == nil {
-				continue
-			}
-			if err != nil {
-				a.withdraw(r.GetId())
-				return Answer{}, err
-			}
-			return Answer{Option: got.GetOptionId(), Message: got.GetMessage(), Answers: got.GetAnswers(), Start: got.GetStart(), Remember: got.GetRemember()}, nil
-		case <-ctx.Done():
+		batch, err := sub.Next(ctx)
+		if err != nil {
 			a.withdraw(r.GetId())
-			return Answer{}, ctx.Err()
+			return Answer{}, err
+		}
+		if !requestClosedIn(batch, r.GetId()) {
+			continue
+		}
+		err = a.srv.Update(ctx, func(tx state.Tx) error {
+			got = nil
+			cur, ok, err := loadRequest(tx, r.GetId())
+			if err != nil || !ok || cur.GetAnswer() == nil {
+				return err
+			}
+			got = cur.GetAnswer()
+			return tx.Delete(requests, r.GetId())
+		})
+		if err == nil && got == nil {
+			continue
+		}
+		if err != nil {
+			a.withdraw(r.GetId())
+			return Answer{}, err
+		}
+		return answerOf(got), nil
+	}
+}
+
+func answerOf(a *apppb.Answer) Answer {
+	return Answer{Option: a.GetOptionId(), Message: a.GetMessage(), Answers: a.GetAnswers(), Start: a.GetStart(), Remember: a.GetRemember()}
+}
+
+// requestClosedIn says whether b may hold news that request id closed: a
+// matching request.closed event, or a reset or loss that leaves that unknown.
+func requestClosedIn(b state.FeedBatch, id string) bool {
+	if b.Reset || b.Missed > 0 {
+		return true
+	}
+	for _, entry := range b.Entries {
+		e, err := eventOf(entry)
+		if err != nil {
+			return true
+		}
+		if c := e.GetRequestClosed(); c != nil && c.GetRequest() == id {
+			return true
 		}
 	}
+	return false
 }
 
 // withdraw removes a request nobody will wait for any more, reporting it

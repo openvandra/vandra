@@ -35,26 +35,13 @@ export function noticeOf(e: Event, sessions: Session[]): Notice | undefined {
           : t("notice.question"),
       );
     }
+    case "sessionStatus": {
+      const st = e.payload.value;
+      if (st.quiet && st.changed.includes("quiet")) return notice(t("notice.quiet"));
+      return undefined;
+    }
   }
   return undefined;
-}
-
-// Seen is what quiet notices were decided on: the sessions known, and
-// those whose agent was then silent for long.
-export type Seen = { known: Set<string>; quiet: Set<string> };
-
-export const seenOf = (sessions: Session[]): Seen => ({
-  known: new Set(sessions.map((s) => s.id)),
-  quiet: new Set(sessions.filter((s) => s.quietSinceMs !== 0n).map((s) => s.id)),
-});
-
-// quietNotices are the sessions whose agent went silent for long since
-// seen; a session first seen says nothing. Silence is state, not an
-// event: it is told as the sessions change.
-export function quietNotices(seen: Seen, sessions: Session[]): Notice[] {
-  return sessions
-    .filter((s) => s.quietSinceMs !== 0n && seen.known.has(s.id) && !seen.quiet.has(s.id))
-    .map((s) => ({ session: s.id, title: sessionTitle(s), body: t("notice.quiet") }));
 }
 
 // useNotices tells the reader of what happens on a Node, as its events
@@ -70,7 +57,6 @@ export function useNotices(
   sessionsRef.current = sessions;
   const viewingRef = useRef(viewing);
   viewingRef.current = viewing;
-  const seen = useRef<Seen>(seenOf([]));
   const tell = (n: Notice) => {
     const looking = document.visibilityState === "visible" && document.hasFocus();
     if (looking && viewingRef.current === n.session) return;
@@ -90,9 +76,4 @@ export function useNotices(
       }),
     [client],
   );
-  useEffect(() => {
-    const was = seen.current;
-    seen.current = seenOf(sessions);
-    for (const n of quietNotices(was, sessions)) tellRef.current(n);
-  }, [sessions]);
 }

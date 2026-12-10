@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
-import { EventSchema, RequestKind, SessionSchema, SessionState, TurnEnd } from "@vandra/app";
+import { EventSchema, RequestKind, SessionSchema, TurnEnd } from "@vandra/app";
 import { expect, test } from "vitest";
-import { noticeOf, quietNotices, seenOf } from "./notices.ts";
+import { noticeOf } from "./notices.ts";
 
 const sessions = ["a"].map((id) => create(SessionSchema, { id, title: id }));
 
@@ -38,18 +38,18 @@ test("a request opened is news", () => {
   expect(noticeOf(opened(RequestKind.QUESTIONS), sessions)?.body).toBe("Has a question for you");
 });
 
-test("an agent gone quiet is news, once", () => {
-  const quiet = create(SessionSchema, {
-    id: "a",
+test("an agent gone quiet is news only when quiet turns on", () => {
+  const status = (quiet: boolean, changed: string[]) =>
+    create(EventSchema, {
+      type: "session.status",
+      session: "a",
+      payload: { case: "sessionStatus", value: { running: true, quiet, changed } },
+    });
+  expect(noticeOf(status(true, ["quiet"]), sessions)).toEqual({
+    session: "a",
     title: "a",
-    state: SessionState.RUNNING,
-    quietSinceMs: 5n,
+    body: "The agent has shown no sign of life for a while",
   });
-  const loud = create(SessionSchema, { id: "a", title: "a", state: SessionState.RUNNING });
-  expect(quietNotices(seenOf([loud]), [quiet])).toEqual([
-    { session: "a", title: "a", body: "The agent has shown no sign of life for a while" },
-  ]);
-  expect(quietNotices(seenOf([quiet]), [quiet])).toEqual([]);
-  // First seen quiet: not news.
-  expect(quietNotices(seenOf([]), [quiet])).toEqual([]);
+  expect(noticeOf(status(true, ["background"]), sessions)).toBeUndefined();
+  expect(noticeOf(status(false, ["quiet"]), sessions)).toBeUndefined();
 });

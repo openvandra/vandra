@@ -540,17 +540,6 @@ func (a *App) answer(tx state.Tx, m *apppb.AnswerRequest) error {
 	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED); err != nil {
 		return err
 	}
-	// The waiter reads the answer in a later transaction, so waking it
-	// before this one commits is harmless.
-	a.mu.Lock()
-	wake := a.asks[r.GetId()]
-	a.mu.Unlock()
-	if wake != nil {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	}
 	return nil
 }
 

@@ -432,7 +432,6 @@ type App struct {
 	// recent is which providers sessions chose, for what stands in for an
 	// own configuration that cannot run.
 	recent recentProviders
-	asks   map[string]chan struct{} // by request id, signalled on answer
 	// tools and toolFuncs are what turns offer; set before Start.
 	tools     []Tool
 	toolFuncs map[string]askingFunc
@@ -684,7 +683,6 @@ func New(offered ...Offered) *App {
 		dirty:                map[string]struct{}{},
 		wake:                 make(chan struct{}, 1),
 		active:               map[string]*turn{},
-		asks:                 map[string]chan struct{}{},
 		toolFuncs:            map[string]askingFunc{},
 		waiters:              map[*waiter]struct{}{},
 		outbox:               map[string]struct{}{},
