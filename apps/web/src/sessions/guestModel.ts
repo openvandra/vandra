@@ -186,9 +186,11 @@ export function guestQueries(
 ): Pick<Remote, "query"> {
   return {
     query: (name, payload) => {
-      if (!guestActions(level).manage || (name !== "changes" && name !== "files"))
+      const mapped =
+        name === "file.find" ? "share.files" : name === "git.changes" ? "share.changes" : "";
+      if (!guestActions(level).manage || !mapped)
         return Promise.reject(new Error("Forbidden guest query"));
-      return client.query(`share.${name}`, wrapShareCommand(id, payload));
+      return client.query(mapped, wrapShareCommand(id, payload));
     },
   };
 }

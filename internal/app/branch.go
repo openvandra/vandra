@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	branchQuery = "branch"
+	branchQuery = "git.branch"
 	// maxGitPointer bounds a .git file or HEAD read; both are one short line.
 	maxGitPointer = 4 << 10
 )

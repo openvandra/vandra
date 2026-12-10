@@ -37,7 +37,7 @@ function deferred<T>() {
 it("opens the Node's home, enters a child and goes up using the listed parent", async () => {
   const { navigation, query, calls } = browser();
   await navigation.open("");
-  expect(calls()[0]).toMatchObject({ name: "dirs", path: "", hidden: false });
+  expect(calls()[0]).toMatchObject({ name: "file.list", path: "", hidden: false });
   expect(navigation.getSnapshot().path).toBe("/home/example");
   query.mockResolvedValueOnce(directories("/home/example/project", "/home/example"));
   await navigation.navigate(childPath(navigation.getSnapshot().listing!.path, "project"));

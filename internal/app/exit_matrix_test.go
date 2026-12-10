@@ -69,7 +69,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserDownloadQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
-		"agent.discoverModels", "limits.read", "shown.prepare",
+		"agent.discoverModels", "agent.refreshLimits", "file.prepare",
 		"exit.offer", "exit.revoke", "exit.expiry", "exit.add", "exit.redeem", "exit.remove", "exit.participation.set", "exit.errors.set",
 		"share.invite", "share.revoke", "shared.add", "shared.remove",
 	}
@@ -82,7 +82,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 			mustDenyExitOperation(t, err)
 		})
 	}
-	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, "voice.dictate", "agent.signIn", voiceForwardChannel} {
+	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, voiceDictateChannel, "agent.signIn"} {
 		t.Run("channel/"+name, func(t *testing.T) {
 			ch, err := cl.OpenChannel(f.ctx, name, nil)
 			if err == nil {

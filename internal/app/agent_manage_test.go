@@ -31,13 +31,13 @@ func (m *fakeManager) call() error { m.calls++; return nil }
 const opID = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 var manageRequests = map[string]proto.Message{
-	"agent.add":              &apppb.AddAgent{Id: "codex", Source: &apppb.AddAgent_Recipe{Recipe: "codex"}},
-	"agent.configure":        &apppb.ConfigureAgent{Id: "codex", ExpectedRevision: 1},
-	"agent.remove":           &apppb.RemoveAgent{Id: "codex", ExpectedRevision: 1},
-	"agent.refresh":          &apppb.RefreshAgents{},
-	"agent.install":          &apppb.InstallAgent{OperationId: opID, Agent: "codex", Method: apppb.InstallMethod_INSTALL_METHOD_NPM, UserPrefix: true},
-	"agent.update":           &apppb.UpdateAgent{OperationId: opID, Agent: "codex", Installation: "0123456789abcdef"},
-	"agent.operation.cancel": &apppb.CancelAgentOperation{Id: opID},
+	"agent.add":             &apppb.AddAgent{Id: "codex", Source: &apppb.AddAgent_Recipe{Recipe: "codex"}},
+	"agent.configure":       &apppb.ConfigureAgent{Id: "codex", ExpectedRevision: 1},
+	"agent.remove":          &apppb.RemoveAgent{Id: "codex", ExpectedRevision: 1},
+	"agent.refresh":         &apppb.RefreshAgents{},
+	"agent.install":         &apppb.InstallAgent{OperationId: opID, Agent: "codex", Method: apppb.InstallMethod_INSTALL_METHOD_NPM, UserPrefix: true},
+	"agent.update":          &apppb.UpdateAgent{OperationId: opID, Agent: "codex", Installation: "0123456789abcdef"},
+	"agent.cancelOperation": &apppb.CancelAgentOperation{Id: opID},
 }
 
 func (f *fixture) manage(name string, peer keywire.Peer, m proto.Message) error {

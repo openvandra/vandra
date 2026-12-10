@@ -33,7 +33,7 @@ export function saveChildDefaults(
   defaults: ChildDefaultsInit,
 ): Promise<CommandOutcome> {
   return client.command(
-    "child_defaults.save",
+    "childDefaults.save",
     toBinary(SaveChildDefaultsSchema, create(SaveChildDefaultsSchema, { defaults })),
   );
 }
@@ -46,7 +46,7 @@ export function setProjectChildDefaults(
   defaults: ChildDefaultsInit,
 ): Promise<CommandOutcome> {
   return client.command(
-    "project.child_defaults",
+    "project.setChildDefaults",
     toBinary(
       SetProjectChildDefaultsSchema,
       create(SetProjectChildDefaultsSchema, { path, defaults }),

@@ -18,7 +18,7 @@ import (
 func TestAntigravityModeIsSharedAndOnlyDevicesSetIt(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t)
 	for _, peer := range []keywire.Peer{{Role: keywire.RoleGuest}, {Role: keywire.RoleOwner}, {}} {
-		err := one.srv.Update(one.ctx, func(tx state.Tx) error { return one.app.saveAntigravity(tx, peer, &apppb.SaveAntigravity{Acp: true}) })
+		err := one.srv.Update(one.ctx, func(tx state.Tx) error { return one.app.saveAntigravityMode(tx, peer, true) })
 		var rejection *state.Rejection
 		if !errors.As(err, &rejection) || rejection.Code != "forbidden" {
 			t.Fatalf("peer %v set mode: %v", peer, err)
@@ -31,7 +31,7 @@ func TestAntigravityModeIsSharedAndOnlyDevicesSetIt(t *testing.T) {
 		}
 	}
 	for _, acp := range []bool{true, false} {
-		one.must("antigravity.save", &apppb.SaveAntigravity{Acp: acp})
+		one.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(acp)})
 		deadline := time.Now().Add(4 * time.Second)
 		for {
 			d := &apppb.Antigravity{}
@@ -56,10 +56,10 @@ func TestAntigravityOffersOnlyTheChosenModeAndKeepsExistingSessions(t *testing.T
 		a.gens.register(Offered{ID: "agy-acp", Name: "Antigravity", Agent: g}, "")
 	})
 	f.reject("unavailable", "session.create", &apppb.CreateSession{Id: sid, Agent: "agy", Cwd: t.TempDir()})
-	f.must("antigravity.save", &apppb.SaveAntigravity{})
+	f.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(false)})
 	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "agy", Cwd: t.TempDir()})
 	for _, acp := range []bool{true, false} {
-		f.must("antigravity.save", &apppb.SaveAntigravity{Acp: acp})
+		f.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(acp)})
 		deadline := time.Now().Add(4 * time.Second)
 		for {
 			terminal, chat := &apppb.Agent{}, &apppb.Agent{}
@@ -84,14 +84,14 @@ func TestAntigravityOffersOnlyTheChosenModeAndKeepsExistingSessions(t *testing.T
 		f.reject("unavailable", "session.create", &apppb.CreateSession{Id: sidB, Agent: disabled, Cwd: t.TempDir()})
 	}
 	// The terminal session still accepts a turn with ACP selected.
-	f.must("antigravity.save", &apppb.SaveAntigravity{Acp: true})
+	f.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(true)})
 	f.must("session.send", send("continued"))
 	f.started("continued")
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	// Create ACP, switch back, and continue it as well.
 	f.must("session.create", &apppb.CreateSession{Id: sidB, Agent: "agy-acp", Cwd: t.TempDir()})
-	f.must("antigravity.save", &apppb.SaveAntigravity{})
+	f.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(false)})
 	f.must("session.send", &apppb.SendMessage{SessionId: sidB, Text: "ACP continued"})
 	f.started("ACP continued")
 	f.agent.release <- nil
@@ -152,7 +152,7 @@ func TestTerminalModeAndGuestsCannotStartModelDiscovery(t *testing.T) {
 	})
 	ask, _ := proto.Marshal(&apppb.DiscoverAgentModels{Agent: "agy-acp"})
 	query := modelDiscoverer{f.app}
-	f.must("antigravity.save", &apppb.SaveAntigravity{})
+	f.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(false)})
 	for _, peer := range []keywire.Peer{{Role: keywire.RoleGuest}, {Role: keywire.RoleMember}} {
 		var rejection *state.Rejection
 		if _, err := query.Query(f.ctx, peer, ask); !errors.As(err, &rejection) {
@@ -162,7 +162,7 @@ func TestTerminalModeAndGuestsCannotStartModelDiscovery(t *testing.T) {
 	if discover.calls.Load() != 0 {
 		t.Fatal("discovery ran in Terminal mode")
 	}
-	f.must("antigravity.save", &apppb.SaveAntigravity{Acp: true})
+	f.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(true)})
 	if _, err := query.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, ask); err != nil {
 		t.Fatal(err)
 	}

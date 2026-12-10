@@ -12,18 +12,13 @@ message Antigravity {
   int64 changed_ms = 2;
 }
 
-// Command "antigravity.save" sets the mode for every Node. Members only.
-message SaveAntigravity {
-  bool acp = 1;
-}
-
 // Query "antigravity.shared" answers Antigravity. Network Nodes only.
 message GetSharedAntigravity {}
 
 // Query "antigravity.changed" asks a Node to pull the setting.
 message AntigravityChanged {}
 
-// Query "agent.discoverModels" explicitly learns models, on opening a picker.
+// Command "agent.discoverModels" explicitly learns models, on opening a picker.
 message DiscoverAgentModels {
   string agent = 1;
 }

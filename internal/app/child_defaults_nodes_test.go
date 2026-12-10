@@ -36,7 +36,7 @@ func TestTheNodeItStartsOnDecidesWhatTheCallLeavesOut(t *testing.T) {
 	// A's Node keeps a choice for its agent, two's project sets another.
 	one.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "gate", Provider: pid, Model: "kept-model"}}})
 	cwd := t.TempDir()
-	two.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	two.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "project-model"}},
 	}}})
 	if s, _ := startOn(t, one, two, map[string]any{"cwd": cwd}); s.GetModel() != "project-model" {
@@ -61,7 +61,7 @@ func withOther(t *testing.T) func(*App) {
 
 func TestARemoteDefaultAgentIsTheOneReferenced(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t, withOther(t))
-	two.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "other"}})
+	two.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "other"}})
 	s, ref := startOn(t, one, two, map[string]any{"cwd": t.TempDir()})
 	if s.GetAgent() != "other" || ref.Tag.Attrs["agent"] != "other" {
 		t.Fatalf("started %q, referenced as %q", s.GetAgent(), ref.Tag.Attrs["agent"])
@@ -74,7 +74,7 @@ func TestAChoiceKeptForOneAgentIsNotGivenToAnother(t *testing.T) {
 	one.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{
 		{Agent: "gate", Provider: pid, Model: "kept-model", Effort: "high", Permission: "full"},
 	}})
-	two.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "other"}})
+	two.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "other"}})
 	s, _ := startOn(t, one, two, map[string]any{"cwd": t.TempDir()})
 	if s.GetAgent() != "other" || s.GetProvider() != "" || s.GetModel() != "" || s.GetEffort() != "" || s.GetPermission() != "ask" {
 		t.Fatalf("other took gate's kept choice: %v", s)
@@ -110,7 +110,7 @@ func TestAnAgentCannotForgeAKeptLevel(t *testing.T) {
 
 func TestTheNetworksNodesShareTheSetting(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t)
-	one.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "gate", Agents: []*apppb.AgentDefault{{Agent: "gate", Effort: "high"}}}})
+	one.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "gate", Agents: []*apppb.AgentDefault{{Agent: "gate", Effort: "high"}}}})
 	deadline := time.Now().Add(4 * time.Second)
 	for {
 		d := &apppb.ChildDefaults{}

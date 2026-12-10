@@ -91,7 +91,7 @@ export const updateAgent = (
   m: MessageInitShape<typeof UpdateAgentSchema>,
 ) => send(client, "agent.update", UpdateAgentSchema, m);
 export const cancelAgentOperation = (client: Pick<Remote, "command">, id: string) =>
-  send(client, "agent.operation.cancel", CancelAgentOperationSchema, { id });
+  send(client, "agent.cancelOperation", CancelAgentOperationSchema, { id });
 
 // AgentSignInFollow is an agent's sign-in, for this device alone.
 export interface AgentSignInFollow {

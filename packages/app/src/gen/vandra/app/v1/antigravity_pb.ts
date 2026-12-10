@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/antigravity.proto.
  */
 export const file_vandra_app_v1_antigravity: GenFile = /*@__PURE__*/
-  fileDesc("Ch92YW5kcmEvYXBwL3YxL2FudGlncmF2aXR5LnByb3RvEg12YW5kcmEuYXBwLnYxIi4KC0FudGlncmF2aXR5EgsKA2FjcBgBIAEoCBISCgpjaGFuZ2VkX21zGAIgASgDIh4KD1NhdmVBbnRpZ3Jhdml0eRILCgNhY3AYASABKAgiFgoUR2V0U2hhcmVkQW50aWdyYXZpdHkiFAoSQW50aWdyYXZpdHlDaGFuZ2VkIiQKE0Rpc2NvdmVyQWdlbnRNb2RlbHMSDQoFYWdlbnQYASABKAlCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Ch92YW5kcmEvYXBwL3YxL2FudGlncmF2aXR5LnByb3RvEg12YW5kcmEuYXBwLnYxIi4KC0FudGlncmF2aXR5EgsKA2FjcBgBIAEoCBISCgpjaGFuZ2VkX21zGAIgASgDIhYKFEdldFNoYXJlZEFudGlncmF2aXR5IhQKEkFudGlncmF2aXR5Q2hhbmdlZCIkChNEaXNjb3ZlckFnZW50TW9kZWxzEg0KBWFnZW50GAEgASgJQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
 
 /**
  * Collection "antigravity" holds the Network's mode under id "network".
@@ -40,25 +40,6 @@ export const AntigravitySchema: GenMessage<Antigravity> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_antigravity, 0);
 
 /**
- * Command "antigravity.save" sets the mode for every Node. Members only.
- *
- * @generated from message vandra.app.v1.SaveAntigravity
- */
-export type SaveAntigravity = Message<"vandra.app.v1.SaveAntigravity"> & {
-  /**
-   * @generated from field: bool acp = 1;
-   */
-  acp: boolean;
-};
-
-/**
- * Describes the message vandra.app.v1.SaveAntigravity.
- * Use `create(SaveAntigravitySchema)` to create a new message.
- */
-export const SaveAntigravitySchema: GenMessage<SaveAntigravity> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_antigravity, 1);
-
-/**
  * Query "antigravity.shared" answers Antigravity. Network Nodes only.
  *
  * @generated from message vandra.app.v1.GetSharedAntigravity
@@ -71,7 +52,7 @@ export type GetSharedAntigravity = Message<"vandra.app.v1.GetSharedAntigravity">
  * Use `create(GetSharedAntigravitySchema)` to create a new message.
  */
 export const GetSharedAntigravitySchema: GenMessage<GetSharedAntigravity> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_antigravity, 2);
+  messageDesc(file_vandra_app_v1_antigravity, 1);
 
 /**
  * Query "antigravity.changed" asks a Node to pull the setting.
@@ -86,10 +67,10 @@ export type AntigravityChanged = Message<"vandra.app.v1.AntigravityChanged"> & {
  * Use `create(AntigravityChangedSchema)` to create a new message.
  */
 export const AntigravityChangedSchema: GenMessage<AntigravityChanged> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_antigravity, 3);
+  messageDesc(file_vandra_app_v1_antigravity, 2);
 
 /**
- * Query "agent.discoverModels" explicitly learns models, on opening a picker.
+ * Command "agent.discoverModels" explicitly learns models, on opening a picker.
  *
  * @generated from message vandra.app.v1.DiscoverAgentModels
  */
@@ -105,5 +86,5 @@ export type DiscoverAgentModels = Message<"vandra.app.v1.DiscoverAgentModels"> &
  * Use `create(DiscoverAgentModelsSchema)` to create a new message.
  */
 export const DiscoverAgentModelsSchema: GenMessage<DiscoverAgentModels> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_antigravity, 4);
+  messageDesc(file_vandra_app_v1_antigravity, 3);
 

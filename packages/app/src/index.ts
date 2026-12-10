@@ -127,10 +127,9 @@ import {
   SessionSchema,
   type SessionUsage,
   SessionUsageSchema,
+  SetAgentOwnSchema,
   SetHttpsSchema,
   SetLanSchema,
-  SetOwnConfigurationSchema,
-  SetOwnProviderShownSchema,
   SetPasswordSchema,
   SetPriceSourceSchema,
   SetRelaysSchema,
@@ -181,7 +180,11 @@ export const limitsId = (provider: string, agent: string) => provider || `home:$
 // readLimits asks a Node to read the plans its agents say only when asked;
 // each agent bounds how often it reads.
 export const readLimits = (client: Pick<Remote, "command">) =>
-  commandResult(client, "limits.read", toBinary(ReadLimitsSchema, create(ReadLimitsSchema, {})));
+  commandResult(
+    client,
+    "agent.refreshLimits",
+    toBinary(ReadLimitsSchema, create(ReadLimitsSchema, {})),
+  );
 export const SESSIONS = "sessions";
 export const REQUESTS = "requests";
 export const HISTORY = "history";
@@ -281,7 +284,7 @@ export async function findFiles(
   limit = 0,
 ): Promise<FoundFiles> {
   const args = toBinary(FindFilesSchema, create(FindFilesSchema, { ...where, text, limit }));
-  return fromBinary(FoundFilesSchema, await client.query("files", args));
+  return fromBinary(FoundFilesSchema, await client.query("file.find", args));
 }
 
 // listProviderModels asks an endpoint, through the Node, for the models
@@ -327,21 +330,21 @@ export async function listDirectories(
   hidden = false,
 ): Promise<Directories> {
   const args = toBinary(ListDirectoriesSchema, create(ListDirectoriesSchema, { path, hidden }));
-  return fromBinary(DirectoriesSchema, await client.query("dirs", args));
+  return fromBinary(DirectoriesSchema, await client.query("file.list", args));
 }
 
 // listWorktrees lists a repository's checkouts, main first; a directory
 // outside a repository has none. It fails with the Node's Failure.
 export async function listWorktrees(client: Remote, path: string): Promise<Worktrees> {
   const args = toBinary(ListWorktreesSchema, create(ListWorktreesSchema, { path }));
-  return fromBinary(WorktreesSchema, await client.query("worktrees", args));
+  return fromBinary(WorktreesSchema, await client.query("worktree.list", args));
 }
 
 // readBranch asks which branch the checkout whose own directory is path is
 // on: empty for none or a detached HEAD. It fails with the Node's Failure.
 export async function readBranch(client: Pick<Remote, "query">, path: string): Promise<string> {
   const args = toBinary(ReadBranchSchema, create(ReadBranchSchema, { path }));
-  return fromBinary(BranchSchema, await client.query("branch", args)).name;
+  return fromBinary(BranchSchema, await client.query("git.branch", args)).name;
 }
 
 // listChanges asks what a session's directory changed in git, in scope;
@@ -353,7 +356,7 @@ export async function listChanges(
   path = "",
 ): Promise<Changes> {
   const args = toBinary(ListChangesSchema, create(ListChangesSchema, { sessionId, scope, path }));
-  return fromBinary(ChangesSchema, await client.query("changes", args));
+  return fromBinary(ChangesSchema, await client.query("git.changes", args));
 }
 
 // addWorktree creates a linked checkout of the repository path is in, on
@@ -564,7 +567,7 @@ export class AppCommands {
 
   // refreshHistory asks the Node to read the agents' past sessions again.
   refreshHistory(): Promise<CommandOutcome> {
-    return this.#send("history.refresh", RefreshHistorySchema, {});
+    return this.#send("project.refreshHistory", RefreshHistorySchema, {});
   }
 
   // updateSession changes one or more fields of a session atomically.
@@ -668,13 +671,13 @@ export class AppCommands {
   // setOwnConfiguration turns an agent's own configuration on or off for
   // its sessions: off, they run only through providers.
   setOwnConfiguration(agent: string, off: boolean): Promise<CommandOutcome> {
-    return this.#send("agent.own", SetOwnConfigurationSchema, { agent, off });
+    return this.#send("agent.setOwn", SetAgentOwnSchema, { agent, off });
   }
 
   // setOwnProviderShown shows or hides one of an agent's own providers in
   // the model picker. The agent can still run it.
   setOwnProviderShown(agent: string, provider: string, show: boolean): Promise<CommandOutcome> {
-    return this.#send("agent.ownProvider", SetOwnProviderShownSchema, { agent, provider, show });
+    return this.#send("agent.setOwn", SetAgentOwnSchema, { agent, provider, show });
   }
 
   // revokeDevice unpairs the device with key and closes its connections.

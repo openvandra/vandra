@@ -145,12 +145,12 @@ test("guest commands preserve the inner payload, constrain names, and use the sh
   expect(await view.send("ignored", "Denied")).toMatchObject({ accepted: false });
   await expect(view.upload(new Blob([bytes(1)]))).rejects.toThrow();
   await expect(
-    guestQueries(client, id, ShareLevel.APPROVE).query("files", bytes(2)),
+    guestQueries(client, id, ShareLevel.APPROVE).query("file.find", bytes(2)),
   ).rejects.toThrow();
-  await guestQueries(client, id, ShareLevel.MANAGE).query("files", bytes(2));
+  await guestQueries(client, id, ShareLevel.MANAGE).query("file.find", bytes(2));
   expect(query.mock.calls[0]![0]).toBe("share.files");
   await expect(
-    guestQueries(client, id, ShareLevel.MANAGE).query("dirs", bytes(2)),
+    guestQueries(client, id, ShareLevel.MANAGE).query("file.list", bytes(2)),
   ).rejects.toThrow();
   expect(() => wrapShareCommand(bytes(9), bytes(1))).toThrow();
 });

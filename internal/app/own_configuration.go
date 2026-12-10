@@ -26,38 +26,53 @@ func ownOffText(agent string) string {
 	return "the own configuration of agent " + agent + " is off: choose a provider"
 }
 
-func (a *App) setOwnConfiguration(tx state.Tx, m *apppb.SetOwnConfiguration) error {
-	if a.agent(m.GetAgent()) == nil {
-		return &state.Rejection{Code: "unavailable", Message: "no agent " + m.GetAgent() + " on this Node"}
+func (a *App) setAgentOwn(tx state.Tx, m *apppb.SetAgentOwn) error {
+	if m.Off == nil && m.Provider == nil {
+		return invalid("set off or provider")
 	}
-	if m.GetOff() && len(a.dialects(m.GetAgent())) == 0 && !a.claudeAccount(m.GetAgent()) {
-		return invalid("agent " + m.GetAgent() + " can use no provider: its own configuration stays on")
+	if m.Off != nil {
+		if err := a.setOwnConfiguration(tx, m.GetAgent(), m.GetOff()); err != nil {
+			return err
+		}
+	}
+	if m.Provider != nil {
+		if err := a.setOwnProviderShown(tx, m.GetAgent(), m.GetProvider(), m.GetShow()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) setOwnConfiguration(tx state.Tx, id string, off bool) error {
+	if a.agent(id) == nil {
+		return &state.Rejection{Code: "unavailable", Message: "no agent " + id + " on this Node"}
+	}
+	if off && len(a.dialects(id)) == 0 && !a.claudeAccount(id) {
+		return invalid("agent " + id + " can use no provider: its own configuration stays on")
 	}
 	var err error
-	if m.GetOff() {
-		err = tx.Put(ownsOff, m.GetAgent(), []byte{1})
+	if off {
+		err = tx.Put(ownsOff, id, []byte{1})
 	} else {
-		err = tx.Delete(ownsOff, m.GetAgent())
+		err = tx.Delete(ownsOff, id)
 	}
 	if err != nil {
 		return err
 	}
-	agent, err := loadAgent(tx, m.GetAgent())
-	if err != nil || agent.GetOwnOff() == m.GetOff() {
+	agent, err := loadAgent(tx, id)
+	if err != nil || agent.GetOwnOff() == off {
 		return err
 	}
-	agent.OwnOff = m.GetOff()
-	return putAgent(tx, m.GetAgent(), agent)
+	agent.OwnOff = off
+	return putAgent(tx, id, agent)
 }
 
 // setOwnProviderShown hides one of an agent's own providers from the
 // model picker, or shows it again. The agent can still run it.
-func (a *App) setOwnProviderShown(tx state.Tx, m *apppb.SetOwnProviderShown) error {
-	id := m.GetAgent()
+func (a *App) setOwnProviderShown(tx state.Tx, id, provider string, show bool) error {
 	if a.agent(id) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "no agent " + id + " on this Node"}
 	}
-	provider := m.GetProvider()
 	if provider == "" {
 		return invalid("no provider named")
 	}
@@ -74,7 +89,7 @@ func (a *App) setOwnProviderShown(tx state.Tx, m *apppb.SetOwnProviderShown) err
 	if err != nil {
 		return err
 	}
-	if m.GetShow() {
+	if show {
 		delete(hidden, provider)
 	} else if len(hidden) >= maxHiddenOwnProviders {
 		return invalid("too many own providers hidden for agent " + id)

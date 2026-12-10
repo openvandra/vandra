@@ -21,7 +21,7 @@ test("worktrees query sends the directory and preserves checkout order, gone and
   });
   const query = vi.fn().mockResolvedValue(toBinary(WorktreesSchema, result));
   expect(await listWorktrees({ query } as unknown as Remote, "/work/orchard")).toEqual(result);
-  expect(query).toHaveBeenCalledWith("worktrees", expect.any(Uint8Array));
+  expect(query).toHaveBeenCalledWith("worktree.list", expect.any(Uint8Array));
   expect(fromBinary(ListWorktreesSchema, query.mock.calls[0]![1])).toMatchObject({
     path: "/work/orchard",
   });

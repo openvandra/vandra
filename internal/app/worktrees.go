@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	worktreesQuery = "worktrees"
+	worktreesQuery = "worktree.list"
 	maxCheckouts   = 500
 	maxBranches    = 500
 )

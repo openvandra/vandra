@@ -175,7 +175,7 @@ func TestStartUsesTheProviderStandingInForAnOwnConfigurationOff(t *testing.T) {
 	f.must("provider.save", endpoint("relay-model"))
 	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String("relay-model"), Effort: proto.String("")})
 	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
-	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(true)})
 	f.must("process.start", &apppb.StartSession{SessionId: sid})
 	f.called(calls, "start:n1+tools on "+pid+"/relay-model")
 	if s := f.session(sid); s.GetProvider() != pid {
@@ -196,7 +196,7 @@ func TestStartIsRefusedAsItsNextTurnWouldBe(t *testing.T) {
 	f.started("hello")
 	f.agent.release <- nil
 	f.waitIdle(sid)
-	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(true)})
 	var r *state.Rejection
 	if err := f.do("process.start", &apppb.StartSession{SessionId: sid}); !errors.As(err, &r) || r.Code != "unavailable" || !strings.Contains(r.Message, "is off") {
 		t.Fatalf("start: %v", err)

@@ -538,7 +538,7 @@ func TestExitGuestCannotUseASessionShare(t *testing.T) {
 	guest.Anonymous = false
 	wrong.Guest = &guest
 	mustRefuseExit(t, f.checkExitPeer(f.ctx, wrong, nil))
-	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(true)})
 	_, _, err := f.host.current.Load().Server.Resolve(f.ctx, "gate", "")
 	mustRefuseExit(t, err)
 }

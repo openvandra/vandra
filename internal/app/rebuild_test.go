@@ -25,7 +25,7 @@ func removedWorktree(t *testing.T, f *fixture, branch string) (main, cwd string)
 		t.Fatal(err)
 	}
 	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "before", Updated: time.UnixMilli(1000), Branch: branch}}, nil)
-	f.must("history.refresh", &apppb.RefreshHistory{})
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
 	f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetRemoved() })
 	f.must("session.create", &apppb.CreateSession{Id: sid, From: "gate:old", View: true})
 	return main, cwd

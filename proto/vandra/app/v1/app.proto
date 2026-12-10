@@ -483,20 +483,14 @@ message AgentOwnProvider {
   repeated string models = 3;
 }
 
-// Command "agent.own" turns an agent's own configuration on or off for its
-// sessions on this Node. It fails as "invalid" for an agent that can use
-// no provider.
-message SetOwnConfiguration {
+// Command "agent.setOwn" turns an agent's own configuration on or off for its
+// sessions on this Node, or shows/hides one of its declared own providers in
+// the model picker.
+message SetAgentOwn {
   string agent = 1;
-  bool off = 2;
-}
-
-// Command "agent.ownProvider" shows or hides one of an agent's own
-// providers in the model picker. It does not stop the agent using it.
-message SetOwnProviderShown {
-  string agent = 1;
-  string provider = 2;
-  bool show = 3;
+  optional bool off = 2;
+  optional string provider = 3;
+  optional bool show = 4;
 }
 
 enum AgentState {

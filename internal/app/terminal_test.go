@@ -266,7 +266,7 @@ func TestLegacyTerminalSessionCanBeOpenedToRead(t *testing.T) {
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return saveSession(tx, legacy) }); err != nil {
 		t.Fatal(err)
 	}
-	f.must("history.refresh", &apppb.RefreshHistory{})
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
 	f.waitPast("gate:legacy", func(p *apppb.PastSession) bool { return p != nil })
 	f.must("session.create", &apppb.CreateSession{Id: sidA, From: "gate:legacy", View: true})
 	session := f.session(sidA)

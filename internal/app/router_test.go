@@ -128,7 +128,7 @@ func TestRouterCannotExecuteADisabledStoredSignIn(t *testing.T) {
 	one, _, nodes, _ := newNodeFixtures(t, withBridges(t))
 	id, _ := bridgeTo(t, one, nodes.self, "gate", "")
 	pick := one.storedProvider(id)
-	one.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
+	one.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(true)})
 	previous := &apppb.TurnVia{Node: nodes.self.String(), Agent: "gate"}
 	candidates, choices := one.app.routerCandidates(one.ctx, pick, "", previous)
 	for _, c := range candidates {
@@ -142,7 +142,7 @@ func TestRouterCannotExecuteADisabledStoredSignIn(t *testing.T) {
 	if _, _, err := one.app.engine(one.ctx, "gate", ""); err == nil {
 		t.Fatal("stale or manual choice bypassed own configuration")
 	}
-	one.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate"})
+	one.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(false)})
 	if _, _, err := one.app.engine(one.ctx, "gate", ""); err != nil {
 		t.Fatal(err)
 	}

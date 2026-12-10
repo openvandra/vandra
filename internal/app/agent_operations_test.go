@@ -166,13 +166,13 @@ func TestCancelingAnInstallStopsItsInstaller(t *testing.T) {
 	}
 	<-in.planned
 	f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_RUNNING)
-	if err := f.manage("agent.operation.cancel", member, &apppb.CancelAgentOperation{Id: op2}); err != nil {
+	if err := f.manage("agent.cancelOperation", member, &apppb.CancelAgentOperation{Id: op2}); err != nil {
 		t.Fatal(err)
 	}
 	if op := f.operation(op2); op.GetPhase() != apppb.AgentPhase_AGENT_PHASE_CANCELED {
 		t.Fatalf("a waiting operation canceled stays %v", op.GetPhase())
 	}
-	if err := f.manage("agent.operation.cancel", member, &apppb.CancelAgentOperation{Id: op1}); err != nil {
+	if err := f.manage("agent.cancelOperation", member, &apppb.CancelAgentOperation{Id: op1}); err != nil {
 		t.Fatal(err)
 	}
 	if op := f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_CANCELED); op.GetError().GetCode() != "canceled" {
@@ -430,7 +430,7 @@ func TestAnOperationCanceledWhilePlannedEndsAndNeverRunsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-planned
-	if err := f.manage("agent.operation.cancel", member, &apppb.CancelAgentOperation{Id: op1}); err != nil {
+	if err := f.manage("agent.cancelOperation", member, &apppb.CancelAgentOperation{Id: op1}); err != nil {
 		t.Fatal(err)
 	}
 	f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_CANCELED)
@@ -478,7 +478,7 @@ func TestANodeUpdateAndAnAgentInstallNeverRunTogether(t *testing.T) {
 		if !errors.Is(reserveErr, ErrAgentsInstalling) {
 			t.Fatalf("round %d: update refused as %v", i, reserveErr)
 		}
-		if err := f.manage("agent.operation.cancel", member, &apppb.CancelAgentOperation{Id: id}); err != nil {
+		if err := f.manage("agent.cancelOperation", member, &apppb.CancelAgentOperation{Id: id}); err != nil {
 			t.Fatal(err)
 		}
 		f.waitPhase(id, apppb.AgentPhase_AGENT_PHASE_CANCELED)

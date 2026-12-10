@@ -48,14 +48,44 @@ type agentManager interface {
 
 func (a *App) manageCommands() map[string]state.CommandHandler {
 	return map[string]state.CommandHandler{
-		"agent.add":              manageHandler(a, checkAddAgent, agentManager.Add),
-		"agent.configure":        manageHandler(a, checkConfigureAgent, agentManager.Configure),
-		"agent.remove":           manageHandler(a, func(m *apppb.RemoveAgent) error { return checkAgentID(m.GetId()) }, agentManager.Remove),
-		"agent.refresh":          manageHandler(a, checkRefreshAgents, agentManager.Refresh),
-		"agent.install":          manageHandler(a, checkInstallAgent, agentManager.Install),
-		"agent.update":           manageHandler(a, checkUpdateAgent, agentManager.Update),
-		"agent.operation.cancel": manageHandler(a, checkCancelOperation, agentManager.Cancel),
+		"agent.add":             manageHandler(a, checkAddAgent, agentManager.Add),
+		"agent.configure":       a.configureAgentCmd,
+		"agent.remove":          manageHandler(a, func(m *apppb.RemoveAgent) error { return checkAgentID(m.GetId()) }, agentManager.Remove),
+		"agent.refresh":         manageHandler(a, checkRefreshAgents, agentManager.Refresh),
+		"agent.install":         manageHandler(a, checkInstallAgent, agentManager.Install),
+		"agent.update":          manageHandler(a, checkUpdateAgent, agentManager.Update),
+		"agent.cancelOperation": manageHandler(a, checkCancelOperation, agentManager.Cancel),
 	}
+}
+
+func (a *App) configureAgentCmd(_ context.Context, c state.Call) error {
+	m := &apppb.ConfigureAgent{}
+	if err := proto.Unmarshal(c.Payload, m); err != nil {
+		return invalid("malformed payload")
+	}
+	if m.AntigravityAcp != nil && m.GetId() == "" {
+		if m.GetExpectedRevision() != 0 || m.Name != nil || m.Enabled != nil || m.Installation != nil || m.Path != nil {
+			return invalid("agent id is required to configure an agent")
+		}
+		return a.saveAntigravityMode(c.Tx, c.Peer, m.GetAntigravityAcp())
+	}
+	by := originOf(c.Peer)
+	if err := mayManageAgents(by); err != nil {
+		return err
+	}
+	if err := checkConfigureAgent(m); err != nil {
+		return err
+	}
+	if a.manager == nil {
+		return noManager()
+	}
+	if err := a.manager.Configure(c.Tx, by, m); err != nil {
+		return err
+	}
+	if m.AntigravityAcp != nil {
+		return a.saveAntigravityMode(c.Tx, c.Peer, m.GetAntigravityAcp())
+	}
+	return nil
 }
 
 // manageHandler authorizes a command by who submitted it, then decodes and

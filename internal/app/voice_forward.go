@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	voiceForwardChannel = "voice.forward"
+	voiceDictateChannel = "voice.dictate"
 	// voiceForwardWait bounds asking the other Nodes how they reach the
 	// engine, and then opening the take on the one chosen.
 	voiceForwardWait = 5 * time.Second
@@ -68,7 +68,7 @@ func (a *App) forwardDictation(ctx context.Context, cancel context.CancelCauseFu
 		opening.Stop()
 		return voiceUnavailable
 	}
-	far, err := cl.OpenChannel(ctx, voiceForwardChannel, payload)
+	far, err := cl.OpenChannel(ctx, voiceDictateChannel, payload)
 	if !opening.Stop() || err != nil {
 		if err == nil {
 			_ = far.Close()

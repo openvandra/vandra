@@ -1,11 +1,11 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { commandResult } from "./command.ts";
+import { ConfigureAgentSchema } from "./gen/vandra/app/v1/agent_manage_pb.ts";
 import type { Antigravity } from "./gen/vandra/app/v1/antigravity_pb.ts";
 import {
   AntigravitySchema,
   DiscoverAgentModelsSchema,
-  SaveAntigravitySchema,
 } from "./gen/vandra/app/v1/antigravity_pb.ts";
 
 export type { Antigravity };
@@ -17,8 +17,8 @@ export const antigravityChosen = (d: Antigravity | undefined) => !!d && d.change
 export const decodeAntigravity = (data: Uint8Array) => fromBinary(AntigravitySchema, data);
 export function saveAntigravity(client: Pick<Remote, "command">, acp: boolean) {
   return client.command(
-    "antigravity.save",
-    toBinary(SaveAntigravitySchema, create(SaveAntigravitySchema, { acp })),
+    "agent.configure",
+    toBinary(ConfigureAgentSchema, create(ConfigureAgentSchema, { antigravityAcp: acp })),
   );
 }
 export function discoverAgentModels(client: Pick<Remote, "command">, agent: string) {

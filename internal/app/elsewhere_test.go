@@ -54,7 +54,7 @@ func TestSessionRunElsewhereIsTakenOverBeforeItsTurns(t *testing.T) {
 	f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetElsewhere().GetBusy() })
 	// The history read again keeps it shown running elsewhere.
 	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "again", Updated: time.UnixMilli(2000)}}, nil)
-	f.must("history.refresh", &apppb.RefreshHistory{})
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
 	f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetTitle() == "again" })
 	if p := f.waitPast("gate:old", func(*apppb.PastSession) bool { return true }); p.GetElsewhere() == nil {
 		t.Fatal("history read again lost elsewhere")

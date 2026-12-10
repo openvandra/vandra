@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	filesQuery = "files"
+	filesQuery = "file.find"
 	// maxFilesText bounds what is looked for.
 	maxFilesText = 256
 	maxFound     = 50

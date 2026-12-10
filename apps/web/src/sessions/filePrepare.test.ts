@@ -53,7 +53,7 @@ it("takes no row left from an earlier prepare as this one's end", async () => {
   });
   await Promise.resolve();
   await Promise.resolve();
-  expect(n.commands).toEqual(["shown.prepare"]);
+  expect(n.commands).toEqual(["file.prepare"]);
   expect(done).toBe(false);
   n.put(PreparePhase.HASHING, 4n);
   n.put(PreparePhase.READY, 8n);

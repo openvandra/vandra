@@ -54,7 +54,7 @@ func newBridgedFixture(t *testing.T) (*fixture, string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	f.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "net-model"}},
 	}}})
 	return f, bridge

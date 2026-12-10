@@ -366,6 +366,9 @@ message ConfigureAgent {
   // keeps it as AgentConfig.path. "" clears it and lets the Node choose.
   // Setting both path and installation fails as "invalid".
   optional string path = 6;
+  // antigravity_acp sets the Network-wide Antigravity mode (ACP vs direct).
+  // May be sent alone (with empty id) or alongside an agent configuration update.
+  optional bool antigravity_acp = 7;
 }
 
 // Command "agent.remove" takes an agent off this Node, marking its row

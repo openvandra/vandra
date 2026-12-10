@@ -43,7 +43,7 @@ func TestStartedSessionsFollowTheDefaults(t *testing.T) {
 	}
 	// An agent this Node lacks is passed over; the provider's model has
 	// no efforts, so the one asked for gives way to its default.
-	f.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "absent", Agents: []*apppb.AgentDefault{
+	f.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "absent", Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "net-model"}, Effort: "high"},
 	}}})
 	if got := run(start(map[string]any{})); got != "gate/"+pid+"/net-model/" {
@@ -56,13 +56,13 @@ func TestStartedSessionsFollowTheDefaults(t *testing.T) {
 	// The project's override wins, part by part, but a provider this Node
 	// does not have is passed over.
 	other := "otheraaaaaaaaaaaaaaaaaaaaa"
-	f.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	f.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: other, Model: "gone"}},
 	}}})
 	if got := run(start(map[string]any{})); got != "gate/"+pid+"/net-model/" {
 		t.Fatalf("missing provider: %s", got)
 	}
-	f.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	f.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Model: "big"}},
 	}}})
 	if got := run(start(map[string]any{})); got != "gate//big/high" {
@@ -73,7 +73,7 @@ func TestStartedSessionsFollowTheDefaults(t *testing.T) {
 		t.Fatalf("named: %s", got)
 	}
 	// Removing the override follows the Network again.
-	f.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{}})
+	f.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{}})
 	if n := len(f.rows(projectDefaults)); n != 0 {
 		t.Fatalf("%d overrides kept", n)
 	}
@@ -83,10 +83,10 @@ func TestADefaultModelItsProviderNoLongerListsIsPassedOver(t *testing.T) {
 	f, _ := newMessagingFixture(t, func(a *App) { a.Secrets = filepath.Join(t.TempDir(), "secrets") })
 	f.must("provider.save", endpoint("listed"))
 	cwd := f.session(sidA).GetCwd()
-	f.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	f.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "listed"}},
 	}}})
-	f.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	f.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "delisted"}},
 	}}})
 	got := f.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
@@ -103,11 +103,11 @@ func TestAModelIsNotNamedForAnAgentThatOffersNoChoice(t *testing.T) {
 	f, _ := newMessagingFixture(t, func(a *App) { a.Secrets = filepath.Join(t.TempDir(), "secrets") })
 	f.must("provider.save", endpoint("listed"))
 	cwd := f.session(sidA).GetCwd()
-	f.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	f.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "listed"}},
 	}}})
 	// gate lists no models of its own.
-	f.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+	f.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Model: "named"}},
 	}}})
 	got := f.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
@@ -128,9 +128,9 @@ func TestChildDefaultsAreCheckedAndShared(t *testing.T) {
 		{Agents: []*apppb.AgentDefault{{Agent: "gate", Model: &apppb.DefaultModel{Provider: "relay"}}}},
 		{Agents: []*apppb.AgentDefault{{Agent: "gate", Model: &apppb.DefaultModel{Model: "no spaces"}}}},
 	} {
-		f.reject("invalid", "child_defaults.save", &apppb.SaveChildDefaults{Defaults: d})
+		f.reject("invalid", "childDefaults.save", &apppb.SaveChildDefaults{Defaults: d})
 	}
-	f.reject("invalid", "project.child_defaults", &apppb.SetProjectChildDefaults{Path: "relative", Defaults: &apppb.ChildDefaults{Agent: "gate"}})
+	f.reject("invalid", "project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: "relative", Defaults: &apppb.ChildDefaults{Agent: "gate"}})
 
 	// Only the Network's other Nodes may ask for it.
 	for _, peer := range []keywire.Peer{{Role: keywire.RoleMember}, {Role: keywire.RoleOwner, Node: keywire.NodeID{9}}} {
@@ -142,7 +142,7 @@ func TestChildDefaultsAreCheckedAndShared(t *testing.T) {
 
 	// Another Node's newer setting replaces this one's, an older one or
 	// one from too far ahead does not.
-	f.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "gate"}})
+	f.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "gate"}})
 	held := func() *apppb.ChildDefaults {
 		d := &apppb.ChildDefaults{}
 		if err := proto.Unmarshal(f.rows(childDefaults)[childDefaultsID], d); err != nil {

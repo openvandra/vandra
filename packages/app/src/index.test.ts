@@ -10,7 +10,7 @@ import {
   RenameNetworkSchema,
   ReorderQueueSchema,
   renameNetwork,
-  SetOwnProviderShownSchema,
+  SetAgentOwnSchema,
 } from "./index.ts";
 
 test("renaming waits for the Node's command result and propagates failures", async () => {
@@ -133,8 +133,8 @@ test("own provider visibility names the agent and provider", async () => {
     },
   } as unknown as Remote);
   await app.setOwnProviderShown("pi", "magpie", false);
-  expect(sent[0]![0]).toBe("agent.ownProvider");
-  expect(fromBinary(SetOwnProviderShownSchema, sent[0]![1])).toMatchObject({
+  expect(sent[0]![0]).toBe("agent.setOwn");
+  expect(fromBinary(SetAgentOwnSchema, sent[0]![1])).toMatchObject({
     agent: "pi",
     provider: "magpie",
     show: false,

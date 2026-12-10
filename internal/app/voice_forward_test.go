@@ -92,10 +92,12 @@ func TestVoiceForwardsATakeToTheNodeThatReachesTheEngine(t *testing.T) {
 func TestVoiceOnlyTheNetworksNodesForwardAndNeverTwice(t *testing.T) {
 	one, two, oneNodes, oneDialed := voiceNodes(t, func() (hark.Engine, error) { return mock.New(mock.Config{StepMS: 1}) })
 	for name, peer := range outsiders() {
-		if err := two.app.serveForwardedDictation(two.ctx, peer, nil, newPipeChannel()); err == nil {
-			t.Errorf("%s had a take forwarded", name)
-		} else {
-			refusedAs(t, "forbidden", err)
+		if peer.Role != keywire.RoleMember {
+			if err := two.app.dictateVoice(two.ctx, peer, nil, newPipeChannel()); err == nil {
+				t.Errorf("%s used dictation", name)
+			} else {
+				refusedAs(t, "forbidden", err)
+			}
 		}
 		if _, err := (voiceReachTeller{two.app}).Query(two.ctx, peer, nil); err == nil {
 			t.Errorf("%s learnt how a Node reaches the engine", name)
@@ -104,7 +106,7 @@ func TestVoiceOnlyTheNetworksNodesForwardAndNeverTwice(t *testing.T) {
 	// One, which does not reach the engine, is forwarded a take: it does
 	// not pass it back to two, which does.
 	fromTwo := keywire.Peer{Role: keywire.RoleOwner, Node: oneNodes.other.ID}
-	refusedAs(t, "unavailable", one.app.serveForwardedDictation(one.ctx, fromTwo, nil, newPipeChannel()))
+	refusedAs(t, "unavailable", one.app.dictateVoice(one.ctx, fromTwo, nil, newPipeChannel()))
 	if oneDialed.Load() != 0 {
 		t.Fatal("a Node that does not reach the engine dialed it")
 	}

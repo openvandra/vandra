@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	dirsQuery = "dirs"
+	dirsQuery = "file.list"
 	// dirsChunk is how many entries one read of a directory takes.
 	dirsChunk = 256
 )

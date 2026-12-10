@@ -22,6 +22,6 @@ export const prepareShown = (
   blob: string,
 ): Promise<CommandOutcome> =>
   client.command(
-    "shown.prepare",
+    "file.prepare",
     toBinary(PrepareShownSchema, create(PrepareShownSchema, { blob })),
   );

@@ -61,9 +61,11 @@ func readStartDictation(payload []byte) (*apppb.StartDictation, error) {
 
 // dictateVoice makes out a device's take: with the engine at the best
 // address this Node reaches, or else on the reachable Node of the Network
-// with the lowest latency.
+// with the lowest latency. A forwarded take from another Network Node runs
+// locally only and is never re-forwarded.
 func (a *App) dictateVoice(parent context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
-	if !device(peer) {
+	forwarded := a.networkNode(peer)
+	if !forwarded && !device(peer) {
 		return voiceForbidden
 	}
 	m, err := readStartDictation(payload)
@@ -81,32 +83,10 @@ func (a *App) dictateVoice(parent context.Context, peer keywire.Peer, payload []
 	if s, ok := a.openVoiceSession(ctx, held, m); ok {
 		return runDictation(ctx, cancel, parent, s, ch)
 	}
+	if forwarded {
+		return voiceUnavailable
+	}
 	return a.forwardDictation(ctx, cancel, parent, held, payload, ch)
-}
-
-// serveForwardedDictation makes out a take another Node of the Network
-// forwards; it never forwards it again.
-func (a *App) serveForwardedDictation(parent context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
-	if !a.networkNode(peer) {
-		return &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes forward dictation"}
-	}
-	m, err := readStartDictation(payload)
-	if err != nil {
-		return err
-	}
-	held := a.heldVoice()
-	if !held.live() {
-		return voiceUnavailable
-	}
-	ctx, deadline := context.WithTimeout(parent, voiceTakeTimeout)
-	defer deadline()
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(context.Canceled)
-	s, ok := a.openVoiceSession(ctx, held, m)
-	if !ok {
-		return voiceUnavailable
-	}
-	return runDictation(ctx, cancel, parent, s, ch)
 }
 
 // openVoiceSession opens a take with the engine at each address worth

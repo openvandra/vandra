@@ -31,7 +31,7 @@ func loadAntigravity(tx state.Tx) (*apppb.Antigravity, error) {
 	return d, proto.Unmarshal(b, d)
 }
 
-func (a *App) saveAntigravity(tx state.Tx, peer keywire.Peer, m *apppb.SaveAntigravity) error {
+func (a *App) saveAntigravityMode(tx state.Tx, peer keywire.Peer, acp bool) error {
 	if !device(peer) {
 		return &state.Rejection{Code: "forbidden", Message: "only the Network's devices set Antigravity mode"}
 	}
@@ -39,7 +39,7 @@ func (a *App) saveAntigravity(tx state.Tx, peer keywire.Peer, m *apppb.SaveAntig
 	if err != nil {
 		return err
 	}
-	next := &apppb.Antigravity{Acp: m.GetAcp(), ChangedMs: max(time.Now().UnixMilli(), held.GetChangedMs()+1)}
+	next := &apppb.Antigravity{Acp: acp, ChangedMs: max(time.Now().UnixMilli(), held.GetChangedMs()+1)}
 	signal(a.antigravityChanged)
 	return putMessage(tx, antigravity, antigravityID, next)
 }

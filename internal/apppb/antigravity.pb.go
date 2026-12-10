@@ -76,51 +76,6 @@ func (x *Antigravity) GetChangedMs() int64 {
 	return 0
 }
 
-// Command "antigravity.save" sets the mode for every Node. Members only.
-type SaveAntigravity struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Acp           bool                   `protobuf:"varint,1,opt,name=acp,proto3" json:"acp,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SaveAntigravity) Reset() {
-	*x = SaveAntigravity{}
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SaveAntigravity) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SaveAntigravity) ProtoMessage() {}
-
-func (x *SaveAntigravity) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SaveAntigravity.ProtoReflect.Descriptor instead.
-func (*SaveAntigravity) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_antigravity_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *SaveAntigravity) GetAcp() bool {
-	if x != nil {
-		return x.Acp
-	}
-	return false
-}
-
 // Query "antigravity.shared" answers Antigravity. Network Nodes only.
 type GetSharedAntigravity struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -130,7 +85,7 @@ type GetSharedAntigravity struct {
 
 func (x *GetSharedAntigravity) Reset() {
 	*x = GetSharedAntigravity{}
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -142,7 +97,7 @@ func (x *GetSharedAntigravity) String() string {
 func (*GetSharedAntigravity) ProtoMessage() {}
 
 func (x *GetSharedAntigravity) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -155,7 +110,7 @@ func (x *GetSharedAntigravity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSharedAntigravity.ProtoReflect.Descriptor instead.
 func (*GetSharedAntigravity) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_antigravity_proto_rawDescGZIP(), []int{2}
+	return file_vandra_app_v1_antigravity_proto_rawDescGZIP(), []int{1}
 }
 
 // Query "antigravity.changed" asks a Node to pull the setting.
@@ -167,7 +122,7 @@ type AntigravityChanged struct {
 
 func (x *AntigravityChanged) Reset() {
 	*x = AntigravityChanged{}
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -179,7 +134,7 @@ func (x *AntigravityChanged) String() string {
 func (*AntigravityChanged) ProtoMessage() {}
 
 func (x *AntigravityChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -192,10 +147,10 @@ func (x *AntigravityChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AntigravityChanged.ProtoReflect.Descriptor instead.
 func (*AntigravityChanged) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_antigravity_proto_rawDescGZIP(), []int{3}
+	return file_vandra_app_v1_antigravity_proto_rawDescGZIP(), []int{2}
 }
 
-// Query "agent.discoverModels" explicitly learns models, on opening a picker.
+// Command "agent.discoverModels" explicitly learns models, on opening a picker.
 type DiscoverAgentModels struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Agent         string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
@@ -205,7 +160,7 @@ type DiscoverAgentModels struct {
 
 func (x *DiscoverAgentModels) Reset() {
 	*x = DiscoverAgentModels{}
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -217,7 +172,7 @@ func (x *DiscoverAgentModels) String() string {
 func (*DiscoverAgentModels) ProtoMessage() {}
 
 func (x *DiscoverAgentModels) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_antigravity_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -230,7 +185,7 @@ func (x *DiscoverAgentModels) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverAgentModels.ProtoReflect.Descriptor instead.
 func (*DiscoverAgentModels) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_antigravity_proto_rawDescGZIP(), []int{4}
+	return file_vandra_app_v1_antigravity_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *DiscoverAgentModels) GetAgent() string {
@@ -248,9 +203,7 @@ const file_vandra_app_v1_antigravity_proto_rawDesc = "" +
 	"\vAntigravity\x12\x10\n" +
 	"\x03acp\x18\x01 \x01(\bR\x03acp\x12\x1d\n" +
 	"\n" +
-	"changed_ms\x18\x02 \x01(\x03R\tchangedMs\"#\n" +
-	"\x0fSaveAntigravity\x12\x10\n" +
-	"\x03acp\x18\x01 \x01(\bR\x03acp\"\x16\n" +
+	"changed_ms\x18\x02 \x01(\x03R\tchangedMs\"\x16\n" +
 	"\x14GetSharedAntigravity\"\x14\n" +
 	"\x12AntigravityChanged\"+\n" +
 	"\x13DiscoverAgentModels\x12\x14\n" +
@@ -268,13 +221,12 @@ func file_vandra_app_v1_antigravity_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_antigravity_proto_rawDescData
 }
 
-var file_vandra_app_v1_antigravity_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_vandra_app_v1_antigravity_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_vandra_app_v1_antigravity_proto_goTypes = []any{
 	(*Antigravity)(nil),          // 0: vandra.app.v1.Antigravity
-	(*SaveAntigravity)(nil),      // 1: vandra.app.v1.SaveAntigravity
-	(*GetSharedAntigravity)(nil), // 2: vandra.app.v1.GetSharedAntigravity
-	(*AntigravityChanged)(nil),   // 3: vandra.app.v1.AntigravityChanged
-	(*DiscoverAgentModels)(nil),  // 4: vandra.app.v1.DiscoverAgentModels
+	(*GetSharedAntigravity)(nil), // 1: vandra.app.v1.GetSharedAntigravity
+	(*AntigravityChanged)(nil),   // 2: vandra.app.v1.AntigravityChanged
+	(*DiscoverAgentModels)(nil),  // 3: vandra.app.v1.DiscoverAgentModels
 }
 var file_vandra_app_v1_antigravity_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for method output_type
@@ -295,7 +247,7 @@ func file_vandra_app_v1_antigravity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_antigravity_proto_rawDesc), len(file_vandra_app_v1_antigravity_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

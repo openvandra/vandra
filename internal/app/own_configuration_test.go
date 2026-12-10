@@ -18,8 +18,8 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 	f, _ := newMessagingFixture(t, func(a *App) { a.Secrets = filepath.Join(t.TempDir(), "secrets") })
 	f.must("provider.save", endpoint("relay-model"))
 	agent := f.session(sidA).GetAgent()
-	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: agent, Off: true})
-	f.reject("unavailable", "agent.own", &apppb.SetOwnConfiguration{Agent: "elsewhere", Off: true})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: agent, Off: proto.Bool(true)})
+	f.reject("unavailable", "agent.setOwn", &apppb.SetAgentOwn{Agent: "elsewhere", Off: proto.Bool(true)})
 
 	// With no provider chosen yet, nothing stands in: the turn is refused.
 	f.must("session.send", &apppb.SendMessage{SessionId: sidA, Text: "hello", SentId: sentFirst})
@@ -84,7 +84,7 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 		}
 	}
 
-	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: agent})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: agent, Off: proto.Bool(false)})
 	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 }
 
@@ -111,7 +111,7 @@ func TestAnOwnProviderCanBeHiddenFromThePicker(t *testing.T) {
 	f.eventually("models are published", func() bool {
 		return len(f.agentRow("gate").GetModels()) == 2
 	})
-	f.must("agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "magpie", Show: false})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Provider: proto.String("magpie"), Show: proto.Bool(false)})
 	row := f.agentRow("gate")
 	if !slices.Equal(row.GetOwnHiddenProviders(), []string{"magpie"}) || len(row.GetModels()) != 1 || row.GetModels()[0].GetId() != "opaque/model/two" {
 		t.Fatalf("magpie hidden: %v %v", row.GetOwnHiddenProviders(), row.GetModels())
@@ -120,12 +120,12 @@ func TestAnOwnProviderCanBeHiddenFromThePicker(t *testing.T) {
 	if len(catalog) != 1 || catalog[0].GetId() != "opaque/model/two" {
 		t.Fatalf("bridge catalog includes models of a hidden provider: %v", catalog)
 	}
-	f.must("agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "magpie", Show: true})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Provider: proto.String("magpie"), Show: proto.Bool(true)})
 	row = f.agentRow("gate")
 	if len(row.GetOwnHiddenProviders()) != 0 || len(row.GetModels()) != 2 {
 		t.Fatalf("magpie shown again: %v %v", row.GetOwnHiddenProviders(), row.GetModels())
 	}
-	f.must("agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "magpie", Show: false})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Provider: proto.String("magpie"), Show: proto.Bool(false)})
 	f.stop()
 	f.restart()
 	f.eventually("hidden own provider survives a restart", func() bool {
@@ -150,7 +150,7 @@ func TestUndeclaredProviderMetadataDoesNotParseModelIds(t *testing.T) {
 		len(row.GetModels()) != 1 || row.GetModels()[0].GetId() != "provider/model/with/slashes" {
 		t.Fatalf("agent row %v", row)
 	}
-	f.reject("invalid", "agent.ownProvider", &apppb.SetOwnProviderShown{Agent: "gate", Provider: "provider", Show: false})
+	f.reject("invalid", "agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Provider: proto.String("provider"), Show: proto.Bool(false)})
 }
 
 func (f *fixture) agentRow(id string) *apppb.Agent {

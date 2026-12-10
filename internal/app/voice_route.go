@@ -18,7 +18,7 @@ import (
 
 const (
 	voiceReachName   = "voice-routes"
-	voiceReachQuery  = "voice.reach"
+	voiceReachQuery  = "voice.route"
 	volcDefaultURL   = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
 	voiceProbeWait   = 3 * time.Second
 	voiceProbeAtOnce = 4

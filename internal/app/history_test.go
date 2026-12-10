@@ -24,7 +24,7 @@ func withPast(f *fixture) (cwd string) {
 		f.t.Fatal(err)
 	}
 	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "before", Updated: time.UnixMilli(1000)}}, nil)
-	f.must("history.refresh", &apppb.RefreshHistory{})
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
 	f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p != nil })
 	return cwd
 }
@@ -81,9 +81,9 @@ func TestResumePastSessionInPlace(t *testing.T) {
 	equal(t, f.items(sid), "user:before", "user:one", "agent:hi")
 
 	// The mark survives a fresh listing.
-	f.must("history.refresh", &apppb.RefreshHistory{})
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
 	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "renamed", Updated: time.UnixMilli(2000)}}, nil)
-	f.must("history.refresh", &apppb.RefreshHistory{})
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
 	if p := f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetUpdatedMs() == 2000 }); p.GetSession() != sid {
 		t.Fatalf("entry %v", p)
 	}
@@ -101,7 +101,7 @@ func TestArchivedSessionKeepsItsName(t *testing.T) {
 		t.Fatalf("archived entry titled %q", p.GetTitle())
 	}
 	f.agent.setHistory([]Past{{Native: "old", Cwd: cwd, Title: "the agent's", Updated: time.UnixMilli(2000)}}, nil)
-	f.must("history.refresh", &apppb.RefreshHistory{})
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
 	if p := f.waitPast("gate:old", func(p *apppb.PastSession) bool { return p.GetUpdatedMs() == 2000 }); p.GetTitle() != "Mine" {
 		t.Fatalf("relisted entry titled %q", p.GetTitle())
 	}

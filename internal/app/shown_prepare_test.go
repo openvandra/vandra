@@ -58,10 +58,10 @@ func TestShownFilesArePreparedOnlyWhenAskedAndBounded(t *testing.T) {
 	}
 
 	for _, i := range []int{0, 1, 2, 3, 4, 0} {
-		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		f.must("file.prepare", &apppb.PrepareShown{Blob: blob(i)})
 	}
-	f.reject("invalid", "shown.prepare", &apppb.PrepareShown{Blob: "image/" + sidA + "/elsewhere"})
-	f.reject("not_found", "shown.prepare", &apppb.PrepareShown{Blob: blob(0)[:len(blob(0))-1] + "9"})
+	f.reject("invalid", "file.prepare", &apppb.PrepareShown{Blob: "image/" + sidA + "/elsewhere"})
+	f.reject("not_found", "file.prepare", &apppb.PrepareShown{Blob: blob(0)[:len(blob(0))-1] + "9"})
 	f.waitPrepares(map[int]apppb.PreparePhase{
 		0: apppb.PreparePhase_PREPARE_PHASE_HASHING, 1: apppb.PreparePhase_PREPARE_PHASE_HASHING,
 		2: apppb.PreparePhase_PREPARE_PHASE_QUEUED, 3: apppb.PreparePhase_PREPARE_PHASE_HASHING,
@@ -84,7 +84,7 @@ func TestShownFilesArePreparedOnlyWhenAskedAndBounded(t *testing.T) {
 		0: apppb.PreparePhase_PREPARE_PHASE_FAILED, 2: apppb.PreparePhase_PREPARE_PHASE_FAILED,
 	}, blob)
 	for i := range 5 {
-		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		f.must("file.prepare", &apppb.PrepareShown{Blob: blob(i)})
 	}
 	ready := apppb.PreparePhase_PREPARE_PHASE_READY
 	f.waitPrepares(map[int]apppb.PreparePhase{0: ready, 1: ready, 2: ready, 3: ready, 4: apppb.PreparePhase_PREPARE_PHASE_CHANGED}, blob)
@@ -159,16 +159,16 @@ func TestARetryIsNotLetGoOfAsRowsAreTrimmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed, ready := apppb.PreparePhase_PREPARE_PHASE_CHANGED, apppb.PreparePhase_PREPARE_PHASE_READY
-	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(0)})
+	f.must("file.prepare", &apppb.PrepareShown{Blob: blob(0)})
 	f.waitPrepares(map[int]apppb.PreparePhase{0: changed}, blob)
-	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(1)})
+	f.must("file.prepare", &apppb.PrepareShown{Blob: blob(1)})
 	f.waitPrepares(map[int]apppb.PreparePhase{1: ready}, blob)
 
 	// c.bin's, the oldest ended, is asked for again, then a third row
 	// passes the bound: a.bin's goes, not c.bin's.
 	first := f.prepareVersion(blob(0))
-	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(0)})
-	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(2)})
+	f.must("file.prepare", &apppb.PrepareShown{Blob: blob(0)})
+	f.must("file.prepare", &apppb.PrepareShown{Blob: blob(2)})
 	f.waitPrepares(map[int]apppb.PreparePhase{0: changed}, blob)
 	if f.prepareVersion(blob(0)) <= first {
 		t.Fatal("the retry ended unseen")
@@ -197,13 +197,13 @@ func TestPrepareRowsAreBounded(t *testing.T) {
 	names := []string{"y.bin", "y.bin", "y.bin", "y.bin", "y.bin", "y.bin", "y.bin", "y.bin"}
 	blob := f.showSparse(names...)
 	alias := blob(1)[:len(blob(1))-1] + "01"
-	f.reject("invalid", "shown.prepare", &apppb.PrepareShown{Blob: alias})
+	f.reject("invalid", "file.prepare", &apppb.PrepareShown{Blob: alias})
 
 	// One file, four names asked for while it is hashed: three join.
 	for i := range 3 {
-		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		f.must("file.prepare", &apppb.PrepareShown{Blob: blob(i)})
 	}
-	f.reject("busy", "shown.prepare", &apppb.PrepareShown{Blob: blob(3)})
+	f.reject("busy", "file.prepare", &apppb.PrepareShown{Blob: blob(3)})
 	hashing := apppb.PreparePhase_PREPARE_PHASE_HASHING
 	f.waitPrepares(map[int]apppb.PreparePhase{0: hashing, 1: hashing, 2: hashing}, blob)
 	close(release)
@@ -212,7 +212,7 @@ func TestPrepareRowsAreBounded(t *testing.T) {
 
 	// Hashed, each name more is ready at once, the oldest let go of.
 	for i := 3; i < len(names); i++ {
-		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		f.must("file.prepare", &apppb.PrepareShown{Blob: blob(i)})
 		if n := len(f.rows(prepares)); n > maxPrepareRows {
 			t.Fatalf("%d rows", n)
 		}
@@ -259,24 +259,24 @@ func TestThePrepareQueueHoldsItsBoundAsCommandsInterleave(t *testing.T) {
 	})
 	blob := f.showSparse("a.bin", "b.bin", "c.bin", "d.bin", "e.bin", "f.bin", "g.bin", "h.bin")
 	hashing, queued := apppb.PreparePhase_PREPARE_PHASE_HASHING, apppb.PreparePhase_PREPARE_PHASE_QUEUED
-	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(0)})
-	f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(1)})
+	f.must("file.prepare", &apppb.PrepareShown{Blob: blob(0)})
+	f.must("file.prepare", &apppb.PrepareShown{Blob: blob(1)})
 	f.waitPrepares(map[int]apppb.PreparePhase{0: hashing, 1: hashing}, blob)
 
 	// A scheduler's pass between each command, then one more than the
 	// queue holds.
 	for i := 2; i < 4; i++ {
-		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		f.must("file.prepare", &apppb.PrepareShown{Blob: blob(i)})
 		if err := f.app.schedulePrepares(f.ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	f.reject("busy", "shown.prepare", &apppb.PrepareShown{Blob: blob(4)})
+	f.reject("busy", "file.prepare", &apppb.PrepareShown{Blob: blob(4)})
 
 	// Commands at once with passes alongside: none more is queued.
 	errs := make(chan error, 3)
 	for i := 5; i < 8; i++ {
-		go func() { errs <- f.do("shown.prepare", &apppb.PrepareShown{Blob: blob(i)}) }()
+		go func() { errs <- f.do("file.prepare", &apppb.PrepareShown{Blob: blob(i)}) }()
 		go func() { _ = f.app.schedulePrepares(f.ctx) }()
 	}
 	for range 3 {
@@ -317,7 +317,7 @@ func TestPreparesAreStillWhileNothingCanStart(t *testing.T) {
 	still("idle")
 	blob := f.showSparse("a.bin", "b.bin", "c.bin")
 	for i := range 3 {
-		f.must("shown.prepare", &apppb.PrepareShown{Blob: blob(i)})
+		f.must("file.prepare", &apppb.PrepareShown{Blob: blob(i)})
 	}
 	hashing, queued := apppb.PreparePhase_PREPARE_PHASE_HASHING, apppb.PreparePhase_PREPARE_PHASE_QUEUED
 	f.waitPrepares(map[int]apppb.PreparePhase{0: hashing, 1: hashing, 2: queued}, blob)

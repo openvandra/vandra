@@ -1553,9 +1553,12 @@ type ConfigureAgent struct {
 	// it is a program it can run, failing as "invalid" if it is not, and
 	// keeps it as AgentConfig.path. "" clears it and lets the Node choose.
 	// Setting both path and installation fails as "invalid".
-	Path          *string `protobuf:"bytes,6,opt,name=path,proto3,oneof" json:"path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Path *string `protobuf:"bytes,6,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	// antigravity_acp sets the Network-wide Antigravity mode (ACP vs direct).
+	// May be sent alone (with empty id) or alongside an agent configuration update.
+	AntigravityAcp *bool `protobuf:"varint,7,opt,name=antigravity_acp,json=antigravityAcp,proto3,oneof" json:"antigravity_acp,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ConfigureAgent) Reset() {
@@ -1628,6 +1631,13 @@ func (x *ConfigureAgent) GetPath() string {
 		return *x.Path
 	}
 	return ""
+}
+
+func (x *ConfigureAgent) GetAntigravityAcp() bool {
+	if x != nil && x.AntigravityAcp != nil {
+		return *x.AntigravityAcp
+	}
+	return false
 }
 
 // Command "agent.remove" takes an agent off this Node, marking its row
@@ -2291,19 +2301,21 @@ const file_vandra_app_v1_agent_manage_proto_rawDesc = "" +
 	"\aenabled\x18\x05 \x01(\bR\aenabled\x12\x17\n" +
 	"\x04path\x18\x06 \x01(\tH\x01R\x04path\x88\x01\x01B\b\n" +
 	"\x06sourceB\a\n" +
-	"\x05_path\"\xf6\x01\n" +
+	"\x05_path\"\xb8\x02\n" +
 	"\x0eConfigureAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\x03R\x10expectedRevision\x12\x17\n" +
 	"\x04name\x18\x03 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1d\n" +
 	"\aenabled\x18\x04 \x01(\bH\x01R\aenabled\x88\x01\x01\x12'\n" +
 	"\finstallation\x18\x05 \x01(\tH\x02R\finstallation\x88\x01\x01\x12\x17\n" +
-	"\x04path\x18\x06 \x01(\tH\x03R\x04path\x88\x01\x01B\a\n" +
+	"\x04path\x18\x06 \x01(\tH\x03R\x04path\x88\x01\x01\x12,\n" +
+	"\x0fantigravity_acp\x18\a \x01(\bH\x04R\x0eantigravityAcp\x88\x01\x01B\a\n" +
 	"\x05_nameB\n" +
 	"\n" +
 	"\b_enabledB\x0f\n" +
 	"\r_installationB\a\n" +
-	"\x05_path\"J\n" +
+	"\x05_pathB\x12\n" +
+	"\x10_antigravity_acp\"J\n" +
 	"\vRemoveAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\x03R\x10expectedRevision\"%\n" +

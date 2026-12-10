@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	changesQuery = "changes"
+	changesQuery = "git.changes"
 	// maxChangedFiles bounds the files a listing of changes names.
 	maxChangedFiles = 1000
 	// emptyTree is git's tree of nothing, what a repository without a

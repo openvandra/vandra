@@ -24,7 +24,7 @@ func TestBridgeChoiceSurvivesAnAccountBecomingShared(t *testing.T) {
 	m := &apppb.SaveProvider{Id: account, Name: "Claude account", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: tokenSecret, Local: true}
 	two.must("provider.save", m)
 	two.eventually("Claude models are listed", func() bool { return len(two.agentRow("claude").GetModels()) > 0 })
-	two.must("agent.own", &apppb.SetOwnConfiguration{Agent: "claude", Off: true})
+	two.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "claude", Off: proto.Bool(true)})
 	one.app.pullAllProviders(one.ctx)
 	if one.holds(account) {
 		t.Fatal("local account reached the other Node")
