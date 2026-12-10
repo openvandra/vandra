@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -11,6 +12,9 @@ import (
 	"testing"
 
 	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestAnAgentShowsTheUserItsFiles(t *testing.T) {
@@ -95,4 +99,76 @@ func readBlob(t *testing.T, f *fixture, name string) []byte {
 		t.Fatal(err)
 	}
 	return out.Bytes()
+}
+
+// Rerunning turn.show under the same command key (e.g. after saving r.Shown
+// but before the command outcome was recorded) must return the saved result
+// without appending duplicate entries to the turn.
+func TestTurnShowIdempotentByCommandKey(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Uploads = t.TempDir() })
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "report.txt"), []byte("quarterly report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.must("session.create", &apppb.CreateSession{Id: sidA, Agent: "gate", Cwd: dir})
+	f.must("session.send", &apppb.SendMessage{SessionId: sidA, Text: "go"})
+	<-f.agent.started
+	defer func() {
+		f.agent.release <- nil
+		f.waitIdle(sidA)
+	}()
+
+	payload, _ := proto.Marshal(&apppb.ShowTurnFiles{Session: sidA, Paths: []string{"report.txt"}})
+	peer := keywire.Peer{Role: keywire.RoleMember, Key: keywire.Key{55}}
+	showKey := turnShowKey(peer.Key, [16]byte{5, 6, 7})
+
+	first, err := f.app.showTurnPayload(f.ctx, peer, showKey, payload)
+	if err != nil {
+		t.Fatalf("first turn.show: %v", err)
+	}
+	second, err := f.app.showTurnPayload(f.ctx, peer, showKey, payload)
+	if err != nil {
+		t.Fatalf("rerun turn.show: %v", err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatalf("rerun turn.show result mismatch")
+	}
+	f.app.mu.Lock()
+	shown := len(f.app.active[sidA].record.GetShown())
+	f.app.mu.Unlock()
+	if shown != 1 {
+		t.Fatalf("turn.Shown length after rerun = %d, want 1", shown)
+	}
+}
+
+// Internal I/O failures in showFile must return plain errors (not recorded
+// *state.Rejection rejections) so a resend retries.
+func TestTurnShowInternalIOErrorIsNotRejection(t *testing.T) {
+	notADir := filepath.Join(t.TempDir(), "uploads-file")
+	if err := os.WriteFile(notADir, []byte("block mkdir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Uploads = notADir })
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "report.txt"), []byte("quarterly report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.must("session.create", &apppb.CreateSession{Id: sidA, Agent: "gate", Cwd: dir})
+	f.must("session.send", &apppb.SendMessage{SessionId: sidA, Text: "go"})
+	<-f.agent.started
+	defer func() {
+		f.agent.release <- nil
+		f.waitIdle(sidA)
+	}()
+
+	payload, _ := proto.Marshal(&apppb.ShowTurnFiles{Session: sidA, Paths: []string{"report.txt"}})
+	peer := keywire.Peer{Role: keywire.RoleMember, Key: keywire.Key{56}}
+	_, err := f.app.showTurnPayload(f.ctx, peer, turnShowKey(peer.Key, [16]byte{8, 9}), payload)
+	if err == nil {
+		t.Fatal("expected internal I/O error from turn.show")
+	}
+	var rej *state.Rejection
+	if errors.As(err, &rej) {
+		t.Fatalf("internal I/O error became recorded rejection: %v", rej)
+	}
 }

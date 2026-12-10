@@ -807,7 +807,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(partyQuery, partyLookup{a}, state.Members|state.Nodes))
 	add(srv.HandleUnlocked(deliverCommand, a.deliverHandler, state.Members|state.Nodes))
 	add(srv.Handle(waitCommand, resultCommand(messageWaiter{a}.Query), state.Members))
-	add(srv.HandleUnlocked(turnShowCommand, unlockedCommand(turnShower{a}.Query), state.Members))
+	add(srv.HandleUnlocked(turnShowCommand, a.turnShowHandler, state.Members))
 	add(srv.HandleQuery(actQuery, sessionActor{a}, state.Members|state.Nodes))
 	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Members|state.Nodes))
 	add(srv.HandleChannel(resumeChannel, a.resumeRemoteBridge, state.Members|state.Nodes))

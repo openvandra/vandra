@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,65 +76,85 @@ func (a *App) showTool(ctx context.Context, session string, args json.RawMessage
 }
 
 func (a *App) showTurnFiles(ctx context.Context, session string, paths []string) ([]shownFile, error) {
+	told, _, err := a.showTurnFilesFor(ctx, session, paths, "")
+	return told, err
+}
+
+func (a *App) showTurnFilesFor(ctx context.Context, session string, paths []string, showKey string) ([]shownFile, []byte, error) {
 	if !validID(session) {
-		return nil, invalid("session id required")
+		return nil, nil, invalid("session id required")
 	}
 	if len(paths) == 0 {
-		return nil, invalid("paths: the files to show")
+		return nil, nil, invalid("paths: the files to show")
 	}
 	if len(paths) > maxShowFiles {
-		return nil, invalid(fmt.Sprintf("at most %d files at once", maxShowFiles))
+		return nil, nil, invalid(fmt.Sprintf("at most %d files at once", maxShowFiles))
 	}
 	if a.Uploads == "" {
-		return nil, &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
+		return nil, nil, &state.Rejection{Code: "unavailable", Message: "this Node keeps no files"}
 	}
 	a.mu.Lock()
 	t := a.active[session]
 	a.mu.Unlock()
 	if t == nil {
-		return nil, &state.Rejection{Code: "not_found", Message: "no turn of this conversation runs"}
+		return nil, nil, &state.Rejection{Code: "not_found", Message: "no turn of this conversation runs"}
 	}
 	var files []*apppb.Attachment
 	var told []shownFile
 	for _, p := range paths {
 		at, sizes, err := a.showFile(ctx, t.ref.Cwd, p)
 		if err != nil {
-			return nil, invalid(fmt.Sprintf("%s: %s", p, err.Error()))
+			return nil, nil, err
 		}
 		files = append(files, at)
 		told = append(told, shownFile{Name: at.GetName(), MediaType: at.GetMediaType(), Size: int64(at.GetSize()), Width: sizes.X, Height: sizes.Y})
 	}
+	var raw []byte
 	err := a.update(ctx, func(tx state.Tx) error {
+		if showKey != "" {
+			if prev, ok, err := tx.Get(sharePrivate, showKey); err != nil {
+				return err
+			} else if ok {
+				raw = prev
+				return nil
+			}
+		}
 		r := t.record
 		if len(r.GetShown())+len(files) > maxShown {
 			return invalid(fmt.Sprintf("at most %d files a turn", maxShown))
 		}
+		prevShown := r.Shown
+		nextShown := append(make([]*apppb.Attachment, 0, len(prevShown)+len(files)), prevShown...)
 		for i, f := range files {
-			told[i].Blob = shownBlob(session, r.GetId(), len(r.GetShown()))
-			r.Shown = append(r.Shown, f)
+			told[i].Blob = shownBlob(session, r.GetId(), len(nextShown))
+			nextShown = append(nextShown, f)
 		}
-		return saveTurn(tx, session, r)
+		r.Shown = nextShown
+		if err := saveTurn(tx, session, r); err != nil {
+			r.Shown = prevShown
+			return err
+		}
+		if showKey != "" {
+			b, err := proto.Marshal(shownTurnFilesProto(told))
+			if err != nil {
+				r.Shown = prevShown
+				return err
+			}
+			if err := tx.Put(sharePrivate, showKey, b); err != nil {
+				r.Shown = prevShown
+				return err
+			}
+			raw = b
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return told, nil
+	return told, raw, nil
 }
 
-type turnShower struct{ a *App }
-
-func (h turnShower) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices may show turn files"}
-	}
-	var q apppb.ShowTurnFiles
-	if err := proto.Unmarshal(args, &q); err != nil {
-		return nil, invalid("malformed turn.show")
-	}
-	told, err := h.a.showTurnFiles(ctx, q.GetSession(), q.GetPaths())
-	if err != nil {
-		return nil, err
-	}
+func shownTurnFilesProto(told []shownFile) *apppb.ShownTurnFiles {
 	res := &apppb.ShownTurnFiles{Shown: make([]*apppb.ShownTurnFile, len(told))}
 	for i, f := range told {
 		res.Shown[i] = &apppb.ShownTurnFile{
@@ -144,28 +166,95 @@ func (h turnShower) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 			Height:    uint32(max(f.Height, 0)),
 		}
 	}
-	return proto.Marshal(res)
+	return res
+}
+
+func turnShowKey(peer keywire.Key, cmdID [16]byte) string {
+	h := sha256.New()
+	h.Write([]byte("vandra turn show\x00"))
+	h.Write(peer[:])
+	h.Write(cmdID[:])
+	return "turn-show/" + hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+func (a *App) turnShowHandler(ctx context.Context, call state.UnlockedCall) error {
+	ctx = withActor(WithoutTx(ctx), deviceActor(call.Peer))
+	b, err := a.showTurnPayload(ctx, call.Peer, turnShowKey(call.Peer.Key, call.ID), call.Payload)
+	if err != nil {
+		return err
+	}
+	return setUnlockedResult(call, b)
+}
+
+type turnShower struct{ a *App }
+
+func (h turnShower) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	return h.a.showTurnPayload(ctx, peer, "", args)
+}
+
+func (a *App) showTurnPayload(ctx context.Context, peer keywire.Peer, showKey string, args []byte) ([]byte, error) {
+	if !device(peer) {
+		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices may show turn files"}
+	}
+	var q apppb.ShowTurnFiles
+	if err := proto.Unmarshal(args, &q); err != nil {
+		return nil, invalid("malformed turn.show")
+	}
+	if showKey != "" {
+		var saved []byte
+		if err := a.update(ctx, func(tx state.Tx) error {
+			b, ok, err := tx.Get(sharePrivate, showKey)
+			if err == nil && ok {
+				saved = b
+			}
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		if len(saved) > 0 {
+			return saved, nil
+		}
+	}
+	told, raw, err := a.showTurnFilesFor(ctx, q.GetSession(), q.GetPaths(), showKey)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 0 {
+		return raw, nil
+	}
+	return proto.Marshal(shownTurnFilesProto(told))
 }
 
 // showFile keeps the file at path, in dir if relative, as an upload,
 // returning it and its picture's size, if known.
 func (a *App) showFile(ctx context.Context, dir, path string) (*apppb.Attachment, image.Point, error) {
+	orig := path
 	if !filepath.IsAbs(path) {
 		if dir == "" {
-			return nil, image.Point{}, errors.New("not an absolute path")
+			return nil, image.Point{}, invalid(fmt.Sprintf("%s: not an absolute path", orig))
 		}
 		path = filepath.Join(dir, path)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, image.Point{}, err
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, image.Point{}, invalid(fmt.Sprintf("%s: %s", orig, err.Error()))
+		}
+		return nil, image.Point{}, fmt.Errorf("%s: %w", orig, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, image.Point{}, errors.New("not a file")
+		return nil, image.Point{}, invalid(fmt.Sprintf("%s: not a file", orig))
 	}
 	blob, size, err := a.up().show(ctx, path)
 	if err != nil {
-		return nil, image.Point{}, err
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, image.Point{}, invalid(fmt.Sprintf("%s: %s", orig, err.Error()))
+		}
+		var rej *state.Rejection
+		if errors.As(err, &rej) {
+			return nil, image.Point{}, fmt.Errorf("%s: %s", orig, rej.Message)
+		}
+		return nil, image.Point{}, fmt.Errorf("%s: %w", orig, err)
 	}
 	sniffed := sniff(path)
 	var shape image.Point
