@@ -1,0 +1,223 @@
+// Package api reads the catalogue of Vandra's API, declared once in
+// proto/vandra/app/v1/api.proto: every operation's name, kind, request
+// and response, who may call it and its description, and the state
+// surfaces the Node serves. Registration, authorization and agent tools
+// are made from it.
+package api
+
+import (
+	_ "embed"
+	"fmt"
+	"strings"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+)
+
+// Callers is a set of kinds of caller.
+type Callers uint8
+
+const (
+	ByDevice Callers = 1 << iota
+	ByNode
+	ByGuest
+	BySession
+)
+
+func (c Callers) Has(k Callers) bool { return c&k != 0 }
+
+func callersOf(kinds []apppb.CallerKind) Callers {
+	var c Callers
+	for _, k := range kinds {
+		switch k {
+		case apppb.CallerKind_CALLER_KIND_DEVICE:
+			c |= ByDevice
+		case apppb.CallerKind_CALLER_KIND_NODE:
+			c |= ByNode
+		case apppb.CallerKind_CALLER_KIND_GUEST:
+			c |= ByGuest
+		case apppb.CallerKind_CALLER_KIND_SESSION:
+			c |= BySession
+		}
+	}
+	return c
+}
+
+// Method is one declared operation.
+type Method struct {
+	Name          string
+	Kind          apppb.MethodKind
+	Callers       Callers
+	Level         apppb.ShareLevel
+	Permanent     bool
+	Description   string
+	Input, Output protoreflect.MessageDescriptor
+	// Frames is, for a channel, what each frame its caller sends is, or nil.
+	Frames protoreflect.MessageDescriptor
+	// Session is the request field naming the session it acts on, or nil.
+	Session protoreflect.FieldDescriptor
+}
+
+// Tool is the name an agent knows the method's tool by.
+func (m *Method) Tool() string { return ToolName(m.Name) }
+
+// ToolName is the tool name of the method named name.
+func ToolName(name string) string { return strings.ReplaceAll(name, ".", "_") }
+
+// Surface is one declared collection, log, blob prefix or feed.
+type Surface struct {
+	Name        string
+	Prefix      bool
+	Kind        apppb.SurfaceKind
+	Row         string
+	Callers     Callers
+	Description string
+}
+
+// Matches says whether name is the surface's, or under its prefix.
+func (s *Surface) Matches(name string) bool {
+	if s.Prefix {
+		return strings.HasPrefix(name, s.Name)
+	}
+	return name == s.Name
+}
+
+// Catalogue is a service's declarations.
+type Catalogue struct {
+	Service  protoreflect.ServiceDescriptor
+	methods  []*Method
+	byName   map[string]*Method
+	byTool   map[string]*Method
+	surfaces []*Surface
+}
+
+// descriptors are api.proto's file and those it imports, with their
+// comments, as a FileDescriptorSet: make gen builds it.
+//
+//go:embed catalogue.binpb
+var descriptors []byte
+
+// Node is the catalogue of the API a Node serves.
+var Node = mustLoad(apppb.File_vandra_app_v1_api_proto.Services().ByName("Vandra"))
+
+func mustLoad(sd protoreflect.ServiceDescriptor) *Catalogue {
+	c, err := load(sd)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+func load(sd protoreflect.ServiceDescriptor) (*Catalogue, error) {
+	if sd == nil {
+		return nil, fmt.Errorf("api: service not declared")
+	}
+	c := &Catalogue{Service: sd, byName: map[string]*Method{}, byTool: map[string]*Method{}}
+	ms := sd.Methods()
+	for i := range ms.Len() {
+		md := ms.Get(i)
+		o, _ := proto.GetExtension(md.Options(), apppb.E_Method).(*apppb.Method)
+		if o == nil || o.GetName() == "" || o.GetKind() == apppb.MethodKind_METHOD_KIND_UNSPECIFIED || len(o.GetCallers()) == 0 || o.GetDescription() == "" {
+			return nil, fmt.Errorf("api: %s is not fully declared", md.FullName())
+		}
+		if strings.Count(o.GetName(), ".") != 1 || strings.HasPrefix(o.GetName(), ".") || strings.HasSuffix(o.GetName(), ".") {
+			return nil, fmt.Errorf("api: %s: name %q is not <namespace>.<verb>", md.FullName(), o.GetName())
+		}
+		m := &Method{
+			Name: o.GetName(), Kind: o.GetKind(), Callers: callersOf(o.GetCallers()), Level: o.GetLevel(),
+			Permanent: o.GetPermanent(), Description: o.GetDescription(),
+			Input: md.Input(), Output: md.Output(),
+		}
+		if f := o.GetFrames(); f != "" {
+			d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(f))
+			fd, ok := d.(protoreflect.MessageDescriptor)
+			if err != nil || !ok || m.Kind != apppb.MethodKind_METHOD_KIND_CHANNEL {
+				return nil, fmt.Errorf("api: %s: frames %q is not a message of a channel", m.Name, f)
+			}
+			m.Frames = fd
+		}
+		streams := md.IsStreamingClient() || md.IsStreamingServer()
+		switch m.Kind {
+		case apppb.MethodKind_METHOD_KIND_CHANNEL, apppb.MethodKind_METHOD_KIND_WATCH:
+			if !md.IsStreamingServer() {
+				return nil, fmt.Errorf("api: %s streams but is not declared streaming", m.Name)
+			}
+		default:
+			if streams {
+				return nil, fmt.Errorf("api: %s is declared streaming but is not a channel or watch", m.Name)
+			}
+		}
+		if m.Callers.Has(ByGuest) && m.Level == apppb.ShareLevel_SHARE_LEVEL_UNSPECIFIED {
+			return nil, fmt.Errorf("api: %s admits guests without a level", m.Name)
+		}
+		fields := m.Input.Fields()
+		for j := range fields.Len() {
+			f := fields.Get(j)
+			if on, _ := proto.GetExtension(f.Options(), apppb.E_Session).(bool); on {
+				if m.Session != nil || f.Kind() != protoreflect.StringKind || f.IsList() {
+					return nil, fmt.Errorf("api: %s: one string field names the session", m.Name)
+				}
+				m.Session = f
+			}
+		}
+		if _, dup := c.byName[m.Name]; dup {
+			return nil, fmt.Errorf("api: %s declared twice", m.Name)
+		}
+		c.methods = append(c.methods, m)
+		c.byName[m.Name] = m
+		c.byTool[m.Tool()] = m
+	}
+	for _, s := range proto.GetExtension(sd.Options(), apppb.E_Surface).([]*apppb.Surface) {
+		if s.GetName() == "" && !s.GetPrefix() || s.GetKind() == apppb.SurfaceKind_SURFACE_KIND_UNSPECIFIED || len(s.GetCallers()) == 0 || s.GetDescription() == "" {
+			return nil, fmt.Errorf("api: surface %q is not fully declared", s.GetName())
+		}
+		if row := s.GetRow(); row != "" {
+			if _, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(row)); err != nil {
+				return nil, fmt.Errorf("api: surface %q: row %q is not a message", s.GetName(), row)
+			}
+		}
+		c.surfaces = append(c.surfaces, &Surface{
+			Name: s.GetName(), Prefix: s.GetPrefix(), Kind: s.GetKind(), Row: s.GetRow(),
+			Callers: callersOf(s.GetCallers()), Description: s.GetDescription(),
+		})
+	}
+	return c, nil
+}
+
+// Methods lists the declared methods in the order declared.
+func (c *Catalogue) Methods() []*Method { return c.methods }
+
+// Method is the method named name.
+func (c *Catalogue) Method(name string) (*Method, bool) {
+	m, ok := c.byName[name]
+	return m, ok
+}
+
+// ByTool is the method whose tool is named tool.
+func (c *Catalogue) ByTool(tool string) (*Method, bool) {
+	m, ok := c.byTool[tool]
+	return m, ok
+}
+
+// Surface is the declared surface of kind name is, the longest prefix
+// that matches it if none is named exactly.
+func (c *Catalogue) Surface(kind apppb.SurfaceKind, name string) (*Surface, bool) {
+	var best *Surface
+	for _, s := range c.surfaces {
+		if s.Kind != kind || !s.Matches(name) {
+			continue
+		}
+		if !s.Prefix {
+			return s, true
+		}
+		if best == nil || len(s.Name) > len(best.Name) {
+			best = s
+		}
+	}
+	return best, best != nil
+}
+
+// Surfaces lists the declared surfaces in the order declared.
+func (c *Catalogue) Surfaces() []*Surface { return c.surfaces }

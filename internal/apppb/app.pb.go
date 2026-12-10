@@ -22601,7 +22601,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xbb\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\"\xbb\n" +
 	"\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -23261,10 +23261,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06prompt\x18\x11 \x01(\tR\x06prompt\"2\n" +
 	"\x0eCreatedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xf8\x02\n" +
-	"\rUpdateSession\x12\x1d\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xfe\x02\n" +
+	"\rUpdateSession\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x1f\n" +
 	"\bprovider\x18\x03 \x01(\tH\x01R\bprovider\x88\x01\x01\x12\x19\n" +
 	"\x05model\x18\x04 \x01(\tH\x02R\x05model\x88\x01\x01\x12\x1b\n" +
@@ -23280,10 +23280,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\a_effortB\r\n" +
 	"\v_permissionB\x16\n" +
 	"\x14_permission_revisionB\t\n" +
-	"\a_router\"/\n" +
-	"\x0eArchiveSession\x12\x1d\n" +
+	"\a_router\"5\n" +
+	"\x0eArchiveSession\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"1\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\"1\n" +
 	"\x10UnarchiveSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"\xe6\x04\n" +
@@ -23368,41 +23368,41 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"candidates\x126\n" +
 	"\amatches\x18\x06 \x03(\v2\x1c.vandra.app.v1.CatalogTargetR\amatches\x12\x18\n" +
 	"\amessage\x18\a \x01(\tR\amessage\"\x10\n" +
-	"\x0eRefreshHistory\"\xb2\x01\n" +
-	"\vSendMessage\x12\x1d\n" +
+	"\x0eRefreshHistory\"\xb8\x01\n" +
+	"\vSendMessage\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12;\n" +
 	"\vattachments\x18\x03 \x03(\v2\x19.vandra.app.v1.AttachmentR\vattachments\x12\x14\n" +
 	"\x05steer\x18\x05 \x01(\bR\x05steer\x12\x17\n" +
-	"\asent_id\x18\x06 \x01(\tR\x06sentIdJ\x04\b\x04\x10\x05\"J\n" +
-	"\aUnqueue\x12\x1d\n" +
+	"\asent_id\x18\x06 \x01(\tR\x06sentIdJ\x04\b\x04\x10\x05\"P\n" +
+	"\aUnqueue\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x0e\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x10\n" +
-	"\x03run\x18\x03 \x01(\bR\x03run\"O\n" +
+	"\x03run\x18\x03 \x01(\bR\x03run\"U\n" +
 	"\n" +
-	"EditQueued\x12\x1d\n" +
+	"EditQueued\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x0e\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"?\n" +
-	"\fReorderQueue\x12\x1d\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"E\n" +
+	"\fReorderQueue\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x10\n" +
-	"\x03ids\x18\x02 \x03(\x03R\x03ids\"/\n" +
-	"\x0eCompactSession\x12\x1d\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x10\n" +
+	"\x03ids\x18\x02 \x03(\x03R\x03ids\"5\n" +
+	"\x0eCompactSession\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"R\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\"R\n" +
 	"\rRewindSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x0e\n" +
 	"\x02at\x18\x02 \x01(\tR\x02at\x12\x12\n" +
-	"\x04turn\x18\x03 \x01(\tR\x04turn\"+\n" +
+	"\x04turn\x18\x03 \x01(\tR\x04turn\"1\n" +
 	"\n" +
-	"CancelTurn\x12\x1d\n" +
+	"CancelTurn\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\",\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\",\n" +
 	"\vStopSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"-\n" +
@@ -23505,10 +23505,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\aproject\x18\x03 \x01(\tR\aproject\"W\n" +
 	"\rSearchResults\x12,\n" +
 	"\x04hits\x18\x01 \x03(\v2\x18.vandra.app.v1.SearchHitR\x04hits\x12\x18\n" +
-	"\apartial\x18\x02 \x01(\bR\apartial\"f\n" +
-	"\tFindFiles\x12\x1d\n" +
+	"\apartial\x18\x02 \x01(\bR\apartial\"l\n" +
+	"\tFindFiles\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x10\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x14\n" +
 	"\x05limit\x18\x04 \x01(\rR\x05limit\"V\n" +
@@ -23710,10 +23710,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bCheckout\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
-	"\x04gone\x18\x03 \x01(\bR\x04gone\"r\n" +
-	"\vListChanges\x12\x1d\n" +
+	"\x04gone\x18\x03 \x01(\bR\x04gone\"x\n" +
+	"\vListChanges\x12#\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x120\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x1a.vandra.app.v1.ChangeScopeR\x05scope\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\"\xe3\x01\n" +
 	"\aChanges\x12\x1e\n" +
@@ -25003,6 +25003,7 @@ func file_vandra_app_v1_app_proto_init() {
 		return
 	}
 	file_vandra_app_v1_agent_manage_proto_init()
+	file_vandra_app_v1_api_fields_proto_init()
 	file_vandra_app_v1_relay_sync_proto_init()
 	file_vandra_app_v1_app_proto_msgTypes[0].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[5].OneofWrappers = []any{}

@@ -1,0 +1,2080 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+import "google/protobuf/empty.proto";
+import "vandra/app/v1/agent_manage.proto";
+import "vandra/app/v1/antigravity.proto";
+import "vandra/app/v1/api_options.proto";
+import "vandra/app/v1/app.proto";
+import "vandra/app/v1/bridge.proto";
+import "vandra/app/v1/child_defaults.proto";
+import "vandra/app/v1/election.proto";
+import "vandra/app/v1/exit.proto";
+import "vandra/app/v1/provider_sync.proto";
+import "vandra/app/v1/relay_sync.proto";
+import "vandra/app/v1/router.proto";
+import "vandra/app/v1/shown.proto";
+import "vandra/app/v1/terminal.proto";
+import "vandra/app/v1/update.proto";
+import "vandra/app/v1/voice.proto";
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// Vandra is the API a Vandra Node serves, declared once: every operation
+// and every state surface, with who may use it. A client reaches it over
+// keywire: queries and commands by name, channels as streams, collections
+// mirrored by subscription, logs and feeds read from a place on. Query
+// "api.catalogue" answers these declarations, as far as its caller may use
+// them, so a client may be written from them alone.
+service Vandra {
+  option (surface) = {
+    name: "sessions"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Session"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Node's sessions, by id."
+  };
+
+  option (surface) = {
+    name: "turns/"
+    prefix: true
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Turn"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "A session's turns, in collection turns/<session>, by turn number as 16 "
+      "hex digits."
+  };
+
+  option (surface) = {
+    name: "queue/"
+    prefix: true
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.QueuedMessage"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The messages waiting in a session's queue, in queue/<session>: row "
+      "index is its QueueIndex."
+  };
+
+  option (surface) = {
+    name: "requests"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Request"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What sessions' agents ask the user, waiting for an answer."
+  };
+
+  option (surface) = {
+    name: "reviews"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Review"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Guests' messages waiting for the sharer's review."
+  };
+
+  option (surface) = {
+    name: "projects"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Project"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Node's projects, by directory."
+  };
+
+  option (surface) = {
+    name: "history"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.PastSession"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Past sessions the Node's agents left, by agent and their own id."
+  };
+
+  option (surface) = {
+    name: "agents"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Agent"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Node's agents and how each stands."
+  };
+
+  option (surface) = {
+    name: "missing-agents"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.MissingAgent"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Agents sessions name that the Node lacks."
+  };
+
+  option (surface) = {
+    name: "agent-catalog"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.AgentRecipe"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The agents Vandra knows how to install."
+  };
+
+  option (surface) = {
+    name: "agent-configs"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.AgentConfig"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "How each agent of the Node is configured."
+  };
+
+  option (surface) = {
+    name: "agent-installations"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.AgentInstallations"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The installations of each agent found on the Node."
+  };
+
+  option (surface) = {
+    name: "agent-operations"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.AgentOperation"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Agent installs and updates, under way or done."
+  };
+
+  option (surface) = {
+    name: "agent-commands"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.SessionCommands"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The commands each session's agent offers."
+  };
+
+  option (surface) = {
+    name: "providers"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Provider"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The model providers the Node knows."
+  };
+
+  option (surface) = {
+    name: "limits"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ProviderLimits"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Plan limits, by provider or agent."
+  };
+
+  option (surface) = {
+    name: "routers"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.RouterInfo"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The model routers the Node has."
+  };
+
+  option (surface) = {
+    name: "router-settings"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.RouterSettings"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Network's router settings."
+  };
+
+  option (surface) = {
+    name: "child-defaults"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ChildDefaults"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What sessions other sessions start run, for the whole Network."
+  };
+
+  option (surface) = {
+    name: "project-child-defaults"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ChildDefaults"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What sessions other sessions start run, by project directory."
+  };
+
+  option (surface) = {
+    name: "start-settings"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.StartSettings"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Whether sessions agents start run without asking."
+  };
+
+  option (surface) = {
+    name: "voice"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Voice"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Network's dictation setting."
+  };
+
+  option (surface) = {
+    name: "voice-routes"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.VoiceReach"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Whether this Node reaches the dictation engine."
+  };
+
+  option (surface) = {
+    name: "antigravity"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Antigravity"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Network's Antigravity mode."
+  };
+
+  option (surface) = {
+    name: "exits"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Exit"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Exits the Network borrows from."
+  };
+
+  option (surface) = {
+    name: "exit-engines"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ExitEngines"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What each borrowed Exit lends."
+  };
+
+  option (surface) = {
+    name: "exit-grants"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ExitGrant"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What this Node's Exit lends, and to whom."
+  };
+
+  option (surface) = {
+    name: "exit-participation"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ExitParticipation"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Whether this Node's Exit is on."
+  };
+
+  option (surface) = {
+    name: "shares"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Share"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Sessions this Network shares with others."
+  };
+
+  option (surface) = {
+    name: "shared"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Shared"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Sessions others share with this Network."
+  };
+
+  option (surface) = {
+    name: "audit"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.AuditEvent"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What guests did, and what was refused them."
+  };
+
+  option (surface) = {
+    name: "devices"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Device"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Network's devices."
+  };
+
+  option (surface) = {
+    name: "pairings"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Pairing"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Devices asking to pair."
+  };
+
+  option (surface) = {
+    name: "connections"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Connection"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Node's connections now."
+  };
+
+  option (surface) = {
+    name: "https"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Https"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "How the Node serves HTTPS."
+  };
+
+  option (surface) = {
+    name: "lan"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Lan"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Whether the Node serves its local network."
+  };
+
+  option (surface) = {
+    name: "password"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Password"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Whether a password lets devices join."
+  };
+
+  option (surface) = {
+    name: "admission"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.AdmissionSettings"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The plugins devices join the Network through."
+  };
+
+  option (surface) = {
+    name: "update"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Update"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Vandra releases and this Node's."
+  };
+
+  option (surface) = {
+    name: "prices"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Prices"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The model prices the Node uses."
+  };
+
+  option (surface) = {
+    name: "scratch"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Scratch"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Where sessions outside projects run."
+  };
+
+  option (surface) = {
+    name: "usage"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.SessionUsage"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What each session used, by agent and their own id."
+  };
+
+  option (surface) = {
+    name: "usage-hours"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.HourUsage"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What was used, by hour, agent, project and model."
+  };
+
+  option (surface) = {
+    name: "model-calls/"
+    prefix: true
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ModelCalls"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "A session's model calls, in model-calls/<session>."
+  };
+
+  option (surface) = {
+    name: "loading"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.TranscriptLoad"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Sessions whose transcripts are being read."
+  };
+
+  option (surface) = {
+    name: "processes"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.AgentProcess"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Sessions' agent processes."
+  };
+
+  option (surface) = {
+    name: "browser"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Browser"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Whether the Node has a browser."
+  };
+
+  option (surface) = {
+    name: "browser-tabs"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.BrowserTab"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The pages open in the Node's browser."
+  };
+
+  option (surface) = {
+    name: "prepares"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ShownPrepare"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Shown files the Node is hashing."
+  };
+
+  option (surface) = {
+    name: "share/"
+    prefix: true
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.SharedSession"
+    callers: CALLER_KIND_GUEST
+    description:
+      "A guest's view of the session its share covers: share/<share id> and "
+      "its live, turns and requests."
+  };
+
+  option (surface) = {
+    name: "transcript/"
+    prefix: true
+    kind: SURFACE_KIND_LOG
+    row: "vandra.app.v1.Item"
+    callers: CALLER_KIND_DEVICE
+    callers: CALLER_KIND_NODE
+    description:
+      "A session's transcript, in transcript/<session>."
+  };
+
+  option (surface) = {
+    name: "live-log/"
+    prefix: true
+    kind: SURFACE_KIND_LOG
+    row: "vandra.app.v1.LiveEntry"
+    callers: CALLER_KIND_DEVICE
+    callers: CALLER_KIND_NODE
+    description:
+      "The changes to a session's running turn as they are made, in "
+      "live-log/<session>."
+  };
+
+  option (surface) = {
+    name: "agent-operations/"
+    prefix: true
+    kind: SURFACE_KIND_LOG
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What an agent installer prints, as text, in "
+      "agent-operations/<operation>."
+  };
+
+  option (surface) = {
+    name: "share/"
+    prefix: true
+    kind: SURFACE_KIND_LOG
+    row: "vandra.app.v1.Item"
+    callers: CALLER_KIND_GUEST
+    description:
+      "The transcript of the session a guest's share covers."
+  };
+
+  option (surface) = {
+    name: "image/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Images transcripts refer to, and files agents show."
+  };
+
+  option (surface) = {
+    name: "subagent/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The items of a subagent a tool call started, in "
+      "subagent/<session>/<call>."
+  };
+
+  option (surface) = {
+    name: "favicon/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Website icons, in favicon/<host>."
+  };
+
+  option (surface) = {
+    name: "share/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_GUEST
+    description:
+      "The images and files of the session a guest's share covers."
+  };
+
+  option (surface) = {
+    name: "upload/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB_WRITE
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Files a device uploads to attach to a message."
+  };
+
+  option (surface) = {
+    name: "share/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB_WRITE
+    callers: CALLER_KIND_GUEST
+    description:
+      "Files a guest uploads to attach to a message."
+  };
+
+  option (surface) = {
+    name: "events"
+    kind: SURFACE_KIND_FEED
+    row: "vandra.app.v1.Event"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "What happened on the Node: sessions, turns, requests and messages."
+  };
+
+  rpc SessionCreate(.vandra.app.v1.CreateSession) returns (.vandra.app.v1.CreatedSession) {
+    option (method) = {
+      name: "session.create"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Creates a session on this Node: new in a directory, continuing or "
+        "forking a past one from history, or as a copy; with a prompt, it "
+        "starts its first turn at once. Answers with the session's id."
+    };
+  }
+
+  rpc SessionList(.vandra.app.v1.ListSessions) returns (.vandra.app.v1.ListedSessions) {
+    option (method) = {
+      name: "session.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_NODE
+      description:
+        "Lists this Node's sessions, the most recently changed first."
+    };
+  }
+
+  rpc SessionRead(.vandra.app.v1.ReadSession) returns (.vandra.app.v1.SessionRead) {
+    option (method) = {
+      name: "session.read"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_NODE
+      description:
+        "Reads a session and a page of its turns, newest first, from a "
+        "cursor."
+    };
+  }
+
+  rpc SessionFollow(.vandra.app.v1.FollowSession) returns (.vandra.app.v1.SessionFollowed) {
+    option (method) = {
+      name: "session.follow"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_NODE
+      description:
+        "Follows what a session does: its transcript past a cursor and the "
+        "items being written now, waiting up to a while for either to change."
+    };
+  }
+
+  rpc SessionSearch(.vandra.app.v1.Search) returns (.vandra.app.v1.SearchResults) {
+    option (method) = {
+      name: "session.search"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Searches the text of this Node's sessions, past ones its agents left "
+        "included."
+    };
+  }
+
+  rpc SessionSend(.vandra.app.v1.SendMessage) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.send"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MESSAGE
+      description:
+        "Sends a message to a session: it runs as the session's next turn, "
+        "waits in its queue while a turn runs, or with steer is given to the "
+        "running turn."
+    };
+  }
+
+  rpc SessionUpdate(.vandra.app.v1.UpdateSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.update"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MANAGE
+      description:
+        "Changes a session's title, provider, model, effort, permission level "
+        "or router; fields left unset are kept."
+    };
+  }
+
+  rpc SessionCompact(.vandra.app.v1.CompactSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.compact"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MANAGE
+      description:
+        "Has the session's agent compact its context, as its own compact "
+        "command does."
+    };
+  }
+
+  rpc SessionArchive(.vandra.app.v1.ArchiveSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.archive"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MANAGE
+      description:
+        "Archives a session: it leaves the session lists, its transcript is "
+        "kept, and a message to it brings it back."
+    };
+  }
+
+  rpc SessionUnarchive(.vandra.app.v1.UnarchiveSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.unarchive"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Brings an archived session back to the session lists."
+    };
+  }
+
+  rpc SessionRewind(.vandra.app.v1.RewindSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.rewind"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Takes a session back to before one of its messages, as a new copy or "
+        "in place, as its agent allows."
+    };
+  }
+
+  rpc SessionRetry(.vandra.app.v1.RetrySession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.retry"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Runs a session's failed last turn again, now or at a set time."
+    };
+  }
+
+  rpc SessionResumeAtReset(.vandra.app.v1.ResumeAtReset) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.resumeAtReset"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Has a session go on by itself once the usage limit that stopped it "
+        "resets."
+    };
+  }
+
+  rpc SessionTakeOver(.vandra.app.v1.TakeOver) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.takeOver"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Takes over a session its agent is running outside Vandra, so it goes "
+        "on here."
+    };
+  }
+
+  rpc SessionAct(.vandra.app.v1.SessionAct) returns (.vandra.app.v1.SessionActed) {
+    option (method) = {
+      name: "session.act"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Has a session of the asking Node create, cancel, archive or change a "
+        "session of this one, as one of its tools would here."
+    };
+  }
+
+  rpc TurnCancel(.vandra.app.v1.CancelTurn) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "turn.cancel"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MESSAGE
+      description:
+        "Cancels a session's running turn; what it did so far is kept."
+    };
+  }
+
+  rpc QueueRemove(.vandra.app.v1.Unqueue) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "queue.remove"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MESSAGE
+      description:
+        "Takes a message back out of a session's queue, or with run sends it "
+        "into the running turn now."
+    };
+  }
+
+  rpc QueueEdit(.vandra.app.v1.EditQueued) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "queue.edit"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MESSAGE
+      description:
+        "Changes the text of a message waiting in a session's queue."
+    };
+  }
+
+  rpc QueueReorder(.vandra.app.v1.ReorderQueue) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "queue.reorder"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MANAGE
+      description:
+        "Sets the order of the messages waiting in a session's queue."
+    };
+  }
+
+  rpc ProcessStart(.vandra.app.v1.StartSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "process.start"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Starts the agent process of a session that is at rest, for agents "
+        "that keep one running between turns."
+    };
+  }
+
+  rpc ProcessStop(.vandra.app.v1.StopSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "process.stop"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Stops the agent process of a session; its next turn starts it again."
+    };
+  }
+
+  rpc MessageSend(.vandra.app.v1.SendSessionMessage) returns (.vandra.app.v1.MessageResult) {
+    option (method) = {
+      name: "message.send"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sends a message to a session, on this Node or another of the "
+        "Network; with reply, asks for an answer, which message.wait "
+        "collects. Answers with where the message stands."
+    };
+  }
+
+  rpc MessageWait(.vandra.app.v1.WaitMessages) returns (.vandra.app.v1.WaitedMessages) {
+    option (method) = {
+      name: "message.wait"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Waits for answers to messages the caller asked with reply, and takes "
+        "those that came."
+    };
+  }
+
+  rpc MessageDeliver(.vandra.app.v1.Deliver) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "message.deliver"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands this Node a message a session of the asking Node sent to one "
+        "of its sessions."
+    };
+  }
+
+  rpc MessageParty(.vandra.app.v1.GetMessageParty) returns (.vandra.app.v1.MessageParty) {
+    option (method) = {
+      name: "message.party"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Says what a session of this Node is, as a message shows it: its "
+        "title, agent and project."
+    };
+  }
+
+  rpc RequestAnswer(.vandra.app.v1.AnswerRequest) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "request.answer"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MESSAGE
+      description:
+        "Answers a request a session's agent made: a permission, a question "
+        "or a choice of how to start; or a guest's message waiting for "
+        "review."
+    };
+  }
+
+  rpc RequestSecret(.vandra.app.v1.OpenSecretRequest) returns (.vandra.app.v1.SecretRequestOpened) {
+    option (method) = {
+      name: "request.secret"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Asks the user for a secret in a session, in a card only the "
+        "answering device sees."
+    };
+  }
+
+  rpc RequestAnswerSecret(.vandra.app.v1.AnswerSecret) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "request.answerSecret"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Answers a secret request with the secret, or declines it."
+    };
+  }
+
+  rpc TranscriptFrom(.vandra.app.v1.TranscriptFrom) returns (.vandra.app.v1.TranscriptPlace) {
+    option (method) = {
+      name: "transcript.from"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Finds where in a session's transcript log to start reading its last "
+        "bytes."
+    };
+  }
+
+  rpc TranscriptBack(.vandra.app.v1.TranscriptBack) returns (.vandra.app.v1.TranscriptPlace) {
+    option (method) = {
+      name: "transcript.back"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Finds where in a session's transcript log to read the bytes before a "
+        "place."
+    };
+  }
+
+  rpc FileShow(.vandra.app.v1.ShowTurnFiles) returns (.vandra.app.v1.ShownTurnFiles) {
+    option (method) = {
+      name: "file.show"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Shows files of this Node in a session's latest turn, where its "
+        "viewers can open them."
+    };
+  }
+
+  rpc FilePrepare(.vandra.app.v1.PrepareShown) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "file.prepare"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Has the Node hash a shown file kept by reference, so it can be read "
+        "as a blob."
+    };
+  }
+
+  rpc FileFind(.vandra.app.v1.FindFiles) returns (.vandra.app.v1.FoundFiles) {
+    option (method) = {
+      name: "file.find"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MANAGE
+      description:
+        "Finds files by name under a session's or a project's directory."
+    };
+  }
+
+  rpc FileList(.vandra.app.v1.ListDirectories) returns (.vandra.app.v1.Directories) {
+    option (method) = {
+      name: "file.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Lists the directories in a directory of this Node."
+    };
+  }
+
+  rpc GitBranch(.vandra.app.v1.ReadBranch) returns (.vandra.app.v1.Branch) {
+    option (method) = {
+      name: "git.branch"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Says which git branch a directory is on."
+    };
+  }
+
+  rpc GitChanges(.vandra.app.v1.ListChanges) returns (.vandra.app.v1.Changes) {
+    option (method) = {
+      name: "git.changes"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MANAGE
+      description:
+        "Lists the git changes in a session's directory, uncommitted or on "
+        "its branch, or one file's diff."
+    };
+  }
+
+  rpc WorktreeList(.vandra.app.v1.ListWorktrees) returns (.vandra.app.v1.Worktrees) {
+    option (method) = {
+      name: "worktree.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Lists a repository's git worktrees."
+    };
+  }
+
+  rpc WorktreeAdd(.vandra.app.v1.AddWorktree) returns (.vandra.app.v1.Checkout) {
+    option (method) = {
+      name: "worktree.add"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Adds a git worktree to a repository, on a new or existing branch."
+    };
+  }
+
+  rpc ProjectAdd(.vandra.app.v1.AddProject) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "project.add"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Adds a directory of this Node as a project."
+    };
+  }
+
+  rpc ProjectRemove(.vandra.app.v1.RemoveProject) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "project.remove"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Removes a project; its directory and sessions are kept."
+    };
+  }
+
+  rpc ProjectRefreshHistory(.vandra.app.v1.RefreshHistory) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "project.refreshHistory"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Has the Node read its agents' past sessions again."
+    };
+  }
+
+  rpc ProjectSetChildDefaults(.vandra.app.v1.SetProjectChildDefaults) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "project.setChildDefaults"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets what sessions other sessions start in a project run, over the "
+        "Network's defaults."
+    };
+  }
+
+  rpc ChildDefaultsSave(.vandra.app.v1.SaveChildDefaults) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "childDefaults.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets what sessions other sessions start run by default, for the "
+        "whole Network."
+    };
+  }
+
+  rpc DeviceInvite(.vandra.app.v1.OpenInvite) returns (.vandra.app.v1.Invite) {
+    option (method) = {
+      name: "device.invite"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Opens an invite for a new device to pair with the Network, answering "
+        "with its links."
+    };
+  }
+
+  rpc DeviceHandoff(.vandra.app.v1.OpenHandoff) returns (.vandra.app.v1.Handoff) {
+    option (method) = {
+      name: "device.handoff"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Opens a short-lived link that lets another device take this one's "
+        "place for a while."
+    };
+  }
+
+  rpc DeviceRevoke(.vandra.app.v1.RevokeDevice) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "device.revoke"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Unpairs a device from the Network."
+    };
+  }
+
+  rpc DeviceKeep(.vandra.app.v1.KeepDevice) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "device.keep"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Keeps a device paired for a while as one of the Network's own."
+    };
+  }
+
+  rpc DeviceRename(.vandra.app.v1.RenameDevice) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "device.rename"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Renames a device of the Network."
+    };
+  }
+
+  rpc PairingAnswer(.vandra.app.v1.AnswerPairing) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "pairing.answer"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Lets a device that asked to pair join the Network, or turns it away."
+    };
+  }
+
+  rpc NetworkRename(.vandra.app.v1.RenameNetwork) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "network.rename"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Renames the Network."
+    };
+  }
+
+  rpc AdmissionConfigure(.vandra.app.v1.ConfigureAdmission) returns (.vandra.app.v1.AdmissionSettings) {
+    option (method) = {
+      name: "admission.configure"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Configures a plugin that lets devices join the Network, such as "
+        "sign-in with an identity provider."
+    };
+  }
+
+  rpc AdmissionSetPassword(.vandra.app.v1.SetPassword) returns (.vandra.app.v1.Password) {
+    option (method) = {
+      name: "admission.setPassword"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Sets or clears the password a device may join the Network with."
+    };
+  }
+
+  rpc RelayList(.vandra.app.v1.GetRelays) returns (.vandra.app.v1.Relays) {
+    option (method) = {
+      name: "relay.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Lists the relays the Network reaches its Nodes through, and how each "
+        "stands."
+    };
+  }
+
+  rpc RelaySet(.vandra.app.v1.SetRelays) returns (.vandra.app.v1.Relays) {
+    option (method) = {
+      name: "relay.set"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets the relays the Network reaches its Nodes through."
+    };
+  }
+
+  rpc RelayConnectCloudflare(.vandra.app.v1.ConnectCloudflare) returns (.vandra.app.v1.CloudflareConnect) {
+    option (method) = {
+      name: "relay.connectCloudflare"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Deploys a relay of the Network's own to a Cloudflare account, or "
+        "asks which account or zone to use first."
+    };
+  }
+
+  rpc RelayDisconnectCloudflare(.vandra.app.v1.DisconnectCloudflare) returns (.vandra.app.v1.Relays) {
+    option (method) = {
+      name: "relay.disconnectCloudflare"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Removes the Cloudflare relay and forgets its token."
+    };
+  }
+
+  rpc RelayCancelCloudflare(.vandra.app.v1.CancelCloudflare) returns (.vandra.app.v1.Relays) {
+    option (method) = {
+      name: "relay.cancelCloudflare"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Stops a Cloudflare relay deploy under way."
+    };
+  }
+
+  rpc NodeSetHttps(.vandra.app.v1.SetHttps) returns (.vandra.app.v1.Https) {
+    option (method) = {
+      name: "node.setHttps"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets how this Node serves HTTPS to devices."
+    };
+  }
+
+  rpc NodeSetLan(.vandra.app.v1.SetLan) returns (.vandra.app.v1.Lan) {
+    option (method) = {
+      name: "node.setLan"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets whether this Node serves devices on its local network."
+    };
+  }
+
+  rpc NodeCheckUpdate(.vandra.app.v1.CheckUpdate) returns (.vandra.app.v1.Update) {
+    option (method) = {
+      name: "node.checkUpdate"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Checks for a newer Vandra release now."
+    };
+  }
+
+  rpc NodeInstallUpdate(.vandra.app.v1.InstallUpdate) returns (.vandra.app.v1.Update) {
+    option (method) = {
+      name: "node.installUpdate"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Installs the available release and restarts this Node."
+    };
+  }
+
+  rpc NodeSetUpdate(.vandra.app.v1.SetUpdate) returns (.vandra.app.v1.Update) {
+    option (method) = {
+      name: "node.setUpdate"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets whether this Node checks for releases by itself."
+    };
+  }
+
+  rpc NodeSetPriceSource(.vandra.app.v1.SetPriceSource) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.setPriceSource"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets where this Node reads model prices from."
+    };
+  }
+
+  rpc NodeSetScratch(.vandra.app.v1.SetScratch) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.setScratch"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets the directory sessions outside projects run in."
+    };
+  }
+
+  rpc NodeSetStart(.vandra.app.v1.StartSettings) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.setStart"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets whether sessions agents start run without asking, and with "
+        "what."
+    };
+  }
+
+  rpc NodeBuild(.vandra.app.v1.GetNodeBuild) returns (.vandra.app.v1.NodeBuild) {
+    option (method) = {
+      name: "node.build"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Says this Node's build and whether it is ready, to choose which Node "
+        "does a chore for the Network."
+    };
+  }
+
+  rpc BrowserOpen(.vandra.app.v1.BrowserOpen) returns (.vandra.app.v1.BrowserTab) {
+    option (method) = {
+      name: "browser.open"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Opens a web page in this Node's browser."
+    };
+  }
+
+  rpc BrowserList(.google.protobuf.Empty) returns (.vandra.app.v1.BrowserTabs) {
+    option (method) = {
+      name: "browser.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Lists the pages open in this Node's browser."
+    };
+  }
+
+  rpc BrowserOutline(.vandra.app.v1.BrowserOutlineRequest) returns (.vandra.app.v1.BrowserOutline) {
+    option (method) = {
+      name: "browser.outline"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Reads a page's outline: its accessibility tree, the elements to act "
+        "on numbered."
+    };
+  }
+
+  rpc BrowserAct(.vandra.app.v1.BrowserAct) returns (.vandra.app.v1.BrowserOutline) {
+    option (method) = {
+      name: "browser.act"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Acts on a page: clicks or types into an element or a point, "
+        "navigates, goes back or forward, reloads or closes it. With outline, "
+        "answers with the page's outline after."
+    };
+  }
+
+  rpc BrowserScreenshot(.vandra.app.v1.BrowserScreenshotRequest) returns (.vandra.app.v1.BrowserScreenshot) {
+    option (method) = {
+      name: "browser.screenshot"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Takes a picture of a page as it looks now."
+    };
+  }
+
+  rpc BrowserEvaluate(.vandra.app.v1.BrowserEvaluate) returns (.vandra.app.v1.BrowserEvaluated) {
+    option (method) = {
+      name: "browser.evaluate"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Runs a JavaScript expression in a page and answers with its value, "
+        "as JSON."
+    };
+  }
+
+  rpc BrowserConsole(.vandra.app.v1.BrowserConsoleRequest) returns (.vandra.app.v1.BrowserConsoleResult) {
+    option (method) = {
+      name: "browser.console"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Follows a page's console messages and errors, or stops, and answers "
+        "with the latest."
+    };
+  }
+
+  rpc BrowserMedia(.vandra.app.v1.BrowserMediaRequest) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "browser.media"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Gives a page files of this Node as its microphone and camera."
+    };
+  }
+
+  rpc BrowserDownload(.google.protobuf.Empty) returns (.vandra.app.v1.Browser) {
+    option (method) = {
+      name: "browser.download"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Downloads a browser for this Node, when it has none."
+    };
+  }
+
+  rpc BrowserCheck(.google.protobuf.Empty) returns (.vandra.app.v1.Browser) {
+    option (method) = {
+      name: "browser.check"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Looks again for a browser on this Node."
+    };
+  }
+
+  rpc BrowserSelection(.vandra.app.v1.BrowserSelection) returns (.vandra.app.v1.BrowserSelected) {
+    option (method) = {
+      name: "browser.selection"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Copies or cuts what is selected in a page, for the asking viewer's "
+        "clipboard."
+    };
+  }
+
+  rpc BrowserClipboard(.vandra.app.v1.BrowserClipboardRead) returns (.vandra.app.v1.BrowserClipboardData) {
+    option (method) = {
+      name: "browser.clipboard"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Reads part of what browser.selection copied."
+    };
+  }
+
+  rpc BrowserFrameable(.vandra.app.v1.BrowserFrameable) returns (.vandra.app.v1.BrowserFrameability) {
+    option (method) = {
+      name: "browser.frameable"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Says whether a page may be shown inside another, in a frame."
+    };
+  }
+
+  rpc BrowserView(.vandra.app.v1.BrowserView) returns (stream .vandra.app.v1.BrowserScreen) {
+    option (method) = {
+      name: "browser.view"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_DEVICE
+      frames: "vandra.app.v1.BrowserInput"
+      description:
+        "Watches a page and drives it: the page's frames and dialogs come "
+        "back; a person's input goes in, as BrowserInput frames."
+    };
+  }
+
+  rpc TerminalView(.vandra.app.v1.TerminalOpen) returns (stream .vandra.app.v1.TerminalScreen) {
+    option (method) = {
+      name: "terminal.view"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      frames: "vandra.app.v1.TerminalInput"
+      description:
+        "Opens a session's native terminal: its screen comes back; keys and "
+        "sizes go in, as TerminalInput frames."
+    };
+  }
+
+  rpc CommandOutput(.vandra.app.v1.CommandOutputOpen) returns (stream .vandra.app.v1.CommandOutput) {
+    option (method) = {
+      name: "command.output"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Follows the output of a command an agent runs, as it runs."
+    };
+  }
+
+  rpc AgentAdd(.vandra.app.v1.AddAgent) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.add"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Adds an agent to this Node, from the catalog or a program of the "
+        "user's."
+    };
+  }
+
+  rpc AgentConfigure(.vandra.app.v1.ConfigureAgent) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.configure"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Changes an agent's name, program or whether it is on; or sets "
+        "Antigravity's mode."
+    };
+  }
+
+  rpc AgentRemove(.vandra.app.v1.RemoveAgent) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.remove"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Removes an agent from this Node; its program is left installed."
+    };
+  }
+
+  rpc AgentRefresh(.vandra.app.v1.RefreshAgents) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.refresh"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Looks again for the agents installed on this Node."
+    };
+  }
+
+  rpc AgentInstall(.vandra.app.v1.InstallAgent) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.install"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Installs an agent on this Node with its vendor's installer."
+    };
+  }
+
+  rpc AgentUpdate(.vandra.app.v1.UpdateAgent) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.update"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Updates an installed agent to its latest release."
+    };
+  }
+
+  rpc AgentCancelOperation(.vandra.app.v1.CancelAgentOperation) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.cancelOperation"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Cancels an agent install or update under way."
+    };
+  }
+
+  rpc AgentDiscoverModels(.vandra.app.v1.DiscoverAgentModels) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.discoverModels"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Asks an agent again which models it offers."
+    };
+  }
+
+  rpc AgentRefreshLimits(.vandra.app.v1.ReadLimits) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.refreshLimits"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Reads the agents' plan limits again."
+    };
+  }
+
+  rpc AgentSetOwn(.vandra.app.v1.SetAgentOwn) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "agent.setOwn"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets whether an agent may use its own provider configuration, or "
+        "which of its own providers show."
+    };
+  }
+
+  rpc AgentSignIn(.vandra.app.v1.AgentSignIn) returns (stream .vandra.app.v1.AgentSignInEvent) {
+    option (method) = {
+      name: "agent.signIn"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Signs an agent in to its account: what to show the person, such as a "
+        "device code, comes back."
+    };
+  }
+
+  rpc ProviderSave(.vandra.app.v1.SaveProvider) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "provider.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Adds or changes a model provider."
+    };
+  }
+
+  rpc ProviderDelete(.vandra.app.v1.DeleteProvider) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "provider.delete"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Deletes a model provider."
+    };
+  }
+
+  rpc ProviderModels(.vandra.app.v1.ListProviderModels) returns (.vandra.app.v1.ProviderModelList) {
+    option (method) = {
+      name: "provider.models"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Lists the models a provider's endpoint offers."
+    };
+  }
+
+  rpc ProviderCatalog(.vandra.app.v1.ListProviderCatalog) returns (.vandra.app.v1.ProviderCatalog) {
+    option (method) = {
+      name: "provider.catalog"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Lists the providers Vandra knows how to reach."
+    };
+  }
+
+  rpc ProviderResolve(.vandra.app.v1.ResolveProvider) returns (.vandra.app.v1.ProviderResolution) {
+    option (method) = {
+      name: "provider.resolve"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Works out how to reach a provider from its address."
+    };
+  }
+
+  rpc RouterSave(.vandra.app.v1.SaveRouter) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "router.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Sets the Network's model router."
+    };
+  }
+
+  rpc VoiceSave(.vandra.app.v1.SaveVoice) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "voice.save"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets the speech engine dictation uses, for the whole Network."
+    };
+  }
+
+  rpc VoiceRemove(.vandra.app.v1.RemoveVoice) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "voice.remove"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Turns dictation off for the whole Network."
+    };
+  }
+
+  rpc VoiceDictate(.vandra.app.v1.StartDictation) returns (stream .vandra.app.v1.Dictation) {
+    option (method) = {
+      name: "voice.dictate"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_NODE
+      description:
+        "Turns speech into text: the words come back as they are made out. "
+        "The audio goes in as raw PCM, signed 16-bit little-endian, 16 kHz, "
+        "mono, then an empty frame ends the take."
+    };
+  }
+
+  rpc BridgeEngines(.vandra.app.v1.ListEngines) returns (.vandra.app.v1.Engines) {
+    option (method) = {
+      name: "bridge.engines"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_NODE
+      description:
+        "Lists the agents and providers this Node answers bridged turns with."
+    };
+  }
+
+  rpc BridgeOpen(.vandra.app.v1.OpenBridge) returns (.vandra.app.v1.BridgeOpened) {
+    option (method) = {
+      name: "bridge.open"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Opens a bridge to another Node's agent, as a provider sessions here "
+        "can use."
+    };
+  }
+
+  rpc BridgeRelease(.vandra.app.v1.ReleaseBridge) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "bridge.release"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_NODE
+      description:
+        "Releases what a bridged session of the asking Node held here."
+    };
+  }
+
+  rpc BridgeTurn(.vandra.app.v1.EngineOpen) returns (stream .vandra.app.v1.BridgeEvent) {
+    option (method) = {
+      name: "bridge.turn"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_NODE
+      frames: "vandra.app.v1.BridgeTurn"
+      description:
+        "Answers one bridged turn with this Node's engine: the answer's "
+        "events come back, after the turn goes in as a BridgeTurn, each "
+        "length-prefixed and in chunks."
+    };
+  }
+
+  rpc BridgeResume(.vandra.app.v1.EngineOpen) returns (stream .vandra.app.v1.BridgeEvent) {
+    option (method) = {
+      name: "bridge.resume"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_NODE
+      frames: "vandra.app.v1.BridgeTurn"
+      description:
+        "Goes on with a bridged answer whose link dropped, from one of its "
+        "events on."
+    };
+  }
+
+  rpc ExitOffer(.vandra.app.v1.CreateExitOffer) returns (.vandra.app.v1.ExitOfferCode) {
+    option (method) = {
+      name: "exit.offer"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Offers this Node's engines to someone else's Network, answering with "
+        "the code they add it with."
+    };
+  }
+
+  rpc ExitRevoke(.vandra.app.v1.RevokeExitGrant) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "exit.revoke"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Revokes an Exit grant."
+    };
+  }
+
+  rpc ExitSetExpiry(.vandra.app.v1.SetExitGrantExpiry) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "exit.setExpiry"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Sets when an Exit grant ends."
+    };
+  }
+
+  rpc ExitHostEngines(.google.protobuf.Empty) returns (.vandra.app.v1.Engines) {
+    option (method) = {
+      name: "exit.hostEngines"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Lists what this Node's Exit lends."
+    };
+  }
+
+  rpc ExitSetParticipation(.vandra.app.v1.SetExitParticipation) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "exit.setParticipation"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Turns this Node's Exit, lending its engines, on or off."
+    };
+  }
+
+  rpc ExitSetErrors(.vandra.app.v1.SetExitEngineErrors) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "exit.setErrors"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Sets whether borrowers see the errors of the engines they borrow."
+    };
+  }
+
+  rpc ExitAdd(.vandra.app.v1.RedeemExit) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "exit.add"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Adds an Exit someone offered, to borrow its engines."
+    };
+  }
+
+  rpc ExitRemove(.vandra.app.v1.RemoveExit) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "exit.remove"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Stops borrowing from an Exit."
+    };
+  }
+
+  rpc ExitStatus(.google.protobuf.Empty) returns (.vandra.app.v1.ExitStatuses) {
+    option (method) = {
+      name: "exit.status"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Says how each borrowed Exit stands."
+    };
+  }
+
+  rpc ExitShared(.google.protobuf.Empty) returns (.vandra.app.v1.SharedExits) {
+    option (method) = {
+      name: "exit.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Exits this one borrows from."
+    };
+  }
+
+  rpc ShareInvite(.vandra.app.v1.CreateInvite) returns (.vandra.app.v1.ShareInvitation) {
+    option (method) = {
+      name: "share.invite"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Shares a session with someone outside the Network, answering with "
+        "the invite their link carries."
+    };
+  }
+
+  rpc ShareRevoke(.vandra.app.v1.RevokeShare) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "share.revoke"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Ends a share."
+    };
+  }
+
+  rpc ShareJoin(.vandra.app.v1.AddShared) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "share.join"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Keeps a session someone shared with this Network."
+    };
+  }
+
+  rpc ShareLeave(.vandra.app.v1.RemoveShared) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "share.leave"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Forgets a session someone shared with this Network."
+    };
+  }
+
+  rpc ProviderStamps(.vandra.app.v1.ListProviderStamps) returns (.vandra.app.v1.ProviderStamps) {
+    option (method) = {
+      name: "provider.stamps"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Says which version of each shared provider this Node holds."
+    };
+  }
+
+  rpc ProviderPull(.vandra.app.v1.PullProviders) returns (.vandra.app.v1.SharedProviders) {
+    option (method) = {
+      name: "provider.pull"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the shared providers it lacks."
+    };
+  }
+
+  rpc ProviderChanged(.vandra.app.v1.ProvidersChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "provider.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the asking Node's shared providers changed."
+    };
+  }
+
+  rpc ProviderCleanup(.vandra.app.v1.DeleteProvider) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "provider.cleanup"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Has this Node delete a provider that moved to the asking Node."
+    };
+  }
+
+  rpc RelayShared(.vandra.app.v1.GetSharedRelays) returns (.vandra.app.v1.SharedRelays) {
+    option (method) = {
+      name: "relay.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's relay list as this Node holds "
+        "it."
+    };
+  }
+
+  rpc RelayChanged(.vandra.app.v1.RelaysChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "relay.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the asking Node's relay list changed."
+    };
+  }
+
+  rpc CloudflareShared(.vandra.app.v1.GetSharedCloudflare) returns (.vandra.app.v1.SharedCloudflare) {
+    option (method) = {
+      name: "cloudflare.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's Cloudflare relay token and "
+        "place."
+    };
+  }
+
+  rpc CloudflareChanged(.vandra.app.v1.CloudflareChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "cloudflare.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the Cloudflare relay setting changed."
+    };
+  }
+
+  rpc VoiceShared(.vandra.app.v1.GetSharedVoice) returns (.vandra.app.v1.SharedVoice) {
+    option (method) = {
+      name: "voice.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's dictation setting."
+    };
+  }
+
+  rpc VoiceChanged(.vandra.app.v1.VoiceChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "voice.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the dictation setting changed."
+    };
+  }
+
+  rpc VoiceRoute(.vandra.app.v1.GetVoiceReach) returns (.vandra.app.v1.VoiceReach) {
+    option (method) = {
+      name: "voice.route"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Says whether and how fast this Node reaches the dictation engine."
+    };
+  }
+
+  rpc AntigravityShared(.vandra.app.v1.GetSharedAntigravity) returns (.vandra.app.v1.Antigravity) {
+    option (method) = {
+      name: "antigravity.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's Antigravity mode."
+    };
+  }
+
+  rpc AntigravityChanged(.vandra.app.v1.AntigravityChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "antigravity.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the Antigravity mode changed."
+    };
+  }
+
+  rpc ChildDefaultsShared(.vandra.app.v1.GetSharedChildDefaults) returns (.vandra.app.v1.ChildDefaults) {
+    option (method) = {
+      name: "childDefaults.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's defaults for started sessions."
+    };
+  }
+
+  rpc ChildDefaultsChanged(.vandra.app.v1.ChildDefaultsChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "childDefaults.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the defaults for started sessions changed."
+    };
+  }
+
+  rpc RouterShared(.vandra.app.v1.GetSharedRouter) returns (.vandra.app.v1.RouterSettings) {
+    option (method) = {
+      name: "router.shared"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the Network's router settings."
+    };
+  }
+
+  rpc RouterChanged(.vandra.app.v1.RouterChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "router.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the router settings changed."
+    };
+  }
+}

@@ -4,6 +4,18 @@ modules:
 lint:
   use:
     - STANDARD
+  # api.proto declares the API over the messages it already has: its
+  # operations keep their request and response names, several share a
+  # shape, and the service is named as the API it is.
+  ignore_only:
+    RPC_REQUEST_RESPONSE_UNIQUE:
+      - proto/vandra/app/v1/api.proto
+    RPC_REQUEST_STANDARD_NAME:
+      - proto/vandra/app/v1/api.proto
+    RPC_RESPONSE_STANDARD_NAME:
+      - proto/vandra/app/v1/api.proto
+    SERVICE_SUFFIX:
+      - proto/vandra/app/v1/api.proto
 breaking:
   use:
     - FILE

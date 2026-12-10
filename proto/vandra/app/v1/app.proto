@@ -5,6 +5,7 @@ package vandra.app.v1;
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 import "vandra/app/v1/agent_manage.proto";
+import "vandra/app/v1/api_fields.proto";
 import "vandra/app/v1/relay_sync.proto";
 
 // Collection "sessions" holds one Session per session id.
@@ -1537,7 +1538,7 @@ message CreatedSession {
 // provider/model/effort, permission level (with optimistic-concurrency
 // permission_revision), or router. Only fields explicitly set change.
 message UpdateSession {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
   optional string title = 2;
   optional string provider = 3;
   optional string model = 4;
@@ -1552,7 +1553,7 @@ message UpdateSession {
 // stands for it on its Node. Sessions are never deleted: what the Node
 // keeps of them stays.
 message ArchiveSession {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
 }
 
 // Command "session.unarchive" restores an archived session to the lists.
@@ -1727,7 +1728,7 @@ message RefreshHistory {}
 // session it starts ahead of a queue left waiting. Text that is
 // "/compact" alone, for an agent that can compact, is "session.compact".
 message SendMessage {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
   // text may be empty if attachments are not.
   string text = 2;
   repeated Attachment attachments = 3;
@@ -1746,7 +1747,7 @@ message SendMessage {
 // dropping it, or with run sending it now: starting a turn with it, or
 // while one runs steering it as "session.send" does.
 message Unqueue {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
   int64 id = 2;
   bool run = 3;
 }
@@ -1755,7 +1756,7 @@ message Unqueue {
 // its attachments. A message no longer queued is rejected as "not_found";
 // a queued command, which has no text, as "invalid".
 message EditQueued {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
   int64 id = 2;
   // text may be empty if the message has attachments. The same text and
   // queue size limits apply as when sending.
@@ -1766,7 +1767,7 @@ message EditQueued {
 // ids must name every message currently queued, exactly once; a changed
 // queue rejects an order that no longer matches as "invalid".
 message ReorderQueue {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
   // ids is the full new order, at most 16 messages.
   repeated int64 ids = 2;
 }
@@ -1778,7 +1779,7 @@ message ReorderQueue {
 // rejects it as "busy". One whose agent cannot compact is rejected as
 // "unavailable"; one with no context yet, as "invalid".
 message CompactSession {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
 }
 
 // Command "session.rewind" takes an idle session back to before one of
@@ -1799,7 +1800,7 @@ message RewindSession {
 
 // Command "turn.cancel" ends the running turn.
 message CancelTurn {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
 }
 
 // Command "process.stop" ends the session's agent process, cancelling the
@@ -2019,7 +2020,7 @@ message SearchResults {
 // directory that is not absolute, clean and existing.
 message FindFiles {
   // session_id names the session whose directory to look in; else cwd.
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
   string cwd = 2;
   // text is at most 256 bytes; empty matches every file.
   string text = 3;
@@ -2601,7 +2602,7 @@ message Checkout {
 // branch left its base, uncommitted changes included. New files count as
 // changes. It fails as "not_found" for a session the Node does not have.
 message ListChanges {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
   ChangeScope scope = 2;
   // path, when set, asks for that file's diff alone, relative to the
   // repository's top.

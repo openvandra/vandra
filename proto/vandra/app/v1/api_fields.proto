@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// Field options of the API's requests, read with the declarations in
+// api.proto.
+extend google.protobuf.FieldOptions {
+  // session marks the request field naming the session an operation acts
+  // on, by id: a guest may name only the session its share covers, or
+  // none, for that one.
+  bool session = 51000;
+}

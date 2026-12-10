@@ -24,11 +24,14 @@ layers:
 private:
 	scripts/check-private.sh tree
 
+# gen also builds the API's descriptors with their comments, which the
+# Node embeds to answer "api.catalogue" and describe agents' tools.
 gen:
 	buf generate
 	buf generate --template packages/app/buf.gen.yaml
+	buf build --path proto/vandra/app/v1/api.proto --as-file-descriptor-set -o internal/app/internal/api/catalogue.binpb
 
-GENERATED := internal/apppb packages/app/src/gen
+GENERATED := internal/apppb packages/app/src/gen internal/app/internal/api/catalogue.binpb
 
 # generated fails if staged generated code differs from the schema: on a
 # clean checkout, as in CI, that is the committed code.
