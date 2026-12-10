@@ -55,7 +55,7 @@ func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
 	h.mu.Lock()
 	if enabled {
 		if h.cancel == nil {
-			run, cancel := context.WithCancel(context.WithoutCancel(ctx))
+			run, cancel := context.WithCancel(app.WithoutTx(context.WithoutCancel(ctx)))
 			h.cancel, h.done = cancel, make(chan struct{})
 			go h.run(run, h.done)
 		}

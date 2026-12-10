@@ -13,7 +13,9 @@ func withTx(ctx context.Context, tx state.Tx) context.Context {
 	return context.WithValue(ctx, txContextKey{}, tx)
 }
 
-func withoutTx(ctx context.Context) context.Context {
+// WithoutTx returns a context derived from ctx that carries no active
+// command transaction, for background goroutines spawned during a command.
+func WithoutTx(ctx context.Context) context.Context {
 	return context.WithValue(ctx, txContextKey{}, nil)
 }
 

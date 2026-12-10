@@ -59,7 +59,7 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 		return &state.Rejection{Code: "unavailable", Message: "Exits were set when the Node started"}
 	}
 	if a.ExitHost != nil {
-		if err := a.ExitHost.SetEnabled(ctx, !off); err != nil {
+		if err := a.ExitHost.SetEnabled(WithoutTx(ctx), !off); err != nil {
 			return err
 		}
 	}
@@ -72,7 +72,7 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 	})
 	if err != nil {
 		if a.ExitHost != nil {
-			_ = a.ExitHost.SetEnabled(context.WithoutCancel(ctx), !a.exitOff.Load())
+			_ = a.ExitHost.SetEnabled(WithoutTx(context.WithoutCancel(ctx)), !a.exitOff.Load())
 		}
 		return err
 	}

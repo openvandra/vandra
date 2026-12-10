@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,4 +223,113 @@ func (p fixtureExitProviders) Resolve(_ context.Context, agent, id string) (*bri
 		}
 	}
 	return nil, errors.New("provider removed")
+}
+
+// Enabling the hosted Exit from inside a command handler must strip the
+// command's write tx from the background runner context so it never writes
+// into a live or already-ended tx.
+func TestHostedExitRunDoesNotInheritCommandTx(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	a := app.New()
+	store, err := state.NewMemStore(state.DefaultMemLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := state.Open(ctx, state.Options{Store: store, Collections: a.Collections()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Register(srv); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ConfigureExits(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	called := make(chan error, 1)
+	unblock := make(chan struct{})
+	h := &hostedExit{
+		dir: t.TempDir(),
+		exe: "/nonexistent/vandra-exit",
+		providers: func(rctx context.Context) ([]app.ExitProvider, error) {
+			<-unblock
+			// If rctx carried the ended command tx, ExitProviders would hit
+			// the sealed tx instead of opening a fresh State.Update.
+			_, err := a.ExitProviders(rctx)
+			select {
+			case called <- err:
+			default:
+			}
+			return nil, errors.New("stop after check")
+		},
+	}
+	t.Cleanup(func() { _ = h.SetEnabled(context.Background(), false) })
+	a.ExitHost = h
+
+	n1, _ := keywire.GenerateKeypair()
+	s1 := keywire.NewSigner([32]byte{7})
+	network := keywire.GenesisNetwork(s1.Public(), app.Domain)
+	kp, _ := keywire.GenerateKeypair()
+	roster, err := keywire.OpenRoster(network, keywire.MemoryRosterStore(), time.Now, app.Domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := roster.Grant(s1, keywire.Grant{Kind: keywire.GrantOwnerAdd, Signing: s1.Public(), Noise: n1.Public, Node: keywire.NodeID{1}, Name: "n"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := roster.Grant(s1, keywire.Grant{Kind: keywire.GrantMember, Noise: kp.Public, Name: "dev", Expires: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	net, err := keywire.New(keywire.Config{
+		Domain: app.Domain, App: "vandra", Network: network, Keypair: n1, Signer: s1, Roster: roster,
+		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{srv.Extension()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = net.Close() }()
+	hs := httptest.NewServer(net)
+	defer hs.Close()
+	if err := roster.Grant(s1, keywire.Grant{Kind: keywire.GrantNode, Noise: n1.Public, Name: "n", Endpoints: []string{"ws" + strings.TrimPrefix(hs.URL, "http")}}); err != nil {
+		t.Fatal(err)
+	}
+	devStore, err := state.NewMemStore(state.DefaultMemLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	devState, err := state.Open(ctx, state.Options{Store: devStore})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := keywire.New(keywire.Config{
+		Domain: app.Domain, App: "vandra", Network: network, Keypair: kp, Roster: roster,
+		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{devState.Extension()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dev.Close() }()
+	cl, err := state.NewClient(state.ForPeer(dev, n1.Public), state.ClientOptions{RequestTimeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for !dev.Connected(n1.Public) {
+		if ctx.Err() != nil {
+			t.Fatal("device did not connect")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	b, _ := proto.Marshal(&apppb.SetExitParticipation{Off: false})
+	if _, err := cl.CommandResult(ctx, [16]byte{1}, "exit.setParticipation", b); err != nil {
+		t.Fatalf("exit.setParticipation: %v", err)
+	}
+	close(unblock)
+	select {
+	case err := <-called:
+		if err != nil {
+			t.Fatalf("hostedExit.run providers failed after command tx sealed: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("hostedExit.run did not call providers")
+	}
 }

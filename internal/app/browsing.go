@@ -481,7 +481,7 @@ func (bs *browsing) download(ctx context.Context) (*apppb.Browser, error) {
 		return nil, err
 	}
 	bs.a.turns.Go(func() {
-		dctx, cancel := context.WithTimeout(withoutTx(context.WithoutCancel(ctx)), 30*time.Minute)
+		dctx, cancel := context.WithTimeout(WithoutTx(context.WithoutCancel(ctx)), 30*time.Minute)
 		defer cancel()
 		_, err := browser.Download(dctx, http.DefaultClient, bs.dir())
 		bs.mu.Lock()
