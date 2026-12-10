@@ -21,8 +21,8 @@ const (
 	// maxLiveItems and maxLiveItemBytes bound the items a live log holds,
 	// maxLiveLogs and maxLiveTotal the logs held at once and all they hold
 	// together. A turn that would go past any of them is refused until it
-	// ends: its readers are told "full", and follow its items whole in
-	// live/<session> instead, which holds every one of them.
+	// ends: its readers are told "full", and follow only the transcript
+	// until then.
 	maxLiveItems     = 64
 	maxLiveItemBytes = 1 << 20
 	maxLiveLogs      = 256
@@ -31,9 +31,9 @@ const (
 
 func liveLog(session string) string { return liveLogPrefix + session }
 
-// liveLogs serves live-log/<session>: what changes in live/<session>,
-// as appended text where an item only grows, so a client is not sent a
-// streamed reply again with each update. Read from its start a log gives
+// liveLogs serves live-log/<session>: the items of a session's turn still
+// being written, by what changes, as appended text where an item only
+// grows, so a reader is not sent a streamed reply again with each update. Read from its start a log gives
 // every item held, so a reader that fell behind or starts over needs
 // nothing else.
 type liveLogs struct {
@@ -276,13 +276,28 @@ func liveText(it *apppb.Item) string {
 	return it.GetAgent().GetText()
 }
 
+// held returns copies of the items session's log holds, in order.
+func (ls *liveLogs) held(session string) []*apppb.Item {
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	l := ls.logs[session]
+	if l == nil {
+		return nil
+	}
+	out := make([]*apppb.Item, 0, len(l.order))
+	for _, id := range l.order {
+		out = append(out, proto.CloneOf(l.items[id]))
+	}
+	return out
+}
+
 // ReadLog serves live logs to this Node's own devices.
 func (ls *liveLogs) ReadLog(_ context.Context, _ keywire.Peer, log string, from uint64, limit, maxBytes int) (state.LogPage, error) {
 	session := strings.TrimPrefix(log, liveLogPrefix)
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
 	if _, ok := ls.refused[session]; ok {
-		return state.LogPage{}, &state.Rejection{Code: "full", Message: "the Node follows too much live to follow this session's; read live/" + session}
+		return state.LogPage{}, &state.Rejection{Code: "full", Message: "the Node follows too much live to follow this turn's; follow the transcript until the turn ends"}
 	}
 	l := ls.logs[session]
 	if l == nil {

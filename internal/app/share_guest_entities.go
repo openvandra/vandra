@@ -98,27 +98,6 @@ func (a *App) ViewRows(ctx context.Context, peer keywire.Peer, name string, afte
 			return state.Page{}, busy()
 		}
 		rows = []state.Row{{ID: "session", Data: b}}
-	case "live":
-		if g.GetScope().GetSnapshot() != "" {
-			return state.Page{}, forbidden()
-		}
-		if anchor := g.GetScope().GetFrom(); anchor != "" {
-			if _, _, err := a.fromOffset(ctx, g.GetSession(), anchor); err != nil {
-				return state.Page{}, err
-			}
-		}
-		rows, err = a.guestRows(ctx, live(g.GetSession()), func(e state.Row) bool { return true })
-		if err != nil {
-			return state.Page{}, err
-		}
-		for i := range rows {
-			it := &apppb.Item{}
-			if err := proto.Unmarshal(rows[i].Data, it); err != nil {
-				return state.Page{}, err
-			}
-			rewriteItemBlobs(it, sharePrefix(peer))
-			rows[i].Data, _ = proto.Marshal(it)
-		}
 	case "turns":
 		rows, err = a.guestTurns(ctx, g)
 		if err != nil {

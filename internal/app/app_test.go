@@ -473,9 +473,20 @@ func (f *fixture) items(id string) []string {
 // live renders session id's live items.
 func (f *fixture) live(id string) []string {
 	f.t.Helper()
-	var out []string
-	for _, b := range f.rows(live(id)) {
-		out = append(out, render(f.t, b)...)
+	return render(f.t, f.liveEntries(id)...)
+}
+
+// liveEntries are the items session id's live log holds, in order.
+func (f *fixture) liveEntries(id string) [][]byte {
+	ls := f.app.liveLogs
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	var out [][]byte
+	if l := ls.logs[id]; l != nil {
+		for _, o := range l.order {
+			b, _ := proto.Marshal(l.items[o])
+			out = append(out, b)
+		}
 	}
 	return out
 }

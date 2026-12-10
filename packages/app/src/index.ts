@@ -212,9 +212,6 @@ export const PROCESSES = "processes";
 // usageId names a session's row in USAGE.
 export const usageId = (agent: string, native: string) => `${agent}:${native}`;
 export const transcriptLog = (session: string) => `transcript/${session}`;
-// liveCollection holds whole the items being written, for a Node that
-// keeps no live log.
-export const liveCollection = (session: string) => `live/${session}`;
 export const turnsCollection = (session: string) => `turns/${session}`;
 // modelCallsCollection holds a session's requests to its model: row
 // MODEL_CALLS_SUM their sum, and the latest each a row.

@@ -45,14 +45,11 @@ func (s guestBlobs) ReadBlob(ctx context.Context, peer keywire.Peer, name string
 		}
 	}
 	if !found && g.GetScope().GetSnapshot() == "" {
-		rows, err := a.ViewRows(ctx, peer, sharePrefix(peer)+"live", 0, 1024, 4<<20)
-		if err == nil {
-			for _, e := range rows.Rows {
-				it := &apppb.Item{}
-				if proto.Unmarshal(e.Data, it) == nil && itemNamesBlob(it, name, g.GetSession(), sharePrefix(peer)) {
-					found = true
-					break
-				}
+		for _, it := range a.liveLogs.held(g.GetSession()) {
+			rewriteItemBlobs(it, sharePrefix(peer))
+			if itemNamesBlob(it, name, g.GetSession(), sharePrefix(peer)) {
+				found = true
+				break
 			}
 		}
 	}

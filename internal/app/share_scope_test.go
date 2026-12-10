@@ -69,7 +69,7 @@ func TestGuestScopesFreezePickAndWidenTurns(t *testing.T) {
 				t.Fatalf("got %s want %s", it.GetId(), tc.want[i])
 			}
 		}
-		_, err = f.ReadGuestEntities(f.ctx, tc.peer, prefix(tc.peer)+"/live", 0, 10, 1<<20)
+		_, err = f.ReadGuestLog(f.ctx, tc.peer, prefix(tc.peer)+"/live", 0, 10, 1<<20)
 		refused(t, "forbidden", err)
 		_, _, err = f.ReadGuestBlob(f.ctx, tc.peer, prefix(tc.peer)+"/subagent/"+sessionID+"/call")
 		refused(t, "forbidden", err)

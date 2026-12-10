@@ -99,14 +99,6 @@ func (f *fixture) readBlob(name string) ([]byte, bool) {
 	}
 }
 
-func (f *fixture) liveEntries(id string) [][]byte {
-	var out [][]byte
-	for _, b := range f.rows(live(id)) {
-		out = append(out, b)
-	}
-	return out
-}
-
 func TestImagesAreServedLiveThenFromTheTranscript(t *testing.T) {
 	f := newFixture(t)
 	f.agent.pictures = [][]byte{pngOf(t, 3, 2), pngOf(t, 4, 5), pngOf(t, 6, 7)}

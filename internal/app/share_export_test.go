@@ -276,3 +276,8 @@ func UploadsHeld(a *App) (uint64, int) {
 
 // UploadChunk is the chunk size uploads are hashed in.
 var UploadChunk = blobChunk
+
+// PutLive starts session's live log anew with item, as a turn would.
+func (h ShareTest) PutLive(session string, item *apppb.Item) {
+	h.App.liveLogs.put(session, &turn{}, item, "")
+}

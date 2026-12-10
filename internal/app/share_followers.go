@@ -52,3 +52,12 @@ func (a *App) transcriptChanged(session string) {
 		a.srv.LogChanged(log)
 	}
 }
+
+// liveChanged wakes the readers of session's live log: members, Nodes and
+// the guests of every share that follows it.
+func (a *App) liveChanged(session string) {
+	a.srv.LogChanged(liveLog(session))
+	for _, log := range a.liveFollowers.of(session) {
+		a.srv.LogChanged(log)
+	}
+}

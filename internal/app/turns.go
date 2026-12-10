@@ -56,9 +56,6 @@ type turn struct {
 	use apppb.AgentUse
 	// record is the turn's entry in turns/<session>.
 	record *apppb.Turn
-	// live holds the ids of this turn's rows in live/<session>; only the
-	// agent's Live calls and run touch it.
-	live map[string]struct{}
 	// images holds the bytes of live items' images by blob name, imagesOf
 	// their names by item, and imageBytes their size; guarded by App.mu.
 	images     map[string][]byte
@@ -214,7 +211,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				r.Tools = nil
 			}
 			level := runAt(agent, &r)
-			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), live: map[string]struct{}{}, startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), Unrecorded: true}}
@@ -395,11 +392,6 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			return err
 		}
 		agentID = s.GetAgent()
-		for item := range t.live {
-			if err := tx.Delete(live(id), item); err != nil {
-				return err
-			}
-		}
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
@@ -460,7 +452,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		return saveSession(tx, s)
 	})
 	if a.liveLogs.end(id, t) {
-		a.srv.LogChanged(liveLog(id))
+		a.liveChanged(id)
 	}
 	// What the turn used of its agent's own plan may be worth reading.
 	if agentID != "" && t.ref.Provider == nil {
@@ -524,7 +516,7 @@ func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(stat
 }
 
 // publish tells transcript followers about items the agent has written
-// since the last call, and drops their live rows.
+// since the last call, and drops them from the live log.
 func (a *App) publish(ctx context.Context, id string, t *turn) error {
 	landed, err := a.transcripts.refresh(ctx, id)
 	if err != nil || len(landed) == 0 {
@@ -537,32 +529,10 @@ func (a *App) publish(ctx context.Context, id string, t *turn) error {
 	if err := a.markRecorded(ctx, id, t); err != nil {
 		return err
 	}
-	var drop []string
-	for _, item := range landed {
-		if _, ok := t.live[item]; ok {
-			drop = append(drop, item)
-		}
+	if a.liveLogs.drop(id, t, landed...) {
+		a.liveChanged(id)
 	}
-	if len(drop) == 0 {
-		return nil
-	}
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
-		for _, item := range drop {
-			if err := tx.Delete(live(id), item); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err == nil {
-		for _, item := range drop {
-			delete(t.live, item)
-		}
-		if a.liveLogs.drop(id, t, drop...) {
-			a.srv.LogChanged(liveLog(id))
-		}
-	}
-	return err
+	return nil
 }
 
 func isNotFound(err error) bool {

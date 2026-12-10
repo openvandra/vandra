@@ -80,7 +80,7 @@ func TestCompactionRunsAsATurn(t *testing.T) {
 	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING || f.starting(sid) != nil {
 		t.Fatalf("running session %v", s)
 	}
-	if len(f.rows(live(sid))) != 1 || f.turn(1).GetStartedMs() == 0 || !f.turn(1).GetCompaction() {
+	if len(f.live(sid)) != 1 || f.turn(1).GetStartedMs() == 0 || !f.turn(1).GetCompaction() {
 		t.Fatal("compaction has no live item or turn record marked as one")
 	}
 	g.release <- nil

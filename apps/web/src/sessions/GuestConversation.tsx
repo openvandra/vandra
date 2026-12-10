@@ -8,7 +8,13 @@ import {
   PencilEdit02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { decodeItem, decodeRequest, type Shared, SharedSessionSchema } from "@vandra/app";
+import {
+  decodeItem,
+  decodeRequest,
+  followLive,
+  type Shared,
+  SharedSessionSchema,
+} from "@vandra/app";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   AgentAppColumn,
@@ -560,10 +566,7 @@ function useGuestLive(connection: GuestConnection, name?: string) {
   useEffect(() => {
     setItems([]);
     if (!name) return;
-    const mirror = connection.client!.mirror(name, () =>
-      setItems([...mirror.rows()].map((r) => decodeItem(r.data))),
-    );
-    return () => mirror.close();
+    return followLive(connection.client!, name, setItems);
   }, [connection, name]);
   return items;
 }

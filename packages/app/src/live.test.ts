@@ -1,7 +1,7 @@
 import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { expect, test } from "vitest";
 import { LiveEntrySchema } from "./gen/vandra/app/v1/app_pb.ts";
-import { LiveItems, Resets, Resubscribes } from "./live.ts";
+import { LiveItems, Resubscribes } from "./live.ts";
 
 const entry = (change: MessageInitShape<typeof LiveEntrySchema>["change"]) =>
   toBinary(
@@ -33,26 +33,12 @@ test("refuses an append that does not follow on, so the log is read again", () =
   expect(texts(live)).toEqual([]);
 });
 
-test("following again backs off, then gives up for the rows", () => {
+test("following again backs off to a ceiling, and starts over after a quiet minute", () => {
   let now = 0;
-  const again = new Resubscribes(3, 100, 60_000, () => now);
-  // Each time the log is followed again and does not follow on.
-  expect([again.failed(), again.failed(), again.failed()]).toEqual([100, 200, undefined]);
-  // A quiet minute between failures starts the count over.
-  const later = new Resubscribes(3, 100, 60_000, () => now);
-  later.failed();
-  later.failed();
+  const again = new Resubscribes(100, 300, 60_000, () => now);
+  expect([again.failed(), again.failed(), again.failed(), again.failed()]).toEqual([
+    100, 200, 300, 300,
+  ]);
   now += 60_000;
-  expect(later.failed()).toBe(100);
-});
-
-test("a log that keeps starting over before it is caught up is given up for the rows", () => {
-  const resets = new Resets(3);
-  // Each checkpoint starts the reader over before it reaches the end.
-  expect([resets.reset(), resets.reset(), resets.reset()]).toEqual([true, true, false]);
-  const caught = new Resets(3);
-  caught.reset();
-  caught.reset();
-  caught.synced();
-  expect(caught.reset()).toBe(true);
+  expect(again.failed()).toBe(100);
 });

@@ -72,7 +72,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	r.Tools = a.offeredTools()
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
-	t := &turn{level: level, agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, live: map[string]struct{}{}, startRevision: rev, revision: rev,
+	t := &turn{level: level, agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
 		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true}}
 	priceThrough(provider).record(t.record)
 	if t.record.Via, err = viaOf(tx, s); err != nil {

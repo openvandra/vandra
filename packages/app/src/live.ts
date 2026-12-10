@@ -1,3 +1,4 @@
+import type { LogSubscription, Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
 import { type Item, LiveEntrySchema } from "./gen/vandra/app/v1/app_pb.ts";
 
@@ -81,48 +82,74 @@ export function utf8Length(s: string): number {
   return n;
 }
 
-// Resubscribes paces following a live log again after what came did not
-// follow on: each time later, and after max times with no quiet minute
-// between them not at all, the items then followed whole from the Node's
-// rows.
+// Resubscribes paces following a live log again, after what came did not
+// follow on or the Node refused it: each time later, up to maxMs, and from
+// firstMs again after a quiet minute.
 export class Resubscribes {
   #failed = 0;
   #last = Number.NEGATIVE_INFINITY;
   constructor(
-    readonly max = 3,
     readonly firstMs = 500,
+    readonly maxMs = 30_000,
     readonly quietMs = 60_000,
     readonly now = () => Date.now(),
   ) {}
 
-  // failed returns how long to wait before following again, or undefined
-  // to follow the rows instead.
-  failed(): number | undefined {
+  // failed returns how long to wait before following again.
+  failed(): number {
     const t = this.now();
     if (t - this.#last >= this.quietMs) this.#failed = 0;
     this.#last = t;
     this.#failed++;
-    if (this.#failed >= this.max) return undefined;
-    return this.firstMs * 2 ** (this.#failed - 1);
+    return Math.min(this.maxMs, this.firstMs * 2 ** (this.#failed - 1));
   }
 }
 
-// Resets counts how often a live log starts its reader over before the
-// reader has caught up: a log whose checkpoints come faster than a slow
-// link brings one never shows all its items, and after max such starts in
-// a row its items are followed whole from the Node's rows instead.
-export class Resets {
-  #unsynced = 0;
-  constructor(readonly max = 3) {}
+// lookMs spaces looking whether the Node refused the log: a refusal is
+// told to the subscription, which says nothing of it.
+const lookMs = 1000;
 
-  // reset says the reader starts over; false to follow the rows instead.
-  reset(): boolean {
-    this.#unsynced++;
-    return this.#unsynced < this.max;
-  }
-
-  // synced says the reader caught up with the log.
-  synced(): void {
-    this.#unsynced = 0;
-  }
+// followLive follows live log name, giving items each time they change.
+// What does not follow on from what is held, or a refusal, as "full" from
+// a Node that follows too much live already, is followed again from the
+// start a while later, with no items meanwhile: the transcript still
+// brings each item once written. It returns what stops following.
+export function followLive(
+  client: Pick<Remote, "log">,
+  name: string,
+  items: (items: Item[]) => void,
+): () => void {
+  const live = new LiveItems();
+  const again = new Resubscribes();
+  let sub: LogSubscription | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const followAgain = () => {
+    sub?.close();
+    sub = undefined;
+    live.reset();
+    items([]);
+    timer = setTimeout(follow, again.failed());
+  };
+  const follow = () => {
+    live.reset();
+    sub = client.log(name, {
+      reset: () => {
+        live.reset();
+        items([]);
+      },
+      entries: (_offset, entries) => {
+        if (live.apply(entries)) items(live.items());
+        else followAgain();
+      },
+    });
+  };
+  const looking = setInterval(() => {
+    if (sub?.error) followAgain();
+  }, lookMs);
+  follow();
+  return () => {
+    clearInterval(looking);
+    clearTimeout(timer);
+    sub?.close();
+  };
 }

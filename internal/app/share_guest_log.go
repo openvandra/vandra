@@ -14,6 +14,9 @@ func (a *App) ReadLog(ctx context.Context, peer keywire.Peer, name string, from 
 	if err != nil {
 		return state.LogPage{}, err
 	}
+	if rest == "live" {
+		return a.guestLive(ctx, peer, g, name, from, limit, maxBytes)
+	}
 	if rest != "transcript" {
 		return state.LogPage{}, forbidden()
 	}
@@ -56,6 +59,35 @@ func (a *App) ReadLog(ctx context.Context, peer keywire.Peer, name string, from 
 	rewriteLogBlobs(p.Entries, sharePrefix(peer))
 	return p, nil
 }
+
+// guestLive serves a share that goes on the live log of its session, as
+// "live-log/<session>" is served, its items' blobs named under the share.
+func (a *App) guestLive(ctx context.Context, peer keywire.Peer, g *apppb.Grant, name string, from uint64, limit, maxBytes int) (state.LogPage, error) {
+	if g.GetScope().GetSnapshot() != "" {
+		return state.LogPage{}, forbidden()
+	}
+	if anchor := g.GetScope().GetFrom(); anchor != "" {
+		if _, _, err := a.fromOffset(ctx, g.GetSession(), anchor); err != nil {
+			return state.LogPage{}, err
+		}
+	}
+	a.liveFollowers.add(g.GetSession(), name)
+	p, err := a.liveLogs.ReadLog(ctx, peer, liveLog(g.GetSession()), from, limit, maxBytes)
+	if err != nil {
+		return p, err
+	}
+	prefix := sharePrefix(peer)
+	for i, b := range p.Entries {
+		e := &apppb.LiveEntry{}
+		if proto.Unmarshal(b, e) != nil || e.GetWhole() == nil {
+			continue
+		}
+		rewriteItemBlobs(e.GetWhole(), prefix)
+		p.Entries[i], _ = proto.Marshal(e)
+	}
+	return p, nil
+}
+
 func sharePrefix(peer keywire.Peer) string { return "share/" + hexShare(peer.Guest.Share) + "/" }
 func rewriteLogBlobs(entries [][]byte, prefix string) {
 	for i, b := range entries {

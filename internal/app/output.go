@@ -34,27 +34,8 @@ func (o *output) Live(l Live) error {
 	nameImages(l.Item, func(n int) string { return liveBlob(id, n, item) }, func(name string, data []byte) bool {
 		return a.keepLive(t, item, name, data)
 	})
-	b, err := proto.Marshal(l.Item)
-	if err != nil {
-		return err
-	}
-	replaced := l.Replaces != "" && l.Replaces != item
-	if err := a.srv.Update(t.ctx, func(tx state.Tx) error {
-		if replaced {
-			if err := tx.Delete(live(id), l.Replaces); err != nil {
-				return err
-			}
-		}
-		return tx.Put(live(id), item, b)
-	}); err != nil {
-		return err
-	}
-	if replaced {
-		delete(t.live, l.Replaces)
-	}
-	t.live[item] = struct{}{}
 	if a.liveLogs.put(id, t, l.Item, l.Replaces) {
-		a.srv.LogChanged(liveLog(id))
+		a.liveChanged(id)
 	}
 	return a.publish(t.ctx, id, t)
 }

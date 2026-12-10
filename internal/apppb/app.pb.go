@@ -6254,9 +6254,10 @@ func (x *ModelCall) GetKey() uint64 {
 // Log "transcript/<session id>" holds the items of the agent's own
 // transcript, in order. An item whose id appeared before replaces it.
 //
-// Collection "live/<session id>" holds items still being written, by item
-// id. Each is removed once the transcript holds it or the turn ends; until
-// then a client may see both and should show the transcript's.
+// Log "live-log/<session id>" (LiveEntry) holds the items of the running
+// turn still being written. Each leaves it once the transcript holds it or
+// the turn ends; until then a reader may see both and should show the
+// transcript's.
 type Item struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -6502,8 +6503,8 @@ func (*Item_Plan) isItem_Kind() {}
 func (*Item_Task) isItem_Kind() {}
 
 // LiveEntry is one entry of log "live-log/<session id>", which follows
-// the items of "live/<session id>" by what changes: read from its start,
-// in order, its entries give every item still being written. Its start
+// the items still being written by what changes: read from its start, in
+// order, its entries give every one of them. Its start
 // is always where each such item's latest whole entry is at or after.
 type LiveEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -17675,8 +17676,8 @@ func (x *Shared) GetAddedMs() int64 {
 // Collection "share/<id>" holds one row, "session", a SharedSession.
 // Log "share/<id>/transcript" holds the Items scope covers, as
 // "transcript/<session id>" does.
-// Collection "share/<id>/live" holds, for a scope that goes on, the items
-// being written, as "live/<session id>" does.
+// Log "share/<id>/live" is, for a scope that goes on, the session's
+// "live-log/<session id>".
 // Collection "share/<id>/requests" holds the requests the guest may
 // answer, as "requests" does.
 // Blob "share/<id>/<name>" is blob name, where an item scope covers names

@@ -5,39 +5,12 @@ import {
   TranscriptFromSchema,
   TranscriptPlaceSchema,
 } from "./gen/vandra/app/v1/app_pb.ts";
-import { liveLog } from "./live.ts";
 
 // The web is served from one place to Nodes of every version: what a Node
 // does not serve yet, it answers "not_found", and the web does without.
 
 // unserved says e is a Node's answer that it serves no such query or log.
 export const unserved = (e: unknown) => e instanceof Failure && e.code === "not_found";
-
-// rowsInstead says e is a Node's answer that it does not follow a
-// session's live log: it serves none, or follows too much live already.
-// Its items are then followed whole from live/<session>.
-export const rowsInstead = (e: unknown) =>
-  unserved(e) || (e instanceof Failure && e.code === "full");
-
-// unanswered are the codes of a Failure that is not the Node's answer.
-const unanswered = new Set(["unreachable", "timeout"]);
-
-// servesLiveLog says whether the Node keeps session's live log: true or
-// false once it has answered, undefined if it could not be asked.
-export async function servesLiveLog(
-  client: Pick<Remote, "readLog">,
-  session: string,
-): Promise<boolean | undefined> {
-  try {
-    await client.readLog(liveLog(session), new Uint8Array(16), 0n, 1);
-    return true;
-  } catch (e) {
-    if (rowsInstead(e)) return false;
-    // Any other answer is from a Node that serves the log; with none, as
-    // while not connected, it is asked again later.
-    return e instanceof Failure && !unanswered.has(e.code) ? true : undefined;
-  }
-}
 
 // transcriptFrom says where to follow session's transcript from to be sent
 // about bytes of its latest items, at least the last one.

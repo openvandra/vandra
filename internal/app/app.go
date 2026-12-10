@@ -40,12 +40,11 @@ const (
 	connectionsName  = "connections"
 	missingAgents    = "missing-agents"
 	transcriptPrefix = "transcript/"
-	livePrefix       = "live/"
 )
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
+var Volatile = []string{loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
 
 // publicPersistent are the durable collections clients may read; any
 // other persistent collection stays local to the Node (state.NoPeers).
@@ -59,7 +58,6 @@ var publicPersistent = []string{
 }
 
 func transcript(session string) string { return transcriptPrefix + session }
-func live(session string) string       { return livePrefix + session }
 
 // SessionRef identifies a session to its agent.
 type SessionRef struct {
@@ -375,6 +373,7 @@ type App struct {
 	routerChanged, routerPull chan struct{}
 	terminals                 terminals
 	followers                 shareFollowers
+	liveFollowers             shareFollowers
 	// Missing are the agents to report as not installed, set before Run.
 	Missing []Missing
 	// ShareTokens and ShareNetwork are supplied by the owning Node before serving.
