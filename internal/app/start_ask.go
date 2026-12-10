@@ -49,6 +49,9 @@ func (a *App) setStartSettings(tx state.Tx, m *apppb.StartSettings) error {
 		if err := validStartChoice(c); err != nil {
 			return err
 		}
+		if c.GetPermission() == dangerous {
+			return errKeptDangerous
+		}
 		if seen[c.GetAgent()] {
 			return invalid("one choice per agent")
 		}
@@ -73,6 +76,10 @@ func (a *App) remember(ctx context.Context, choice *apppb.StartChoice) error {
 	})
 }
 
+// errKeptDangerous refuses to keep Dangerous: it is chosen for each
+// session, never for the sessions started later.
+var errKeptDangerous = invalid("Dangerous is chosen for each session and cannot be kept for later starts")
+
 func validStartAnswer(m *apppb.AnswerRequest) error {
 	if len(m.GetAnswers()) > 0 {
 		return invalid("a start is answered with an option")
@@ -86,6 +93,9 @@ func validStartAnswer(m *apppb.AnswerRequest) error {
 	case startOption:
 		if m.GetStart() == nil {
 			return invalid("a start is answered with the choice to start it with")
+		}
+		if m.GetRemember() && m.GetStart().GetPermission() == dangerous {
+			return errKeptDangerous
 		}
 		return validStartChoice(m.GetStart())
 	}
@@ -189,7 +199,7 @@ func withKept(in *startArgs, agent string) bool {
 			in.Effort = k.Effort
 		}
 	}
-	// Dangerous is chosen for each session, never kept for later ones.
+	// Never kept here; a kept choice another Node passes may still name it.
 	if in.Permission != "" || k.Permission == "" || k.Permission == dangerous {
 		return false
 	}

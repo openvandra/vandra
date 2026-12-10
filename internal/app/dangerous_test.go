@@ -66,11 +66,12 @@ func TestDangerousIsNeitherAnAgentsToSetNorInherited(t *testing.T) {
 	if said := f.said(sidA); !strings.Contains(said, "refused (forbidden)") {
 		t.Fatalf("A said %q", said)
 	}
-	// Nor through a level the user kept for the agent's starts.
-	f.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "gate", Permission: dangerous}}})
-	got = f.call(sidA, "session_start", map[string]any{"prompt": "go"})
-	if s := f.session(sessionOf(t, got)); s.GetPermission() != "full" {
-		t.Fatalf("child started at %q", s.GetPermission())
+	// Nor through a level kept for the agent's starts: the user cannot
+	// keep it, and one another Node passes as kept is not taken.
+	f.reject("invalid", "start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "gate", Permission: dangerous}}})
+	in := startArgs{Kept: &keptChoiceOf{Agent: "gate", Permission: dangerous}}
+	if withKept(&in, "gate") || in.Permission != "" {
+		t.Fatalf("kept level taken: %q", in.Permission)
 	}
 }
 

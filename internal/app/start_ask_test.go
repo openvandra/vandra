@@ -107,6 +107,9 @@ func TestAStartIsAnsweredOnlyWithAValidChoice(t *testing.T) {
 	f.reject("invalid", "request.answer", &apppb.AnswerRequest{RequestId: r.GetId(), OptionId: startOption, Start: bad})
 	f.reject("invalid", "request.answer", &apppb.AnswerRequest{RequestId: r.GetId(), OptionId: startOption})
 	f.reject("invalid", "request.answer", &apppb.AnswerRequest{RequestId: r.GetId(), OptionId: cancelOption, Remember: true})
+	kept := proto.CloneOf(plan)
+	kept.Permission = dangerous
+	f.reject("invalid", "request.answer", &apppb.AnswerRequest{RequestId: r.GetId(), OptionId: startOption, Start: kept, Remember: true})
 	f.must("request.answer", answer(r.GetId(), cancelOption, ""))
 	f.waitIdle(sidA)
 
