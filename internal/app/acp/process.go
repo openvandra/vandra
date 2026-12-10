@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
@@ -30,13 +31,17 @@ type Command struct {
 // Process is an agent's program running, spoken to over a Conn.
 type Process struct {
 	*Conn
-	cmd    *exec.Cmd
-	tree   *agentprocess.Tree
-	stdin  io.Closer
-	exited chan struct{}
-	exit   error
-	log    *tail
-	once   sync.Once
+	cmd       *exec.Cmd
+	tree      *agentprocess.Tree
+	stdin     io.Closer
+	held      *agentprocess.Held
+	detachErr error
+	detached  atomic.Bool
+	closeHeld func()
+	exited    chan struct{}
+	exit      error
+	log       *tail
+	once      sync.Once
 }
 
 // Start runs the agent's program and speaks to it, h told what it sends
@@ -125,9 +130,30 @@ func (p *Process) Err() error {
 // Log is the end of what the program wrote to standard error.
 func (p *Process) Log() string { return p.log.String() }
 
+// Held is the process holder backing p, or nil when p was started directly.
+func (p *Process) Held() *agentprocess.Held { return p.held }
+
+// Detach lets go of a held process without ending the agent, for another
+// process to attach to it. On a direct process it closes p.
+func (p *Process) Detach() {
+	if p.held == nil {
+		p.Close()
+		return
+	}
+	p.once.Do(func() {
+		p.detached.Store(true)
+		p.Conn.Detach(p.detachErr)
+		p.held.Release()
+	})
+}
+
 // Close ends the program: it closes its input, then terminates it and
 // what it started, then kills them, waiting a little between each.
 func (p *Process) Close() {
+	if p.closeHeld != nil {
+		p.once.Do(p.closeHeld)
+		return
+	}
 	p.once.Do(func() {
 		p.Conn.Close(ErrClosed)
 		_ = p.stdin.Close()

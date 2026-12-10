@@ -83,11 +83,21 @@ func (c *Conn) Cancel(session string) error {
 // agent answered, if it did. The prompt is not sent once ctx has ended,
 // and a cancel goes out only after it.
 func (c *Conn) Prompt(ctx context.Context, r PromptRequest) (PromptResponse, error) {
+	return c.PromptWith(ctx, r, nil)
+}
+
+// PromptWith is Prompt, calling onID with the JSON-RPC request ID before
+// writing session/prompt. When ctx ends with ConnOptions.DetachErr, it
+// returns that cause without sending session/cancel.
+func (c *Conn) PromptWith(ctx context.Context, r PromptRequest, onID func(int64)) (PromptResponse, error) {
 	defer c.begin(r.SessionID)()
 	var out PromptResponse
-	o, err := c.send(ctx, "session/prompt", r, nil)
+	o, err := c.send(ctx, "session/prompt", r, nil, onID)
 	if err != nil {
 		if ctx.Err() != nil {
+			if c.isDetach(ctx) {
+				return out, context.Cause(ctx)
+			}
 			return out, ctx.Err()
 		}
 		return out, err
@@ -99,6 +109,9 @@ func (c *Conn) Prompt(ctx context.Context, r PromptRequest) (PromptResponse, err
 	case <-ctx.Done():
 	}
 	defer o.forget()
+	if c.isDetach(ctx) {
+		return PromptResponse{}, context.Cause(ctx)
+	}
 	if err := c.Cancel(r.SessionID); err != nil {
 		return PromptResponse{}, ctx.Err()
 	}

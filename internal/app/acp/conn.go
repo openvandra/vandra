@@ -72,6 +72,7 @@ type message struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *RPCError       `json:"error,omitempty"`
+	raw     []byte
 }
 
 // waiting is a call waiting for its answer, and what to do as it comes,
@@ -89,7 +90,95 @@ type answer struct {
 // serving is a request of the agent's being answered.
 type serving struct {
 	session string
-	cancel  context.CancelFunc
+	cancel  context.CancelCauseFunc
+}
+
+// ConnOptions configures a Conn started on a new or reattached agent stream.
+type ConnOptions struct {
+	// NextID is the highest JSON-RPC request ID already sent on this stream;
+	// new calls start above it.
+	NextID int64
+	// Answered holds raw JSON-RPC request IDs already answered by an earlier
+	// process; replayed permission requests with these IDs are skipped.
+	Answered map[string]bool
+	// DetachErr, if non-nil, is the context cause meaning the client is
+	// detaching: Prompt returns without cancelling the turn and in-flight
+	// permission handlers exit without sending a reply.
+	DetachErr error
+	// OnPin and OnUnpin keep pending permission request lines pinned in a
+	// holder against output log wrap.
+	OnPin   func(key string, line []byte)
+	OnUnpin func(key string)
+	// Prompts are in-flight session/prompt calls started before reattach,
+	// registered before reading begins so replayed or live responses match.
+	Prompts []*AdoptedPrompt
+}
+
+// AdoptedPrompt waits for an in-flight session/prompt started by an earlier
+// process on the same held agent.
+type AdoptedPrompt struct {
+	SessionID string
+	ID        int64
+	ch        chan answer
+	c         *Conn
+	end       func()
+	once      sync.Once
+}
+
+// NewAdoptedPrompt prepares a waiter for sessionID's in-flight prompt id.
+func NewAdoptedPrompt(sessionID string, id int64) *AdoptedPrompt {
+	return &AdoptedPrompt{SessionID: sessionID, ID: id, ch: make(chan answer, 1)}
+}
+
+func (p *AdoptedPrompt) finish() {
+	p.once.Do(func() {
+		if p.end != nil {
+			p.end()
+		}
+	})
+}
+
+// Forget drops the pending waiter without cancelling the turn on the agent.
+func (p *AdoptedPrompt) Forget() {
+	if p.c != nil {
+		p.c.mu.Lock()
+		delete(p.c.pending, p.ID)
+		p.c.mu.Unlock()
+	}
+	p.finish()
+}
+
+// Wait blocks until the adopted prompt finishes or ctx ends. When ctx ends
+// with ConnOptions.DetachErr it returns that cause without cancelling; any
+// other cancellation sends session/cancel and waits briefly for the agent.
+func (p *AdoptedPrompt) Wait(ctx context.Context) (PromptResponse, error) {
+	defer p.finish()
+	var out PromptResponse
+	select {
+	case a := <-p.ch:
+		return out, a.decode("session/prompt", &out)
+	case <-ctx.Done():
+	}
+	defer func() {
+		p.c.mu.Lock()
+		delete(p.c.pending, p.ID)
+		p.c.mu.Unlock()
+	}()
+	if p.c.isDetach(ctx) {
+		return PromptResponse{}, context.Cause(ctx)
+	}
+	if err := p.c.Cancel(p.SessionID); err != nil {
+		return PromptResponse{}, ctx.Err()
+	}
+	select {
+	case a := <-p.ch:
+		if a.decode("session/prompt", &out) != nil {
+			out = PromptResponse{}
+		}
+		return out, ctx.Err()
+	case <-time.After(cancelGrace):
+		return PromptResponse{}, ctx.Err()
+	}
 }
 
 // turn is a prompt of the session's running, and whether it was
@@ -100,7 +189,11 @@ type turn struct {
 
 // Conn is a connection to an agent.
 type Conn struct {
-	h Handler
+	h         Handler
+	answered  map[string]bool
+	detachErr error
+	onPin     func(string, []byte)
+	onUnpin   func(string)
 
 	// wsem is held by the message being written.
 	wsem chan struct{}
@@ -125,21 +218,46 @@ type Conn struct {
 // NewConn speaks to the agent writing to w and reading r, until r ends or
 // Close. Run must be called to read.
 func NewConn(r io.Reader, w io.Writer, h Handler) *Conn {
+	return NewConnWith(r, w, h, ConnOptions{})
+}
+
+// NewConnWith speaks to the agent like NewConn, applying opts before reading.
+func NewConnWith(r io.Reader, w io.Writer, h Handler, opts ConnOptions) *Conn {
 	c := &Conn{
-		h:       h,
-		w:       w,
-		wsem:    make(chan struct{}, 1),
-		calls:   make(chan struct{}, maxCalls),
-		serve:   make(chan struct{}, maxServing),
-		queue:   make(chan message, queued),
-		done:    make(chan struct{}),
-		pending: map[int64]waiting{},
-		serving: map[string]serving{},
-		turns:   map[string]*turn{},
+		h:         h,
+		answered:  opts.Answered,
+		detachErr: opts.DetachErr,
+		onPin:     opts.OnPin,
+		onUnpin:   opts.OnUnpin,
+		w:         w,
+		wsem:      make(chan struct{}, 1),
+		calls:     make(chan struct{}, maxCalls),
+		serve:     make(chan struct{}, maxServing),
+		queue:     make(chan message, queued),
+		done:      make(chan struct{}),
+		next:      opts.NextID,
+		pending:   map[int64]waiting{},
+		serving:   map[string]serving{},
+		turns:     map[string]*turn{},
+	}
+	for _, p := range opts.Prompts {
+		p.c = c
+		p.end = c.begin(p.SessionID)
+		c.pending[p.ID] = waiting{ch: p.ch}
+		if p.ID > c.next {
+			c.next = p.ID
+		}
 	}
 	go c.read(r)
 	go c.dispatch()
 	return c
+}
+
+// NextID is the highest JSON-RPC request ID allocated on c so far.
+func (c *Conn) NextID() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.next
 }
 
 // Done is closed once the connection has ended; Err then says why.
@@ -155,6 +273,19 @@ func (c *Conn) Err() error {
 // requests being answered are cancelled, and the writer is closed, if it
 // closes, so that a write the agent does not read ends.
 func (c *Conn) Close(err error) {
+	c.closeWith(err, true)
+}
+
+// Detach ends the local connection without closing the writer or replying
+// cancelled to open permission requests, leaving the agent running.
+func (c *Conn) Detach(err error) {
+	if err == nil && c.detachErr != nil {
+		err = c.detachErr
+	}
+	c.closeWith(err, false)
+}
+
+func (c *Conn) closeWith(err error, closeWriter bool) {
 	if err == nil {
 		err = ErrClosed
 	}
@@ -172,10 +303,32 @@ func (c *Conn) Close(err error) {
 		w.ch <- answer{err: err}
 	}
 	for _, s := range open {
-		s.cancel()
+		s.cancel(err)
 	}
-	if wc, ok := c.w.(io.Closer); ok {
-		_ = wc.Close()
+	if closeWriter {
+		if wc, ok := c.w.(io.Closer); ok {
+			_ = wc.Close()
+		}
+	}
+}
+
+func (c *Conn) isDetach(ctx context.Context) bool {
+	return c.detachErr != nil && errors.Is(context.Cause(ctx), c.detachErr)
+}
+
+func (c *Conn) isDetachErr(err error) bool {
+	return c.detachErr != nil && errors.Is(err, c.detachErr)
+}
+
+func (c *Conn) pin(key string, line []byte) {
+	if c.onPin != nil && len(line) > 0 {
+		c.onPin(key, line)
+	}
+}
+
+func (c *Conn) unpin(key string) {
+	if c.onUnpin != nil {
+		c.onUnpin(key)
 	}
 }
 
@@ -207,6 +360,7 @@ func (c *Conn) read(r io.Reader) {
 			end(fmt.Errorf("%w: %.80q", ErrMalformed, line))
 			return
 		}
+		m.raw = line
 		select {
 		case c.queue <- m:
 		case <-c.done:
@@ -309,11 +463,12 @@ func (c *Conn) notified(m message) {
 			RequestID json.RawMessage `json:"requestId"`
 		}
 		if json.Unmarshal(m.Params, &p) == nil {
+			c.unpin("perm:" + string(p.RequestID))
 			c.mu.Lock()
 			s, ok := c.serving[string(p.RequestID)]
 			c.mu.Unlock()
 			if ok {
-				s.cancel()
+				s.cancel(context.Canceled)
 			}
 		}
 	}
@@ -335,21 +490,27 @@ func (c *Conn) admit(m message) *request {
 	if m.Method != "session/request_permission" {
 		return &request{refuse: &RPCError{Code: codeMethodNotFound, Message: "method not found: " + m.Method}}
 	}
+	if c.answered[string(m.ID)] {
+		c.unpin("perm:" + string(m.ID))
+		return nil
+	}
 	var r RequestPermissionRequest
 	if err := json.Unmarshal(m.Params, &r); err != nil {
 		return &request{refuse: &RPCError{Code: codeInvalidParams, Message: err.Error()}}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.err != nil {
-		cancel()
+		c.mu.Unlock()
+		cancel(c.err)
 		return nil
 	}
 	if t := c.turns[r.SessionID]; t != nil && t.cancelled {
-		cancel()
+		cancel(context.Canceled)
 	}
 	c.serving[string(m.ID)] = serving{session: r.SessionID, cancel: cancel}
+	c.mu.Unlock()
+	c.pin("perm:"+string(m.ID), append(bytes.Clone(m.raw), '\n'))
 	return &request{r: r, ctx: ctx}
 }
 
@@ -368,28 +529,37 @@ func (c *Conn) answer(m message, q *request) {
 		delete(c.serving, string(m.ID))
 		c.mu.Unlock()
 		if ok {
-			s.cancel()
+			s.cancel(nil)
 		}
 	}()
 	o, err := c.h.RequestPermission(q.ctx, q.r)
+	if c.isDetach(q.ctx) || c.isDetachErr(err) {
+		return
+	}
 	if err != nil || q.ctx.Err() != nil {
 		o = Outcome{}
 	}
+	c.unpin("perm:" + string(m.ID))
 	c.reply(m.ID, o, nil)
 }
 
 // cancelServing cancels the requests of session's being answered, which
 // then answer cancelled, and those of its turn still to come.
 func (c *Conn) cancelServing(session string) {
+	var unpin []string
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if t := c.turns[session]; t != nil {
 		t.cancelled = true
 	}
-	for _, s := range c.serving {
+	for id, s := range c.serving {
 		if s.session == session {
-			s.cancel()
+			unpin = append(unpin, id)
+			s.cancel(context.Canceled)
 		}
+	}
+	c.mu.Unlock()
+	for _, id := range unpin {
+		c.unpin("perm:" + id)
 	}
 }
 
@@ -454,7 +624,7 @@ func (c *Conn) Call(ctx context.Context, method string, params, result any) erro
 // call is Call, running answered, if set, as a successful answer comes:
 // before any message after it is handled.
 func (c *Conn) call(ctx context.Context, method string, params, result any, answered func()) error {
-	o, err := c.send(ctx, method, params, answered)
+	o, err := c.send(ctx, method, params, answered, nil)
 	if err != nil {
 		return err
 	}
@@ -486,8 +656,9 @@ func (a answer) decode(method string, result any) error {
 }
 
 // send sends a call, unless ctx ends first; release, once it is
-// answered or given up, frees its place among the calls open.
-func (c *Conn) send(ctx context.Context, method string, params any, answered func()) (outgoing, error) {
+// answered or given up, frees its place among the calls open. onID, if set,
+// runs with the allocated request ID before the message is written.
+func (c *Conn) send(ctx context.Context, method string, params any, answered func(), onID func(int64)) (outgoing, error) {
 	select {
 	case c.calls <- struct{}{}:
 	case <-ctx.Done():
@@ -512,6 +683,9 @@ func (c *Conn) send(ctx context.Context, method string, params any, answered fun
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
+	}
+	if onID != nil {
+		onID(id)
 	}
 	if err := c.write(ctx, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
 		forget()
