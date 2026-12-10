@@ -363,6 +363,56 @@ func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) 
 	}
 }
 
+func TestDiscoverModelsLearnsEffortsPerModel(t *testing.T) {
+	dir := t.TempDir()
+	// Pre-populate an older flat catalog without per-model efforts so
+	// DiscoverModels must re-probe rather than trusting the stale file.
+	old := `{"models":[{"id":"gemini-a","name":"GEMINI-A"},{"id":"orchestrator","name":"ORCHESTRATOR"}],"effort":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}`
+	if err := os.WriteFile(filepath.Join(dir, keptFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "orchestrator", "fixed"}
+	o.ModelEfforts = map[string][]string{
+		"gemini-a":     {"low", "medium", "high"},
+		"orchestrator": {"low", "high"},
+		"fixed":        {},
+	}
+	a := startIn(t, dir, o, "")
+	if err := a.DiscoverModels(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	models, err := a.Models(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	effortIDs := func(id string) []string {
+		for _, m := range models {
+			if m.GetId() == id {
+				var out []string
+				for _, e := range m.GetEfforts() {
+					out = append(out, e.GetId())
+				}
+				return out
+			}
+		}
+		t.Fatalf("missing model %q in %v", id, models)
+		return nil
+	}
+	if got := effortIDs(""); !slices.Equal(got, []string{"low", "medium", "high"}) {
+		t.Errorf("default efforts = %v, want [low medium high]", got)
+	}
+	if got := effortIDs("gemini-a"); !slices.Equal(got, []string{"low", "medium", "high"}) {
+		t.Errorf("gemini-a efforts = %v, want [low medium high]", got)
+	}
+	if got := effortIDs("orchestrator"); !slices.Equal(got, []string{"low", "high"}) {
+		t.Errorf("orchestrator efforts = %v, want [low high]", got)
+	}
+	if got := effortIDs("fixed"); len(got) != 0 {
+		t.Errorf("fixed efforts = %v, want empty", got)
+	}
+}
+
 func TestOnlyAnAPIKeySignInIsSaidToUseAKey(t *testing.T) {
 	for _, c := range []struct {
 		settings string

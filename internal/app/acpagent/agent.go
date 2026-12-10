@@ -67,6 +67,8 @@ type Agent struct {
 	// Setup, if set, is told what each session the agent opens says of
 	// itself.
 	Setup func(acp.SessionSetup)
+	// Config, if set, is told when a session's config options change.
+	Config func([]acp.ConfigOption)
 	// Started, if set, is called as each turn starts, its session open,
 	// to report to out.
 	Started func(ctx context.Context, out app.Output) error
@@ -234,6 +236,13 @@ func (a *Agent) Update(n acp.SessionNotification) {
 		// follows every move the agent makes, in a turn or not.
 		if p := a.cur.Load(); p != nil {
 			p.open.setMode(n.SessionID, n.Update.CurrentModeID)
+		}
+	case acp.UpdateConfig:
+		if p := a.cur.Load(); p != nil {
+			p.open.setConfig(n.SessionID, n.Update.ConfigOptions)
+		}
+		if a.Config != nil {
+			a.Config(n.Update.ConfigOptions)
 		}
 	}
 	if s := a.sinks.get(n.SessionID); s != nil {

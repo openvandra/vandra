@@ -35,6 +35,9 @@ type Options struct {
 	Modes []string
 	// Models, if set, are offered as the "model" config option.
 	Models []string
+	// ModelEfforts, if set, overrides the thought_level options offered
+	// for each model; an empty slice omits thought_level for that model.
+	ModelEfforts map[string][]string
 	// EffortID overrides the config option ID for the "thought_level"
 	// category (defaulting to "thought_level").
 	EffortID string
@@ -321,11 +324,27 @@ func (a *agent) setup(s *session) map[string]any {
 		for _, id := range a.o.Models {
 			opts = append(opts, map[string]any{"value": id, "name": strings.ToUpper(id)})
 		}
-		res["configOptions"] = []any{
+		config := []any{
 			map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": s.model, "options": opts},
-			map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
-				"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}},
 		}
+		if a.o.ModelEfforts != nil {
+			if list, ok := a.o.ModelEfforts[s.model]; ok {
+				if len(list) > 0 {
+					var eopts []any
+					for _, e := range list {
+						eopts = append(eopts, map[string]any{"value": e, "name": strings.ToUpper(e[:1]) + e[1:]})
+					}
+					config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort, "options": eopts})
+				}
+			} else {
+				config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+					"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
+			}
+		} else {
+			config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+				"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
+		}
+		res["configOptions"] = config
 	}
 	if a.o.Tier != nil {
 		res["_meta"] = map[string]any{"antigravity": map[string]any{"tier": a.o.Tier}}

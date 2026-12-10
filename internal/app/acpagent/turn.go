@@ -247,6 +247,9 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 			return err
 		}
 		p.open.setConfig(id, opts)
+		if a.Config != nil {
+			a.Config(opts)
+		}
 	}
 	return nil
 }

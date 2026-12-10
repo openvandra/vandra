@@ -112,6 +112,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	}
 	inner.ModelOption, inner.EffortOption = modelOption, effortOption
 	inner.Setup = a.setup
+	inner.Config = a.KeepConfig
 	inner.Used = func(u acp.PromptUsage) {
 		a.plan.Spent(u.InputTokens, u.OutputTokens, u.ThoughtTokens, u.CachedReadTokens)
 	}
