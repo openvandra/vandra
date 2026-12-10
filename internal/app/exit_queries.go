@@ -6,7 +6,10 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base32"
+	"encoding/hex"
+	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,7 +76,49 @@ func (a *App) removeExit(ctx context.Context, id string) error {
 	return err
 }
 
+func exitRedeemKey(peer keywire.Key, id [16]byte) string {
+	h := sha256.New()
+	h.Write([]byte("vandra exit redeem\x00"))
+	h.Write(peer[:])
+	h.Write(id[:])
+	return "exit-redeem/" + hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+func exitIDForCommand(peer keywire.Key, id [16]byte) string {
+	h := sha256.New()
+	h.Write([]byte("vandra exit id\x00"))
+	h.Write(peer[:])
+	h.Write(id[:])
+	var out [16]byte
+	copy(out[:], h.Sum(nil))
+	return uri.ID(out).String()
+}
+
+// addExitHandler serves command "exit.add" outside State's write tx, keeping
+// one-time invite redemption idempotent by the command's key (Peer.Key, ID).
+func (a *App) addExitHandler(ctx context.Context, call state.UnlockedCall) error {
+	if !device(call.Peer) {
+		return forbidden()
+	}
+	req := &apppb.RedeemExit{}
+	if proto.Unmarshal(call.Payload, req) != nil || req.Invitation == nil {
+		return invalid("malformed Exit redemption")
+	}
+	_, err := a.addExitFor(
+		withActor(WithoutTx(ctx), deviceActor(call.Peer)),
+		exitRedeemKey(call.Peer.Key, call.ID),
+		exitIDForCommand(call.Peer.Key, call.ID),
+		req.Invitation,
+		req.DialAddresses,
+	)
+	return err
+}
+
 func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string) (*apppb.Exit, error) {
+	return a.addExitFor(ctx, "", "", q, addresses)
+}
+
+func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb.AddExit, addresses []string) (*apppb.Exit, error) {
 	ctx, finish, err := a.beginExitCall(ctx)
 	if err != nil {
 		return nil, err
@@ -90,42 +135,109 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 	if len(q.InvitePrivate) != ed25519.PrivateKeySize || !bytes.Equal(q.InvitePrivate[32:], token.InviteKey) || a.Secrets == "" {
 		return nil, invalid("invalid Exit invitation key")
 	}
-	kp, err := keywire.GenerateKeypair()
-	if err != nil {
-		return nil, err
+	if exitID == "" {
+		exitID = uri.NewID().String()
 	}
-	conn, err := dialExit(ctx, q.Offer, kp, q.Offer.Invite, q.InvitePrivate, addresses)
-	if err != nil {
-		return nil, err
+	var existing, redeemed *apppb.Exit
+	if redeemKey != "" {
+		if err := a.update(ctx, func(tx state.Tx) error {
+			if b, ok, err := tx.Get(exits, exitID); err != nil {
+				return err
+			} else if ok {
+				e := &apppb.Exit{}
+				if err := proto.Unmarshal(b, e); err != nil {
+					return err
+				}
+				existing = e
+				return tx.Delete(sharePrivate, redeemKey)
+			}
+			b, ok, err := tx.Get(sharePrivate, redeemKey)
+			if err != nil || !ok {
+				return err
+			}
+			var r apppb.Exit
+			if proto.Unmarshal(b, &r) == nil && r.GetId() == exitID && len(r.GetShare()) > 0 {
+				redeemed = &r
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return existing, nil
+		}
 	}
-	share, err := conn.AcceptInvite(ctx, q.Offer.Invite, q.InvitePrivate, nil, nil)
-	_ = conn.Close()
-	if err != nil {
-		return nil, err
+	var kp keywire.Keypair
+	var share []byte
+	if redeemed != nil {
+		if savedKP, err := a.exitKey(exitID); err == nil {
+			kp, share = savedKP, redeemed.Share
+		}
 	}
-	conn, err = dialExit(ctx, q.Offer, kp, share, nil, addresses)
+	if len(share) == 0 {
+		kp, err = keywire.GenerateKeypair()
+		if err != nil {
+			return nil, err
+		}
+		conn, err := dialExit(ctx, q.Offer, kp, q.Offer.Invite, q.InvitePrivate, addresses)
+		if err != nil {
+			return nil, err
+		}
+		share, err = conn.AcceptInvite(ctx, q.Offer.Invite, q.InvitePrivate, nil, nil)
+		_ = conn.Close()
+		if err != nil {
+			return nil, err
+		}
+		// Persist the redeemed key and grant immediately so a resend after a
+		// crash or transient error reuses them instead of re-redeeming the
+		// spent one-time invite.
+		if redeemKey != "" {
+			if err := a.writeExitKey(exitID, kp.Private[:]); err != nil {
+				return nil, err
+			}
+			if err := a.update(ctx, func(tx state.Tx) error {
+				return putMessage(tx, sharePrivate, redeemKey, &apppb.Exit{Id: exitID, Host: q.Offer, Share: share})
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if a.afterExitRedeem != nil {
+		if err := a.afterExitRedeem(); err != nil {
+			return nil, err
+		}
+	}
+	cleanupRejected := func(err error) error {
+		var rej *state.Rejection
+		if redeemKey != "" && errors.As(err, &rej) {
+			_ = a.update(context.WithoutCancel(ctx), func(tx state.Tx) error { return tx.Delete(sharePrivate, redeemKey) })
+			_ = os.Remove(a.exitKeyPath(exitID))
+		}
+		return err
+	}
+	conn, err := dialExit(ctx, q.Offer, kp, share, nil, addresses)
 	if err != nil {
-		return nil, err
+		return nil, cleanupRejected(err)
 	}
 	defer func() { _ = conn.Close() }()
 	cl, err := state.NewClient(conn, state.ClientOptions{})
 	if err != nil {
-		return nil, err
+		return nil, cleanupRejected(err)
 	}
 	asked := time.Now()
 	b, err := cl.Query(ctx, enginesQuery, nil)
 	if err != nil {
-		return nil, err
+		return nil, cleanupRejected(err)
 	}
 	listed := &apppb.Engines{}
 	if len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil {
-		return nil, invalid("invalid Exit engines")
+		return nil, cleanupRejected(invalid("invalid Exit engines"))
 	}
 	engines, err := checkExitEngines(listed, time.Now())
 	if err != nil {
-		return nil, err
+		return nil, cleanupRejected(err)
 	}
-	e := &apppb.Exit{Id: uri.NewID().String(), Host: q.Offer, Share: share, ChangedMs: time.Now().UnixMilli()}
+	e := &apppb.Exit{Id: exitID, Host: q.Offer, Share: share, ChangedMs: time.Now().UnixMilli()}
 	for _, engine := range engines.Engines {
 		if engine.Own {
 			e.Providers = append(e.Providers, &apppb.ExitProvider{Id: exitProviderID(e.Id, engine.Agent, ""), Agent: engine.Agent})
@@ -135,9 +247,22 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 		}
 	}
 	if len(e.Providers) == 0 || len(e.Providers) > maxExitEntries {
-		return nil, invalid("Exit has no usable entries or too many entries")
+		return nil, cleanupRejected(invalid("Exit has no usable entries or too many entries"))
 	}
 	err = a.update(ctx, func(tx state.Tx) error {
+		if b, ok, err := tx.Get(exits, e.Id); err != nil {
+			return err
+		} else if ok {
+			existing := &apppb.Exit{}
+			if err := proto.Unmarshal(b, existing); err != nil {
+				return err
+			}
+			e = existing
+			if redeemKey != "" {
+				return tx.Delete(sharePrivate, redeemKey)
+			}
+			return nil
+		}
 		list, err := ids(tx, exits)
 		if err != nil {
 			return err
@@ -154,13 +279,30 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 		if err := putMessage(tx, exitOffers, e.Id, &apppb.ExitEngines{ExitId: e.Id, Engines: engines, FetchedMs: asked.UnixMilli(), TriedMs: asked.UnixMilli()}); err != nil {
 			return err
 		}
-		return saveIDs(tx, exits, append(list, e.Id))
+		if !slices.Contains(list, e.Id) {
+			list = append(list, e.Id)
+		}
+		if err := saveIDs(tx, exits, list); err != nil {
+			return err
+		}
+		if redeemKey != "" {
+			return tx.Delete(sharePrivate, redeemKey)
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, cleanupRejected(err)
 	}
 	a.refreshExitAddresses(ctx, cl, e)
 	return e, nil
+}
+
+func (a *App) writeExitKey(id string, private []byte) error {
+	path := a.exitKeyPath(id)
+	if err := os.MkdirAll(dirOf(path), 0o700); err != nil {
+		return err
+	}
+	return writeFile(dirOf(path), path, private)
 }
 
 // exitProviderName is the name a borrowed provider is given, which follows
@@ -198,10 +340,7 @@ func exitProviderID(id, agent, provider string) string {
 
 func (a *App) saveExit(tx state.Tx, e *apppb.Exit, private []byte) error {
 	if len(private) > 0 {
-		if err := os.MkdirAll(dirOf(a.exitKeyPath(e.Id)), 0o700); err != nil {
-			return err
-		}
-		if err := writeFile(dirOf(a.exitKeyPath(e.Id)), a.exitKeyPath(e.Id), private); err != nil {
+		if err := a.writeExitKey(e.Id, private); err != nil {
 			return err
 		}
 	}

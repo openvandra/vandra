@@ -16,9 +16,8 @@ func (a *App) registerExitGrants(add func(error)) {
 		add(a.srv.Handle(name, resultCommand(exitGrantQuery{a, name}.Query), state.Members))
 	}
 	add(a.srv.HandleQuery("exit.hostEngines", exitGrantQuery{a, "exit.hostEngines"}, state.Members))
-	for _, name := range []string{"exit.add", "exit.remove"} {
-		add(a.srv.Handle(name, resultCommand(exitQuery{a, name}.Query), state.Members))
-	}
+	add(a.srv.HandleUnlocked("exit.add", a.addExitHandler, state.Members))
+	add(a.srv.Handle("exit.remove", resultCommand(exitQuery{a, "exit.remove"}.Query), state.Members))
 	add(a.srv.HandleQuery("exit.status", exitQuery{a, "exit.status"}, state.Members))
 	add(a.srv.HandleQuery("exits.shared", exitQuery{a, "exits.shared"}, state.Nodes))
 }

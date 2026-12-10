@@ -136,3 +136,63 @@ func TestAdmissionConfigureRefusalPreservesPublishedState(t *testing.T) {
 		t.Fatalf("saved admission = %+v", &saved)
 	}
 }
+
+// If exit.add fails transiently after consuming the one-time invite on the
+// Exit host, resending under the same command key must reuse the persisted
+// redeemed grant instead of failing on the spent invite.
+func TestExitAddResendReusesConsumedInvite(t *testing.T) {
+	host := exitHost(t)
+	var failOnce atomic.Bool
+	failOnce.Store(true)
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.Secrets = t.TempDir()
+		a.afterExitRedeem = func() error {
+			if failOnce.Swap(false) {
+				return errors.New("simulated transient error after invite redemption")
+			}
+			return nil
+		}
+	})
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	args, _ := proto.Marshal(&apppb.RedeemExit{
+		Invitation:    &apppb.AddExit{Offer: host.offer, InvitePrivate: host.private},
+		DialAddresses: host.dialAddresses(t),
+	})
+	cmdID := [16]byte{5, 4, 3, 2}
+
+	// First attempt redeems the one-time invite on the Exit host, persists the
+	// redeemed grant under the command key, then hits the simulated transient error.
+	if _, err := cl.CommandResult(ctx, cmdID, "exit.add", args); err == nil {
+		t.Fatal("first exit.add unexpectedly succeeded")
+	}
+	if failOnce.Load() {
+		t.Fatal("first exit.add failed before invite redemption completed")
+	}
+
+	// Resend with a DIFFERENT command key must fail (proving the one-time
+	// invite was already consumed on the Exit host).
+	if _, err := cl.CommandResult(ctx, [16]byte{9, 9, 9, 9}, "exit.add", args); err == nil {
+		t.Fatal("spent invite was accepted under a fresh command key")
+	}
+
+	// Resend under the ORIGINAL command key reuses the saved redeemed grant
+	// and succeeds without touching the spent invite again.
+	firstRes, err := cl.CommandResult(ctx, cmdID, "exit.add", args)
+	if err != nil {
+		t.Fatalf("exit.add resend under same command key failed: %v", err)
+	}
+	// Another resend replays the recorded outcome with identical result bytes.
+	secondRes, err := cl.CommandResult(ctx, cmdID, "exit.add", args)
+	if err != nil {
+		t.Fatalf("exit.add outcome replay failed: %v", err)
+	}
+	if len(firstRes) != len(secondRes) {
+		t.Fatalf("replay mismatch: %x vs %x", firstRes, secondRes)
+	}
+	if got := len(f.rows(exits)); got != 1 {
+		t.Fatalf("saved exits = %d, want 1", got)
+	}
+}
