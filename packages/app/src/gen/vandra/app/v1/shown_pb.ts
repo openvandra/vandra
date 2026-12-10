@@ -132,7 +132,7 @@ export const PrepareShownSchema: GenMessage<PrepareShown> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_shown, 3);
 
 /**
- * Command "turn.show" attaches files on this machine to a session's
+ * Command "file.show" attaches files on this machine to a session's
  * running turn and returns the shown files.
  *
  * @generated from message vandra.app.v1.ShowTurnFiles

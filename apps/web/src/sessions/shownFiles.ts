@@ -25,7 +25,8 @@ const showable = new Set([
 export const maxInline = 32 << 20;
 
 // shownFiles are the files of the Node's machine an agent showed the user
-// by the Node's show_files tool, as its output names them: media, the
+// by the Node's file_show tool (show_files and turn_show in older
+// conversations), as its output names them: media, the
 // pictures and videos shown in the conversation, and files, the others,
 // to download. None for another tool, or output that is not the tool's.
 export function shownFiles(
@@ -33,7 +34,7 @@ export function shownFiles(
   output: string,
 ): { media: ToolImage[]; files: ShownFile[] } {
   const none = { media: [], files: [] };
-  if (!/(^|[_.])turn_show$/.test(tool)) return none;
+  if (!/(^|[_.])(file_show|turn_show|show_files)$/.test(tool)) return none;
   let parsed: unknown;
   try {
     parsed = JSON.parse(output);

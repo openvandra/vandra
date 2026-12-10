@@ -323,7 +323,7 @@ func (x *PrepareShown) GetBlob() string {
 	return ""
 }
 
-// Command "turn.show" attaches files on this machine to a session's
+// Command "file.show" attaches files on this machine to a session's
 // running turn and returns the shown files.
 type ShowTurnFiles struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

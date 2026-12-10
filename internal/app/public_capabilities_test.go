@@ -77,6 +77,7 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"browser_open",
 		"browser_outline",
 		"browser_screenshot",
+		"file_show",
 		"message_send",
 		"message_wait",
 		"request_secret",
@@ -86,7 +87,6 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"session_read",
 		"session_update",
 		"turn_cancel",
-		"turn_show",
 	}
 	var got []string
 	for _, tool := range a.tools {
@@ -180,13 +180,13 @@ func TestTurnShowPublicCommandAndReplay(t *testing.T) {
 
 	// No active turn: rejected as not_found.
 	payload, _ := proto.Marshal(&apppb.ShowTurnFiles{Session: sidA, Paths: []string{"report.txt"}})
-	_, err := cl.CommandResult(ctx, [16]byte{1}, turnShowCommand, payload)
+	_, err := cl.CommandResult(ctx, [16]byte{1}, fileShowCommand, payload)
 	var rej *state.Rejection
 	if !errors.As(err, &rej) || rej.Code != "not_found" {
-		t.Fatalf("inactive turn.show err = %v, want not_found rejection", err)
+		t.Fatalf("inactive file.show err = %v, want not_found rejection", err)
 	}
 
-	// Start a turn so it is active, then call turn.show and replay with the same command key.
+	// Start a turn so it is active, then call file.show and replay with the same command key.
 	f.must("session.send", &apppb.SendMessage{SessionId: sidA, Text: "go"})
 	<-f.agent.started
 	defer func() {
@@ -195,16 +195,16 @@ func TestTurnShowPublicCommandAndReplay(t *testing.T) {
 	}()
 
 	cmdID := [16]byte{2}
-	first, err := cl.CommandResult(ctx, cmdID, turnShowCommand, payload)
+	first, err := cl.CommandResult(ctx, cmdID, fileShowCommand, payload)
 	if err != nil {
-		t.Fatalf("turn.show: %v", err)
+		t.Fatalf("file.show: %v", err)
 	}
-	second, err := cl.CommandResult(ctx, cmdID, turnShowCommand, payload)
+	second, err := cl.CommandResult(ctx, cmdID, fileShowCommand, payload)
 	if err != nil {
-		t.Fatalf("turn.show replay: %v", err)
+		t.Fatalf("file.show replay: %v", err)
 	}
 	if !bytes.Equal(first, second) {
-		t.Fatalf("turn.show replay mismatch")
+		t.Fatalf("file.show replay mismatch")
 	}
 	var res apppb.ShownTurnFiles
 	if err := proto.Unmarshal(first, &res); err != nil {
@@ -219,7 +219,7 @@ func TestTurnShowPublicCommandAndReplay(t *testing.T) {
 
 	// Non-device member/node peer is refused.
 	if _, err := (turnShower{f.app}).Query(ctx, keywire.Peer{Role: keywire.RoleOwner}, payload); !errors.As(err, &rej) || rej.Code != "forbidden" {
-		t.Fatalf("non-device turn.show err = %v, want forbidden", err)
+		t.Fatalf("non-device file.show err = %v, want forbidden", err)
 	}
 }
 

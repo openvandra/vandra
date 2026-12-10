@@ -33,7 +33,7 @@ func TestAnAgentShowsTheUserItsFiles(t *testing.T) {
 		}
 	}
 
-	got := f.call(sidA, "turn_show", map[string]any{"paths": []string{"rec.mp4", filepath.Join(dir, "shot.png"), "sheet.xlsx", "fake.png"}})
+	got := f.call(sidA, "file_show", map[string]any{"paths": []string{"rec.mp4", filepath.Join(dir, "shot.png"), "sheet.xlsx", "fake.png"}})
 	shown, _ := got["shown"].([]any)
 	if len(shown) != 4 {
 		t.Fatalf("shown: %v", got)
@@ -77,7 +77,7 @@ func TestAnAgentShowsTheUserItsFiles(t *testing.T) {
 	}
 	// Not a file at all: refused.
 	for _, path := range []string{"missing.mp4", dir, "/dev/null"} {
-		f.send(sidA, `call turn_show {"paths":["`+path+`"]}`)
+		f.send(sidA, `call file_show {"paths":["`+path+`"]}`)
 		f.waitIdle(sidA)
 		if said := f.said(sidA); !strings.Contains(said, "error:") {
 			t.Fatalf("%s: %q", path, said)
@@ -101,7 +101,7 @@ func readBlob(t *testing.T, f *fixture, name string) []byte {
 	return out.Bytes()
 }
 
-// Rerunning turn.show under the same command key (e.g. after saving r.Shown
+// Rerunning file.show under the same command key (e.g. after saving r.Shown
 // but before the command outcome was recorded) must return the saved result
 // without appending duplicate entries to the turn.
 func TestTurnShowIdempotentByCommandKey(t *testing.T) {
@@ -124,14 +124,14 @@ func TestTurnShowIdempotentByCommandKey(t *testing.T) {
 
 	first, err := f.app.showTurnPayload(f.ctx, peer, showKey, payload)
 	if err != nil {
-		t.Fatalf("first turn.show: %v", err)
+		t.Fatalf("first file.show: %v", err)
 	}
 	second, err := f.app.showTurnPayload(f.ctx, peer, showKey, payload)
 	if err != nil {
-		t.Fatalf("rerun turn.show: %v", err)
+		t.Fatalf("rerun file.show: %v", err)
 	}
 	if !bytes.Equal(first, second) {
-		t.Fatalf("rerun turn.show result mismatch")
+		t.Fatalf("rerun file.show result mismatch")
 	}
 	f.app.mu.Lock()
 	shown := len(f.app.active[sidA].record.GetShown())
@@ -165,7 +165,7 @@ func TestTurnShowInternalIOErrorIsNotRejection(t *testing.T) {
 	peer := keywire.Peer{Role: keywire.RoleMember, Key: keywire.Key{56}}
 	_, err := f.app.showTurnPayload(f.ctx, peer, turnShowKey(peer.Key, [16]byte{8, 9}), payload)
 	if err == nil {
-		t.Fatal("expected internal I/O error from turn.show")
+		t.Fatal("expected internal I/O error from file.show")
 	}
 	var rej *state.Rejection
 	if errors.As(err, &rej) {

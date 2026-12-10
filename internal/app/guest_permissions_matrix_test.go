@@ -293,7 +293,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 
 	// 4. EVERY disallowed command across the entire public contract is refused to MANAGE guest!
 	refusedCommands := []string{
-		deliverCommand, waitCommand, turnShowCommand,
+		deliverCommand, waitCommand, fileShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
 		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,

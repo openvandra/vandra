@@ -37,5 +37,5 @@ export async function showTurnFiles(
   paths: string[],
 ): Promise<ShownTurnFile[]> {
   const args = toBinary(ShowTurnFilesSchema, create(ShowTurnFilesSchema, { session, paths }));
-  return fromBinary(ShownTurnFilesSchema, await commandResult(client, "turn.show", args)).shown;
+  return fromBinary(ShownTurnFilesSchema, await commandResult(client, "file.show", args)).shown;
 }

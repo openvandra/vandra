@@ -74,8 +74,8 @@ test("names an image read from a file by the file's name", () => {
 
 test("names an image an agent showed by its own name, not the tool's", () => {
   const shown = { ...image("a"), name: "order-list.png" };
-  expect(imageAlt({ image: shown, n: 2, of: 3, tool: "turn_show" })).toBe("order-list.png");
-  expect(imageAlt({ image: image("a"), n: 1, of: 1, tool: "turn_show" })).toBe("turn_show");
+  expect(imageAlt({ image: shown, n: 2, of: 3, tool: "file_show" })).toBe("order-list.png");
+  expect(imageAlt({ image: image("a"), n: 1, of: 1, tool: "file_show" })).toBe("file_show");
 });
 
 test("lists the pictures an agent showed, by their names, after its read ones", () => {
@@ -91,7 +91,7 @@ test("lists the pictures an agent showed, by their names, after its read ones", 
         { ...tool("c1", "/tmp/order-list.png", [image("r")]), toolKind: ToolKind.READ } as Entry,
         {
           ...tool("c2", "", []),
-          tool: "mcp__vandra__turn_show",
+          tool: "mcp__vandra__file_show",
           result: { error: false, output: shown, truncated: false, images: [] },
         } as Entry,
       ],
