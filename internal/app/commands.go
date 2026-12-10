@@ -108,10 +108,42 @@ func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
 		m.Id = uri.NewID().String()
 	}
 	parent := m.GetParent()
+	var parentDepth uint32
+	var parentLimit apppb.PermissionRisk
 	if parent != "" {
-		p, err := uri.Parse(parent)
-		if err != nil || p.Kind != uri.KindSession {
-			return invalid("parent must be a session URI")
+		if m.GetNativeTerminal() {
+			return invalid("a native terminal session cannot have a parent")
+		}
+		if strings.TrimSpace(m.GetPrompt()) == "" {
+			return invalid("a parented session requires a prompt")
+		}
+		p, here, err := a.sessionOn(parent)
+		if err != nil {
+			return err
+		}
+		if !here {
+			return &state.Rejection{Code: "unsupported", Message: "parent must be a session on this Node"}
+		}
+		if p.Session.String() == m.GetId() {
+			return invalid("a session cannot be its own parent")
+		}
+		parentSess, err := loadSession(c.Tx, p.Session.String())
+		if err != nil {
+			return err
+		}
+		if parentSess.GetDepth() >= maxDepth {
+			return &state.Rejection{Code: "too_deep", Message: "a session started by another cannot start more"}
+		}
+		parentAgent := a.agent(parentSess.GetAgent())
+		if parentAgent == nil {
+			return &state.Rejection{Code: "unavailable", Message: "agent " + parentSess.GetAgent() + " is not available on this Node"}
+		}
+		parentDepth = parentSess.GetDepth()
+		parentLimit = capLimit(risk(parentAgent, parentSess.GetPermission()))
+		if m.GetPermission() == "" && m.GetAgent() != "" {
+			if childAgent := a.agent(m.GetAgent()); childAgent != nil {
+				m.Permission = startLevel(childAgent, parentLimit)
+			}
 		}
 	}
 	if m.GetPrompt() != "" && m.GetNativeTerminal() {
@@ -120,10 +152,26 @@ func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
 	if err := a.createChild(c.Tx, m, parent); err != nil {
 		return err
 	}
+	if parent != "" {
+		s, err := loadSession(c.Tx, m.GetId())
+		if err != nil {
+			return err
+		}
+		if risk(a.agent(s.GetAgent()), s.GetPermission()) > parentLimit {
+			return &state.Rejection{Code: "forbidden", Message: "a started session runs at no riskier a level than its starter's"}
+		}
+		s.Depth = parentDepth + 1
+		if err := saveSession(c.Tx, s); err != nil {
+			return err
+		}
+	}
 	if m.GetPrompt() != "" {
 		if err := a.sendOwn(c.Tx, c.Peer, &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt()}); err != nil {
 			return err
 		}
+	}
+	if parent != "" {
+		a.children.note(parent, m.GetId())
 	}
 	out, err := proto.Marshal(&apppb.CreatedSession{Id: m.GetId(), Uri: a.sessionURI(m.GetId())})
 	if err != nil {

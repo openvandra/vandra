@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -70,24 +71,99 @@ func TestSessionUnarchiveRestoresSession(t *testing.T) {
 
 func TestSessionCreateWithParentAndPrompt(t *testing.T) {
 	f := newFixture(t)
-	create(f)
+	dir := f.t.TempDir()
+	// Create root parent at the lowest permission level ("ask").
+	f.must("session.create", &apppb.CreateSession{
+		Id:         sid,
+		Agent:      "gate",
+		Cwd:        dir,
+		Permission: "ask",
+	})
 	parentURI := f.app.sessionURI(sid)
+
+	// Parent without prompt is refused.
+	f.reject("invalid", "session.create", &apppb.CreateSession{
+		Agent:  "gate",
+		Cwd:    dir,
+		Parent: parentURI,
+	})
+	// Malformed parent URI is refused.
+	f.reject("invalid", "session.create", &apppb.CreateSession{
+		Agent:  "gate",
+		Cwd:    dir,
+		Parent: "not-a-uri",
+		Prompt: "hi",
+	})
+	// Non-existent local parent is refused.
+	f.reject("not_found", "session.create", &apppb.CreateSession{
+		Agent:  "gate",
+		Cwd:    dir,
+		Parent: f.app.sessionURI("missingaaaaaaaaaaaaaaaaaaa"),
+		Prompt: "hi",
+	})
+	// Parent on another Node is refused.
+	net, _ := f.app.self()
+	otherNode := uri.ID{9}
+	otherNodeParent := uri.URI{Kind: uri.KindSession, Network: uri.Network(net), Node: otherNode, Session: uri.NewID()}.String()
+	f.reject("unsupported", "session.create", &apppb.CreateSession{
+		Agent:  "gate",
+		Cwd:    dir,
+		Parent: otherNodeParent,
+		Prompt: "hi",
+	})
+	// Parent in another Network is refused.
+	otherNetParent := uri.URI{Kind: uri.KindSession, Network: uri.Network{8}, Node: uri.ID{1}, Session: uri.NewID()}.String()
+	f.reject("invalid", "session.create", &apppb.CreateSession{
+		Agent:  "gate",
+		Cwd:    dir,
+		Parent: otherNetParent,
+		Prompt: "hi",
+	})
+	// Permission riskier than parent's is refused.
+	f.reject("forbidden", "session.create", &apppb.CreateSession{
+		Agent:      "gate",
+		Cwd:        dir,
+		Parent:     parentURI,
+		Permission: "full",
+		Prompt:     "hi",
+	})
+
+	// Valid child at depth 1 inherits parent's cap and increments depth.
 	f.must("session.create", &apppb.CreateSession{
 		Id:     otherSid,
 		Agent:  "gate",
-		Cwd:    f.t.TempDir(),
+		Cwd:    dir,
 		Parent: parentURI,
 		Prompt: "initial prompt",
 	})
-	if got := f.session(otherSid).GetParent(); got != parentURI {
-		t.Fatalf("parent = %q, want %q", got, parentURI)
+	child := f.session(otherSid)
+	if child.GetParent() != parentURI || child.GetDepth() != 1 || child.GetPermission() != "ask" || !child.GetUserSent() {
+		t.Fatalf("child = %+v, want parent=%q depth=1 permission=ask user_sent=true", child, parentURI)
 	}
 	f.started("initial prompt")
 	f.agent.release <- nil
 	f.waitIdle(otherSid)
-	f.reject("invalid", "session.create", &apppb.CreateSession{
+
+	// Valid grandchild at depth 2 succeeds, but depth 3 (parent.Depth >= maxDepth) is refused.
+	grandchildID := "grandchildaaaaaaaaaaaaaaaa"
+	f.must("session.create", &apppb.CreateSession{
+		Id:     grandchildID,
 		Agent:  "gate",
-		Cwd:    f.t.TempDir(),
-		Parent: "not-a-uri",
+		Cwd:    dir,
+		Parent: f.app.sessionURI(otherSid),
+		Prompt: "grandchild prompt",
+	})
+	if got := f.session(grandchildID).GetDepth(); got != 2 {
+		t.Fatalf("grandchild depth = %d, want 2", got)
+	}
+	f.started("grandchild prompt")
+	f.agent.release <- nil
+	f.waitIdle(grandchildID)
+
+	f.reject("too_deep", "session.create", &apppb.CreateSession{
+		Agent:  "gate",
+		Cwd:    dir,
+		Parent: f.app.sessionURI(grandchildID),
+		Prompt: "too deep",
 	})
 }
