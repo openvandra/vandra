@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 type recoveringGate struct {
@@ -44,7 +45,7 @@ func TestEarlierWorkWaitsWithoutAFailureAndStopCancels(t *testing.T) {
 	g, attempts := recoveryFixture(t, ErrEarlierWork, 10000)
 	g.must("session.send", send("cancel waiting"))
 	g.eventually("waiting", func() bool { return attempts.Load() > 0 })
-	g.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	g.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	g.waitIdle(sid)
 	if g.session(sid).GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_CANCELLED {
 		t.Fatal("waiting turn was not cancelled")
@@ -90,7 +91,7 @@ func TestARemovedListedModelNeedsAChoice(t *testing.T) {
 	if s.GetLastTurn().GetCode() != "model_unavailable" || s.GetModel() != "old-model" || len(f.agent.providers) != 0 {
 		t.Fatalf("model silently changed or ran: %v", s)
 	}
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "new-model"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String("new-model"), Effort: proto.String("")})
 	f.must("session.send", send("chosen"))
 	f.started("chosen")
 	f.agent.release <- nil
@@ -102,7 +103,7 @@ func TestARemovedListedModelNeedsAChoice(t *testing.T) {
 func TestOfflineBridgeNeedsAChoice(t *testing.T) {
 	one, _, oneNodes, twoNodes := bridgeNodes(t)
 	id, _ := bridgeTo(t, one, twoNodes.self, "gate", "")
-	one.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: id})
+	one.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(id), Model: proto.String(""), Effort: proto.String("")})
 	oneNodes.setDown(true)
 	one.must("session.send", &apppb.SendMessage{SessionId: sidA, Text: "offline"})
 	one.waitIdle(sidA)

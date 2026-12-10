@@ -25,27 +25,25 @@ const (
 
 func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
-		"session.create":         peerHandler(a.createFromDevice),
+		"session.create":         a.createSessionCmd,
 		"session.send":           peerHandler(a.sendOwn),
 		"session.compact":        handler(a.compact),
-		"session.cancel":         handler(a.cancel),
-		"session.stop":           handler(a.stopProcess),
-		"session.start":          handler(a.startProcess),
+		"turn.cancel":            handler(a.cancel),
+		"process.stop":           handler(a.stopProcess),
+		"process.start":          handler(a.startProcess),
 		"session.rewind":         handler(a.rewind),
 		"session.retry":          handler(a.retrySession),
 		"session.resumeAtReset":  handler(a.resumeAtReset),
 		"request.answer":         a.answerRequest,
 		"session.takeOver":       handler(a.takeOver),
 		"history.refresh":        handler(a.refreshHistory),
-		"session.permission":     handler(a.setPermission),
-		"session.model":          handler(a.setModel),
-		"session.router":         peerHandler(a.setRouter),
+		"session.update":         peerHandler(a.updateSessionCmd),
 		"router.save":            peerHandler(a.saveRouter),
-		"session.unqueue":        handler(a.unqueue),
-		"session.editQueued":     handler(a.editQueued),
-		"session.reorderQueue":   handler(a.reorderQueue),
-		"session.rename":         handler(a.rename),
+		"queue.remove":           handler(a.unqueue),
+		"queue.edit":             handler(a.editQueued),
+		"queue.reorder":          handler(a.reorderQueue),
 		"session.archive":        handler(a.archive),
+		"session.unarchive":      handler(a.unarchive),
 		"shown.prepare":          handler(a.prepareShown),
 		"voice.save":             peerHandler(a.saveVoice),
 		"voice.remove":           peerHandler(a.removeVoice),
@@ -100,11 +98,40 @@ func peerHandler[M any, PM interface {
 
 func invalid(msg string) error { return &state.Rejection{Code: "invalid", Message: msg} }
 
-func (a *App) createFromDevice(tx state.Tx, peer keywire.Peer, m *apppb.CreateSession) error {
-	if m.GetNativeTerminal() && !a.terminalDevice(peer) {
+func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
+	m := &apppb.CreateSession{}
+	if err := proto.Unmarshal(c.Payload, m); err != nil {
+		return invalid("malformed payload")
+	}
+	if m.GetNativeTerminal() && !a.terminalDevice(c.Peer) {
 		return terminalForbidden()
 	}
-	return a.create(tx, m)
+	if m.GetId() == "" {
+		m.Id = uri.NewID().String()
+	}
+	parent := m.GetParent()
+	if parent != "" {
+		p, err := uri.Parse(parent)
+		if err != nil || p.Kind != uri.KindSession {
+			return invalid("parent must be a session URI")
+		}
+	}
+	if m.GetPrompt() != "" && m.GetNativeTerminal() {
+		return invalid("use terminal_prompt for native terminal sessions")
+	}
+	if err := a.createChild(c.Tx, m, parent); err != nil {
+		return err
+	}
+	if m.GetPrompt() != "" {
+		if err := a.sendOwn(c.Tx, c.Peer, &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt()}); err != nil {
+			return err
+		}
+	}
+	out, err := proto.Marshal(&apppb.CreatedSession{Id: m.GetId(), Uri: a.sessionURI(m.GetId())})
+	if err != nil {
+		return err
+	}
+	return setCallResult(c, out)
 }
 
 func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {

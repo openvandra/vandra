@@ -13,8 +13,8 @@ const listSchema = `{"type":"object","properties":{
 "query":{"type":"string"}},"additionalProperties":false}`
 
 const sendDescription = `Send a message to another session, given its uri from session_list. The session's agent sees it with its next turn, or starts one if idle.
-reply: true when you need an answer: what its agent says last in that turn is returned to you as the reply. It waits up to wait_seconds (default 120, at most 3600); if the reply has not come by then, status is "working": carry on, and the reply reaches you later as a message, or call session_wait.
-Do not ask a session someone is working in about something unrelated to its work. To get another model's opinion, use session_start instead of borrowing a session.
+reply: true when you need an answer: what its agent says last in that turn is returned to you as the reply. It waits up to wait_seconds (default 120, at most 3600); if the reply has not come by then, status is "working": carry on, and the reply reaches you later as a message, or call message_wait.
+Do not ask a session someone is working in about something unrelated to its work. To get another model's opinion, use session_create instead of borrowing a session.
 The result names the session it reached (title, project, agent, node): check it is the one you meant.
 Status: "delivered", "working" (asked, no reply yet), "replied", "queued" (its machine is unreachable; it is tried again for a day), "refused" or "failed" (with error).`
 
@@ -32,7 +32,7 @@ const waitSchema = `{"type":"object","properties":{
 "messages":{"type":"array","items":{"type":"string"}},
 "timeout_seconds":{"type":"number","minimum":0,"maximum":3600}},"required":["timeout_seconds"],"additionalProperties":false}`
 
-const startDescription = `Start a new session and send it prompt: like session_send with reply, it waits up to wait_seconds (default 120) for the answer, which is what the new session says last in its first turn.
+const startDescription = `Start a new session and send it prompt: like message_send with reply, it waits up to wait_seconds (default 120) for the answer, which is what the new session says last in its first turn.
 Use it when the user wants another agent or model's view, or a separate piece of work done; do not borrow a session someone else is working in for that.
 When the user asks for another kind of agent, another model or provider, or a session on another machine, use this, not a subagent tool of your own nor that agent's command line run in a shell: a session started here is one the user sees, follows and can take over.
 A <vandra-start uri="…" …/> tag in the user's message names a session to start: pass its uri as agent, and its provider, model, effort and cwd as they are, and omit node; the other attributes only describe it. Write the prompt yourself from what the user asked of it. The result's ref is how to mention the new session to the user.
@@ -41,7 +41,7 @@ agent: the kind of agent (here %s; default the user's choice for started session
 from: a session uri on that machine to continue from, as a copy: your own to fork your conversation; its agent and directory are used. Without it, the session starts fresh in cwd (default your own directory here, or that machine's directory for sessions outside projects).
 permission: one of that agent's level ids, as listed with it above, only if the user named one, else omit: it then runs at the level nearest yours, its riskiest that is not riskier than yours. Do not pass a lower one to be careful: what a lower level cannot do on its own it asks the user for, and the user follows the work in that session anyway. Never riskier than yours.
 child: true (default) keeps it under your session, where the user sees it and you can stop and change it; false makes it a session of its own, which you can stop or change only as the user allows.
-A session you started can start one more, no deeper. To ask a child more of the same work, such as a review again after changes, send it with session_send rather than starting another. Once a child has done what you started it for and you need nothing more of it, archive it with session_archive.`
+A session you started can start one more, no deeper. To ask a child more of the same work, such as a review again after changes, send it with message_send rather than starting another. Once a child has done what you started it for and you need nothing more of it, archive it with session_archive.`
 
 const startSchema = `{"type":"object","properties":{
 "prompt":{"type":"string"},
@@ -74,12 +74,12 @@ const updateSchema = `{"type":"object","properties":{
 
 const stopDescription = `Stop the running turn of a session. One you started (or one it started) stops at once; any other only once the user allows it when asked, so stop one only when the user asked you to. Returns its previous status.`
 
-const archiveDescription = `Archive a session: take it, and the sessions it started, out of the user's lists, keeping it whole, to be found and reopened. Archive a child you started once you need nothing more of it, so it does not stay in the user's lists. One you started (or one it started) is archived at once; any other only once the user allows it when asked, so archive one only when the user asked you to. A session that is working is not archived: stop it first with session_stop if you mean to.`
+const archiveDescription = `Archive a session: take it, and the sessions it started, out of the user's lists, keeping it whole, to be found and reopened. Archive a child you started once you need nothing more of it, so it does not stay in the user's lists. One you started (or one it started) is archived at once; any other only once the user allows it when asked, so archive one only when the user asked you to. A session that is working is not archived: stop it first with turn_cancel if you mean to.`
 
 const stopSchema = `{"type":"object","properties":{
 "session":{"type":"string","description":"session uri"}},"required":["session"],"additionalProperties":false}`
 
-const readDescription = `Read another session's conversation, given its uri: the uri of a <vandra-ref uri="…" …/> tag or vandra:// link the user gives you, or a uri from session_list. A tag's other attributes are what the session was called when it was written, not what it holds now. Use it when the user links a session or asks about another conversation. It only reads: the other session is not told; use session_send to message it.
+const readDescription = `Read another session's conversation, given its uri: the uri of a <vandra-ref uri="…" …/> tag or vandra:// link the user gives you, or a uri from session_list. A tag's other attributes are what the session was called when it was written, not what it holds now. Use it when the user links a session or asks about another conversation. It only reads: the other session is not told; use message_send to message it.
 Returns its title, project, agent and node, its ref (paste it unchanged to mention the session to the user), and its latest turns (user, assistant, tool calls and results, long ones cut) in order. If there is more, pass the returned before to read the turns just earlier. limit: transcript items read per call (default 40, at most 200).`
 
 const readSchema = `{"type":"object","properties":{

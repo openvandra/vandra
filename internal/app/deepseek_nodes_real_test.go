@@ -25,8 +25,8 @@ func TestRealDeepSeekSessionsWorkAcrossNodes(t *testing.T) {
 	// Asked across: the answer comes back, and the far session is told
 	// where the ask came from.
 	farTurns := two.Session(far).GetTurns()
-	from := one.ask(asker, find+" Ask it with session_send and reply true: What release name were you told? Answer with the name only. Then reply with exactly its answer.")
-	one.mustCall(asker, from, "session_list", "session_send")
+	from := one.ask(asker, find+" Ask it with message_send and reply true: What release name were you told? Answer with the name only. Then reply with exactly its answer.")
+	one.mustCall(asker, from, "session_list", "message_send")
 	if got := one.said(asker, from); !strings.Contains(got, "KIWI42") {
 		t.Fatalf("asked across and said %q", got)
 	}
@@ -52,9 +52,9 @@ func TestRealDeepSeekSessionsWorkAcrossNodes(t *testing.T) {
 	// started it, renamed there at once.
 	const starter = "sessionstartertwoaaaaaaaaa"
 	two.create("codex", starter)
-	from = two.ask(starter, "Use session_start with node one and agent claude to start one session there, prompt: Reply with the single word FARREADY. "+
+	from = two.ask(starter, "Use session_create with node one and agent claude to start one session there, prompt: Reply with the single word FARREADY. "+
 		"Then rename that new session to Child on one with session_update. Then reply with exactly what the new session said.")
-	two.mustCall(starter, from, "session_start", "session_update")
+	two.mustCall(starter, from, "session_create", "session_update")
 	if got := two.said(starter, from); !strings.Contains(got, "FARREADY") {
 		t.Fatalf("started across and said %q", got)
 	}
@@ -71,8 +71,8 @@ func TestRealDeepSeekSessionsWorkAcrossNodes(t *testing.T) {
 	// Out of reach: the message waits, and is delivered once the other
 	// Node is back.
 	one.SetDown(true)
-	from = one.ask(asker, find+" Send it, with session_send and no reply, the message: The review moved to Monday. Then reply with the status the tool returned.")
-	one.mustCall(asker, from, "session_send")
+	from = one.ask(asker, find+" Send it, with message_send and no reply, the message: The review moved to Monday. Then reply with the status the tool returned.")
+	one.mustCall(asker, from, "message_send")
 	var waiting *apppb.Message
 	for _, m := range one.sent(asker, apppb.MessageKind_MESSAGE_KIND_MESSAGE) {
 		waiting = m

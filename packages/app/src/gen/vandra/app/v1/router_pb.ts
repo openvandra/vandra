@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/router.proto.
  */
 export const file_vandra_app_v1_router: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3JvdXRlci5wcm90bxINdmFuZHJhLmFwcC52MSI8CgpSb3V0ZXJJbmZvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSFAoMY2FwYWJpbGl0aWVzGAMgAygJIjQKDlJvdXRlclNldHRpbmdzEg4KBnJvdXRlchgBIAEoCRISCgpjaGFuZ2VkX21zGAIgASgDIhwKClNhdmVSb3V0ZXISDgoGcm91dGVyGAEgASgJIi8KCVNldFJvdXRlchISCgpzZXNzaW9uX2lkGAEgASgJEg4KBnJvdXRlchgCIAEoCSIRCg9HZXRTaGFyZWRSb3V0ZXIiDwoNUm91dGVyQ2hhbmdlZEIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3JvdXRlci5wcm90bxINdmFuZHJhLmFwcC52MSI8CgpSb3V0ZXJJbmZvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSFAoMY2FwYWJpbGl0aWVzGAMgAygJIjQKDlJvdXRlclNldHRpbmdzEg4KBnJvdXRlchgBIAEoCRISCgpjaGFuZ2VkX21zGAIgASgDIhwKClNhdmVSb3V0ZXISDgoGcm91dGVyGAEgASgJIhEKD0dldFNoYXJlZFJvdXRlciIPCg1Sb3V0ZXJDaGFuZ2VkQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
 
 /**
  * Collection "routers" describes the configured processes on this Node.
@@ -85,30 +85,6 @@ export const SaveRouterSchema: GenMessage<SaveRouter> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_router, 2);
 
 /**
- * Command "session.router" sets an override. Empty follows the Network.
- *
- * @generated from message vandra.app.v1.SetRouter
- */
-export type SetRouter = Message<"vandra.app.v1.SetRouter"> & {
-  /**
-   * @generated from field: string session_id = 1;
-   */
-  sessionId: string;
-
-  /**
-   * @generated from field: string router = 2;
-   */
-  router: string;
-};
-
-/**
- * Describes the message vandra.app.v1.SetRouter.
- * Use `create(SetRouterSchema)` to create a new message.
- */
-export const SetRouterSchema: GenMessage<SetRouter> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_router, 3);
-
-/**
  * Only Network Nodes may query or announce shared router settings.
  *
  * @generated from message vandra.app.v1.GetSharedRouter
@@ -121,7 +97,7 @@ export type GetSharedRouter = Message<"vandra.app.v1.GetSharedRouter"> & {
  * Use `create(GetSharedRouterSchema)` to create a new message.
  */
 export const GetSharedRouterSchema: GenMessage<GetSharedRouter> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_router, 4);
+  messageDesc(file_vandra_app_v1_router, 3);
 
 /**
  * @generated from message vandra.app.v1.RouterChanged
@@ -134,5 +110,5 @@ export type RouterChanged = Message<"vandra.app.v1.RouterChanged"> & {
  * Use `create(RouterChangedSchema)` to create a new message.
  */
 export const RouterChangedSchema: GenMessage<RouterChanged> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_router, 5);
+  messageDesc(file_vandra_app_v1_router, 4);
 

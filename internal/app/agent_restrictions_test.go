@@ -11,6 +11,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func (f *fixture) restrict(allowed ...apppb.AgentUse) {
@@ -281,7 +282,7 @@ func TestASessionOnAProviderRunsWhatItsAgentsOwnAccountWouldNot(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	// Back on its own account, the same message is refused.
-	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	var rej *state.Rejection
 	if err := f.submitAs(&apppb.QueuedMessage{Text: "again", Messages: []string{"m2"}}); !errors.As(err, &rej) || rej.Code != "forbidden" {
 		t.Fatalf("on its own account: %v", err)

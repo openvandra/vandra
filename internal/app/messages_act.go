@@ -76,7 +76,7 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	c := starter{uri: m.GetCaller(), depth: m.GetDepth(), limit: capLimit(m.GetLimit()), agent: m.GetAgent(), approved: m.GetApproved()}
 	var out any
 	switch m.GetTool() {
-	case "session_start":
+	case "session_create":
 		var in startArgs
 		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {
 			return nil, invalid("arguments: " + err.Error())
@@ -100,7 +100,7 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			return nil, err
 		}
 		out = remoteStart{Session: a.sessionURI(id), Agent: agent}
-	case "session_stop":
+	case "turn_cancel":
 		var in stopArgs
 		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {
 			return nil, invalid("arguments: " + err.Error())

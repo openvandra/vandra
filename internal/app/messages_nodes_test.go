@@ -192,7 +192,7 @@ func TestNodeFixtureShutdownKeepsNetworksUntilAppsStop(t *testing.T) {
 func TestAskReachesASessionOnAnotherNode(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t)
 	b := two.app.sessionURI(sidB)
-	got := one.call(sidA, "session_send", map[string]any{"reply": true, "to": b, "text": "across?", "wait_seconds": 4})
+	got := one.call(sidA, "message_send", map[string]any{"reply": true, "to": b, "text": "across?", "wait_seconds": 4})
 	if got["status"] != "replied" || !strings.Contains(got["reply"].(string), "across?") {
 		t.Fatalf("ask: %v", got)
 	}
@@ -210,7 +210,7 @@ func TestAskReachesASessionOnAnotherNode(t *testing.T) {
 func TestAMessageWaitsForItsNode(t *testing.T) {
 	one, two, oneNodes, _ := newNodeFixtures(t)
 	oneNodes.setDown(true)
-	got := one.call(sidA, "session_send", map[string]any{"to": two.app.sessionURI(sidB), "text": "later"})
+	got := one.call(sidA, "message_send", map[string]any{"to": two.app.sessionURI(sidB), "text": "later"})
 	if got["status"] != "queued" {
 		t.Fatalf("send: %v", got)
 	}

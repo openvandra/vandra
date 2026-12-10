@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	deliverCommand = "messages.deliver"
+	deliverCommand = "message.send"
 	// expireAfter is how long a message waits for its Node to be reached.
 	expireAfter = 24 * time.Hour
 	// retryAfter is how long until an undelivered message is tried again.

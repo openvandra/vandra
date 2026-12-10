@@ -27,7 +27,7 @@ func TestATurnMarksWhenItsSessionLastStopped(t *testing.T) {
 	if got := f.session(sid).GetStoppedMs(); got != first {
 		t.Fatalf("stopped moved to %d while a turn runs", got)
 	}
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if got := f.session(sid).GetStoppedMs(); got < f.session(sid).GetActiveMs() {
 		t.Fatalf("a cancelled turn did not mark it stopped: %d", got)

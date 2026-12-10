@@ -383,7 +383,7 @@ func TestExitGuestPermissionsOnTransport(t *testing.T) {
 		t.Fatal("host connection missing")
 	}
 	reverse, _ := state.NewClient(hostConn, state.ClientOptions{RequestTimeout: time.Second})
-	_, err = reverse.Query(f.ctx, "sessions.list", nil)
+	_, err = reverse.Query(f.ctx, "session.list", nil)
 	mustRefuseExit(t, err)
 }
 

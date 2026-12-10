@@ -597,14 +597,14 @@ func TestCancelRunningTurn(t *testing.T) {
 	create(f)
 	f.must("session.send", send("hello"))
 	f.started("hello")
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	equal(t, f.items(sid), "user:hello")
 	equal(t, f.live(sid))
 	if got := f.lastTurn(sid); got != "TURN_STATUS_CANCELLED" {
 		t.Fatalf("last turn %s", got)
 	}
-	f.reject("not_running", "session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.reject("not_running", "turn.cancel", &apppb.CancelTurn{SessionId: sid})
 }
 
 func TestCancelBeforeDeliveryNeverReachesAgent(t *testing.T) {
@@ -612,7 +612,7 @@ func TestCancelBeforeDeliveryNeverReachesAgent(t *testing.T) {
 	f.stop()
 	create(f)
 	f.must("session.send", send("hello"))
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	if got := f.lastTurn(sid); got != "TURN_STATUS_CANCELLED" || f.starting(sid).GetText() != "" {
 		t.Fatalf("session %v", f.session(sid))
 	}
@@ -796,7 +796,7 @@ func TestAgentTitlesOnlyUnnamedSessions(t *testing.T) {
 	if got := f.session(sid).GetTitle(); got != "Fix login" {
 		t.Fatalf("title %q, want the agent's", got)
 	}
-	f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Title: proto.String("Mine")})
 	titleTurn(f, "again", "Other")
 	if got := f.session(sid).GetTitle(); got != "Mine" {
 		t.Fatalf("title %q, want the person's", got)
@@ -833,7 +833,7 @@ func TestCopiesKeepAPersonsNameProtected(t *testing.T) {
 			f := newFixture(t)
 			withPast(f)
 			f.must("session.create", &apppb.CreateSession{Id: sid, From: "gate:old"})
-			f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+			f.must("session.update", &apppb.UpdateSession{SessionId: sid, Title: proto.String("Mine")})
 			f.must("session.create", &apppb.CreateSession{Id: otherSid, Copy: sid, Title: title})
 			f.stop()
 			x := &index{}

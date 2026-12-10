@@ -51,7 +51,7 @@ func TestAFailedEndCommitIsRetriedAfterStop(t *testing.T) {
 	create(f)
 	f.must("session.send", send("hello"))
 	f.started("hello")
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if !failing.failed.Load() {
 		t.Fatal("end commit was not rejected")
@@ -165,7 +165,7 @@ func TestAQueuedMessageStartsAfterAStoppedTurnsEndCommitIsRetried(t *testing.T) 
 	create(f)
 	f.must("session.send", send("hello"))
 	f.started("hello")
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.must("session.send", send("next"))
 	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_CANCELLING {
 		t.Fatalf("session before the agent finishes: %v", s)

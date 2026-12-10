@@ -4,21 +4,126 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 
 func (a *App) rename(tx state.Tx, m *apppb.RenameSession) error {
-	title := m.GetTitle()
-	if title == "" || len(title) > maxTitle || strings.TrimSpace(title) != title || strings.ContainsFunc(title, unicode.IsControl) {
-		return invalid("a title is 1 to 200 bytes on one line, without spaces at either end")
+	if err := validTitle(m.GetTitle()); err != nil {
+		return err
 	}
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
 	}
-	s.Title, s.Named = title, true
+	s.Title, s.Named = m.GetTitle(), true
+	if err := saveSession(tx, s); err != nil {
+		return err
+	}
+	return syncPastTitle(tx, s)
+}
+
+func validTitle(title string) error {
+	if title == "" || len(title) > maxTitle || strings.TrimSpace(title) != title || strings.ContainsFunc(title, unicode.IsControl) {
+		return invalid("a title is 1 to 200 bytes on one line, without spaces at either end")
+	}
+	return nil
+}
+
+func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSession) error {
+	s, err := loadSession(tx, m.GetSessionId())
+	if err != nil {
+		return err
+	}
+	if m.Title != nil {
+		if err := validTitle(m.GetTitle()); err != nil {
+			return err
+		}
+		s.Title, s.Named = m.GetTitle(), true
+	}
+	if m.Provider != nil || m.Model != nil || m.Effort != nil {
+		agent := a.agent(s.GetAgent())
+		if agent == nil {
+			return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
+		}
+		if _, terminal := as[TerminalAgent](agent); terminal || s.GetNativeTerminal() {
+			return invalid("choose the model in the native terminal")
+		}
+		provider, model, effort := s.GetProvider(), s.GetModel(), s.GetEffort()
+		if m.Provider != nil {
+			provider = m.GetProvider()
+		}
+		if m.Model != nil {
+			model = m.GetModel()
+		}
+		if m.Effort != nil {
+			effort = m.GetEffort()
+		}
+		if err := mayRunOwn(tx, s.GetAgent(), provider); err != nil {
+			return err
+		}
+		if err := a.chooseModel(tx, s, provider, model, effort); err != nil {
+			return err
+		}
+		if s.GetLastTurn().GetCode() == "provider_unavailable" || s.GetLastTurn().GetCode() == "model_unavailable" || s.GetLastTurn().GetCode() == "bridge_unavailable" {
+			s.LastTurn = nil
+		}
+	}
+	approveWaiting := false
+	if m.Permission != nil {
+		agent := a.agent(s.GetAgent())
+		if agent == nil {
+			return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
+		}
+		if m.GetPermissionRevision() != s.GetPermissionRevision() {
+			return &state.Rejection{Code: "stale", Message: "the permission changed since"}
+		}
+		if m.GetPermission() == "" {
+			return invalid("level must be set")
+		}
+		if err := choosePermission(s, agent, m.GetPermission()); err != nil {
+			return err
+		}
+		a.touch(s.GetId())
+		approveWaiting = m.GetPermission() == dangerous
+	}
+	if m.Router != nil {
+		if !device(peer) {
+			return &state.Rejection{Code: "forbidden", Message: "only Network devices choose routers"}
+		}
+		if err := cleanRouter(m.GetRouter()); err != nil {
+			return err
+		}
+		if m.GetRouter() != "" && m.GetRouter() != "manual" && a.Routers[m.GetRouter()] == nil {
+			return invalid("router unavailable on this Node")
+		}
+		s.Router = m.GetRouter()
+	}
+	if err := saveSession(tx, s); err != nil {
+		return err
+	}
+	if m.Title != nil {
+		if err := syncPastTitle(tx, s); err != nil {
+			return err
+		}
+	}
+	if approveWaiting {
+		return a.approveWaiting(tx, s.GetId())
+	}
+	return nil
+}
+
+func (a *App) unarchive(tx state.Tx, m *apppb.UnarchiveSession) error {
+	s, err := loadSession(tx, m.GetSessionId())
+	if err != nil {
+		return err
+	}
+	if !s.GetUnlisted() {
+		return nil
+	}
+	s.Unlisted = false
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}

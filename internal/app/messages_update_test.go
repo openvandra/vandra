@@ -33,7 +33,7 @@ func TestASessionChangesItselfButNeverToRiskier(t *testing.T) {
 		t.Fatalf("update: %v", got)
 	}
 	f.refusedTo(sidA, `call session_update {"permission":"full"}`, "forbidden", sidA)
-	f.must("session.permission", &apppb.SetPermission{SessionId: sidA, Level: "full", Revision: f.session(sidA).GetPermissionRevision()})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Permission: proto.String("full"), PermissionRevision: proto.Int64(f.session(sidA).GetPermissionRevision())})
 	if got := f.call(sidA, "session_update", map[string]any{"permission": "ask"}); got["permission"] != "ask" {
 		t.Fatalf("lowered: %v", got)
 	}
@@ -66,10 +66,10 @@ func (f *fixture) consent(id, call, option string) (*apppb.Request, string) {
 
 func TestASessionChangesWhatItDidNotStartOnlyAsTheUserLets(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	child := f.call(sidA, "session_start", map[string]any{"prompt": "go", "wait_seconds": 4})["session"].(string)
+	child := f.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})["session"].(string)
 	p, _ := uri.Parse(child)
 	cid := p.Session.String()
-	own := f.call(sidA, "session_start", map[string]any{"prompt": "go", "child": false, "wait_seconds": 4})["session"].(string)
+	own := f.call(sidA, "session_create", map[string]any{"prompt": "go", "child": false, "wait_seconds": 4})["session"].(string)
 
 	got := f.call(sidA, "session_update", map[string]any{"session": child, "title": "Reviewer"})
 	if got["title"] != "Reviewer" {
@@ -109,7 +109,7 @@ func TestASessionChangesWhatItDidNotStartOnlyAsTheUserLets(t *testing.T) {
 
 func TestTheNodesOwnRequestsAreNotAGuestsToAnswer(t *testing.T) {
 	g := &apppb.Grant{Session: sidA, Level: apppb.ShareLevel_SHARE_LEVEL_MANAGE}
-	r := &apppb.Request{SessionId: sidA, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "session_stop", Node: true}}}
+	r := &apppb.Request{SessionId: sidA, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "turn_cancel", Node: true}}}
 	if canAnswer(g, r, keywire.Peer{}) {
 		t.Fatal("a guest may answer the Node's request")
 	}

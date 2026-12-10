@@ -9,12 +9,16 @@ import {
   GrantSchema,
   type Guest,
   type Reach,
+  RenameSessionSchema,
   type Request,
   SessionSchema,
   SessionState,
+  SetModelSchema,
+  SetPermissionSchema,
   ShareCommandSchema,
   type SharedSession,
   ShareLevel,
+  UpdateSessionSchema,
 } from "@vandra/app";
 
 export const sameKey = (a: Uint8Array, b: Uint8Array) =>
@@ -107,16 +111,13 @@ export function wrapShareCommand(id: Uint8Array, command: Uint8Array) {
 
 const commands: Record<string, string> = {
   "session.send": "share.send",
-  "session.unqueue": "share.unqueue",
-  "session.editQueued": "share.editQueued",
-  "session.cancel": "share.cancel",
+  "queue.remove": "share.unqueue",
+  "queue.edit": "share.editQueued",
+  "turn.cancel": "share.cancel",
   "request.answer": "request.answer",
-  "session.model": "share.model",
-  "session.permission": "share.permission",
-  "session.rename": "share.rename",
   "session.compact": "share.compact",
   "session.archive": "share.archive",
-  "session.reorderQueue": "share.reorderQueue",
+  "queue.reorder": "share.reorderQueue",
 };
 const manage = new Set([
   "share.model",
@@ -130,14 +131,46 @@ const manage = new Set([
 export function guestCommands(client: Remote, id: Uint8Array, level: ShareLevel) {
   return new AppCommands({
     command: (name, payload = new Uint8Array()) => {
-      const mapped = commands[name];
+      let mapped = commands[name];
+      let inner = payload;
+      if (name === "session.update") {
+        const u = fromBinary(UpdateSessionSchema, payload);
+        if (u.title !== undefined) {
+          mapped = "share.rename";
+          inner = toBinary(
+            RenameSessionSchema,
+            create(RenameSessionSchema, { sessionId: u.sessionId, title: u.title }),
+          );
+        } else if (u.permission !== undefined) {
+          mapped = "share.permission";
+          inner = toBinary(
+            SetPermissionSchema,
+            create(SetPermissionSchema, {
+              sessionId: u.sessionId,
+              level: u.permission,
+              revision: u.permissionRevision ?? 0n,
+            }),
+          );
+        } else {
+          mapped = "share.model";
+          inner = toBinary(
+            SetModelSchema,
+            create(SetModelSchema, {
+              sessionId: u.sessionId,
+              provider: u.provider ?? "",
+              model: u.model ?? "",
+              effort: u.effort ?? "",
+            }),
+          );
+        }
+      }
       if (
         !mapped ||
         !guestActions(level).send ||
         (manage.has(mapped) && !guestActions(level).manage)
       )
         return Promise.resolve({ accepted: false, code: "forbidden", message: "" });
-      return client.command(mapped, wrapShareCommand(id, payload));
+      return client.command(mapped, wrapShareCommand(id, inner));
     },
     writeBlob: (_, data) =>
       guestActions(level).send

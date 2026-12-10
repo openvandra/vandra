@@ -197,7 +197,7 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	if _, err := restored.Query(ctx, "bridges.engines", nil); err != nil {
 		t.Fatalf("restored grant: %v", err)
 	}
-	if _, err := restored.Query(ctx, "sessions.list", nil); err == nil {
+	if _, err := restored.Query(ctx, "session.list", nil); err == nil {
 		t.Fatal("Exit exposed sessions")
 	}
 }

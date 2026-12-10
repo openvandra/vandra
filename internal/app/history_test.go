@@ -95,7 +95,7 @@ func TestArchivedSessionKeepsItsName(t *testing.T) {
 	f := newFixture(t)
 	cwd := withPast(f)
 	f.must("session.create", &apppb.CreateSession{Id: sid, From: "gate:old"})
-	f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Title: proto.String("Mine")})
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
 	if p := f.waitPast("gate:old", func(*apppb.PastSession) bool { return true }); p.GetTitle() != "Mine" {
 		t.Fatalf("archived entry titled %q", p.GetTitle())

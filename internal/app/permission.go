@@ -57,31 +57,6 @@ func choosePermission(s *apppb.Session, agent Agent, level string) error {
 	return nil
 }
 
-func (a *App) setPermission(tx state.Tx, m *apppb.SetPermission) error {
-	s, err := loadSession(tx, m.GetSessionId())
-	if err != nil {
-		return err
-	}
-	agent := a.agent(s.GetAgent())
-	if agent == nil {
-		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
-	}
-	if m.GetRevision() != s.GetPermissionRevision() {
-		return &state.Rejection{Code: "stale", Message: "the permission changed since"}
-	}
-	if m.GetLevel() == "" {
-		return invalid("level must be set")
-	}
-	if err := choosePermission(s, agent, m.GetLevel()); err != nil {
-		return err
-	}
-	a.touch(s.GetId())
-	if err := saveSession(tx, s); err != nil || m.GetLevel() != dangerous {
-		return err
-	}
-	return a.approveWaiting(tx, s.GetId())
-}
-
 // applied records that level, chosen at revision, is in force, unless a
 // later choice already is.
 func applied(s *apppb.Session, level string, revision int64, err error) {

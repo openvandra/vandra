@@ -117,8 +117,8 @@ func TestRealDeepSeekSessionsMessageEachOther(t *testing.T) {
 
 			// Message: delivered, and the idle session takes it in a turn of
 			// its own.
-			from = n.ask(asker, find+" Send it, with session_send and no reply, the message: Note that the meeting moved to Friday. Then reply with the single word sent.")
-			n.mustCall(asker, from, "session_send")
+			from = n.ask(asker, find+" Send it, with message_send and no reply, the message: Note that the meeting moved to Friday. Then reply with the single word sent.")
+			n.mustCall(asker, from, "message_send")
 			msgs := n.sent(asker, apppb.MessageKind_MESSAGE_KIND_MESSAGE)
 			if len(msgs) != 1 || !strings.HasSuffix(msgs[0].GetTo(), notes) {
 				t.Fatalf("messages %v", msgs)
@@ -132,8 +132,8 @@ func TestRealDeepSeekSessionsMessageEachOther(t *testing.T) {
 			}
 
 			// Ask: the answer comes back as the tool's result.
-			from = n.ask(asker, find+" Ask it with session_send and reply true: What release name were you told? Answer with the name only. Then reply with exactly its answer.")
-			n.mustCall(asker, from, "session_send")
+			from = n.ask(asker, find+" Ask it with message_send and reply true: What release name were you told? Answer with the name only. Then reply with exactly its answer.")
+			n.mustCall(asker, from, "message_send")
 			if got := n.said(asker, from); !strings.Contains(got, word) {
 				t.Fatalf("asked and said %q", got)
 			}
@@ -143,10 +143,10 @@ func TestRealDeepSeekSessionsMessageEachOther(t *testing.T) {
 			}
 
 			// Ask and wait: the answer is slow, so the asker waits for it with
-			// session_wait, and gets it there alone, not again as a message.
-			from = n.ask(asker, find+" Ask it with session_send, reply true and wait_seconds 1: Run the shell command `sleep 25 && echo wait-ok`, then answer with exactly what it printed. "+
-				"Its status will be working: then call session_wait with timeout_seconds 180 and reply with exactly its answer.")
-			n.mustCall(asker, from, "session_send", "session_wait")
+			// message_wait, and gets it there alone, not again as a message.
+			from = n.ask(asker, find+" Ask it with message_send, reply true and wait_seconds 1: Run the shell command `sleep 25 && echo wait-ok`, then answer with exactly what it printed. "+
+				"Its status will be working: then call message_wait with timeout_seconds 180 and reply with exactly its answer.")
+			n.mustCall(asker, from, "message_send", "message_wait")
 			if got := n.said(asker, from); !strings.Contains(got, "wait-ok") {
 				t.Fatalf("waited and said %q", got)
 			}
@@ -164,10 +164,10 @@ func TestRealDeepSeekSessionsMessageEachOther(t *testing.T) {
 			// Ask and go on: the answer comes later, as a message the idle
 			// asker takes in a turn of its own.
 			turns := n.Session(asker).GetTurns()
-			from = n.ask(asker, find+" Ask it with session_send, reply true and wait_seconds 1: Run the shell command `sleep 25 && echo late-ok`, then answer with exactly what it printed. "+
-				"Do not wait for the answer and do not call session_wait: reply with the single word asked. When its answer reaches you later, reply with exactly that answer.")
-			n.mustCall(asker, from, "session_send")
-			if slices.Contains(n.called(asker, from), "session_wait") {
+			from = n.ask(asker, find+" Ask it with message_send, reply true and wait_seconds 1: Run the shell command `sleep 25 && echo late-ok`, then answer with exactly what it printed. "+
+				"Do not wait for the answer and do not call message_wait: reply with the single word asked. When its answer reaches you later, reply with exactly that answer.")
+			n.mustCall(asker, from, "message_send")
+			if slices.Contains(n.called(asker, from), "message_wait") {
 				t.Fatal("waited when told not to")
 			}
 			n.until(4*time.Minute, "the late answer to reach the asker", func() bool {
@@ -194,9 +194,9 @@ func TestRealDeepSeekSessionsManageOthers(t *testing.T) {
 			otherTitle := fmt.Sprintf("Other %c", 'B'+i)
 			n.must("session.create", &apppb.CreateSession{Id: other, Agent: pair[1], Title: otherTitle, Cwd: t.TempDir(), Permission: fullAccess[pair[1]]})
 
-			from := n.ask(parent, fmt.Sprintf("Start one %s session with session_start, prompt: Reply with the single word READY. "+
+			from := n.ask(parent, fmt.Sprintf("Start one %s session with session_create, prompt: Reply with the single word READY. "+
 				"Then rename that new session to Renamed child with session_update. Then reply with the single word done.", pair[1]))
-			n.mustCall(parent, from, "session_start", "session_update")
+			n.mustCall(parent, from, "session_create", "session_update")
 			var child *apppb.Session
 			for _, s := range n.Sessions() {
 				if strings.HasSuffix(s.GetParent(), parent) {
@@ -209,17 +209,17 @@ func TestRealDeepSeekSessionsManageOthers(t *testing.T) {
 			cid := child.GetId()
 
 			// Stopped at once: it is the parent's own child.
-			n.ask(parent, "Send the session you started, with session_send and no reply, the message: Run the shell command `sleep 300`, then reply done. Then reply with the single word sent.")
+			n.ask(parent, "Send the session you started, with message_send and no reply, the message: Run the shell command `sleep 300`, then reply done. Then reply with the single word sent.")
 			n.until(2*time.Minute, "the child to run its command", func() bool { return n.state(cid) == apppb.SessionState_SESSION_STATE_RUNNING })
 			if st := n.state(cid); st != apppb.SessionState_SESSION_STATE_RUNNING {
 				t.Fatalf("the child is %v before it is stopped", st)
 			}
-			from = n.ask(parent, "Stop the running turn of the session you started with session_stop. Then reply with the single word stopped.")
-			n.mustCall(parent, from, "session_stop")
+			from = n.ask(parent, "Stop the running turn of the session you started with turn_cancel. Then reply with the single word stopped.")
+			n.mustCall(parent, from, "turn_cancel")
 			n.until(time.Minute, "the child to stop", func() bool { return n.state(cid) == apppb.SessionState_SESSION_STATE_IDLE })
 			if st := n.Session(cid).GetLastTurn().GetStatus(); st != apppb.TurnStatus_TURN_STATUS_CANCELLED {
 				t.Fatalf("stopped child ended %v after %d turns; the parent said %q, its stop returned %q; the child said %q",
-					st, n.Session(cid).GetTurns(), n.said(parent, from), n.results(parent, from, "session_stop"), n.said(cid, 0))
+					st, n.Session(cid).GetTurns(), n.said(parent, from), n.results(parent, from, "turn_cancel"), n.said(cid, 0))
 			}
 
 			// Archived at once: out of the lists, kept.

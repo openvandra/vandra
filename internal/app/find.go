@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	searchQuery = "search"
+	searchQuery = "session.search"
 	// indexEvery is how often the agents' files are looked at again
 	// without being asked to.
 	indexEvery = 15 * time.Second

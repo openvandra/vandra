@@ -102,7 +102,7 @@ func BenchmarkEnqueue(b *testing.B) {
 		if n++; n == maxQueued {
 			b.StopTimer()
 			for _, q := range benchQueue(b, srv) {
-				run(b, srv, a, "session.unqueue", &apppb.Unqueue{SessionId: sid, Id: q.GetId()})
+				run(b, srv, a, "queue.remove", &apppb.Unqueue{SessionId: sid, Id: q.GetId()})
 			}
 			n = 0
 			b.StartTimer()

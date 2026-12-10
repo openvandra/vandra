@@ -13,7 +13,7 @@ func TestATurnMarksWhenItsSessionWasLastActive(t *testing.T) {
 		t.Fatalf("active before any turn: %d", got)
 	}
 	before := time.Now().UnixMilli()
-	got := f.call(sidA, "session_send", map[string]any{"to": f.app.sessionURI(sidB), "text": "fyi"})
+	got := f.call(sidA, "message_send", map[string]any{"to": f.app.sessionURI(sidB), "text": "fyi"})
 	if got["status"] != "delivered" {
 		t.Fatalf("send: %v", got)
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // scopedAccountEngine gives the synthetic engine a Claude account's capability.
@@ -54,7 +55,7 @@ func TestBridgeChoiceSurvivesAnAccountBecomingShared(t *testing.T) {
 			t.Fatalf("account not offered, shared=%v", shared)
 		}
 		id, _ := bridgeTo(t, one, twoNodes.self, "claude", account)
-		one.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: id, Model: "opus"})
+		one.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(id), Model: proto.String("opus"), Effort: proto.String("")})
 		if s := one.session(sidA); s.GetProvider() != id || s.GetModel() != "opus" {
 			t.Fatalf("choice did not stick: %v", s)
 		}

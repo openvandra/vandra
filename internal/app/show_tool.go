@@ -43,7 +43,7 @@ var showDescription = fmt.Sprintf("Show the user files of this machine in the co
 const showSchema = `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8,"description":"The files to show, in order."}},"required":["paths"]}`
 
 func (a *App) offerShow() {
-	a.offer(Tool{Name: "show_files", Description: showDescription, Schema: json.RawMessage(showSchema)}, a.showTool)
+	a.offer(Tool{Name: "turn_show", Description: showDescription, Schema: json.RawMessage(showSchema)}, a.showTool)
 }
 
 // shownFile is how the tool tells of a file it showed: the agent reads

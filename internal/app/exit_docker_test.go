@@ -307,7 +307,7 @@ func TestExitDevice(t *testing.T) {
 				fmt.Println("exit: revoked turn ended")
 				return
 			}
-			b, err := cl.Query(ctx, "sessions.read", read)
+			b, err := cl.Query(ctx, "session.read", read)
 			if err != nil {
 				t.Fatal(err)
 			}

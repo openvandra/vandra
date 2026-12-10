@@ -6,6 +6,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // A session through an Exit chooses only among the ids the Exit offers:
@@ -18,12 +19,12 @@ func TestExitSessionChoosesOnlyOfferedModels(t *testing.T) {
 	if asking.app.cachedExitEngines(asking.ctx, p.ExitId) == nil {
 		t.Fatal("the Exit's offer was not listed")
 	}
-	asking.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-not-offered"})
-	asking.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-x"})
+	asking.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String("claude-not-offered"), Effort: proto.String("")})
+	asking.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String("claude-x"), Effort: proto.String("")})
 	if s := asking.session(sidA); s.GetModel() != "claude-x" || s.GetCustomModel() {
 		t.Fatalf("session runs %q, custom %v", s.GetModel(), s.GetCustomModel())
 	}
-	asking.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id})
+	asking.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String(""), Effort: proto.String("")})
 	if s := asking.session(sidA); s.GetModel() != "synthetic-model" {
 		t.Fatalf("the default names %q", s.GetModel())
 	}

@@ -49,9 +49,9 @@ func TestSentOutcomesSurviveUnobservedRemoteQueueChanges(t *testing.T) {
 				}
 			}
 			if steer {
-				remote("session.editQueued", &apppb.EditQueued{SessionId: sid, Id: 2, Text: "edited remotely"})
+				remote("queue.edit", &apppb.EditQueued{SessionId: sid, Id: 2, Text: "edited remotely"})
 			}
-			remote("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: 2, Run: steer})
+			remote("queue.remove", &apppb.Unqueue{SessionId: sid, Id: 2, Run: steer})
 			if steer {
 				f.steered("edited remotely")
 			}
@@ -106,7 +106,7 @@ func TestSentOutcomesBoundHistoryAndFollowStartingAndCompaction(t *testing.T) {
 		t.Fatalf("history %v", got)
 	}
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "cancel", SentId: sentFirst})
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	if got := f.sentMessages(); got[63].GetState() != apppb.SentMessage_STATE_REMOVED {
 		t.Fatalf("cancelled starting: %v", got)
 	}
@@ -144,13 +144,13 @@ func TestSentOutcomesIsolateDevicesWithCollidingIdsAndHeavyTraffic(t *testing.T)
 			id = sentNext
 		}
 		must(f.doAs(b, "session.send", &apppb.SendMessage{SessionId: sid, Text: "other device", SentId: id}))
-		must(f.doAs(b, "session.unqueue", &apppb.Unqueue{SessionId: sid, Id: int64(i + 3)}))
+		must(f.doAs(b, "queue.remove", &apppb.Unqueue{SessionId: sid, Id: int64(i + 3)}))
 		if i == 0 {
 			got := f.sentMessages()
 			if len(got) != 2 || got[0].GetSender() != a.Key.String() || got[0].GetState() != apppb.SentMessage_STATE_QUEUED || got[1].GetState() != apppb.SentMessage_STATE_REMOVED {
 				t.Fatalf("colliding ids shared an outcome: %v", got)
 			}
-			must(f.doAs(b, "session.unqueue", &apppb.Unqueue{SessionId: sid, Id: 2}))
+			must(f.doAs(b, "queue.remove", &apppb.Unqueue{SessionId: sid, Id: 2}))
 		}
 	}
 	got := f.sentMessages()

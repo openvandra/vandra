@@ -143,7 +143,7 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 	if _, err = cl.Query(ctx, "bridges.engines", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = cl.Query(ctx, "sessions.list", nil); err == nil {
+	if _, err = cl.Query(ctx, "session.list", nil); err == nil {
 		t.Fatal("session query allowed")
 	}
 	other, _ := keywire.GenerateKeypair()

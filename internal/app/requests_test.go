@@ -101,7 +101,7 @@ func TestCancellingTurnWithdrawsRequest(t *testing.T) {
 	f.must("session.send", send("ask"))
 	f.started("ask")
 	r := f.pending()
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if got := f.lastTurn(sid); got != "TURN_STATUS_CANCELLED" {
 		t.Fatalf("last turn %s", got)

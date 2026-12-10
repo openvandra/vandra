@@ -3,7 +3,7 @@ import { fromBinary } from "@bufbuild/protobuf";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { expect, test } from "vitest";
 import {
-  AnswerReviewSchema,
+  AnswerRequestSchema,
   CreateInviteSchema,
   RevokeShareSchema,
   ShareLevel,
@@ -23,7 +23,7 @@ test("sharing helpers carry typed payloads and keep Node outcomes and failures",
   const client = {
     command: async (name: string, data: Uint8Array): Promise<CommandOutcome> => {
       calls.push([name, data]);
-      if (name === "review.answer") return outcome;
+      if (name === "request.answer") return outcome;
       return { accepted: true, result: Uint8Array.of(9) };
     },
   } as unknown as Remote;
@@ -37,14 +37,14 @@ test("sharing helpers carry typed payloads and keep Node outcomes and failures",
   ).toEqual(Uint8Array.of(9));
   await revokeShare(client, Uint8Array.of(1));
   expect(await answerReview(client, "review", false)).toBe(outcome);
-  expect(calls.map((c) => c[0])).toEqual(["share.invite", "share.revoke", "review.answer"]);
+  expect(calls.map((c) => c[0])).toEqual(["share.invite", "share.revoke", "request.answer"]);
   expect(fromBinary(CreateInviteSchema, calls[0]![1])).toMatchObject({
     session: "s",
     level: ShareLevel.MESSAGE,
   });
   expect(fromBinary(RevokeShareSchema, calls[1]![1]).id).toEqual(Uint8Array.of(1));
-  expect(fromBinary(AnswerReviewSchema, calls[2]![1])).toMatchObject({
-    id: "review",
+  expect(fromBinary(AnswerRequestSchema, calls[2]![1])).toMatchObject({
+    requestId: "review",
     allow: false,
   });
   await expect(

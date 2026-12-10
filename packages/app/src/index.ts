@@ -34,6 +34,8 @@ import {
   ConnectCloudflareSchema,
   type Connection,
   ConnectionSchema,
+  type CreatedSession,
+  CreatedSessionSchema,
   CreateSessionSchema,
   DeleteProviderSchema,
   type Device,
@@ -104,7 +106,6 @@ import {
   RemoveProjectSchema,
   RenameDeviceSchema,
   RenameNetworkSchema,
-  RenameSessionSchema,
   ReorderQueueSchema,
   type Request,
   RequestSchema,
@@ -128,11 +129,9 @@ import {
   SessionUsageSchema,
   SetHttpsSchema,
   SetLanSchema,
-  SetModelSchema,
   SetOwnConfigurationSchema,
   SetOwnProviderShownSchema,
   SetPasswordSchema,
-  SetPermissionSchema,
   SetPriceSourceSchema,
   SetRelaysSchema,
   SetScratchSchema,
@@ -144,7 +143,9 @@ import {
   TranscriptLoadSchema,
   type Turn,
   TurnSchema,
+  UnarchiveSessionSchema,
   UnqueueSchema,
+  UpdateSessionSchema,
   type Worktrees,
   WorktreesSchema,
 } from "./gen/vandra/app/v1/app_pb.ts";
@@ -224,6 +225,8 @@ export const decodeMissingAgent = (data: Uint8Array): MissingAgent =>
 export const decodeSessionCommands = (data: Uint8Array): SessionCommands =>
   fromBinary(SessionCommandsSchema, data);
 export const decodeSession = (data: Uint8Array): Session => fromBinary(SessionSchema, data);
+export const decodeCreatedSession = (data: Uint8Array): CreatedSession =>
+  fromBinary(CreatedSessionSchema, data);
 export const decodeProviderLimits = (data: Uint8Array): ProviderLimits =>
   fromBinary(ProviderLimitsSchema, data);
 export const decodeProvider = (data: Uint8Array): Provider => fromBinary(ProviderSchema, data);
@@ -266,7 +269,7 @@ export async function search(
   project = "",
 ): Promise<SearchResults> {
   const args = toBinary(SearchSchema, create(SearchSchema, { text, limit, project }));
-  return fromBinary(SearchResultsSchema, await client.query("search", args));
+  return fromBinary(SearchResultsSchema, await client.query("session.search", args));
 }
 
 // findFiles lists files under a session's directory, or under cwd, whose
@@ -518,6 +521,8 @@ export class AppCommands {
       provider?: string;
       model?: string;
       effort?: string;
+      parent?: string;
+      prompt?: string;
     } = {},
   ): Promise<CommandOutcome> {
     return this.#send("session.create", CreateSessionSchema, {
@@ -562,14 +567,30 @@ export class AppCommands {
     return this.#send("history.refresh", RefreshHistorySchema, {});
   }
 
+  // updateSession changes one or more fields of a session atomically.
+  updateSession(
+    sessionId: string,
+    fields: {
+      title?: string;
+      provider?: string;
+      model?: string;
+      effort?: string;
+      permission?: string;
+      permissionRevision?: bigint;
+      router?: string;
+    },
+  ): Promise<CommandOutcome> {
+    return this.#send("session.update", UpdateSessionSchema, { sessionId, ...fields });
+  }
+
   // setPermission changes a session's level; revision is the session's
   // permissionRevision the change is based on.
   setPermission(sessionId: string, level: string, revision: bigint): Promise<CommandOutcome> {
-    return this.#send("session.permission", SetPermissionSchema, { sessionId, level, revision });
+    return this.updateSession(sessionId, { permission: level, permissionRevision: revision });
   }
 
   rename(sessionId: string, title: string): Promise<CommandOutcome> {
-    return this.#send("session.rename", RenameSessionSchema, { sessionId, title });
+    return this.updateSession(sessionId, { title });
   }
 
   // addProject adds a directory on the Node's machine as a project.
@@ -600,13 +621,18 @@ export class AppCommands {
     return this.#send("session.archive", ArchiveSessionSchema, { sessionId });
   }
 
+  // unarchive restores an archived session to the lists.
+  unarchive(sessionId: string): Promise<CommandOutcome> {
+    return this.#send("session.unarchive", UnarchiveSessionSchema, { sessionId });
+  }
+
   // setModel changes the provider, model and effort a session's next
   // turns use; empty is the agent's own.
   setModel(
     sessionId: string,
     choice: { provider: string; model: string; effort: string },
   ): Promise<CommandOutcome> {
-    return this.#send("session.model", SetModelSchema, { sessionId, ...choice });
+    return this.updateSession(sessionId, choice);
   }
 
   // saveProvider adds a provider or changes one; an empty secret keeps the
@@ -674,17 +700,17 @@ export class AppCommands {
   // unqueue drops a message queued in a session, or with run sends it
   // now, which needs the session idle.
   unqueue(sessionId: string, id: bigint, run = false): Promise<CommandOutcome> {
-    return this.#send("session.unqueue", UnqueueSchema, { sessionId, id, run });
+    return this.#send("queue.remove", UnqueueSchema, { sessionId, id, run });
   }
 
   // editQueued changes a queued message's text, keeping its attachments.
   editQueued(sessionId: string, id: bigint, text: string): Promise<CommandOutcome> {
-    return this.#send("session.editQueued", EditQueuedSchema, { sessionId, id, text });
+    return this.#send("queue.edit", EditQueuedSchema, { sessionId, id, text });
   }
 
   // reorderQueue gives the full new order of a session's queued messages.
   reorderQueue(sessionId: string, ids: bigint[]): Promise<CommandOutcome> {
-    return this.#send("session.reorderQueue", ReorderQueueSchema, { sessionId, ids });
+    return this.#send("queue.reorder", ReorderQueueSchema, { sessionId, ids });
   }
 
   // send sends text, and the files named, as uploaded. With steer it goes
@@ -718,17 +744,17 @@ export class AppCommands {
   }
 
   cancel(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("session.cancel", CancelTurnSchema, { sessionId });
+    return this.#send("turn.cancel", CancelTurnSchema, { sessionId });
   }
 
   // stopSession ends a session's agent process, and the turn it runs;
   // startSession starts it again at rest. Only for agents that say "stops".
   stopSession(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("session.stop", StopSessionSchema, { sessionId });
+    return this.#send("process.stop", StopSessionSchema, { sessionId });
   }
 
   startSession(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("session.start", StartSessionSchema, { sessionId });
+    return this.#send("process.start", StartSessionSchema, { sessionId });
   }
 
   // rewind takes session sessionId back to before a message of its user's:

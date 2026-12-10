@@ -41,7 +41,7 @@ func TestSteeringGivesTheRunningTurnTheMessage(t *testing.T) {
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "now", Steer: true})
 	f.steered("now")
 	b := f.queue(sid)[0].GetId()
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: b, Run: true})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: b, Run: true})
 	f.steered("b")
 	s := f.session(sid)
 	if q := queueOf(f.queue(sid)); q != "c" || s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING {
@@ -76,7 +76,7 @@ func TestASteerTheTurnRefusesWaitsFirst(t *testing.T) {
 	if sent := f.sentMessages(); len(sent) != 1 || sent[0].GetState() != apppb.SentMessage_STATE_QUEUED || sent[0].GetTurn() != "" {
 		t.Fatalf("restored steering outcome %v", sent)
 	}
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if q := queueOf(f.queue(sid)); q != "now,b" {
 		t.Fatalf("queue %q", q)

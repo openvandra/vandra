@@ -23,11 +23,11 @@ const result = {
 const named = (tool: string) =>
   ({
     sessions: "session_list",
-    send: "session_send",
-    ask: "session_send",
-    wait: "session_wait",
-    start: "session_start",
-    stop: "session_stop",
+    send: "message_send",
+    ask: "message_send",
+    wait: "message_wait",
+    start: "session_create",
+    stop: "turn_cancel",
     update: "session_update",
   })[tool] ?? tool;
 function call(

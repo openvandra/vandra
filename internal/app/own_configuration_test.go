@@ -11,6 +11,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
@@ -44,8 +45,8 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 
 	// Not chosen anew; once a provider was, it stands in where the own
 	// configuration was chosen before, as that session's choice.
-	f.must("session.model", &apppb.SetModel{SessionId: sidB, Provider: pid, Model: "relay-model"})
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidB})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidB, Provider: proto.String(pid), Model: proto.String("relay-model"), Effort: proto.String("")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	f.reject("invalid", "session.create", &apppb.CreateSession{Agent: agent, Id: "cccccccccccccccccccccccccc", Title: "c", Cwd: t.TempDir()})
 	f.send(sidA, "again")
 	f.waitIdle(sidA)
@@ -55,13 +56,13 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 
 	// A session it starts runs through the provider last used; one asking
 	// for the own configuration is refused.
-	f.send(sidB, `call session_start {"prompt":"go","provider":"own"}`)
+	f.send(sidB, `call session_create {"prompt":"go","provider":"own"}`)
 	f.waitIdle(sidB)
 	if said := f.said(sidB); !strings.Contains(said, "is off") {
 		t.Fatalf("B said %q", said)
 	}
-	f.must("session.model", &apppb.SetModel{SessionId: sidB, Provider: pid, Model: "relay-model"})
-	got := f.call(sidB, "session_start", map[string]any{"prompt": "go", "agent": agent, "wait_seconds": 4})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidB, Provider: proto.String(pid), Model: proto.String("relay-model"), Effort: proto.String("")})
+	got := f.call(sidB, "session_create", map[string]any{"prompt": "go", "agent": agent, "wait_seconds": 4})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 	}
 	f.stop()
 	f.restart()
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidB})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidB, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	for deadline := time.Now().Add(4 * time.Second); !f.agentRow(agent).GetOwnOff(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("on again after a restart: %v", f.agentRow(agent))
@@ -84,7 +85,7 @@ func TestAProviderStandsInForAnOwnConfigurationTurnedOff(t *testing.T) {
 	}
 
 	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: agent})
-	f.must("session.model", &apppb.SetModel{SessionId: sidA})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 }
 
 type ownProvidersGate struct{ *gate }

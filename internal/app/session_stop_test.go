@@ -12,6 +12,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // stopGate is a gate that keeps a process per session: it tells calls of
@@ -84,14 +85,14 @@ func TestStopEndsTheTurnThenTheProcessAndStartResumes(t *testing.T) {
 	create(f)
 	f.must("session.send", send("hello"))
 	f.started("hello")
-	f.reject("running", "session.start", &apppb.StartSession{SessionId: sid})
-	f.must("session.stop", &apppb.StopSession{SessionId: sid})
+	f.reject("running", "process.start", &apppb.StartSession{SessionId: sid})
+	f.must("process.stop", &apppb.StopSession{SessionId: sid})
 	f.called(calls, "stop:n1")
 	f.waitIdle(sid)
 	if got := f.lastTurn(sid); got != "TURN_STATUS_CANCELLED" {
 		t.Fatalf("last turn %s", got)
 	}
-	f.must("session.start", &apppb.StartSession{SessionId: sid})
+	f.must("process.start", &apppb.StartSession{SessionId: sid})
 	f.called(calls, "start:n1+tools")
 	f.must("session.send", send("next"))
 	f.started("next")
@@ -100,12 +101,12 @@ func TestStopEndsTheTurnThenTheProcessAndStartResumes(t *testing.T) {
 func TestStartNeedsAConversationAndStopsAnAgentThatKeepsProcesses(t *testing.T) {
 	f, _ := stopFixture(t)
 	create(f)
-	f.reject("invalid", "session.start", &apppb.StartSession{SessionId: sid})
+	f.reject("invalid", "process.start", &apppb.StartSession{SessionId: sid})
 
 	plain := newFixture(t)
 	create(plain)
-	plain.reject("unavailable", "session.stop", &apppb.StopSession{SessionId: sid})
-	plain.reject("unavailable", "session.start", &apppb.StartSession{SessionId: sid})
+	plain.reject("unavailable", "process.stop", &apppb.StopSession{SessionId: sid})
+	plain.reject("unavailable", "process.start", &apppb.StartSession{SessionId: sid})
 }
 
 // stopCarry is a stopGate whose turns outlive losing track of them.
@@ -139,7 +140,7 @@ func TestAStopOutlastsFollowingTheTurnAgain(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	f.must("session.stop", &apppb.StopSession{SessionId: sid})
+	f.must("process.stop", &apppb.StopSession{SessionId: sid})
 	f.started("reattached")
 	f.called(calls, "stop:n1")
 	f.waitIdle(sid)
@@ -172,10 +173,10 @@ func TestStartUsesTheProviderStandingInForAnOwnConfigurationOff(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	f.must("provider.save", endpoint("relay-model"))
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "relay-model"})
-	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String("relay-model"), Effort: proto.String("")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
-	f.must("session.start", &apppb.StartSession{SessionId: sid})
+	f.must("process.start", &apppb.StartSession{SessionId: sid})
 	f.called(calls, "start:n1+tools on "+pid+"/relay-model")
 	if s := f.session(sid); s.GetProvider() != pid {
 		t.Fatalf("the stand-in was not chosen for the session: %q", s.GetProvider())
@@ -197,7 +198,7 @@ func TestStartIsRefusedAsItsNextTurnWouldBe(t *testing.T) {
 	f.waitIdle(sid)
 	f.must("agent.own", &apppb.SetOwnConfiguration{Agent: "gate", Off: true})
 	var r *state.Rejection
-	if err := f.do("session.start", &apppb.StartSession{SessionId: sid}); !errors.As(err, &r) || r.Code != "unavailable" || !strings.Contains(r.Message, "is off") {
+	if err := f.do("process.start", &apppb.StartSession{SessionId: sid}); !errors.As(err, &r) || r.Code != "unavailable" || !strings.Contains(r.Message, "is off") {
 		t.Fatalf("start: %v", err)
 	}
 	if f.app.stopAsked(sid) {

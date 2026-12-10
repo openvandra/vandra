@@ -262,7 +262,7 @@ func TestRealDeepSeekNodeRunsEachAgentsTurns(t *testing.T) {
 			from = len(n.Items(id))
 			n.send(id, "Run the shell command `sleep 300` and then reply done.")
 			n.running(id, from)
-			n.must("session.cancel", &apppb.CancelTurn{SessionId: id})
+			n.must("turn.cancel", &apppb.CancelTurn{SessionId: id})
 			n.until(time.Minute, "the cancelled turn to end", func() bool { return n.state(id) == apppb.SessionState_SESSION_STATE_IDLE })
 			if st := n.Session(id).GetLastTurn().GetStatus(); st != apppb.TurnStatus_TURN_STATUS_CANCELLED {
 				t.Fatalf("cancelled turn ended %v", st)
@@ -374,7 +374,7 @@ func TestRealDeepSeekNodeStartsChildSessions(t *testing.T) {
 		t.Run(pair[0]+" starts "+pair[1], func(t *testing.T) {
 			id := fmt.Sprintf("sessionparent%caaaaaaaaaaaa", 'b'+i)
 			n.create(pair[0], id)
-			n.send(id, fmt.Sprintf("Use the session_start tool to start one %s session in this same directory, asking it to reply with the single word CHILDOK%d, "+
+			n.send(id, fmt.Sprintf("Use the session_create tool to start one %s session in this same directory, asking it to reply with the single word CHILDOK%d, "+
 				"and wait for its reply. Then reply with exactly what it said.", pair[1], i))
 			s := n.idleAfter(id, 1)
 			n.completed(id, s)

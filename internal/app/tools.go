@@ -50,7 +50,7 @@ func (a *App) offerAsking(t Tool, run askingFunc) {
 func (a *App) offeredTools() []Tool {
 	tools := slices.Clone(a.tools)
 	for i, t := range tools {
-		if t.Name == "session_start" {
+		if t.Name == "session_create" {
 			tools[i].Description = a.startToolDescription()
 		}
 	}

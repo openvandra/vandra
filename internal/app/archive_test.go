@@ -12,7 +12,7 @@ import (
 // startedChild starts a child of sidA on prompt and returns its id.
 func (f *fixture) startedChild(prompt string, wait int) string {
 	f.t.Helper()
-	got := f.call(sidA, "session_start", map[string]any{"prompt": prompt, "wait_seconds": wait})
+	got := f.call(sidA, "session_create", map[string]any{"prompt": prompt, "wait_seconds": wait})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		f.t.Fatal(err)
@@ -91,7 +91,7 @@ func TestArchivedChildAskedIsListed(t *testing.T) {
 	child := f.startedChild("review", 4)
 	f.waitIdle(child)
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: child})
-	f.call(sidA, "session_send", map[string]any{"reply": true, "to": f.app.sessionURI(child), "text": "again", "wait_seconds": 4})
+	f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(child), "text": "again", "wait_seconds": 4})
 	if f.session(child).GetUnlisted() {
 		t.Fatal("an asked child stayed archived")
 	}

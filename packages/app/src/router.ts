@@ -1,10 +1,10 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { UpdateSessionSchema } from "./gen/vandra/app/v1/app_pb.ts";
 import {
   RouterInfoSchema,
   RouterSettingsSchema,
   SaveRouterSchema,
-  SetRouterSchema,
 } from "./gen/vandra/app/v1/router_pb.ts";
 
 export type { RouterInfo, RouterSettings } from "./gen/vandra/app/v1/router_pb.ts";
@@ -20,7 +20,7 @@ export function saveRouter(client: Pick<Remote, "command">, router: string) {
 }
 export function setRouter(client: Pick<Remote, "command">, sessionId: string, router: string) {
   return client.command(
-    "session.router",
-    toBinary(SetRouterSchema, create(SetRouterSchema, { sessionId, router })),
+    "session.update",
+    toBinary(UpdateSessionSchema, create(UpdateSessionSchema, { sessionId, router })),
   );
 }

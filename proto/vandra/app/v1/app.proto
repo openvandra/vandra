@@ -1454,6 +1454,30 @@ message CreateSession {
   bool view = 13;
   bool native_terminal = 14;
   string terminal_prompt = 15;
+  // parent is the URI of the session that started this one, if any.
+  string parent = 16;
+  // prompt, if set, queues an initial message on the created session.
+  string prompt = 17;
+}
+
+// Result of command "session.create".
+message CreatedSession {
+  string id = 1;
+  string uri = 2;
+}
+
+// Command "session.update" changes one or more fields of a session: title,
+// provider/model/effort, permission level (with optimistic-concurrency
+// permission_revision), or router. Only fields explicitly set change.
+message UpdateSession {
+  string session_id = 1;
+  optional string title = 2;
+  optional string provider = 3;
+  optional string model = 4;
+  optional string effort = 5;
+  optional string permission = 6;
+  optional int64 permission_revision = 7;
+  optional string router = 8;
 }
 
 // Command "session.model" changes the provider, model and effort a
@@ -1479,6 +1503,11 @@ message RenameSession {
 // stands for it on its Node. Sessions are never deleted: what the Node
 // keeps of them stays.
 message ArchiveSession {
+  string session_id = 1;
+}
+
+// Command "session.unarchive" restores an archived session to the lists.
+message UnarchiveSession {
   string session_id = 1;
 }
 
@@ -1676,7 +1705,7 @@ message SendMessage {
   string sent_id = 6;
 }
 
-// Command "session.unqueue" takes a message or command out of the queue:
+// Command "queue.remove" takes a message or command out of the queue:
 // dropping it, or with run sending it now: starting a turn with it, or
 // while one runs steering it as "session.send" does.
 message Unqueue {
@@ -1685,7 +1714,7 @@ message Unqueue {
   bool run = 3;
 }
 
-// Command "session.editQueued" changes a queued message's text, keeping
+// Command "queue.edit" changes a queued message's text, keeping
 // its attachments. A message no longer queued is rejected as "not_found";
 // a queued command, which has no text, as "invalid".
 message EditQueued {
@@ -1696,7 +1725,7 @@ message EditQueued {
   string text = 3;
 }
 
-// Command "session.reorderQueue" changes the order messages will be sent.
+// Command "queue.reorder" changes the order messages will be sent.
 // ids must name every message currently queued, exactly once; a changed
 // queue rejects an order that no longer matches as "invalid".
 message ReorderQueue {
@@ -1706,7 +1735,7 @@ message ReorderQueue {
 }
 
 // Command "session.compact" has the agent replace a session's context with
-// a summary of it, as a turn of its own, which "session.cancel" stops.
+// a summary of it, as a turn of its own, which "turn.cancel" stops.
 // While a turn runs it joins the queue, after the messages already there,
 // unless the queue's last entry is a compaction already; a full queue
 // rejects it as "busy". One whose agent cannot compact is rejected as
@@ -1731,13 +1760,13 @@ message RewindSession {
   string turn = 3;
 }
 
-// Command "session.cancel" ends the running turn.
+// Command "turn.cancel" ends the running turn.
 message CancelTurn {
   string session_id = 1;
 }
 
-// Command "session.stop" ends the session's agent process, cancelling the
-// turn it runs first, as "session.cancel" does; the conversation stays.
+// Command "process.stop" ends the session's agent process, cancelling the
+// turn it runs first, as "turn.cancel" does; the conversation stays.
 // Its row in "processes" goes once the process has ended. One whose agent
 // keeps no process of its own for a session (Agent.stops) is rejected as
 // "unavailable"; too many stops and starts under way, as "busy".
@@ -1745,9 +1774,9 @@ message StopSession {
   string session_id = 1;
 }
 
-// Command "session.start" starts the agent process of a session at rest,
+// Command "process.start" starts the agent process of a session at rest,
 // resuming its conversation, without a turn; its row in "processes" shows
-// once it runs. Rejected as "unavailable" as "session.stop" is; as
+// once it runs. Rejected as "unavailable" as "process.stop" is; as
 // "running" while a turn runs, which starts the process itself; as
 // "invalid" before the session has a conversation to resume; as
 // "unavailable", saying why, where its next turn would be refused. Refused
@@ -1764,8 +1793,9 @@ message TakeOver {
   string session_id = 1;
 }
 
-// Command "request.answer" answers a pending request: a Permission with
-// one of its options, Questions with an answer to each or none.
+// Command "request.answer" answers a pending request or a pending guest
+// message review: a Permission with one of its options, Questions with an
+// answer to each or none, or a Review with allow.
 message AnswerRequest {
   string request_id = 1;
   string option_id = 2;
@@ -1773,9 +1803,10 @@ message AnswerRequest {
   repeated QuestionAnswer answers = 4;
   StartChoice start = 5;
   bool remember = 6;
+  bool allow = 7;
 }
 
-// Query "sessions.list" is how another Node of the Network sees this one's
+// Query "session.list" is how another Node of the Network sees this one's
 // sessions: those listed, the latest changed first, with what names and
 // places them but nothing said in them. A Node reads what was said from
 // their "transcript/<id>" logs.
@@ -2885,13 +2916,6 @@ message Review {
   string text = 4;
   repeated Attachment attachments = 5;
   int64 at_ms = 6;
-}
-
-// Command "review.answer" lets a reviewed message through, to be sent as
-// the guest sent it, or turns it away. Only this Network's devices may.
-message AnswerReview {
-  string id = 1;
-  bool allow = 2;
 }
 
 enum AuditKind {

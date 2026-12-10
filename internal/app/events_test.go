@@ -11,6 +11,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // feed reads the events feed on from from (nil: its start) to its head.
@@ -110,7 +111,7 @@ func TestReaderBehindTheFeedIsTold(t *testing.T) {
 	create(f)
 	_, at := f.feed(nil)
 	for _, title := range []string{"a", "b", "c", "d"} {
-		f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: title})
+		f.must("session.update", &apppb.UpdateSession{SessionId: sid, Title: proto.String(title)})
 	}
 	events, b := f.feed(&at.Cursor)
 	if b.Missed != 2 || len(events) != 2 || events[0].GetSessionUpdated().GetTitle() != "c" || events[1].GetSessionUpdated().GetTitle() != "d" {
@@ -127,7 +128,7 @@ func TestOnlyMembersReadEvents(t *testing.T) {
 		}
 	}
 	one, two, oneNodes, _ := newNodeFixtures(t)
-	two.must("session.rename", &apppb.RenameSession{SessionId: sidA, Title: "seen?"})
+	two.must("session.update", &apppb.UpdateSession{SessionId: sidA, Title: proto.String("seen?")})
 	cl, err := oneNodes.Client(one.ctx, oneNodes.other.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +197,7 @@ func TestRequestClosedReportsAnsweredAndWithdrawn(t *testing.T) {
 	f.must("session.send", send("ask"))
 	f.started("ask")
 	r = f.pending()
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 
 	events, _ = f.feed(&next.Cursor)
@@ -471,7 +472,7 @@ func TestAskRecoversWhenFeedTrims(t *testing.T) {
 	f.started("ask")
 	r := f.pending()
 	for _, title := range []string{"a", "b", "c"} {
-		f.must("session.rename", &apppb.RenameSession{SessionId: sid, Title: title})
+		f.must("session.update", &apppb.UpdateSession{SessionId: sid, Title: proto.String(title)})
 	}
 	f.must("request.answer", answer(r.GetId(), "allow", ""))
 	f.waitIdle(sid)

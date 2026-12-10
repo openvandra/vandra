@@ -145,7 +145,7 @@ func (f *fixture) messages() []*apppb.Message {
 func TestAskGetsWhatTheOtherSessionLastSaid(t *testing.T) {
 	f, _ := newMessagingFixture(t)
 	b := f.app.sessionURI(sidB)
-	got := f.call(sidA, "session_send", map[string]any{"reply": true, "to": b, "text": "what is two and two?", "wait_seconds": 4})
+	got := f.call(sidA, "message_send", map[string]any{"reply": true, "to": b, "text": "what is two and two?", "wait_seconds": 4})
 	if got["status"] != "replied" || !strings.Contains(got["reply"].(string), "what is two and two?") {
 		t.Fatalf("ask: %v", got)
 	}
@@ -167,7 +167,7 @@ func TestAskGetsWhatTheOtherSessionLastSaid(t *testing.T) {
 
 func TestAFailedAskSaysWhyAndHowToGoOn(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	got := f.call(sidA, "session_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "break", "wait_seconds": 4})
+	got := f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "break", "wait_seconds": 4})
 	why, _ := got["error"].(string)
 	if got["status"] != "failed" || !strings.Contains(why, "the agent broke") || !strings.Contains(why, "continue") {
 		t.Fatalf("ask: %v", got)
@@ -176,7 +176,7 @@ func TestAFailedAskSaysWhyAndHowToGoOn(t *testing.T) {
 
 func TestSendNeedsNoReply(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	got := f.call(sidA, "session_send", map[string]any{"to": f.app.sessionURI(sidB), "text": "fyi: tests pass"})
+	got := f.call(sidA, "message_send", map[string]any{"to": f.app.sessionURI(sidB), "text": "fyi: tests pass"})
 	if got["status"] != "delivered" {
 		t.Fatalf("send: %v", got)
 	}
@@ -193,7 +193,7 @@ func TestSendNeedsNoReply(t *testing.T) {
 
 func TestASessionCannotMessageItself(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	f.send(sidA, "call session_send "+fmt.Sprintf(`{"to":%q,"text":"hi"}`, f.app.sessionURI(sidA)))
+	f.send(sidA, "call message_send "+fmt.Sprintf(`{"to":%q,"text":"hi"}`, f.app.sessionURI(sidA)))
 	f.waitIdle(sidA)
 	if said := f.said(sidA); !strings.Contains(said, "refused (self)") || !strings.Contains(said, "do not retry") {
 		t.Fatalf("A said %q", said)
@@ -205,7 +205,7 @@ func TestASessionCannotMessageItself(t *testing.T) {
 
 func TestALateReplyComesAsAMessage(t *testing.T) {
 	f, c := newMessagingFixture(t)
-	got := f.call(sidA, "session_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "hold", "wait_seconds": 0.05})
+	got := f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "hold", "wait_seconds": 0.05})
 	if got["status"] != "working" {
 		t.Fatalf("ask: %v", got)
 	}
@@ -234,8 +234,8 @@ func TestWaitingOnEachOtherIsRefused(t *testing.T) {
 	f, _ := newMessagingFixture(t)
 	a, b := f.app.sessionURI(sidA), f.app.sessionURI(sidB)
 	// B, asked by A, asks A back while A waits for it.
-	back := fmt.Sprintf(`call session_send {"to":%q,"text":"and you?","reply":true}`, a)
-	got := f.call(sidA, "session_send", map[string]any{"reply": true, "to": b, "text": back, "wait_seconds": 4})
+	back := fmt.Sprintf(`call message_send {"to":%q,"text":"and you?","reply":true}`, a)
+	got := f.call(sidA, "message_send", map[string]any{"reply": true, "to": b, "text": back, "wait_seconds": 4})
 	if got["status"] != "replied" || !strings.Contains(got["reply"].(string), "refused (cycle)") {
 		t.Fatalf("ask: %v", got)
 	}
@@ -252,7 +252,7 @@ func TestEnvelopeBodyCannotCloseIt(t *testing.T) {
 
 func TestWaitIsOnlyForAMessageAskingAReply(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	f.send(sidA, "call session_send "+fmt.Sprintf(`{"to":%q,"text":"hi","wait_seconds":5}`, f.app.sessionURI(sidB)))
+	f.send(sidA, "call message_send "+fmt.Sprintf(`{"to":%q,"text":"hi","wait_seconds":5}`, f.app.sessionURI(sidB)))
 	f.waitIdle(sidA)
 	if said := f.said(sidA); !strings.Contains(said, "only for a message sent with reply") {
 		t.Fatalf("A said %q", said)
@@ -303,14 +303,14 @@ func TestAWaitEndsWhenItsSessionIsToldSomething(t *testing.T) {
 			f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sidC, Title: "title c", Cwd: t.TempDir()})
 			a := f.app.sessionURI(sidA)
 			// A waits a minute for B, which holds.
-			f.send(sidA, fmt.Sprintf(`call session_send {"reply":true,"to":%q,"text":"hold","wait_seconds":60}`, f.app.sessionURI(sidB)))
+			f.send(sidA, fmt.Sprintf(`call message_send {"reply":true,"to":%q,"text":"hold","wait_seconds":60}`, f.app.sessionURI(sidB)))
 			for len(f.session(sidA).GetAsks()) == 0 {
 				time.Sleep(time.Millisecond)
 			}
 			if by == "user" {
 				f.send(sidA, "a word from the user")
 			} else {
-				f.call(sidC, "session_send", map[string]any{"to": a, "text": "found something"})
+				f.call(sidC, "message_send", map[string]any{"to": a, "text": "found something"})
 			}
 			// A stops waiting at once, its ask still open, to hear it next.
 			deadline := time.Now().Add(5 * time.Second)
@@ -329,7 +329,7 @@ func TestAWaitEndsWhenItsSessionIsToldSomething(t *testing.T) {
 
 func TestAWaitDoesNotStartWhileItsSessionHasSomethingToHear(t *testing.T) {
 	f, c := newMessagingFixture(t)
-	got := f.call(sidA, "session_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "hold", "wait_seconds": 0.05})
+	got := f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "hold", "wait_seconds": 0.05})
 	if got["status"] != "working" {
 		t.Fatalf("ask: %v", got)
 	}
@@ -354,11 +354,11 @@ func TestAWaitDoesNotStartWhileItsSessionHasSomethingToHear(t *testing.T) {
 
 func TestStoppingATurnWaitingForAReplyEndsOnlyTheTurn(t *testing.T) {
 	f, c := newMessagingFixture(t)
-	f.send(sidA, fmt.Sprintf(`call session_send {"reply":true,"to":%q,"text":"hold","wait_seconds":60}`, f.app.sessionURI(sidB)))
+	f.send(sidA, fmt.Sprintf(`call message_send {"reply":true,"to":%q,"text":"hold","wait_seconds":60}`, f.app.sessionURI(sidB)))
 	for len(f.session(sidA).GetAsks()) == 0 {
 		time.Sleep(time.Millisecond)
 	}
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sidA})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sidA})
 	f.waitIdle(sidA)
 	c.hold <- struct{}{}
 	f.waitIdle(sidB)

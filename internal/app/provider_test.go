@@ -144,7 +144,7 @@ func TestTurnsUseTheProviderChosen(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	// Back to the agent's own.
-	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	f.must("session.send", send("two"))
 	f.started("two")
 	f.agent.release <- nil
@@ -164,11 +164,11 @@ func TestProviderModelsReplaceTheAgents(t *testing.T) {
 	saved := endpoint("kimi-k2", "glm-4.6")
 	saved.Models[dMessages] = &apppb.ModelIds{Ids: []string{"claude-x"}}
 	f.must("provider.save", saved)
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "big", Effort: "low"})
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "glm-4.6"})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String("big"), Effort: proto.String("low")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String("glm-4.6"), Effort: proto.String("")})
 	// None named, it is the provider's first through the agent's API, never
 	// a default.
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 	if s := f.session(sid); s.GetProvider() != pid || s.GetModel() != "kimi-k2" {
 		t.Fatalf("session %v", s)
 	}
@@ -179,7 +179,7 @@ func TestAProvidersModelIsNamedNotTheAgentsDefault(t *testing.T) {
 	create(f)
 	// A provider listing none: the agent's own models, its default named.
 	f.must("provider.save", endpoint())
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 	if s := f.session(sid); s.GetModel() != "big" {
 		t.Fatalf("model %q", s.GetModel())
 	}
@@ -187,7 +187,7 @@ func TestAProvidersModelIsNamedNotTheAgentsDefault(t *testing.T) {
 		t.Fatalf("default stands for %q", got)
 	}
 	// Back to the agent's own, its default is the agent's to choose.
-	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	if s := f.session(sid); s.GetProvider() != "" || s.GetModel() != "" {
 		t.Fatalf("session %v", s)
 	}
@@ -256,10 +256,10 @@ func TestProvidersServeEveryAgentOfTheirDialects(t *testing.T) {
 	m := endpoint()
 	m.Dialects = []string{dMessages}
 	f.must("provider.save", m)
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 	m.Dialects = []string{dMessages, dResponses}
 	f.must("provider.save", m)
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 	// Once it is no longer used through the agent's dialect, the next turn
 	// fails.
 	m.Dialects = []string{dMessages}
@@ -272,11 +272,11 @@ func TestProvidersServeEveryAgentOfTheirDialects(t *testing.T) {
 	if got := f.session(sid).GetLastTurn(); got.GetCode() != "provider_unavailable" || got.GetProviderName() != "Relay" {
 		t.Fatalf("missing provider name and recovery code: %v", got)
 	}
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 	if f.session(sid).GetLastTurn() == nil {
 		t.Fatal("a rejected selection cleared the failure")
 	}
-	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	if f.session(sid).GetLastTurn() != nil {
 		t.Fatal("a working selection kept the failure")
 	}
@@ -285,7 +285,7 @@ func TestProvidersServeEveryAgentOfTheirDialects(t *testing.T) {
 	plain := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Secrets = dir })
 	plain.must("provider.save", endpoint())
 	create(plain)
-	plain.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	plain.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 }
 
 func TestInvalidProvidersAreRefused(t *testing.T) {
@@ -340,7 +340,7 @@ func TestInvalidProvidersAreRefused(t *testing.T) {
 	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
 	// Nor can a session pick a provider that is not there.
 	create(f)
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 }
 
 func TestCatalogTargetsArePricedAndRelaysNot(t *testing.T) {
@@ -388,9 +388,9 @@ func TestAModelIsNamedForAProviderListingNone(t *testing.T) {
 	f := newFixtureWith(t, func(g *gate) Agent { return bareProvidedGate{g} }, func(a *App) { a.Secrets = secrets })
 	create(f)
 	f.must("provider.save", endpoint())
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Provider: pid})
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Model: "gpt-x"})
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Provider: pid, Model: "gpt-x"})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("gpt-x"), Provider: proto.String(""), Effort: proto.String("")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String("gpt-x"), Effort: proto.String("")})
 	if s := f.session(sid); s.GetProvider() != pid || s.GetModel() != "gpt-x" {
 		t.Fatalf("session %v", s)
 	}

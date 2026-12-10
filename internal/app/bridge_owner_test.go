@@ -6,6 +6,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestBridgeChoiceIsValidatedByTheSessionNode(t *testing.T) {
@@ -16,7 +17,7 @@ func TestBridgeChoiceIsValidatedByTheSessionNode(t *testing.T) {
 	if _, ok := two.rows(sessions)[create.GetId()]; ok {
 		t.Fatal("foreign bridge created a session")
 	}
-	two.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidA, Provider: foreign})
+	two.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(foreign), Model: proto.String(""), Effort: proto.String("")})
 	if two.session(sidA).GetProvider() != "" {
 		t.Fatal("foreign bridge replaced the session choice")
 	}
@@ -24,7 +25,7 @@ func TestBridgeChoiceIsValidatedByTheSessionNode(t *testing.T) {
 	local, _ := bridgeTo(t, two, twoNodes.self, "gate", "")
 	create.Provider = local
 	two.must("session.create", create)
-	two.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: local})
+	two.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(local), Model: proto.String(""), Effort: proto.String("")})
 	for _, id := range []string{create.GetId(), sidA} {
 		if err := two.srv.Update(two.ctx, func(tx state.Tx) error {
 			s, err := loadSession(tx, id)

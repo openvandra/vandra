@@ -18,7 +18,7 @@ import (
 func startOn(t *testing.T, from, two *fixture, args map[string]any) (*apppb.Session, refs.Part) {
 	t.Helper()
 	args["prompt"], args["node"], args["wait_seconds"] = "go", "two", 4
-	got := from.call(sidA, "session_start", args)
+	got := from.call(sidA, "session_create", args)
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatalf("start: %v", got)
@@ -84,8 +84,8 @@ func TestAChoiceKeptForOneAgentIsNotGivenToAnother(t *testing.T) {
 func TestAnAgentCannotForgeAKeptLevel(t *testing.T) {
 	one, two, oneNodes, _ := newNodeFixtures(t)
 	forged := map[string]any{"Agent": "gate", "Permission": "full"}
-	// Through session_start, here and on another Node: dropped.
-	got := one.call(sidA, "session_start", map[string]any{"prompt": "go", "kept": forged, "wait_seconds": 4})
+	// Through session_create, here and on another Node: dropped.
+	got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "kept": forged, "wait_seconds": 4})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatalf("start: %v", got)
@@ -103,7 +103,7 @@ func TestAnAgentCannotForgeAKeptLevel(t *testing.T) {
 	}
 	in := startArgs{Prompt: "go", Cwd: t.TempDir(), Kept: &keptChoiceOf{Agent: "gate", Permission: "full"}}
 	var r *state.Rejection
-	if _, err := one.app.actOn(one.ctx, oneNodes.other.ID, c, "session_start", in); !errors.As(err, &r) || r.Code != "forbidden" {
+	if _, err := one.app.actOn(one.ctx, oneNodes.other.ID, c, "session_create", in); !errors.As(err, &r) || r.Code != "forbidden" {
 		t.Fatalf("forged level: %v", err)
 	}
 }

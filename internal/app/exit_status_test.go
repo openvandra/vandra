@@ -56,7 +56,7 @@ func TestExitSessionChoiceDoesNotRequireHostInCallerRoster(t *testing.T) {
 	host := exitHost(t)
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
 	p := addRouterExit(t, host, caller)
-	caller.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id})
+	caller.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String(""), Effort: proto.String("")})
 	turn := &turn{ref: SessionRef{Provider: &Provider{ID: p.Id}}}
 	if err := caller.app.checkTurnChoice(caller.ctx, sidA, turn); err != nil {
 		t.Fatalf("Exit host judged as an owner: %v", err)

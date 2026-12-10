@@ -1,13 +1,13 @@
 import type { MessageParty } from "./messageEnvelope.ts";
 
-// What each of the Node's tools shows as; session_send asking a reply is
+// What each of the Node's tools shows as; message_send asking a reply is
 // an ask.
 const nodeTools = {
   session_list: "sessions",
-  session_send: "send",
-  session_wait: "wait",
-  session_start: "start",
-  session_stop: "stop",
+  message_send: "send",
+  message_wait: "wait",
+  session_create: "start",
+  turn_cancel: "stop",
   session_archive: "archive",
   session_update: "update",
 } as const;

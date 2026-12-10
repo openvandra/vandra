@@ -61,9 +61,6 @@ func (h ShareTest) Command(ctx context.Context, peer keywire.Peer, name string, 
 		if peer.Role == keywire.RoleGuest {
 			return h.App.guestCommand(name)(ctx, c)
 		}
-		if name == "review.answer" {
-			return h.App.answerReview(ctx, c)
-		}
 		return h.App.commands()[name](ctx, c)
 	})
 	var rejection *state.Rejection

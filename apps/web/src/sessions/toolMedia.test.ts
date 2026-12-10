@@ -44,7 +44,7 @@ test("keeps shown files, screenshots and other tools' pictures in sight", () => 
     shown: [{ name: "a.png", type: "image/png", size: 3, blob: "image/s/shown/t/0" }],
   });
   expect(
-    blobs(toolMedia(call("mcp__vandra__show_files", ToolKind.UNSPECIFIED, output, []))),
+    blobs(toolMedia(call("mcp__vandra__turn_show", ToolKind.UNSPECIFIED, output, []))),
   ).toEqual({
     shown: ["image/s/shown/t/0"],
     folded: [],

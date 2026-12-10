@@ -110,7 +110,7 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 		to = a.sessionURI(id)
 	} else {
 		in.Node = ""
-		got, err := a.actOn(ctx, node, c, "session_start", in)
+		got, err := a.actOn(ctx, node, c, "session_create", in)
 		if err != nil {
 			return "", err
 		}
@@ -392,9 +392,9 @@ func (a *App) stopTool(ctx context.Context, session string, ask asker, args json
 	if err != nil {
 		return "", err
 	}
-	return a.withConsent(ctx, ask, c, "session_stop", target, "stop the running turn of", "", in, func(c starter) (string, error) {
+	return a.withConsent(ctx, ask, c, "turn_cancel", target, "stop the running turn of", "", in, func(c starter) (string, error) {
 		if !here {
-			return a.actOn(ctx, keywire.NodeID(target.Node), c, "session_stop", in)
+			return a.actOn(ctx, keywire.NodeID(target.Node), c, "turn_cancel", in)
 		}
 		was, err := a.stopSession(ctx, c, target.Session.String())
 		if err != nil {

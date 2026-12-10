@@ -57,15 +57,15 @@ func TestQueuedCompactionCanBeRemovedOrRunButNotEdited(t *testing.T) {
 	f.must("session.compact", compactNow())
 	f.must("session.send", send("b"))
 	id := f.queue(sid)[0].GetId()
-	f.reject("invalid", "session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: "text"})
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: id})
+	f.reject("invalid", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: "text"})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: id})
 	f.must("session.compact", compactNow())
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if q := queueKinds(f.queue(sid)); q != "b,<compact>" {
 		t.Fatalf("queue %q", q)
 	}
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].GetId(), Run: true})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].GetId(), Run: true})
 	f.started("compact")
 	g.release <- nil
 	f.started("b")

@@ -61,23 +61,6 @@ func takeRouterSettings(tx state.Tx, d *apppb.RouterSettings) (bool, error) {
 	}
 	return true, putMessage(tx, routerSettingsName, "network", d)
 }
-func (a *App) setRouter(tx state.Tx, peer keywire.Peer, m *apppb.SetRouter) error {
-	if !device(peer) {
-		return &state.Rejection{Code: "forbidden", Message: "only Network devices choose routers"}
-	}
-	if err := cleanRouter(m.GetRouter()); err != nil {
-		return err
-	}
-	if m.GetRouter() != "" && m.GetRouter() != "manual" && a.Routers[m.GetRouter()] == nil {
-		return invalid("router unavailable on this Node")
-	}
-	s, err := loadSession(tx, m.GetSessionId())
-	if err != nil {
-		return err
-	}
-	s.Router = m.GetRouter()
-	return saveSession(tx, s)
-}
 func (a *App) publishRouters(ctx context.Context) error {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		for id, p := range a.Routers {

@@ -78,7 +78,7 @@ func TestNativeTerminalDeviceStanding(t *testing.T) {
 	f.reject("forbidden", "session.create", create)
 	f.reject("invalid", "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Cwd: project})
 	createAs := func(peer keywire.Peer) error {
-		return f.srv.Update(f.ctx, func(tx state.Tx) error { return f.app.createFromDevice(tx, peer, create) })
+		return f.doAs(peer, "session.create", create)
 	}
 	if err := createAs(temporary); err == nil {
 		t.Fatal("temporary device created a native session")
@@ -186,7 +186,7 @@ func TestNativeTerminalDeviceStanding(t *testing.T) {
 	if f.session(sidA).Title == f.session(sidB).Title {
 		t.Fatal("two held processes got the same title")
 	}
-	f.must("session.rename", &apppb.RenameSession{SessionId: sidA, Title: "My irrigation notes"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Title: proto.String("My irrigation notes")})
 	update := &terminalTitleWatch{agent: "gate", pid: 1}
 	f.app.terminalTitles.Store(sidA, update)
 	f.app.refreshTerminalTitle(ctx, sidA, update)

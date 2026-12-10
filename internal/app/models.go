@@ -195,26 +195,3 @@ func namedDefault(list []*apppb.Model) string {
 	}
 	return first
 }
-
-func (a *App) setModel(tx state.Tx, m *apppb.SetModel) error {
-	s, err := loadSession(tx, m.GetSessionId())
-	if err != nil {
-		return err
-	}
-	if a.agent(s.GetAgent()) == nil {
-		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
-	}
-	if _, terminal := as[TerminalAgent](a.agent(s.GetAgent())); terminal || s.GetNativeTerminal() {
-		return invalid("choose the model in the native terminal")
-	}
-	if err := mayRunOwn(tx, s.GetAgent(), m.GetProvider()); err != nil {
-		return err
-	}
-	if err := a.chooseModel(tx, s, m.GetProvider(), m.GetModel(), m.GetEffort()); err != nil {
-		return err
-	}
-	if s.GetLastTurn().GetCode() == "provider_unavailable" || s.GetLastTurn().GetCode() == "model_unavailable" || s.GetLastTurn().GetCode() == "bridge_unavailable" {
-		s.LastTurn = nil
-	}
-	return saveSession(tx, s)
-}

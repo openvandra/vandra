@@ -84,15 +84,15 @@ func TestGuestReviewHoldsAllowsAndPermanentlyDrops(t *testing.T) {
 	if len(view.GetWaiting()) != 0 {
 		t.Fatal("another guest saw waiting text")
 	}
-	must(t, f.Command(f.ctx, member, "review.answer", &apppb.AnswerReview{Id: rows[0].ID, Allow: false}))
-	refused(t, "not_found", f.Command(f.ctx, member, "review.answer", &apppb.AnswerReview{Id: rows[0].ID, Allow: true}))
+	must(t, f.Command(f.ctx, member, "request.answer", &apppb.AnswerRequest{RequestId: rows[0].ID, Allow: false}))
+	refused(t, "not_found", f.Command(f.ctx, member, "request.answer", &apppb.AnswerRequest{RequestId: rows[0].ID, Allow: true}))
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	if f.starting(t).GetText() != "" {
 		t.Fatal("refused review reached agent")
 	}
 	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "allowed"}))
 	rows = liveRows(f.rows(t, "reviews"))
-	must(t, f.Command(f.ctx, member, "review.answer", &apppb.AnswerReview{Id: rows[0].ID, Allow: true}))
+	must(t, f.Command(f.ctx, member, "request.answer", &apppb.AnswerRequest{RequestId: rows[0].ID, Allow: true}))
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	if f.starting(t).GetText() != "allowed" {
 		t.Fatal("allowed review was not delivered")

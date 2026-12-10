@@ -21,7 +21,7 @@ func newAskingFixture(t *testing.T) *fixture {
 // asked.
 func (f *fixture) startAsked(args string) *apppb.Request {
 	f.t.Helper()
-	f.send(sidA, "call session_start "+args)
+	f.send(sidA, "call session_create "+args)
 	r := f.pending()
 	if r.GetStart() == nil || r.GetSessionId() != sidA {
 		f.t.Fatalf("asked %v", r)
@@ -87,7 +87,7 @@ func TestARememberedStartIsNotAskedAgain(t *testing.T) {
 	first := f.startedBesides()
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: first.GetId()})
 
-	got := f.call(sidA, "session_start", map[string]any{"prompt": "again", "child": false, "wait_seconds": 4})
+	got := f.call(sidA, "session_create", map[string]any{"prompt": "again", "child": false, "wait_seconds": 4})
 	if got["session"] == nil {
 		t.Fatalf("second start: %v", got)
 	}

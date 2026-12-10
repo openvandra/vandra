@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	listSessionsQuery = "sessions.list"
+	listSessionsQuery = "session.list"
 	maxListed         = 500
 )
 

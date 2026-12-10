@@ -16,7 +16,7 @@ import (
 func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t)
 	dir := realDir(t.TempDir())
-	got := one.call(sidA, "session_start", map[string]any{"prompt": "over there", "node": "two", "cwd": dir, "wait_seconds": 4})
+	got := one.call(sidA, "session_create", map[string]any{"prompt": "over there", "node": "two", "cwd": dir, "wait_seconds": 4})
 	if got["status"] != "replied" || !strings.Contains(got["reply"].(string), "over there") {
 		t.Fatalf("start: %v", got)
 	}
@@ -32,16 +32,16 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 	if got := one.call(sidA, "session_update", map[string]any{"session": child, "title": "Reviewer"}); got["title"] != "Reviewer" || two.session(cid).GetTitle() != "Reviewer" {
 		t.Fatalf("update: %v", got)
 	}
-	if got := one.call(sidA, "session_stop", map[string]any{"session": child}); got["previous_status"] != "idle" {
+	if got := one.call(sidA, "turn_cancel", map[string]any{"session": child}); got["previous_status"] != "idle" {
 		t.Fatalf("stop: %v", got)
 	}
 	for _, tc := range []struct {
 		from, call, want string
 	}{
 		// No riskier there than the starter is here.
-		{sidA, `call session_start {"prompt":"go","node":"two","cwd":` + strconv.Quote(dir) + `,"permission":"full"}`, "refused (forbidden)"},
+		{sidA, `call session_create {"prompt":"go","node":"two","cwd":` + strconv.Quote(dir) + `,"permission":"full"}`, "refused (forbidden)"},
 		{sidA, fmt.Sprintf(`call session_update {"session":%q,"permission":"full"}`, child), "refused (forbidden)"},
-		{sidA, `call session_start {"prompt":"go","node":"three"}`, "there are this Node, two"},
+		{sidA, `call session_create {"prompt":"go","node":"three"}`, "there are this Node, two"},
 	} {
 		one.send(tc.from, tc.call)
 		one.waitIdle(tc.from)
@@ -53,7 +53,7 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 	// starter, unless the user lets it there.
 	for _, call := range []string{
 		fmt.Sprintf(`call session_update {"session":%q,"title":"Mine"}`, child),
-		fmt.Sprintf(`call session_stop {"session":%q}`, child),
+		fmt.Sprintf(`call turn_cancel {"session":%q}`, child),
 	} {
 		if _, said := one.consent(sidB, call, consentDeny); !strings.Contains(said, "refused (declined)") {
 			t.Fatalf("B said %q", said)
@@ -99,18 +99,18 @@ func TestStartAnswersThroughAnotherNodesAgent(t *testing.T) {
 		{`{"node":"two","agent":"gate","provider":"Account"}`, "no provider Account for gate there; there are Relay"},
 		{`{"node":"three","agent":"gate"}`, "no Node three"},
 	} {
-		one.send(sidA, `call session_start {"prompt":"go","via":`+tc.via+`}`)
+		one.send(sidA, `call session_create {"prompt":"go","via":`+tc.via+`}`)
 		one.waitIdle(sidA)
 		if said := one.said(sidA); !strings.Contains(said, tc.want) {
 			t.Fatalf("%s: A said %q", tc.via, said)
 		}
 	}
-	one.send(sidA, `call session_start {"prompt":"go","provider":"Relay","via":{"agent":"gate"}}`)
+	one.send(sidA, `call session_create {"prompt":"go","provider":"Relay","via":{"agent":"gate"}}`)
 	one.waitIdle(sidA)
 	if said := one.said(sidA); !strings.Contains(said, "provider or via, not both") {
 		t.Fatalf("A said %q", said)
 	}
-	got := one.call(sidA, "session_start", map[string]any{"prompt": "go", "via": map[string]any{"node": "two", "agent": "Gate", "provider": "relay"}, "wait_seconds": 4})
+	got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "via": map[string]any{"node": "two", "agent": "Gate", "provider": "relay"}, "wait_seconds": 4})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestStartAnswersThroughAnotherNodesAgent(t *testing.T) {
 // tries one of them rather than guessing again.
 func TestALevelNotTheAgentsIsRefusedWithItsLevels(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	f.send(sidA, `call session_start {"prompt":"go","permission":"workspace-write"}`)
+	f.send(sidA, `call session_create {"prompt":"go","permission":"workspace-write"}`)
 	f.waitIdle(sidA)
 	if said := f.said(sidA); !strings.Contains(said, `no permission level "workspace-write"`) || !strings.Contains(said, "ask, full") {
 		t.Fatalf("said %q", said)

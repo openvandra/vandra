@@ -44,7 +44,7 @@ test("queue commands carry message ids and return the Node outcome", async () =>
   const id = 9007199254740993n;
   expect(await app.editQueued("s", id, "edited")).toBe(outcome);
   expect(await app.reorderQueue("s", [id + 1n, id])).toBe(outcome);
-  expect(sent.map(([name]) => name)).toEqual(["session.editQueued", "session.reorderQueue"]);
+  expect(sent.map(([name]) => name)).toEqual(["queue.edit", "queue.reorder"]);
   expect(fromBinary(EditQueuedSchema, sent[0]![1])).toMatchObject({
     sessionId: "s",
     id,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestExitEffortIsValidatedSavedAndReachesTheEngine(t *testing.T) {
@@ -21,8 +22,8 @@ func TestExitEffortIsValidatedSavedAndReachesTheEngine(t *testing.T) {
 	if asking.app.cachedExitEngines(asking.ctx, p.ExitId) == nil {
 		t.Fatal("no offer")
 	}
-	asking.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-x", Effort: "high"})
-	asking.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-x", Effort: "ultra"})
+	asking.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String("claude-x"), Effort: proto.String("high")})
+	asking.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String("claude-x"), Effort: proto.String("ultra")})
 	if asking.session(sidA).GetEffort() != "ultra" {
 		t.Fatal("effort was not saved")
 	}
@@ -42,7 +43,7 @@ func TestExitEffortIsValidatedSavedAndReachesTheEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, effort := range []string{"ultra", ""} {
-		asking.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-x", Effort: effort})
+		asking.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String("claude-x"), Effort: proto.String(effort)})
 		for _, front := range []struct{ path, body string }{
 			{"/v1/messages", `{"model":"claude-x","max_tokens":10,"stream":true,"output_config":{"effort":"high"},"messages":[{"role":"user","content":"effort"}]}`},
 			{"/v1/responses", `{"model":"claude-x","stream":true,"reasoning":{"effort":"minimal"},"input":[{"role":"user","content":"effort"}]}`},
@@ -83,5 +84,5 @@ func TestExitEffortIsValidatedSavedAndReachesTheEngine(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	asking.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidA, Provider: p.Id, Model: "claude-x", Effort: "ultra"})
+	asking.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(p.Id), Model: proto.String("claude-x"), Effort: proto.String("ultra")})
 }

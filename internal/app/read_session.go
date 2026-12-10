@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	readSessionQuery = "sessions.read"
+	readSessionQuery = "session.read"
 	defaultReadLimit = 40
 	maxReadLimit     = 200
 	maxReadBytes     = 64 << 10

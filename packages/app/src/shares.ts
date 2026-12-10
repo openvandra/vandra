@@ -4,7 +4,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { commandResult } from "./command.ts";
 import {
   AddSharedSchema,
-  AnswerReviewSchema,
+  AnswerRequestSchema,
   AuditEventSchema,
   CreateInviteSchema,
   type Reach,
@@ -64,8 +64,8 @@ export async function revokeShare(client: Pick<Remote, "command">, id: Uint8Arra
 
 export function answerReview(client: Pick<Remote, "command">, id: string, allow: boolean) {
   return client.command(
-    "review.answer",
-    toBinary(AnswerReviewSchema, create(AnswerReviewSchema, { id, allow })),
+    "request.answer",
+    toBinary(AnswerRequestSchema, create(AnswerRequestSchema, { requestId: id, allow })),
   );
 }
 

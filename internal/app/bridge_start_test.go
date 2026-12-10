@@ -68,7 +68,7 @@ func TestABridgedSessionStartsSessionsOfTheirOwn(t *testing.T) {
 	started := func(args map[string]any) *apppb.Session {
 		t.Helper()
 		args["prompt"], args["wait_seconds"] = "go", 4
-		got := f.call(sidA, "session_start", args)
+		got := f.call(sidA, "session_create", args)
 		p, err := uri.Parse(fmt.Sprint(got["session"]))
 		if err != nil {
 			t.Fatalf("start %v: %v", args, got)
@@ -103,7 +103,7 @@ func TestBridgedStartsRespectViaAndRejectUnavailableRoutes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got := one.call(sidA, "session_start", map[string]any{"prompt": "go", "via": map[string]any{"node": "two", "agent": "gate", "provider": "Relay"}, "wait_seconds": 4})
+	got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "via": map[string]any{"node": "two", "agent": "gate", "provider": "Relay"}, "wait_seconds": 4})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestBridgedStartsRespectViaAndRejectUnavailableRoutes(t *testing.T) {
 		{`"permission":"full"`, "refused (forbidden)"},
 		{`"provider":"missing"`, "no provider missing"},
 	} {
-		one.send(sidA, fmt.Sprintf(`call session_start {"prompt":"go",%s}`, tc.args))
+		one.send(sidA, fmt.Sprintf(`call session_create {"prompt":"go",%s}`, tc.args))
 		one.waitIdle(sidA)
 		if said := one.said(sidA); !strings.Contains(said, tc.want) || len(one.rows(sessions)) != before {
 			t.Fatalf("%s: %s", tc.args, said)

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestBridgeEffortsUseTheAnsweringCatalog(t *testing.T) {
@@ -20,8 +21,8 @@ func TestBridgeEffortsUseTheAnsweringCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.must("session.model", &apppb.SetModel{SessionId: sidA, Provider: id, Model: "foreign-model", Effort: "persistent"})
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sidA, Provider: id, Model: "foreign-model", Effort: "low"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(id), Model: proto.String("foreign-model"), Effort: proto.String("persistent")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidA, Provider: proto.String(id), Model: proto.String("foreign-model"), Effort: proto.String("low")})
 	for _, effort := range []string{"persistent", "high"} {
 		r := SessionRef{Effort: effort, Provider: &Provider{Bridged: true}}
 		f.app.bridgeEffort("gate", &r)

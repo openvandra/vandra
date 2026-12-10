@@ -10,6 +10,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/router"
+	"google.golang.org/protobuf/proto"
 )
 
 func init() {
@@ -39,12 +40,12 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	one.reject("invalid", "session.router", &apppb.SetRouter{SessionId: sidA, Router: "missing"})
-	one.must("session.router", &apppb.SetRouter{SessionId: sidA, Router: "manual"})
+	one.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sidA, Router: proto.String("missing")})
+	one.must("session.update", &apppb.UpdateSession{SessionId: sidA, Router: proto.String("manual")})
 	if one.session(sidA).GetRouter() != "manual" {
 		t.Fatal("override not stored")
 	}
-	one.must("session.router", &apppb.SetRouter{SessionId: sidA})
+	one.must("session.update", &apppb.UpdateSession{SessionId: sidA, Router: proto.String("")})
 	id, _ := bridgeTo(t, one, twoNodes.self, "gate", "")
 	picked := one.storedProvider(id)
 	one.send(sidA, "hold")
@@ -173,7 +174,7 @@ func TestNetworkRouterRequiresPermanentDevice(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.doAs(temporary, "session.router", &apppb.SetRouter{SessionId: sidA, Router: "manual"}); err != nil {
+	if err := f.doAs(temporary, "session.update", &apppb.UpdateSession{SessionId: sidA, Router: proto.String("manual")}); err != nil {
 		t.Fatalf("temporary device cannot choose its session router: %v", err)
 	}
 }

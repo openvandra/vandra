@@ -31,7 +31,7 @@ func TestStartedSessionsFollowTheDefaults(t *testing.T) {
 	start := func(args map[string]any) *apppb.Session {
 		t.Helper()
 		args["prompt"], args["wait_seconds"] = "go", 4
-		got := f.call(sidA, "session_start", args)
+		got := f.call(sidA, "session_create", args)
 		p, err := uri.Parse(got["session"].(string))
 		if err != nil {
 			t.Fatalf("start: %v", got)
@@ -89,7 +89,7 @@ func TestADefaultModelItsProviderNoLongerListsIsPassedOver(t *testing.T) {
 	f.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "delisted"}},
 	}}})
-	got := f.call(sidA, "session_start", map[string]any{"prompt": "go", "wait_seconds": 4})
+	got := f.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatalf("start: %v", got)
@@ -110,7 +110,7 @@ func TestAModelIsNotNamedForAnAgentThatOffersNoChoice(t *testing.T) {
 	f.must("project.child_defaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Model: "named"}},
 	}}})
-	got := f.call(sidA, "session_start", map[string]any{"prompt": "go", "wait_seconds": 4})
+	got := f.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatalf("start: %v", got)

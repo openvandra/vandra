@@ -16,7 +16,7 @@ func TestQueuedMessagesRunInTheNewOrder(t *testing.T) {
 		f.must("session.send", send(text))
 	}
 	q := f.queue(sid)
-	f.must("session.reorderQueue", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{q[2].GetId(), q[0].GetId(), q[1].GetId()}})
+	f.must("queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{q[2].GetId(), q[0].GetId(), q[1].GetId()}})
 	got := f.queue(sid)
 	for i, old := range []int{2, 0, 1} {
 		if !proto.Equal(got[i], q[old]) {
@@ -29,7 +29,7 @@ func TestQueuedMessagesRunInTheNewOrder(t *testing.T) {
 	}
 	f.agent.release <- nil
 	f.waitIdle(sid)
-	f.must("session.reorderQueue", &apppb.ReorderQueue{SessionId: sid})
+	f.must("queue.reorder", &apppb.ReorderQueue{SessionId: sid})
 }
 
 func TestQueueReordersRejectOtherSessionsAndIncompleteOrders(t *testing.T) {
@@ -57,7 +57,7 @@ func TestQueueReordersRejectOtherSessionsAndIncompleteOrders(t *testing.T) {
 		"missing session": {&apppb.ReorderQueue{SessionId: "missing", Ids: []int64{b, a}}, "not_found"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f.reject(c.code, "session.reorderQueue", c.m)
+			f.reject(c.code, "queue.reorder", c.m)
 			if got := f.session(sid); !proto.Equal(got, s) {
 				t.Fatalf("session changed after rejection: %v", got)
 			}
@@ -68,9 +68,9 @@ func TestQueueReordersRejectOtherSessionsAndIncompleteOrders(t *testing.T) {
 	}
 	f.agent.release <- nil
 	f.started("two")
-	f.reject("invalid", "session.reorderQueue", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{b, a}})
+	f.reject("invalid", "queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{b, a}})
 	// Even the right length cannot include the message already dequeued.
-	f.reject("invalid", "session.reorderQueue", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{a}})
+	f.reject("invalid", "queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{a}})
 	if q := queueOf(f.queue(sid)); q != "three" {
 		t.Fatalf("queue after stale reorder %q", q)
 	}

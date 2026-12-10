@@ -39,7 +39,7 @@ func TestShownFilesArePreparedOnlyWhenAskedAndBounded(t *testing.T) {
 			t.Fatal("no file")
 		}
 	}
-	got := f.call(sidA, "show_files", map[string]any{"paths": []string{"a.bin", "b.bin", "c.bin", "a.bin", "d.bin"}})
+	got := f.call(sidA, "turn_show", map[string]any{"paths": []string{"a.bin", "b.bin", "c.bin", "a.bin", "d.bin"}})
 	shown, _ := got["shown"].([]any)
 	if len(shown) != 5 {
 		t.Fatalf("shown: %v", got)
@@ -136,7 +136,7 @@ func (f *fixture) showSparse(names ...string) func(int) string {
 			f.t.Fatal("no file")
 		}
 	}
-	got := f.call(sidA, "show_files", map[string]any{"paths": names})
+	got := f.call(sidA, "turn_show", map[string]any{"paths": names})
 	shown, _ := got["shown"].([]any)
 	if len(shown) != len(names) {
 		f.t.Fatalf("shown: %v", got)

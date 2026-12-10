@@ -49,7 +49,7 @@ func TestQueueingLeavesTheSessionRowAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.must("session.send", send("b"))
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].GetId()})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].GetId()})
 	f.must("session.send", send("c"))
 	if changes, err := f.srv.Read(f.ctx, sessions, page.Head, 1000, 1<<20); err != nil || len(changes.Rows) != 0 {
 		t.Fatalf("session changes %v, %v", changes.Rows, err)
@@ -79,16 +79,16 @@ func TestQueueWaitsAfterATurnThatDidNotComplete(t *testing.T) {
 	f.started("a")
 	f.must("session.send", send("b"))
 	f.must("session.send", send("c"))
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if q := queueOf(f.queue(sid)); q != "b,c" || f.lastTurn(sid) != "TURN_STATUS_CANCELLED" {
 		t.Fatalf("queue %q after %s", q, f.lastTurn(sid))
 	}
 	b, c := f.queue(sid)[0].GetId(), f.queue(sid)[1].GetId()
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: b})
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: c, Run: true})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: b})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: c, Run: true})
 	f.started("c")
-	f.reject("not_found", "session.unqueue", &apppb.Unqueue{SessionId: sid, Id: c})
+	f.reject("not_found", "queue.remove", &apppb.Unqueue{SessionId: sid, Id: c})
 	f.must("session.send", send("d"))
 	f.agent.release <- nil
 	f.started("d")

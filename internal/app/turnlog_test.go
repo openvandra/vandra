@@ -55,7 +55,7 @@ func TestTurnsMarkTheirPlaceInTheTranscript(t *testing.T) {
 	f.waitIdle(sid)
 	f.must("session.send", send("again"))
 	f.started("again")
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 
 	equal(t, f.items(sid), "user:hello", "agent:hi", "user:again")

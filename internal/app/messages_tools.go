@@ -26,11 +26,11 @@ const (
 func (a *App) offerMessaging() {
 	a.offer(Tool{Name: "session_list", Description: listDescription, Schema: json.RawMessage(listSchema)}, a.sessionsTool)
 	a.offer(Tool{Name: "session_read", Description: readDescription, Schema: json.RawMessage(readSchema)}, a.readTool)
-	a.offer(Tool{Name: "session_send", Description: sendDescription, Schema: json.RawMessage(sendSchema)}, a.sendTool)
-	a.offer(Tool{Name: "session_wait", Description: waitDescription, Schema: json.RawMessage(waitSchema)}, a.waitTool)
-	a.offerAsking(Tool{Name: "session_start", Description: a.startToolDescription(), Schema: json.RawMessage(startSchema)}, a.startTool)
+	a.offer(Tool{Name: "message_send", Description: sendDescription, Schema: json.RawMessage(sendSchema)}, a.sendTool)
+	a.offer(Tool{Name: "message_wait", Description: waitDescription, Schema: json.RawMessage(waitSchema)}, a.waitTool)
+	a.offerAsking(Tool{Name: "session_create", Description: a.startToolDescription(), Schema: json.RawMessage(startSchema)}, a.startTool)
 	a.offerAsking(Tool{Name: "session_update", Description: updateDescription, Schema: json.RawMessage(updateSchema)}, a.updateTool)
-	a.offerAsking(Tool{Name: "session_stop", Description: stopDescription, Schema: json.RawMessage(stopSchema)}, a.stopTool)
+	a.offerAsking(Tool{Name: "turn_cancel", Description: stopDescription, Schema: json.RawMessage(stopSchema)}, a.stopTool)
 	a.offerAsking(Tool{Name: "session_archive", Description: archiveDescription, Schema: json.RawMessage(stopSchema)}, a.archiveTool)
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // changingGate is a gate that can change level within a turn.
@@ -38,8 +39,8 @@ func appliedIs(level string, rev int64) func(*apppb.Session) bool {
 	}
 }
 
-func setPermission(level string, rev int64) *apppb.SetPermission {
-	return &apppb.SetPermission{SessionId: sid, Level: level, Revision: rev}
+func setPermission(level string, rev int64) *apppb.UpdateSession {
+	return &apppb.UpdateSession{SessionId: sid, Permission: proto.String(level), PermissionRevision: proto.Int64(rev)}
 }
 
 func TestPermissionDefaultsAndIsValidated(t *testing.T) {
@@ -61,11 +62,11 @@ func TestPermissionDefaultsAndIsValidated(t *testing.T) {
 func TestSetPermissionChecksTheRevision(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	f.reject("stale", "session.permission", setPermission("full", 0))
-	f.reject("invalid", "session.permission", setPermission("root", 1))
-	f.reject("invalid", "session.permission", setPermission("", 1))
-	f.must("session.permission", setPermission("full", 1))
-	f.reject("stale", "session.permission", setPermission("ask", 1))
+	f.reject("stale", "session.update", setPermission("full", 0))
+	f.reject("invalid", "session.update", setPermission("root", 1))
+	f.reject("invalid", "session.update", setPermission("", 1))
+	f.must("session.update", setPermission("full", 1))
+	f.reject("stale", "session.update", setPermission("ask", 1))
 	if s := f.session(sid); s.GetPermission() != "full" || s.GetPermissionRevision() != 2 {
 		t.Fatalf("session %v", s)
 	}
@@ -77,7 +78,7 @@ func TestPermissionChangeTakesTheNextTurn(t *testing.T) {
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "a"})
 	f.started("a")
 	f.until("applied ask", appliedIs("ask", 1))
-	f.must("session.permission", setPermission("full", 1))
+	f.must("session.update", setPermission("full", 1))
 	time.Sleep(20 * time.Millisecond)
 	if a := f.session(sid).GetApplied(); a.GetLevel() != "ask" {
 		t.Fatalf("applied %v before the agent took it", a)
@@ -101,7 +102,7 @@ func TestPermissionChangeWithinATurn(t *testing.T) {
 	create(f)
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "a"})
 	f.started("a")
-	f.must("session.permission", setPermission("full", 1))
+	f.must("session.update", setPermission("full", 1))
 	if s := <-c.set; s.Permission != "full" {
 		t.Fatalf("set %v", s)
 	}
@@ -109,7 +110,7 @@ func TestPermissionChangeWithinATurn(t *testing.T) {
 
 	// A change the agent refuses is reported, and the level in force stays.
 	c.fail = errors.New("refused")
-	f.must("session.permission", setPermission("ask", 2))
+	f.must("session.update", setPermission("ask", 2))
 	<-c.set
 	f.until("refusal reported", func(s *apppb.Session) bool {
 		return s.GetApplied().GetError() == "refused" && s.GetApplied().GetLevel() == "full"

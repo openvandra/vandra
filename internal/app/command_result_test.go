@@ -96,4 +96,21 @@ func TestResultCommandReplaysRecordedOutcome(t *testing.T) {
 	if len(inv.Links) != 1 || inv.Links[0] != "https://invite.example/#call=1" {
 		t.Fatalf("invite links = %v", inv.Links)
 	}
+
+	// session.create generates an ID when omitted and returns CreatedSession.
+	createArgs, err := proto.Marshal(&apppb.CreateSession{Agent: "gate", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdBytes, err := cl.CommandResult(ctx, [16]byte{5, 6, 7, 8}, "session.create", createArgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := &apppb.CreatedSession{}
+	if err := proto.Unmarshal(createdBytes, created); err != nil {
+		t.Fatal(err)
+	}
+	if !validID(created.GetId()) || !strings.HasSuffix(created.GetUri(), "/sessions/"+created.GetId()) {
+		t.Fatalf("unexpected CreatedSession: %+v", created)
+	}
 }

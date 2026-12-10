@@ -52,7 +52,7 @@ func TestSessionsUseTheModelChosen(t *testing.T) {
 	f.waitIdle(sid)
 
 	// A change takes effect from the next turn; empty is the default.
-	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 	f.must("session.send", send("two"))
 	f.started("two")
 	f.agent.release <- nil
@@ -64,19 +64,19 @@ func TestModelsNotOfferedAreTheUsersToName(t *testing.T) {
 	f := newModeledFixture(t)
 	create(f)
 	// One not listed takes no effort, and must look like a model's id.
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Model: "small", Effort: "low"})
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Model: "has space"})
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Model: "big", Effort: "max"})
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Effort: "low"}) // the default has none
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("small"), Effort: proto.String("low"), Provider: proto.String("")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("has space"), Provider: proto.String(""), Effort: proto.String("")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big"), Effort: proto.String("max"), Provider: proto.String("")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("low"), Provider: proto.String(""), Model: proto.String("")}) // the default has none
 	f.reject("invalid", "session.create", &apppb.CreateSession{Agent: "gate", Id: "b" + sid[1:], Title: "t", Cwd: t.TempDir(), Model: "small", Effort: "low"})
 	if s := f.session(sid); s.GetModel() != "" || s.GetEffort() != "" {
 		t.Fatalf("changed to %q/%q", s.GetModel(), s.GetEffort())
 	}
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Model: "big", Effort: "low"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big"), Effort: proto.String("low"), Provider: proto.String("")})
 	if s := f.session(sid); s.GetModel() != "big" || s.GetEffort() != "low" {
 		t.Fatalf("session uses %q/%q", s.GetModel(), s.GetEffort())
 	}
-	f.must("session.model", &apppb.SetModel{SessionId: sid, Model: "claude-next[1m]"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("claude-next[1m]"), Provider: proto.String(""), Effort: proto.String("")})
 	f.must("session.send", send("one"))
 	f.started("one")
 	f.agent.release <- nil
@@ -87,8 +87,8 @@ func TestModelsNotOfferedAreTheUsersToName(t *testing.T) {
 func TestAgentsWithoutModelsTakeOnlyTheirDefault(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	f.reject("invalid", "session.model", &apppb.SetModel{SessionId: sid, Model: "big"})
-	f.must("session.model", &apppb.SetModel{SessionId: sid})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big"), Provider: proto.String(""), Effort: proto.String("")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
 }
 
 func TestOfferedModelTextIsBounded(t *testing.T) {

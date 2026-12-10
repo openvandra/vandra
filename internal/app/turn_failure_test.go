@@ -35,7 +35,7 @@ func TestStoppingEarlierWorkClearsItsNoticeWithoutAProvider(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.must("session.stop", &apppb.StopSession{SessionId: sid})
+	f.must("process.stop", &apppb.StopSession{SessionId: sid})
 	f.called(calls, "stop:n1")
 	f.eventually("earlier work stopped", func() bool { return f.session(sid).GetLastTurn() == nil })
 	if f.turn(1).GetOutcome().GetCode() != "earlier_work" {

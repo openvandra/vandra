@@ -80,10 +80,10 @@ func TestRewindWaitsForTheConversationToRest(t *testing.T) {
 	f.started("a")
 	f.reject("busy", "session.rewind", rewind)
 	f.must("session.send", send("queued"))
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	f.reject("busy", "session.rewind", rewind)
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].GetId()})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].GetId()})
 
 	for _, bad := range []*apppb.RewindSession{
 		{SessionId: sid, At: strings.Repeat("x", maxItemID+1)},

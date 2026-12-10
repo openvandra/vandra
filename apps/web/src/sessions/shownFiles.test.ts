@@ -19,7 +19,7 @@ const output = JSON.stringify({
 
 describe("shownFiles", () => {
   it("shows pictures and videos, and gives any other file, or one too large to hold, to download", () => {
-    for (const tool of ["mcp__vandra__show_files", "show_files", "vandra.show_files"]) {
+    for (const tool of ["mcp__vandra__turn_show", "turn_show", "vandra.turn_show"]) {
       expect(shownFiles(tool, output)).toEqual({
         media: [
           {
@@ -54,16 +54,16 @@ describe("shownFiles", () => {
 
   it("reads nothing of another tool, an error, or a blob not the Node's", () => {
     const none = { media: [], files: [] };
-    expect(shownFiles("mcp__other__show_files_now", output)).toEqual(none);
-    expect(shownFiles("show_files", "error: notes.txt: no such file")).toEqual(none);
+    expect(shownFiles("mcp__other__turn_show_now", output)).toEqual(none);
+    expect(shownFiles("turn_show", "error: notes.txt: no such file")).toEqual(none);
     const elsewhere = JSON.stringify({
       shown: [{ name: "a", type: "video/mp4", size: 1, blob: "upload/abc" }],
     });
-    expect(shownFiles("show_files", elsewhere)).toEqual(none);
+    expect(shownFiles("turn_show", elsewhere)).toEqual(none);
     // A type the Node never shows, such as a page, is only downloaded.
     const page = JSON.stringify({
       shown: [{ name: "b.svg", type: "image/svg+xml", size: 1, blob: "image/s/shown/t/0" }],
     });
-    expect(shownFiles("show_files", page).media).toEqual([]);
+    expect(shownFiles("turn_show", page).media).toEqual([]);
   });
 });

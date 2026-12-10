@@ -13,7 +13,7 @@ import (
 func TestDangerousApprovesToolsOnlyAndRecordsIt(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	f.must("session.permission", setPermission(dangerous, 1))
+	f.must("session.update", setPermission(dangerous, 1))
 
 	f.must("session.send", send("ask"))
 	f.started("ask")
@@ -53,15 +53,15 @@ func TestDangerousApprovesToolsOnlyAndRecordsIt(t *testing.T) {
 // starting another from one at Dangerous.
 func TestDangerousIsNeitherAnAgentsToSetNorInherited(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	f.must("session.permission", &apppb.SetPermission{SessionId: sidA, Level: "full", Revision: f.session(sidA).GetPermissionRevision()})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Permission: proto.String("full"), PermissionRevision: proto.Int64(f.session(sidA).GetPermissionRevision())})
 	f.refusedTo(sidA, `call session_update {"permission":"dangerous"}`, "forbidden", sidA)
 
-	f.must("session.permission", &apppb.SetPermission{SessionId: sidA, Level: dangerous, Revision: f.session(sidA).GetPermissionRevision()})
-	got := f.call(sidA, "session_start", map[string]any{"prompt": "go"})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Permission: proto.String(dangerous), PermissionRevision: proto.Int64(f.session(sidA).GetPermissionRevision())})
+	got := f.call(sidA, "session_create", map[string]any{"prompt": "go"})
 	if s := f.session(sessionOf(t, got)); s.GetPermission() != "full" {
 		t.Fatalf("child started at %q", s.GetPermission())
 	}
-	f.send(sidA, `call session_start {"prompt":"go","permission":"dangerous"}`)
+	f.send(sidA, `call session_create {"prompt":"go","permission":"dangerous"}`)
 	f.waitIdle(sidA)
 	if said := f.said(sidA); !strings.Contains(said, "refused (forbidden)") {
 		t.Fatalf("A said %q", said)
@@ -79,7 +79,7 @@ func TestDangerousIsNeitherAnAgentsToSetNorInherited(t *testing.T) {
 func TestAGuestsTurnIsNotApprovedItself(t *testing.T) {
 	f := newFixture(t)
 	create(f)
-	f.must("session.permission", setPermission(dangerous, 1))
+	f.must("session.update", setPermission(dangerous, 1))
 	o := &output{a: f.app, id: sid, t: &turn{record: &apppb.Turn{Guest: &apppb.Guest{Name: "guest"}}}}
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		got, err := o.approveItself(tx, permission("ls"), false)
@@ -92,7 +92,7 @@ func TestAGuestsTurnIsNotApprovedItself(t *testing.T) {
 	}
 }
 
-// sessionOf is the id of the session a session_start call returned.
+// sessionOf is the id of the session a session_create call returned.
 func sessionOf(t *testing.T, got map[string]any) string {
 	t.Helper()
 	ref, _ := got["session"].(string)
@@ -111,18 +111,18 @@ func TestDangerousApprovesWhatIsAlreadyWaiting(t *testing.T) {
 	f.must("session.send", send("ask"))
 	f.started("ask")
 	f.pending()
-	f.must("session.permission", setPermission(dangerous, 1))
+	f.must("session.update", setPermission(dangerous, 1))
 	f.waitIdle(sid)
 	equal(t, f.items(sid), "user:ask", "agent:answer:allow:")
 	if a := f.turn(1).GetApproved(); len(a) != 1 || a[0].GetTitle() != "ls" {
 		t.Fatalf("turn's approvals %v", a)
 	}
 
-	f.must("session.permission", setPermission("ask", 2))
+	f.must("session.update", setPermission("ask", 2))
 	f.must("session.send", send("question"))
 	f.started("question")
 	r := f.pending()
-	f.must("session.permission", setPermission(dangerous, 3))
+	f.must("session.update", setPermission(dangerous, 3))
 	if got := f.pending(); got.GetId() != r.GetId() || got.GetAnswer() != nil {
 		t.Fatalf("request %v", got)
 	}

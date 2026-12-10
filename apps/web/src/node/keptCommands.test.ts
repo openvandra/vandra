@@ -102,9 +102,9 @@ it("lets what is not the user's own go straight through, unkept", async () => {
   const c = client();
   const kept = new KeptCommands("n", "device", c);
   await kept.start(() => {});
-  void kept.command("session.cancel", new Uint8Array());
+  void kept.command("turn.cancel", new Uint8Array());
   await settle();
-  expect(c.sent).toMatchObject([{ name: "session.cancel", id: undefined }]);
+  expect(c.sent).toMatchObject([{ name: "turn.cancel", id: undefined }]);
   expect(kept.unsent()).toEqual([]);
 });
 

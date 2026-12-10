@@ -19,7 +19,7 @@ func newRetryFixture(t *testing.T, delay time.Duration) (*fixture, *caller) {
 
 func (f *fixture) askB(text string, wait int) map[string]any {
 	f.t.Helper()
-	return f.call(sidA, "session_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": text, "wait_seconds": wait})
+	return f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": text, "wait_seconds": wait})
 }
 
 func TestATurnFailedForAPassingReasonGoesOnAndAnswers(t *testing.T) {
@@ -116,7 +116,7 @@ func TestCancelDropsANodeScheduledResume(t *testing.T) {
 	if f.session(sidB).GetRetry() == nil {
 		t.Fatal("missing pending resume")
 	}
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sidB})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sidB})
 	if s := f.session(sidB); s.GetRetry() != nil || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_CANCELLED {
 		t.Fatalf("pending resume not cancelled: %v", s)
 	}

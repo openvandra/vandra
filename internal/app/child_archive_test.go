@@ -160,7 +160,7 @@ func TestEditingQueuedMarksUserSent(t *testing.T) {
 	for f.session(child).GetState() == apppb.SessionState_SESSION_STATE_IDLE {
 	}
 	f.waitIdle(sidA)
-	f.call(sidA, "session_send", map[string]any{"to": f.app.sessionURI(child), "text": "next"})
+	f.call(sidA, "message_send", map[string]any{"to": f.app.sessionURI(child), "text": "next"})
 	var queued int64
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		q, err := loadQueue(tx, child)
@@ -174,7 +174,7 @@ func TestEditingQueuedMarksUserSent(t *testing.T) {
 	if f.session(child).GetUserSent() {
 		t.Fatal("marked before the user wrote")
 	}
-	f.must("session.editQueued", &apppb.EditQueued{SessionId: child, Id: queued, Text: "next, edited"})
+	f.must("queue.edit", &apppb.EditQueued{SessionId: child, Id: queued, Text: "next, edited"})
 	if !f.session(child).GetUserSent() {
 		t.Fatal("an edit of a queued message did not mark it")
 	}
@@ -220,7 +220,7 @@ func TestRunningArchivedAskedIsListed(t *testing.T) {
 	f.edit(sidB, func(s *apppb.Session) {
 		s.Unlisted = true
 	})
-	f.call(sidA, "session_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "later?", "wait_seconds": 0})
+	f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "later?", "wait_seconds": 0})
 	if f.session(sidB).GetUnlisted() {
 		t.Fatal("an asked session stayed archived")
 	}

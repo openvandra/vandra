@@ -180,59 +180,6 @@ func (x *SaveRouter) GetRouter() string {
 	return ""
 }
 
-// Command "session.router" sets an override. Empty follows the Network.
-type SetRouter struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Router        string                 `protobuf:"bytes,2,opt,name=router,proto3" json:"router,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SetRouter) Reset() {
-	*x = SetRouter{}
-	mi := &file_vandra_app_v1_router_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SetRouter) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SetRouter) ProtoMessage() {}
-
-func (x *SetRouter) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_router_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SetRouter.ProtoReflect.Descriptor instead.
-func (*SetRouter) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_router_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *SetRouter) GetSessionId() string {
-	if x != nil {
-		return x.SessionId
-	}
-	return ""
-}
-
-func (x *SetRouter) GetRouter() string {
-	if x != nil {
-		return x.Router
-	}
-	return ""
-}
-
 // Only Network Nodes may query or announce shared router settings.
 type GetSharedRouter struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -242,7 +189,7 @@ type GetSharedRouter struct {
 
 func (x *GetSharedRouter) Reset() {
 	*x = GetSharedRouter{}
-	mi := &file_vandra_app_v1_router_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_router_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -254,7 +201,7 @@ func (x *GetSharedRouter) String() string {
 func (*GetSharedRouter) ProtoMessage() {}
 
 func (x *GetSharedRouter) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_router_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_router_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -267,7 +214,7 @@ func (x *GetSharedRouter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSharedRouter.ProtoReflect.Descriptor instead.
 func (*GetSharedRouter) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_router_proto_rawDescGZIP(), []int{4}
+	return file_vandra_app_v1_router_proto_rawDescGZIP(), []int{3}
 }
 
 type RouterChanged struct {
@@ -278,7 +225,7 @@ type RouterChanged struct {
 
 func (x *RouterChanged) Reset() {
 	*x = RouterChanged{}
-	mi := &file_vandra_app_v1_router_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_router_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -290,7 +237,7 @@ func (x *RouterChanged) String() string {
 func (*RouterChanged) ProtoMessage() {}
 
 func (x *RouterChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_router_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_router_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -303,7 +250,7 @@ func (x *RouterChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouterChanged.ProtoReflect.Descriptor instead.
 func (*RouterChanged) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_router_proto_rawDescGZIP(), []int{5}
+	return file_vandra_app_v1_router_proto_rawDescGZIP(), []int{4}
 }
 
 var File_vandra_app_v1_router_proto protoreflect.FileDescriptor
@@ -322,11 +269,7 @@ const file_vandra_app_v1_router_proto_rawDesc = "" +
 	"changed_ms\x18\x02 \x01(\x03R\tchangedMs\"$\n" +
 	"\n" +
 	"SaveRouter\x12\x16\n" +
-	"\x06router\x18\x01 \x01(\tR\x06router\"B\n" +
-	"\tSetRouter\x12\x1d\n" +
-	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06router\x18\x02 \x01(\tR\x06router\"\x11\n" +
+	"\x06router\x18\x01 \x01(\tR\x06router\"\x11\n" +
 	"\x0fGetSharedRouter\"\x0f\n" +
 	"\rRouterChangedB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
@@ -342,14 +285,13 @@ func file_vandra_app_v1_router_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_router_proto_rawDescData
 }
 
-var file_vandra_app_v1_router_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_vandra_app_v1_router_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_vandra_app_v1_router_proto_goTypes = []any{
 	(*RouterInfo)(nil),      // 0: vandra.app.v1.RouterInfo
 	(*RouterSettings)(nil),  // 1: vandra.app.v1.RouterSettings
 	(*SaveRouter)(nil),      // 2: vandra.app.v1.SaveRouter
-	(*SetRouter)(nil),       // 3: vandra.app.v1.SetRouter
-	(*GetSharedRouter)(nil), // 4: vandra.app.v1.GetSharedRouter
-	(*RouterChanged)(nil),   // 5: vandra.app.v1.RouterChanged
+	(*GetSharedRouter)(nil), // 3: vandra.app.v1.GetSharedRouter
+	(*RouterChanged)(nil),   // 4: vandra.app.v1.RouterChanged
 }
 var file_vandra_app_v1_router_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for method output_type
@@ -370,7 +312,7 @@ func file_vandra_app_v1_router_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_router_proto_rawDesc), len(file_vandra_app_v1_router_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -33,7 +33,7 @@ export function shownFiles(
   output: string,
 ): { media: ToolImage[]; files: ShownFile[] } {
   const none = { media: [], files: [] };
-  if (!/(^|[_.])show_files$/.test(tool)) return none;
+  if (!/(^|[_.])turn_show$/.test(tool)) return none;
   let parsed: unknown;
   try {
     parsed = JSON.parse(output);

@@ -20,7 +20,7 @@ func TestQueuedMessageEditsKeepFilesAndPublishOnlyTheEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.must("session.editQueued", &apppb.EditQueued{SessionId: sid, Id: before.GetId(), Text: "edited"})
+	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: before.GetId(), Text: "edited"})
 	want := proto.Clone(before).(*apppb.QueuedMessage)
 	want.Text = "edited"
 	if got := f.queue(sid)[0]; !proto.Equal(got, want) {
@@ -44,7 +44,7 @@ func TestQueuedMessageEditsKeepFilesAndPublishOnlyTheEntry(t *testing.T) {
 	if !proto.Equal(published, want) {
 		t.Fatalf("published entry %v", published)
 	}
-	f.must("session.editQueued", &apppb.EditQueued{SessionId: sid, Id: before.GetId()})
+	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: before.GetId()})
 	want.Text = ""
 	if got := f.queue(sid)[0]; !proto.Equal(got, want) {
 		t.Fatalf("files-only message %v, want %v", got, want)
@@ -72,16 +72,16 @@ func TestQueuedMessageEditsRejectInvalidTextAndOtherSessions(t *testing.T) {
 		"missing session": {&apppb.EditQueued{SessionId: "missing", Id: id, Text: "x"}, "not_found"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f.reject(c.code, "session.editQueued", c.m)
+			f.reject(c.code, "queue.edit", c.m)
 			if got := f.session(sid); !proto.Equal(got, s) {
 				t.Fatalf("session changed after rejection: %v", got)
 			}
 		})
 	}
-	f.must("session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: "edited"})
+	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: "edited"})
 	f.agent.release <- nil
 	f.started("edited")
-	f.reject("not_found", "session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: "too late"})
+	f.reject("not_found", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: "too late"})
 }
 
 func TestQueuedMessageEditsRespectTheQueueByteLimit(t *testing.T) {
@@ -96,15 +96,15 @@ func TestQueuedMessageEditsRespectTheQueueByteLimit(t *testing.T) {
 	f.must("session.send", send("z"))
 	id := f.queue(sid)[0].GetId()
 	text := strings.Repeat("é", maxPrompt/2)
-	f.reject("busy", "session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: text})
+	f.reject("busy", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: text})
 	if got := f.queue(sid)[0].GetText(); got != "x" {
 		t.Fatalf("text after rejection %q", got)
 	}
 	// Replacing the old text counts only the new bytes, including at the limit.
-	f.must("session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: strings.Repeat("x", maxPrompt-1)})
-	f.must("session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: "short"})
-	f.must("session.unqueue", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[4].GetId()})
-	f.must("session.editQueued", &apppb.EditQueued{SessionId: sid, Id: id, Text: text})
+	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: strings.Repeat("x", maxPrompt-1)})
+	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: "short"})
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[4].GetId()})
+	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: text})
 	if got := f.queue(sid)[0].GetText(); got != text {
 		t.Fatal("text at the message and queue byte limits was not saved")
 	}

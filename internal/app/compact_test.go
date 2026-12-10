@@ -165,7 +165,7 @@ func TestCancelRunningCompaction(t *testing.T) {
 	f, _ := newCompactFixture(t)
 	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
 	f.started("compact")
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.waitIdle(sid)
 	if s := f.session(sid); f.starting(sid) != nil || f.lastTurn(sid) != "TURN_STATUS_CANCELLED" || f.turn(1).GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_CANCELLED {
 		t.Fatalf("cancelled session %v", s)
@@ -178,7 +178,7 @@ func TestCancelCompactionBeforeHandover(t *testing.T) {
 	f, g := newCompactFixture(t)
 	f.stop()
 	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
-	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || f.starting(sid) != nil || f.lastTurn(sid) != "TURN_STATUS_CANCELLED" {
 		t.Fatalf("cancelled session %v", s)
 	}

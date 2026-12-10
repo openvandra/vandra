@@ -76,7 +76,7 @@ func TestAppNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The first request opens a connection to the other Node on demand.
-	if _, err := cl.Query(ctx(t), "sessions.list", nil); err != nil {
+	if _, err := cl.Query(ctx(t), "session.list", nil); err != nil {
 		t.Fatal(err)
 	}
 	// Field 1 is RenameNetwork.name. Owner Nodes may submit this command too.

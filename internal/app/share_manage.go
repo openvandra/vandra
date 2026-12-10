@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -18,7 +17,7 @@ func manageName(name string) bool {
 	return false
 }
 
-func (a *App) manageCommand(ctx context.Context, c state.Call, name string, g *apppb.Grant, guest *apppb.Guest) error {
+func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *apppb.Grant, guest *apppb.Guest) error {
 	if g.GetLevel() != apppb.ShareLevel_SHARE_LEVEL_MANAGE {
 		return forbidden()
 	}
@@ -47,15 +46,34 @@ func (a *App) manageCommand(ctx context.Context, c state.Call, name string, g *a
 		return forbidden()
 	}
 	forceSession(m, g.GetSession())
-	payload, err := proto.Marshal(m)
-	if err != nil {
-		return err
+	switch v := m.(type) {
+	case *apppb.SetModel:
+		return a.updateSessionCmd(c.Tx, c.Peer, &apppb.UpdateSession{
+			SessionId: v.GetSessionId(),
+			Provider:  proto.String(v.GetProvider()),
+			Model:     proto.String(v.GetModel()),
+			Effort:    proto.String(v.GetEffort()),
+		})
+	case *apppb.SetPermission:
+		return a.updateSessionCmd(c.Tx, c.Peer, &apppb.UpdateSession{
+			SessionId:          v.GetSessionId(),
+			Permission:         proto.String(v.GetLevel()),
+			PermissionRevision: proto.Int64(v.GetRevision()),
+		})
+	case *apppb.RenameSession:
+		return a.updateSessionCmd(c.Tx, c.Peer, &apppb.UpdateSession{
+			SessionId: v.GetSessionId(),
+			Title:     proto.String(v.GetTitle()),
+		})
+	case *apppb.CompactSession:
+		return a.compactAs(c.Tx, v, guest, "", "")
+	case *apppb.ArchiveSession:
+		return a.archive(c.Tx, v)
+	case *apppb.ReorderQueue:
+		return a.reorderQueue(c.Tx, v)
+	default:
+		return forbidden()
 	}
-	if name == "share.compact" {
-		return a.compactAs(c.Tx, m.(*apppb.CompactSession), guest, "", "")
-	}
-	c.Payload = payload
-	return a.commands()["session."+strings.TrimPrefix(name, "share.")](ctx, c)
 }
 
 func forceSession(m proto.Message, id string) {

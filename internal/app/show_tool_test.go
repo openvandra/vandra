@@ -29,7 +29,7 @@ func TestAnAgentShowsTheUserItsFiles(t *testing.T) {
 		}
 	}
 
-	got := f.call(sidA, "show_files", map[string]any{"paths": []string{"rec.mp4", filepath.Join(dir, "shot.png"), "sheet.xlsx", "fake.png"}})
+	got := f.call(sidA, "turn_show", map[string]any{"paths": []string{"rec.mp4", filepath.Join(dir, "shot.png"), "sheet.xlsx", "fake.png"}})
 	shown, _ := got["shown"].([]any)
 	if len(shown) != 4 {
 		t.Fatalf("shown: %v", got)
@@ -73,7 +73,7 @@ func TestAnAgentShowsTheUserItsFiles(t *testing.T) {
 	}
 	// Not a file at all: refused.
 	for _, path := range []string{"missing.mp4", dir, "/dev/null"} {
-		f.send(sidA, `call show_files {"paths":["`+path+`"]}`)
+		f.send(sidA, `call turn_show {"paths":["`+path+`"]}`)
 		f.waitIdle(sidA)
 		if said := f.said(sidA); !strings.Contains(said, "error:") {
 			t.Fatalf("%s: %q", path, said)
