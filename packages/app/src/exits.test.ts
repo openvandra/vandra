@@ -26,13 +26,13 @@ describe("Exit offers", () => {
       .replace(/=+$/, "")}`;
     const code = await createExitOffer(
       {
-        query: async (name, args) => {
+        command: async (name, args) => {
           expect(name).toBe("exit.offer");
           const q = fromBinary(CreateExitOfferSchema, args!);
           expect(q.entries).toHaveLength(1);
           expect(q.label).toBe("Alice");
           expect(q.expiresMs).toBe(100n);
-          return new TextEncoder().encode(hostCode);
+          return { accepted: true, result: new TextEncoder().encode(hostCode) };
         },
       },
       [create(ExitEntrySchema, { agent: "synthetic" })],
@@ -75,12 +75,12 @@ describe("Exit offers", () => {
     expect(toBinary(AddExitSchema, decodeExitOffer(code))).toEqual(raw);
     const sent: { route: string; allowed: string[] }[] = [];
     const client = {
-      query: async (route: string, args?: Uint8Array) => {
+      command: async (route: string, args?: Uint8Array) => {
         sent.push({
           route,
           allowed: route === "exit.redeem" ? fromBinary(RedeemExitSchema, args!).dialAddresses : [],
         });
-        return new Uint8Array();
+        return { accepted: true as const, result: new Uint8Array() };
       },
     };
     await addExit(client, code);

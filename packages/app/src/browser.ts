@@ -1,5 +1,6 @@
 import type { Channel, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { commandResult } from "./command.ts";
 import {
   BrowserActSchema as ActSchema,
   type Browser,
@@ -33,29 +34,35 @@ export const decodeBrowserTab = (data: Uint8Array): BrowserTab =>
   fromBinary(BrowserTabSchema, data);
 
 // openBrowserPage opens url in a new page of the Node's browser.
-export async function openBrowserPage(client: Remote, url: string): Promise<BrowserTab> {
+export async function openBrowserPage(
+  client: Pick<Remote, "command">,
+  url: string,
+): Promise<BrowserTab> {
   const args = toBinary(BrowserOpenSchema, create(BrowserOpenSchema, { url }));
-  return decodeBrowserTab(await client.query("browser.open", args));
+  return decodeBrowserTab(await commandResult(client, "browser.open", args));
 }
 
 // actOnBrowserPage navigates, reloads, closes or recolours page tab.
 export async function actOnBrowserPage(
-  client: Remote,
+  client: Pick<Remote, "command">,
   tab: string,
   kind: NonNullable<MessageInitShape<typeof BrowserActSchema>["kind"]>,
 ): Promise<void> {
-  await client.query("browser.act", toBinary(ActSchema, create(ActSchema, { tab, kind })));
+  await commandResult(client, "browser.act", toBinary(ActSchema, create(ActSchema, { tab, kind })));
 }
 
 // copySelection copies what is selected in page tab, or cuts it, for
 // this viewer.
 export async function copySelection(
-  client: Remote,
+  client: Pick<Remote, "command">,
   tab: string,
   cut = false,
 ): Promise<BrowserClipboard> {
   const args = toBinary(BrowserSelectionSchema, create(BrowserSelectionSchema, { tab, cut }));
-  const selected = fromBinary(BrowserSelectedSchema, await client.query("browser.selection", args));
+  const selected = fromBinary(
+    BrowserSelectedSchema,
+    await commandResult(client, "browser.selection", args),
+  );
   return selected.clipboard ?? create(BrowserClipboardSchema);
 }
 
@@ -148,13 +155,13 @@ export async function frameable(client: Remote, url: string): Promise<boolean> {
 }
 
 // checkBrowser has the Node look for a browser now, as one installed since.
-export async function checkBrowser(client: Remote): Promise<Browser> {
-  return decodeBrowser(await client.query("browser.check", new Uint8Array()));
+export async function checkBrowser(client: Pick<Remote, "command">): Promise<Browser> {
+  return decodeBrowser(await commandResult(client, "browser.check", new Uint8Array()));
 }
 
 // downloadBrowser has a Node with no browser fetch one.
-export async function downloadBrowser(client: Remote): Promise<Browser> {
-  return decodeBrowser(await client.query("browser.download", new Uint8Array()));
+export async function downloadBrowser(client: Pick<Remote, "command">): Promise<Browser> {
+  return decodeBrowser(await commandResult(client, "browser.download", new Uint8Array()));
 }
 
 // PageView is a page of the Node's browser being looked at.

@@ -50,7 +50,7 @@ func TestShareAcrossNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invite, err := sCl.Query(ctx(t), "share.invite", msg(str(1, session), varint(2, 1), field(3, invitePub), field(5, nil)))
+	invite, err := sCl.CommandResult(ctx(t), [16]byte{11}, "share.invite", msg(str(1, session), varint(2, 1), field(3, invitePub), field(5, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,14 +153,14 @@ func TestShareAcrossNetworks(t *testing.T) {
 		t.Fatal(err)
 	}
 	reach := msg(field(1, s.network[:]), field(2, s.key[:]), str(3, s.url))
-	if _, err := gCl.Query(ctx(t), "shared.add", msg(field(1, share), field(2, reach))); err != nil {
+	if err := gCl.Command(ctx(t), [16]byte{12}, "shared.add", msg(field(1, share), field(2, reach))); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := entities(t, gCl, "shared"); err != nil || len(rows) != 1 || rows[0].id != id {
 		t.Fatalf("shared rows %v, %v", rows, err)
 	}
 
-	if _, err := sCl.Query(ctx(t), "share.revoke", msg(field(1, token.Share[:]))); err != nil {
+	if err := sCl.Command(ctx(t), [16]byte{13}, "share.revoke", msg(field(1, token.Share[:]))); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -220,7 +220,7 @@ func TestShareWithAnonymousGuest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invite, err := cl.Query(ctx(t), "share.invite", msg(str(1, session), varint(2, 1), field(3, pub), field(5, nil)))
+	invite, err := cl.CommandResult(ctx(t), [16]byte{14}, "share.invite", msg(str(1, session), varint(2, 1), field(3, pub), field(5, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestShareWithAnonymousGuest(t *testing.T) {
 	if b, err := tailLog(t, guestCl, "share/"+id+"/transcript", 100); err != nil || !containsEntry(b.Entries, "hello") {
 		t.Fatalf("shared transcript %d entries, %v", len(b.Entries), err)
 	}
-	if _, err := cl.Query(ctx(t), "share.revoke", msg(field(1, token.Share[:]))); err != nil {
+	if err := cl.Command(ctx(t), [16]byte{15}, "share.revoke", msg(field(1, token.Share[:]))); err != nil {
 		t.Fatal(err)
 	}
 	select {

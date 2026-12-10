@@ -86,8 +86,7 @@ func (a *App) remoteRelease(ctx context.Context, node keywire.NodeID, agent, ses
 	if err != nil {
 		return err
 	}
-	_, err = cl.Query(ctx, releaseQuery, args)
-	return err
+	return cl.Command(ctx, [16]byte(uri.NewID()), releaseQuery, args)
 }
 
 // releaser answers "bridge.release" from another Node of the Network for

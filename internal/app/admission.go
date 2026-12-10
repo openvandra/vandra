@@ -28,7 +28,7 @@ func (a *App) SetAdmissionInfo(ctx context.Context, info AdmissionInfo) error {
 	if err != nil {
 		return err
 	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		old, ok, err := tx.Get(admissionName, info.ID)
 		if err != nil {
 			return err

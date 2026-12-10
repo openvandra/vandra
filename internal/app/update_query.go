@@ -21,17 +21,23 @@ var noUpdates = &state.Rejection{Code: "unavailable", Message: "this Node manage
 // updateChecker answers the "update.check" query.
 type updateChecker struct{ a *App }
 
-func (h updateChecker) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h updateChecker) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	if err := proto.Unmarshal(args, &apppb.CheckUpdate{}); err != nil {
 		return nil, invalid("malformed update.check query")
 	}
 	if h.a.Updates == nil {
 		return nil, noUpdates
 	}
-	return proto.Marshal(updateRow(h.a.Updates.CheckUpdate()))
+	info := h.a.Updates.CheckUpdate()
+	if h.a.srv != nil {
+		if err := h.a.SetUpdateInfo(ctx, info); err != nil {
+			return nil, err
+		}
+	}
+	return proto.Marshal(updateRow(info))
 }
 
-// updateInstaller answers the "update.install" query.
+// updateInstaller answers the "update.install" command.
 type updateInstaller struct{ a *App }
 
 func (h updateInstaller) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
@@ -57,7 +63,7 @@ func (h updateInstaller) Query(ctx context.Context, _ keywire.Peer, args []byte)
 			return nil, err
 		}
 	}
-	info, err := h.a.Updates.InstallUpdate()
+	info, err := h.a.Updates.InstallUpdate(ctx)
 	if errors.Is(err, ErrAgentsInstalling) {
 		return nil, &state.Rejection{Code: "installing", Message: ErrAgentsInstalling.Error()}
 	}
@@ -67,13 +73,18 @@ func (h updateInstaller) Query(ctx context.Context, _ keywire.Peer, args []byte)
 	if err != nil {
 		return nil, invalid(truncate(err.Error(), maxUpdateText))
 	}
+	if h.a.srv != nil {
+		if err := h.a.SetUpdateInfo(ctx, info); err != nil {
+			return nil, err
+		}
+	}
 	return proto.Marshal(updateRow(info))
 }
 
-// updateSetter answers the "update.set" query.
+// updateSetter answers the "update.set" command.
 type updateSetter struct{ a *App }
 
-func (h updateSetter) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h updateSetter) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.SetUpdate
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed update.set query")
@@ -84,6 +95,11 @@ func (h updateSetter) Query(_ context.Context, _ keywire.Peer, args []byte) ([]b
 	info, err := h.a.Updates.SetUpdateAutoCheck(q.GetAutoCheck())
 	if err != nil {
 		return nil, invalid(truncate(err.Error(), maxUpdateText))
+	}
+	if h.a.srv != nil {
+		if err := h.a.SetUpdateInfo(ctx, info); err != nil {
+			return nil, err
+		}
 	}
 	return proto.Marshal(updateRow(info))
 }

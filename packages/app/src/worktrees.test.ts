@@ -37,23 +37,28 @@ test("worktrees query preserves an empty result and the Node's rejection", async
 
 test("worktree.add sends the path and branch and returns the Node checkout", async () => {
   const result = create(CheckoutSchema, { path: "/data/worktrees/random", branch: "topic" });
-  const query = vi.fn().mockResolvedValue(toBinary(CheckoutSchema, result));
-  expect(await addWorktree({ query } as unknown as Remote, "/work/orchard", "topic")).toEqual(
+  const command = vi
+    .fn()
+    .mockResolvedValue({ accepted: true, result: toBinary(CheckoutSchema, result) });
+  expect(await addWorktree({ command } as unknown as Remote, "/work/orchard", "topic")).toEqual(
     result,
   );
-  expect(query).toHaveBeenCalledWith("worktree.add", expect.any(Uint8Array));
-  expect(fromBinary(AddWorktreeSchema, query.mock.calls[0]![1])).toMatchObject({
+  expect(command).toHaveBeenCalledWith("worktree.add", expect.any(Uint8Array));
+  expect(fromBinary(AddWorktreeSchema, command.mock.calls[0]![1])).toMatchObject({
     path: "/work/orchard",
     branch: "topic",
   });
-  await addWorktree({ query } as unknown as Remote, "/work/orchard", "", { from: "main" });
-  expect(fromBinary(AddWorktreeSchema, query.mock.calls[1]![1])).toMatchObject({
+  await addWorktree({ command } as unknown as Remote, "/work/orchard", "", { from: "main" });
+  expect(fromBinary(AddWorktreeSchema, command.mock.calls[1]![1])).toMatchObject({
     branch: "",
     from: "main",
   });
-  const failure = new Failure("invalid", "Branch already exists");
-  query.mockRejectedValue(failure);
-  await expect(addWorktree({ query } as unknown as Remote, "/work/orchard", "topic")).rejects.toBe(
-    failure,
-  );
+  command.mockResolvedValue({
+    accepted: false,
+    code: "invalid",
+    message: "Branch already exists",
+  });
+  await expect(
+    addWorktree({ command } as unknown as Remote, "/work/orchard", "topic"),
+  ).rejects.toEqual(new Failure("invalid", "Branch already exists"));
 });

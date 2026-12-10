@@ -49,7 +49,7 @@ func (h handoffOpener) Query(ctx context.Context, peer keywire.Peer, args []byte
 	if !device(peer) || h.a.temporary(peer) {
 		return nil, temporaryForbidden()
 	}
-	if err := h.a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := h.a.update(ctx, func(tx state.Tx) error {
 		_, err := loadSession(tx, q.GetSession())
 		return err
 	}); err != nil {

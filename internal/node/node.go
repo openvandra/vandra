@@ -497,11 +497,14 @@ func Run(ctx context.Context, cfg Config) error {
 	// Waiting pairings end with the Node rather than with Shutdown's timeout.
 	base := func(net.Listener) context.Context { return ctx }
 	httpSrv := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: base}
-	https := newHTTPSManager(ctx, cfg.Dir, mux, cfg.Log, func(info app.HTTPSInfo) {
-		endpoints.setHTTPS(info)
+	publishHTTPS := publishAsync(ctx, func(info app.HTTPSInfo) {
 		if err := application.SetHTTPSInfo(ctx, info); err != nil && ctx.Err() == nil {
 			cfg.Log.Error("publishing HTTPS failed", "err", err)
 		}
+	})
+	https := newHTTPSManager(ctx, cfg.Dir, mux, cfg.Log, func(info app.HTTPSInfo) {
+		endpoints.setHTTPS(info)
+		publishHTTPS(info)
 		if cfg.hooks != nil && cfg.hooks.https != nil {
 			cfg.hooks.https(info)
 		}
@@ -525,12 +528,15 @@ func Run(ctx context.Context, cfg Config) error {
 		networkName: func() string { name, _ := id.Roster.NetworkName(); return name },
 	}
 	defer adv.close()
-	lan = newLANManager(ctx, cfg.Dir, port, lanMux, cfg.Log, func(info app.LANInfo) {
-		adv.update(info)
-		endpoints.setLAN(info)
+	publishLAN := publishAsync(ctx, func(info app.LANInfo) {
 		if err := application.SetLANInfo(ctx, info); err != nil && ctx.Err() == nil {
 			cfg.Log.Error("publishing LAN failed", "err", err)
 		}
+	})
+	lan = newLANManager(ctx, cfg.Dir, port, lanMux, cfg.Log, func(info app.LANInfo) {
+		adv.update(info)
+		endpoints.setLAN(info)
+		publishLAN(info)
 		if cfg.hooks != nil && cfg.hooks.lan != nil {
 			cfg.hooks.lan(info)
 		}
@@ -577,13 +583,13 @@ func Run(ctx context.Context, cfg Config) error {
 	application.Devices = manager
 	var updates *updateManager
 	if cfg.Updates != nil {
-		updates = newUpdateManager(ctx, cfg.Dir, cfg.Built, *cfg.Updates, cfg.Log, func(info app.UpdateInfo) {
+		updates = newUpdateManager(ctx, cfg.Dir, cfg.Built, *cfg.Updates, cfg.Log, publishAsync(ctx, func(info app.UpdateInfo) {
 			if err := application.SetUpdateInfo(ctx, info); err != nil && ctx.Err() == nil {
 				cfg.Log.Error("publishing update failed", "err", err)
 			}
-		})
+		}))
 		updates.audit = func(version string) error { return application.AuditRequiredUpdate(ctx, version) }
-		updates.reserve = func() (func(), error) { return application.ReserveUpdate(ctx) }
+		updates.reserve = func(rctx context.Context) (func(), error) { return application.ReserveUpdate(rctx) }
 		if exits, ok := application.ExitHost.(*hostedExit); ok {
 			updates.drain = exits.Drain
 		}

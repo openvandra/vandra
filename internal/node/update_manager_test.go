@@ -107,7 +107,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		t.Fatalf("check found %q", info.Available)
 	}
 	publish(300, "3.0.0", "/b")
-	if _, err := m.InstallUpdate(); err != nil {
+	if _, err := m.InstallUpdate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateReady || info.Available != "3.0.0" || installed(exe) != "b" {
@@ -118,7 +118,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 	m.CheckUpdate()
 	settled(m)
 	publish(50, "0.5.0", "/a")
-	if _, err := m.InstallUpdate(); err != nil {
+	if _, err := m.InstallUpdate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateIdle || info.Error != "" || info.Available != "" || installed(exe) != "old" {
@@ -128,7 +128,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 	// One that never saw a release looks for it as it installs.
 	publish(400, "4.0.0", "/c")
 	m, exe = start()
-	if _, err := m.InstallUpdate(); err != nil {
+	if _, err := m.InstallUpdate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateReady || info.Available != "4.0.0" || installed(exe) != "c" {
@@ -170,14 +170,14 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		var restarts int
 		m.restart = func() { restarts++ }
 		installing := true
-		m.reserve = func() (func(), error) {
+		m.reserve = func(context.Context) (func(), error) {
 			if installing {
 				return nil, app.ErrAgentsInstalling
 			}
 			return func() {}, nil
 		}
 		// Asked for or required, the release takes the same reservation.
-		if _, err := m.InstallUpdate(); !errors.Is(err, app.ErrAgentsInstalling) {
+		if _, err := m.InstallUpdate(t.Context()); !errors.Is(err, app.ErrAgentsInstalling) {
 			t.Fatalf("an update asked while an agent installs: %v", err)
 		}
 		m.CheckUpdate()

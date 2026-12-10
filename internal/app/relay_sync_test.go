@@ -182,7 +182,7 @@ func TestOnlyTheNetworksNodesShareRelays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.Query(one.ctx, "relays.set", mustMarshal(&apppb.SetRelays{})); err == nil {
+	if err := cl.Command(one.ctx, [16]byte{1}, "relays.set", mustMarshal(&apppb.SetRelays{})); err == nil {
 		t.Fatal("a Node set another's relays")
 	}
 	if got := two.relays().urls(); len(got) != 1 {

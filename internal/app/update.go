@@ -36,7 +36,7 @@ type Updates interface {
 	CheckUpdate() UpdateInfo
 	// InstallUpdate starts installing the available release; ErrNoUpdate
 	// when there is none it can install.
-	InstallUpdate() (UpdateInfo, error)
+	InstallUpdate(ctx context.Context) (UpdateInfo, error)
 	// SetUpdateAutoCheck turns the Node's own checks on or off.
 	SetUpdateAutoCheck(on bool) (UpdateInfo, error)
 }
@@ -69,7 +69,7 @@ type UpdateInfo struct {
 
 // SetUpdateInfo replaces the "update" collection's row with info.
 func (a *App) SetUpdateInfo(ctx context.Context, info UpdateInfo) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		row := updateRow(info)
 		var prev apppb.Update
 		if old, ok, err := tx.Get(updateName, "update"); err != nil {
@@ -124,7 +124,7 @@ func (a *App) turnsRunning() bool {
 // AuditRequiredUpdate records an install initiated by this Node, without
 // attributing it to a client device.
 func (a *App) AuditRequiredUpdate(ctx context.Context, version string) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		return a.auditEvent(tx, &apppb.AuditEvent{Kind: apppb.AuditKind_AUDIT_KIND_REQUIRED_UPDATE, Reason: truncate(version, maxUpdateText)})
 	})
 }

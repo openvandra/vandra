@@ -26,7 +26,7 @@ func (q modelDiscoverer) Query(ctx context.Context, peer keywire.Peer, args []by
 		return nil, invalid("malformed agent")
 	}
 	var off bool
-	if err := q.a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := q.a.update(ctx, func(tx state.Tx) error {
 		mode, err := loadAntigravity(tx)
 		if err == nil {
 			off = antigravityOff(m.GetAgent(), usesACP(mode))

@@ -60,7 +60,7 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 }
 
 func (a *App) removeExit(ctx context.Context, id string) error {
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		e, err := loadExit(tx, id)
 		if err != nil {
 			return err
@@ -144,7 +144,7 @@ func (a *App) addExit(ctx context.Context, q *apppb.AddExit, addresses []string)
 	if len(e.Providers) == 0 || len(e.Providers) > maxExitEntries {
 		return nil, invalid("Exit has no usable entries or too many entries")
 	}
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
+	err = a.update(ctx, func(tx state.Tx) error {
 		list, err := ids(tx, exits)
 		if err != nil {
 			return err

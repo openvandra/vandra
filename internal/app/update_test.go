@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -17,7 +18,7 @@ type fakeUpdates struct {
 
 func (u *fakeUpdates) CheckUpdate() UpdateInfo { return UpdateInfo{State: UpdateChecking} }
 
-func (u *fakeUpdates) InstallUpdate() (UpdateInfo, error) {
+func (u *fakeUpdates) InstallUpdate(context.Context) (UpdateInfo, error) {
 	u.installs++
 	return UpdateInfo{State: UpdateDownloading}, u.err
 }

@@ -10,14 +10,16 @@ import (
 )
 
 func (a *App) registerExitGrants(add func(error)) {
-	add(a.srv.HandleQuery("exit.participation.set", exitParticipationSetter{a}, state.Members))
-	add(a.srv.HandleQuery("exit.errors.set", exitErrorsSetter{a}, state.Members))
-	for _, name := range []string{"exit.offer", "exit.revoke", "exit.expiry", "exit.host.engines"} {
-		add(a.srv.HandleQuery(name, exitGrantQuery{a, name}, state.Members))
+	add(a.srv.Handle("exit.participation.set", resultCommand(exitParticipationSetter{a}.Query), state.Members))
+	add(a.srv.Handle("exit.errors.set", resultCommand(exitErrorsSetter{a}.Query), state.Members))
+	for _, name := range []string{"exit.offer", "exit.revoke", "exit.expiry"} {
+		add(a.srv.Handle(name, resultCommand(exitGrantQuery{a, name}.Query), state.Members))
 	}
-	for _, name := range []string{"exit.add", "exit.redeem", "exit.remove", "exit.status"} {
-		add(a.srv.HandleQuery(name, exitQuery{a, name}, state.Members))
+	add(a.srv.HandleQuery("exit.host.engines", exitGrantQuery{a, "exit.host.engines"}, state.Members))
+	for _, name := range []string{"exit.add", "exit.redeem", "exit.remove"} {
+		add(a.srv.Handle(name, resultCommand(exitQuery{a, name}.Query), state.Members))
 	}
+	add(a.srv.HandleQuery("exit.status", exitQuery{a, "exit.status"}, state.Members))
 	add(a.srv.HandleQuery("exits.shared", exitQuery{a, "exits.shared"}, state.Nodes))
 }
 

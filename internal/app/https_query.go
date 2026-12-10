@@ -18,7 +18,7 @@ const httpsQuery = "https.set"
 // httpsSetter answers the "https.set" query.
 type httpsSetter struct{ a *App }
 
-func (h httpsSetter) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h httpsSetter) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.SetHttps
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed https.set query")
@@ -56,6 +56,11 @@ func (h httpsSetter) Query(_ context.Context, _ keywire.Peer, args []byte) ([]by
 	}
 	if err != nil {
 		return nil, invalid(truncate(err.Error(), maxHTTPSText))
+	}
+	if h.a.srv != nil {
+		if err := h.a.SetHTTPSInfo(ctx, info); err != nil {
+			return nil, err
+		}
 	}
 	return proto.Marshal(httpsRow(info))
 }

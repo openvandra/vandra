@@ -175,7 +175,7 @@ func bridgeFailure(w http.ResponseWriter, status int, kind, msg string) {
 
 func (a *App) bridgeProvider(ctx context.Context, id string) (*apppb.Provider, error) {
 	var p *apppb.Provider
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		var err error
 		p, err = loadProvider(tx, id)
 		return err

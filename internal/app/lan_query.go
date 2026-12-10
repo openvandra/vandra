@@ -15,7 +15,7 @@ const lanQuery = "lan.set"
 // lanSetter answers the "lan.set" query.
 type lanSetter struct{ a *App }
 
-func (h lanSetter) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h lanSetter) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.SetLan
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed lan.set query")
@@ -29,6 +29,11 @@ func (h lanSetter) Query(_ context.Context, _ keywire.Peer, args []byte) ([]byte
 	}
 	if err != nil {
 		return nil, invalid(truncate(err.Error(), maxLANText))
+	}
+	if h.a.srv != nil {
+		if err := h.a.SetLANInfo(ctx, info); err != nil {
+			return nil, err
+		}
 	}
 	return proto.Marshal(lanRow(info))
 }

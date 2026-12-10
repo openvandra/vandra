@@ -93,7 +93,7 @@ func (bs *browsing) publish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return bs.a.srv.Update(ctx, func(tx state.Tx) error { return tx.Put(browserName, browserName, b) })
+	return bs.a.update(ctx, func(tx state.Tx) error { return tx.Put(browserName, browserName, b) })
 }
 
 // webURL is raw if it is an http or https address.
@@ -335,7 +335,7 @@ func (bs *browsing) forget(ctx context.Context, t *tab) error {
 	t.end()
 	bs.keep()
 	_ = os.Remove(bs.shot(t))
-	err := bs.a.srv.Update(ctx, func(tx state.Tx) error { return tx.Delete(browserTabsName, t.row.GetId()) })
+	err := bs.a.update(ctx, func(tx state.Tx) error { return tx.Delete(browserTabsName, t.row.GetId()) })
 	if last && b != nil {
 		_ = b.Close()
 	}
@@ -481,7 +481,7 @@ func (bs *browsing) download(ctx context.Context) (*apppb.Browser, error) {
 		return nil, err
 	}
 	bs.a.turns.Go(func() {
-		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute)
+		dctx, cancel := context.WithTimeout(withoutTx(context.WithoutCancel(ctx)), 30*time.Minute)
 		defer cancel()
 		_, err := browser.Download(dctx, http.DefaultClient, bs.dir())
 		bs.mu.Lock()

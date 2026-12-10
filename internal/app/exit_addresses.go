@@ -24,7 +24,7 @@ func (a *App) refreshExitAddresses(ctx context.Context, cl *state.Client, connec
 	if json.Unmarshal(b, &reach) != nil || reach.Validate() != nil {
 		return
 	}
-	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+	_ = a.update(ctx, func(tx state.Tx) error {
 		e, err := loadExit(tx, connected.Id)
 		if err != nil {
 			return err

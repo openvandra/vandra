@@ -185,7 +185,7 @@ func shownBlob(session, turn string, n int) string {
 // and its id among uploads, or among references if ref; nil if there is
 // none.
 func (a *App) shownAt(ctx context.Context, session, at string) (f *apppb.Attachment, id string, ref bool, err error) {
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := a.update(ctx, func(tx state.Tx) error {
 		f, err = shownIn(tx, session, at)
 		return err
 	}); err != nil || f == nil {

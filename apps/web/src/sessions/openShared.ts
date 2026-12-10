@@ -16,7 +16,11 @@ export class OpenSharedInvite {
   get accepted() {
     return this.#shared !== undefined;
   }
-  async open(device: Device, ownNode: Pick<Remote, "query">, signal: AbortSignal): Promise<string> {
+  async open(
+    device: Device,
+    ownNode: Pick<Remote, "command">,
+    signal: AbortSignal,
+  ): Promise<string> {
     signal.throwIfAborted();
     const { link, token, grant, id } = this.view;
     if (!this.#shared) {

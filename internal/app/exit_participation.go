@@ -65,7 +65,7 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 			return err
 		}
 	}
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		row := &apppb.ExitParticipation{Off: off, HideEngineErrors: a.exitHideErrors.Load()}
 		if err := putMessage(tx, exitPreference, "node", row); err != nil {
 			return err

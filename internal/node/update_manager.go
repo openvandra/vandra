@@ -70,7 +70,7 @@ type updateManager struct {
 	// reserve reserves the Node's update against agents' installs and
 	// updates, which its restart would cut off: none may be under way, and
 	// none starts until release. Nil reserves nothing.
-	reserve func() (release func(), err error)
+	reserve func(context.Context) (release func(), err error)
 	// drain, when set, refuses new runs for others and waits, until ctx
 	// ends, for those running to finish; resume takes them again.
 	drain func(ctx context.Context) (resume func())
@@ -242,7 +242,7 @@ func (m *updateManager) reserved(wanted bool) (release func(), waits bool) {
 	if !wanted || m.reserve == nil {
 		return func() {}, false
 	}
-	release, err := m.reserve()
+	release, err := m.reserve(m.ctx)
 	if err != nil {
 		m.log.Info("a release waits for the Node's agents", "err", err)
 		return nil, true
@@ -250,7 +250,7 @@ func (m *updateManager) reserved(wanted bool) (release func(), waits bool) {
 	return release, false
 }
 
-func (m *updateManager) InstallUpdate() (app.UpdateInfo, error) {
+func (m *updateManager) InstallUpdate(ctx context.Context) (app.UpdateInfo, error) {
 	m.mu.Lock()
 	switch {
 	case m.info.State == app.UpdateDownloading:
@@ -274,7 +274,7 @@ func (m *updateManager) InstallUpdate() (app.UpdateInfo, error) {
 	release := func() {}
 	if m.reserve != nil {
 		var err error
-		if release, err = m.reserve(); err != nil {
+		if release, err = m.reserve(ctx); err != nil {
 			m.mu.Lock()
 			m.working = false
 			m.mu.Unlock()

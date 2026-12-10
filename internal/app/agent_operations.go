@@ -636,7 +636,7 @@ func installed(op *apppb.AgentOperation, before agentfind.Observation, obs []age
 // or update is admitted. Both are decided in one transaction, under the
 // lock every command's runs under, so neither slips in between.
 func (a *App) ReserveUpdate(ctx context.Context) (release func(), err error) {
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
+	err = a.update(ctx, func(tx state.Tx) error {
 		ops, err := loadOperations(tx)
 		if err != nil {
 			return err
@@ -673,6 +673,34 @@ func (a *App) ReserveUpdate(ctx context.Context) (release func(), err error) {
 // it is waited for.
 func (a *App) cancelOperations(ctx context.Context) error {
 	if a.mgr == nil {
+		return nil
+	}
+	if tx, ok := txFrom(ctx); ok {
+		ops, err := loadOperations(tx)
+		if err != nil {
+			return err
+		}
+		for _, o := range ops {
+			if agentops.Final(o.GetPhase()) || o.GetPhase() == apppb.AgentPhase_AGENT_PHASE_VERIFYING {
+				continue
+			}
+			if err := a.mgr.Cancel(tx, Origin{}, &apppb.CancelAgentOperation{Id: o.GetId()}); err != nil {
+				return err
+			}
+			cur, err := loadOperation(tx, o.GetId())
+			if err != nil {
+				return err
+			}
+			if cur != nil && !agentops.Final(cur.GetPhase()) {
+				endOperation(cur, apppb.AgentPhase_AGENT_PHASE_CANCELED, "canceled", "canceled for Node update")
+				if err := saveOperation(tx, cur); err != nil {
+					return err
+				}
+				if err := a.agentOperationFinished(tx, cur); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	}
 	t := time.NewTicker(drainEvery)

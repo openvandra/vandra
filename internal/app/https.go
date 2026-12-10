@@ -41,7 +41,7 @@ func (a *App) SetHTTPSInfo(ctx context.Context, info HTTPSInfo) error {
 			return fmt.Errorf("HTTPS %s must be at most 4096 bytes", field.name)
 		}
 	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		b, err := proto.Marshal(httpsRow(info))
 		if err != nil {
 			return err

@@ -29,7 +29,7 @@ type Password interface {
 
 // SetPasswordInfo replaces the "password" collection's row.
 func (a *App) SetPasswordInfo(ctx context.Context, enabled bool) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		b, err := proto.Marshal(&apppb.Password{Enabled: enabled})
 		if err != nil {
 			return err

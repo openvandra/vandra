@@ -13,21 +13,21 @@ import {
   SetOwnProviderShownSchema,
 } from "./index.ts";
 
-test("renaming waits for the Node's query result and propagates failures", async () => {
-  const reply = Promise.withResolvers<Uint8Array>();
-  const query = vi.fn((_method: string, _payload: Uint8Array) => reply.promise);
-  const client = { query } as unknown as Remote;
+test("renaming waits for the Node's command result and propagates failures", async () => {
+  const reply = Promise.withResolvers<CommandOutcome>();
+  const command = vi.fn((_method: string, _payload: Uint8Array) => reply.promise);
+  const client = { command } as unknown as Remote;
   const done = vi.fn();
   const renamed = renameNetwork(client, "Avery Chen").then(done);
-  const [method, payload] = query.mock.calls[0]!;
+  const [method, payload] = command.mock.calls[0]!;
   expect(method).toBe("network.rename");
   expect(fromBinary(RenameNetworkSchema, payload).name).toBe("Avery Chen");
   await Promise.resolve();
   expect(done).not.toHaveBeenCalled();
-  reply.resolve(new Uint8Array());
+  reply.resolve({ accepted: true, result: new Uint8Array() });
   await renamed;
   expect(done).toHaveBeenCalledOnce();
-  query.mockRejectedValueOnce(new Error("not an owner"));
+  command.mockResolvedValueOnce({ accepted: false, code: "denied", message: "not an owner" });
   await expect(renameNetwork(client, "Morgan Li")).rejects.toThrow("not an owner");
 });
 

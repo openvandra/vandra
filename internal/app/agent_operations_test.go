@@ -609,13 +609,13 @@ type reservingUpdates struct {
 	a *App
 }
 
-func (u *reservingUpdates) InstallUpdate() (UpdateInfo, error) {
-	release, err := u.a.ReserveUpdate(context.Background())
+func (u *reservingUpdates) InstallUpdate(ctx context.Context) (UpdateInfo, error) {
+	release, err := u.a.ReserveUpdate(ctx)
 	if err != nil {
 		return UpdateInfo{}, err
 	}
 	release()
-	return u.fakeUpdates.InstallUpdate()
+	return u.fakeUpdates.InstallUpdate(ctx)
 }
 
 func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {

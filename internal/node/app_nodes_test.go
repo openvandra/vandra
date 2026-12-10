@@ -79,19 +79,19 @@ func TestAppNodes(t *testing.T) {
 	if _, err := cl.Query(ctx(t), "sessions.list", nil); err != nil {
 		t.Fatal(err)
 	}
-	// Field 1 is RenameNetwork.name. Owner Nodes may submit this query too.
-	if _, err := cl.Query(ctx(t), "network.rename", []byte{0x0a, 6, 'T', 'a', 'y', 'l', 'o', 'r'}); err != nil {
+	// Field 1 is RenameNetwork.name. Owner Nodes may submit this command too.
+	if err := cl.Command(ctx(t), [16]byte{1}, "network.rename", []byte{0x0a, 6, 'T', 'a', 'y', 'l', 'o', 'r'}); err != nil {
 		t.Fatal(err)
 	}
 	if name, ok := other.roster.NetworkName(); !ok || name != "Taylor" {
 		t.Fatalf("rename answered before publication: %q, %v", name, ok)
 	}
 	var failure *state.Failure
-	if _, err := cl.Query(ctx(t), "invite", nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
-		t.Fatalf("private query: %v", err)
+	if _, err := cl.CommandResult(ctx(t), [16]byte{2}, "invite", nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
+		t.Fatalf("private command: %v", err)
 	}
-	for _, name := range []string{"admission.configure", "password.set"} {
-		if _, err := cl.Query(ctx(t), name, nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
+	for i, name := range []string{"admission.configure", "password.set"} {
+		if _, err := cl.CommandResult(ctx(t), [16]byte{byte(i + 3)}, name, nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
 			t.Fatalf("Node changed joining settings: %s %v", name, err)
 		}
 	}

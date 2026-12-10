@@ -52,3 +52,33 @@ func publishState(ctx context.Context, application *app.App, devs *devices, wait
 	devs.changed()
 	waiting.changed()
 }
+
+// publishAsync delivers the latest value to fn on a background goroutine so
+// a manager's onChange callback triggered inside a state command handler
+// never deadlocks calling back into State.Update.
+func publishAsync[T any](ctx context.Context, fn func(T)) func(T) {
+	ch := make(chan T, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case v := <-ch:
+				fn(v)
+			}
+		}
+	}()
+	return func(v T) {
+		for {
+			select {
+			case ch <- v:
+				return
+			default:
+				select {
+				case <-ch:
+				default:
+				}
+			}
+		}
+	}
+}

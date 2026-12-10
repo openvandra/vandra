@@ -114,7 +114,7 @@ func TestExitDevice(t *testing.T) {
 	}
 	if action == "offer" {
 		request, _ := proto.Marshal(&apppb.CreateExitOffer{Label: "hosted-caller", Entries: []*apppb.ExitEntry{{Agent: "claude"}, {Agent: "codex"}}, ExpiresMs: time.Now().Add(time.Hour).UnixMilli()})
-		code, err := cl.Query(ctx, "exit.offer", request)
+		code, err := cl.CommandResult(ctx, [16]byte(uri.NewID()), "exit.offer", request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func TestExitDevice(t *testing.T) {
 			request.DialAddresses = []string{address}
 		}
 		b, _ := proto.Marshal(request)
-		if _, err = cl.Query(ctx, "exit.redeem", b); err != nil {
+		if err = cl.Command(ctx, [16]byte(uri.NewID()), "exit.redeem", b); err != nil {
 			t.Fatal(err)
 		}
 		sub, err := cl.Subscribe(ctx, "exits", nil)

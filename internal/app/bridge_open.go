@@ -40,7 +40,7 @@ func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, erro
 			return "", exitUnavailable()
 		}
 		var id string
-		err := a.srv.Update(ctx, func(tx state.Tx) error {
+		err := a.update(ctx, func(tx state.Tx) error {
 			e, err := loadExit(tx, strings.TrimPrefix(m.Node, "exit:"))
 			if err != nil {
 				return err
@@ -73,7 +73,7 @@ func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, erro
 	if proto.Size(listing) > maxExitListing {
 		return "", invalid("bridge listing is too large")
 	}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := a.update(ctx, func(tx state.Tx) error {
 		return putMessage(tx, bridgeOffers, node.String(), listing)
 	}); err != nil {
 		return "", err
@@ -101,7 +101,7 @@ func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, erro
 	id = uri.NewID().String()
 	save := &apppb.SaveProvider{Id: id, Name: name, Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE,
 		Node: node.String(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider()}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.saveProvider(tx, save) }); err != nil {
+	if err := a.update(ctx, func(tx state.Tx) error { return a.saveProvider(tx, save) }); err != nil {
 		return "", err
 	}
 	return id, nil

@@ -32,7 +32,7 @@ export interface Bridging {
   // node, client and providers are the Node the conversation is on: its
   // id as bridges name it, and where its bridges are kept.
   node: string;
-  client: Pick<Remote, "query">;
+  client: Pick<Remote, "query" | "command">;
   providers: Provider[];
   // machines are the Network's, this one first.
   machines: BridgeMachine[];

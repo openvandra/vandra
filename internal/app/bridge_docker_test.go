@@ -247,7 +247,7 @@ func TestBridgeDevice(t *testing.T) {
 		fmt.Println("bridge: engines", string(line))
 	case "bridge":
 		args, _ := proto.Marshal(&apppb.OpenBridge{Node: os.Getenv("BRIDGE_NODE"), Engine: os.Getenv("BRIDGE_ENGINE"), EngineProvider: os.Getenv("BRIDGE_PROVIDER")})
-		b, err := cl.Query(ctx, "bridge.open", args)
+		b, err := cl.CommandResult(ctx, [16]byte{1}, "bridge.open", args)
 		if err != nil {
 			fmt.Println("bridge: error", err)
 			return

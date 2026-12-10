@@ -395,7 +395,7 @@ func (t *tab) save(ctx context.Context, row *apppb.BrowserTab) {
 	if err != nil {
 		return
 	}
-	_ = t.bs.a.srv.Update(ctx, func(tx state.Tx) error { return tx.Put(browserTabsName, row.GetId(), b) })
+	_ = t.bs.a.update(ctx, func(tx state.Tx) error { return tx.Put(browserTabsName, row.GetId(), b) })
 }
 
 // end stops following the page, as it closes.

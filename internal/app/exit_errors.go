@@ -31,7 +31,7 @@ func (q exitErrorsSetter) Query(ctx context.Context, peer keywire.Peer, args []b
 // the lending loop's next pass.
 func (a *App) setExitEngineErrors(ctx context.Context, hide bool) error {
 	a.exitMu.Lock()
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		for _, collection := range []string{exitPreference, exitParticipation} {
 			row := &apppb.ExitParticipation{}
 			b, ok, err := tx.Get(collection, "node")

@@ -6,6 +6,7 @@ import {
   type MessageInitShape,
   toBinary,
 } from "@bufbuild/protobuf";
+import { commandResult } from "./command.ts";
 import {
   AddProjectSchema,
   AddWorktreeSchema,
@@ -178,8 +179,8 @@ export const LIMITS = "limits";
 export const limitsId = (provider: string, agent: string) => provider || `home:${agent}`;
 // readLimits asks a Node to read the plans its agents say only when asked;
 // each agent bounds how often it reads.
-export const readLimits = (client: Pick<Remote, "query">) =>
-  client.query("limits.read", toBinary(ReadLimitsSchema, create(ReadLimitsSchema, {})));
+export const readLimits = (client: Pick<Remote, "command">) =>
+  commandResult(client, "limits.read", toBinary(ReadLimitsSchema, create(ReadLimitsSchema, {})));
 export const SESSIONS = "sessions";
 export const REQUESTS = "requests";
 export const HISTORY = "history";
@@ -356,49 +357,52 @@ export async function listChanges(
 // a new branch (named by the Node when branch is empty) from path's HEAD
 // or from the branch from. It fails with the Node's Failure.
 export async function addWorktree(
-  client: Remote,
+  client: Pick<Remote, "command">,
   path: string,
   branch: string,
   start: { from?: string } = {},
 ): Promise<Checkout> {
   const args = toBinary(AddWorktreeSchema, create(AddWorktreeSchema, { path, branch, ...start }));
-  return fromBinary(CheckoutSchema, await client.query("worktree.add", args));
+  return fromBinary(CheckoutSchema, await commandResult(client, "worktree.add", args));
 }
 
 // openInvite opens a new invite, replacing any open one, and returns the
 // links a new device pairs by opening.
-export async function openInvite(client: Remote): Promise<Invite> {
+export async function openInvite(client: Pick<Remote, "command">): Promise<Invite> {
   const args = toBinary(OpenInviteSchema, create(OpenInviteSchema, {}));
-  return fromBinary(InviteSchema, await client.query("invite", args));
+  return fromBinary(InviteSchema, await commandResult(client, "invite", args));
 }
 
 // openHandoff opens a handoff invite to session, replacing any open one,
 // and returns the links a phone opens to continue it there.
-export async function openHandoff(client: Remote, session: string): Promise<Handoff> {
+export async function openHandoff(
+  client: Pick<Remote, "command">,
+  session: string,
+): Promise<Handoff> {
   const args = toBinary(OpenHandoffSchema, create(OpenHandoffSchema, { session }));
-  return fromBinary(HandoffSchema, await client.query("handoff", args));
+  return fromBinary(HandoffSchema, await commandResult(client, "handoff", args));
 }
 
 // setHttps changes how the Node serves other devices over HTTPS; an empty
 // listen turns it off.
 export async function setHttps(
-  client: Remote,
+  client: Pick<Remote, "command">,
   settings: { listen: string; certFile: string; keyFile: string },
 ): Promise<Https> {
   const args = toBinary(SetHttpsSchema, create(SetHttpsSchema, settings));
-  return fromBinary(HttpsSchema, await client.query("https.set", args));
+  return fromBinary(HttpsSchema, await commandResult(client, "https.set", args));
 }
 
 // getRelays reads the Node's registration URLs and current relay session states.
-export async function getRelays(client: Remote): Promise<Relays> {
+export async function getRelays(client: Pick<Remote, "query">): Promise<Relays> {
   const args = toBinary(GetRelaysSchema, create(GetRelaysSchema));
   return fromBinary(RelaysSchema, await client.query("relays", args));
 }
 
 // setRelays replaces the Node's external relay URLs; an empty list clears them.
-export async function setRelays(client: Remote, urls: string[]): Promise<Relays> {
+export async function setRelays(client: Pick<Remote, "command">, urls: string[]): Promise<Relays> {
   const args = toBinary(SetRelaysSchema, create(SetRelaysSchema, { urls }));
-  return fromBinary(RelaysSchema, await client.query("relays.set", args));
+  return fromBinary(RelaysSchema, await commandResult(client, "relays.set", args));
 }
 
 // connectCloudflare has the Node deploy the relay Worker with token, in
@@ -407,7 +411,7 @@ export async function setRelays(client: Remote, urls: string[]): Promise<Relays>
 // accounts answers them instead, and without a place the Node answers the
 // account's zones to choose from.
 export async function connectCloudflare(
-  client: Remote,
+  client: Pick<Remote, "command">,
   token: string,
   account = "",
   place?: { zone: string; host: string },
@@ -416,44 +420,56 @@ export async function connectCloudflare(
     ConnectCloudflareSchema,
     create(ConnectCloudflareSchema, { token, account, placed: !!place, ...place }),
   );
-  return fromBinary(CloudflareConnectSchema, await client.query("relays.cloudflare.connect", args));
+  return fromBinary(
+    CloudflareConnectSchema,
+    await commandResult(client, "relays.cloudflare.connect", args),
+  );
 }
 
 // cancelCloudflare stops this Node's deploy under way, or clears its last
 // deploy's failure.
-export async function cancelCloudflare(client: Remote): Promise<Relays> {
+export async function cancelCloudflare(client: Pick<Remote, "command">): Promise<Relays> {
   const args = toBinary(CancelCloudflareSchema, create(CancelCloudflareSchema));
-  return fromBinary(RelaysSchema, await client.query("relays.cloudflare.cancel", args));
+  return fromBinary(RelaysSchema, await commandResult(client, "relays.cloudflare.cancel", args));
 }
 
 // disconnectCloudflare drops this Node's Worker from the list and forgets
 // its token, deleting the Worker too if deleteWorker.
-export async function disconnectCloudflare(client: Remote, deleteWorker: boolean): Promise<Relays> {
+export async function disconnectCloudflare(
+  client: Pick<Remote, "command">,
+  deleteWorker: boolean,
+): Promise<Relays> {
   const args = toBinary(
     DisconnectCloudflareSchema,
     create(DisconnectCloudflareSchema, { deleteWorker }),
   );
-  return fromBinary(RelaysSchema, await client.query("relays.cloudflare.disconnect", args));
+  return fromBinary(
+    RelaysSchema,
+    await commandResult(client, "relays.cloudflare.disconnect", args),
+  );
 }
 
 // renameNetwork resolves once the Node has put the name in its roster.
-export async function renameNetwork(client: Remote, name: string): Promise<void> {
+export async function renameNetwork(client: Pick<Remote, "command">, name: string): Promise<void> {
   const args = toBinary(RenameNetworkSchema, create(RenameNetworkSchema, { name }));
-  await client.query("network.rename", args);
+  await commandResult(client, "network.rename", args);
 }
 
 // setLan turns serving devices on the local network over plain HTTP on or
 // off.
-export async function setLan(client: Remote, enabled: boolean): Promise<Lan> {
+export async function setLan(client: Pick<Remote, "command">, enabled: boolean): Promise<Lan> {
   const args = toBinary(SetLanSchema, create(SetLanSchema, { enabled }));
-  return fromBinary(LanSchema, await client.query("lan.set", args));
+  return fromBinary(LanSchema, await commandResult(client, "lan.set", args));
 }
 
 // setPassword sets the Node's password, which lets a browser on its network
 // in at once, or with "" takes it away.
-export async function setPassword(client: Remote, password: string): Promise<Password> {
+export async function setPassword(
+  client: Pick<Remote, "command">,
+  password: string,
+): Promise<Password> {
   const args = toBinary(SetPasswordSchema, create(SetPasswordSchema, { password }));
-  return fromBinary(PasswordSchema, await client.query("password.set", args));
+  return fromBinary(PasswordSchema, await commandResult(client, "password.set", args));
 }
 
 // listEngines lists the Node's agents that answer bridges, each with the
@@ -467,11 +483,11 @@ export async function listEngines(client: Pick<Remote, "query">): Promise<Engine
 // that Node's provider engineProvider or the agent's own sign-in: the one
 // it keeps, else a new one named name.
 export async function openBridge(
-  client: Pick<Remote, "query">,
+  client: Pick<Remote, "command">,
   bridge: { node: string; engine: string; engineProvider: string; name: string },
 ): Promise<string> {
   const args = toBinary(OpenBridgeSchema, create(OpenBridgeSchema, bridge));
-  return fromBinary(BridgeOpenedSchema, await client.query("bridge.open", args)).provider;
+  return fromBinary(BridgeOpenedSchema, await commandResult(client, "bridge.open", args)).provider;
 }
 
 // AppCommands submits the application's commands through a protocol client.
@@ -802,7 +818,7 @@ export const ADMISSION = "admission";
 export const decodeAdmission = (data: Uint8Array): AdmissionSettings =>
   fromBinary(AdmissionSettingsSchema, data);
 export async function configureAdmission(
-  client: Remote,
+  client: Pick<Remote, "command">,
   id: string,
   enabled: boolean,
   values: Uint8Array,
@@ -812,7 +828,10 @@ export async function configureAdmission(
     ConfigureAdmissionSchema,
     create(ConfigureAdmissionSchema, { id, enabled, valuesJson: values, secrets }),
   );
-  return fromBinary(AdmissionSettingsSchema, await client.query("admission.configure", args));
+  return fromBinary(
+    AdmissionSettingsSchema,
+    await commandResult(client, "admission.configure", args),
+  );
 }
 
 export * from "./antigravity.ts";

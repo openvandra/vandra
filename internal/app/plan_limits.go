@@ -74,41 +74,56 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		return nil, nil
 	}
 	mode := &apppb.Antigravity{}
-	row, ok, err := q.a.srv.Get(ctx, antigravity, antigravityID)
-	if err != nil {
+	var toRead []struct {
+		id    string
+		agent Agent
+	}
+	if err := q.a.update(ctx, func(tx state.Tx) error {
+		b, ok, err := tx.Get(antigravity, antigravityID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := proto.Unmarshal(b, mode); err != nil {
+				return err
+			}
+		}
+		acp := usesACP(mode)
+		for _, o := range q.a.offeredNow() {
+			gen := q.a.gens.currentOf(o.ID)
+			if gen == nil || antigravityOff(o.ID, acp) {
+				continue
+			}
+			if _, ok := as[PlanReader](gen.Agent); !ok {
+				continue
+			}
+			if fresh, err := planIsFreshTx(tx, o.ID); err != nil || fresh {
+				continue
+			}
+			toRead = append(toRead, struct {
+				id    string
+				agent Agent
+			}{o.ID, gen.Agent})
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	if ok {
-		if err := proto.Unmarshal(row.Data, mode); err != nil {
-			return nil, err
-		}
-	}
-	acp := usesACP(mode)
-	for _, o := range q.a.offeredNow() {
-		gen := q.a.gens.currentOf(o.ID)
-		if gen == nil || antigravityOff(o.ID, acp) {
-			continue
-		}
-		if _, ok := as[PlanReader](gen.Agent); !ok {
-			continue
-		}
-		if fresh, err := q.a.planIsFresh(ctx, o.ID); err != nil || fresh {
-			continue
-		}
-		go q.a.readPlan(run, o.ID, gen.Agent, false)
+	for _, r := range toRead {
+		go q.a.readPlan(run, r.id, r.agent, false)
 	}
 	return nil, nil
 }
 
-// planIsFresh says whether agent's own plan was read lately enough that
+// planIsFreshTx says whether agent's own plan was read lately enough that
 // a person asking needs no new read, whatever its plugin remembers.
-func (a *App) planIsFresh(ctx context.Context, agent string) (bool, error) {
-	b, ok, err := a.srv.Get(ctx, limits, "home:"+agent)
+func planIsFreshTx(tx state.Tx, agent string) (bool, error) {
+	b, ok, err := tx.Get(limits, "home:"+agent)
 	if err != nil || !ok {
 		return false, err
 	}
 	row := &apppb.ProviderLimits{}
-	if err := proto.Unmarshal(b.Data, row); err != nil {
+	if err := proto.Unmarshal(b, row); err != nil {
 		return false, err
 	}
 	since := time.Now().Add(-planFresh).UnixMilli()

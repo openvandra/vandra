@@ -21,13 +21,10 @@ test("sharing helpers carry typed payloads and keep Node outcomes and failures",
   const calls: [string, Uint8Array][] = [];
   const outcome: CommandOutcome = { accepted: false, code: "not_found", message: "review ended" };
   const client = {
-    query: async (name: string, data: Uint8Array) => {
+    command: async (name: string, data: Uint8Array): Promise<CommandOutcome> => {
       calls.push([name, data]);
-      return Uint8Array.of(9);
-    },
-    command: async (name: string, data: Uint8Array) => {
-      calls.push([name, data]);
-      return outcome;
+      if (name === "review.answer") return outcome;
+      return { accepted: true, result: Uint8Array.of(9) };
     },
   } as unknown as Remote;
   expect(
@@ -53,7 +50,7 @@ test("sharing helpers carry typed payloads and keep Node outcomes and failures",
   await expect(
     revokeShare(
       {
-        query: async () => {
+        command: async () => {
           throw new Error("offline");
         },
       } as unknown as Remote,

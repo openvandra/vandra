@@ -47,7 +47,7 @@ func sessionEventActor(session string) *apppb.EventActor {
 func acted(h state.CommandHandler) state.CommandHandler {
 	return func(ctx context.Context, c state.Call) error {
 		defer actAs(c.Tx, deviceActor(c.Peer))()
-		return h(ctx, c)
+		return h(withTx(ctx, c.Tx), c)
 	}
 }
 

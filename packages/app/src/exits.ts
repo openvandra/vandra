@@ -1,5 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { commandResult } from "./command.ts";
 import { EnginesSchema } from "./gen/vandra/app/v1/bridge_pb.ts";
 import {
   AddExitSchema,
@@ -25,7 +26,7 @@ export const EXIT_NO_EXPIRY = 9223372036854775807n;
 
 // createExitOffer offers entries until expiresMs; undefined, until revoked.
 export async function createExitOffer(
-  client: Pick<Remote, "query">,
+  client: Pick<Remote, "command">,
   entries: ExitEntry[],
   expiresMs: bigint | undefined,
   label: string,
@@ -37,13 +38,13 @@ export async function createExitOffer(
     label,
   });
   return new TextDecoder().decode(
-    await client.query("exit.offer", toBinary(CreateExitOfferSchema, offer)),
+    await commandResult(client, "exit.offer", toBinary(CreateExitOfferSchema, offer)),
   );
 }
 // setExitGrantExpiry has grant id end at expiresMs; undefined, not until
 // revoked. Its borrower keeps it.
 export async function setExitGrantExpiry(
-  client: Pick<Remote, "query">,
+  client: Pick<Remote, "command">,
   id: Uint8Array,
   expiresMs: bigint | undefined,
 ) {
@@ -52,7 +53,7 @@ export async function setExitGrantExpiry(
     expiresMs: expiresMs ?? 0n,
     noExpiry: expiresMs === undefined,
   });
-  await client.query("exit.expiry", toBinary(SetExitGrantExpirySchema, q));
+  await commandResult(client, "exit.expiry", toBinary(SetExitGrantExpirySchema, q));
 }
 export function decodeExitOffer(code: string) {
   const value = code.trim().replace(/^vandra-exit:/, "");
@@ -64,25 +65,30 @@ export function decodeExitOffer(code: string) {
   );
 }
 export async function addExit(
-  client: Pick<Remote, "query">,
+  client: Pick<Remote, "command">,
   code: string,
   dialAddresses: string[] = [],
 ) {
   const invitation = decodeExitOffer(code);
   if (dialAddresses.length === 0) {
-    await client.query("exit.add", toBinary(AddExitSchema, invitation));
+    await commandResult(client, "exit.add", toBinary(AddExitSchema, invitation));
     return;
   }
   // Only the invitation comes from the lender's code; permissions live in
   // a separate request that even unknown invitation fields cannot populate.
   const request = create(RedeemExitSchema, { invitation, dialAddresses });
-  await client.query("exit.redeem", toBinary(RedeemExitSchema, request));
+  await commandResult(client, "exit.redeem", toBinary(RedeemExitSchema, request));
 }
-export async function removeExit(client: Pick<Remote, "query">, id: string) {
-  await client.query("exit.remove", toBinary(RemoveExitSchema, create(RemoveExitSchema, { id })));
+export async function removeExit(client: Pick<Remote, "command">, id: string) {
+  await commandResult(
+    client,
+    "exit.remove",
+    toBinary(RemoveExitSchema, create(RemoveExitSchema, { id })),
+  );
 }
-export async function revokeExitGrant(client: Pick<Remote, "query">, id: Uint8Array) {
-  await client.query(
+export async function revokeExitGrant(client: Pick<Remote, "command">, id: Uint8Array) {
+  await commandResult(
+    client,
     "exit.revoke",
     toBinary(RevokeExitGrantSchema, create(RevokeExitGrantSchema, { id })),
   );
@@ -92,15 +98,17 @@ export async function exitStatuses(client: Pick<Remote, "query">) {
 }
 
 export const EXIT_PARTICIPATION = "exit-participation";
-export async function setExitParticipation(client: Pick<Remote, "query">, off: boolean) {
-  await client.query(
+export async function setExitParticipation(client: Pick<Remote, "command">, off: boolean) {
+  await commandResult(
+    client,
     "exit.participation.set",
     toBinary(SetExitParticipationSchema, create(SetExitParticipationSchema, { off })),
   );
 }
 
-export async function setExitEngineErrors(client: Pick<Remote, "query">, hide: boolean) {
-  await client.query(
+export async function setExitEngineErrors(client: Pick<Remote, "command">, hide: boolean) {
+  await commandResult(
+    client,
     "exit.errors.set",
     toBinary(SetExitEngineErrorsSchema, create(SetExitEngineErrorsSchema, { hide })),
   );

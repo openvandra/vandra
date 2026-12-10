@@ -20,7 +20,10 @@ test("opening saves on our Node only after acceptance and retries a failed save 
   const close = vi.fn();
   vi.mocked(dialShare).mockResolvedValue({ acceptInvite, close } as never);
   const ownNode = {
-    query: vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(new Uint8Array()),
+    command: vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ accepted: true, result: new Uint8Array() }),
   };
   const opening = new OpenSharedInvite(encodeShareLink(inviteFixture()));
   const signal = new AbortController().signal;
@@ -37,8 +40,8 @@ test("opening saves on our Node only after acceptance and retries a failed save 
   // A Network's guest is named by its proof alone, never by data it sends.
   expect(acceptInvite.mock.calls[0]![2]).toMatchObject({ nameRecords: [] });
   expect(acceptInvite.mock.calls[0]![2].data).toBeUndefined();
-  expect(ownNode.query.mock.calls[0]![0]).toBe("shared.add");
-  expect(fromBinary(AddSharedSchema, ownNode.query.mock.calls[0]![1]).share).toEqual(share);
+  expect(ownNode.command.mock.calls[0]![0]).toBe("shared.add");
+  expect(fromBinary(AddSharedSchema, ownNode.command.mock.calls[0]![1]).share).toEqual(share);
 });
 
 test("refused acceptance closes the invite connection and never saves a share", async () => {
@@ -50,7 +53,7 @@ test("refused acceptance closes the invite connection and never saves a share", 
     },
     close,
   } as never);
-  const ownNode = { query: vi.fn() };
+  const ownNode = { command: vi.fn() };
   const opening = new OpenSharedInvite(encodeShareLink(inviteFixture()));
   await expect(
     opening.open(
@@ -64,7 +67,7 @@ test("refused acceptance closes the invite connection and never saves a share", 
     ),
   ).rejects.toThrow("refused");
   expect(close).toHaveBeenCalledOnce();
-  expect(ownNode.query).not.toHaveBeenCalled();
+  expect(ownNode.command).not.toHaveBeenCalled();
   expect(opening.accepted).toBe(false);
 });
 

@@ -289,11 +289,11 @@ func TestExitGuestPermissionsOnTransport(t *testing.T) {
 	if len(engines.Engines) != 1 || engines.Engines[0].Agent != "gate" || len(engines.Engines[0].Models) == 0 || len(engines.Engines[0].Providers) != 0 {
 		t.Fatalf("unfiltered engines: %v", engines)
 	}
-	for _, query := range []string{listSessionsQuery, readSessionQuery, actQuery, releaseQuery, "providers.pull", "exits.shared", "share.files", "exit.offer", "exit.status", "unknown"} {
+	for _, query := range []string{listSessionsQuery, readSessionQuery, actQuery, "providers.pull", "exits.shared", "share.files", "exit.status", "unknown"} {
 		t.Run(query, func(t *testing.T) { _, err := cl.Query(f.ctx, query, nil); mustRefuseExit(t, err) })
 	}
-	for _, command := range []string{"session.create", "request.answer", "share.send", "provider.save"} {
-		err := cl.Command(f.ctx, [16]byte{1}, command, nil)
+	for i, command := range []string{"session.create", "request.answer", "share.send", "provider.save", releaseQuery, "exit.offer"} {
+		err := cl.Command(f.ctx, [16]byte{byte(i + 1)}, command, nil)
 		mustRefuseExit(t, err)
 	}
 	for _, collection := range []string{"sessions", "providers", "exit-grants", "share/" + hexShare(peer.Guest.Share) + "/sessions"} {

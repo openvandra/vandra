@@ -1,26 +1,27 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { UpdateSchema } from "@vandra/app";
 import { describe, expect, it, vi } from "vitest";
 import type { NodeClient } from "../node/nodes.ts";
 import { bulkCheck, type CheckAnswer } from "./bulkCheck.ts";
 
-const machine = (key: string, query: Remote["query"], state = "connected") =>
-  ({ entry: { key, state }, client: { query } }) as NodeClient;
+const machine = (key: string, command: Remote["command"], state = "connected") =>
+  ({ entry: { key, state }, client: { command } }) as NodeClient;
 
 const release = create(UpdateSchema, { version: "1.0.0", available: "1.1.0" });
 const wire = toBinary(UpdateSchema, release);
+const ok: CommandOutcome = { accepted: true, result: wire };
 
 describe("bulkCheck", () => {
   it("fans out to connected machines and collects their answers independently", async () => {
-    let finish!: (data: Uint8Array) => void;
+    let finish!: (data: CommandOutcome) => void;
     const slow = vi.fn(
       () =>
-        new Promise<Uint8Array>((resolve) => {
+        new Promise<CommandOutcome>((resolve) => {
           finish = resolve;
         }),
     );
-    const fast = vi.fn().mockResolvedValue(wire);
+    const fast = vi.fn().mockResolvedValue(ok);
     const offline = vi.fn();
     const answers = new Map<string, CheckAnswer>();
     const pending = bulkCheck(
@@ -32,7 +33,7 @@ describe("bulkCheck", () => {
     expect(offline).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(answers.get("fast")).toEqual({ update: release }));
     expect(answers.has("slow")).toBe(false);
-    finish(wire);
+    finish(ok);
     await pending;
     expect(answers.get("slow")).toEqual({ update: release });
   });
@@ -41,8 +42,15 @@ describe("bulkCheck", () => {
     const answers = new Map<string, CheckAnswer>();
     await bulkCheck(
       [
-        machine("ok", vi.fn().mockResolvedValue(wire)),
-        machine("failed", vi.fn().mockRejectedValue(new Error("release unavailable"))),
+        machine("ok", vi.fn().mockResolvedValue(ok)),
+        machine(
+          "failed",
+          vi.fn().mockResolvedValue({
+            accepted: false,
+            code: "unavailable",
+            message: "release unavailable",
+          }),
+        ),
         machine("unreachable", vi.fn().mockRejectedValue(new Error("disconnected"))),
       ],
       (key, answer) => answers.set(key, answer),

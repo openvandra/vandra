@@ -33,10 +33,10 @@ test("saving an accepted share waits for its own Node and forwards rejection", a
   let payload: Uint8Array | undefined;
   await addShared(
     {
-      query: async (name, data) => {
+      command: async (name, data) => {
         expect(name).toBe("shared.add");
         payload = data;
-        return new Uint8Array();
+        return { accepted: true, result: new Uint8Array() };
       },
     },
     token,
@@ -46,9 +46,7 @@ test("saving an accepted share waits for its own Node and forwards rejection", a
   await expect(
     addShared(
       {
-        query: async () => {
-          throw new Error("refused");
-        },
+        command: async () => ({ accepted: false, code: "denied", message: "refused" }),
       },
       token,
       link.reach!,

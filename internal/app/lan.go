@@ -46,7 +46,7 @@ func (a *App) SetLANInfo(ctx context.Context, info LANInfo) error {
 			return errors.New("LAN URL must be at most 256 bytes")
 		}
 	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		b, err := proto.Marshal(lanRow(info))
 		if err != nil {
 			return err

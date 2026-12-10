@@ -36,7 +36,7 @@ func (h shareQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 			return nil, invalid("invalid share id")
 		}
 		changed := false
-		err := h.a.srv.Update(ctx, func(tx state.Tx) error {
+		err := h.a.update(ctx, func(tx state.Tx) error {
 			s, r, err := loadShare(tx, hex.EncodeToString(q.GetId()))
 			if err != nil {
 				if rejection, ok := err.(*state.Rejection); ok && rejection.Code == "forbidden" {
@@ -65,7 +65,7 @@ func (h shareQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 		if proto.Unmarshal(args, q) != nil || len(q.GetId()) != 16 {
 			return nil, invalid("invalid share id")
 		}
-		return nil, h.a.srv.Update(ctx, func(tx state.Tx) error {
+		return nil, h.a.update(ctx, func(tx state.Tx) error {
 			list, err := ids(tx, shared)
 			if err != nil {
 				return err
@@ -95,7 +95,7 @@ func (a *App) createShareInvite(ctx context.Context, q *apppb.CreateInvite) ([]b
 		return nil, invalid("MESSAGE and higher levels require whole scope")
 	}
 	var session *apppb.Session
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { var err error; session, err = loadSession(tx, q.GetSession()); return err }); err != nil {
+	if err := a.update(ctx, func(tx state.Tx) error { var err error; session, err = loadSession(tx, q.GetSession()); return err }); err != nil {
 		return nil, err
 	}
 	if a.ShareTokens == nil || a.ShareNetwork == nil {
@@ -130,7 +130,7 @@ func (a *App) createShareInvite(ctx context.Context, q *apppb.CreateInvite) ([]b
 	if len(token) > state.DefaultLimits().MaxQueryArgs {
 		return nil, invalid("invite token too large")
 	}
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
+	err = a.update(ctx, func(tx state.Tx) error {
 		if _, err := loadSession(tx, q.GetSession()); err != nil {
 			return err
 		}
@@ -189,7 +189,7 @@ func (a *App) addShared(ctx context.Context, args []byte) error {
 	if proto.Unmarshal(token.Grant, grant) != nil || len(token.Grant) > 4096 || !validGrant(grant) {
 		return invalid("invalid grant")
 	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		list, err := ids(tx, shared)
 		if err != nil {
 			return err

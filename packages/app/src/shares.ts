@@ -1,6 +1,7 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { commandResult } from "./command.ts";
 import {
   AddSharedSchema,
   AnswerReviewSchema,
@@ -18,17 +19,19 @@ import {
 export const SHARED = "shared";
 export const decodeShared = (data: Uint8Array): Shared => fromBinary(SharedSchema, data);
 export async function addShared(
-  client: Pick<Remote, "query">,
+  client: Pick<Remote, "command">,
   share: Uint8Array,
   reach: Reach,
 ): Promise<void> {
-  await client.query(
+  await commandResult(
+    client,
     "shared.add",
     toBinary(AddSharedSchema, create(AddSharedSchema, { share, reach })),
   );
 }
-export async function removeShared(client: Pick<Remote, "query">, id: Uint8Array): Promise<void> {
-  await client.query(
+export async function removeShared(client: Pick<Remote, "command">, id: Uint8Array): Promise<void> {
+  await commandResult(
+    client,
     "shared.remove",
     toBinary(RemoveSharedSchema, create(RemoveSharedSchema, { id })),
   );
@@ -42,16 +45,18 @@ export const decodeReview = (data: Uint8Array) => fromBinary(ReviewSchema, data)
 export const decodeAuditEvent = (data: Uint8Array) => fromBinary(AuditEventSchema, data);
 
 export function shareInvite(
-  client: Pick<Remote, "query">,
+  client: Pick<Remote, "command">,
   invite: MessageInitShape<typeof CreateInviteSchema>,
 ) {
-  return client.query(
+  return commandResult(
+    client,
     "share.invite",
     toBinary(CreateInviteSchema, create(CreateInviteSchema, invite)),
   );
 }
-export async function revokeShare(client: Pick<Remote, "query">, id: Uint8Array): Promise<void> {
-  await client.query(
+export async function revokeShare(client: Pick<Remote, "command">, id: Uint8Array): Promise<void> {
+  await commandResult(
+    client,
     "share.revoke",
     toBinary(RevokeShareSchema, create(RevokeShareSchema, { id })),
   );

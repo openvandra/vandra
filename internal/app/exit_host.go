@@ -59,7 +59,7 @@ func (a *App) refreshExitGrants(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		for _, g := range rows {
 			if err := putMessage(tx, exitGrants, hexShare([16]byte(g.Id)), g); err != nil {
 				return err
