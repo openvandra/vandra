@@ -1,5 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import { commandResult } from "./command.ts";
 import { EnginesSchema } from "./gen/vandra/app/v1/bridge_pb.ts";
 import {
@@ -40,7 +41,11 @@ export async function createExitOffer(
   });
   return fromBinary(
     ExitOfferCodeSchema,
-    await commandResult(client, "exit.offer", toBinary(CreateExitOfferSchema, offer)),
+    await commandResult(
+      client,
+      declared(API.exitOffer).name,
+      toBinary(CreateExitOfferSchema, offer),
+    ),
   ).code;
 }
 // setExitGrantExpiry has grant id end at expiresMs; undefined, not until
@@ -55,7 +60,11 @@ export async function setExitGrantExpiry(
     expiresMs: expiresMs ?? 0n,
     noExpiry: expiresMs === undefined,
   });
-  await commandResult(client, "exit.setExpiry", toBinary(SetExitGrantExpirySchema, q));
+  await commandResult(
+    client,
+    declared(API.exitSetExpiry).name,
+    toBinary(SetExitGrantExpirySchema, q),
+  );
 }
 export function decodeExitOffer(code: string) {
   const value = code.trim().replace(/^vandra-exit:/, "");
@@ -75,31 +84,34 @@ export async function addExit(
   // Only the invitation comes from the lender's code; permissions live in
   // a separate field that even unknown invitation fields cannot populate.
   const request = create(RedeemExitSchema, { invitation, dialAddresses });
-  await commandResult(client, "exit.add", toBinary(RedeemExitSchema, request));
+  await commandResult(client, declared(API.exitAdd).name, toBinary(RedeemExitSchema, request));
 }
 export async function removeExit(client: Pick<Remote, "command">, id: string) {
   await commandResult(
     client,
-    "exit.remove",
+    declared(API.exitRemove).name,
     toBinary(RemoveExitSchema, create(RemoveExitSchema, { id })),
   );
 }
 export async function revokeExitGrant(client: Pick<Remote, "command">, id: Uint8Array) {
   await commandResult(
     client,
-    "exit.revoke",
+    declared(API.exitRevoke).name,
     toBinary(RevokeExitGrantSchema, create(RevokeExitGrantSchema, { id })),
   );
 }
 export async function exitStatuses(client: Pick<Remote, "query">) {
-  return fromBinary(ExitStatusesSchema, await client.query("exit.status", new Uint8Array())).exits;
+  return fromBinary(
+    ExitStatusesSchema,
+    await client.query(declared(API.exitStatus).name, new Uint8Array()),
+  ).exits;
 }
 
 export const EXIT_PARTICIPATION = "exit-participation";
 export async function setExitParticipation(client: Pick<Remote, "command">, off: boolean) {
   await commandResult(
     client,
-    "exit.setParticipation",
+    declared(API.exitSetParticipation).name,
     toBinary(SetExitParticipationSchema, create(SetExitParticipationSchema, { off })),
   );
 }
@@ -107,12 +119,14 @@ export async function setExitParticipation(client: Pick<Remote, "command">, off:
 export async function setExitEngineErrors(client: Pick<Remote, "command">, hide: boolean) {
   await commandResult(
     client,
-    "exit.setErrors",
+    declared(API.exitSetErrors).name,
     toBinary(SetExitEngineErrorsSchema, create(SetExitEngineErrorsSchema, { hide })),
   );
 }
 
 export async function hostedExitEngines(client: Pick<Remote, "query">) {
-  return fromBinary(EnginesSchema, await client.query("exit.hostEngines", new Uint8Array()))
-    .engines;
+  return fromBinary(
+    EnginesSchema,
+    await client.query(declared(API.exitHostEngines).name, new Uint8Array()),
+  ).engines;
 }

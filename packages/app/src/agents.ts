@@ -6,6 +6,7 @@ import {
   type MessageInitShape,
   toBinary,
 } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import {
   AddAgentSchema,
   type AgentConfig,
@@ -108,7 +109,7 @@ export async function signInAgent(
   agent: string,
 ): Promise<AgentSignInFollow> {
   const ch = await client.openChannel(
-    "agent.signIn",
+    declared(API.agentSignIn).name,
     toBinary(AgentSignInSchema, create(AgentSignInSchema, { agent })),
   );
   return {

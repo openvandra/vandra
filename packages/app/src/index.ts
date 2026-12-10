@@ -1,74 +1,49 @@
 import type { BlobStreamSource, CommandOutcome, Remote } from "@bowl42/keywire/state";
 import {
   create,
-  type DescMessage,
+  type DescMethodUnary,
   fromBinary,
   type MessageInitShape,
   toBinary,
 } from "@bufbuild/protobuf";
+import { API, command, declared, query } from "./api.ts";
 import { commandResult } from "./command.ts";
 import {
-  AddProjectSchema,
-  AddWorktreeSchema,
   type AdmissionSettings,
   AdmissionSettingsSchema,
   type Agent,
   type AgentProcess,
   AgentProcessSchema,
   AgentSchema,
-  AnswerPairingSchema,
-  AnswerRequestSchema,
   AnswerSecretSchema,
-  ArchiveSessionSchema,
-  BranchSchema,
-  CancelCloudflareSchema,
-  CancelTurnSchema,
   type ChangeScope,
   type Changes,
-  ChangesSchema,
   type Checkout,
-  CheckoutSchema,
   type CloudflareConnect,
   CloudflareConnectSchema,
-  CompactSessionSchema,
   ConfigureAdmissionSchema,
   ConnectCloudflareSchema,
   type Connection,
   ConnectionSchema,
   type CreatedSession,
   CreatedSessionSchema,
-  CreateSessionSchema,
-  DeleteProviderSchema,
   type Device,
   DeviceSchema,
   type Directories,
-  DirectoriesSchema,
   DisconnectCloudflareSchema,
-  EditQueuedSchema,
-  FindFilesSchema,
   type FoundFiles,
-  FoundFilesSchema,
-  GetRelaysSchema,
   type Handoff,
-  HandoffSchema,
   type HourUsage,
   HourUsageSchema,
   type Https,
   HttpsSchema,
   type Invite,
-  InviteSchema,
   type Item,
   ItemSchema,
   type Items,
   ItemsSchema,
-  KeepDeviceSchema,
   type Lan,
   LanSchema,
-  ListChangesSchema,
-  ListDirectoriesSchema,
-  ListProviderCatalogSchema,
-  ListProviderModelsSchema,
-  ListWorktreesSchema,
   type MissingAgent,
   MissingAgentSchema,
   type ModelCall,
@@ -76,8 +51,6 @@ import {
   type ModelCalls,
   ModelCallsSchema,
   ModelIdsSchema,
-  OpenHandoffSchema,
-  OpenInviteSchema,
   type Pairing,
   PairingSchema,
   type Password,
@@ -88,74 +61,37 @@ import {
   PricesSchema,
   type Provider,
   type ProviderCatalog,
-  ProviderCatalogSchema,
   type ProviderKind,
   type ProviderLimits,
   ProviderLimitsSchema,
   type ProviderModelList,
-  ProviderModelListSchema,
   type ProviderMoveSource,
   type ProviderResolution,
-  ProviderResolutionSchema,
   ProviderSchema,
   type ProviderTarget,
-  ReadBranchSchema,
   ReadLimitsSchema,
-  RefreshHistorySchema,
   type Relays,
   RelaysSchema,
-  RemoveProjectSchema,
-  RenameDeviceSchema,
   RenameNetworkSchema,
-  ReorderQueueSchema,
   type Request,
   RequestSchema,
-  ResolveProviderSchema,
-  ResumeAtResetSchema,
-  RetrySessionSchema,
-  RevokeDeviceSchema,
-  RewindSessionSchema,
-  SaveProviderSchema,
   type Scratch,
   ScratchSchema,
   type SearchResults,
-  SearchResultsSchema,
-  SearchSchema,
-  SendMessageSchema,
   type Session,
   type SessionCommands,
   SessionCommandsSchema,
   SessionSchema,
   type SessionUsage,
   SessionUsageSchema,
-  SetAgentOwnSchema,
-  SetHttpsSchema,
-  SetLanSchema,
-  SetPasswordSchema,
-  SetPriceSourceSchema,
-  SetRelaysSchema,
-  SetScratchSchema,
   type StartChoiceSchema,
-  StartSessionSchema,
-  StopSessionSchema,
-  TakeOverSchema,
   type TranscriptLoad,
   TranscriptLoadSchema,
   type Turn,
   TurnSchema,
-  UnarchiveSessionSchema,
-  UnqueueSchema,
-  UpdateSessionSchema,
   type Worktrees,
-  WorktreesSchema,
 } from "./gen/vandra/app/v1/app_pb.ts";
-import {
-  BridgeOpenedSchema,
-  type Engine,
-  EnginesSchema,
-  ListEnginesSchema,
-  OpenBridgeSchema,
-} from "./gen/vandra/app/v1/bridge_pb.ts";
+import type { Engine } from "./gen/vandra/app/v1/bridge_pb.ts";
 import { newId } from "./uri.ts";
 
 export * from "./agents.ts";
@@ -183,7 +119,7 @@ export const limitsId = (provider: string, agent: string) => provider || `home:$
 export const readLimits = (client: Pick<Remote, "command">) =>
   commandResult(
     client,
-    "agent.refreshLimits",
+    declared(API.agentRefreshLimits).name,
     toBinary(ReadLimitsSchema, create(ReadLimitsSchema, {})),
   );
 export const SESSIONS = "sessions";
@@ -269,8 +205,7 @@ export async function search(
   limit = 0,
   project = "",
 ): Promise<SearchResults> {
-  const args = toBinary(SearchSchema, create(SearchSchema, { text, limit, project }));
-  return fromBinary(SearchResultsSchema, await client.query("session.search", args));
+  return query(client, API.sessionSearch, { text, limit, project });
 }
 
 // findFiles lists files under a session's directory, or under cwd, whose
@@ -281,8 +216,7 @@ export async function findFiles(
   text: string,
   limit = 0,
 ): Promise<FoundFiles> {
-  const args = toBinary(FindFilesSchema, create(FindFilesSchema, { ...where, text, limit }));
-  return fromBinary(FoundFilesSchema, await client.query("file.find", args));
+  return query(client, API.fileFind, { ...where, text, limit });
 }
 
 // listProviderModels asks an endpoint, through the Node, for the models
@@ -293,8 +227,7 @@ export async function listProviderModels(
   client: Pick<Remote, "query">,
   ask: { id: string; target: ProviderTarget; dialects: string[]; secret: string; noKey: boolean },
 ): Promise<ProviderModelList> {
-  const args = toBinary(ListProviderModelsSchema, create(ListProviderModelsSchema, ask));
-  return fromBinary(ProviderModelListSchema, await client.query("provider.models", args));
+  return query(client, API.providerModels, ask);
 }
 
 // listProviderCatalog lists the catalogued providers that serve a dialect
@@ -304,8 +237,7 @@ export async function listProviderCatalog(
   client: Pick<Remote, "query">,
   dialects: string[],
 ): Promise<ProviderCatalog> {
-  const args = toBinary(ListProviderCatalogSchema, create(ListProviderCatalogSchema, { dialects }));
-  return fromBinary(ProviderCatalogSchema, await client.query("provider.catalog", args));
+  return query(client, API.providerCatalog, { dialects });
 }
 
 // resolveProvider resolves a target for dialects as saving it would: where
@@ -316,8 +248,7 @@ export async function resolveProvider(
   target: ProviderTarget,
   dialects: string[],
 ): Promise<ProviderResolution> {
-  const args = toBinary(ResolveProviderSchema, create(ResolveProviderSchema, { target, dialects }));
-  return fromBinary(ProviderResolutionSchema, await client.query("provider.resolve", args));
+  return query(client, API.providerResolve, { target, dialects });
 }
 
 // listDirectories lists the directories in path on the Node's machine, or in
@@ -327,22 +258,19 @@ export async function listDirectories(
   path: string,
   hidden = false,
 ): Promise<Directories> {
-  const args = toBinary(ListDirectoriesSchema, create(ListDirectoriesSchema, { path, hidden }));
-  return fromBinary(DirectoriesSchema, await client.query("file.list", args));
+  return query(client, API.fileList, { path, hidden });
 }
 
 // listWorktrees lists a repository's checkouts, main first; a directory
 // outside a repository has none. It fails with the Node's Failure.
 export async function listWorktrees(client: Remote, path: string): Promise<Worktrees> {
-  const args = toBinary(ListWorktreesSchema, create(ListWorktreesSchema, { path }));
-  return fromBinary(WorktreesSchema, await client.query("worktree.list", args));
+  return query(client, API.worktreeList, { path });
 }
 
 // readBranch asks which branch the checkout whose own directory is path is
 // on: empty for none or a detached HEAD. It fails with the Node's Failure.
 export async function readBranch(client: Pick<Remote, "query">, path: string): Promise<string> {
-  const args = toBinary(ReadBranchSchema, create(ReadBranchSchema, { path }));
-  return fromBinary(BranchSchema, await client.query("git.branch", args)).name;
+  return (await query(client, API.gitBranch, { path })).name;
 }
 
 // listChanges asks what a session's directory changed in git, in scope;
@@ -353,8 +281,7 @@ export async function listChanges(
   scope: ChangeScope,
   path = "",
 ): Promise<Changes> {
-  const args = toBinary(ListChangesSchema, create(ListChangesSchema, { sessionId, scope, path }));
-  return fromBinary(ChangesSchema, await client.query("git.changes", args));
+  return query(client, API.gitChanges, { sessionId, scope, path });
 }
 
 // addWorktree creates a linked checkout of the repository path is in, on
@@ -366,15 +293,13 @@ export async function addWorktree(
   branch: string,
   start: { from?: string } = {},
 ): Promise<Checkout> {
-  const args = toBinary(AddWorktreeSchema, create(AddWorktreeSchema, { path, branch, ...start }));
-  return fromBinary(CheckoutSchema, await commandResult(client, "worktree.add", args));
+  return command(client, API.worktreeAdd, { path, branch, ...start });
 }
 
 // openInvite opens a new invite, replacing any open one, and returns the
 // links a new device pairs by opening.
 export async function openInvite(client: Pick<Remote, "command">): Promise<Invite> {
-  const args = toBinary(OpenInviteSchema, create(OpenInviteSchema, {}));
-  return fromBinary(InviteSchema, await commandResult(client, "device.invite", args));
+  return command(client, API.deviceInvite, {});
 }
 
 // openHandoff opens a handoff invite to session, replacing any open one,
@@ -383,8 +308,7 @@ export async function openHandoff(
   client: Pick<Remote, "command">,
   session: string,
 ): Promise<Handoff> {
-  const args = toBinary(OpenHandoffSchema, create(OpenHandoffSchema, { session }));
-  return fromBinary(HandoffSchema, await commandResult(client, "device.handoff", args));
+  return command(client, API.deviceHandoff, { session });
 }
 
 // setHttps changes how the Node serves other devices over HTTPS; an empty
@@ -393,20 +317,17 @@ export async function setHttps(
   client: Pick<Remote, "command">,
   settings: { listen: string; certFile: string; keyFile: string },
 ): Promise<Https> {
-  const args = toBinary(SetHttpsSchema, create(SetHttpsSchema, settings));
-  return fromBinary(HttpsSchema, await commandResult(client, "node.setHttps", args));
+  return command(client, API.nodeSetHttps, settings);
 }
 
 // getRelays reads the Node's registration URLs and current relay session states.
 export async function getRelays(client: Pick<Remote, "query">): Promise<Relays> {
-  const args = toBinary(GetRelaysSchema, create(GetRelaysSchema));
-  return fromBinary(RelaysSchema, await client.query("relay.list", args));
+  return query(client, API.relayList);
 }
 
 // setRelays replaces the Node's external relay URLs; an empty list clears them.
 export async function setRelays(client: Pick<Remote, "command">, urls: string[]): Promise<Relays> {
-  const args = toBinary(SetRelaysSchema, create(SetRelaysSchema, { urls }));
-  return fromBinary(RelaysSchema, await commandResult(client, "relay.set", args));
+  return command(client, API.relaySet, { urls });
 }
 
 // connectCloudflare has the Node deploy the relay Worker with token, in
@@ -426,15 +347,14 @@ export async function connectCloudflare(
   );
   return fromBinary(
     CloudflareConnectSchema,
-    await commandResult(client, "relay.connectCloudflare", args),
+    await commandResult(client, declared(API.relayConnectCloudflare).name, args),
   );
 }
 
 // cancelCloudflare stops this Node's deploy under way, or clears its last
 // deploy's failure.
 export async function cancelCloudflare(client: Pick<Remote, "command">): Promise<Relays> {
-  const args = toBinary(CancelCloudflareSchema, create(CancelCloudflareSchema));
-  return fromBinary(RelaysSchema, await commandResult(client, "relay.cancelCloudflare", args));
+  return command(client, API.relayCancelCloudflare);
 }
 
 // disconnectCloudflare drops this Node's Worker from the list and forgets
@@ -447,20 +367,22 @@ export async function disconnectCloudflare(
     DisconnectCloudflareSchema,
     create(DisconnectCloudflareSchema, { deleteWorker }),
   );
-  return fromBinary(RelaysSchema, await commandResult(client, "relay.disconnectCloudflare", args));
+  return fromBinary(
+    RelaysSchema,
+    await commandResult(client, declared(API.relayDisconnectCloudflare).name, args),
+  );
 }
 
 // renameNetwork resolves once the Node has put the name in its roster.
 export async function renameNetwork(client: Pick<Remote, "command">, name: string): Promise<void> {
   const args = toBinary(RenameNetworkSchema, create(RenameNetworkSchema, { name }));
-  await commandResult(client, "network.rename", args);
+  await commandResult(client, declared(API.networkRename).name, args);
 }
 
 // setLan turns serving devices on the local network over plain HTTP on or
 // off.
 export async function setLan(client: Pick<Remote, "command">, enabled: boolean): Promise<Lan> {
-  const args = toBinary(SetLanSchema, create(SetLanSchema, { enabled }));
-  return fromBinary(LanSchema, await commandResult(client, "node.setLan", args));
+  return command(client, API.nodeSetLan, { enabled });
 }
 
 // setPassword sets the Node's password, which lets a browser on its network
@@ -469,8 +391,7 @@ export async function setPassword(
   client: Pick<Remote, "command">,
   password: string,
 ): Promise<Password> {
-  const args = toBinary(SetPasswordSchema, create(SetPasswordSchema, { password }));
-  return fromBinary(PasswordSchema, await commandResult(client, "admission.setPassword", args));
+  return command(client, API.admissionSetPassword, { password });
 }
 
 // giveSecret gives the Node the values a secret request asks for, by field
@@ -488,14 +409,13 @@ export async function giveSecret(
       values: Object.entries(values).map(([name, value]) => ({ name, value })),
     }),
   );
-  await commandResult(client, "request.answerSecret", args);
+  await commandResult(client, declared(API.requestAnswerSecret).name, args);
 }
 
 // listEngines lists the Node's agents that answer bridges, each with the
 // providers it can answer with.
 export async function listEngines(client: Pick<Remote, "query">): Promise<Engine[]> {
-  const args = toBinary(ListEnginesSchema, create(ListEnginesSchema));
-  return fromBinary(EnginesSchema, await client.query("bridge.engines", args)).engines;
+  return (await query(client, API.bridgeEngines)).engines;
 }
 
 // openBridge is the id of the Node's bridge to agent engine on Node node, with
@@ -505,8 +425,7 @@ export async function openBridge(
   client: Pick<Remote, "command">,
   bridge: { node: string; engine: string; engineProvider: string; name: string },
 ): Promise<string> {
-  const args = toBinary(OpenBridgeSchema, create(OpenBridgeSchema, bridge));
-  return fromBinary(BridgeOpenedSchema, await commandResult(client, "bridge.open", args)).provider;
+  return (await command(client, API.bridgeOpen, bridge)).provider;
 }
 
 // AppCommands submits the application's commands through a protocol client.
@@ -541,7 +460,7 @@ export class AppCommands {
       prompt?: string;
     } = {},
   ): Promise<CommandOutcome> {
-    return this.#send("session.create", CreateSessionSchema, {
+    return this.#send(API.sessionCreate, {
       id,
       title,
       cwd,
@@ -553,13 +472,13 @@ export class AppCommands {
   // continuePast starts session id from an agent's past session, which it
   // goes on with in place, or as a copy if fork.
   continuePast(id: string, from: string, fork: boolean, permission = ""): Promise<CommandOutcome> {
-    return this.#send("session.create", CreateSessionSchema, { id, from, fork, permission });
+    return this.#send(API.sessionCreate, { id, from, fork, permission });
   }
 
   // viewPast opens session id on an agent's past session to read: it is
   // left out of the lists of conversations until a message is sent to it.
   viewPast(id: string, from: string): Promise<CommandOutcome> {
-    return this.#send("session.create", CreateSessionSchema, { id, from, view: true });
+    return this.#send(API.sessionCreate, { id, from, view: true });
   }
 
   // forkSession starts session id as a copy of session from on the same
@@ -570,7 +489,7 @@ export class AppCommands {
     at: string,
     settings: { permission?: string; provider?: string; model?: string; effort?: string } = {},
   ): Promise<CommandOutcome> {
-    return this.#send("session.create", CreateSessionSchema, {
+    return this.#send(API.sessionCreate, {
       id,
       copy: from,
       forkAt: at,
@@ -580,7 +499,7 @@ export class AppCommands {
 
   // refreshHistory asks the Node to read the agents' past sessions again.
   refreshHistory(): Promise<CommandOutcome> {
-    return this.#send("project.refreshHistory", RefreshHistorySchema, {});
+    return this.#send(API.projectRefreshHistory, {});
   }
 
   // updateSession changes one or more fields of a session atomically.
@@ -596,7 +515,7 @@ export class AppCommands {
       router?: string;
     },
   ): Promise<CommandOutcome> {
-    return this.#send("session.update", UpdateSessionSchema, { sessionId, ...fields });
+    return this.#send(API.sessionUpdate, { sessionId, ...fields });
   }
 
   // setPermission changes a session's level; revision is the session's
@@ -611,35 +530,35 @@ export class AppCommands {
 
   // addProject adds a directory on the Node's machine as a project.
   addProject(path: string): Promise<CommandOutcome> {
-    return this.#send("project.add", AddProjectSchema, { path });
+    return this.#send(API.projectAdd, { path });
   }
 
   // removeProject hides a directory from the projects.
   removeProject(path: string): Promise<CommandOutcome> {
-    return this.#send("project.remove", RemoveProjectSchema, { path });
+    return this.#send(API.projectRemove, { path });
   }
 
   // setPriceSource chooses where the Node reads the prices it estimates
   // spending with: "snapshot" or "models.dev".
   setPriceSource(source: string): Promise<CommandOutcome> {
-    return this.#send("node.setPriceSource", SetPriceSourceSchema, { source });
+    return this.#send(API.nodeSetPriceSource, { source });
   }
 
   // setScratch chooses the directory the Node makes the directories of
   // sessions in no project under, from now on.
   setScratch(path: string): Promise<CommandOutcome> {
-    return this.#send("node.setScratch", SetScratchSchema, { path });
+    return this.#send(API.nodeSetScratch, { path });
   }
 
   // archive takes a session, and those it started, out of the lists; its
   // agent's past session stands for it until a message is sent to it.
   archive(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("session.archive", ArchiveSessionSchema, { sessionId });
+    return this.#send(API.sessionArchive, { sessionId });
   }
 
   // unarchive restores an archived session to the lists.
   unarchive(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("session.unarchive", UnarchiveSessionSchema, { sessionId });
+    return this.#send(API.sessionUnarchive, { sessionId });
   }
 
   // setModel changes the provider, model and effort a session's next
@@ -671,62 +590,62 @@ export class AppCommands {
     const models = Object.fromEntries(
       Object.entries(p.models).map(([d, ids]) => [d, create(ModelIdsSchema, { ids })]),
     );
-    return this.#send("provider.save", SaveProviderSchema, { ...p, models });
+    return this.#send(API.providerSave, { ...p, models });
   }
 
   deleteProvider(
     id: string,
     expected: Pick<Provider, "updatedMs" | "keyVersion">,
   ): Promise<CommandOutcome> {
-    return this.#send("provider.delete", DeleteProviderSchema, { id, expected });
+    return this.#send(API.providerDelete, { id, expected });
   }
 
   // setOwnConfiguration turns an agent's own configuration on or off for
   // its sessions: off, they run only through providers.
   setOwnConfiguration(agent: string, off: boolean): Promise<CommandOutcome> {
-    return this.#send("agent.setOwn", SetAgentOwnSchema, { agent, off });
+    return this.#send(API.agentSetOwn, { agent, off });
   }
 
   // setOwnProviderShown shows or hides one of an agent's own providers in
   // the model picker. The agent can still run it.
   setOwnProviderShown(agent: string, provider: string, show: boolean): Promise<CommandOutcome> {
-    return this.#send("agent.setOwn", SetAgentOwnSchema, { agent, provider, show });
+    return this.#send(API.agentSetOwn, { agent, provider, show });
   }
 
   // revokeDevice unpairs the device with key and closes its connections.
   revokeDevice(key: string): Promise<CommandOutcome> {
-    return this.#send("device.revoke", RevokeDeviceSchema, { key });
+    return this.#send(API.deviceRevoke, { key });
   }
 
   // keepDevice makes a temporary device one like any paired device.
   keepDevice(key: string): Promise<CommandOutcome> {
-    return this.#send("device.keep", KeepDeviceSchema, { key });
+    return this.#send(API.deviceKeep, { key });
   }
 
   // renameDevice names a paired device anew, for the whole Network.
   renameDevice(key: string, name: string): Promise<CommandOutcome> {
-    return this.#send("device.rename", RenameDeviceSchema, { key, name });
+    return this.#send(API.deviceRename, { key, name });
   }
 
   // answerPairing lets a waiting device in, or turns it away.
   answerPairing(id: string, allow: boolean): Promise<CommandOutcome> {
-    return this.#send("pairing.answer", AnswerPairingSchema, { id, allow });
+    return this.#send(API.pairingAnswer, { id, allow });
   }
 
   // unqueue drops a message queued in a session, or with run sends it
   // now, which needs the session idle.
   unqueue(sessionId: string, id: bigint, run = false): Promise<CommandOutcome> {
-    return this.#send("queue.remove", UnqueueSchema, { sessionId, id, run });
+    return this.#send(API.queueRemove, { sessionId, id, run });
   }
 
   // editQueued changes a queued message's text, keeping its attachments.
   editQueued(sessionId: string, id: bigint, text: string): Promise<CommandOutcome> {
-    return this.#send("queue.edit", EditQueuedSchema, { sessionId, id, text });
+    return this.#send(API.queueEdit, { sessionId, id, text });
   }
 
   // reorderQueue gives the full new order of a session's queued messages.
   reorderQueue(sessionId: string, ids: bigint[]): Promise<CommandOutcome> {
-    return this.#send("queue.reorder", ReorderQueueSchema, { sessionId, ids });
+    return this.#send(API.queueReorder, { sessionId, ids });
   }
 
   // send sends text, and the files named, as uploaded. With steer it goes
@@ -737,7 +656,7 @@ export class AppCommands {
     attachments: SentFile[] = [],
     steer = false,
   ): Promise<CommandOutcome> {
-    return this.#send("session.send", SendMessageSchema, {
+    return this.#send(API.sessionSend, {
       sessionId,
       text,
       attachments,
@@ -756,50 +675,50 @@ export class AppCommands {
   // compact has the agent replace an idle session's context with a
   // summary of it.
   compact(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("session.compact", CompactSessionSchema, { sessionId });
+    return this.#send(API.sessionCompact, { sessionId });
   }
 
   cancel(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("turn.cancel", CancelTurnSchema, { sessionId });
+    return this.#send(API.turnCancel, { sessionId });
   }
 
   // stopSession ends a session's agent process, and the turn it runs;
   // startSession starts it again at rest. Only for agents that say "stops".
   stopSession(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("process.stop", StopSessionSchema, { sessionId });
+    return this.#send(API.processStop, { sessionId });
   }
 
   startSession(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("process.start", StartSessionSchema, { sessionId });
+    return this.#send(API.processStart, { sessionId });
   }
 
   // rewind takes session sessionId back to before a message of its user's:
   // keeping its transcript through item at, nothing if empty, and marking
   // turn, the message's turn, and those after it rewound.
   rewind(sessionId: string, at: string, turn: string): Promise<CommandOutcome> {
-    return this.#send("session.rewind", RewindSessionSchema, { sessionId, at, turn });
+    return this.#send(API.sessionRewind, { sessionId, at, turn });
   }
 
   // retry resumes now a session whose failed turn the Node will resume, or,
   // with drop, not at all.
   retry(sessionId: string, drop = false): Promise<CommandOutcome> {
-    return this.#send("session.retry", RetrySessionSchema, { sessionId, drop });
+    return this.#send(API.sessionRetry, { sessionId, drop });
   }
 
   // resumeAtReset goes on with a session whose last turn stopped at a
   // plan limit once the limit resets, saying text.
   resumeAtReset(sessionId: string, text: string): Promise<CommandOutcome> {
-    return this.#send("session.resumeAtReset", ResumeAtResetSchema, { sessionId, text });
+    return this.#send(API.sessionResumeAtReset, { sessionId, text });
   }
 
   // takeOver ends the process outside the Node running a session, so that
   // the Node runs it from then on.
   takeOver(sessionId: string): Promise<CommandOutcome> {
-    return this.#send("session.takeOver", TakeOverSchema, { sessionId });
+    return this.#send(API.sessionTakeOver, { sessionId });
   }
 
   answer(requestId: string, optionId: string, message = ""): Promise<CommandOutcome> {
-    return this.#send("request.answer", AnswerRequestSchema, { requestId, optionId, message });
+    return this.#send(API.requestAnswer, { requestId, optionId, message });
   }
 
   // answerStart starts the session a request asks for with start, the
@@ -809,7 +728,7 @@ export class AppCommands {
     start: MessageInitShape<typeof StartChoiceSchema>,
     remember: boolean,
   ): Promise<CommandOutcome> {
-    return this.#send("request.answer", AnswerRequestSchema, {
+    return this.#send(API.requestAnswer, {
       requestId,
       optionId: "start",
       start,
@@ -824,18 +743,18 @@ export class AppCommands {
     answers: { questionId: string; choices: string[]; text: string }[],
     message = "",
   ): Promise<CommandOutcome> {
-    return this.#send("request.answer", AnswerRequestSchema, { requestId, answers, message });
+    return this.#send(API.requestAnswer, { requestId, answers, message });
   }
 
-  #send<T extends DescMessage>(
-    name: string,
-    schema: T,
-    init: MessageInitShape<T>,
+  #send<M extends DescMethodUnary>(
+    m: M,
+    init?: MessageInitShape<M["input"]>,
   ): Promise<CommandOutcome> {
-    return this.#client.command(name, toBinary(schema, create(schema, init)));
+    return this.#client.command(declared(m).name, toBinary(m.input, create(m.input, init)));
   }
 }
 
+export { API, command, declared, query } from "./api.ts";
 export * from "./browser.ts";
 export * from "./command-output.ts";
 export { DOMAIN } from "./domain.ts";
@@ -872,7 +791,7 @@ export async function configureAdmission(
   );
   return fromBinary(
     AdmissionSettingsSchema,
-    await commandResult(client, "admission.configure", args),
+    await commandResult(client, declared(API.admissionConfigure).name, args),
   );
 }
 

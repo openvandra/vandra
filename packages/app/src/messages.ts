@@ -1,5 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import { commandResult } from "./command.ts";
 import {
   type MessageResult,
@@ -20,7 +21,10 @@ export async function sendSessionMessage(
     SendSessionMessageSchema,
     create(SendSessionMessageSchema, { to, text, reply }),
   );
-  return fromBinary(MessageResultSchema, await commandResult(client, "message.send", args));
+  return fromBinary(
+    MessageResultSchema,
+    await commandResult(client, declared(API.messageSend).name, args),
+  );
 }
 
 // waitMessages checks the calling device's open asks (or named message
@@ -30,6 +34,8 @@ export async function waitMessages(
   messages: string[] = [],
 ): Promise<MessageResult[]> {
   const args = toBinary(WaitMessagesSchema, create(WaitMessagesSchema, { messages }));
-  return fromBinary(WaitedMessagesSchema, await commandResult(client, "message.wait", args))
-    .results;
+  return fromBinary(
+    WaitedMessagesSchema,
+    await commandResult(client, declared(API.messageWait).name, args),
+  ).results;
 }

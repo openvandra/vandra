@@ -1,5 +1,6 @@
 import type { Channel, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { API, declared, query } from "./api.ts";
 import { commandResult } from "./command.ts";
 import {
   BrowserActSchema as ActSchema,
@@ -21,7 +22,6 @@ import {
   BrowserMediaRequestSchema,
   BrowserOpenSchema,
   type BrowserOutline,
-  BrowserOutlineRequestSchema,
   BrowserOutlineSchema,
   BrowserQuality,
   BrowserSchema,
@@ -52,12 +52,15 @@ export async function openBrowserPage(
   url: string,
 ): Promise<BrowserTab> {
   const args = toBinary(BrowserOpenSchema, create(BrowserOpenSchema, { url }));
-  return decodeBrowserTab(await commandResult(client, "browser.open", args));
+  return decodeBrowserTab(await commandResult(client, declared(API.browserOpen).name, args));
 }
 
 // listBrowserPages lists the pages open in the Node's browser.
 export async function listBrowserPages(client: Pick<Remote, "query">): Promise<BrowserTab[]> {
-  return fromBinary(BrowserTabsSchema, await client.query("browser.list", new Uint8Array())).tabs;
+  return fromBinary(
+    BrowserTabsSchema,
+    await client.query(declared(API.browserList).name, new Uint8Array()),
+  ).tabs;
 }
 
 // browserOutline reads a page's accessibility outline.
@@ -65,8 +68,7 @@ export async function browserOutline(
   client: Pick<Remote, "query">,
   tab: string,
 ): Promise<BrowserOutline> {
-  const args = toBinary(BrowserOutlineRequestSchema, create(BrowserOutlineRequestSchema, { tab }));
-  return fromBinary(BrowserOutlineSchema, await client.query("browser.outline", args));
+  return query(client, API.browserOutline, { tab });
 }
 
 // browserScreenshot captures a JPEG snapshot of a page.
@@ -79,7 +81,10 @@ export async function browserScreenshot(
     BrowserScreenshotRequestSchema,
     create(BrowserScreenshotRequestSchema, { tab, quality }),
   );
-  return fromBinary(BrowserScreenshotSchema, await client.query("browser.screenshot", args));
+  return fromBinary(
+    BrowserScreenshotSchema,
+    await client.query(declared(API.browserScreenshot).name, args),
+  );
 }
 
 // actOnBrowserPage acts on page tab (navigate, go, reload, close, dark, click, type).
@@ -91,7 +96,7 @@ export async function actOnBrowserPage(
 ): Promise<BrowserOutline | undefined> {
   const res = await commandResult(
     client,
-    "browser.act",
+    declared(API.browserAct).name,
     toBinary(ActSchema, create(ActSchema, { tab, kind, outline })),
   );
   return res.length > 0 ? fromBinary(BrowserOutlineSchema, res) : undefined;
@@ -104,8 +109,10 @@ export async function evaluateBrowserPage(
   expression: string,
 ): Promise<string> {
   const args = toBinary(BrowserEvaluateSchema, create(BrowserEvaluateSchema, { tab, expression }));
-  return fromBinary(BrowserEvaluatedSchema, await commandResult(client, "browser.evaluate", args))
-    .value;
+  return fromBinary(
+    BrowserEvaluatedSchema,
+    await commandResult(client, declared(API.browserEvaluate).name, args),
+  ).value;
 }
 
 // browserConsole starts or stops following a page's console and returns buffered messages.
@@ -120,7 +127,7 @@ export async function browserConsole(
   );
   return fromBinary(
     BrowserConsoleResultSchema,
-    await commandResult(client, "browser.console", args),
+    await commandResult(client, declared(API.browserConsole).name, args),
   );
 }
 
@@ -135,7 +142,7 @@ export async function setBrowserMedia(
     BrowserMediaRequestSchema,
     create(BrowserMediaRequestSchema, { tab, microphone, camera }),
   );
-  await commandResult(client, "browser.media", args);
+  await commandResult(client, declared(API.browserMedia).name, args);
 }
 
 // copySelection copies what is selected in page tab, or cuts it, for
@@ -148,7 +155,7 @@ export async function copySelection(
   const args = toBinary(BrowserSelectionSchema, create(BrowserSelectionSchema, { tab, cut }));
   const selected = fromBinary(
     BrowserSelectedSchema,
-    await commandResult(client, "browser.selection", args),
+    await commandResult(client, declared(API.browserSelection).name, args),
   );
   return selected.clipboard ?? create(BrowserClipboardSchema);
 }
@@ -187,7 +194,7 @@ export async function readClipboard(
       );
       const { data } = fromBinary(
         BrowserClipboardDataSchema,
-        await client.query("browser.clipboard", args),
+        await client.query(declared(API.browserClipboard).name, args),
       );
       if (!data.length || at + data.length > size) throw new Error(`${type} changed`);
       out.set(data, at);
@@ -237,18 +244,24 @@ export function pasteInputs(clip: Clip): BrowserInput[] {
 // the Node's machine is told.
 export async function frameable(client: Remote, url: string): Promise<boolean> {
   const args = toBinary(BrowserFrameableSchema, create(BrowserFrameableSchema, { url }));
-  return fromBinary(BrowserFrameabilitySchema, await client.query("browser.frameable", args))
-    .frameable;
+  return fromBinary(
+    BrowserFrameabilitySchema,
+    await client.query(declared(API.browserFrameable).name, args),
+  ).frameable;
 }
 
 // checkBrowser has the Node look for a browser now, as one installed since.
 export async function checkBrowser(client: Pick<Remote, "command">): Promise<Browser> {
-  return decodeBrowser(await commandResult(client, "browser.check", new Uint8Array()));
+  return decodeBrowser(
+    await commandResult(client, declared(API.browserCheck).name, new Uint8Array()),
+  );
 }
 
 // downloadBrowser has a Node with no browser fetch one.
 export async function downloadBrowser(client: Pick<Remote, "command">): Promise<Browser> {
-  return decodeBrowser(await commandResult(client, "browser.download", new Uint8Array()));
+  return decodeBrowser(
+    await commandResult(client, declared(API.browserDownload).name, new Uint8Array()),
+  );
 }
 
 // PageView is a page of the Node's browser being looked at.
@@ -271,7 +284,7 @@ export async function viewBrowserPage(
   quality: BrowserQuality = BrowserQuality.UNSPECIFIED,
 ): Promise<PageView> {
   const ch: Channel = await client.openChannel(
-    "browser.view",
+    declared(API.browserView).name,
     toBinary(BrowserViewSchema, create(BrowserViewSchema, { tab, codecs, quality })),
   );
   return {

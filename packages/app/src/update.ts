@@ -1,5 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import { commandResult } from "./command.ts";
 import {
   CheckUpdateSchema,
@@ -19,7 +20,7 @@ export const decodeUpdate = (data: Uint8Array): Update => fromBinary(UpdateSchem
 // how the check ends.
 export async function checkUpdate(client: Pick<Remote, "command">): Promise<Update> {
   const args = toBinary(CheckUpdateSchema, create(CheckUpdateSchema));
-  return decodeUpdate(await commandResult(client, "node.checkUpdate", args));
+  return decodeUpdate(await commandResult(client, declared(API.nodeCheckUpdate).name, args));
 }
 
 // installUpdate has the Node install the available release, which it
@@ -30,7 +31,7 @@ export async function installUpdate(
   force: boolean,
 ): Promise<Update> {
   const args = toBinary(InstallUpdateSchema, create(InstallUpdateSchema, { force }));
-  return decodeUpdate(await commandResult(client, "node.installUpdate", args));
+  return decodeUpdate(await commandResult(client, declared(API.nodeInstallUpdate).name, args));
 }
 
 // setUpdateAutoCheck turns the Node's own checks for releases on or off.
@@ -39,5 +40,5 @@ export async function setUpdateAutoCheck(
   autoCheck: boolean,
 ): Promise<Update> {
   const args = toBinary(SetUpdateSchema, create(SetUpdateSchema, { autoCheck }));
-  return decodeUpdate(await commandResult(client, "node.setUpdate", args));
+  return decodeUpdate(await commandResult(client, declared(API.nodeSetUpdate).name, args));
 }

@@ -1,5 +1,6 @@
 import { Failure, type Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import {
   TranscriptBackSchema,
   TranscriptFromSchema,
@@ -23,7 +24,10 @@ export async function transcriptFrom(
     TranscriptFromSchema,
     create(TranscriptFromSchema, { session, bytes: BigInt(bytes) }),
   );
-  return fromBinary(TranscriptPlaceSchema, await client.query("transcript.from", args));
+  return fromBinary(
+    TranscriptPlaceSchema,
+    await client.query(declared(API.transcriptFrom).name, args),
+  );
 }
 
 // openingPlace is transcriptFrom's answer, or undefined where there is
@@ -57,7 +61,10 @@ export async function earlierCount(
   );
   let offset: bigint;
   try {
-    offset = fromBinary(TranscriptPlaceSchema, await client.query("transcript.back", args)).offset;
+    offset = fromBinary(
+      TranscriptPlaceSchema,
+      await client.query(declared(API.transcriptBack).name, args),
+    ).offset;
   } catch {
     return undefined;
   }

@@ -1,5 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import {
   TerminalInputSchema,
   TerminalOpenSchema,
@@ -20,7 +21,7 @@ export async function openTerminal(
   target: MessageInitShape<typeof TerminalOpenSchema>,
 ) {
   const args = toBinary(TerminalOpenSchema, create(TerminalOpenSchema, target));
-  const ch = await client.openChannel("terminal.view", args);
+  const ch = await client.openChannel(declared(API.terminalView).name, args);
   return {
     async next() {
       const b = await ch.recv();

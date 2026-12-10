@@ -1,5 +1,6 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import {
   type Dictation,
   DictationSchema,
@@ -46,12 +47,18 @@ export function saveVoice(
   client: Pick<Remote, "command">,
   voice: VoiceSetting,
 ): Promise<CommandOutcome> {
-  return client.command("voice.save", toBinary(SaveVoiceSchema, create(SaveVoiceSchema, voice)));
+  return client.command(
+    declared(API.voiceSave).name,
+    toBinary(SaveVoiceSchema, create(SaveVoiceSchema, voice)),
+  );
 }
 
 // removeVoice turns dictation off for the Network.
 export function removeVoice(client: Pick<Remote, "command">): Promise<CommandOutcome> {
-  return client.command("voice.remove", toBinary(RemoveVoiceSchema, create(RemoveVoiceSchema)));
+  return client.command(
+    declared(API.voiceRemove).name,
+    toBinary(RemoveVoiceSchema, create(RemoveVoiceSchema)),
+  );
 }
 
 // DictationChannel is one take: its audio goes, the words come.
@@ -75,7 +82,7 @@ export async function openDictation(
   language = "",
 ): Promise<DictationChannel> {
   const ch = await client.openChannel(
-    "voice.dictate",
+    declared(API.voiceDictate).name,
     toBinary(StartDictationSchema, create(StartDictationSchema, { language })),
   );
   return {

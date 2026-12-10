@@ -1,5 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { API, declared } from "./api.ts";
 import {
   type CommandOutput,
   CommandOutputOpenSchema,
@@ -22,7 +23,7 @@ export async function followCommand(
   task: string,
 ): Promise<CommandFollow> {
   const ch = await client.openChannel(
-    "command.output",
+    declared(API.commandOutput).name,
     toBinary(CommandOutputOpenSchema, create(CommandOutputOpenSchema, { session, task })),
   );
   return {

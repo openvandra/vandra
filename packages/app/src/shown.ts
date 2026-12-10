@@ -1,13 +1,11 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { commandResult } from "./command.ts";
+import { API, command } from "./api.ts";
 import {
   PrepareShownSchema,
   type ShownPrepare,
   ShownPrepareSchema,
   type ShownTurnFile,
-  ShownTurnFilesSchema,
-  ShowTurnFilesSchema,
 } from "./gen/vandra/app/v1/shown_pb.ts";
 
 export * from "./gen/vandra/app/v1/shown_pb.ts";
@@ -36,6 +34,5 @@ export async function showTurnFiles(
   session: string,
   paths: string[],
 ): Promise<ShownTurnFile[]> {
-  const args = toBinary(ShowTurnFilesSchema, create(ShowTurnFilesSchema, { session, paths }));
-  return fromBinary(ShownTurnFilesSchema, await commandResult(client, "file.show", args)).shown;
+  return (await command(client, API.fileShow, { session, paths })).shown;
 }
