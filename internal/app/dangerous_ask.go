@@ -14,16 +14,8 @@ import (
 // as one asked again after a restart is. Anything else is left to a
 // person: nil.
 func (o *output) approveItself(tx state.Tx, r *apppb.Request, open bool) (*apppb.Answer, error) {
-	p := r.GetPermission()
-	option := allowOption(p)
-	if option == nil || o.t.record.GetGuest() != nil {
-		return nil, nil
-	}
-	s, err := loadSession(tx, o.id)
-	if isNotFound(err) {
-		return nil, nil
-	}
-	if err != nil || s.GetPermission() != dangerous {
+	s, option, err := approvable(tx, o.id, o.t, r)
+	if option == nil || err != nil {
 		return nil, err
 	}
 	if open {
@@ -33,18 +25,40 @@ func (o *output) approveItself(tx state.Tx, r *apppb.Request, open bool) (*apppb
 	} else if err := requestOpened(tx, s, r); err != nil {
 		return nil, err
 	}
+	return &apppb.Answer{OptionId: option.GetId()}, o.a.approved(tx, s, o.t, r, option)
+}
+
+// approvable is session id and the option the Node approves r with in t,
+// if it is at Dangerous and r is the Node's to answer; no option if not.
+func approvable(tx state.Tx, id string, t *turn, r *apppb.Request) (*apppb.Session, *apppb.Option, error) {
+	option := allowOption(r.GetPermission())
+	if option == nil || t.record.GetGuest() != nil {
+		return nil, nil, nil
+	}
+	s, err := loadSession(tx, id)
+	if isNotFound(err) {
+		return nil, nil, nil
+	}
+	if err != nil || s.GetPermission() != dangerous {
+		return nil, nil, err
+	}
+	return s, option, nil
+}
+
+// approved reports r, of s's turn t, answered with option by the Node,
+// and records it in the turn and the audit.
+func (a *App) approved(tx state.Tx, s *apppb.Session, t *turn, r *apppb.Request, option *apppb.Option) error {
+	p := r.GetPermission()
 	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED); err != nil {
-		return nil, err
+		return err
 	}
-	if err := o.a.auditEvent(tx, &apppb.AuditEvent{Kind: apppb.AuditKind_AUDIT_KIND_AUTO_APPROVED, Session: o.id, Reason: truncate(p.GetTool(), 128)}); err != nil {
-		return nil, err
+	if err := a.auditEvent(tx, &apppb.AuditEvent{Kind: apppb.AuditKind_AUDIT_KIND_AUTO_APPROVED, Session: s.GetId(), Reason: truncate(p.GetTool(), 128)}); err != nil {
+		return err
 	}
-	if t := o.t.record; len(t.GetApproved()) < maxApproved {
-		t.Approved = append(t.Approved, &apppb.AutoApproval{Call: r.GetCall(), Tool: truncate(p.GetTool(), maxTitle),
+	if rec := t.record; len(rec.GetApproved()) < maxApproved {
+		rec.Approved = append(rec.Approved, &apppb.AutoApproval{Call: r.GetCall(), Tool: truncate(p.GetTool(), maxTitle),
 			Title: truncate(p.GetTitle(), maxTitle), Option: truncate(option.GetLabel(), maxTitle), AtMs: time.Now().UnixMilli()})
-		if err := saveTurn(tx, o.id, t); err != nil {
-			return nil, err
-		}
+		return saveTurn(tx, s.GetId(), rec)
 	}
-	return &apppb.Answer{OptionId: option.GetId()}, nil
+	return nil
 }

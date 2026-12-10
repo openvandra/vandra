@@ -109,10 +109,17 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 		return Answer{}, errors.New("app: too many pending requests")
 	}
 	o.t.asks++
+	// Known before it is stored, so a session put at Dangerous meanwhile
+	// either finds it or is found by it.
+	if o.t.waiting == nil {
+		o.t.waiting = map[string]struct{}{}
+	}
+	o.t.waiting[r.GetId()] = struct{}{}
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
 		o.t.asks--
+		delete(o.t.waiting, r.GetId())
 		a.mu.Unlock()
 		// Silence is measured from when the user stopped being waited on.
 		o.Alive()

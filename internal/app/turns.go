@@ -67,6 +67,9 @@ type turn struct {
 	// asks counts pending requests and calls the tool calls under way;
 	// guarded by App.mu.
 	asks, calls int
+	// waiting holds the ids of the requests Ask waits on; guarded by
+	// App.mu, at most maxAsks.
+	waiting map[string]struct{}
 	// startRevision is the permission revision the turn started at;
 	// revision the latest one in force or tried, and changing whether a
 	// change is under way. The last two are guarded by App.mu.

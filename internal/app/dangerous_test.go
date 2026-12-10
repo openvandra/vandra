@@ -101,3 +101,30 @@ func sessionOf(t *testing.T, got map[string]any) string {
 	}
 	return p.Session.String()
 }
+
+// A session put at Dangerous approves the tool permission its turn is
+// already waiting on; a question waiting stays the user's.
+func TestDangerousApprovesWhatIsAlreadyWaiting(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("ask"))
+	f.started("ask")
+	f.pending()
+	f.must("session.permission", setPermission(dangerous, 1))
+	f.waitIdle(sid)
+	equal(t, f.items(sid), "user:ask", "agent:answer:allow:")
+	if a := f.turn(1).GetApproved(); len(a) != 1 || a[0].GetTitle() != "ls" {
+		t.Fatalf("turn's approvals %v", a)
+	}
+
+	f.must("session.permission", setPermission("ask", 2))
+	f.must("session.send", send("question"))
+	f.started("question")
+	r := f.pending()
+	f.must("session.permission", setPermission(dangerous, 3))
+	if got := f.pending(); got.GetId() != r.GetId() || got.GetAnswer() != nil {
+		t.Fatalf("request %v", got)
+	}
+	f.must("request.answer", answers(r.GetId(), "", reply("db", "SQLite"), reply("extras", "Docs")))
+	f.waitIdle(sid)
+}

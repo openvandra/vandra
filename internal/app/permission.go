@@ -76,7 +76,10 @@ func (a *App) setPermission(tx state.Tx, m *apppb.SetPermission) error {
 		return err
 	}
 	a.touch(s.GetId())
-	return saveSession(tx, s)
+	if err := saveSession(tx, s); err != nil || m.GetLevel() != dangerous {
+		return err
+	}
+	return a.approveWaiting(tx, s.GetId())
 }
 
 // applied records that level, chosen at revision, is in force, unless a
