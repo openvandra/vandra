@@ -101,17 +101,19 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	return saveIf(tx, s, dirty || changed)
 }
 
-// deliverHandler serves "message.send": another Node delivers a Deliver
-// payload for one of its sessions or devices, while a member device posts a
-// SendSessionMessage from its own authenticated device identity and gets
-// back a MessageResult.
-func (a *App) deliverHandler(ctx context.Context, call state.Call) error {
+// deliverHandler serves "message.send" outside State's write tx: another Node
+// delivers a Deliver payload in one short update, while a member device posts
+// a SendSessionMessage from its own authenticated device identity (allowing
+// cross-Node delivery without holding State's write lock).
+func (a *App) deliverHandler(ctx context.Context, call state.UnlockedCall) error {
 	if call.Peer.Role == keywire.RoleOwner {
 		var d apppb.Deliver
 		if err := proto.Unmarshal(call.Payload, &d); err != nil {
 			return invalid("malformed message")
 		}
-		return a.accept(call.Tx, call.Peer.Node, &d)
+		return a.srv.Update(ctx, func(tx state.Tx) error {
+			return a.accept(tx, call.Peer.Node, &d)
+		})
 	}
 	if !device(call.Peer) {
 		return &state.Rejection{Code: "forbidden", Message: "only Nodes and devices send messages"}
@@ -131,9 +133,7 @@ func (a *App) deliverHandler(ctx context.Context, call state.Call) error {
 		kind = apppb.MessageKind_MESSAGE_KIND_ASK
 	}
 	owner := deviceOwner(deviceSenderID(call.Peer.Key))
-	// Note: cross-Node delivery runs inside call.Tx for now and moves out of
-	// the write tx once out-of-tx command handlers land.
-	m, err := a.postSession(withTx(ctx, call.Tx), owner, outgoing{to: q.GetTo(), kind: kind, text: q.GetText()})
+	m, err := a.postSession(withActor(WithoutTx(ctx), deviceActor(call.Peer)), owner, outgoing{to: q.GetTo(), kind: kind, text: q.GetText()})
 	if err != nil {
 		return err
 	}
@@ -141,5 +141,5 @@ func (a *App) deliverHandler(ctx context.Context, call state.Call) error {
 	if err != nil {
 		return err
 	}
-	return setCallResult(call, b)
+	return setUnlockedResult(call, b)
 }
