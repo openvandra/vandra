@@ -55,8 +55,6 @@ func (q exitParticipationSetter) Query(ctx context.Context, peer keywire.Peer, a
 }
 
 func (a *App) setExitParticipation(ctx context.Context, off bool) error {
-	a.exitMu.Lock()
-	defer a.exitMu.Unlock()
 	if a.exitFixed {
 		return &state.Rejection{Code: "unavailable", Message: "Exits were set when the Node started"}
 	}
@@ -78,15 +76,20 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 		}
 		return err
 	}
+	a.exitMu.Lock()
 	a.exitOff.Store(off)
+	var cancels []context.CancelFunc
+	if off {
+		for call := range a.exitCalls {
+			cancels = append(cancels, call.cancel)
+		}
+	}
+	a.exitMu.Unlock()
 	a.exitDiscovery.mu.Lock()
 	signal(a.exitDiscovery.wake)
 	a.exitDiscovery.mu.Unlock()
-	if off {
-		for call := range a.exitCalls {
-			call.cancel()
-		}
-
+	for _, cancel := range cancels {
+		cancel()
 	}
 	return nil
 }

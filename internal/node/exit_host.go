@@ -78,7 +78,11 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	for ctx.Err() == nil {
 		if h.providers != nil {
-			if err := h.writeProviders(ctx, nil); err != nil {
+			current, err := h.providers(ctx)
+			if err != nil {
+				current = nil
+			}
+			if err := h.writeProviders(current); err != nil {
 				select {
 				case <-ctx.Done():
 					return
@@ -233,7 +237,7 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 			}
 		}
 	}()
-	if err = h.writeProviders(ctx, providers); err != nil {
+	if err = h.writeProviders(providers); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -249,16 +253,9 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	return err
 }
 
-func (h *hostedExit) writeProviders(ctx context.Context, providers []app.ExitProvider) error {
+func (h *hostedExit) writeProviders(providers []app.ExitProvider) error {
 	h.configure.Lock()
 	defer h.configure.Unlock()
-	if h.providers != nil {
-		current, err := h.providers(ctx)
-		if err != nil {
-			current = nil
-		}
-		providers = current
-	}
 	if len(providers) > 32 {
 		return errors.New("too many lent providers")
 	}
@@ -359,6 +356,10 @@ func (h *hostedExit) Revoke(ctx context.Context, id []byte) error {
 // syncPolicy tells the child the Node's lending policy, name and choice
 // to hide engine errors, which any may have changed since it started.
 func (h *hostedExit) syncPolicy(ctx context.Context) error {
+	var policy []exit.LendingPolicy
+	if h.policy != nil {
+		policy = h.policy(ctx)
+	}
 	h.mu.Lock()
 	if h.policyTurn == nil {
 		h.policyTurn = make(chan struct{}, 1)
@@ -386,7 +387,7 @@ func (h *hostedExit) syncPolicy(ctx context.Context) error {
 	if h.policy == nil {
 		return nil
 	}
-	_, err := h.ask(ctx, ExitRequest{Command: "policy", Policy: h.policy(ctx)})
+	_, err := h.ask(ctx, ExitRequest{Command: "policy", Policy: policy})
 	return err
 }
 

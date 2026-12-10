@@ -89,8 +89,6 @@ func (a *App) createExitOffer(ctx context.Context, q *apppb.CreateExitOffer) ([]
 	if q.NoExpiry && q.ExpiresMs != 0 {
 		return nil, invalid("an offer with no expiry names no end")
 	}
-	a.exitMu.Lock()
-	defer a.exitMu.Unlock()
 	if a.exitOff.Load() || a.ExitHost == nil {
 		return nil, exitUnavailable()
 	}
@@ -111,8 +109,6 @@ func (a *App) setExitGrantExpiry(ctx context.Context, q *apppb.SetExitGrantExpir
 	if len(q.Id) != 16 || q.NoExpiry && q.ExpiresMs != 0 || !q.NoExpiry && (q.ExpiresMs <= now.UnixMilli() || q.ExpiresMs > now.Add(exit.MaxGrantLifetime).UnixMilli()) {
 		return invalid("choose 1 to 366 days or no expiry")
 	}
-	a.exitMu.Lock()
-	defer a.exitMu.Unlock()
 	if a.exitOff.Load() || a.ExitHost == nil {
 		return exitUnavailable()
 	}
@@ -143,8 +139,6 @@ func (a *App) StartExitHost(ctx context.Context) error {
 
 // syncExitProviders also clears stale lending material when resolution fails.
 func (a *App) syncExitProviders(ctx context.Context) error {
-	a.exitMu.Lock()
-	defer a.exitMu.Unlock()
 	if a.ExitHost == nil {
 		return nil
 	}
