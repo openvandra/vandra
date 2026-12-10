@@ -291,7 +291,8 @@ func (ls *liveLogs) held(session string) []*apppb.Item {
 	return out
 }
 
-// ReadLog serves live logs to this Node's own devices.
+// ReadLog serves live logs to members and the Network's other Nodes,
+// who may read the transcripts they follow on from.
 func (ls *liveLogs) ReadLog(_ context.Context, _ keywire.Peer, log string, from uint64, limit, maxBytes int) (state.LogPage, error) {
 	session := strings.TrimPrefix(log, liveLogPrefix)
 	ls.mu.Lock()

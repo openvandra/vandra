@@ -154,6 +154,7 @@ drained:
 			return err
 		}},
 		{"log read", func() error { _, err := cl.ReadLog(f.ctx, "transcript/synthetic", [16]byte{}, 1, 1); return err }},
+		{"live log read", func() error { _, err := cl.ReadLog(f.ctx, "live-log/synthetic", [16]byte{}, 1, 1); return err }},
 		{"blob read", func() error {
 			_, err := cl.ReadBlob(f.ctx, "images/synthetic", io.Discard, state.BlobRead{})
 			return err

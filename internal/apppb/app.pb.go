@@ -6504,7 +6504,23 @@ func (*Item_Task) isItem_Kind() {}
 
 // LiveEntry is one entry of log "live-log/<session id>", which follows
 // the items still being written by what changes: read from its start, in
-// order, its entries give every one of them. Its start
+// order, its entries give every one of them. Members and the Network's
+// Nodes may read it, as they may the transcript; a share that goes on
+// gives its guests the same as "share/<id>/live".
+//
+// To follow a session end to end:
+//  1. Read "transcript/<session id>" up to its head, then follow it.
+//  2. Follow "live-log/<session id>" from its start, folding its entries
+//     into the items held. An item whose id the transcript also holds is
+//     shown as the transcript has it.
+//  3. When the log's epoch changes, its start passes the offset read to,
+//     or an append does not follow on from the text held (its from is not
+//     that text's length), drop the items held and read it again from its
+//     start: a checkpoint there holds each item whole.
+//  4. Refused "full", the Node follows too much live to keep this turn's
+//     items: follow the transcript only, which still brings each item once
+//     written, and read the log again when the session's turn ends. Its start
+//
 // is always where each such item's latest whole entry is at or after.
 type LiveEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
