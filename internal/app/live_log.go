@@ -294,17 +294,28 @@ func liveText(it *apppb.Item) string {
 
 // held returns copies of the items session's log holds, in order.
 func (ls *liveLogs) held(session string) []*apppb.Item {
+	items, _, _, _ := ls.place(session)
+	return items
+}
+
+// place returns copies of the items session's log holds, in order, and
+// where the log is: its epoch and head, as ReadLog would answer them, and
+// whether it is refused.
+func (ls *liveLogs) place(session string) (items []*apppb.Item, epoch [16]byte, head uint64, full bool) {
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
+	if _, ok := ls.refused[session]; ok {
+		return nil, epoch, 0, true
+	}
 	l := ls.logs[session]
 	if l == nil {
-		return nil
+		return nil, epoch16([]byte{0}), 0, false
 	}
-	out := make([]*apppb.Item, 0, len(l.order))
+	items = make([]*apppb.Item, 0, len(l.order))
 	for _, id := range l.order {
-		out = append(out, proto.CloneOf(l.items[id]))
+		items = append(items, proto.CloneOf(l.items[id]))
 	}
-	return out
+	return items, l.epoch, l.start + uint64(len(l.entries)), false
 }
 
 // ReadLog serves live logs to members and the Network's other Nodes,

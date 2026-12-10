@@ -30,6 +30,7 @@ const (
 func (a *App) offerMessaging() {
 	a.offer(Tool{Name: "session_list", Description: listDescription, Schema: json.RawMessage(listSchema)}, a.sessionsTool)
 	a.offer(Tool{Name: "session_read", Description: readDescription, Schema: json.RawMessage(readSchema)}, a.readTool)
+	a.offer(Tool{Name: "session_follow", Description: followDescription, Schema: json.RawMessage(followSchema)}, a.followTool)
 	a.offer(Tool{Name: "message_send", Description: sendDescription, Schema: json.RawMessage(sendSchema)}, a.sendTool)
 	a.offer(Tool{Name: "message_wait", Description: waitDescription, Schema: json.RawMessage(waitSchema)}, a.waitTool)
 	a.offerAsking(Tool{Name: "session_create", Description: a.startToolDescription(), Schema: json.RawMessage(startSchema)}, a.startTool)

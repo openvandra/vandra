@@ -44,19 +44,22 @@ func (f *shareFollowers) of(session string) []string {
 	return out
 }
 
-// transcriptChanged wakes the readers of session's transcript: members
-// and the guests of every share that reads it.
+// transcriptChanged wakes the readers of session's transcript: members,
+// the guests of every share that reads it, and the follows waiting on it.
 func (a *App) transcriptChanged(session string) {
 	a.srv.LogChanged(transcript(session))
+	a.followWaits.changed(session)
 	for _, log := range a.followers.of(session) {
 		a.srv.LogChanged(log)
 	}
 }
 
-// liveChanged wakes the readers of session's live log: members, Nodes and
-// the guests of every share that follows it.
+// liveChanged wakes the readers of session's live log: members, Nodes,
+// the guests of every share that follows it, and the follows waiting on
+// it.
 func (a *App) liveChanged(session string) {
 	a.srv.LogChanged(liveLog(session))
+	a.followWaits.changed(session)
 	for _, log := range a.liveFollowers.of(session) {
 		a.srv.LogChanged(log)
 	}

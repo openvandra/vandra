@@ -1,156 +1,114 @@
 package app
 
 import (
-	"fmt"
+	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
-// headOf is how many items of session's transcript the Node has indexed,
-// without reading it.
-func (f *fixture) headOf(session string) uint64 {
-	_, n := f.app.transcripts.head(session)
-	return n
+func followedTexts(v any) string {
+	var out []string
+	for _, t := range v.([]any) {
+		m := t.(map[string]any)
+		out = append(out, m["role"].(string)+":"+m["text"].(string))
+	}
+	return strings.Join(out, "|")
 }
 
-// publishedOf is how many items of session's transcript its readers have
-// been told of.
-func (f *fixture) publishedOf(session string) int {
-	t := f.app.transcripts
-	t.mu.Lock()
-	x := t.indexes[session]
-	t.mu.Unlock()
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	return x.items - len(x.fresh)
+// A follow from now sees nothing of before; one that waits on the cursor
+// is woken by what the session then writes, not by its time running out.
+func TestFollowWaitsForWhatTheSessionWrites(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	f.send(sidB, "before")
+	f.waitIdle(sidB)
+	got := f.call(sidA, "session_follow", map[string]any{"session": f.app.sessionURI(sidB)})
+	if followedTexts(got["turns"]) != "" || got["running"] != false || got["cursor"] == "" {
+		t.Fatalf("first follow: %v", got)
+	}
+	args, _ := json.Marshal(map[string]any{"session": f.app.sessionURI(sidB), "cursor": got["cursor"], "wait": 60})
+	start := time.Now()
+	f.send(sidA, "call session_follow "+string(args))
+	waiting := func() bool {
+		f.app.followWaits.mu.Lock()
+		defer f.app.followWaits.mu.Unlock()
+		return f.app.followWaits.n > 0
+	}
+	for !waiting() && f.ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	f.send(sidB, "after")
+	f.waitIdle(sidA)
+	var next map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(f.said(sidA), "agent:")), &next); err != nil {
+		t.Fatalf("follow said %q", f.said(sidA))
+	}
+	// Woken by the user's message or the reply's first live item,
+	// whichever comes first.
+	news := followedTexts(next["turns"]) + followedTexts(next["live"])
+	if !strings.Contains(news, "after") && len(next["live"].([]any)) == 0 || time.Since(start) > 30*time.Second {
+		t.Fatalf("waited %v for %v", time.Since(start), next)
+	}
+	f.waitIdle(sidB)
 }
 
-func (f *fixture) waitHead(session string, want uint64) {
-	f.t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for f.headOf(session) != want {
-		if time.Now().After(deadline) {
-			f.t.Fatalf("head %d, want %d", f.headOf(session), want)
-		}
-		time.Sleep(5 * time.Millisecond)
+// A cursor of another conversation starts over from its beginning; a
+// cursor that is not one, or the caller's own session, is refused.
+func TestFollowRefusesAndStartsOver(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	f.send(sidB, "hello")
+	f.waitIdle(sidB)
+	got := f.call(sidA, "session_follow", map[string]any{"session": f.app.sessionURI(sidB), "cursor": "AQ.1.AA.0"})
+	if got["started_over"] != true || !strings.HasPrefix(followedTexts(got["turns"]), "user:hello") {
+		t.Fatalf("stale cursor: %v", got)
 	}
-}
-
-func TestFollowShowsTurnsRunOutsideVandra(t *testing.T) {
-	f := newFixture(t)
-	create(f)
-	ref := SessionRef{ID: sid}
-	if err := f.agent.write(ref, "user", "u1", "from a terminal"); err != nil {
-		t.Fatal(err)
-	}
-	// A reader opens the conversation, which follows its file.
-	if got := f.items(sid); len(got) != 1 {
-		t.Fatalf("items %v", got)
-	}
-	// Another program, not the Node, goes on with it; the ledger's pass,
-	// the fallback, is not asked to run within the wait.
-	if err := f.agent.write(ref, "agent", "a1", "answered elsewhere"); err != nil {
-		t.Fatal(err)
-	}
-	f.waitHead(sid, 2)
-	if err := f.agent.write(ref, "agent", "a2", "and again"); err != nil {
-		t.Fatal(err)
-	}
-	f.waitHead(sid, 3)
-}
-
-func TestFollowLeavesARunningTurnToTellItsReaders(t *testing.T) {
-	f := newFixture(t)
-	create(f)
-	ref := SessionRef{ID: sid}
-	if err := f.agent.write(ref, "user", "u1", "hello"); err != nil {
-		t.Fatal(err)
-	}
-	f.items(sid)
-	// Watching may report the write made before it; let that settle, so
-	// the turn starts after any read it caused.
-	time.Sleep(4 * followDelay)
-	told := f.publishedOf(sid)
-	f.app.mu.Lock()
-	f.app.active[sid] = &turn{}
-	f.app.mu.Unlock()
-	if err := f.agent.write(ref, "agent", "a1", "streamed by the turn"); err != nil {
-		t.Fatal(err)
-	}
-	f.app.follow(f.ctx, sid)
-	time.Sleep(4 * followDelay)
-	// Indexing it, as warming at start may, tells no one.
-	if n := f.publishedOf(sid); n != told {
-		t.Fatalf("followed a running turn's file: told of %d, was %d", n, told)
-	}
-	f.app.mu.Lock()
-	delete(f.app.active, sid)
-	f.app.mu.Unlock()
-	f.app.follow(f.ctx, sid)
-	if n := f.publishedOf(sid); n != 2 {
-		t.Fatalf("told of %d after the turn", n)
-	}
-}
-
-func TestFollowerReleasesWatchesWithTheirIndex(t *testing.T) {
-	f := newFixture(t)
-	create(f)
-	f.items(sid)
-	if got := f.app.follower.all(); len(got) != 1 || got[0] != sid {
-		t.Fatalf("followed %v", got)
-	}
-	f.app.transcripts.forget(sid)
-	if got := f.app.follower.all(); len(got) != 0 {
-		t.Fatalf("still followed %v", got)
-	}
-	f.app.follower.mu.Lock()
-	n := len(f.app.follower.paths)
-	f.app.follower.mu.Unlock()
-	if n != 0 {
-		t.Fatalf("%d paths still wanted", n)
-	}
-}
-
-func TestFollowsAreBoundedByTheIndexes(t *testing.T) {
-	tr := newTranscripts(sessionsOf(listAgent{dir: t.TempDir()}), embedded, newFollower())
-	for i := range maxIndexed + 10 {
-		if _, err := tr.index(t.Context(), fmt.Sprintf("s%d", i)); err != nil {
-			t.Fatal(err)
+	for _, tc := range []struct{ session, cursor, want string }{
+		{f.app.sessionURI(sidA), "", "refused (self)"},
+		{f.app.sessionURI(sidB), "bad", "error: invalid: "},
+		{f.app.sessionURI("ccccccccccccccccccccccccca"), "", "refused (not_found)"},
+	} {
+		b, _ := json.Marshal(map[string]any{"session": tc.session, "cursor": tc.cursor})
+		f.send(sidA, "call session_follow "+string(b))
+		f.waitIdle(sidA)
+		if said := f.said(sidA); !strings.Contains(said, tc.want) {
+			t.Fatalf("follow %s %q: %s", tc.session, tc.cursor, said)
 		}
 	}
-	if n := len(tr.follower.all()); n != maxIndexed {
-		t.Fatalf("%d followed, want %d", n, maxIndexed)
+}
+
+// Past the follows the Node lets wait at once, one more that would wait
+// is refused rather than held.
+func TestFollowsWaitingAreBounded(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	for range maxFollowWaiters {
+		if _, _, ok := f.app.followWaits.watch(sidB); !ok {
+			t.Fatal("refused below the bound")
+		}
+	}
+	args, _ := proto.Marshal(&apppb.FollowSession{Id: sidB, WaitMs: 1000})
+	_, err := f.app.followSession(f.ctx, keywire.Peer{}, args)
+	var rej *state.Rejection
+	if !errors.As(err, &rej) || rej.Code != "busy" {
+		t.Fatalf("got %v", err)
+	}
+	f.app.followWaits.changed(sidB)
+	if _, err := f.app.followSession(f.ctx, keywire.Peer{}, args); err != nil {
+		t.Fatalf("after the waits ended: %v", err)
 	}
 }
 
-func TestLedgerPassAsksForHistoryOnceConversationsGrow(t *testing.T) {
-	f := newLedgerFixture(t)
-	<-f.app.refresh // the startup listing
-	asked := func() bool {
-		select {
-		case <-f.app.refresh:
-			return true
-		default:
-			return false
-		}
-	}
-	f.write("one", meterLine{At: 1, Model: "m"})
-	f.pass()
-	if asked() {
-		t.Fatal("first pass asked again for the history listed at startup")
-	}
-	f.pass()
-	if asked() {
-		t.Fatal("asked with nothing new")
-	}
-	f.write("two", meterLine{At: 2, Model: "m"})
-	f.pass()
-	if !asked() {
-		t.Fatal("a conversation begun elsewhere did not ask for history")
-	}
-	f.write("two.sub", meterLine{At: 3, Model: "m"})
-	f.pass()
-	if asked() {
-		t.Fatal("a subagent's file asked for history")
+func TestFollowOtherNode(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	two.send(sidB, "across")
+	two.waitIdle(sidB)
+	got := one.call(sidA, "session_follow", map[string]any{"session": two.app.sessionURI(sidB), "cursor": "AQ.1.AA.0"})
+	if got["node"] != "two" || !strings.HasPrefix(followedTexts(got["turns"]), "user:across") {
+		t.Fatalf("follow: %v", got)
 	}
 }

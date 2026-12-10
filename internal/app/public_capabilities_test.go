@@ -83,6 +83,7 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"request_secret",
 		"session_archive",
 		"session_create",
+		"session_follow",
 		"session_list",
 		"session_read",
 		"session_update",

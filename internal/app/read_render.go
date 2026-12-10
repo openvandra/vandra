@@ -35,6 +35,13 @@ func readTurn(it *apppb.Item) (*apppb.ReadTurn, bool) {
 		if k.ToolResult.GetError() {
 			role = "tool_error"
 		}
+		if k.ToolResult.GetRunning() {
+			// What a running tool printed so far: its latest is what tells.
+			role = "tool_output"
+			if n := len(text); n > maxReadChars {
+				text = "…" + lastBytes(text, maxReadChars)
+			}
+		}
 		truncated = k.ToolResult.GetOutputTruncated()
 	case *apppb.Item_Notice:
 		role, text = "notice", k.Notice.GetText()
@@ -47,6 +54,15 @@ func readTurn(it *apppb.Item) (*apppb.ReadTurn, bool) {
 		}
 	case *apppb.Item_Interruption:
 		role, text = "interruption", "stopped by the user"
+	case *apppb.Item_Retry:
+		r := k.Retry
+		role, text = "retry", fmt.Sprintf("attempt %d", r.GetAttempt())
+		if r.GetMax() > 0 {
+			text += fmt.Sprintf(" of %d", r.GetMax())
+		}
+		if r.GetError() != "" {
+			text += ": " + r.GetError()
+		}
 	default:
 		return nil, false
 	}

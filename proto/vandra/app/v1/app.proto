@@ -1930,6 +1930,49 @@ message SessionRead {
   uint64 start = 4;
 }
 
+// FollowSession asks command "session.follow" for what a session did
+// since a cursor: its transcript past it and the items being written now.
+// Members and the Network's Nodes may send it, as they may read the
+// transcript.
+message FollowSession {
+  string id = 1;
+  // epoch and after are the cursor a follow answered; an empty epoch
+  // starts at the transcript's head.
+  bytes epoch = 2;
+  uint64 after = 3;
+  // live_epoch and live_head are the live log's place a follow answered.
+  bytes live_epoch = 4;
+  uint64 live_head = 5;
+  // wait_ms, at most 60000, is how long to wait when the transcript has
+  // nothing past after and the live log is still at live_head: until
+  // either changes. 0 answers at once.
+  uint32 wait_ms = 6;
+}
+
+// SessionFollowed answers FollowSession.
+message SessionFollowed {
+  MessageParty session = 1;
+  // turns are the transcript's items past the cursor, in order, at most
+  // 200; more says the transcript goes on past them.
+  repeated ReadTurn turns = 2;
+  bool more = 3;
+  // epoch and after are the cursor to follow on from.
+  bytes epoch = 4;
+  uint64 after = 5;
+  // started_over says the cursor was of a transcript since rewritten, or
+  // no longer kept: turns start at its earliest kept item.
+  bool started_over = 6;
+  // live are the items being written now; live_epoch and live_head the
+  // live log's place. live_full says the Node follows too much live to
+  // keep this turn's, which the transcript then brings once written.
+  repeated ReadTurn live = 7;
+  bytes live_epoch = 8;
+  uint64 live_head = 9;
+  bool live_full = 10;
+  // running says a turn runs now.
+  bool running = 11;
+}
+
 // ReadTurn is one transcript item's role and bounded text.
 message ReadTurn {
   string role = 1;

@@ -375,6 +375,7 @@ type App struct {
 	terminals                 terminals
 	followers                 shareFollowers
 	liveFollowers             shareFollowers
+	followWaits               followWaits
 	// Missing are the agents to report as not installed, set before Run.
 	Missing []Missing
 	// ShareTokens and ShareNetwork are supplied by the owning Node before serving.
@@ -803,6 +804,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })}, state.Members))
 	add(srv.HandleQuery(listSessionsQuery, sessionLister{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(readSessionQuery, sessionReader{a}, state.Members|state.Nodes))
+	add(srv.HandleUnlocked(followSessionCommand, unlockedCommand(a.followSession), state.Members|state.Nodes, state.WithDeadline(maxFollowWait+30*time.Second)))
 	add(srv.HandleQuery(transcriptFromQuery, transcriptFrom{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(transcriptBackQuery, transcriptBack{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(partyQuery, partyLookup{a}, state.Members|state.Nodes))
