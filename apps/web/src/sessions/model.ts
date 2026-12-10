@@ -1,5 +1,6 @@
 import {
   type Agent,
+  type AutoApproval,
   type FileChange,
   type Guest,
   type Image,
@@ -345,6 +346,14 @@ export function turnPrompts(
   return prompts;
 }
 
+// approvals are the notes, by tool call, of the permission requests the
+// Node approved itself in records' turns, as say words them.
+export function approvals(records: Turn[], say: (a: AutoApproval) => string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of records) for (const a of r.approved) if (a.call) out.set(a.call, say(a));
+  return out;
+}
+
 // withoutMention is text without the mention ("@path") of a file shown
 // with it instead.
 export function withoutMention(text: string, mention: string): string {
@@ -367,6 +376,7 @@ export function conversation(
   turnStart?: number,
   pendingFiles: string[] = [],
   prompts: TurnPrompt[] = [],
+  approved: ReadonlyMap<string, string> = new Map(),
 ): Entry[] {
   const byId = new Map<string, Projected>();
   // joined maps the parts of a message the agent read afterwards to it.
@@ -435,6 +445,15 @@ export function conversation(
           ? { durationMs: r.timeMs - e.timeMs }
           : {}),
       });
+      const note = approved.get(e.callId);
+      if (note)
+        out.push({
+          kind: "notice",
+          id: `approved:${e.callId}`,
+          text: note,
+          error: false,
+          live: e.live,
+        });
       continue;
     }
     out.push(e);

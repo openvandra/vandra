@@ -90,6 +90,7 @@ import { MentionHere } from "./MentionLook.tsx";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
 import type { ModelChoice } from "./ModelPicker.tsx";
 import {
+  approvals,
   canCancel,
   canSend,
   compacting,
@@ -327,6 +328,7 @@ export function SessionView({
       runningTurnStart(session, records, base, epoch),
       (starting?.attachments ?? []).map((a) => a.name),
       turnPrompts(session, records, streaming, base, epoch, transcript),
+      approvals(records, (a) => t("permission.autoApproved", { title: a.title || a.tool })),
     );
     // Rows a live update left as they were keep their identity, so only
     // the ones it changed render again.

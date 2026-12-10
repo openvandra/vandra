@@ -237,6 +237,7 @@ export const en = {
   "sharing.event14": "Stopped a turn",
   "sharing.event15": "Changed settings",
   "sharing.event16": "Node started a required update",
+  "sharing.event17": "Permission approved automatically",
 
   "app.title": "Vandra",
   "app.crashed": "Something went wrong",
@@ -1217,6 +1218,7 @@ export const en = {
   "providers.models.count": "{n} models",
   "permission.failed": "The agent could not change its permissions: {error}",
   "permission.nextMessage": "Commands follow the new level from your next message",
+  "permission.autoApproved": "Approved automatically: {title}",
   "draft.noAgent": "The Node offers no agent to start a conversation with.",
   "session.send": "Send",
   "notice.done": "Finished",
