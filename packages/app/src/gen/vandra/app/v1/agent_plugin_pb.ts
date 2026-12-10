@@ -1177,6 +1177,9 @@ export const PluginOutSchema: GenMessage<PluginOut> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_agent_plugin, 33);
 
 /**
+ * PluginLive is an item still being written, in place of replaces if set.
+ * With no item, replaces is no longer live and leaves the live log.
+ *
  * @generated from message vandra.app.v1.PluginLive
  */
 export type PluginLive = Message<"vandra.app.v1.PluginLive"> & {

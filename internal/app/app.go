@@ -121,7 +121,8 @@ type Past struct {
 
 // Live is an item still being written, whole. Replaces names an earlier live
 // item this one supersedes, as when an agent gives an item its transcript id
-// only once it is finished.
+// only once it is finished. With no Item, Replaces is no longer live, as a
+// retry once over, and is dropped.
 type Live struct {
 	Item     *apppb.Item
 	Replaces string

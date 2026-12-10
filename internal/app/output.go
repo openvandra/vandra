@@ -26,6 +26,16 @@ type output struct {
 func (o *output) Live(l Live) error {
 	o.Alive()
 	a, id, t := o.a, o.id, o.t
+	if l.Item == nil {
+		if l.Replaces == "" {
+			return errors.New("app: agent sent a live item with no item")
+		}
+		a.dropLive(t, l.Replaces)
+		if a.liveLogs.drop(id, t, l.Replaces) {
+			a.liveChanged(id)
+		}
+		return nil
+	}
 	item := l.Item.GetId()
 	a.dropLive(t, item)
 	if l.Replaces != "" {

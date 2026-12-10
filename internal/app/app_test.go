@@ -171,6 +171,16 @@ func (g *gate) Turn(ctx context.Context, session SessionRef, p Prompt, out Outpu
 		}
 		return g.write(session, "agent", fmt.Sprint("r", n), "answer:"+ans.Option)
 	}
+	if prompt == "retry" {
+		// Retries its model, then says the retry is over.
+		retry := &apppb.Item{Id: "retry", Kind: &apppb.Item_Retry{Retry: &apppb.AgentRetry{Attempt: 1}}}
+		if err := emit(Live{Item: retry}); err != nil {
+			return err
+		}
+		if err := emit(Live{Replaces: retry.GetId()}); err != nil {
+			return err
+		}
+	}
 	reply := &apppb.Item{Id: fmt.Sprint("r", n), Kind: &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: "hi"}}}
 	if g.land {
 		partial := &apppb.Item{Id: fmt.Sprint("p", n), Kind: reply.GetKind()}
@@ -585,6 +595,20 @@ func TestTurnRunsToCompletion(t *testing.T) {
 
 	f.must("session.send", send("next"))
 	f.started("next")
+}
+
+// An item the agent says is no longer live leaves the live log at once.
+func TestAgentDropsALiveItem(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("retry"))
+	f.started("retry")
+	for !slices.Contains(f.live(sid), "agent:hi") && f.ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	equal(t, f.live(sid), "agent:hi")
+	f.agent.release <- nil
+	f.waitIdle(sid)
 }
 
 func TestFinishedItemLeavesLiveBeforeTurnEnds(t *testing.T) {

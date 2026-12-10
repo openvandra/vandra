@@ -2333,6 +2333,8 @@ func (x *PluginOut) GetOut() string {
 	return ""
 }
 
+// PluginLive is an item still being written, in place of replaces if set.
+// With no item, replaces is no longer live and leaves the live log.
 type PluginLive struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`

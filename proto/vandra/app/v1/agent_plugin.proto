@@ -470,6 +470,8 @@ message PluginOut {
   string out = 1;
 }
 
+// PluginLive is an item still being written, in place of replaces if set.
+// With no item, replaces is no longer live and leaves the live log.
 message PluginLive {
   string out = 1;
   Item item = 2;
