@@ -36,13 +36,6 @@ func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([
 		}
 		return q.a.exitStatuses(ctx)
 	case "exit.add":
-		req := &apppb.AddExit{}
-		if proto.Unmarshal(args, req) != nil {
-			return nil, invalid("malformed Exit")
-		}
-		_, err := q.a.addExit(ctx, req, nil)
-		return nil, err
-	case "exit.redeem":
 		req := &apppb.RedeemExit{}
 		if proto.Unmarshal(args, req) != nil || req.Invitation == nil {
 			return nil, invalid("malformed Exit redemption")

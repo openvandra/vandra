@@ -191,7 +191,7 @@ func shellArgs(tool string) map[string]string {
 // TestBridgeDevice is a device of a Network, its pairing saved by pair-dial
 // at BRIDGE_STATE, doing BRIDGE_DO:
 //   - "nodes" lists its Network's Nodes;
-//   - "engines" asks Node BRIDGE_TO for "bridges.engines", failing if the
+//   - "engines" asks Node BRIDGE_TO for "bridge.engines", failing if the
 //     answer holds any of the comma-separated BRIDGE_SECRETS;
 //   - "bridge" asks Node BRIDGE_TO for "bridge.open" to agent
 //     BRIDGE_ENGINE on Node BRIDGE_NODE, with its provider BRIDGE_PROVIDER;
@@ -226,7 +226,7 @@ func TestBridgeDevice(t *testing.T) {
 	}
 	switch do {
 	case "engines":
-		b, err := cl.Query(ctx, "bridges.engines", nil)
+		b, err := cl.Query(ctx, "bridge.engines", nil)
 		if err != nil {
 			fmt.Println("bridge: error", err)
 			return

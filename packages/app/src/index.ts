@@ -376,7 +376,7 @@ export async function addWorktree(
 // links a new device pairs by opening.
 export async function openInvite(client: Pick<Remote, "command">): Promise<Invite> {
   const args = toBinary(OpenInviteSchema, create(OpenInviteSchema, {}));
-  return fromBinary(InviteSchema, await commandResult(client, "invite", args));
+  return fromBinary(InviteSchema, await commandResult(client, "device.invite", args));
 }
 
 // openHandoff opens a handoff invite to session, replacing any open one,
@@ -386,7 +386,7 @@ export async function openHandoff(
   session: string,
 ): Promise<Handoff> {
   const args = toBinary(OpenHandoffSchema, create(OpenHandoffSchema, { session }));
-  return fromBinary(HandoffSchema, await commandResult(client, "handoff", args));
+  return fromBinary(HandoffSchema, await commandResult(client, "device.handoff", args));
 }
 
 // setHttps changes how the Node serves other devices over HTTPS; an empty
@@ -396,19 +396,19 @@ export async function setHttps(
   settings: { listen: string; certFile: string; keyFile: string },
 ): Promise<Https> {
   const args = toBinary(SetHttpsSchema, create(SetHttpsSchema, settings));
-  return fromBinary(HttpsSchema, await commandResult(client, "https.set", args));
+  return fromBinary(HttpsSchema, await commandResult(client, "node.setHttps", args));
 }
 
 // getRelays reads the Node's registration URLs and current relay session states.
 export async function getRelays(client: Pick<Remote, "query">): Promise<Relays> {
   const args = toBinary(GetRelaysSchema, create(GetRelaysSchema));
-  return fromBinary(RelaysSchema, await client.query("relays", args));
+  return fromBinary(RelaysSchema, await client.query("relay.list", args));
 }
 
 // setRelays replaces the Node's external relay URLs; an empty list clears them.
 export async function setRelays(client: Pick<Remote, "command">, urls: string[]): Promise<Relays> {
   const args = toBinary(SetRelaysSchema, create(SetRelaysSchema, { urls }));
-  return fromBinary(RelaysSchema, await commandResult(client, "relays.set", args));
+  return fromBinary(RelaysSchema, await commandResult(client, "relay.set", args));
 }
 
 // connectCloudflare has the Node deploy the relay Worker with token, in
@@ -428,7 +428,7 @@ export async function connectCloudflare(
   );
   return fromBinary(
     CloudflareConnectSchema,
-    await commandResult(client, "relays.cloudflare.connect", args),
+    await commandResult(client, "relay.connectCloudflare", args),
   );
 }
 
@@ -436,7 +436,7 @@ export async function connectCloudflare(
 // deploy's failure.
 export async function cancelCloudflare(client: Pick<Remote, "command">): Promise<Relays> {
   const args = toBinary(CancelCloudflareSchema, create(CancelCloudflareSchema));
-  return fromBinary(RelaysSchema, await commandResult(client, "relays.cloudflare.cancel", args));
+  return fromBinary(RelaysSchema, await commandResult(client, "relay.cancelCloudflare", args));
 }
 
 // disconnectCloudflare drops this Node's Worker from the list and forgets
@@ -449,10 +449,7 @@ export async function disconnectCloudflare(
     DisconnectCloudflareSchema,
     create(DisconnectCloudflareSchema, { deleteWorker }),
   );
-  return fromBinary(
-    RelaysSchema,
-    await commandResult(client, "relays.cloudflare.disconnect", args),
-  );
+  return fromBinary(RelaysSchema, await commandResult(client, "relay.disconnectCloudflare", args));
 }
 
 // renameNetwork resolves once the Node has put the name in its roster.
@@ -465,7 +462,7 @@ export async function renameNetwork(client: Pick<Remote, "command">, name: strin
 // off.
 export async function setLan(client: Pick<Remote, "command">, enabled: boolean): Promise<Lan> {
   const args = toBinary(SetLanSchema, create(SetLanSchema, { enabled }));
-  return fromBinary(LanSchema, await commandResult(client, "lan.set", args));
+  return fromBinary(LanSchema, await commandResult(client, "node.setLan", args));
 }
 
 // setPassword sets the Node's password, which lets a browser on its network
@@ -475,14 +472,14 @@ export async function setPassword(
   password: string,
 ): Promise<Password> {
   const args = toBinary(SetPasswordSchema, create(SetPasswordSchema, { password }));
-  return fromBinary(PasswordSchema, await commandResult(client, "password.set", args));
+  return fromBinary(PasswordSchema, await commandResult(client, "admission.setPassword", args));
 }
 
 // listEngines lists the Node's agents that answer bridges, each with the
 // providers it can answer with.
 export async function listEngines(client: Pick<Remote, "query">): Promise<Engine[]> {
   const args = toBinary(ListEnginesSchema, create(ListEnginesSchema));
-  return fromBinary(EnginesSchema, await client.query("bridges.engines", args)).engines;
+  return fromBinary(EnginesSchema, await client.query("bridge.engines", args)).engines;
 }
 
 // openBridge is the id of the Node's bridge to agent engine on Node node, with
@@ -609,13 +606,13 @@ export class AppCommands {
   // setPriceSource chooses where the Node reads the prices it estimates
   // spending with: "snapshot" or "models.dev".
   setPriceSource(source: string): Promise<CommandOutcome> {
-    return this.#send("prices.source", SetPriceSourceSchema, { source });
+    return this.#send("node.setPriceSource", SetPriceSourceSchema, { source });
   }
 
   // setScratch chooses the directory the Node makes the directories of
   // sessions in no project under, from now on.
   setScratch(path: string): Promise<CommandOutcome> {
-    return this.#send("scratch.place", SetScratchSchema, { path });
+    return this.#send("node.setScratch", SetScratchSchema, { path });
   }
 
   // archive takes a session, and those it started, out of the lists; its

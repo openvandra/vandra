@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const httpsQuery = "https.set"
+const httpsQuery = "node.setHttps"
 
 // httpsSetter answers the "https.set" query.
 type httpsSetter struct{ a *App }

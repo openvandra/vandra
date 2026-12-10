@@ -28,8 +28,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		actQuery,
 		searchQuery,
 		filesQuery,
-		"relays",
-		browserSelectedQuery,
+		"relay.list",
 		browserClipboardQuery,
 		browserFrameableQuery,
 		dirsQuery,
@@ -54,7 +53,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		cloudflareChangedQuery,
 		buildQuery,
 		"exit.status",
-		"exit.host.engines",
+		"exit.hostEngines",
 		"exits.shared",
 		"share.files",
 		"share.changes",
@@ -65,13 +64,13 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 	commands := []string{
 		deliverCommand,
 		"share.send", "share.unqueue", "share.editQueued", "share.cancel", "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue",
-		inviteQuery, handoffQuery, httpsQuery, "relays.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
+		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
 		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
-		browserOpenQuery, browserActQuery, browserDownloadQuery, browserCheckQuery,
+		browserOpenQuery, browserActQuery, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
 		"agent.discoverModels", "agent.refreshLimits", "file.prepare",
-		"exit.offer", "exit.revoke", "exit.expiry", "exit.add", "exit.redeem", "exit.remove", "exit.participation.set", "exit.errors.set",
-		"share.invite", "share.revoke", "shared.add", "shared.remove",
+		"exit.offer", "exit.revoke", "exit.setExpiry", "exit.add", "exit.remove", "exit.setParticipation", "exit.setErrors",
+		"share.invite", "share.revoke", "share.join", "share.leave",
 	}
 	for name := range f.app.commands() {
 		commands = append(commands, name)

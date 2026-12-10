@@ -140,7 +140,7 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 	x := runStandaloneExit(t, ctx, e)
 	dir, ask, dial, cl := x.dir, x.ask, x.dial, x.cl
 	var err error
-	if _, err = cl.Query(ctx, "bridges.engines", nil); err != nil {
+	if _, err = cl.Query(ctx, "bridge.engines", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = cl.Query(ctx, "session.list", nil); err == nil {
@@ -151,7 +151,7 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = unknown.Query(ctx, "bridges.engines", nil); err == nil {
+	if _, err = unknown.Query(ctx, "bridge.engines", nil); err == nil {
 		t.Fatal("ungranted caller allowed")
 	}
 	head, _ := proto.Marshal(&apppb.EngineOpen{Agent: "synthetic"})
@@ -179,7 +179,7 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 	case <-ctx.Done():
 		t.Fatal("revoked turn was not cancelled")
 	}
-	if _, err = cl.Query(ctx, "bridges.engines", nil); err == nil {
+	if _, err = cl.Query(ctx, "bridge.engines", nil); err == nil {
 		t.Fatal("revoked caller allowed")
 	}
 	for ctx.Err() == nil {

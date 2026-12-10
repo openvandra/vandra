@@ -114,13 +114,13 @@ func TestAFailedReadKeepsThePricesInUse(t *testing.T) {
 	}
 	// Choosing again reads again.
 	s.failing.Store(false)
-	f.reject("invalid", "prices.source", &apppb.SetPriceSource{Source: "litellm"})
-	f.must("prices.source", &apppb.SetPriceSource{Source: "models.dev"})
+	f.reject("invalid", "node.setPriceSource", &apppb.SetPriceSource{Source: "litellm"})
+	f.must("node.setPriceSource", &apppb.SetPriceSource{Source: "models.dev"})
 	f.waitPrices(func(p *apppb.Prices) bool { return p.GetSource() == "models.dev" && p.GetReadMs() > 0 })
 	if f.inputPrice() != 7 {
 		t.Fatalf("input %v", f.inputPrice())
 	}
-	f.must("prices.source", &apppb.SetPriceSource{Source: "catalog"})
+	f.must("node.setPriceSource", &apppb.SetPriceSource{Source: "catalog"})
 	f.waitPrices(func(p *apppb.Prices) bool { return p.GetSource() == "catalog" && p.GetReadMs() == 0 })
 	if f.app.prices.Load() != prices.Embedded {
 		t.Fatal("the catalog alone is not in use")

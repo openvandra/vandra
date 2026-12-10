@@ -19,7 +19,7 @@ export const decodeUpdate = (data: Uint8Array): Update => fromBinary(UpdateSchem
 // how the check ends.
 export async function checkUpdate(client: Pick<Remote, "command">): Promise<Update> {
   const args = toBinary(CheckUpdateSchema, create(CheckUpdateSchema));
-  return decodeUpdate(await commandResult(client, "update.check", args));
+  return decodeUpdate(await commandResult(client, "node.checkUpdate", args));
 }
 
 // installUpdate has the Node install the available release, which it
@@ -30,7 +30,7 @@ export async function installUpdate(
   force: boolean,
 ): Promise<Update> {
   const args = toBinary(InstallUpdateSchema, create(InstallUpdateSchema, { force }));
-  return decodeUpdate(await commandResult(client, "update.install", args));
+  return decodeUpdate(await commandResult(client, "node.installUpdate", args));
 }
 
 // setUpdateAutoCheck turns the Node's own checks for releases on or off.
@@ -39,5 +39,5 @@ export async function setUpdateAutoCheck(
   autoCheck: boolean,
 ): Promise<Update> {
   const args = toBinary(SetUpdateSchema, create(SetUpdateSchema, { autoCheck }));
-  return decodeUpdate(await commandResult(client, "update.set", args));
+  return decodeUpdate(await commandResult(client, "node.setUpdate", args));
 }

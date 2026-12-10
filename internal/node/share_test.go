@@ -153,7 +153,7 @@ func TestShareAcrossNetworks(t *testing.T) {
 		t.Fatal(err)
 	}
 	reach := msg(field(1, s.network[:]), field(2, s.key[:]), str(3, s.url))
-	if err := gCl.Command(ctx(t), [16]byte{12}, "shared.add", msg(field(1, share), field(2, reach))); err != nil {
+	if err := gCl.Command(ctx(t), [16]byte{12}, "share.join", msg(field(1, share), field(2, reach))); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := entities(t, gCl, "shared"); err != nil || len(rows) != 1 || rows[0].id != id {

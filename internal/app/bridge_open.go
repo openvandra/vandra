@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	enginesQuery = "bridges.engines"
+	enginesQuery = "bridge.engines"
 	openQuery    = "bridge.open"
 )
 

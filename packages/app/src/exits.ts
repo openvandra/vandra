@@ -53,7 +53,7 @@ export async function setExitGrantExpiry(
     expiresMs: expiresMs ?? 0n,
     noExpiry: expiresMs === undefined,
   });
-  await commandResult(client, "exit.expiry", toBinary(SetExitGrantExpirySchema, q));
+  await commandResult(client, "exit.setExpiry", toBinary(SetExitGrantExpirySchema, q));
 }
 export function decodeExitOffer(code: string) {
   const value = code.trim().replace(/^vandra-exit:/, "");
@@ -70,14 +70,10 @@ export async function addExit(
   dialAddresses: string[] = [],
 ) {
   const invitation = decodeExitOffer(code);
-  if (dialAddresses.length === 0) {
-    await commandResult(client, "exit.add", toBinary(AddExitSchema, invitation));
-    return;
-  }
   // Only the invitation comes from the lender's code; permissions live in
-  // a separate request that even unknown invitation fields cannot populate.
+  // a separate field that even unknown invitation fields cannot populate.
   const request = create(RedeemExitSchema, { invitation, dialAddresses });
-  await commandResult(client, "exit.redeem", toBinary(RedeemExitSchema, request));
+  await commandResult(client, "exit.add", toBinary(RedeemExitSchema, request));
 }
 export async function removeExit(client: Pick<Remote, "command">, id: string) {
   await commandResult(
@@ -101,7 +97,7 @@ export const EXIT_PARTICIPATION = "exit-participation";
 export async function setExitParticipation(client: Pick<Remote, "command">, off: boolean) {
   await commandResult(
     client,
-    "exit.participation.set",
+    "exit.setParticipation",
     toBinary(SetExitParticipationSchema, create(SetExitParticipationSchema, { off })),
   );
 }
@@ -109,12 +105,12 @@ export async function setExitParticipation(client: Pick<Remote, "command">, off:
 export async function setExitEngineErrors(client: Pick<Remote, "command">, hide: boolean) {
   await commandResult(
     client,
-    "exit.errors.set",
+    "exit.setErrors",
     toBinary(SetExitEngineErrorsSchema, create(SetExitEngineErrorsSchema, { hide })),
   );
 }
 
 export async function hostedExitEngines(client: Pick<Remote, "query">) {
-  return fromBinary(EnginesSchema, await client.query("exit.host.engines", new Uint8Array()))
+  return fromBinary(EnginesSchema, await client.query("exit.hostEngines", new Uint8Array()))
     .engines;
 }

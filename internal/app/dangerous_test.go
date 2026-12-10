@@ -68,7 +68,7 @@ func TestDangerousIsNeitherAnAgentsToSetNorInherited(t *testing.T) {
 	}
 	// Nor through a level kept for the agent's starts: the user cannot
 	// keep it, and one another Node passes as kept is not taken.
-	f.reject("invalid", "start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "gate", Permission: dangerous}}})
+	f.reject("invalid", "node.setStart", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "gate", Permission: dangerous}}})
 	in := startArgs{Kept: &keptChoiceOf{Agent: "gate", Permission: dangerous}}
 	if withKept(&in, "gate") || in.Permission != "" {
 		t.Fatalf("kept level taken: %q", in.Permission)

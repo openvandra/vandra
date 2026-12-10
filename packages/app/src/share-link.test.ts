@@ -34,7 +34,7 @@ test("saving an accepted share waits for its own Node and forwards rejection", a
   await addShared(
     {
       command: async (name, data) => {
-        expect(name).toBe("shared.add");
+        expect(name).toBe("share.join");
         payload = data;
         return { accepted: true, result: new Uint8Array() };
       },

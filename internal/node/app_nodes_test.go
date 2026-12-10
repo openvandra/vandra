@@ -87,10 +87,10 @@ func TestAppNodes(t *testing.T) {
 		t.Fatalf("rename answered before publication: %q, %v", name, ok)
 	}
 	var failure *state.Failure
-	if _, err := cl.CommandResult(ctx(t), [16]byte{2}, "invite", nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
+	if _, err := cl.CommandResult(ctx(t), [16]byte{2}, "device.invite", nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
 		t.Fatalf("private command: %v", err)
 	}
-	for i, name := range []string{"admission.configure", "password.set"} {
+	for i, name := range []string{"admission.configure", "admission.setPassword"} {
 		if _, err := cl.CommandResult(ctx(t), [16]byte{byte(i + 3)}, name, nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
 			t.Fatalf("Node changed joining settings: %s %v", name, err)
 		}

@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	inviteQuery  = "invite"
-	handoffQuery = "handoff"
+	inviteQuery  = "device.invite"
+	handoffQuery = "device.handoff"
 )
 
 // inviter answers the "invite" query.

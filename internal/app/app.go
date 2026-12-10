@@ -812,8 +812,8 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.Handle(inviteQuery, resultCommand(inviter{a}.Query), state.Members))
 	add(srv.Handle(handoffQuery, resultCommand(handoffOpener{a}.Query), state.Members))
 	add(srv.Handle(httpsQuery, resultCommand(httpsSetter{a}.Query), state.Members))
-	add(srv.HandleQuery("relays", relayQuery{a: a}, state.Members))
-	add(srv.Handle("relays.set", resultCommand(relayQuery{a: a, set: true}.Query), state.Members))
+	add(srv.HandleQuery("relay.list", relayQuery{a: a}, state.Members))
+	add(srv.Handle("relay.set", resultCommand(relayQuery{a: a, set: true}.Query), state.Members))
 	add(srv.Handle(connectCloudflareQuery, resultCommand(cloudflareConnector{a}.Query), state.Members))
 	add(srv.Handle(disconnectCloudflareQuery, resultCommand(cloudflareDisconnector{a}.Query), state.Members))
 	add(srv.Handle(cancelCloudflareQuery, resultCommand(cloudflareCanceller{a}.Query), state.Members))
@@ -867,7 +867,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(voiceReachQuery, voiceReachTeller{a}, state.Nodes))
 	add(srv.HandleQuery(sharedCloudflareQuery, cloudflareSharer{a}, state.Members|state.Nodes))
 	add(srv.HandleQuery(cloudflareChangedQuery, cloudflareTold{a}, state.Members|state.Nodes))
-	add(srv.HandleQuery(buildQuery, buildTeller{a}, state.Members|state.Nodes))
+	add(srv.HandleQuery(buildQuery, buildTeller{a}, state.Nodes))
 	for name, h := range a.commands() {
 		access := state.Members
 		if name == "request.answer" {

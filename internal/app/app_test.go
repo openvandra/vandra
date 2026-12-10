@@ -340,7 +340,7 @@ func newFixtureWith(t *testing.T, wrap func(*gate) Agent, setup ...func(*App)) *
 	f.start()
 	// Sessions agents start, start without asking: the tests of asking
 	// turn it back on.
-	f.must("start.settings", &apppb.StartSettings{Auto: true})
+	f.must("node.setStart", &apppb.StartSettings{Auto: true})
 	return f
 }
 

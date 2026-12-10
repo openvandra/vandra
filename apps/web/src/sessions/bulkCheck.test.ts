@@ -28,8 +28,8 @@ describe("bulkCheck", () => {
       [machine("slow", slow), machine("fast", fast), machine("offline", offline, "disconnected")],
       (key, answer) => answers.set(key, answer),
     );
-    expect(slow).toHaveBeenCalledWith("update.check", expect.any(Uint8Array));
-    expect(fast).toHaveBeenCalledWith("update.check", expect.any(Uint8Array));
+    expect(slow).toHaveBeenCalledWith("node.checkUpdate", expect.any(Uint8Array));
+    expect(fast).toHaveBeenCalledWith("node.checkUpdate", expect.any(Uint8Array));
     expect(offline).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(answers.get("fast")).toEqual({ update: release }));
     expect(answers.has("slow")).toBe(false);

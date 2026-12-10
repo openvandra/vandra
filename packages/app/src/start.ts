@@ -16,7 +16,7 @@ export function setStartSettings(
   settings: MessageInitShape<typeof StartSettingsSchema>,
 ): Promise<CommandOutcome> {
   return client.command(
-    "start.settings",
+    "node.setStart",
     toBinary(StartSettingsSchema, create(StartSettingsSchema, settings)),
   );
 }

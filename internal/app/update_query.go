@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	updateCheckQuery   = "update.check"
-	updateInstallQuery = "update.install"
-	updateSetQuery     = "update.set"
+	updateCheckQuery   = "node.checkUpdate"
+	updateInstallQuery = "node.installUpdate"
+	updateSetQuery     = "node.setUpdate"
 )
 
 var noUpdates = &state.Rejection{Code: "unavailable", Message: "this Node manages no updates"}

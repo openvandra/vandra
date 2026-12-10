@@ -39,7 +39,7 @@ type ShareReach struct {
 }
 
 func (a *App) registerSharing(add func(error)) {
-	for _, name := range []string{"share.invite", "share.revoke", "shared.add", "shared.remove"} {
+	for _, name := range []string{"share.invite", "share.revoke", "share.join", "share.leave"} {
 		add(a.srv.Handle(name, resultCommand(shareQuery{a, name}.Query), state.Members))
 	}
 	for _, name := range []string{"share.send", "share.unqueue", "share.editQueued", "share.cancel", "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue"} {

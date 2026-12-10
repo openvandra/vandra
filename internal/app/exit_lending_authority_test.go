@@ -44,7 +44,7 @@ func TestExitLendingRequiresCurrentPermanentStanding(t *testing.T) {
 	for _, q := range []struct {
 		name string
 		data []byte
-	}{{"exit.offer", nil}, {"exit.host.engines", nil}, {"exit.revoke", revoke}, {"exit.expiry", expiry}} {
+	}{{"exit.offer", nil}, {"exit.hostEngines", nil}, {"exit.revoke", revoke}, {"exit.setExpiry", expiry}} {
 		handler := exitGrantQuery{f.app, q.name}
 		if _, err := handler.Query(f.ctx, temporary, q.data); rejected(err) != "forbidden" {
 			t.Fatalf("temporary %s: %v", q.name, err)

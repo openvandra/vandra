@@ -126,7 +126,7 @@ func TestExitPortReplacementKeepsGrantAndWarnsDirectCallers(t *testing.T) {
 	if json.Unmarshal(b, &addresses) != nil || len(addresses.Endpoints) == 0 || !strings.Contains(addresses.Endpoints[0], string(fresh)) {
 		t.Fatal("new port not published to grantee")
 	}
-	if _, err := cl.Query(ctx, "bridges.engines", nil); err != nil {
+	if _, err := cl.Query(ctx, "bridge.engines", nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -18,7 +18,7 @@ const maxExitShare = 8 << 10
 // Network keeps the grant without being invited again. An older Exit
 // renews none, and the share kept stays.
 func (a *App) renewExitShare(ctx context.Context, cl *state.Client, connected *apppb.Exit) {
-	b, err := cl.Query(ctx, "exit.share", nil)
+	b, err := cl.Query(ctx, "exit.renew", nil)
 	if err != nil || len(b) > maxExitShare {
 		return
 	}

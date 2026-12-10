@@ -64,10 +64,10 @@ func TestScratchPlaceMovesWhereNewOnesGo(t *testing.T) {
 	before := f.session(sid).GetCwd()
 
 	for _, bad := range []string{"", "relative", filepath.Join(t.TempDir(), "missing"), f.app.Scratch + "/"} {
-		f.reject("invalid", "scratch.place", &apppb.SetScratch{Path: bad})
+		f.reject("invalid", "node.setScratch", &apppb.SetScratch{Path: bad})
 	}
 	chosen := realDir(t.TempDir())
-	f.must("scratch.place", &apppb.SetScratch{Path: chosen})
+	f.must("node.setScratch", &apppb.SetScratch{Path: chosen})
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: other, Title: "after"})
 	if got := f.session(other).GetCwd(); !strings.HasPrefix(got, chosen+string(filepath.Separator)) || !f.session(other).GetScratch() {
 		t.Fatalf("new session in %s, want under %s", got, chosen)
@@ -83,7 +83,7 @@ func TestScratchPlaceMovesWhereNewOnesGo(t *testing.T) {
 	}
 	// Earlier roots are bounded.
 	for range maxEarlierScratch + 4 {
-		f.must("scratch.place", &apppb.SetScratch{Path: realDir(t.TempDir())})
+		f.must("node.setScratch", &apppb.SetScratch{Path: realDir(t.TempDir())})
 	}
 	if err := proto.Unmarshal(f.rows("scratch")["scratch"], &row); err != nil || len(row.GetEarlier()) != maxEarlierScratch {
 		t.Fatalf("earlier roots: %d", len(row.GetEarlier()))

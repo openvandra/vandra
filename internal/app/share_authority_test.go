@@ -132,23 +132,23 @@ func TestSharedAddChecksSignatureNetworkAndNodeKey(t *testing.T) {
 	q := &apppb.AddShared{Share: []byte("token"), Reach: &apppb.Reach{Network: bytes.Repeat([]byte{1}, 32), NodeKey: bytes.Repeat([]byte{2}, 32)}}
 	grant, _ := proto.Marshal(&apppb.Grant{Session: sessionID, Level: apppb.ShareLevel_SHARE_LEVEL_VIEW, Scope: &apppb.ShareScope{Kind: &apppb.ShareScope_Whole{Whole: &apppb.Whole{}}}})
 	f.tokens.verified = keywire.Token{Kind: keywire.TokenShare, Share: [16]byte{1}, NodeKey: keywire.Key(q.GetReach().GetNodeKey()), Grant: grant}
-	_, err := f.Query(f.ctx, member, "shared.add", q)
+	_, err := f.Query(f.ctx, member, "share.join", q)
 	must(t, err)
 	f.tokens.verified.Grantee.Anonymous = true
-	_, err = f.Query(f.ctx, member, "shared.add", q)
+	_, err = f.Query(f.ctx, member, "share.join", q)
 	refused(t, "invalid", err)
 	f.tokens.verified.Grantee = keywire.Grantee{ID: [32]byte{9}}
-	_, err = f.Query(f.ctx, member, "shared.add", q)
+	_, err = f.Query(f.ctx, member, "share.join", q)
 	refused(t, "invalid", err)
 	f.tokens.verified.Grantee = keywire.Grantee{}
 	f.tokens.verified.NodeKey = keywire.Key{3}
-	_, err = f.Query(f.ctx, member, "shared.add", q)
+	_, err = f.Query(f.ctx, member, "share.join", q)
 	refused(t, "invalid", err)
 	f.tokens.verified.NodeKey = keywire.Key(q.GetReach().GetNodeKey())
 	f.tokens.verifyErr = errors.New("bad signature")
-	_, err = f.Query(f.ctx, member, "shared.add", q)
+	_, err = f.Query(f.ctx, member, "share.join", q)
 	refused(t, "invalid", err)
-	_, err = f.Query(f.ctx, member, "shared.remove", &apppb.RemoveShared{Id: bytes.Repeat([]byte{0}, 16)})
+	_, err = f.Query(f.ctx, member, "share.leave", &apppb.RemoveShared{Id: bytes.Repeat([]byte{0}, 16)})
 	must(t, err)
 }
 

@@ -21,15 +21,15 @@ func TestExitDialPermissionsStayOutsideLenderInvitation(t *testing.T) {
 	f := exitHost(t)
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
 	invitation := &apppb.AddExit{Offer: f.offer, InvitePrivate: f.private}
-	// An old browser preserves unknown fields from the lender's code.
+	// Unknown fields in the lender's invitation must never grant a dial exception.
 	unknown := protowire.AppendString(protowire.AppendTag(nil, 3, protowire.BytesType), f.dialAddresses(t)[0])
 	invitation.ProtoReflect().SetUnknown(unknown)
-	b, err := proto.Marshal(invitation)
+	b, err := proto.Marshal(&apppb.RedeemExit{Invitation: invitation})
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := exitQuery{a: caller.app, name: "exit.add"}
-	if _, err := legacy.Query(caller.ctx, keywire.Peer{Role: keywire.RoleMember}, b); err == nil || !strings.Contains(err.Error(), "destination refused") {
+	add := exitQuery{a: caller.app, name: "exit.add"}
+	if _, err := add.Query(caller.ctx, keywire.Peer{Role: keywire.RoleMember}, b); err == nil || !strings.Contains(err.Error(), "destination refused") {
 		t.Fatal("lender's unknown fields granted a dial exception", err)
 	}
 	request := &apppb.RedeemExit{Invitation: invitation, DialAddresses: f.dialAddresses(t)}
@@ -37,8 +37,7 @@ func TestExitDialPermissionsStayOutsideLenderInvitation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	explicit := exitQuery{a: caller.app, name: "exit.redeem"}
-	if _, err := explicit.Query(caller.ctx, keywire.Peer{Role: keywire.RoleMember}, b); err != nil {
+	if _, err := add.Query(caller.ctx, keywire.Peer{Role: keywire.RoleMember}, b); err != nil {
 		t.Fatal("borrower's separate permission was refused", err)
 	}
 }

@@ -84,7 +84,7 @@ func TestABridgedSessionStartsSessionsOfTheirOwn(t *testing.T) {
 	if s := started(map[string]any{"provider": "Relay", "model": "net-model"}); s.GetProvider() != pid {
 		t.Fatalf("named provider: through %q", s.GetProvider())
 	}
-	f.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "other", Provider: pid, Model: "net-model"}}})
+	f.must("node.setStart", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "other", Provider: pid, Model: "net-model"}}})
 	if s := started(map[string]any{"agent": "other"}); s.GetProvider() == bridge {
 		t.Fatalf("another agent took the starter's bridge: %v", s)
 	}

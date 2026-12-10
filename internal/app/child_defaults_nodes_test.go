@@ -34,7 +34,7 @@ func TestTheNodeItStartsOnDecidesWhatTheCallLeavesOut(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Secrets = filepath.Join(t.TempDir(), "secrets") })
 	two.must("provider.save", endpoint("kept-model", "project-model"))
 	// A's Node keeps a choice for its agent, two's project sets another.
-	one.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "gate", Provider: pid, Model: "kept-model"}}})
+	one.must("node.setStart", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "gate", Provider: pid, Model: "kept-model"}}})
 	cwd := t.TempDir()
 	two.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
 		{Agent: "gate", Model: &apppb.DefaultModel{Provider: pid, Model: "project-model"}},
@@ -71,7 +71,7 @@ func TestARemoteDefaultAgentIsTheOneReferenced(t *testing.T) {
 func TestAChoiceKeptForOneAgentIsNotGivenToAnother(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t, withOther(t), func(a *App) { a.Secrets = filepath.Join(t.TempDir(), "secrets") })
 	two.must("provider.save", endpoint("kept-model"))
-	one.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{
+	one.must("node.setStart", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{
 		{Agent: "gate", Provider: pid, Model: "kept-model", Effort: "high", Permission: "full"},
 	}})
 	two.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "other"}})

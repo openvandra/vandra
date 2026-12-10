@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const lanQuery = "lan.set"
+const lanQuery = "node.setLan"
 
 // lanSetter answers the "lan.set" query.
 type lanSetter struct{ a *App }

@@ -177,7 +177,7 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	if _, err := h.Offer(ctx, &apppb.CreateExitOffer{}, nil); err == nil {
 		t.Fatal("offer accepted while off")
 	}
-	if _, err := cl.Query(ctx, "bridges.engines", nil); err == nil {
+	if _, err := cl.Query(ctx, "bridge.engines", nil); err == nil {
 		t.Fatal("disabled host answered")
 	}
 	if err := h.SetEnabled(ctx, true); err != nil {
@@ -194,7 +194,7 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restored.Query(ctx, "bridges.engines", nil); err != nil {
+	if _, err := restored.Query(ctx, "bridge.engines", nil); err != nil {
 		t.Fatalf("restored grant: %v", err)
 	}
 	if _, err := restored.Query(ctx, "session.list", nil); err == nil {

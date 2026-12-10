@@ -40,7 +40,7 @@ test("opening saves on our Node only after acceptance and retries a failed save 
   // A Network's guest is named by its proof alone, never by data it sends.
   expect(acceptInvite.mock.calls[0]![2]).toMatchObject({ nameRecords: [] });
   expect(acceptInvite.mock.calls[0]![2].data).toBeUndefined();
-  expect(ownNode.command.mock.calls[0]![0]).toBe("shared.add");
+  expect(ownNode.command.mock.calls[0]![0]).toBe("share.join");
   expect(fromBinary(AddSharedSchema, ownNode.command.mock.calls[0]![1]).share).toEqual(share);
 });
 

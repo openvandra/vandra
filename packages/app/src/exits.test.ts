@@ -78,7 +78,7 @@ describe("Exit offers", () => {
       command: async (route: string, args?: Uint8Array) => {
         sent.push({
           route,
-          allowed: route === "exit.redeem" ? fromBinary(RedeemExitSchema, args!).dialAddresses : [],
+          allowed: fromBinary(RedeemExitSchema, args!).dialAddresses,
         });
         return { accepted: true as const, result: new Uint8Array() };
       },
@@ -87,7 +87,7 @@ describe("Exit offers", () => {
     await addExit(client, code, ["192.168.1.10:7879"]);
     expect(sent).toEqual([
       { route: "exit.add", allowed: [] },
-      { route: "exit.redeem", allowed: ["192.168.1.10:7879"] },
+      { route: "exit.add", allowed: ["192.168.1.10:7879"] },
     ]);
   });
 });

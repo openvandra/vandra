@@ -58,9 +58,9 @@ func (h shareQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 			h.a.closeGuests([16]byte(q.GetId()))
 		}
 		return nil, err
-	case "shared.add":
+	case "share.join":
 		return nil, h.a.addShared(ctx, args)
-	case "shared.remove":
+	case "share.leave":
 		q := &apppb.RemoveShared{}
 		if proto.Unmarshal(args, q) != nil || len(q.GetId()) != 16 {
 			return nil, invalid("invalid share id")

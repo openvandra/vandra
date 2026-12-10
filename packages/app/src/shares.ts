@@ -25,14 +25,14 @@ export async function addShared(
 ): Promise<void> {
   await commandResult(
     client,
-    "shared.add",
+    "share.join",
     toBinary(AddSharedSchema, create(AddSharedSchema, { share, reach })),
   );
 }
 export async function removeShared(client: Pick<Remote, "command">, id: Uint8Array): Promise<void> {
   await commandResult(
     client,
-    "shared.remove",
+    "share.leave",
     toBinary(RemoveSharedSchema, create(RemoveSharedSchema, { id })),
   );
 }

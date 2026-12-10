@@ -55,10 +55,10 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"pairing.answer":           peerHandler(a.answerPairing),
 		"project.add":              handler(a.addProject),
 		"project.remove":           handler(a.removeProject),
-		"prices.source":            handler(a.setPriceSource),
-		"scratch.place":            handler(a.setScratch),
+		"node.setPriceSource":      handler(a.setPriceSource),
+		"node.setScratch":          handler(a.setScratch),
 		"agent.setOwn":             handler(a.setAgentOwn),
-		"start.settings":           handler(a.setStartSettings),
+		"node.setStart":            handler(a.setStartSettings),
 		"childDefaults.save":       peerHandler(a.saveChildDefaults),
 		"project.setChildDefaults": peerHandler(a.setProjectDefaults),
 	}

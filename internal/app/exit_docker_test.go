@@ -138,7 +138,7 @@ func TestExitDevice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = guest.Query(ctx, "bridges.engines", nil); err == nil {
+		if _, err = guest.Query(ctx, "bridge.engines", nil); err == nil {
 			t.Fatal("ungranted caller listed engines")
 		}
 		if _, err = c.AcceptInvite(ctx, h.Invite, ed25519.PrivateKey(o.InvitePrivate), nil, nil); err == nil {
@@ -155,7 +155,7 @@ func TestExitDevice(t *testing.T) {
 			request.DialAddresses = []string{address}
 		}
 		b, _ := proto.Marshal(request)
-		if err = cl.Command(ctx, [16]byte(uri.NewID()), "exit.redeem", b); err != nil {
+		if err = cl.Command(ctx, [16]byte(uri.NewID()), "exit.add", b); err != nil {
 			t.Fatal(err)
 		}
 		sub, err := cl.Subscribe(ctx, "exits", nil)

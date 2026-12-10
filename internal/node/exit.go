@@ -105,7 +105,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		return err
 	}
 	defer func() { _ = srv.Close() }()
-	if err = srv.HandleQuery("bridges.engines", exit.Lister{Server: host.Server}, state.Guests); err != nil {
+	if err = srv.HandleQuery("bridge.engines", exit.Lister{Server: host.Server}, state.Guests); err != nil {
 		return err
 	}
 	if err = srv.HandleChannel("bridge.turn", host.Server.ServeRemote, state.Guests); err != nil {
@@ -117,7 +117,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	if err = srv.HandleQuery("exit.addresses", exit.ReachQuery{Host: host}, state.Guests); err != nil {
 		return err
 	}
-	if err = srv.HandleQuery("exit.share", exit.ShareQuery{Host: host}, state.Guests); err != nil {
+	if err = srv.HandleQuery("exit.renew", exit.ShareQuery{Host: host}, state.Guests); err != nil {
 		return err
 	}
 	relays, err := newRelaysManager(cfg.Dir, cfg.Relays)

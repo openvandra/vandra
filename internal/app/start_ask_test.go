@@ -13,7 +13,7 @@ import (
 // it starts what an agent asks for, as a Node does by default.
 func newAskingFixture(t *testing.T) *fixture {
 	f, _ := newMessagingFixture(t)
-	f.must("start.settings", &apppb.StartSettings{})
+	f.must("node.setStart", &apppb.StartSettings{})
 	return f
 }
 
@@ -114,7 +114,7 @@ func TestAStartIsAnsweredOnlyWithAValidChoice(t *testing.T) {
 	f.waitIdle(sidA)
 
 	// Settings keep one choice per agent.
-	f.reject("invalid", "start.settings", &apppb.StartSettings{Choices: []*apppb.StartChoice{{Agent: "gate"}, {Agent: "gate"}}})
+	f.reject("invalid", "node.setStart", &apppb.StartSettings{Choices: []*apppb.StartChoice{{Agent: "gate"}, {Agent: "gate"}}})
 }
 
 func TestAStartIsNotAGuestsToAnswer(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 
 const (
 	passwordName  = "password"
-	passwordQuery = "password.set"
+	passwordQuery = "admission.setPassword"
 )
 
 // ErrPassword says a password was not taken, and why.

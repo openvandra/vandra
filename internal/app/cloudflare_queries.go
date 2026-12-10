@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	connectCloudflareQuery    = "relays.cloudflare.connect"
-	disconnectCloudflareQuery = "relays.cloudflare.disconnect"
-	cancelCloudflareQuery     = "relays.cloudflare.cancel"
+	connectCloudflareQuery    = "relay.connectCloudflare"
+	disconnectCloudflareQuery = "relay.disconnectCloudflare"
+	cancelCloudflareQuery     = "relay.cancelCloudflare"
 	maxCloudflareAccountName  = 100
 	// maxCloudflareZones bounds the domains answered to choose from.
 	maxCloudflareZones = 200
