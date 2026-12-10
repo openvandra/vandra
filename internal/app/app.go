@@ -758,7 +758,7 @@ func New(offered ...Offered) *App {
 	a.offerMessaging()
 	a.offerBrowser()
 	a.offerShow()
-	a.offerAsking("request_secret", secretSchema, a.secretTool)
+	a.offerAsking("request_secret", a.secretTool)
 	a.follower = newFollower()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)

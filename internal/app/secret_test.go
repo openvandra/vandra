@@ -91,7 +91,7 @@ func (f *fixture) leaks(value string, errs ...error) {
 func TestSecretReachesOnlyItsFiles(t *testing.T) {
 	f := newSecretFixture(t)
 	r := f.askSecret(map[string]any{"label": "Sign in", "reason": "to deploy", "url": "https://example.com/tokens",
-		"fields": []map[string]any{{"name": "user", "label": "User", "secret": false}, {"name": "pass", "label": "Password"}}})
+		"fields": []map[string]any{{"name": "user", "label": "User", "shown": true}, {"name": "pass", "label": "Password"}}})
 	card := r.GetSecret()
 	if card.GetLabel() != "Sign in" || len(card.GetFields()) != 2 || !card.GetFields()[0].GetShown() || card.GetFields()[1].GetShown() {
 		t.Fatalf("card %v", card)

@@ -47,9 +47,21 @@ type startArgs struct {
 }
 
 func (a *App) startTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
-	var in startArgs
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
+	var q apppb.CreateSession
+	if err := toolRequest("session_create", args, &q); err != nil {
+		return "", err
+	}
+	if q.GetFrom() != "" {
+		return "", errors.New("session_create takes no from: to copy a session, pass its uri as copy")
+	}
+	if q.GetId() != "" || q.GetFork() || q.GetForkAt() != "" || q.GetView() || q.GetNativeTerminal() || q.GetTerminalPrompt() != "" || q.GetParent() != "" {
+		return "", errors.New("id, fork, fork_at, view, native_terminal, terminal_prompt and parent are chosen by the Node for a session's agent")
+	}
+	in := startArgs{Prompt: q.GetPrompt(), Title: q.GetTitle(), Node: q.GetNode(), Agent: q.GetAgent(), Provider: q.GetProvider(),
+		Model: q.GetModel(), Effort: q.GetEffort(), From: q.GetCopy(), Permission: q.GetPermission(), Cwd: q.GetCwd(),
+		Child: q.Child, WaitSeconds: q.WaitSeconds}
+	if v := q.GetVia(); v != nil {
+		in.Via = &viaArgs{Node: v.GetNode(), Agent: v.GetAgent(), Provider: v.GetProvider()}
 	}
 	if strings.TrimSpace(in.Prompt) == "" {
 		return "", errors.New("prompt is empty")

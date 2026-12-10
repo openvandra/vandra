@@ -32,24 +32,20 @@ type asker func(context.Context, *apppb.Request) (Answer, error)
 // offer serves the method whose tool is named tool to sessions' agents,
 // with run: the catalogue declares the method, its description and that
 // sessions may call it; its arguments are its request's JSON form, whose
-// schema is made from the request message unless schema is given.
-func (a *App) offer(tool, schema string, run toolFunc) {
-	a.offerAsking(tool, schema, func(ctx context.Context, session string, _ asker, args json.RawMessage) (string, error) {
+// schema is made from the request message.
+func (a *App) offer(tool string, run toolFunc) {
+	a.offerAsking(tool, func(ctx context.Context, session string, _ asker, args json.RawMessage) (string, error) {
 		return run(ctx, session, args)
 	})
 }
 
 // offerAsking is offer for a tool that may ask the user.
-func (a *App) offerAsking(tool, schema string, run askingFunc) {
+func (a *App) offerAsking(tool string, run askingFunc) {
 	m, ok := api.Node.ByTool(tool)
 	if !ok || !m.Callers.Has(api.BySession) {
 		panic("app: tool " + tool + " is not a method sessions may call in api.proto")
 	}
-	if schema == "" {
-		a.toolSchemas[m.Name] = api.Schema(m.Input)
-	} else {
-		a.toolSchemas[m.Name] = json.RawMessage(schema)
-	}
+	a.toolSchemas[m.Name] = api.Schema(m.Input)
 	a.toolFuncs[tool] = func(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
 		out, err := run(ctx, session, ask, args)
 		return out, asRefusal(err)

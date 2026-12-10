@@ -103,6 +103,9 @@ func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
 	if err := proto.Unmarshal(c.Payload, m); err != nil {
 		return invalid("malformed payload")
 	}
+	if m.GetNode() != "" || m.Child != nil || m.GetVia() != nil || m.WaitSeconds != nil {
+		return invalid("node, child, via and wait_seconds are for sessions' agents")
+	}
 	if m.GetNativeTerminal() && !a.terminalDevice(c.Peer) {
 		return terminalForbidden()
 	}

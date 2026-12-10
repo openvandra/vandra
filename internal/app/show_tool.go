@@ -42,7 +42,7 @@ var showable = map[string]bool{
 const maxInline = 32 << 20
 
 func (a *App) offerShow() {
-	a.offer("file_show", "", a.showTool)
+	a.offer("file_show", a.showTool)
 }
 
 // shownFile is how the tool tells of a file it showed: the agent reads

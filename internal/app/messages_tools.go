@@ -28,15 +28,15 @@ const (
 
 // offerMessaging gives every session the tools to reach the others.
 func (a *App) offerMessaging() {
-	a.offer("session_list", "", a.sessionsTool)
-	a.offer("session_read", "", a.readTool)
-	a.offer("session_follow", "", a.followTool)
-	a.offer("message_send", "", a.sendTool)
-	a.offer("message_wait", "", a.waitTool)
-	a.offerAsking("session_create", startSchema, a.startTool)
-	a.offerAsking("session_update", "", a.updateTool)
-	a.offerAsking("turn_cancel", "", a.stopTool)
-	a.offerAsking("session_archive", "", a.archiveTool)
+	a.offer("session_list", a.sessionsTool)
+	a.offer("session_read", a.readTool)
+	a.offer("session_follow", a.followTool)
+	a.offer("message_send", a.sendTool)
+	a.offer("message_wait", a.waitTool)
+	a.offerAsking("session_create", a.startTool)
+	a.offerAsking("session_update", a.updateTool)
+	a.offerAsking("turn_cancel", a.stopTool)
+	a.offerAsking("session_archive", a.archiveTool)
 }
 
 // sent is what session_send and session_wait say of a message.

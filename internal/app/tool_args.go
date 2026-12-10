@@ -13,6 +13,12 @@ import (
 // renamedArgs are, by tool, the arguments earlier releases took under
 // another name or shape, and what to pass now.
 var renamedArgs = map[string]map[string]string{
+	"request_secret": {
+		"secret": "pass shown: true for a value that need not be hidden",
+	},
+	"session_create": {
+		"from": "to copy a session, pass its uri as copy",
+	},
 	"browser_act": {
 		"action": "pass one of navigate (a URL), go (-1 back, 1 forward), reload, close, click or type",
 		"target": "pass it inside click or type",

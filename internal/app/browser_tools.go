@@ -29,14 +29,14 @@ const (
 // it opens are shown to the user beside the conversation, and what it
 // does in them.
 func (a *App) offerBrowser() {
-	a.offer("browser_open", "", a.browserOpenTool)
-	a.offer("browser_list", "", a.browserListTool)
-	a.offer("browser_outline", "", a.browserOutlineTool)
-	a.offer("browser_act", "", a.browserActTool)
-	a.offer("browser_screenshot", "", a.browserScreenshotTool)
-	a.offer("browser_console", "", a.browserConsoleTool)
-	a.offer("browser_evaluate", "", a.browserEvaluateTool)
-	a.offer("browser_media", "", a.browserMediaTool)
+	a.offer("browser_open", a.browserOpenTool)
+	a.offer("browser_list", a.browserListTool)
+	a.offer("browser_outline", a.browserOutlineTool)
+	a.offer("browser_act", a.browserActTool)
+	a.offer("browser_screenshot", a.browserScreenshotTool)
+	a.offer("browser_console", a.browserConsoleTool)
+	a.offer("browser_evaluate", a.browserEvaluateTool)
+	a.offer("browser_media", a.browserMediaTool)
 }
 
 // pageOf is the open page with id page.

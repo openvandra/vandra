@@ -1,8 +1,10 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,19 +84,12 @@ func TestAChoiceKeptForOneAgentIsNotGivenToAnother(t *testing.T) {
 }
 
 func TestAnAgentCannotForgeAKeptLevel(t *testing.T) {
-	one, two, oneNodes, _ := newNodeFixtures(t)
+	one, _, oneNodes, _ := newNodeFixtures(t)
 	forged := map[string]any{"Agent": "gate", "Permission": "full"}
-	// Through session_create, here and on another Node: dropped.
-	got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "kept": forged, "wait_seconds": 4})
-	p, err := uri.Parse(got["session"].(string))
-	if err != nil {
-		t.Fatalf("start: %v", got)
-	}
-	if s := one.session(p.Session.String()); s.GetPermission() != "ask" {
-		t.Fatalf("here at %q", s.GetPermission())
-	}
-	if s, _ := startOn(t, one, two, map[string]any{"cwd": t.TempDir(), "kept": forged}); s.GetPermission() != "ask" {
-		t.Fatalf("there at %q", s.GetPermission())
+	// Through session_create, here and on another Node: no such argument.
+	args, _ := json.Marshal(map[string]any{"prompt": "go", "kept": forged})
+	if _, err := one.app.toolFuncs["session_create"](one.ctx, sidA, nil, args); err == nil || !strings.Contains(err.Error(), "kept") {
+		t.Fatalf("a kept choice taken from an agent: %v", err)
 	}
 	// Sent straight to the other Node, it is held to the starter's level.
 	c, err := one.app.callerOf(one.ctx, sidA)

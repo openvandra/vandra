@@ -151,7 +151,7 @@ func TestStartFromCopiesASessionOnThisNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := f.app.sessionURI(sidB)
-	got := f.call(sidA, "session_create", map[string]any{"prompt": "carry on", "from": b, "wait_seconds": 4})
+	got := f.call(sidA, "session_create", map[string]any{"prompt": "carry on", "copy": b, "wait_seconds": 4})
 	p, err := uri.Parse(got["session"].(string))
 	if err != nil {
 		t.Fatal(err)
@@ -160,8 +160,8 @@ func TestStartFromCopiesASessionOnThisNode(t *testing.T) {
 		t.Fatalf("copy: %v", s)
 	}
 	for _, tc := range []struct{ args, want string }{
-		{`{"prompt":"go","from":"` + b + `","cwd":"/tmp"}`, "omit cwd"},
-		{`{"prompt":"go","from":"` + strings.Replace(b, "/nodes/", "/nodes/c", 1)[:len(b)-len(sidB)-len("/sessions/")] + `/sessions/` + sidB + `"}`, "refused (unsupported)"},
+		{`{"prompt":"go","copy":"` + b + `","cwd":"/tmp"}`, "omit cwd"},
+		{`{"prompt":"go","copy":"` + strings.Replace(b, "/nodes/", "/nodes/c", 1)[:len(b)-len(sidB)-len("/sessions/")] + `/sessions/` + sidB + `"}`, "refused (unsupported)"},
 	} {
 		f.send(sidA, "call session_create "+tc.args)
 		f.waitIdle(sidA)

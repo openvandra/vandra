@@ -78,9 +78,17 @@ const (
 // secretTool asks the user, in a private card, for values only they
 // have, and answers with the files the Node wrote them to.
 func (a *App) secretTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
-	var in secretArgs
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
+	var q apppb.OpenSecretRequest
+	if err := toolRequest("request_secret", args, &q); err != nil {
+		return "", err
+	}
+	if named := q.GetSessionId(); named != "" && named != session && named != a.sessionURI(session) {
+		return "", errors.New("an agent asks for secrets in its own session: omit session_id")
+	}
+	in := secretArgs{Label: q.GetLabel(), Reason: q.GetReason(), URL: q.GetUrl(), Value: q.Value, TimeoutS: int(q.GetTimeoutS())}
+	for _, f := range q.GetFields() {
+		secret := !f.GetShown()
+		in.Fields = append(in.Fields, secretFieldArg{Name: f.GetName(), Label: f.GetLabel(), Secret: &secret, Multiline: f.GetMultiline()})
 	}
 	if a.Secrets == "" {
 		return "", refused("unavailable", "this Node keeps no secrets")
@@ -186,6 +194,9 @@ func (a *App) openSecretRequestCmd(_ context.Context, c state.Call) error {
 	var m apppb.OpenSecretRequest
 	if err := proto.Unmarshal(c.Payload, &m); err != nil {
 		return invalid("malformed payload")
+	}
+	if m.Value != nil || m.GetTimeoutS() != 0 {
+		return invalid("value and timeout_s are for sessions' agents")
 	}
 	if a.Secrets == "" {
 		return &state.Rejection{Code: "unavailable", Message: "this Node keeps no secrets"}

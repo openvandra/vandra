@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto2\xb9\xb5\x02\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto2\xb7\xb5\x02\n" +
 	"\x06Vandra\x12\xea\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\x9d\x01\xc2\xf3\x18\x98\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x03\x01\x02\x03 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.\x12\xb4\x18\n" +
@@ -35,9 +35,9 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"Use it when the user wants another agent or model's view, or a separate piece of work done; do not borrow a session someone else is working in for that.\n" +
 	"When the user asks for another kind of agent, another model or provider, or a session on another machine, use this, not a subagent tool of your own nor that agent's command line run in a shell: a session started here is one the user sees, follows and can take over.\n" +
 	"A <vandra-start uri=\"…\" …/> tag in the user's message names a session to start: pass its uri as agent, and its provider, model, effort and cwd as they are, and omit node; the other attributes only describe it. Write the prompt yourself from what the user asked of it. The result's ref is how to mention the new session to the user.\n" +
-	"node: the machine to start it on, by its name in session_list; default this one. On another machine, agent, provider, cwd and from are that machine's, and cwd is best taken from a session of it in session_list.\n" +
+	"node: the machine to start it on, by its name in session_list; default this one. On another machine, agent, provider, cwd and copy are that machine's, and cwd is best taken from a session of it in session_list.\n" +
 	"agent: the kind of agent (those of this machine are listed at the end; default the user's choice for started sessions, else your own). provider: the name of one of the user's providers to run it on, or \"own\" for the agent's own sign-in; omitted, it runs on the user's choice for that agent, else a session of your agent here runs as yours does, on your model unless model is given. via: instead of provider, to have the model answered by an agent of a machine of the Network (via.node, default this one), with its own sign-in or via.provider, one of that machine's; model is then that agent's. model and effort: only if the user named them, else omit; through a provider, an omitted model is the one last used through it.\n" +
-	"from: a session uri on that machine to continue from, as a copy: your own to fork your conversation; its agent and directory are used. Without it, the session starts fresh in cwd (default your own directory here, or that machine's directory for sessions outside projects).\n" +
+	"copy: a session uri on that machine to continue from, as a copy: your own to fork your conversation; its agent and directory are used. Without it, the session starts fresh in cwd (default your own directory here, or that machine's directory for sessions outside projects).\n" +
 	"permission: one of that agent's level ids, as listed with it above, only if the user named one, else omit: it then runs at the level nearest yours, its riskiest that is not riskier than yours. Do not pass a lower one to be careful: what a lower level cannot do on its own it asks the user for, and the user follows the work in that session anyway. Never riskier than yours.\n" +
 	"child: true (default) keeps it under your session, where the user sees it and you can stop and change it; false makes it a session of its own, which you can stop or change only as the user allows.\n" +
 	"A session you started can start one more, no deeper. To ask a child more of the same work, such as a review again after changes, send it with message_send rather than starting another. Once a child has done what you started it for and you need nothing more of it, archive it with session_archive.\x12\x84\a\n" +
@@ -108,15 +108,15 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\fMessageParty\x12\x1e.vandra.app.v1.GetMessageParty\x1a\x1b.vandra.app.v1.MessageParty\"s\xc2\xf3\x18o\n" +
 	"\rmessage.party\x10\x01\x1a\x01\x022YSays what a session of this Node is, as a message shows it: its title, agent and project.\x12\xf0\x01\n" +
 	"\rRequestAnswer\x12\x1c.vandra.app.v1.AnswerRequest\x1a\x16.google.protobuf.Empty\"\xa8\x01\xc2\xf3\x18\xa3\x01\n" +
-	"\x0erequest.answer\x10\x02\x1a\x02\x01\x03 \x022\x88\x01Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.\x12\xbb\v\n" +
-	"\rRequestSecret\x12 .vandra.app.v1.OpenSecretRequest\x1a\".vandra.app.v1.SecretRequestOpened\"\xe3\n" +
-	"\xc2\xf3\x18\xde\n" +
+	"\x0erequest.answer\x10\x02\x1a\x02\x01\x03 \x022\x88\x01Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.\x12\xb9\v\n" +
+	"\rRequestSecret\x12 .vandra.app.v1.OpenSecretRequest\x1a\".vandra.app.v1.SecretRequestOpened\"\xe1\n" +
+	"\xc2\xf3\x18\xdc\n" +
 	"\n" +
-	"\x0erequest.secret\x10\x02\x1a\x02\x01\x042\xc5\n" +
+	"\x0erequest.secret\x10\x02\x1a\x02\x01\x042\xc3\n" +
 	"Ask the user, in a private card on their own devices, for values only they have: a token, an API key, a password, a PIN, a pairing code, a sudo password. Never ask for these in the conversation, and never hand the asking to another session: call this instead, at once, rather than offering to. Not for access you already have.\n" +
 	"The values are kept out of the conversation, in files on this Node only this user may read. Returns {status:\"saved\", file} (or files by field name), \"declined\", or \"timed_out\". Read a file only inside the command that uses it, as \"$(cat <file>)\", and never print, echo or copy its contents; for sudo, sudo -S -p '' <cmd> < \"<file>\". The files are removed after 24 hours or when this session is archived.\n" +
 	"label: what is asked for, as \"CI API token\". reason: what it is for and where the user finds it; a page to get it from goes in url (shown as a button).\n" +
-	"fields: for several values in one card, such as a user name and a password, each {name, label}; secret:false shows it as it is typed, as a user name; multiline:true takes several lines, as a private key. Omitted: one value, in file.\n" +
+	"fields: for several values in one card, such as a user name and a password, each {name, label}; shown:true shows it as it is typed, as a user name; multiline:true takes several lines, as a private key. Omitted: one value, in file.\n" +
 	"value: a secret the user has already pasted in this conversation, kept in a file with no card, so that what follows uses the file and not the value; give it alone.\n" +
 	"timeout_s: how long to wait for the user (default 600, at most 3600).\x12\xa6\x01\n" +
 	"\x13RequestAnswerSecret\x12\x1b.vandra.app.v1.AnswerSecret\x1a\x16.google.protobuf.Empty\"Z\xc2\xf3\x18V\n" +
