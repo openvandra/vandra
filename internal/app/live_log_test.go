@@ -16,6 +16,8 @@ type liveReader struct {
 	next  uint64
 	order []string
 	items map[string]*apppb.Item
+	// bytes counts what it read.
+	bytes int
 }
 
 func (r *liveReader) read(t *testing.T, ls *liveLogs) {
@@ -33,6 +35,7 @@ func (r *liveReader) read(t *testing.T, ls *liveLogs) {
 			return
 		}
 		for _, b := range p.Entries {
+			r.bytes += len(b)
 			e := &apppb.LiveEntry{}
 			if err := proto.Unmarshal(b, e); err != nil {
 				t.Fatal(err)
@@ -51,6 +54,8 @@ func (r *liveReader) read(t *testing.T, ls *liveLogs) {
 				it = proto.CloneOf(it)
 				if a := it.GetAgent(); a != nil {
 					a.Text += c.Append.GetText()
+				} else if r := it.GetToolResult(); r != nil {
+					r.Output += c.Append.GetText()
 				} else {
 					it.GetReasoning().Text += c.Append.GetText()
 				}
@@ -299,5 +304,40 @@ func TestLiveLogRefusalPassesToTheTurnFollowedAgain(t *testing.T) {
 	ls.end(sid, again)
 	if _, err := ls.ReadLog(t.Context(), keywire.Peer{}, liveLog(sid), 0, 10, 1<<20); err != nil || len(ls.refused) != 0 {
 		t.Fatalf("after the turn followed again ended: %v, %d refused", err, len(ls.refused))
+	}
+}
+
+// A command that prints far past what the turn's live log may hold keeps
+// it followable: its running result keeps only its latest output, sent as
+// what it adds, and readers show what the Node holds.
+func TestLiveLogFollowsACommandThatPrintsMuch(t *testing.T) {
+	ls := newLiveLogs()
+	var every, late liveReader
+	var out RunningOutput
+	line := strings.Repeat("y", 99) + "\n"
+	for range 3 * maxLiveItemBytes / len(line) {
+		out.Add(line)
+		ls.put(sid, nil, &apppb.Item{Id: "c/result", Kind: &apppb.Item_ToolResult{ToolResult: out.Result("c")}}, "")
+		every.read(t, ls)
+	}
+	// Even one that sends it all at once.
+	ls.put(sid, nil, &apppb.Item{Id: "d/result", Kind: &apppb.Item_ToolResult{ToolResult: &apppb.ToolResult{CallId: "d", Running: true, Output: strings.Repeat(line, maxLiveItemBytes/len(line)+1)}}}, "")
+	every.read(t, ls)
+	late.read(t, ls)
+	if _, full := ls.refused[sid]; full {
+		t.Fatal("the log was refused")
+	}
+	r := late.items["c/result"].GetToolResult()
+	if !r.GetOutputHeadCut() || len(r.GetOutput()) > maxRunningOutput || !strings.HasSuffix(r.GetOutput(), line) {
+		t.Fatalf("held %d bytes, cut %v", len(r.GetOutput()), r.GetOutputHeadCut())
+	}
+	if d := late.items["d/result"].GetToolResult(); !d.GetOutputHeadCut() || len(d.GetOutput()) > maxRunningOutput {
+		t.Fatalf("held %d bytes of one sent whole", len(d.GetOutput()))
+	}
+	if every.shows() != late.shows() {
+		t.Fatalf("readers differ:\n every %s\n late  %s", every.shows(), late.shows())
+	}
+	if printed := 4 * maxLiveItemBytes; every.bytes > 2*printed {
+		t.Fatalf("read %d bytes of %d printed: output sent whole with each line", every.bytes, printed)
 	}
 }

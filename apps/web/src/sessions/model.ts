@@ -96,6 +96,8 @@ interface ToolOutcome {
   images: ToolImage[];
   // task names the background task the call started, if any.
   task?: string;
+  // running says the tool still runs: output is what it printed so far.
+  running?: true;
 }
 
 // ToolImage is a picture a tool gave back, read by blob name; blob is
@@ -222,9 +224,10 @@ function kind(item: Item, live: boolean): Projected | undefined {
         outcome: {
           error: r.error,
           output: r.output,
-          truncated: r.outputTruncated,
+          truncated: r.outputTruncated || r.outputHeadCut,
           images: r.images.map(toolImage),
           ...(r.task ? { task: r.task } : {}),
+          ...(r.running ? { running: true as const } : {}),
         },
       };
     }

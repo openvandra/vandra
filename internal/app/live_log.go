@@ -110,6 +110,7 @@ func (l *liveLogOf) put(item *apppb.Item, replaces string) {
 	}
 	prev := l.items[id]
 	item = proto.CloneOf(item)
+	boundRunning(item)
 	entry := &apppb.LiveEntry{Change: &apppb.LiveEntry_Whole{Whole: item}}
 	if prev != nil {
 		grown, ok := appended(prev, item)
@@ -259,6 +260,17 @@ func appended(prev, next *apppb.Item) (string, bool) {
 			return "", false
 		}
 		was, now = p.Reasoning.GetText(), k.Reasoning.GetText()
+	case *apppb.Item_ToolResult:
+		p, ok := prev.GetKind().(*apppb.Item_ToolResult)
+		if !ok || !p.ToolResult.GetRunning() || !k.ToolResult.GetRunning() {
+			return "", false
+		}
+		before, after := proto.CloneOf(p.ToolResult), proto.CloneOf(k.ToolResult)
+		before.Output, after.Output = "", ""
+		if !proto.Equal(before, after) {
+			return "", false
+		}
+		was, now = p.ToolResult.GetOutput(), k.ToolResult.GetOutput()
 	default:
 		return "", false
 	}
@@ -268,10 +280,14 @@ func appended(prev, next *apppb.Item) (string, bool) {
 	return now[len(was):], true
 }
 
-// liveText is the text of an agent message or reasoning.
+// liveText is the text of an agent message or reasoning, or the output
+// of a running tool result.
 func liveText(it *apppb.Item) string {
 	if r := it.GetReasoning(); r != nil {
 		return r.GetText()
+	}
+	if r := it.GetToolResult(); r != nil {
+		return r.GetOutput()
 	}
 	return it.GetAgent().GetText()
 }

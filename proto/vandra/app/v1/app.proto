@@ -1022,6 +1022,7 @@ message Item {
     Usage usage = 11;
     Plan plan = 12;
     TaskUpdate task = 13;
+    AgentRetry retry = 14;
   }
   // at_ms is when the agent recorded the item, in Unix milliseconds, if its
   // transcript says; 0 otherwise.
@@ -1059,11 +1060,28 @@ message LiveEntry {
 }
 
 // LiveAppend extends the text of item id, an agent message or reasoning,
-// at from, the length in UTF-8 bytes of the text it holds.
+// or the output of a running tool result, at from, the length in UTF-8
+// bytes of the text it holds.
 message LiveAppend {
   string id = 1;
   uint64 from = 2;
   string text = 3;
+}
+
+// AgentRetry is the agent retrying, by itself, a request to its model
+// that failed. It is only ever live: it leaves the live log when the agent
+// says the retry is over, or the turn ends.
+message AgentRetry {
+  // attempt counts the retries, from 1; max is the most the agent makes,
+  // 0 if it does not say.
+  uint32 attempt = 1;
+  uint32 max = 2;
+  // delay_ms is how long the agent waits before retrying, if it says.
+  int64 delay_ms = 3;
+  // error is why the request failed, as the agent says.
+  string error = 4;
+  // status is the HTTP status the request failed with, if the agent says.
+  uint32 status = 5;
 }
 
 // Compaction marks where the agent compacted the conversation: what came
@@ -1264,6 +1282,12 @@ message ToolResult {
   // task names the background task the call started, as the agent does;
   // empty if none.
   string task = 6;
+  // running says the tool still runs: output is what it printed so far.
+  // Such a result is only ever live, and the tool's call has not finished.
+  bool running = 7;
+  // output_head_cut says output leaves out the start of what the tool
+  // printed: it is the latest part, at most 64 KiB.
+  bool output_head_cut = 8;
 }
 
 // Image is a picture an agent or tool produced. Clients read it with

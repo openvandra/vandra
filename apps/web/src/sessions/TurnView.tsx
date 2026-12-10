@@ -78,7 +78,7 @@ const own: Partial<Record<ToolKind, { kind: keyof typeof kinds; verb: "fetch" | 
 // went on did not finish: it is done; in a turn that stopped or failed,
 // the turn tells it stopped.
 function callStatus(e: Tool, running: boolean, ended: boolean, waiting: boolean) {
-  if (e.result) return e.result.error ? "error" : "done";
+  if (e.result && !e.result.running) return e.result.error ? "error" : "done";
   if (running && !e.ended) return waiting ? "waiting" : "running";
   return ended ? "running" : "done";
 }

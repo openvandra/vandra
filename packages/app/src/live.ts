@@ -48,10 +48,12 @@ export class LiveItems {
 
 function textOf(item: Item): string {
   const k = item.kind;
+  if (k.case === "toolResult") return k.value.output;
   return k.case === "agent" || k.case === "reasoning" ? k.value.text : "";
 }
 
-// withText is item with more added to its text, if it is one with text.
+// withText is item with more added to its text, if it is one with text
+// or a running tool's output.
 function withText(item: Item, more: string): Item | undefined {
   const k = item.kind;
   if (k.case === "agent")
@@ -60,6 +62,11 @@ function withText(item: Item, more: string): Item | undefined {
     return {
       ...item,
       kind: { case: "reasoning", value: { ...k.value, text: k.value.text + more } },
+    };
+  if (k.case === "toolResult" && k.value.running)
+    return {
+      ...item,
+      kind: { case: "toolResult", value: { ...k.value, output: k.value.output + more } },
     };
   return undefined;
 }

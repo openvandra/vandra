@@ -23,6 +23,20 @@ test("appends at the Node's UTF-8 offsets, past characters of several bytes", ()
   expect(texts(live)).toEqual(["é🙂 ok!"]);
 });
 
+test("a running tool's output grows by appends", () => {
+  const live = new LiveItems();
+  const result = entry({
+    case: "whole",
+    value: {
+      id: "c",
+      kind: { case: "toolResult", value: { callId: "c", running: true, output: "1\n" } },
+    },
+  });
+  expect(live.apply([result, append("c", 2, "2\n")])).toBe(true);
+  const k = live.items()[0]?.kind;
+  expect(k?.case === "toolResult" && k.value.output).toBe("1\n2\n");
+});
+
 test("refuses an append that does not follow on, so the log is read again", () => {
   const live = new LiveItems();
   expect(live.apply([agent("a", "hello")])).toBe(true);
