@@ -97,10 +97,6 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 	if node, err = a.nodeNamed(in.Node); err != nil {
 		return "", err
 	}
-	if c.bridge != "" && node != self && node.String() != c.bridge {
-		return "", refused("forbidden", "this session's model requests leave from "+a.nodeName(mustNodeID(c.bridge))+
-			", through its bridge: it starts sessions on this Node or that one")
-	}
 	var to, agent string
 	if node == self {
 		agent = cmp.Or(in.Agent, c.agent)
@@ -150,11 +146,10 @@ const ownProvider = "own"
 // inherit has a session started on c's Node, where in names no provider,
 // run through c's provider, on c's model unless in names one. It takes
 // after c only where it is of c's agent and not a copy, which keeps its
-// original's; a bridge, whose engine answers any agent, also applies to
-// other agents and copies. A provider or via named takes precedence, but
-// followsBridge still keeps it on the bridge's Node.
+// original's. A provider or via named takes precedence: a session started
+// is one of its own, not the starter's subagent.
 func inherit(in *startArgs, c starter) {
-	if c.provider == "" || in.Provider != "" || in.Via != nil || (in.From != "" && c.bridge == "") || (in.Agent != "" && in.Agent != c.agent && c.bridge == "") {
+	if c.provider == "" || in.Provider != "" || in.Via != nil || in.From != "" || (in.Agent != "" && in.Agent != c.agent) {
 		return
 	}
 	in.Provider = c.provider
@@ -254,9 +249,6 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	}
 	s, err := loadSession(tx, id)
 	if err != nil {
-		return err
-	}
-	if err := a.followsBridge(tx, c, s); err != nil {
 		return err
 	}
 	// Unless a child, a started session still counts toward how deep its

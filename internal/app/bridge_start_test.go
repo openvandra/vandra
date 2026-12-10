@@ -60,74 +60,33 @@ func newBridgedFixture(t *testing.T) (*fixture, string) {
 	return f, bridge
 }
 
-func TestSessionsABridgedSessionStartsGoThroughItsBridge(t *testing.T) {
+// A session a bridged one starts is a session of its own, chosen as any
+// other started session's: by the defaults for started sessions, or what
+// the agent names, the agent's own sign-in included.
+func TestABridgedSessionStartsSessionsOfTheirOwn(t *testing.T) {
 	f, bridge := newBridgedFixture(t)
-	got := f.call(sidA, "session_start", map[string]any{"prompt": "go", "wait_seconds": 4})
-	p, err := uri.Parse(got["session"].(string))
-	if err != nil {
-		t.Fatalf("start: %v", got)
-	}
-	if s := f.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != "there-model" {
-		t.Fatalf("the child runs through %q on %q, not the bridge", s.GetProvider(), s.GetModel())
-	}
-	// A model named alone runs through the bridge too, not the default's
-	// provider.
-	got = f.call(sidA, "session_start", map[string]any{"prompt": "go", "model": "net-model", "wait_seconds": 4})
-	if p, err = uri.Parse(got["session"].(string)); err != nil {
-		t.Fatalf("start: %v", got)
-	}
-	if s := f.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != "net-model" {
-		t.Fatalf("a model named alone runs through %q on %q, not the bridge", s.GetProvider(), s.GetModel())
-	}
-	// Named by the agent, a way off the bridge's Node is refused.
-	before := len(f.rows(sessions))
-	for _, provider := range []string{"own", "Relay"} {
-		f.send(sidA, `call session_start {"prompt":"go","provider":"`+provider+`","wait_seconds":0}`)
-		f.waitIdle(sidA)
-		if said := f.said(sidA); !strings.Contains(said, "refused (forbidden)") || len(f.rows(sessions)) != before {
-			t.Fatalf("with provider %s, A said %q", provider, said)
-		}
-	}
-}
-
-func TestAnAgentKeepsABridgedSessionOnItsBridge(t *testing.T) {
-	f, bridge := newBridgedFixture(t)
-	f.send(sidA, `call session_update {"provider":"Relay","model":"net-model"}`)
-	f.waitIdle(sidA)
-	if said := f.said(sidA); !strings.Contains(said, "forbidden") || f.session(sidA).GetProvider() != bridge {
-		t.Fatalf("A said %q and runs through %q", said, f.session(sidA).GetProvider())
-	}
-}
-
-func TestBridgedStartsInheritAcrossAgentsAndCopies(t *testing.T) {
-	f, bridge := newBridgedFixture(t)
-	f.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "other", Provider: pid, Model: "net-model"}}})
-	f.must("child_defaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agent: "other"}})
-	got := f.call(sidA, "session_start", map[string]any{"prompt": "go", "wait_seconds": 4})
-	p, err := uri.Parse(got["session"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := f.session(p.Session.String()); s.GetAgent() != "other" || s.GetProvider() != bridge || s.GetModel() != "there-model" {
-		t.Fatalf("cross-agent child: %v", s)
-	}
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		s, err := loadSession(tx, p.Session.String())
+	started := func(args map[string]any) *apppb.Session {
+		t.Helper()
+		args["prompt"], args["wait_seconds"] = "go", 4
+		got := f.call(sidA, "session_start", args)
+		p, err := uri.Parse(fmt.Sprint(got["session"]))
 		if err != nil {
-			return err
+			t.Fatalf("start %v: %v", args, got)
 		}
-		s.Native = "synthetic-transcript"
-		return saveSession(tx, s)
-	}); err != nil {
-		t.Fatal(err)
+		return f.session(p.Session.String())
 	}
-	got = f.call(sidA, "session_start", map[string]any{"prompt": "go", "from": got["session"], "wait_seconds": 4})
-	p, err = uri.Parse(got["session"].(string))
-	if err != nil {
-		t.Fatal(err)
+	if s := started(map[string]any{}); s.GetProvider() != pid || s.GetModel() != "net-model" {
+		t.Fatalf("unnamed: through %q on %q, not the default", s.GetProvider(), s.GetModel())
 	}
-	if s := f.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != "there-model" || s.GetForkFrom() == "" {
-		t.Fatalf("copied child: %v", s)
+	if s := started(map[string]any{"provider": "own"}); s.GetProvider() != "" {
+		t.Fatalf("own sign-in: through %q", s.GetProvider())
+	}
+	if s := started(map[string]any{"provider": "Relay", "model": "net-model"}); s.GetProvider() != pid {
+		t.Fatalf("named provider: through %q", s.GetProvider())
+	}
+	f.must("start.settings", &apppb.StartSettings{Auto: true, Choices: []*apppb.StartChoice{{Agent: "other", Provider: pid, Model: "net-model"}}})
+	if s := started(map[string]any{"agent": "other"}); s.GetProvider() == bridge {
+		t.Fatalf("another agent took the starter's bridge: %v", s)
 	}
 }
 

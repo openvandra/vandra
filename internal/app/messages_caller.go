@@ -25,9 +25,6 @@ type starter struct {
 	// provider, model and effort are what its turns use, if it is on this
 	// Node.
 	provider, model, effort string
-	// bridge is the node id of the Node its turns are bridged to, if its
-	// provider is a bridge: the sessions it starts go through there too.
-	bridge string
 	// approved says the user let it stop or change a session it did not
 	// start.
 	approved bool
@@ -46,8 +43,7 @@ func (a *App) callerOf(ctx context.Context, session string) (starter, error) {
 			return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 		}
 		c = starter{uri: a.sessionURI(session), depth: s.GetDepth(), limit: risk(agent, s.GetPermission()), agent: s.GetAgent(), cwd: s.GetCwd(), provider: s.GetProvider(), model: s.GetModel(), effort: s.GetEffort()}
-		c.bridge, err = bridgedTo(tx, s.GetProvider())
-		return err
+		return nil
 	})
 	return c, err
 }

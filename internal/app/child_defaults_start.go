@@ -58,8 +58,7 @@ func (a *App) withDefaults(ctx context.Context, c starter, in *startArgs) error 
 			}
 		}
 		agent := cmp.Or(in.Agent, c.agent)
-		// A bridged starter's sessions go through its bridge instead.
-		if in.Provider == "" && in.Via == nil && c.bridge == "" {
+		if in.Provider == "" && in.Via == nil {
 			// A model named alone runs through the default's provider, if
 			// that provider runs it.
 			for _, l := range layers {
