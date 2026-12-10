@@ -3,7 +3,10 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"math"
+	"strconv"
+	"strings"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -45,11 +48,16 @@ func (r sessionReader) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 	if err != nil {
 		return nil, err
 	}
-	before := req.GetBefore()
-	if len(req.GetEpoch()) == 0 {
-		before = head.Head
-	} else if !bytes.Equal(req.GetEpoch(), head.Epoch[:]) || before > head.Head {
-		return nil, staleRead()
+	before := head.Head
+	if c := req.GetBefore(); c != "" {
+		epoch, offset, ok := parseReadCursor(c)
+		if !ok {
+			return nil, invalid("before is not a cursor from read")
+		}
+		if !bytes.Equal(epoch, head.Epoch[:]) || offset > head.Head {
+			return nil, staleRead()
+		}
+		before = offset
 	}
 	limit := req.GetLimit()
 	if limit == 0 {
@@ -57,7 +65,9 @@ func (r sessionReader) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 	}
 	limit = min(limit, maxReadLimit)
 	from := max(before-min(before, uint64(limit)), min(head.Start, before))
-	out.Start, out.Epoch = from, head.Epoch[:]
+	if from > 0 {
+		out.Before = readCursor(head.Epoch[:], from)
+	}
 	out.Turns = []*apppb.ReadTurn{}
 	var offsets []uint64
 	size := 0
@@ -81,11 +91,27 @@ func (r sessionReader) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 				size += len(turn.GetText())
 				for len(out.Turns) > 1 && size > maxReadBytes {
 					size -= len(out.Turns[0].GetText())
-					out.Start = offsets[0]
+					out.Before = readCursor(head.Epoch[:], offsets[0])
 					out.Turns, offsets = out.Turns[1:], offsets[1:]
 				}
 			}
 		}
 	}
 	return proto.Marshal(out)
+}
+
+// readCursor is where a read left off: the transcript's epoch, then the
+// offset of the earliest item read.
+func readCursor(epoch []byte, offset uint64) string {
+	return base64.RawURLEncoding.EncodeToString(epoch) + "." + strconv.FormatUint(offset, 10)
+}
+
+func parseReadCursor(c string) ([]byte, uint64, bool) {
+	e, o, ok := strings.Cut(c, ".")
+	epoch, err := base64.RawURLEncoding.DecodeString(e)
+	offset, perr := strconv.ParseUint(o, 10, 64)
+	if !ok || err != nil || len(epoch) == 0 || len(epoch) > 32 || perr != nil || strconv.FormatUint(offset, 10) != o {
+		return nil, 0, false
+	}
+	return epoch, offset, true
 }

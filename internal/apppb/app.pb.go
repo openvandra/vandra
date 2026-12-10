@@ -11632,11 +11632,13 @@ func (x *TranscriptPlace) GetOffset() uint64 {
 // Query "sessions.read" reads a bounded page of another session's conversation.
 type ReadSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// An empty epoch asks for the newest page.
-	Epoch  []byte `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	Before uint64 `protobuf:"varint,3,opt,name=before,proto3" json:"before,omitempty"`
-	// limit is at most 200; 0 means 40.
+	// session is the id of the session to read; a session's agent may pass
+	// its uri, of a session of any Node of the Network.
+	Id string `protobuf:"bytes,1,opt,name=id,json=session,proto3" json:"id,omitempty"`
+	// before is the cursor a read answered, to read the turns just earlier;
+	// empty reads the newest.
+	Before string `protobuf:"bytes,5,opt,name=before,proto3" json:"before,omitempty"`
+	// limit is the transcript items read, at most 200; 0 means 40.
 	Limit         uint32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -11679,18 +11681,11 @@ func (x *ReadSession) GetId() string {
 	return ""
 }
 
-func (x *ReadSession) GetEpoch() []byte {
-	if x != nil {
-		return x.Epoch
-	}
-	return nil
-}
-
-func (x *ReadSession) GetBefore() uint64 {
+func (x *ReadSession) GetBefore() string {
 	if x != nil {
 		return x.Before
 	}
-	return 0
+	return ""
 }
 
 func (x *ReadSession) GetLimit() uint32 {
@@ -11704,9 +11699,9 @@ type SessionRead struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Session *MessageParty          `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	Turns   []*ReadTurn            `protobuf:"bytes,2,rep,name=turns,proto3" json:"turns,omitempty"`
-	Epoch   []byte                 `protobuf:"bytes,3,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	// start is the first transcript offset covered; 0 means nothing earlier.
-	Start         uint64 `protobuf:"varint,4,opt,name=start,proto3" json:"start,omitempty"`
+	// before is the cursor to read the turns just earlier with; empty when
+	// there are none.
+	Before        string `protobuf:"bytes,5,opt,name=before,proto3" json:"before,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11755,18 +11750,11 @@ func (x *SessionRead) GetTurns() []*ReadTurn {
 	return nil
 }
 
-func (x *SessionRead) GetEpoch() []byte {
+func (x *SessionRead) GetBefore() string {
 	if x != nil {
-		return x.Epoch
+		return x.Before
 	}
-	return nil
-}
-
-func (x *SessionRead) GetStart() uint64 {
-	if x != nil {
-		return x.Start
-	}
-	return 0
+	return ""
 }
 
 // FollowSession asks command "session.follow" for what a session did
@@ -11775,18 +11763,14 @@ func (x *SessionRead) GetStart() uint64 {
 // transcript.
 type FollowSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// epoch and after are the cursor a follow answered; an empty epoch
-	// starts at the transcript's head.
-	Epoch []byte `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	After uint64 `protobuf:"varint,3,opt,name=after,proto3" json:"after,omitempty"`
-	// live_epoch and live_head are the live log's place a follow answered.
-	LiveEpoch []byte `protobuf:"bytes,4,opt,name=live_epoch,json=liveEpoch,proto3" json:"live_epoch,omitempty"`
-	LiveHead  uint64 `protobuf:"varint,5,opt,name=live_head,json=liveHead,proto3" json:"live_head,omitempty"`
-	// wait_ms, at most 60000, is how long to wait when the transcript has
-	// nothing past after and the live log is still at live_head: until
-	// either changes. 0 answers at once.
-	WaitMs        uint32 `protobuf:"varint,6,opt,name=wait_ms,json=waitMs,proto3" json:"wait_ms,omitempty"`
+	// session is the id of the session to follow; a session's agent may
+	// pass its uri, of a session of any Node of the Network.
+	Id string `protobuf:"bytes,1,opt,name=id,json=session,proto3" json:"id,omitempty"`
+	// cursor is where a follow answered it left off; empty starts now.
+	Cursor string `protobuf:"bytes,7,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	// wait, at most 60, is how many seconds to wait when nothing is new
+	// since cursor, until something is. 0 answers at once.
+	Wait          uint32 `protobuf:"varint,8,opt,name=wait,proto3" json:"wait,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11828,37 +11812,16 @@ func (x *FollowSession) GetId() string {
 	return ""
 }
 
-func (x *FollowSession) GetEpoch() []byte {
+func (x *FollowSession) GetCursor() string {
 	if x != nil {
-		return x.Epoch
+		return x.Cursor
 	}
-	return nil
+	return ""
 }
 
-func (x *FollowSession) GetAfter() uint64 {
+func (x *FollowSession) GetWait() uint32 {
 	if x != nil {
-		return x.After
-	}
-	return 0
-}
-
-func (x *FollowSession) GetLiveEpoch() []byte {
-	if x != nil {
-		return x.LiveEpoch
-	}
-	return nil
-}
-
-func (x *FollowSession) GetLiveHead() uint64 {
-	if x != nil {
-		return x.LiveHead
-	}
-	return 0
-}
-
-func (x *FollowSession) GetWaitMs() uint32 {
-	if x != nil {
-		return x.WaitMs
+		return x.Wait
 	}
 	return 0
 }
@@ -11871,19 +11834,16 @@ type SessionFollowed struct {
 	// 200; more says the transcript goes on past them.
 	Turns []*ReadTurn `protobuf:"bytes,2,rep,name=turns,proto3" json:"turns,omitempty"`
 	More  bool        `protobuf:"varint,3,opt,name=more,proto3" json:"more,omitempty"`
-	// epoch and after are the cursor to follow on from.
-	Epoch []byte `protobuf:"bytes,4,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	After uint64 `protobuf:"varint,5,opt,name=after,proto3" json:"after,omitempty"`
+	// cursor is where to follow on from.
+	Cursor string `protobuf:"bytes,12,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	// started_over says the cursor was of a transcript since rewritten, or
 	// no longer kept: turns start at its earliest kept item.
 	StartedOver bool `protobuf:"varint,6,opt,name=started_over,json=startedOver,proto3" json:"started_over,omitempty"`
-	// live are the items being written now; live_epoch and live_head the
-	// live log's place. live_full says the Node follows too much live to
-	// keep this turn's, which the transcript then brings once written.
-	Live      []*ReadTurn `protobuf:"bytes,7,rep,name=live,proto3" json:"live,omitempty"`
-	LiveEpoch []byte      `protobuf:"bytes,8,opt,name=live_epoch,json=liveEpoch,proto3" json:"live_epoch,omitempty"`
-	LiveHead  uint64      `protobuf:"varint,9,opt,name=live_head,json=liveHead,proto3" json:"live_head,omitempty"`
-	LiveFull  bool        `protobuf:"varint,10,opt,name=live_full,json=liveFull,proto3" json:"live_full,omitempty"`
+	// live are the items being written now. live_full says the Node
+	// follows too much live to keep this turn's, which the transcript then
+	// brings once written.
+	Live     []*ReadTurn `protobuf:"bytes,7,rep,name=live,proto3" json:"live,omitempty"`
+	LiveFull bool        `protobuf:"varint,10,opt,name=live_full,json=liveFull,proto3" json:"live_full,omitempty"`
 	// running says a turn runs now.
 	Running       bool `protobuf:"varint,11,opt,name=running,proto3" json:"running,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -11941,18 +11901,11 @@ func (x *SessionFollowed) GetMore() bool {
 	return false
 }
 
-func (x *SessionFollowed) GetEpoch() []byte {
+func (x *SessionFollowed) GetCursor() string {
 	if x != nil {
-		return x.Epoch
+		return x.Cursor
 	}
-	return nil
-}
-
-func (x *SessionFollowed) GetAfter() uint64 {
-	if x != nil {
-		return x.After
-	}
-	return 0
+	return ""
 }
 
 func (x *SessionFollowed) GetStartedOver() bool {
@@ -11967,20 +11920,6 @@ func (x *SessionFollowed) GetLive() []*ReadTurn {
 		return x.Live
 	}
 	return nil
-}
-
-func (x *SessionFollowed) GetLiveEpoch() []byte {
-	if x != nil {
-		return x.LiveEpoch
-	}
-	return nil
-}
-
-func (x *SessionFollowed) GetLiveHead() uint64 {
-	if x != nil {
-		return x.LiveHead
-	}
-	return 0
 }
 
 func (x *SessionFollowed) GetLiveFull() bool {
@@ -23524,39 +23463,32 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05bytes\x18\x04 \x01(\x04R\x05bytes\"?\n" +
 	"\x0fTranscriptPlace\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x16\n" +
-	"\x06offset\x18\x02 \x01(\x04R\x06offset\"a\n" +
-	"\vReadSession\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05epoch\x18\x02 \x01(\fR\x05epoch\x12\x16\n" +
-	"\x06before\x18\x03 \x01(\x04R\x06before\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\rR\x05limit\"\x9f\x01\n" +
+	"\x06offset\x18\x02 \x01(\x04R\x06offset\"i\n" +
+	"\vReadSession\x12\x19\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\asession\x12\x16\n" +
+	"\x06before\x18\x05 \x01(\tR\x06before\x12\x14\n" +
+	"\x05limit\x18\x04 \x01(\rR\x05limitJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x05epoch\"\xa5\x01\n" +
 	"\vSessionRead\x125\n" +
 	"\asession\x18\x01 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\asession\x12-\n" +
-	"\x05turns\x18\x02 \x03(\v2\x17.vandra.app.v1.ReadTurnR\x05turns\x12\x14\n" +
-	"\x05epoch\x18\x03 \x01(\fR\x05epoch\x12\x14\n" +
-	"\x05start\x18\x04 \x01(\x04R\x05start\"\xa0\x01\n" +
-	"\rFollowSession\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05epoch\x18\x02 \x01(\fR\x05epoch\x12\x14\n" +
-	"\x05after\x18\x03 \x01(\x04R\x05after\x12\x1d\n" +
-	"\n" +
-	"live_epoch\x18\x04 \x01(\fR\tliveEpoch\x12\x1b\n" +
-	"\tlive_head\x18\x05 \x01(\x04R\bliveHead\x12\x17\n" +
-	"\await_ms\x18\x06 \x01(\rR\x06waitMs\"\xfa\x02\n" +
+	"\x05turns\x18\x02 \x03(\v2\x17.vandra.app.v1.ReadTurnR\x05turns\x12\x16\n" +
+	"\x06before\x18\x05 \x01(\tR\x06beforeJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x05epochR\x05start\"\xa2\x01\n" +
+	"\rFollowSession\x12\x19\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\asession\x12\x16\n" +
+	"\x06cursor\x18\a \x01(\tR\x06cursor\x12\x12\n" +
+	"\x04wait\x18\b \x01(\rR\x04waitJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aR\x05epochR\x05afterR\n" +
+	"live_epochR\tlive_headR\await_ms\"\xe7\x02\n" +
 	"\x0fSessionFollowed\x125\n" +
 	"\asession\x18\x01 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\asession\x12-\n" +
 	"\x05turns\x18\x02 \x03(\v2\x17.vandra.app.v1.ReadTurnR\x05turns\x12\x12\n" +
-	"\x04more\x18\x03 \x01(\bR\x04more\x12\x14\n" +
-	"\x05epoch\x18\x04 \x01(\fR\x05epoch\x12\x14\n" +
-	"\x05after\x18\x05 \x01(\x04R\x05after\x12!\n" +
+	"\x04more\x18\x03 \x01(\bR\x04more\x12\x16\n" +
+	"\x06cursor\x18\f \x01(\tR\x06cursor\x12!\n" +
 	"\fstarted_over\x18\x06 \x01(\bR\vstartedOver\x12+\n" +
-	"\x04live\x18\a \x03(\v2\x17.vandra.app.v1.ReadTurnR\x04live\x12\x1d\n" +
-	"\n" +
-	"live_epoch\x18\b \x01(\fR\tliveEpoch\x12\x1b\n" +
-	"\tlive_head\x18\t \x01(\x04R\bliveHead\x12\x1b\n" +
+	"\x04live\x18\a \x03(\v2\x17.vandra.app.v1.ReadTurnR\x04live\x12\x1b\n" +
 	"\tlive_full\x18\n" +
 	" \x01(\bR\bliveFull\x12\x18\n" +
-	"\arunning\x18\v \x01(\bR\arunning\"2\n" +
+	"\arunning\x18\v \x01(\bR\arunningJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"R\x05epochR\x05afterR\n" +
+	"live_epochR\tlive_head\"2\n" +
 	"\bReadTurn\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"\xdd\x01\n" +

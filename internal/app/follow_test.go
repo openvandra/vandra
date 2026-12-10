@@ -91,7 +91,7 @@ func TestFollowsWaitingAreBounded(t *testing.T) {
 			t.Fatal("refused below the bound")
 		}
 	}
-	args, _ := proto.Marshal(&apppb.FollowSession{Id: sidB, WaitMs: 1000})
+	args, _ := proto.Marshal(&apppb.FollowSession{Id: sidB, Wait: 1})
 	_, err := f.app.followSession(f.ctx, keywire.Peer{}, args)
 	var rej *state.Rejection
 	if !errors.As(err, &rej) || rej.Code != "busy" {

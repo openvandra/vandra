@@ -2,12 +2,9 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -17,19 +14,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const followSchema = `{"type":"object","properties":{
-"session":{"type":"string","description":"session uri"},
-"cursor":{"type":"string","description":"cursor from a previous follow"},
-"wait":{"type":"integer","minimum":0,"maximum":60,"description":"seconds to wait for something new"}},"required":["session"],"additionalProperties":false}`
-
 func (a *App) followTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
-	var in struct {
+	var q apppb.FollowSession
+	if err := toolRequest("session_follow", args, &q); err != nil {
+		return "", err
+	}
+	in := struct {
 		Session, Cursor string
 		Wait            int
-	}
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
-	}
+	}{q.GetId(), q.GetCursor(), int(q.GetWait())}
 	p, err := a.parseIn(in.Session, uri.KindSession)
 	if err != nil {
 		return "", readRefusal(err)
@@ -37,13 +30,10 @@ func (a *App) followTool(ctx context.Context, session string, args json.RawMessa
 	if p.String() == a.sessionURI(session) {
 		return "", refused("self", "this is your own conversation")
 	}
-	if in.Wait < 0 || in.Wait > 60 {
+	if in.Wait > 60 {
 		return "", refused("invalid", "wait must be between 0 and 60")
 	}
-	req := &apppb.FollowSession{Id: p.Session.String(), WaitMs: uint32(in.Wait) * 1000}
-	if in.Cursor != "" && !parseFollowCursor(in.Cursor, req) {
-		return "", refused("invalid", "cursor is not one from follow")
-	}
+	req := &apppb.FollowSession{Id: p.Session.String(), Cursor: in.Cursor, Wait: uint32(in.Wait)}
 	b, err := proto.Marshal(req)
 	if err != nil {
 		return "", err
@@ -105,29 +95,6 @@ func (a *App) followTool(ctx context.Context, session string, args json.RawMessa
 	}{
 		URI: in.Session, Title: got.GetSession().GetTitle(), Agent: got.GetSession().GetAgent(), Node: name,
 		Running: got.GetRunning(), Turns: turns(got.GetTurns()), Live: turns(got.GetLive()), LiveFull: got.GetLiveFull(),
-		More: got.GetMore(), StartedOver: got.GetStartedOver(), Cursor: followCursor(&got),
+		More: got.GetMore(), StartedOver: got.GetStartedOver(), Cursor: got.GetCursor(),
 	})
-}
-
-// followCursor puts where a follow left off in one string: the
-// transcript's epoch and offset, then the live log's.
-func followCursor(f *apppb.SessionFollowed) string {
-	enc := base64.RawURLEncoding.EncodeToString
-	return strings.Join([]string{enc(f.GetEpoch()), strconv.FormatUint(f.GetAfter(), 10), enc(f.GetLiveEpoch()), strconv.FormatUint(f.GetLiveHead(), 10)}, ".")
-}
-
-func parseFollowCursor(c string, req *apppb.FollowSession) bool {
-	parts := strings.Split(c, ".")
-	if len(parts) != 4 {
-		return false
-	}
-	epoch, err1 := base64.RawURLEncoding.DecodeString(parts[0])
-	after, err2 := strconv.ParseUint(parts[1], 10, 64)
-	liveEpoch, err3 := base64.RawURLEncoding.DecodeString(parts[2])
-	liveHead, err4 := strconv.ParseUint(parts[3], 10, 64)
-	if err := errors.Join(err1, err2, err3, err4); err != nil || len(epoch) == 0 || len(epoch) > 32 || len(liveEpoch) > 32 {
-		return false
-	}
-	req.Epoch, req.After, req.LiveEpoch, req.LiveHead = epoch, after, liveEpoch, liveHead
-	return true
 }

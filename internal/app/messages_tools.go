@@ -29,8 +29,8 @@ const (
 // offerMessaging gives every session the tools to reach the others.
 func (a *App) offerMessaging() {
 	a.offer("session_list", "", a.sessionsTool)
-	a.offer("session_read", readSchema, a.readTool)
-	a.offer("session_follow", followSchema, a.followTool)
+	a.offer("session_read", "", a.readTool)
+	a.offer("session_follow", "", a.followTool)
 	a.offer("message_send", "", a.sendTool)
 	a.offer("message_wait", "", a.waitTool)
 	a.offerAsking("session_create", startSchema, a.startTool)

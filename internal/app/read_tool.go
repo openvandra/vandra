@@ -2,12 +2,9 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -21,13 +18,11 @@ import (
 const readTimeout = 10 * time.Second
 
 func (a *App) readTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
-	var in struct {
-		Session, Before string
-		Limit           *int
+	var q apppb.ReadSession
+	if err := toolRequest("session_read", args, &q); err != nil {
+		return "", err
 	}
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
-	}
+	in := struct{ Session string }{q.GetId()}
 	p, err := a.parseIn(in.Session, uri.KindSession)
 	if err != nil {
 		return "", readRefusal(err)
@@ -35,22 +30,10 @@ func (a *App) readTool(ctx context.Context, session string, args json.RawMessage
 	if p.String() == a.sessionURI(session) {
 		return "", refused("self", "this is your own conversation")
 	}
-	req := &apppb.ReadSession{Id: p.Session.String()}
-	if in.Limit != nil {
-		if *in.Limit < 1 || *in.Limit > maxReadLimit {
-			return "", refused("invalid", "limit must be between 1 and 200")
-		}
-		req.Limit = uint32(*in.Limit)
+	if q.GetLimit() > maxReadLimit {
+		return "", refused("invalid", "limit must be between 1 and 200")
 	}
-	if in.Before != "" {
-		epoch, offset, ok := strings.Cut(in.Before, ".")
-		req.Epoch, err = base64.RawURLEncoding.DecodeString(epoch)
-		before, parseErr := strconv.ParseUint(offset, 10, 64)
-		if !ok || err != nil || len(req.Epoch) == 0 || parseErr != nil || strconv.FormatUint(before, 10) != offset {
-			return "", refused("invalid", "before is not a cursor from read")
-		}
-		req.Before = before
-	}
+	req := &apppb.ReadSession{Id: p.Session.String(), Before: q.GetBefore(), Limit: q.GetLimit()}
 	b, err := proto.Marshal(req)
 	if err != nil {
 		return "", err
@@ -104,9 +87,7 @@ func (a *App) readTool(ctx context.Context, session string, args json.RawMessage
 	for _, t := range got.GetTurns() {
 		out.Turns = append(out.Turns, turn{t.GetRole(), t.GetText()})
 	}
-	if got.GetStart() > 0 {
-		out.Before = base64.RawURLEncoding.EncodeToString(got.GetEpoch()) + "." + strconv.FormatUint(got.GetStart(), 10)
-	}
+	out.Before = got.GetBefore()
 	return result(out)
 }
 

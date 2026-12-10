@@ -1925,40 +1925,47 @@ message TranscriptPlace {
 
 // Query "sessions.read" reads a bounded page of another session's conversation.
 message ReadSession {
-  string id = 1;
-  // An empty epoch asks for the newest page.
-  bytes epoch = 2;
-  uint64 before = 3;
-  // limit is at most 200; 0 means 40.
+  // session is the id of the session to read; a session's agent may pass
+  // its uri, of a session of any Node of the Network.
+  string id = 1 [json_name = "session", (required) = true];
+  // before is the cursor a read answered, to read the turns just earlier;
+  // empty reads the newest.
+  string before = 5;
+  // limit is the transcript items read, at most 200; 0 means 40.
   uint32 limit = 4;
+  reserved 2, 3;
+  reserved "epoch";
 }
+
 
 message SessionRead {
   MessageParty session = 1;
   repeated ReadTurn turns = 2;
-  bytes epoch = 3;
-  // start is the first transcript offset covered; 0 means nothing earlier.
-  uint64 start = 4;
+  // before is the cursor to read the turns just earlier with; empty when
+  // there are none.
+  string before = 5;
+  reserved 3, 4;
+  reserved "epoch", "start";
 }
+
 
 // FollowSession asks command "session.follow" for what a session did
 // since a cursor: its transcript past it and the items being written now.
 // Members and the Network's Nodes may send it, as they may read the
 // transcript.
 message FollowSession {
-  string id = 1;
-  // epoch and after are the cursor a follow answered; an empty epoch
-  // starts at the transcript's head.
-  bytes epoch = 2;
-  uint64 after = 3;
-  // live_epoch and live_head are the live log's place a follow answered.
-  bytes live_epoch = 4;
-  uint64 live_head = 5;
-  // wait_ms, at most 60000, is how long to wait when the transcript has
-  // nothing past after and the live log is still at live_head: until
-  // either changes. 0 answers at once.
-  uint32 wait_ms = 6;
+  // session is the id of the session to follow; a session's agent may
+  // pass its uri, of a session of any Node of the Network.
+  string id = 1 [json_name = "session", (required) = true];
+  // cursor is where a follow answered it left off; empty starts now.
+  string cursor = 7;
+  // wait, at most 60, is how many seconds to wait when nothing is new
+  // since cursor, until something is. 0 answers at once.
+  uint32 wait = 8;
+  reserved 2, 3, 4, 5, 6;
+  reserved "epoch", "after", "live_epoch", "live_head", "wait_ms";
 }
+
 
 // SessionFollowed answers FollowSession.
 message SessionFollowed {
@@ -1967,21 +1974,20 @@ message SessionFollowed {
   // 200; more says the transcript goes on past them.
   repeated ReadTurn turns = 2;
   bool more = 3;
-  // epoch and after are the cursor to follow on from.
-  bytes epoch = 4;
-  uint64 after = 5;
+  // cursor is where to follow on from.
+  string cursor = 12;
   // started_over says the cursor was of a transcript since rewritten, or
   // no longer kept: turns start at its earliest kept item.
   bool started_over = 6;
-  // live are the items being written now; live_epoch and live_head the
-  // live log's place. live_full says the Node follows too much live to
-  // keep this turn's, which the transcript then brings once written.
+  // live are the items being written now. live_full says the Node
+  // follows too much live to keep this turn's, which the transcript then
+  // brings once written.
   repeated ReadTurn live = 7;
-  bytes live_epoch = 8;
-  uint64 live_head = 9;
   bool live_full = 10;
   // running says a turn runs now.
   bool running = 11;
+  reserved 4, 5, 8, 9;
+  reserved "epoch", "after", "live_epoch", "live_head";
 }
 
 // ReadTurn is one transcript item's role and bounded text.
