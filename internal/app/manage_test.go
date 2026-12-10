@@ -167,3 +167,38 @@ func TestSessionCreateWithParentAndPrompt(t *testing.T) {
 		Prompt: "too deep",
 	})
 }
+
+type unleveledAgent struct{ Agent }
+
+func (unleveledAgent) Permissions() []*apppb.PermissionLevel { return nil }
+
+// A parent whose agent declares no permission levels imposes no permission cap
+// on child sessions created on leveled agents.
+func TestSessionCreateWithUnleveledParentHasNoPermissionCap(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.gens.register(Offered{ID: "plain", Name: "Plain", Agent: unleveledAgent{a.agent("gate")}}, "")
+	})
+	dir := f.t.TempDir()
+	f.must("session.create", &apppb.CreateSession{
+		Id:    sid,
+		Agent: "plain",
+		Cwd:   dir,
+	})
+	parentURI := f.app.sessionURI(sid)
+
+	f.must("session.create", &apppb.CreateSession{
+		Id:         otherSid,
+		Agent:      "gate",
+		Cwd:        dir,
+		Parent:     parentURI,
+		Permission: "full",
+		Prompt:     "child of unleveled parent",
+	})
+	child := f.session(otherSid)
+	if child.GetParent() != parentURI || child.GetDepth() != 1 || child.GetPermission() != "full" {
+		t.Fatalf("child = %+v, want parent=%q depth=1 permission=full", child, parentURI)
+	}
+	f.started("child of unleveled parent")
+	f.agent.release <- nil
+	f.waitIdle(otherSid)
+}

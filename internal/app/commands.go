@@ -139,10 +139,12 @@ func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
 			return &state.Rejection{Code: "unavailable", Message: "agent " + parentSess.GetAgent() + " is not available on this Node"}
 		}
 		parentDepth = parentSess.GetDepth()
-		parentLimit = capLimit(risk(parentAgent, parentSess.GetPermission()))
-		if m.GetPermission() == "" && m.GetAgent() != "" {
-			if childAgent := a.agent(m.GetAgent()); childAgent != nil {
-				m.Permission = startLevel(childAgent, parentLimit)
+		if len(parentAgent.Permissions()) > 0 {
+			parentLimit = capLimit(risk(parentAgent, parentSess.GetPermission()))
+			if m.GetPermission() == "" && m.GetAgent() != "" {
+				if childAgent := a.agent(m.GetAgent()); childAgent != nil {
+					m.Permission = startLevel(childAgent, parentLimit)
+				}
 			}
 		}
 	}
@@ -157,7 +159,7 @@ func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
 		if err != nil {
 			return err
 		}
-		if risk(a.agent(s.GetAgent()), s.GetPermission()) > parentLimit {
+		if parentLimit != apppb.PermissionRisk_PERMISSION_RISK_UNSPECIFIED && risk(a.agent(s.GetAgent()), s.GetPermission()) > parentLimit {
 			return &state.Rejection{Code: "forbidden", Message: "a started session runs at no riskier a level than its starter's"}
 		}
 		s.Depth = parentDepth + 1
