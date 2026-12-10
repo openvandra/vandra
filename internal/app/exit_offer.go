@@ -174,7 +174,7 @@ func engineOffered(engines *apppb.Engines, p *apppb.Provider) ([]*apppb.Model, b
 		}
 		for _, m := range catalog {
 			if m.GetId() != "" {
-				list = append(list, &apppb.Model{Id: m.GetId()})
+				list = append(list, &apppb.Model{Id: m.GetId(), Resolved: m.GetResolved()})
 			}
 		}
 	} else {

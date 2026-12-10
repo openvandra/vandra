@@ -193,8 +193,8 @@ func (a *App) bridgeProvider(ctx context.Context, id string) (*apppb.Provider, e
 // caller outside one: this Node's own agent, or another Node's over the
 // Network.
 func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session string, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	turn.Model = a.pickedName(ctx, p, session, turn.GetModel())
 	if session != "" {
-		turn.Model = a.pickedName(ctx, session, turn.GetModel())
 		if err := a.pickedEffort(ctx, session, turn); err != nil {
 			return err
 		}
