@@ -140,7 +140,7 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			return nil, err
 		}
 	default:
-		return nil, invalid("no tool " + m.GetTool())
+		return nil, invalid(NoTool(m.GetTool()))
 	}
 	b, err := json.Marshal(out)
 	if err != nil {

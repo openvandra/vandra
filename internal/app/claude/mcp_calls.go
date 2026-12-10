@@ -73,7 +73,7 @@ func (p *process) startMCPLocked(requestID string, msg mcpMessage, line []byte) 
 			found = found || tool.Name == params.Name
 		}
 		if !found {
-			failure = "no tool " + params.Name
+			failure = app.NoTool(params.Name)
 		}
 	}
 	if failure != "" {

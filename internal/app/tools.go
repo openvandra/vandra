@@ -70,7 +70,7 @@ func (o *output) Call(ctx context.Context, name string, args json.RawMessage) (s
 	}
 	run := a.toolFuncs[name]
 	if run == nil {
-		return "", errors.New("no tool " + name)
+		return "", errors.New(NoTool(name))
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
