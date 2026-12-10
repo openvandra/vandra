@@ -389,9 +389,10 @@ type App struct {
 	engineWindows exit.Windows
 	// exitAnswers are the answers this Node's agents give through bridges,
 	// kept as a requester's link drops.
-	exitAnswers exit.Answers
-	exitMu      sync.Mutex
-	exitOff     atomic.Bool
+	exitAnswers  exit.Answers
+	exitMu       sync.Mutex
+	exitToggleMu sync.Mutex
+	exitOff      atomic.Bool
 	// exitHideErrors is the lender's choice that its Exit tell borrowers
 	// a failure only in its own words.
 	exitHideErrors  atomic.Bool

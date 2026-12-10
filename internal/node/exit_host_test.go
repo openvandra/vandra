@@ -333,3 +333,119 @@ func TestHostedExitRunDoesNotInheritCommandTx(t *testing.T) {
 		t.Fatal("hostedExit.run did not call providers")
 	}
 }
+
+// Turning Exits off while the hosted child keeps failing and restarting must
+// not deadlock when the runner refreshes providers through State.Update.
+func TestExitSetParticipationOffDoesNotDeadlockWithFailingChild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	a := app.New()
+	store, err := state.NewMemStore(state.DefaultMemLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := state.Open(ctx, state.Options{Store: store, Collections: a.Collections()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Register(srv); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ConfigureExits(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	restarted := make(chan struct{})
+	var calls int
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "keys"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h := &hostedExit{
+		dir:    dir,
+		exe:    "/nonexistent/vandra-exit",
+		relays: func() []string { return nil },
+		providers: func(rctx context.Context) ([]app.ExitProvider, error) {
+			calls++
+			if calls == 1 {
+				return a.ExitProviders(rctx)
+			}
+			if calls == 2 {
+				close(restarted)
+				// Wait until SetEnabled(false) cancels rctx and blocks on <-done,
+				// then touch State.Update as a concurrent refresh would.
+				<-rctx.Done()
+				return a.ExitProviders(context.Background())
+			}
+			return nil, rctx.Err()
+		},
+	}
+	t.Cleanup(func() { _ = h.SetEnabled(context.Background(), false) })
+	a.ExitHost = h
+
+	n1, _ := keywire.GenerateKeypair()
+	s1 := keywire.NewSigner([32]byte{8})
+	network := keywire.GenesisNetwork(s1.Public(), app.Domain)
+	kp, _ := keywire.GenerateKeypair()
+	roster, err := keywire.OpenRoster(network, keywire.MemoryRosterStore(), time.Now, app.Domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := roster.Grant(s1, keywire.Grant{Kind: keywire.GrantOwnerAdd, Signing: s1.Public(), Noise: n1.Public, Node: keywire.NodeID{1}, Name: "n"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := roster.Grant(s1, keywire.Grant{Kind: keywire.GrantMember, Noise: kp.Public, Name: "dev", Expires: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	net, err := keywire.New(keywire.Config{
+		Domain: app.Domain, App: "vandra", Network: network, Keypair: n1, Signer: s1, Roster: roster,
+		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{srv.Extension()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = net.Close() }()
+	hs := httptest.NewServer(net)
+	defer hs.Close()
+	if err := roster.Grant(s1, keywire.Grant{Kind: keywire.GrantNode, Noise: n1.Public, Name: "n", Endpoints: []string{"ws" + strings.TrimPrefix(hs.URL, "http")}}); err != nil {
+		t.Fatal(err)
+	}
+	devStore, err := state.NewMemStore(state.DefaultMemLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	devState, err := state.Open(ctx, state.Options{Store: devStore})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := keywire.New(keywire.Config{
+		Domain: app.Domain, App: "vandra", Network: network, Keypair: kp, Roster: roster,
+		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{devState.Extension()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dev.Close() }()
+	cl, err := state.NewClient(state.ForPeer(dev, n1.Public), state.ClientOptions{RequestTimeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for !dev.Connected(n1.Public) {
+		if ctx.Err() != nil {
+			t.Fatal("device did not connect")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	on, _ := proto.Marshal(&apppb.SetExitParticipation{Off: false})
+	if _, err := cl.CommandResult(ctx, [16]byte{1}, "exit.setParticipation", on); err != nil {
+		t.Fatalf("enable exit: %v", err)
+	}
+	select {
+	case <-restarted:
+	case <-ctx.Done():
+		t.Fatal("hostedExit did not restart after child failure")
+	}
+	off, _ := proto.Marshal(&apppb.SetExitParticipation{Off: true})
+	if _, err := cl.CommandResult(ctx, [16]byte{2}, "exit.setParticipation", off); err != nil {
+		t.Fatalf("disable exit: %v", err)
+	}
+}

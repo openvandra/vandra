@@ -58,6 +58,8 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 	if a.exitFixed {
 		return &state.Rejection{Code: "unavailable", Message: "Exits were set when the Node started"}
 	}
+	a.exitToggleMu.Lock()
+	defer a.exitToggleMu.Unlock()
 	if a.ExitHost != nil {
 		if err := a.ExitHost.SetEnabled(WithoutTx(ctx), !off); err != nil {
 			return err

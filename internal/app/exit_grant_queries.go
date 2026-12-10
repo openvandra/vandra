@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) registerExitGrants(add func(error)) {
-	add(a.srv.Handle("exit.setParticipation", resultCommand(exitParticipationSetter{a}.Query), state.Members))
+	add(a.srv.HandleUnlocked("exit.setParticipation", unlockedCommand(exitParticipationSetter{a}.Query), state.Members))
 	add(a.srv.Handle("exit.setErrors", resultCommand(exitErrorsSetter{a}.Query), state.Members))
 	for _, name := range []string{"exit.offer", "exit.revoke", "exit.setExpiry"} {
 		add(a.srv.Handle(name, resultCommand(exitGrantQuery{a, name}.Query), state.Members))
