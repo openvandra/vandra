@@ -29,7 +29,7 @@ func (a *App) recordExitUsage(id string, usage *apppb.BridgeUsage) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), endTimeout)
 	defer cancel()
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		row, err := loadExitUsage(tx, id)
 		if err != nil {
 			return err
@@ -63,7 +63,7 @@ func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr 
 	if stateName == "" {
 		return
 	}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := a.update(ctx, func(tx state.Tx) error {
 		row, err := loadExitUsage(tx, e.Id)
 		if err != nil {
 			return err
@@ -99,7 +99,7 @@ type exitRow struct {
 
 func (a *App) exitRows(ctx context.Context) ([]exitRow, error) {
 	var out []exitRow
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		list, err := ids(tx, exits)
 		if err != nil {
 			return err

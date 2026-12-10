@@ -152,7 +152,7 @@ func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(),
 	}()
 	var e *apppb.Exit
 	var addresses []string
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
+	err = a.update(ctx, func(tx state.Tx) error {
 		var err error
 		e, err = loadExit(tx, id)
 		if err != nil {

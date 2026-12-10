@@ -13,7 +13,7 @@ import (
 
 func (b exitAdapter) Resolve(ctx context.Context, agent, id string) (*bridge.Provider, error) {
 	var p *Provider
-	err := b.a.srv.Update(ctx, func(tx state.Tx) error {
+	err := b.a.update(ctx, func(tx state.Tx) error {
 		stored, err := loadProvider(tx, id)
 		if isNotFound(err) {
 			return &state.Rejection{Code: "refused", Message: "the provider is gone"}
@@ -43,7 +43,7 @@ func (b exitAdapter) Stored(ctx context.Context) []*apppb.Provider {
 }
 func (b exitAdapter) Models(ctx context.Context) map[string][]*apppb.Model {
 	models := make(map[string][]*apppb.Model)
-	err := b.a.srv.Update(ctx, func(tx state.Tx) error {
+	err := b.a.update(ctx, func(tx state.Tx) error {
 		b.a.mu.Lock()
 		source := maps.Clone(b.a.models)
 		providers := maps.Clone(b.a.ownProviders)
@@ -78,7 +78,7 @@ func (b exitAdapter) BridgeLimits(agent string, p *bridge.Provider) func(context
 }
 func (b exitAdapter) Plans(ctx context.Context, ids []string) []*apppb.ProviderLimits {
 	var out []*apppb.ProviderLimits
-	_ = b.a.srv.Update(ctx, func(tx state.Tx) error {
+	_ = b.a.update(ctx, func(tx state.Tx) error {
 		for _, id := range ids {
 			row := &apppb.ProviderLimits{}
 			data, ok, err := tx.Get(limits, id)
@@ -101,7 +101,7 @@ func (b exitAdapter) AnswersBridges(ctx context.Context, agent string) (bool, bo
 // and whether its own sign-in can answer them: not while it is signed out
 // or its own configuration is off.
 func (a *App) answersBridges(ctx context.Context, agent string) (allowed, own bool) {
-	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+	_ = a.update(ctx, func(tx state.Tx) error {
 		if mayUse(tx, agent, apppb.AgentUse_AGENT_USE_BRIDGE) != nil {
 			return nil
 		}

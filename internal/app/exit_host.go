@@ -171,7 +171,7 @@ func (a *App) exitLendingLoop(ctx context.Context, collection string) {
 
 func (a *App) ExitPolicy(ctx context.Context) []exit.LendingPolicy {
 	rows := make([]exit.LendingPolicy, 0, 2)
-	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+	_ = a.update(ctx, func(tx state.Tx) error {
 		for _, id := range []string{"claude", "codex"} {
 			p := exit.LendingPolicy{Agent: id}
 			if a.agent(id) != nil {

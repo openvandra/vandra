@@ -58,7 +58,7 @@ func (a *App) cachedExitEngines(ctx context.Context, id string) *apppb.Engines {
 	}
 	var e *apppb.Exit
 	var rec *apppb.ExitEngines
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := a.update(ctx, func(tx state.Tx) error {
 		var err error
 		if e, err = loadExit(tx, id); err != nil {
 			return err
@@ -176,7 +176,7 @@ func (a *App) claimExitListing(ctx context.Context, id string) bool {
 	}
 	nudged := a.exitEntry(id).nudged
 	claimed := false
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.update(ctx, func(tx state.Tx) error {
 		e, err := loadExit(tx, id)
 		if err != nil || e.Removed {
 			return err
@@ -211,7 +211,7 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, exitListTimeout)
 	defer cancel()
 	var e *apppb.Exit
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err }); err != nil {
+	if err := a.update(ctx, func(tx state.Tx) error { var err error; e, err = loadExit(tx, id); return err }); err != nil {
 		return err
 	}
 	if e.Removed {
@@ -259,7 +259,7 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) error {
 // keepExitOffer keeps engines as Exit id listed them when asked, unless
 // a listing asked for later is kept already.
 func (a *App) keepExitOffer(ctx context.Context, id string, engines *apppb.Engines, asked time.Time) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.update(ctx, func(tx state.Tx) error {
 		if e, err := loadExit(tx, id); err != nil || e.Removed {
 			return err
 		}

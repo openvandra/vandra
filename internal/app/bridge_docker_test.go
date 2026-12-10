@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -233,7 +234,7 @@ func TestBridgeDevice(t *testing.T) {
 		}
 		for _, secret := range strings.Split(os.Getenv("BRIDGE_SECRETS"), ",") {
 			if secret != "" && bytes.Contains(b, []byte(secret)) {
-				t.Fatal("bridges.engines shows a secret")
+				t.Fatal("bridge.engines shows a secret")
 			}
 		}
 		got := &apppb.Engines{}
@@ -247,7 +248,9 @@ func TestBridgeDevice(t *testing.T) {
 		fmt.Println("bridge: engines", string(line))
 	case "bridge":
 		args, _ := proto.Marshal(&apppb.OpenBridge{Node: os.Getenv("BRIDGE_NODE"), Engine: os.Getenv("BRIDGE_ENGINE"), EngineProvider: os.Getenv("BRIDGE_PROVIDER")})
-		b, err := cl.CommandResult(ctx, [16]byte{1}, "bridge.open", args)
+		var cmdID [16]byte
+		_, _ = rand.Read(cmdID[:])
+		b, err := cl.CommandResult(ctx, cmdID, "bridge.open", args)
 		if err != nil {
 			fmt.Println("bridge: error", err)
 			return

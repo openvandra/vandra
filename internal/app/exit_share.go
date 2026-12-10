@@ -36,7 +36,7 @@ func (a *App) renewExitShare(ctx context.Context, cl *state.Client, connected *a
 	if err != nil || !sameExitShare(held, renewed, kp.Public) || renewed.Expires.Equal(held.Expires) {
 		return
 	}
-	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+	_ = a.update(ctx, func(tx state.Tx) error {
 		e, err := loadExit(tx, connected.Id)
 		if err != nil {
 			return err
