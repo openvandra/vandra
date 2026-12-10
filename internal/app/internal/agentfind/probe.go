@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 )
 
 // versionPattern finds a version in what a program says, such as
@@ -50,7 +52,7 @@ func (f *Finder) version(ctx context.Context, r resolved) string {
 		return ""
 	}
 	defer func() { <-f.probes }()
-	out, err := bounded(ctx, launch(r, "--version"), true, f.probeTimeout, ProbeOutput)
+	out, err := agentprocess.Bounded(ctx, launch(r, "--version"), true, f.probeTimeout, ProbeOutput)
 	if ctx.Err() != nil {
 		return ""
 	}
@@ -73,7 +75,7 @@ func VersionOutput(ctx context.Context, path string) string {
 	cmd := exec.Command(path, "--version")
 	cmd.Env = withPath(filepath.Dir(path))
 	cmd.Dir = neutralDir()
-	out, err := bounded(ctx, cmd, true, ProbeTimeout, ProbeOutput)
+	out, err := agentprocess.Bounded(ctx, cmd, true, ProbeTimeout, ProbeOutput)
 	if err != nil {
 		return ""
 	}

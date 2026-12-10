@@ -14,6 +14,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
 	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
 	"github.com/Bowl42/vandra/internal/app/internal/agentops"
+	"github.com/Bowl42/vandra/internal/app/internal/netroute"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -506,11 +507,42 @@ func TestAnInstallationIsCalledUpdatableOnlyWhereAnUpdateCanRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []bool
+	var why []string
 	for _, c := range row.GetCandidates() {
 		got = append(got, c.GetUpdatable())
+		why = append(why, c.GetUpdateProblem())
 	}
 	if !slices.Equal(got, []bool{true, false, false}) {
 		t.Fatalf("updatable %v", got)
+	}
+	// Where it cannot, the person is told why.
+	if !slices.Equal(why, []string{"", "it is installed where this Node's user cannot write", "it updates itself"}) {
+		t.Fatalf("why not %q", why)
+	}
+}
+
+// An installer that fails says why in its own words: "exit status 1"
+// alone tells the person nothing.
+func TestAFailedInstallerSaysWhatItPrintedLast(t *testing.T) {
+	f, _, _ := newInstalling(t, "echo 'fetching'; echo; echo 'npm error code ETARGET' >&2; echo 'npm error notarget No matching version found for alpha@2.0.0.' >&2; exit 1")
+	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.manage("agent.install", member, &apppb.InstallAgent{OperationId: op1, Agent: "alpha", ExpectedRevision: 1, Method: apppb.InstallMethod_INSTALL_METHOD_NPM}); err != nil {
+		t.Fatal(err)
+	}
+	e := f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_FAILED).GetError()
+	if e.GetCode() != "exited" || !strings.HasSuffix(e.GetMessage(), ": fetching · npm error code ETARGET · npm error notarget No matching version found for alpha@2.0.0.") {
+		t.Fatalf("failed as %v", e)
+	}
+}
+
+func TestAnUpdateThatChangedNothingSaysSo(t *testing.T) {
+	before := &apppb.AgentInstallation{Id: alphaInst, Path: "/opt/bin/alpha", Version: "1.0.0"}
+	op := &apppb.AgentOperation{Action: apppb.AgentAction_AGENT_ACTION_UPDATE, Version: "1.2.0"}
+	obs := []agentfind.Observation{{Installation: &apppb.AgentInstallation{Id: alphaInst, Path: "/opt/bin/alpha", Version: "1.0.0"}}}
+	if got := notInstalled(op, before, obs, "up to date"); got != "the installer ended, but /opt/bin/alpha is still 1.0.0, not 1.2.0; the installer said: up to date" {
+		t.Fatalf("said %q", got)
 	}
 }
 
@@ -533,4 +565,39 @@ func TestAnUpdateReplacingTheProgramInPlaceSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_SUCCEEDED)
+}
+
+// What an installer prints, which every device reads in its log and in
+// the failure it ends with, carries no proxy login it was given, however
+// its writes split the lines.
+func TestAnInstallersOutputCarriesNoProxyLogin(t *testing.T) {
+	logs := newOperationLogs(nil)
+	l := logs.open("op", netroute.Logins([]string{"HTTPS_PROXY=http://user:s%40cret@127.0.0.1:7890"}))
+	for _, w := range []string{
+		"downloading\ncurl: (56) CONNECT failed via http://us", "er:s@cret@127.0.0.1:7890\n",
+		"Using proxy user:s@cret@127.0.0.1:7890\n",
+		// A line too long to hold, split where it would have been cut.
+		strings.Repeat("x", agentops.Chunk-5) + "user:s@c", "ret@127.0.0.1:7890\n",
+		"npm error at user:s%40cret@127.0.0.1:7890",
+	} {
+		_, _ = l.Write([]byte(w))
+	}
+	l.end()
+	page, err := logs.ReadLog(context.Background(), member, operationLogPrefix+"op", 0, 100, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all string
+	for _, e := range page.Entries {
+		all += string(e)
+	}
+	said := l.tail()
+	for _, s := range []string{all, said} {
+		if strings.Contains(s, "cret") || !strings.Contains(s, "127.0.0.1:7890") {
+			t.Fatalf("said %q", s)
+		}
+	}
+	if !strings.Contains(all, "npm error at") || !strings.Contains(all, "is left out") {
+		t.Fatalf("the long line was not left out, or the unfinished last one was lost: %q", all)
+	}
 }

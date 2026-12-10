@@ -46,6 +46,10 @@ export interface AgentLine {
   // operation is an install or update not ended.
   operation?: AgentOperation;
   status: { tone: StatusTone; label: string; busy: boolean };
+  // note says, as the Node says it, why something is not as it would
+  // be: why it cannot be updated from here, why the newest release
+  // could not be learned, or why the last install or update failed.
+  note: string;
   action?: AgentAction;
   // signIn says the agent may be signed in from here, whatever action
   // comes first.
@@ -154,6 +158,7 @@ function agentLine(config: AgentConfig, input: MachineAgentsInput): AgentLine {
     email: agent?.account?.email ?? "",
     ...(operation ? { operation } : {}),
     status: { tone: "success", label: t("agents.ready"), busy: false },
+    note: "",
     signIn: signedOut && config.enabled && !!agent?.signIn,
   };
   const installable = recipe?.methods[0];
@@ -204,8 +209,27 @@ function agentLine(config: AgentConfig, input: MachineAgentsInput): AgentLine {
     // A newer release may be what mends it, so it comes before signing in.
     if (latest && current.updatable) line.action = { kind: "update", installation: current.id };
     else if (line.signIn) line.action = { kind: "signIn" };
+    line.note = installationNote(current, latest, updateFailed && latest ? last : undefined);
   }
+  // An install that failed, while there is still nothing to run.
+  if (!current && failure && !operation) line.note = last.error?.message || "";
   return line;
+}
+
+// installationNote is why current, which runs, is not as it would be:
+// the last update failed, a newer release cannot be had from here, or
+// the newest release could not be learned.
+function installationNote(
+  current: AgentInstallation,
+  latest: string | undefined,
+  failed: AgentOperation | undefined,
+): string {
+  if (failed) return failed.error?.message || failed.error?.code || "";
+  if (latest && !current.updatable && current.updateProblem)
+    return t("agents.cannotUpdate", { why: current.updateProblem });
+  const problem = current.latest?.problem;
+  if (!problem) return "";
+  return current.latest?.version ? problem : t("agents.checkFailed", { problem });
 }
 
 // addable are the catalog's agents not added to the Node, to add.

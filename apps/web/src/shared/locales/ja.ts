@@ -727,6 +727,8 @@ export const ja = {
   "agents.off": "オフ",
   "agents.failed": "失敗しました",
   "agents.updateTo": "{version} に更新",
+  "agents.cannotUpdate": "ここからは更新できません：{why}",
+  "agents.checkFailed": "最新リリースを確認できませんでした：{problem}",
   "agents.starting": "起動中",
   "agents.update": "更新",
   "agents.install": "インストール",

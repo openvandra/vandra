@@ -112,6 +112,34 @@ var realUpdateCases = []struct {
 	{"pi", "ddddddddddddddddddddddddda", apppb.InstallMethod_INSTALL_METHOD_NPM},
 }
 
+// toNewest has agent's installation, found as method and older than the
+// newest release, updated by operation op to the newest.
+func (u *realUpdates) toNewest(agent, op string, method apppb.InstallMethod) {
+	t := u.t
+	t.Helper()
+	before := u.installation(agent)
+	t.Logf("%s: %s %v version %q target %q, newest %q", agent, before.GetPath(), before.GetMethod(), before.GetVersion(), before.GetTarget(), before.GetLatest().GetVersion())
+	if before.GetMethod() != method || !before.GetUpdatable() {
+		t.Fatalf("%s: found as %v, updatable %v", agent, before.GetMethod(), before.GetUpdatable())
+	}
+	if !before.GetLatest().GetNewer() {
+		t.Fatalf("%s: %q is not called older than the newest, %v", agent, before.GetVersion(), before.GetLatest())
+	}
+	u.update(agent, op)
+	argv := u.planned(op)
+	if method == apppb.InstallMethod_INSTALL_METHOD_NATIVE && (len(argv) == 0 || argv[0] != before.GetPath()) {
+		t.Fatalf("%s: update ran %q, not the installation's own program %s", agent, argv, before.GetPath())
+	}
+	after := u.installation(agent)
+	t.Logf("%s: updated by %q to version %q target %q", agent, argv, after.GetVersion(), after.GetTarget())
+	if after.GetId() != before.GetId() || after.GetVersion() == before.GetVersion() || after.GetLatest().GetNewer() {
+		t.Fatalf("%s: after the update %v, before %v", agent, after, before)
+	}
+	if after.GetVersion() != before.GetLatest().GetVersion() {
+		t.Fatalf("%s: updated to %q, the newest is %q", agent, after.GetVersion(), before.GetLatest().GetVersion())
+	}
+}
+
 func TestRealOlderReleasesUpdateToTheNewest(t *testing.T) {
 	u := newRealUpdates(t)
 	home, _ := os.UserHomeDir()
@@ -123,27 +151,7 @@ func TestRealOlderReleasesUpdateToTheNewest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range realUpdateCases {
-		before := u.installation(c.agent)
-		t.Logf("%s: %s %v version %q target %q, newest %q", c.agent, before.GetPath(), before.GetMethod(), before.GetVersion(), before.GetTarget(), before.GetLatest().GetVersion())
-		if before.GetMethod() != c.method || !before.GetUpdatable() {
-			t.Fatalf("%s: found as %v, updatable %v", c.agent, before.GetMethod(), before.GetUpdatable())
-		}
-		if !before.GetLatest().GetNewer() {
-			t.Fatalf("%s: %q is not called older than the newest, %v", c.agent, before.GetVersion(), before.GetLatest())
-		}
-		u.update(c.agent, c.op)
-		argv := u.planned(c.op)
-		if c.method == apppb.InstallMethod_INSTALL_METHOD_NATIVE && (len(argv) == 0 || argv[0] != before.GetPath()) {
-			t.Fatalf("%s: update ran %q, not the installation's own program %s", c.agent, argv, before.GetPath())
-		}
-		after := u.installation(c.agent)
-		t.Logf("%s: updated by %q to version %q target %q", c.agent, argv, after.GetVersion(), after.GetTarget())
-		if after.GetId() != before.GetId() || after.GetVersion() == before.GetVersion() || after.GetLatest().GetNewer() {
-			t.Fatalf("%s: after the update %v, before %v", c.agent, after, before)
-		}
-		if after.GetVersion() != before.GetLatest().GetVersion() {
-			t.Fatalf("%s: updated to %q, the newest is %q", c.agent, after.GetVersion(), before.GetLatest().GetVersion())
-		}
+		u.toNewest(c.agent, c.op, c.method)
 	}
 
 	if err := os.WriteFile(agyProgram, older, 0o755); err != nil {
@@ -165,4 +173,12 @@ func TestRealOlderReleasesUpdateToTheNewest(t *testing.T) {
 	if now == put {
 		t.Fatalf("agy-acp: the program stays %q", now)
 	}
+}
+
+// Run in a home holding only pi's managed install, an older release put
+// there by pi's own installer: it is found as pi's native method and
+// updated by its own "pi update".
+func TestRealPiManagedInstallUpdatesItself(t *testing.T) {
+	u := newRealUpdates(t)
+	u.toNewest("pi", "fffffffffffffffffffffffffa", apppb.InstallMethod_INSTALL_METHOD_NATIVE)
 }

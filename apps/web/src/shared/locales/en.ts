@@ -715,6 +715,8 @@ export const en = {
   "agents.off": "Off",
   "agents.failed": "Failed",
   "agents.updateTo": "Update to {version}",
+  "agents.cannotUpdate": "Can't update from here: {why}",
+  "agents.checkFailed": "Couldn't learn the newest release: {problem}",
   "agents.starting": "Starting",
   "agents.update": "Update",
   "agents.install": "Install",

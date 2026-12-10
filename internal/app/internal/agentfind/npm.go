@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -22,11 +23,11 @@ func (f *Finder) npmPrefix(ctx context.Context, dirs []string) string {
 	if known.fingerprint == st.Fingerprint {
 		return known.prefix
 	}
-	r := f.resolve(ctx, path, apppb.AgentFound_AGENT_FOUND_UNSPECIFIED, dirs, nil)
+	r := f.resolve(ctx, path, apppb.AgentFound_AGENT_FOUND_UNSPECIFIED, dirs, nil, nil)
 	if r.inst.Availability != apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE {
 		return ""
 	}
-	out, err := bounded(ctx, launch(r, "prefix", "-g"), false, f.probeTimeout, ProbeOutput)
+	out, err := agentprocess.Bounded(ctx, launch(r, "prefix", "-g"), false, f.probeTimeout, ProbeOutput)
 	if ctx.Err() != nil {
 		return ""
 	}

@@ -54,6 +54,11 @@ func TestRecipesRunNothingThroughAShellOrElevated(t *testing.T) {
 						t.Errorf("%s %v: %v", r.ID, m.Method, err)
 					}
 				}
+				for _, kv := range m.Env {
+					if name, _, ok := strings.Cut(kv, "="); !ok || name == "" || strings.ContainsAny(name, "\n ") {
+						t.Errorf("%s %v: env %q", r.ID, m.Method, kv)
+					}
+				}
 				if len(m.Install) == 0 {
 					t.Errorf("%s %v: no install argv", r.ID, m.Method)
 				}

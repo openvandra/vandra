@@ -10,7 +10,22 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
-RUN useradd -m u
+RUN useradd -m u && useradd -m m
+# m's home holds pi's managed install alone, apart from u's pi by npm,
+# which pi's installer would otherwise take over.
+USER m
+ENV HOME=/home/m PATH=/home/m/.local/bin:/usr/local/bin:/usr/bin:/bin
+ARG PI_MANAGED=1.7.0
+# pi's installer installs the release its installer API calls latest; it
+# is pointed at one here that calls the release before latest, and sends
+# every other request, for that release's files, on to pi's own.
+RUN set -e; curl -fsSL https://pi.dev/install.sh -o /tmp/pi.sh; \
+	PI_MANAGED="$PI_MANAGED" node -e 'require("node:http").createServer((q, s) => { \
+		if (q.url === "/latest") { s.end(JSON.stringify({ schemaVersion: 1, version: process.env.PI_MANAGED })); return; } \
+		s.writeHead(302, { location: "https://pi.dev/api/installer/releases" + q.url }).end(); \
+	}).listen(8719, "127.0.0.1")' & server=$!; sleep 1; \
+	PI_INSTALLER_API_BASE=http://127.0.0.1:8719 sh /tmp/pi.sh </dev/null >/dev/null; kill "$server"; rm /tmp/pi.sh; \
+	pi --version | grep -F "$PI_MANAGED"; ls -la "$HOME/.local/bin" "$HOME/.pi/agent"
 USER u
 ENV HOME=/home/u PATH=/home/u/.local/bin:/usr/local/bin:/usr/bin:/bin
 ARG CLAUDE=2.1.330

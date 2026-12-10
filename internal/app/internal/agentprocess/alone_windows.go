@@ -1,15 +1,11 @@
-package agentfind
+package agentprocess
 
-import (
-	"os/exec"
-
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-)
+import "os/exec"
 
 // startAlone starts cmd in a job of its own; kill stops it with all it
 // started.
 func startAlone(cmd *exec.Cmd) (kill func(), err error) {
-	tree, err := agentprocess.Start(cmd)
+	tree, err := Start(cmd)
 	if err != nil {
 		return nil, err
 	}

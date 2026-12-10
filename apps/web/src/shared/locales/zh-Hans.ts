@@ -706,6 +706,8 @@ export const zhHans = {
   "agents.off": "关闭",
   "agents.failed": "失败",
   "agents.updateTo": "更新至 {version}",
+  "agents.cannotUpdate": "无法从这里更新：{why}",
+  "agents.checkFailed": "未能获取最新版本：{problem}",
   "agents.starting": "启动中",
   "agents.update": "更新",
   "agents.install": "安装",

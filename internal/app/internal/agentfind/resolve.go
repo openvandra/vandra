@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -32,8 +34,9 @@ type resolved struct {
 // resolve says what the program at path is: what it resolves to past
 // links and shims, what it needs to run, how it was installed and whether
 // it can be updated in place. search is where its runtime is looked for
-// after its own directory; native are Query.Native.
-func (f *Finder) resolve(ctx context.Context, path string, found apppb.AgentFound, search, native []string) resolved {
+// after its own directory; native and selects are Query.Native and
+// Query.Selects.
+func (f *Finder) resolve(ctx context.Context, path string, found apppb.AgentFound, search, native, selects []string) resolved {
 	inst := &apppb.AgentInstallation{Id: f.installationID(path), Path: path, Found: found}
 	r := resolved{inst: inst}
 	st := f.stamp(path)
@@ -93,7 +96,25 @@ func (f *Finder) resolve(ctx context.Context, path string, found apppb.AgentFoun
 		}
 	}
 	f.method(inst, native)
+	if inst.Method == apppb.InstallMethod_INSTALL_METHOD_NATIVE {
+		r.fingerprint += selected(inst.Target, selects)
+	}
 	return r
+}
+
+// selected stamps the files selects name beside target, for its
+// fingerprint: each by its size and time, or as missing.
+func selected(target string, selects []string) string {
+	var b strings.Builder
+	for _, rel := range selects {
+		p := filepath.Join(filepath.Dir(target), filepath.FromSlash(rel))
+		if info, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, " %s %d %d", p, info.Size(), info.ModTime().UnixNano())
+		} else {
+			b.WriteString(" " + p + " -")
+		}
+	}
+	return b.String()
 }
 
 // stampFile stamps a file a shim runs, which need not have the extension
@@ -238,13 +259,31 @@ func (f *Finder) nativePrefix(inst *apppb.AgentInstallation, native []string) st
 			pattern = filepath.Join(f.home, pattern[2:])
 		}
 		pattern = filepath.Clean(pattern)
-		for _, p := range []string{inst.Path, inst.Target} {
-			if ok, err := filepath.Match(f.fold(pattern), f.fold(filepath.Clean(p))); err == nil && ok {
-				return filepath.Dir(pattern)
+		for _, pat := range resolvedPatterns(pattern) {
+			for _, p := range []string{inst.Path, inst.Target} {
+				if ok, err := filepath.Match(f.fold(pat), f.fold(filepath.Clean(p))); err == nil && ok {
+					return filepath.Dir(pat)
+				}
 			}
 		}
 	}
 	return ""
+}
+
+// resolvedPatterns are pattern, and pattern with its directory's links
+// resolved, as a target's are: a home reached through a link, such as
+// macOS's /var under /private, still matches the target a link in it
+// leads to.
+func resolvedPatterns(pattern string) []string {
+	dir := filepath.Dir(pattern)
+	if strings.ContainsAny(dir, "*?[") {
+		return []string{pattern}
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || real == dir {
+		return []string{pattern}
+	}
+	return []string{pattern, filepath.Join(real, filepath.Base(pattern))}
 }
 
 // brewRoom is the Homebrew directory, Cellar or Caskroom, a target is

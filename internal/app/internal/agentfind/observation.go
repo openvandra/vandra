@@ -47,6 +47,11 @@ type Query struct {
 	// as "~/.local/share/claude/versions/*". A program found at one, or
 	// resolving to one, was installed natively; no other is.
 	Native []string
+	// Selects are files that choose what a native program runs, relative
+	// to its directory with "/" between names, such as the release a
+	// launcher reads it should run: a change to one is a change to the
+	// program, as a change to the program's own file is.
+	Selects []string
 }
 
 // Observation is one program found for an agent.

@@ -164,16 +164,27 @@ func TestALoginShellsPathIsSearched(t *testing.T) {
 	script(t, filepath.Join(bin, "fake-agent"), "echo 3.0.0")
 	shell := filepath.Join(tmp, "shell")
 	// Startup files that print, would wait on a terminal if they had one,
-	// and a path never run as code.
-	script(t, shell, `if (: </dev/tty) 2>/dev/null; then sleep 30; fi; read line; echo "welcome $(date)"; echo `+loginMark+`; echo '`+bin+`:relative:$(touch `+tmp+`/ran)'; echo `+loginMark)
+	// and set a path never run as code and the proxy the user's terminal
+	// takes; the script asked is run as a shell runs "-c".
+	script(t, shell, `if (: </dev/tty) 2>/dev/null; then sleep 30; fi; read line; echo "welcome $(date)"; `+
+		`PATH='`+bin+`:relative:$(touch `+tmp+`/ran):/usr/bin:/bin' https_proxy=http://127.0.0.1:7890 exec /bin/sh -c "$4"`)
 	f, _ := testFinder(t, nil, shell)
 	f.loginTimeout = LoginTimeout
+	// Asked for a caller that gave up, it is asked again by the next.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if env := f.LoginEnv(cancelled); env != nil {
+		t.Fatalf("login env for a caller that gave up: %v", env)
+	}
 	obs := find(t, f, Query{Names: []string{"fake-agent"}})
 	if len(obs) != 1 || obs[0].Installation.Found != apppb.AgentFound_AGENT_FOUND_LOGIN_PATH {
 		t.Fatalf("found %v", obs)
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "ran")); err == nil {
 		t.Fatal("the path was run")
+	}
+	if env := f.LoginEnv(context.Background()); len(env) != 1 || env["https_proxy"] != "http://127.0.0.1:7890" {
+		t.Fatalf("login env %v", env)
 	}
 }
 
@@ -316,5 +327,63 @@ func TestLocateOnlyDoesNotRunTheDiscoveredProgram(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("ran discovered executable: %v", err)
+	}
+}
+
+// A native installer may link its program from a directory on the search
+// path to its own, in a home reached through a link: the program is still
+// called native.
+func TestANativeTargetUnderALinkedHomeIsNative(t *testing.T) {
+	f, home := testFinder(t, nil, "")
+	realHome := t.TempDir()
+	if err := os.Remove(home); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realHome, home); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(home, ".fake", "bin", "fake-agent")
+	script(t, launcher, "echo 1.8.0")
+	link := filepath.Join(home, ".local", "bin", "fake-agent")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(launcher, link); err != nil {
+		t.Fatal(err)
+	}
+	inst := find(t, f, Query{Names: []string{"fake-agent"}, Dirs: []string{filepath.Dir(link)}, Native: []string{"~/.fake/bin/fake-agent"}})[0].Installation
+	if inst.Method != apppb.InstallMethod_INSTALL_METHOD_NATIVE {
+		t.Fatalf("method %v, target %s", inst.Method, inst.Target)
+	}
+}
+
+// A native launcher that runs the release a file beside it names is
+// asked its version again once that file changes, as by an update that
+// leaves the launcher as it was.
+func TestANativeLauncherIsAskedAgainWhenWhatItRunsChanges(t *testing.T) {
+	f, home := testFinder(t, nil, "")
+	current := filepath.Join(home, ".fake", "install", "current-version")
+	launcher := filepath.Join(home, ".fake", "bin", "fake-agent")
+	script(t, launcher, `cat "$(dirname "$0")/../install/current-version"`)
+	write := func(v string, at time.Time) {
+		if err := os.MkdirAll(filepath.Dir(current), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(current, []byte(v+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(current, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := Query{Names: []string{"fake-agent"}, Dirs: []string{filepath.Dir(launcher)}, Native: []string{"~/.fake/bin/fake-agent"}, Selects: []string{"../install/current-version"}}
+	now := time.Now()
+	write("1.7.0", now)
+	if v := find(t, f, q)[0].Installation.Version; v != "1.7.0" {
+		t.Fatalf("version %q", v)
+	}
+	write("1.8.0", now.Add(time.Second))
+	if v := find(t, f, q)[0].Installation.Version; v != "1.8.0" {
+		t.Fatalf("after the update, version %q", v)
 	}
 }

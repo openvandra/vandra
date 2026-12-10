@@ -1,6 +1,6 @@
 //go:build !windows
 
-package agentfind
+package agentprocess
 
 import (
 	"os/exec"

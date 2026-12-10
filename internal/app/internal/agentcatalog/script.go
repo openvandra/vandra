@@ -62,6 +62,7 @@ func download(ctx context.Context, client *http.Client, raw string, hosts []stri
 	c := http.Client{Timeout: ScriptTimeout}
 	if client != nil {
 		c = *client
+		c.Timeout = ScriptTimeout
 	}
 	c.Jar = nil
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {

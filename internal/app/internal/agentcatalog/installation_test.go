@@ -67,9 +67,20 @@ func TestRecipeNativePatterns(t *testing.T) {
 	if got := codexWin.Native("windows", "/home/u", env); len(got) != 1 || got[0] != filepath.Join("/localappdata", "Programs", "OpenAI", "Codex", "bin", "codex.exe") {
 		t.Fatalf("windows codex native = %q", got)
 	}
+	// pi's link may be in any of several directories; what it leads to
+	// is matched, and never searched, so pi is not found twice.
 	pi, _ := Lookup("linux", "pi")
-	if got := pi.Native("linux", "/home/u", none); len(got) != 0 {
-		t.Fatalf("pi has no native method, got %q", got)
+	launcher := filepath.Join("/home/u", ".pi", "agent", "bin", "pi")
+	if got := pi.Native("linux", "/home/u", none); len(got) != 1 || got[0] != launcher {
+		t.Fatalf("linux pi native = %q", got)
+	}
+	for _, d := range pi.Dirs("linux", "/home/u", none) {
+		if d == filepath.Dir(launcher) {
+			t.Fatalf("pi's launcher directory is searched: %q", d)
+		}
+	}
+	if piWin, _ := Lookup("windows", "pi"); piWin.Native("windows", "/home/u", env) != nil {
+		t.Fatal("pi's managed install is not on Windows")
 	}
 }
 

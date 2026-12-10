@@ -85,6 +85,55 @@ describe("machineAgents", () => {
     expect(line({ newer: true, updatable: false }).action).toBeUndefined();
   });
 
+  it("says why an update is not offered or failed, as the Node says it", () => {
+    const one = (
+      over: Record<string, unknown>,
+      operations: MachineAgentsInput["operations"] = [],
+    ) =>
+      machineAgents(
+        input({
+          installations: new Map([
+            [
+              "alpha",
+              create(AgentInstallationsSchema, {
+                candidates: [
+                  create(AgentInstallationSchema, {
+                    id: "aaaaaaaaaaaaaaaa",
+                    method: InstallMethod.NPM,
+                    availability: AgentAvailability.AVAILABLE,
+                    version: "1.0.0",
+                    ...over,
+                  }),
+                ],
+              }),
+            ],
+          ]),
+          operations,
+        }),
+      )[0]!;
+    const blocked = one({
+      latest: { version: "1.1.0", newer: true },
+      updateProblem: "it is installed where this Node's user cannot write",
+    });
+    expect(blocked.action).toBeUndefined();
+    expect(blocked.note).toContain("it is installed where this Node's user cannot write");
+    const unchecked = one({ latest: { problem: "registry.npmjs.org did not answer" } });
+    expect(unchecked.note).toContain("registry.npmjs.org did not answer");
+    expect(unchecked.latest).toBeUndefined();
+    const failed = create(AgentOperationSchema, {
+      id: "op",
+      agent: "alpha",
+      action: AgentAction.UPDATE,
+      phase: AgentPhase.FAILED,
+      createdMs: 1n,
+      error: { code: "exited", message: "exit status 1: npm error code ETARGET" },
+    });
+    const updatable = { updatable: true, latest: { version: "1.1.0", newer: true } };
+    expect(one(updatable, [failed]).note).toBe("exit status 1: npm error code ETARGET");
+    // Once nothing newer is offered, an old failure is not said.
+    expect(one({ latest: { version: "1.0.0", newer: false } }, [failed]).note).toBe("");
+  });
+
   it("keeps signing in reachable beside an update", () => {
     const signedOut = create(AgentSchema, {
       id: "alpha",

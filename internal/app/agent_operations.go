@@ -16,6 +16,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
 	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
 	"github.com/Bowl42/vandra/internal/app/internal/agentops"
+	"github.com/Bowl42/vandra/internal/app/internal/netroute"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -37,6 +38,8 @@ type plannedOperation struct {
 	Version string
 	// Cleanup, if set, removes what planning left, once it has run.
 	Cleanup func()
+	// Notes say what planning chose and why, for the operation's log.
+	Notes []string
 }
 
 // planner plans op's installer for recipe's method, run in dir: for an
@@ -427,8 +430,12 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	if !m.move(context.WithoutCancel(ctx), op, apppb.AgentPhase_AGENT_PHASE_RUNNING, "", "") {
 		return
 	}
-	out := m.logs.open(op.GetId())
+	out := m.logs.open(op.GetId(), netroute.Logins(plan.Spec.Env))
+	for _, note := range plan.Notes {
+		_, _ = out.Write([]byte("Vandra: " + note + "\n"))
+	}
 	err = agentops.Run(ctx, plan.Spec, out)
+	out.end()
 	if err != nil {
 		var f *agentops.Failure
 		code, msg := "exited", err.Error()
@@ -437,6 +444,11 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		}
 		if code == "exited" && out.denied() {
 			code, msg = "prefix_not_writable", "its usual place is not writable by this Node's user"
+		}
+		// What the installer said last says why, as "exit status 1"
+		// does not.
+		if said := out.tail(); said != "" && (code == "exited" || code == "timeout") {
+			msg += ": " + said
 		}
 		fail(code, msg)
 		return
@@ -448,7 +460,7 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	verify := context.WithoutCancel(ctx)
 	obs, err := m.find(verify, m.query(c))
 	if err != nil || !installed(op, before, obs) {
-		m.move(verify, op, apppb.AgentPhase_AGENT_PHASE_FAILED, "not_found", "the installer ended, but no new program of the agent was found")
+		m.move(verify, op, apppb.AgentPhase_AGENT_PHASE_FAILED, "not_found", notInstalled(op, before.Installation, obs, out.tail()))
 		return
 	}
 	done()
@@ -563,6 +575,30 @@ func (a *App) taskedOf(ctx context.Context, agent string) int {
 		return nil
 	})
 	return n
+}
+
+// notInstalled says why obs, found after op's installer ended, hold
+// nothing it installed, with the last the installer said.
+func notInstalled(op *apppb.AgentOperation, before *apppb.AgentInstallation, obs []agentfind.Observation, said string) string {
+	msg := "the installer ended, but no program of the agent was found"
+	if op.GetAction() == apppb.AgentAction_AGENT_ACTION_UPDATE {
+		msg = "the installer ended, but " + before.GetPath() + " is gone"
+		for _, o := range obs {
+			if o.Installation.GetId() != before.GetId() {
+				continue
+			}
+			v := o.Installation.GetVersion()
+			msg = "the installer ended, but " + before.GetPath() + " is still " + v
+			if op.GetVersion() != "" && op.GetVersion() != "latest" && op.GetVersion() != v {
+				msg += ", not " + op.GetVersion()
+			}
+			break
+		}
+	}
+	if said != "" {
+		msg += "; the installer said: " + said
+	}
+	return msg
 }
 
 // installed says obs, found after op's installer ended, hold what it

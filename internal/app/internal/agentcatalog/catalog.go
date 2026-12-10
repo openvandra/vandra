@@ -103,6 +103,19 @@ var recipes = []Recipe{
 			// updated by this one: it needs installing again.
 			ignoreScripts(npmMethod("@earendil-works/pi-coding-agent", unix, "~/.local", piNode, needNPM)),
 			ignoreScripts(npmMethod("@earendil-works/pi-coding-agent", windows, "", piNode, needNPM)),
+			// Its installer's managed install, on macOS and Linux only,
+			// keeps pinned releases under ~/.pi/agent/install behind the
+			// launcher ~/.pi/agent/bin/pi; "pi update" updates it, with
+			// "npm ci" from the registry the user's npm uses. Without a
+			// terminal the installer asks nothing, but would ask to install
+			// Node.js, so it needs one already.
+			{
+				Method: native, Platforms: unix,
+				Script: "https://pi.dev/install.sh", ScriptHosts: piHosts,
+				Install: shScript, Update: selfUpdate,
+				Requires: []Requirement{piNode, needNPM}, Registry: "@earendil-works/pi-coding-agent",
+				Latest: piLatest,
+			},
 		},
 	},
 	{
@@ -187,6 +200,11 @@ var (
 	piNode    = Requirement{Program: "node", Min: "22.19.0"}
 	ompBun    = Requirement{Program: "bun", Min: "1.4.4"}
 
+	piHosts = []string{"pi.dev"}
+	// The release pi.dev/install.sh installs; public, asked without
+	// credentials.
+	piLatest = Source{Kind: SourceManifest, URL: "https://pi.dev/api/installer/releases/latest"}
+
 	claudeHosts = []string{"claude.ai", "downloads.claude.ai"}
 	// The version file claude.ai/install.sh reads at line 149 (its base
 	// at line 38), as claude.ai/install.ps1 does at line 30 (base at line
@@ -239,7 +257,7 @@ var (
 func npmMethod(pkg string, platforms []string, userPrefix string, requires ...Requirement) Method {
 	m := Method{
 		Method: npm, Platforms: platforms, Package: pkg, Requires: requires,
-		Install: npmInstall, Update: npmUpdate,
+		Install: npmInstall, Update: npmUpdate, Registry: pkg,
 		Latest: Source{Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/" + pkg + "/dist-tags", Channel: "latest"},
 	}
 	if userPrefix != "" {

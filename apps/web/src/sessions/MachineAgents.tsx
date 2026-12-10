@@ -262,7 +262,9 @@ function AgentRow({
   // The account, or else what stands in the agent's way.
   const said =
     line.account ||
-    (line.status.tone === "destructive" || line.status.tone === "neutral" ? line.status.label : "");
+    (line.status.tone === "destructive" || line.status.tone === "neutral"
+      ? line.status.label
+      : line.note);
   // A phone's second line: under a progress bar, the version alone.
   const phoneSaid = operation ? "" : said;
   const versioned = !!(line.version || line.latest);
@@ -539,6 +541,7 @@ function AgentDetail({
           Boolean,
         )}
       />
+      {line.note && <p className="order-last basis-full px-2 break-words">{line.note}</p>}
       <span className="ms-auto flex items-center gap-2">
         <label htmlFor={`agent-on-${line.id}`}>{t("agents.on")}</label>
         <Switch

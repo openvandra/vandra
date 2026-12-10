@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -31,7 +32,7 @@ func (f *Finder) resolveVolta(ctx context.Context, r resolved, search, native []
 		return r
 	}
 	// The shim's own directory holds the node Volta pinned, as a shim.
-	inner := f.resolve(ctx, real, inst.Found, append([]string{filepath.Dir(inst.Path)}, search...), native)
+	inner := f.resolve(ctx, real, inst.Found, append([]string{filepath.Dir(inst.Path)}, search...), native, nil)
 	inst.Target, inst.Runtime = inner.inst.Target, inner.inst.Runtime
 	inst.Availability, inst.Problem = inner.inst.Availability, inner.inst.Problem
 	inst.Method, inst.Prefix = apppb.InstallMethod_INSTALL_METHOD_VOLTA, f.voltaHome()
@@ -64,9 +65,9 @@ func (f *Finder) voltaWhich(ctx context.Context, name string, search []string) s
 		return ""
 	}
 	defer func() { <-f.probes }()
-	r := f.resolve(ctx, volta, apppb.AgentFound_AGENT_FOUND_UNSPECIFIED, search, nil)
+	r := f.resolve(ctx, volta, apppb.AgentFound_AGENT_FOUND_UNSPECIFIED, search, nil, nil)
 	// Asked from a neutral directory, so no project's pins apply.
-	out, err := bounded(ctx, launch(r, "which", name), false, f.probeTimeout, ProbeOutput)
+	out, err := agentprocess.Bounded(ctx, launch(r, "which", name), false, f.probeTimeout, ProbeOutput)
 	if ctx.Err() != nil {
 		return ""
 	}

@@ -32,6 +32,19 @@ func TestInstallerOutputComesWithoutTerminalControls(t *testing.T) {
 	}
 }
 
+// A vendor's installer that asks on /dev/tty would wait for an answer
+// forever under a Node started from a terminal.
+func TestInstallerHasNoTerminalToAskOn(t *testing.T) {
+	var out bytes.Buffer
+	err := run(context.Background(), Spec{Argv: []string{"/bin/sh", "-c", `if ( : <>/dev/tty ) 2>/dev/null; then echo tty; else echo none; fi`}, Dir: t.TempDir()}, &out, time.Minute, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "none\n" {
+		t.Fatalf("output %q", got)
+	}
+}
+
 func TestInstallerRunsWithTheEnvironmentGivenAlone(t *testing.T) {
 	t.Setenv("VANDRA_TEST_SECRET", "x")
 	var out bytes.Buffer

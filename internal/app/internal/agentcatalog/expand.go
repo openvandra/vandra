@@ -41,6 +41,12 @@ func (m Method) InstallArgv(v Vars) ([]string, error) {
 	return Expand(argv, v)
 }
 
+// TakesVersion says m's installer is given the release to install, which
+// it otherwise chooses itself.
+func (m Method) TakesVersion() bool {
+	return Names(m.Install, "{version}") || Names(m.Update, "{version}") || Names(m.VersionArgs, "{version}")
+}
+
 // UpdateArgv is the argv that updates an installation of m's agent in
 // place; nil when the program updates itself with no command to ask it.
 func (m Method) UpdateArgv(v Vars) ([]string, error) {

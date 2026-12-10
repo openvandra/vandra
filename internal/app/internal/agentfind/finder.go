@@ -29,8 +29,10 @@ type Finder struct {
 
 	probes chan struct{}
 
-	loginOnce sync.Once
-	login     []string
+	loginMu    sync.Mutex
+	loginAsked bool
+	login      []string
+	loginEnv   map[string]string
 
 	mu        sync.Mutex
 	npm       npmPrefix

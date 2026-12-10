@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -102,7 +103,7 @@ func (m *manager) look(ctx context.Context, configs []*apppb.AgentConfig) map[st
 	}
 	for _, r := range m.catalog {
 		if m.automatic && m.automaticRecipe(r) && !has[r.ID] {
-			queries[r.ID] = agentfind.Query{Agent: r.ID, Names: r.Names, Dirs: m.recipeDirs(r), Native: m.recipeNative(r), LocateOnly: r.LocateOnly}
+			queries[r.ID] = m.recipeQuery(r.ID, r)
 		}
 	}
 	found := map[string][]agentfind.Observation{}
@@ -146,8 +147,7 @@ func (m *manager) query(c *apppb.AgentConfig) agentfind.Query {
 			q.Names = []string{custom.GetExecutable()}
 		}
 	} else if r, ok := m.recipe(c.GetRecipe()); ok {
-		q.LocateOnly = r.LocateOnly
-		q.Names, q.Dirs, q.Native = r.Names, m.recipeDirs(r), m.recipeNative(r)
+		q = m.recipeQuery(c.GetId(), r)
 	}
 	if c.GetPath() != "" {
 		// The person's path alone, which nothing replaces.
@@ -198,6 +198,11 @@ func (m *manager) givenRows(configs []*apppb.AgentConfig) []*apppb.AgentConfig {
 		add = append(add, c)
 	}
 	return add
+}
+
+// recipeQuery is what to look for to find agent's programs as r says.
+func (m *manager) recipeQuery(agent string, r agentcatalog.Recipe) agentfind.Query {
+	return agentfind.Query{Agent: agent, Names: r.Names, Dirs: m.recipeDirs(r), Native: m.recipeNative(r), Selects: r.Selects(), LocateOnly: r.LocateOnly}
 }
 
 // recipeDirs are the directories r's programs are found in beyond the
@@ -369,7 +374,14 @@ func (m *manager) publishFound(ctx context.Context, found map[string][]agentfind
 					}
 					inst.Latest = l
 				}
-				inst.Updatable = m.updatable(recipe, inst) == nil
+				if err := m.updatable(recipe, inst); err != nil {
+					inst.UpdateProblem = err.Error()
+					if rej := (*state.Rejection)(nil); errors.As(err, &rej) {
+						inst.UpdateProblem = rej.Message
+					}
+				} else {
+					inst.Updatable = true
+				}
 				row.Candidates = append(row.Candidates, inst)
 			}
 			if err := putProto(tx, agentInstallations, id, row); err != nil {

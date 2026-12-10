@@ -3,12 +3,15 @@ package agentcatalog
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/netroute"
 )
 
 func TestFetcherAsksConditionallyAndSendsNothingAboutTheNode(t *testing.T) {
@@ -129,5 +132,34 @@ func TestFetcherReadsEachKindOfSource(t *testing.T) {
 		if got != c.want || (c.want == "") != (err != nil) {
 			t.Errorf("%q: %q, %v", c.body, got, err)
 		}
+	}
+}
+
+// A source asked through a proxy that holds the user's proxy login says
+// how it failed with the proxy's address alone.
+func TestAFailedCheckNeverSaysTheProxyLogin(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	f := &Fetcher{Net: &netroute.Detector{
+		Getenv: func(k string) string {
+			if k == "HTTPS_PROXY" {
+				return "http://user:secret@" + addr
+			}
+			return ""
+		},
+		// The proxy answered when found, and is gone by the request.
+		Dial: func(context.Context, string, string) (net.Conn, error) {
+			c, s := net.Pipe()
+			_ = s.Close()
+			return c, nil
+		},
+	}}
+	got := f.Check(context.Background(), Source{Kind: SourceNPM, URL: "https://registry.npmjs.org/-/package/agent/dist-tags", Channel: "latest"}, "1.0.0")
+	if got.Problem == "" || strings.Contains(got.Problem, "secret") || !strings.Contains(got.Problem, addr) {
+		t.Fatalf("problem %q", got.Problem)
 	}
 }

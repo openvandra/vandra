@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/netroute"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -33,9 +34,12 @@ const (
 // validators to ask again conditionally, and backs off one that fails.
 // The timing of checks is its caller's.
 type Fetcher struct {
-	// Client sends the requests; nil is a client of its own. It must not
-	// carry a cookie jar or credentials.
+	// Client sends the requests; nil is a client of its own, through
+	// Net's route. It must not carry a cookie jar or credentials.
 	Client *http.Client
+	// Net finds the route the requests take now; nil is the proxy the
+	// Node's environment sets.
+	Net *netroute.Detector
 	// GOOS and GOARCH choose a source's platform, for a URL naming
 	// "{platform}".
 	GOOS, GOARCH string
@@ -153,16 +157,20 @@ func (f *Fetcher) fetch(ctx context.Context, src Source, url, etag, modified, la
 			req.Header.Set("If-Modified-Since", modified)
 		}
 	}
-	resp, err := f.client().Do(req)
+	client, route := f.HTTPClient(ctx)
+	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", "", fmt.Errorf("asking for the newest release: %w", err)
+		if f.Net != nil {
+			f.Net.Forget()
+		}
+		return "", "", "", fmt.Errorf("asking %s for the newest release %s: %w", req.URL.Host, route, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == http.StatusNotModified && last != "":
 		return last, etag, modified, nil
 	case resp.StatusCode != http.StatusOK:
-		return "", "", "", fmt.Errorf("the release source answered %s", resp.Status)
+		return "", "", "", fmt.Errorf("%s answered %s, asked %s", req.URL.Host, resp.Status, route)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
 	if err != nil {
@@ -228,24 +236,36 @@ func parseRelease(src Source, body []byte) (string, error) {
 	return version, nil
 }
 
-func (f *Fetcher) client() *http.Client {
+// HTTPClient is the client a request to an official source is sent
+// with now, and the route it takes.
+func (f *Fetcher) HTTPClient(ctx context.Context) (*http.Client, netroute.Route) {
 	if f.Client != nil {
-		return f.Client
+		return f.Client, netroute.Route{}
 	}
-	return defaultClient
+	if f.Net == nil {
+		return defaultClient, netroute.Route{}
+	}
+	route := f.Net.Route(ctx)
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy, t.DisableKeepAlives = route.Proxy, true
+	c := *defaultClient
+	c.Transport = t
+	return &c, route
 }
 
 var defaultClient = &http.Client{
-	Timeout: FetchTimeout,
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != "https" {
-			return errors.New("the release source redirected off https")
-		}
-		if len(via) >= 5 {
-			return errors.New("the release source redirected too often")
-		}
-		return nil
-	},
+	Timeout:       FetchTimeout,
+	CheckRedirect: checkRedirect,
+}
+
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return errors.New("the release source redirected off https")
+	}
+	if len(via) >= 5 {
+		return errors.New("the release source redirected too often")
+	}
+	return nil
 }
 
 func (f *Fetcher) now() time.Time {

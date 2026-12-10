@@ -1,4 +1,4 @@
-package agentfind
+package agentprocess
 
 import (
 	"context"
@@ -9,14 +9,16 @@ import (
 )
 
 var (
-	errTimeout = errors.New("took too long")
-	errFlood   = errors.New("said too much")
+	// ErrTimeout and ErrFlood say a command Bounded ran took too long or
+	// said too much.
+	ErrTimeout = errors.New("took too long")
+	ErrFlood   = errors.New("said too much")
 )
 
-// bounded runs cmd alone, with what it starts, for at most timeout, keeping at
+// Bounded runs cmd alone, with what it starts, for at most timeout, keeping at
 // most limit bytes of its output; it is stopped once it says more. Its
 // stderr is kept with stdout only with stderr.
-func bounded(ctx context.Context, cmd *exec.Cmd, stderr bool, timeout time.Duration, limit int) ([]byte, error) {
+func Bounded(ctx context.Context, cmd *exec.Cmd, stderr bool, timeout time.Duration, limit int) ([]byte, error) {
 	out := &capped{limit: limit, over: make(chan struct{})}
 	// No input: stdin is the null device.
 	cmd.Stdin = nil
@@ -38,14 +40,14 @@ func bounded(ctx context.Context, cmd *exec.Cmd, stderr bool, timeout time.Durat
 	case <-done:
 		err = waited
 	case <-timer.C:
-		err = errTimeout
+		err = ErrTimeout
 	case <-out.over:
-		err = errFlood
+		err = ErrFlood
 	case <-ctx.Done():
 		err = ctx.Err()
 	}
 	if err == nil && out.flooded() {
-		err = errFlood
+		err = ErrFlood
 	}
 	// Stopping the tree after it ended takes what it left running too, and
 	// on Windows lets go of its job.

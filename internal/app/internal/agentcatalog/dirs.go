@@ -16,6 +16,20 @@ var (
 		"agy":     {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/agy/bin"}},
 		"omp":     {"darwin": {"~/.local/bin"}, "linux": {"~/.local/bin"}, "windows": {"$LOCALAPPDATA/omp"}},
 	}
+	// nativeTargets are where a native installer keeps the program its
+	// link on the search path leads to, for one whose link may be in any
+	// of several directories: pi's installer links the first suitable of
+	// ~/.local/bin, ~/bin and others to its launcher. They are matched,
+	// never searched, so the program is not found twice.
+	nativeTargets = map[string]map[string][]string{
+		"pi": {"darwin": {"~/.pi/agent/bin", "$PI_CODING_AGENT_DIR/bin"}, "linux": {"~/.pi/agent/bin", "$PI_CODING_AGENT_DIR/bin"}},
+	}
+	// nativeSelects are the files, beside the program a native installer
+	// keeps, that choose what it runs: pi's launcher runs the release its
+	// install's current-version names, which "pi update" rewrites.
+	nativeSelects = map[string][]string{
+		"pi": {"../install/current-version"},
+	}
 	npmDirs = map[string][]string{
 		"darwin":  {"/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.npm-global/bin"},
 		"linux":   {"/usr/local/bin", "/usr/bin", "~/.local/bin", "~/.npm-global/bin"},
@@ -59,8 +73,20 @@ func (r Recipe) Dirs(goos, home string, getenv func(string) string) []string {
 	return out
 }
 
+// NPMDirs are the directories npm's global installs put programs in on
+// goos, npm's own among them.
+func NPMDirs(goos, home string, getenv func(string) string) []string {
+	var out []string
+	for _, d := range npmDirs[goos] {
+		if d = expandDir(d, home, getenv); d != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Native are the file patterns r's native installer on goos puts its
-// programs at, for recognizing a native installation.
+// programs or their targets at, for recognizing a native installation.
 func (r Recipe) Native(goos, home string, getenv func(string) string) []string {
 	hasNative := false
 	for _, m := range r.Methods {
@@ -74,7 +100,7 @@ func (r Recipe) Native(goos, home string, getenv func(string) string) []string {
 	}
 	var out []string
 	seen := map[string]bool{}
-	for _, d := range nativeDirs[r.ID][goos] {
+	for _, d := range with(nativeDirs[r.ID][goos], nativeTargets[r.ID][goos]...) {
 		dir := expandDir(d, home, getenv)
 		if dir == "" {
 			continue
@@ -110,3 +136,7 @@ func expandDir(d, home string, getenv func(string) string) string {
 	}
 	return filepath.FromSlash(d)
 }
+
+// Selects are the files, relative to the directory of the program r's
+// native installer keeps, that choose what it runs.
+func (r Recipe) Selects() []string { return nativeSelects[r.ID] }

@@ -31,7 +31,7 @@ func (f *Finder) Find(ctx context.Context, q Query) ([]Observation, error) {
 		}
 		if key := f.key(path); !seen[key] {
 			seen[key] = true
-			found = append(found, f.resolve(ctx, path, how, search, q.Native))
+			found = append(found, f.resolve(ctx, path, how, search, q.Native, q.Selects))
 		}
 		return true
 	}
@@ -67,7 +67,7 @@ func (f *Finder) Observe(ctx context.Context, q Query) (Observation, error) {
 	if err := f.validPath(q.Chosen); err != nil {
 		return Observation{}, err
 	}
-	r := f.resolve(ctx, q.Chosen, apppb.AgentFound_AGENT_FOUND_CHOSEN, f.search(ctx, Query{Dirs: q.Dirs}).paths(), q.Native)
+	r := f.resolve(ctx, q.Chosen, apppb.AgentFound_AGENT_FOUND_CHOSEN, f.search(ctx, Query{Dirs: q.Dirs}).paths(), q.Native, q.Selects)
 	obs, err := f.observe(ctx, []resolved{r}, q.LocateOnly)
 	if err != nil {
 		return Observation{}, err

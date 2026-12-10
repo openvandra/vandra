@@ -716,6 +716,8 @@ export const ko = {
   "agents.off": "꺼짐",
   "agents.failed": "실패",
   "agents.updateTo": "{version} 버전으로 업데이트",
+  "agents.cannotUpdate": "여기서 업데이트할 수 없음: {why}",
+  "agents.checkFailed": "최신 릴리스를 확인하지 못함: {problem}",
   "agents.starting": "시작 중",
   "agents.update": "업데이트",
   "agents.install": "설치",

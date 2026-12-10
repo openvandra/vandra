@@ -53,6 +53,10 @@ type Method struct {
 	// Env are variables Install and Update are given beyond the Node's
 	// own, such as one that has the installer ask nothing; "NAME=value".
 	Env []string
+	// Registry is the npm package it installs from the npm registry the
+	// user's npm uses, a mirror that may not have the release yet; empty
+	// for a method that uses none.
+	Registry string
 	// UserPrefix is the prefix under the user's home, such as
 	// "~/.local", it may install under instead of its usual place; empty
 	// if it may not.

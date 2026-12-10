@@ -900,7 +900,11 @@ type AgentInstallation struct {
 	// updatable says "agent.update" can update it in place: its method is
 	// known and updates it, which a program that updates itself does not,
 	// and the Node's user can write where it is.
-	Updatable     bool `protobuf:"varint,13,opt,name=updatable,proto3" json:"updatable,omitempty"`
+	Updatable bool `protobuf:"varint,13,opt,name=updatable,proto3" json:"updatable,omitempty"`
+	// update_problem says why "agent.update" cannot update it, such as
+	// that it updates itself or that the Node's user cannot write where it
+	// is; empty when it can.
+	UpdateProblem string `protobuf:"bytes,14,opt,name=update_problem,json=updateProblem,proto3" json:"update_problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1024,6 +1028,13 @@ func (x *AgentInstallation) GetUpdatable() bool {
 		return x.Updatable
 	}
 	return false
+}
+
+func (x *AgentInstallation) GetUpdateProblem() string {
+	if x != nil {
+		return x.UpdateProblem
+	}
+	return ""
 }
 
 // AgentLatest is the newest release of an agent, as its method's official
@@ -1353,7 +1364,9 @@ type AgentOperationError struct {
 	// method has one), "prerequisite", "timeout", "exited", "not_found"
 	// (verifying found no program), "canceled", "interrupted", "forbidden"
 	// (the requester is no longer a member), "conflict" (the agent changed
-	// since it was asked), "unsupported".
+	// since it was asked), "unsupported", "unavailable" (the release is
+	// not to be had from where the installer would fetch it, such as an
+	// npm mirror that has not caught up).
 	Code          string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2217,7 +2230,7 @@ const file_vandra_app_v1_agent_manage_proto_rawDesc = "" +
 	"candidates\x12\x1d\n" +
 	"\n" +
 	"checked_ms\x18\x02 \x01(\x03R\tcheckedMs\x12\x18\n" +
-	"\aproblem\x18\x03 \x01(\tR\aproblem\"\xd0\x03\n" +
+	"\aproblem\x18\x03 \x01(\tR\aproblem\"\xf7\x03\n" +
 	"\x11AgentInstallation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
@@ -2232,7 +2245,8 @@ const file_vandra_app_v1_agent_manage_proto_rawDesc = "" +
 	" \x01(\tR\aproblem\x12\x18\n" +
 	"\aversion\x18\v \x01(\tR\aversion\x122\n" +
 	"\x06latest\x18\f \x01(\v2\x1a.vandra.app.v1.AgentLatestR\x06latest\x12\x1c\n" +
-	"\tupdatable\x18\r \x01(\bR\tupdatable\"\x85\x01\n" +
+	"\tupdatable\x18\r \x01(\bR\tupdatable\x12%\n" +
+	"\x0eupdate_problem\x18\x0e \x01(\tR\rupdateProblem\"\x85\x01\n" +
 	"\vAgentLatest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x19\n" +
 	"\x05newer\x18\x02 \x01(\bH\x00R\x05newer\x88\x01\x01\x12\x1d\n" +
