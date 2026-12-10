@@ -6,16 +6,15 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/exit"
@@ -45,17 +44,6 @@ const (
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
 var Volatile = []string{loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
-
-// publicPersistent are the durable collections clients may read; any
-// other persistent collection stays local to the Node (state.NoPeers).
-var publicPersistent = []string{
-	sessions, turnsPrefix, queuePrefix, reviews, projects,
-	agentConfigs, agentOperations, providers, limits,
-	routerSettingsName, childDefaults, projectDefaults, startSettings,
-	voiceName, antigravity, exits, exitOffers,
-	shares, shared, audit, pricesName, scratchCollection,
-	modelCallsPrefix, prepares,
-}
 
 func transcript(session string) string { return transcriptPrefix + session }
 
@@ -790,102 +778,99 @@ func (a *App) Register(srv *state.State) error {
 		a.mgr = a.ownManager(a.ManageAgents)
 		a.manager = a.mgr
 	}
-	var errs []error
-	add := func(err error) { errs = append(errs, err) }
+	r := newCatalogued(srv)
 	// Transcripts go compressed (about 3x smaller); see compressed for what
 	// that accepts. The live log stays plain: its small, frequent deltas
 	// compress poorly and would give a party that injects text and sees
 	// ciphertext lengths many observations.
-	add(srv.HandleLogs(transcriptPrefix, a.transcripts, state.Members|state.Nodes, state.Compressed()))
-	add(srv.HandleLogs(liveLogPrefix, a.liveLogs, state.Members|state.Nodes))
-	add(srv.HandleBlobs(imagePrefix, imageBlobs{a}, state.Members))
-	add(srv.HandleBlobWrites(uploadPrefix, uploadSink{a}, state.Members))
-	add(srv.HandleBlobs(subagentPrefix, wholeBlobs{subagents{a}}, state.Members))
-	add(srv.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })}, state.Members))
-	add(srv.HandleQuery(listSessionsQuery, sessionLister{a}, state.Members|state.Nodes))
-	add(srv.HandleQuery(readSessionQuery, sessionReader{a}, state.Members|state.Nodes))
-	add(srv.HandleUnlocked(followSessionCommand, unlockedCommand(a.followSession), state.Members|state.Nodes, state.WithDeadline(maxFollowWait+30*time.Second)))
-	add(srv.HandleQuery(transcriptFromQuery, transcriptFrom{a}, state.Members))
-	add(srv.HandleQuery(transcriptBackQuery, transcriptBack{a}, state.Members))
-	add(srv.HandleQuery(partyQuery, partyLookup{a}, state.Nodes))
-	add(srv.HandleUnlocked(deliverCommand, a.deliverHandler, state.Nodes))
-	add(srv.HandleUnlocked(sendCommand, a.sendHandler, state.Members))
-	add(srv.Handle(waitCommand, resultCommand(messageWaiter{a}.Query), state.Members))
-	add(srv.HandleUnlocked(fileShowCommand, a.turnShowHandler, state.Members))
-	add(srv.HandleQuery(actQuery, sessionActor{a}, state.Nodes))
-	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Nodes))
-	add(srv.HandleChannel(resumeChannel, a.resumeRemoteBridge, state.Nodes))
-	add(srv.HandleQuery(searchQuery, searcher{a}, state.Members))
-	add(srv.HandleQuery(filesQuery, filer{a}, state.Members|state.Guests))
-	add(srv.Handle(inviteQuery, resultCommand(inviter{a}.Query), state.Members))
-	add(srv.Handle(handoffQuery, resultCommand(handoffOpener{a}.Query), state.Members))
-	add(srv.Handle(httpsQuery, resultCommand(httpsSetter{a}.Query), state.Members))
-	add(srv.HandleQuery("relay.list", relayQuery{a: a}, state.Members))
-	add(srv.Handle("relay.set", resultCommand(relayQuery{a: a, set: true}.Query), state.Members))
-	add(srv.HandleUnlocked(connectCloudflareQuery, unlockedCommand(cloudflareConnector{a}.Query), state.Members))
-	add(srv.HandleUnlocked(disconnectCloudflareQuery, unlockedCommand(cloudflareDisconnector{a}.Query), state.Members))
-	add(srv.HandleUnlocked(cancelCloudflareQuery, unlockedCommand(cloudflareCanceller{a}.Query), state.Members))
-	add(srv.Handle("network.rename", resultCommand(networkRename{a}.Query), state.Members))
-	add(srv.Handle(lanQuery, resultCommand(lanSetter{a}.Query), state.Members))
-	add(srv.Handle(updateCheckQuery, resultCommand(updateChecker{a}.Query), state.Members))
-	add(srv.Handle(updateInstallQuery, resultCommand(updateInstaller{a}.Query), state.Members))
-	add(srv.Handle(updateSetQuery, resultCommand(updateSetter{a}.Query), state.Members))
-	add(srv.HandleUnlocked(browserOpenQuery, unlockedCommand(browserOpener{a.browse}.Query), state.Members))
-	add(srv.HandleQuery(browserListQuery, browserLister{a.browse}, state.Members))
-	add(srv.HandleQuery(browserOutlineQuery, browserOutliner{a.browse}, state.Members))
-	add(srv.HandleUnlocked(browserActQuery, unlockedCommand(browserActor{a.browse}.Query), state.Members))
-	add(srv.HandleQuery(browserScreenshotQuery, browserScreenshotter{a.browse}, state.Members))
-	add(srv.HandleUnlocked(browserEvaluateCommand, unlockedCommand(browserEvaluator{a.browse}.Query), state.Members))
-	add(srv.HandleUnlocked(browserConsoleCommand, unlockedCommand(browserConsoler{a.browse}.Query), state.Members))
-	add(srv.HandleUnlocked(browserMediaCommand, unlockedCommand(browserMediar{a.browse}.Query), state.Members))
-	add(srv.HandleUnlocked(browserDownloadQuery, unlockedCommand(browserDownloader{a.browse}.Query), state.Members))
-	add(srv.HandleUnlocked(browserSelectedQuery, unlockedCommand(browserSelection{a.browse}.Query), state.Members))
-	add(srv.HandleQuery(browserClipboardQuery, browserClipboardReader{a.browse}, state.Members))
-	add(srv.HandleUnlocked(browserCheckQuery, unlockedCommand(browserChecker{a.browse}.Query), state.Members))
-	add(srv.HandleQuery(browserFrameableQuery, browserFrameable{}, state.Members))
-	add(srv.HandleChannel(browserViewChannel, a.browse.viewBrowser, state.Members))
-	add(srv.HandleChannel("terminal.view", a.viewTerminal, state.Members))
-	add(srv.HandleChannel(commandOutputChannel, a.followCommand, state.Members))
-	add(srv.Handle(passwordQuery, resultCommand(passwordSetter{a}.Query), state.Members))
-	add(srv.HandleUnlocked("admission.configure", unlockedCommand(admissionSetter{a}.Query), state.Members))
-	add(srv.HandleQuery(dirsQuery, dirLister{a}, state.Members))
-	add(srv.HandleQuery(worktreesQuery, worktreeLister{}, state.Members))
-	add(srv.HandleQuery(branchQuery, branchReader{}, state.Members))
-	add(srv.HandleQuery(changesQuery, changeLister{a}, state.Members|state.Guests))
-	add(srv.HandleUnlocked(addWorktreeQuery, a.worktreeAddHandler, state.Members))
-	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes))
-	add(srv.Handle(openQuery, resultCommand(opener{a}.Query), state.Members))
-	add(srv.HandleUnlocked(releaseQuery, unlockedCommand(releaser{a}.Query), state.Nodes))
-	add(srv.HandleQuery(providerModelsQuery, providerModelLister{a}, state.Members))
-	add(srv.HandleQuery(providerCatalogQuery, providerCatalogLister{a}, state.Members))
-	add(srv.HandleQuery(providerResolveQuery, providerResolver{}, state.Members))
-	add(srv.HandleQuery("provider.cleanup", providerCleaner{a}, state.Nodes))
-	add(srv.HandleQuery(stampsQuery, providerStamper{a}, state.Nodes))
-	add(srv.HandleQuery(pullQuery, providerPuller{a}, state.Nodes))
-	add(srv.HandleQuery(changedQuery, providersTold{a}, state.Nodes))
-	add(srv.HandleQuery(sharedRelaysQuery, relaysSharer{a}, state.Nodes))
-	add(srv.HandleQuery(relaysChangedQuery, relaysTold{a}, state.Nodes))
-	add(srv.HandleChannel(voiceDictateChannel, a.dictateVoice, state.Members|state.Nodes))
-	add(srv.HandleChannel("agent.signIn", a.signIn, state.Members))
-	add(srv.HandleLogs(operationLogPrefix, operationLogSource{a}, state.Members))
-	add(srv.HandleQuery(sharedVoiceQuery, voiceSharer{a}, state.Nodes))
-	add(srv.HandleQuery(voiceChangedQuery, voiceTold{a}, state.Nodes))
-	add(srv.HandleQuery(sharedAntigravityQuery, antigravitySharer{a}, state.Nodes))
-	add(srv.HandleQuery(antigravityChangedQuery, antigravityTold{a}, state.Nodes))
-	add(srv.HandleUnlocked("agent.discoverModels", unlockedCommand(modelDiscoverer{a}.Query), state.Members))
-	add(srv.Handle("agent.refreshLimits", resultCommand(limitsReader{a}.Query), state.Members))
-	add(srv.HandleQuery(sharedDefaultsQuery, defaultsSharer{a}, state.Nodes))
-	add(srv.HandleQuery(sharedRouterQuery, routerSharer{a}, state.Nodes))
-	add(srv.HandleQuery(routerChangedQuery, routerTold{a}, state.Nodes))
-	add(srv.HandleQuery(defaultsChangedQuery, defaultsTold{a}, state.Nodes))
-	add(srv.HandleQuery(voiceReachQuery, voiceReachTeller{a}, state.Nodes))
-	add(srv.HandleQuery(sharedCloudflareQuery, cloudflareSharer{a}, state.Nodes))
-	add(srv.HandleQuery(cloudflareChangedQuery, cloudflareTold{a}, state.Nodes))
-	add(srv.HandleQuery(buildQuery, buildTeller{a}, state.Nodes))
+	r.HandleLogs(transcriptPrefix, a.transcripts, state.Compressed())
+	r.HandleLogs(liveLogPrefix, a.liveLogs)
+	r.HandleBlobs(imagePrefix, imageBlobs{a})
+	r.HandleBlobWrites(uploadPrefix, uploadSink{a})
+	r.HandleBlobs(subagentPrefix, wholeBlobs{subagents{a}})
+	r.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })})
+	r.HandleQuery(listSessionsQuery, sessionLister{a})
+	r.HandleQuery(readSessionQuery, sessionReader{a})
+	r.HandleUnlocked(followSessionCommand, unlockedCommand(a.followSession), state.WithDeadline(maxFollowWait+30*time.Second))
+	r.HandleQuery(transcriptFromQuery, transcriptFrom{a})
+	r.HandleQuery(transcriptBackQuery, transcriptBack{a})
+	r.HandleQuery(partyQuery, partyLookup{a})
+	r.HandleUnlocked(deliverCommand, a.deliverHandler)
+	r.HandleUnlocked(sendCommand, a.sendHandler)
+	r.Handle(waitCommand, resultCommand(messageWaiter{a}.Query))
+	r.HandleUnlocked(fileShowCommand, a.turnShowHandler)
+	r.HandleQuery(actQuery, sessionActor{a})
+	r.HandleChannel(bridgeChannel, a.serveRemoteBridge)
+	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
+	r.HandleQuery(searchQuery, searcher{a})
+	r.HandleQuery(filesQuery, filer{a})
+	r.Handle(inviteQuery, resultCommand(inviter{a}.Query))
+	r.Handle(handoffQuery, resultCommand(handoffOpener{a}.Query))
+	r.Handle(httpsQuery, resultCommand(httpsSetter{a}.Query))
+	r.HandleQuery("relay.list", relayQuery{a: a})
+	r.Handle("relay.set", resultCommand(relayQuery{a: a, set: true}.Query))
+	r.HandleUnlocked(connectCloudflareQuery, unlockedCommand(cloudflareConnector{a}.Query))
+	r.HandleUnlocked(disconnectCloudflareQuery, unlockedCommand(cloudflareDisconnector{a}.Query))
+	r.HandleUnlocked(cancelCloudflareQuery, unlockedCommand(cloudflareCanceller{a}.Query))
+	r.Handle("network.rename", resultCommand(networkRename{a}.Query))
+	r.Handle(lanQuery, resultCommand(lanSetter{a}.Query))
+	r.Handle(updateCheckQuery, resultCommand(updateChecker{a}.Query))
+	r.Handle(updateInstallQuery, resultCommand(updateInstaller{a}.Query))
+	r.Handle(updateSetQuery, resultCommand(updateSetter{a}.Query))
+	r.HandleUnlocked(browserOpenQuery, unlockedCommand(browserOpener{a.browse}.Query))
+	r.HandleQuery(browserListQuery, browserLister{a.browse})
+	r.HandleQuery(browserOutlineQuery, browserOutliner{a.browse})
+	r.HandleUnlocked(browserActQuery, unlockedCommand(browserActor{a.browse}.Query))
+	r.HandleQuery(browserScreenshotQuery, browserScreenshotter{a.browse})
+	r.HandleUnlocked(browserEvaluateCommand, unlockedCommand(browserEvaluator{a.browse}.Query))
+	r.HandleUnlocked(browserConsoleCommand, unlockedCommand(browserConsoler{a.browse}.Query))
+	r.HandleUnlocked(browserMediaCommand, unlockedCommand(browserMediar{a.browse}.Query))
+	r.HandleUnlocked(browserDownloadQuery, unlockedCommand(browserDownloader{a.browse}.Query))
+	r.HandleUnlocked(browserSelectedQuery, unlockedCommand(browserSelection{a.browse}.Query))
+	r.HandleQuery(browserClipboardQuery, browserClipboardReader{a.browse})
+	r.HandleUnlocked(browserCheckQuery, unlockedCommand(browserChecker{a.browse}.Query))
+	r.HandleQuery(browserFrameableQuery, browserFrameable{})
+	r.HandleChannel(browserViewChannel, a.browse.viewBrowser)
+	r.HandleChannel("terminal.view", a.viewTerminal)
+	r.HandleChannel(commandOutputChannel, a.followCommand)
+	r.Handle(passwordQuery, resultCommand(passwordSetter{a}.Query))
+	r.HandleUnlocked("admission.configure", unlockedCommand(admissionSetter{a}.Query))
+	r.HandleQuery(dirsQuery, dirLister{a})
+	r.HandleQuery(worktreesQuery, worktreeLister{})
+	r.HandleQuery(branchQuery, branchReader{})
+	r.HandleQuery(changesQuery, changeLister{a})
+	r.HandleUnlocked(addWorktreeQuery, a.worktreeAddHandler)
+	r.HandleQuery(enginesQuery, engineLister{a})
+	r.Handle(openQuery, resultCommand(opener{a}.Query))
+	r.HandleUnlocked(releaseQuery, unlockedCommand(releaser{a}.Query))
+	r.HandleQuery(providerModelsQuery, providerModelLister{a})
+	r.HandleQuery(providerCatalogQuery, providerCatalogLister{a})
+	r.HandleQuery(providerResolveQuery, providerResolver{})
+	r.HandleQuery("provider.cleanup", providerCleaner{a})
+	r.HandleQuery(stampsQuery, providerStamper{a})
+	r.HandleQuery(pullQuery, providerPuller{a})
+	r.HandleQuery(changedQuery, providersTold{a})
+	r.HandleQuery(sharedRelaysQuery, relaysSharer{a})
+	r.HandleQuery(relaysChangedQuery, relaysTold{a})
+	r.HandleChannel(voiceDictateChannel, a.dictateVoice)
+	r.HandleChannel("agent.signIn", a.signIn)
+	r.HandleLogs(operationLogPrefix, operationLogSource{a})
+	r.HandleQuery(sharedVoiceQuery, voiceSharer{a})
+	r.HandleQuery(voiceChangedQuery, voiceTold{a})
+	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
+	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})
+	r.HandleUnlocked("agent.discoverModels", unlockedCommand(modelDiscoverer{a}.Query))
+	r.Handle("agent.refreshLimits", resultCommand(limitsReader{a}.Query))
+	r.HandleQuery(sharedDefaultsQuery, defaultsSharer{a})
+	r.HandleQuery(sharedRouterQuery, routerSharer{a})
+	r.HandleQuery(routerChangedQuery, routerTold{a})
+	r.HandleQuery(defaultsChangedQuery, defaultsTold{a})
+	r.HandleQuery(voiceReachQuery, voiceReachTeller{a})
+	r.HandleQuery(sharedCloudflareQuery, cloudflareSharer{a})
+	r.HandleQuery(cloudflareChangedQuery, cloudflareTold{a})
+	r.HandleQuery(buildQuery, buildTeller{a})
 	for name, h := range a.commands() {
-		access := state.Members
 		if guestAllowedCommand(name) {
-			access |= state.Guests
 			memberHandler := h
 			cmdName := name
 			h = func(ctx context.Context, c state.Call) error {
@@ -895,11 +880,11 @@ func (a *App) Register(srv *state.State) error {
 				return memberHandler(ctx, c)
 			}
 		}
-		add(srv.Handle(name, acted(h), access))
+		r.Handle(name, acted(h))
 	}
-	a.registerExitGrants(add)
-	a.registerSharing(add)
-	return errors.Join(errs...)
+	a.registerExitGrants(r)
+	a.registerSharing(r)
+	return r.done()
 }
 
 // compressed are the collections whose rows go compressed: the large ones.
@@ -910,39 +895,29 @@ func (a *App) Register(srv *state.State) error {
 // sees ciphertext lengths learns something, as HTTPS with gzip does.
 var compressed = []string{sessions, history, usage, usageHours, projects}
 
-// Collections declares the Node's state collections: durable internal
-// collections stay private (NoPeers), public durable and runtime
-// collections reach this Node's own devices (Members), and the share/
-// prefix is the guests' view, served by the App.
+// Collections declares the Node's state collections as the catalogue
+// does: durable internal collections, declared nowhere, stay private
+// (NoPeers); the declared ones reach the callers declared, kept durably
+// unless Volatile, and the share/ prefix is the guests' view, served by the
+// App.
 func (a *App) Collections() []state.Collection {
-	cols := []state.Collection{
-		{Name: "", Prefix: true, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers},
-		{Name: "share/", Prefix: true, Mode: state.Owned, Storage: state.Live, Access: state.Guests, View: a},
-	}
-	for _, name := range publicPersistent {
-		c := state.Collection{Name: name, Mode: state.Owned, Storage: state.Persistent, Access: state.Members}
-		if strings.HasSuffix(name, "/") {
-			c.Prefix = true
+	cols := []state.Collection{{Name: "", Prefix: true, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers}}
+	for _, s := range api.Node.Surfaces() {
+		if s.Kind != apppb.SurfaceKind_SURFACE_KIND_COLLECTION {
+			continue
 		}
-		cols = append(cols, c)
-	}
-	for _, name := range Volatile {
-		c := state.Collection{Name: name, Mode: state.Owned, Storage: state.Live, Access: state.Members}
-		if name == admissionName {
+		c := state.Collection{Name: s.Name, Prefix: s.Prefix, Mode: state.Owned, Storage: state.Persistent, Access: peers(s.Callers),
+			Compress: slices.Contains(compressed, s.Name)}
+		if slices.Contains(Volatile, s.Name) {
+			c.Storage = state.Live
+		}
+		switch s.Name {
+		case "share/":
+			c.Storage, c.View = state.Live, a
+		case admissionName:
 			c.View = admissionView{a}
 		}
-		if strings.HasSuffix(name, "/") {
-			c.Prefix = true
-		}
 		cols = append(cols, c)
-	}
-	for _, name := range compressed {
-		i := slices.IndexFunc(cols, func(c state.Collection) bool { return !c.Prefix && c.Name == name })
-		if i < 0 {
-			cols = append(cols, state.Collection{Name: name, Mode: state.Owned, Storage: state.Persistent, Access: state.Members})
-			i = len(cols) - 1
-		}
-		cols[i].Compress = true
 	}
 	return cols
 }

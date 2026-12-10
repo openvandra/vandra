@@ -3,8 +3,9 @@ package app
 import (
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -23,7 +24,8 @@ var eventRetention = struct {
 
 // Feeds declares the Node's feeds.
 func (a *App) Feeds() []state.Feed {
-	return []state.Feed{{Name: eventsFeed, Access: state.Members, Filter: eventVisible,
+	s, _ := api.Node.Surface(apppb.SurfaceKind_SURFACE_KIND_FEED, eventsFeed)
+	return []state.Feed{{Name: eventsFeed, Access: peers(s.Callers), Filter: eventVisible,
 		MaxAge: eventRetention.age, MaxEntries: eventRetention.entries}}
 }
 

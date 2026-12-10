@@ -5,8 +5,9 @@ import (
 	"crypto/ed25519"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 )
 
 // ShareTokens is implemented by the Node's keywire Network.
@@ -38,25 +39,23 @@ type ShareReach struct {
 	Endpoints, Relays []string
 }
 
+// guestAllowedCommand says whether the catalogue admits guests to the
+// method name.
 func guestAllowedCommand(name string) bool {
-	switch name {
-	case "session.send", "session.update", "session.compact", "session.archive",
-		"queue.remove", "queue.edit", "queue.reorder", "turn.cancel", "request.answer":
-		return true
-	}
-	return false
+	m, ok := api.Node.Method(name)
+	return ok && m.Callers.Has(api.ByGuest)
 }
 
-func (a *App) registerSharing(add func(error)) {
+func (a *App) registerSharing(r *catalogued) {
 	for _, name := range []string{"share.invite", "share.revoke", "share.join", "share.leave"} {
-		add(a.srv.Handle(name, resultCommand(shareQuery{a, name}.Query), state.Members))
+		r.Handle(name, resultCommand(shareQuery{a, name}.Query))
 	}
 	// The guests' view of the share/ prefix collections is declared in
 	// Collections; its logs, blobs and blob writes are served here, for
 	// guests alone (the sources read each peer's own view).
-	add(a.srv.HandleLogs("share/", a, state.Guests))
-	add(a.srv.HandleBlobs("share/", wholeBlobs{guestBlobs{a}}, state.Guests))
-	add(a.srv.HandleBlobWrites("share/", wholeWrites{shareWrites{a}}, state.Guests))
+	r.HandleLogs("share/", a)
+	r.HandleBlobs("share/", wholeBlobs{guestBlobs{a}})
+	r.HandleBlobWrites("share/", wholeWrites{shareWrites{a}})
 }
 
 // answerRequest answers a device's request from a device, and a guest's

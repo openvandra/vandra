@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // memberClient connects a member device of p's Network to f's Node.
@@ -115,5 +118,16 @@ func TestNodeOnlyMethodsRefusedToMembers(t *testing.T) {
 	}
 	if _, err := cl.Query(ctx, listSessionsQuery, nil); err != nil {
 		t.Fatalf("%s: %v", listSessionsQuery, err)
+	}
+}
+
+// Runtime and compressed collections are declared, so none falls to the
+// private, durable catch-all by being left out of api.proto.
+func TestVolatileAndCompressedCollectionsAreDeclared(t *testing.T) {
+	for _, name := range append(slices.Clone(Volatile), compressed...) {
+		s, ok := api.Node.Surface(apppb.SurfaceKind_SURFACE_KIND_COLLECTION, name)
+		if !ok || s.Name != name {
+			t.Errorf("collection %q is not declared in api.proto", name)
+		}
 	}
 }
