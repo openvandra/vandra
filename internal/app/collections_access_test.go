@@ -12,10 +12,9 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 )
 
-func TestPrivateCollectionsRefusedToMembersAndPublicAllowed(t *testing.T) {
-	p := newNodePair(t)
-	f := newFixture(t)
-
+// memberClient connects a member device of p's Network to f's Node.
+func memberClient(t *testing.T, p *nodePair, f *fixture) (*state.Client, context.Context) {
+	t.Helper()
 	node, err := keywire.New(keywire.Config{
 		Domain: Domain, App: "vandra", Network: p.network, Keypair: p.k1, Signer: p.s1, Roster: p.roster,
 		Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{f.srv.Extension()},
@@ -46,7 +45,7 @@ func TestPrivateCollectionsRefusedToMembersAndPublicAllowed(t *testing.T) {
 	t.Cleanup(func() { _ = dev.Close() })
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	cl, err := state.NewClient(state.ForPeer(dev, p.k1.Public), state.ClientOptions{RequestTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +56,14 @@ func TestPrivateCollectionsRefusedToMembersAndPublicAllowed(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+
+	return cl, ctx
+}
+
+func TestPrivateCollectionsRefusedToMembersAndPublicAllowed(t *testing.T) {
+	p := newNodePair(t)
+	f := newFixture(t)
+	cl, ctx := memberClient(t, p, f)
 
 	// Internal collections and unknown names must be rejected (default "" is NoPeers).
 	for _, col := range []string{
@@ -90,5 +97,23 @@ func TestPrivateCollectionsRefusedToMembersAndPublicAllowed(t *testing.T) {
 		if err != nil || !b.Synced {
 			t.Fatalf("public collection %q sync: err=%v synced=%v", col, err, b.Synced)
 		}
+	}
+}
+
+// A member device is refused what only the Network's Nodes call, whatever
+// the handler would answer.
+func TestNodeOnlyMethodsRefusedToMembers(t *testing.T) {
+	p := newNodePair(t)
+	f := newFixture(t)
+	cl, ctx := memberClient(t, p, f)
+	for _, name := range []string{actQuery, partyQuery, pullQuery, stampsQuery, routerChangedQuery, sharedCloudflareQuery} {
+		_, err := cl.Query(ctx, name, nil)
+		var failure *state.Failure
+		if !errors.As(err, &failure) || failure.Code != "forbidden" {
+			t.Fatalf("%s: expected forbidden, got %v", name, err)
+		}
+	}
+	if _, err := cl.Query(ctx, listSessionsQuery, nil); err != nil {
+		t.Fatalf("%s: %v", listSessionsQuery, err)
 	}
 }
