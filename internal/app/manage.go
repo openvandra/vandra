@@ -184,6 +184,7 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 	}
 	a.terminals.stop(s.GetId())
 	a.releaseBridges(s.GetId(), true)
+	a.forgetSecrets(s.GetId())
 	return nil
 }
 

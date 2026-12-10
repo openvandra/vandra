@@ -97,6 +97,8 @@ test("each level grants exactly the protocol actions, including ownership and re
       }
       const start = create(RequestSchema, { kind: { case: "start", value: {} } });
       expect(canAnswerGuest(level, start, own)).toBe(false);
+      const secret = create(RequestSchema, { kind: { case: "secret", value: {} } });
+      expect(canAnswerGuest(level, secret, own)).toBe(false);
     }
   }
   expect(guestActions(ShareLevel.UNSPECIFIED).view).toBe(false);

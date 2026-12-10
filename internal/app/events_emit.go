@@ -300,6 +300,8 @@ func requestOpened(tx state.Tx, s *apppb.Session, r *apppb.Request) error {
 		opened.Kind = apppb.RequestKind_REQUEST_KIND_QUESTIONS
 	case *apppb.Request_Start:
 		opened.Kind = apppb.RequestKind_REQUEST_KIND_START
+	case *apppb.Request_Secret:
+		opened.Kind, opened.Title = apppb.RequestKind_REQUEST_KIND_SECRET, truncate(k.Secret.GetLabel(), maxTitle)
 	}
 	e := sessionEvent(s)
 	e.Payload = &apppb.Event_RequestOpened{RequestOpened: opened}

@@ -90,8 +90,9 @@ export function canAnswerGuest(level: ShareLevel, request: Request, own: boolean
   const actions = guestActions(level);
   return (
     !request.answer &&
-    // Starting a session is the owner's to answer alone.
+    // Starting a session, and giving a secret, are the owner's alone.
     request.kind.case !== "start" &&
+    request.kind.case !== "secret" &&
     (actions.answer === "all" ||
       (actions.answer === "ownQuestions" && own && request.kind.case === "questions"))
   );

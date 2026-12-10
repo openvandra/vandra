@@ -767,6 +767,7 @@ func New(offered ...Offered) *App {
 	a.offerMessaging()
 	a.offerBrowser()
 	a.offerShow()
+	a.offerAsking(Tool{Name: "request_secret", Description: secretDescription, Schema: json.RawMessage(secretSchema)}, a.secretTool)
 	a.follower = newFollower()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)
@@ -1020,6 +1021,7 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	a.turns.Go(func() { a.keysLoop(ctx) })
+	a.turns.Go(func() { a.secretsLoop(ctx) })
 	a.turns.Go(func() { a.providerSyncLoop(ctx) })
 	a.turns.Go(func() { a.providerCleanupLoop(ctx) })
 	if a.ListModels {

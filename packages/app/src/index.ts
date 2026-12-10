@@ -18,6 +18,7 @@ import {
   AgentSchema,
   AnswerPairingSchema,
   AnswerRequestSchema,
+  AnswerSecretSchema,
   ArchiveSessionSchema,
   BranchSchema,
   CancelCloudflareSchema,
@@ -473,6 +474,24 @@ export async function setPassword(
 ): Promise<Password> {
   const args = toBinary(SetPasswordSchema, create(SetPasswordSchema, { password }));
   return fromBinary(PasswordSchema, await commandResult(client, "admission.setPassword", args));
+}
+
+// giveSecret gives the Node the values a secret request asks for, by field
+// name, which it keeps in owner-only files and nowhere else; it resolves
+// once they are written.
+export async function giveSecret(
+  client: Pick<Remote, "command">,
+  requestId: string,
+  values: Record<string, string>,
+): Promise<void> {
+  const args = toBinary(
+    AnswerSecretSchema,
+    create(AnswerSecretSchema, {
+      requestId,
+      values: Object.entries(values).map(([name, value]) => ({ name, value })),
+    }),
+  );
+  await commandResult(client, "request.answerSecret", args);
 }
 
 // listEngines lists the Node's agents that answer bridges, each with the

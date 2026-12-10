@@ -35,6 +35,9 @@ test("a request opened is news", () => {
       payload: { case: "requestOpened", value: { kind, title } },
     });
   expect(noticeOf(opened(RequestKind.PERMISSION, "run ls"), sessions)?.body).toBe("Asks to run ls");
+  expect(noticeOf(opened(RequestKind.SECRET, "API token"), sessions)?.body).toBe(
+    "Asks you for API token",
+  );
   expect(noticeOf(opened(RequestKind.QUESTIONS), sessions)?.body).toBe("Has a question for you");
 });
 

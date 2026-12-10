@@ -94,7 +94,7 @@ func (a *App) guestConnection(ctx context.Context, peer keywire.Peer, path strin
 func canAnswer(g *apppb.Grant, r *apppb.Request, peer keywire.Peer) bool {
 	// The Node's own requests reach the owner's other sessions: theirs to
 	// answer alone.
-	if r.GetSessionId() != g.GetSession() || r.GetAnswer() != nil || r.GetPermission().GetNode() || r.GetStart() != nil {
+	if r.GetSessionId() != g.GetSession() || r.GetAnswer() != nil || r.GetPermission().GetNode() || r.GetStart() != nil || r.GetSecret() != nil {
 		return false
 	}
 	if g.GetLevel() >= apppb.ShareLevel_SHARE_LEVEL_APPROVE {

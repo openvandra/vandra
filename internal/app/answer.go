@@ -26,6 +26,13 @@ func validAnswer(r *apppb.Request, m *apppb.AnswerRequest) error {
 			return invalid("no such option")
 		}
 		return nil
+	case *apppb.Request_Secret:
+		// Its values go by command "request.answerSecret", which alone marks
+		// it saved: here it is only declined.
+		if m.GetOptionId() != secretDecline || len(m.GetAnswers()) > 0 {
+			return invalid("a secret is given by command request.answerSecret; here it is only declined")
+		}
+		return nil
 	case *apppb.Request_Questions:
 		if m.GetOptionId() != "" {
 			return invalid("questions are answered with answers, not an option")

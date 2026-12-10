@@ -35,6 +35,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.retry":            handler(a.retrySession),
 		"session.resumeAtReset":    handler(a.resumeAtReset),
 		"request.answer":           a.answerRequest,
+		"request.secret":           a.openSecretRequestCmd,
+		"request.answerSecret":     peerHandler(a.answerSecret),
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
 		"session.update":           peerHandler(a.updateSessionCmd),
@@ -612,10 +614,7 @@ func (a *App) answer(tx state.Tx, m *apppb.AnswerRequest) error {
 	if err != nil && !isNotFound(err) {
 		return err
 	}
-	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED); err != nil {
-		return err
-	}
-	return nil
+	return requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED)
 }
 
 func validDir(dir string) error {

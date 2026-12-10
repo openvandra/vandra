@@ -79,6 +79,7 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"browser_screenshot",
 		"message_send",
 		"message_wait",
+		"request_secret",
 		"session_archive",
 		"session_create",
 		"session_list",
@@ -94,6 +95,73 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Fatalf("offered tools = %v, want %v", got, want)
+	}
+}
+
+func TestRequestSecretPublicCommandAndReplay(t *testing.T) {
+	f := newSecretFixture(t)
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Unknown session is rejected as not_found; invalid card as invalid.
+	missing, _ := proto.Marshal(&apppb.OpenSecretRequest{SessionId: "missing", Label: "Token", Reason: "for CI"})
+	var rej *state.Rejection
+	if _, err := cl.CommandResult(ctx, [16]byte{50}, requestSecretCommand, missing); !errors.As(err, &rej) || rej.Code != "not_found" {
+		t.Fatalf("missing session err = %v, want not_found", err)
+	}
+	bad, _ := proto.Marshal(&apppb.OpenSecretRequest{SessionId: sidA, Reason: "no label"})
+	if _, err := cl.CommandResult(ctx, [16]byte{51}, requestSecretCommand, bad); !errors.As(err, &rej) || rej.Code != "invalid" {
+		t.Fatalf("invalid card err = %v, want invalid", err)
+	}
+
+	// Open a secret request and replay with the same command key.
+	payload, _ := proto.Marshal(&apppb.OpenSecretRequest{
+		SessionId: sidA,
+		Label:     "Deploy token",
+		Reason:    "to push",
+		Fields:    []*apppb.SecretField{{Name: "token", Label: "Token"}},
+	})
+	cmdID := [16]byte{52}
+	first, err := cl.CommandResult(ctx, cmdID, requestSecretCommand, payload)
+	if err != nil {
+		t.Fatalf("request.secret: %v", err)
+	}
+	second, err := cl.CommandResult(ctx, cmdID, requestSecretCommand, payload)
+	if err != nil {
+		t.Fatalf("request.secret replay: %v", err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatalf("request.secret replay mismatch")
+	}
+	var opened apppb.SecretRequestOpened
+	if err := proto.Unmarshal(first, &opened); err != nil || opened.GetRequestId() == "" {
+		t.Fatalf("opened = %+v, %v", &opened, err)
+	}
+	if got := len(f.rows(requests)); got != 1 {
+		t.Fatalf("pending requests = %d, want 1", got)
+	}
+
+	// Answer it via request.answerSecret and verify the file holds the value.
+	ans, _ := proto.Marshal(&apppb.AnswerSecret{
+		RequestId: opened.GetRequestId(),
+		Values:    []*apppb.SecretValue{{Name: "token", Value: secretPass}},
+	})
+	if _, err := cl.CommandResult(ctx, [16]byte{53}, answerSecretCommand, ans); err != nil {
+		t.Fatalf("request.answerSecret: %v", err)
+	}
+	got, err := os.ReadFile(f.app.secretPath(sidA, opened.GetRequestId(), "token"))
+	if err != nil || string(got) != secretPass {
+		t.Fatalf("secret file = %q, %v", got, err)
+	}
+	f.leaks(secretPass)
+
+	// Guests and non-device peers are refused.
+	if guestAllowedCommand(requestSecretCommand) {
+		t.Fatal("guests must not be allowed request.secret")
+	}
+	if err := f.app.openSecretRequestCmd(ctx, state.Call{Payload: payload, Peer: keywire.Peer{Role: keywire.RoleOwner}}); !errors.As(err, &rej) || rej.Code != "forbidden" {
+		t.Fatalf("non-device request.secret err = %v, want forbidden", err)
 	}
 }
 

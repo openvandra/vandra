@@ -153,13 +153,14 @@ enum RequestKind {
   REQUEST_KIND_PERMISSION = 1;
   REQUEST_KIND_QUESTIONS = 2;
   REQUEST_KIND_START = 3;
+  REQUEST_KIND_SECRET = 4;
 }
 
 message RequestOpened {
   // request is its id in the requests collection.
   string request = 1;
   RequestKind kind = 2;
-  // title is a permission's, cut to 200 bytes.
+  // title is a permission's title or a secret's label, cut to 200 bytes.
   string title = 3;
 }
 

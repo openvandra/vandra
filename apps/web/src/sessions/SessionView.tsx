@@ -116,6 +116,7 @@ import { useSessionRouter } from "./RouterSettings.tsx";
 import { callPlace } from "./revealCall.ts";
 import { navigate, routeHref } from "./route.ts";
 import { keepRows } from "./rowIdentity.ts";
+import { SecretRequest } from "./SecretRequest.tsx";
 import { useChangesPage } from "./SessionChanges.tsx";
 import {
   SessionComposer,
@@ -639,6 +640,13 @@ export function SessionView({
                     />
                   ) : current.kind.case === "permission" ? (
                     <PermissionRequest key={current.id} request={current} commands={commands} />
+                  ) : current.kind.case === "secret" ? (
+                    <SecretRequest
+                      key={current.id}
+                      request={current}
+                      commands={commands}
+                      client={client}
+                    />
                   ) : (
                     <UnknownRequest />
                   ),

@@ -88,6 +88,7 @@ const (
 	RequestKind_REQUEST_KIND_PERMISSION  RequestKind = 1
 	RequestKind_REQUEST_KIND_QUESTIONS   RequestKind = 2
 	RequestKind_REQUEST_KIND_START       RequestKind = 3
+	RequestKind_REQUEST_KIND_SECRET      RequestKind = 4
 )
 
 // Enum value maps for RequestKind.
@@ -97,12 +98,14 @@ var (
 		1: "REQUEST_KIND_PERMISSION",
 		2: "REQUEST_KIND_QUESTIONS",
 		3: "REQUEST_KIND_START",
+		4: "REQUEST_KIND_SECRET",
 	}
 	RequestKind_value = map[string]int32{
 		"REQUEST_KIND_UNSPECIFIED": 0,
 		"REQUEST_KIND_PERMISSION":  1,
 		"REQUEST_KIND_QUESTIONS":   2,
 		"REQUEST_KIND_START":       3,
+		"REQUEST_KIND_SECRET":      4,
 	}
 )
 
@@ -1358,7 +1361,7 @@ type RequestOpened struct {
 	// request is its id in the requests collection.
 	Request string      `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
 	Kind    RequestKind `protobuf:"varint,2,opt,name=kind,proto3,enum=vandra.app.v1.RequestKind" json:"kind,omitempty"`
-	// title is a permission's, cut to 200 bytes.
+	// title is a permission's title or a secret's label, cut to 200 bytes.
 	Title         string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2062,12 +2065,13 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\x0fTURN_END_FAILED\x10\x02\x12\x16\n" +
 	"\x12TURN_END_CANCELLED\x10\x03\x12\x18\n" +
 	"\x14TURN_END_INTERRUPTED\x10\x04\x12\x1a\n" +
-	"\x16TURN_END_LIMIT_REACHED\x10\x05*|\n" +
+	"\x16TURN_END_LIMIT_REACHED\x10\x05*\x95\x01\n" +
 	"\vRequestKind\x12\x1c\n" +
 	"\x18REQUEST_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17REQUEST_KIND_PERMISSION\x10\x01\x12\x1a\n" +
 	"\x16REQUEST_KIND_QUESTIONS\x10\x02\x12\x16\n" +
-	"\x12REQUEST_KIND_START\x10\x03*n\n" +
+	"\x12REQUEST_KIND_START\x10\x03\x12\x17\n" +
+	"\x13REQUEST_KIND_SECRET\x10\x04*n\n" +
 	"\x0eRequestOutcome\x12\x1f\n" +
 	"\x1bREQUEST_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18REQUEST_OUTCOME_ANSWERED\x10\x01\x12\x1d\n" +

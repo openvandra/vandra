@@ -32,7 +32,9 @@ export function noticeOf(e: Event, sessions: Session[]): Notice | undefined {
       return notice(
         r.kind === RequestKind.PERMISSION
           ? t("notice.permission", { title: short(r.title) })
-          : t("notice.question"),
+          : r.kind === RequestKind.SECRET
+            ? t("notice.secret", { label: short(r.title) })
+            : t("notice.question"),
       );
     }
     case "sessionStatus": {

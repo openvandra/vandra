@@ -1,4 +1,4 @@
-import { HelpCircleIcon, PlayIcon, Shield01Icon } from "@hugeicons/core-free-icons";
+import { HelpCircleIcon, Key01Icon, PlayIcon, Shield01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { Request } from "@vandra/app";
 import {
@@ -12,6 +12,7 @@ import { GuestAttribution } from "./GuestAttribution.tsx";
 
 export const permissionIcon = <HugeiconsIcon icon={Shield01Icon} strokeWidth={2} />;
 export const questionsIcon = <HugeiconsIcon icon={HelpCircleIcon} strokeWidth={2} />;
+export const secretIcon = <HugeiconsIcon icon={Key01Icon} strokeWidth={2} />;
 export const startIcon = <HugeiconsIcon icon={PlayIcon} strokeWidth={2} />;
 
 // shownFirst is the request the reader answers now: commands to allow
@@ -45,7 +46,13 @@ export function RequestWaiting({ request }: { request: Request }) {
   return (
     <AgentRequest
       icon={
-        k.case === "permission" ? permissionIcon : k.case === "start" ? startIcon : questionsIcon
+        k.case === "permission"
+          ? permissionIcon
+          : k.case === "start"
+            ? startIcon
+            : k.case === "secret"
+              ? secretIcon
+              : questionsIcon
       }
       waiting={{
         summary: (
@@ -55,11 +62,13 @@ export function RequestWaiting({ request }: { request: Request }) {
               ? `${t("request.permission", { tool: k.value.tool })} ${k.value.title}`
               : k.case === "start"
                 ? t("request.start", { title: k.value.choice?.title ?? "" })
-                : k.case === "questions"
-                  ? k.value.questions.length > 1
-                    ? t("request.questions", { n: k.value.questions.length })
-                    : t("request.question")
-                  : t("request.unknown")}
+                : k.case === "secret"
+                  ? t("secret.title", { label: k.value.label })
+                  : k.case === "questions"
+                    ? k.value.questions.length > 1
+                      ? t("request.questions", { n: k.value.questions.length })
+                      : t("request.question")
+                    : t("request.unknown")}
           </span>
         ),
         meta: t("request.waiting"),

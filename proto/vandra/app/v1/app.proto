@@ -1283,6 +1283,7 @@ message Request {
     Permission permission = 4;
     Questions questions = 6;
     StartRequest start = 9;
+    SecretRequest secret = 10;
   }
   // answer is set between a user answering and the agent receiving it.
   Answer answer = 5;
@@ -1311,6 +1312,35 @@ message Permission {
   // change another it did not start. Only the Network's own devices
   // answer it, never a guest.
   bool node = 7;
+}
+
+// SecretRequest asks the user for values only they have, such as a token
+// or a password, which the Node keeps in owner-only files for the
+// session's commands to read. It holds what the card shows, never a
+// value: the values go to the Node by command "request.answerSecret", and are
+// kept out of every row. Only the Network's own devices answer it, never
+// a guest. Answered "saved" by the Node once it has written them, or
+// declined with option "decline".
+message SecretRequest {
+  // label names what is asked for, such as "CI API token".
+  string label = 1;
+  // reason says what it is for and where to get it.
+  string reason = 2;
+  // url is a page to get it from, http(s) only.
+  string url = 3;
+  // fields are the values asked for, at least one.
+  repeated SecretField fields = 4;
+}
+
+message SecretField {
+  // name is the agent's name for it: a letter, then letters, digits or
+  // underscores, at most 32 in all.
+  string name = 1;
+  string label = 2;
+  // shown says it need not be hidden as it is typed, as a user name.
+  bool shown = 3;
+  // multiline takes several lines, such as a private key.
+  bool multiline = 4;
 }
 
 // StartRequest asks the user to start a session an agent asks for, as
@@ -1771,6 +1801,35 @@ message AnswerRequest {
   StartChoice start = 5;
   bool remember = 6;
   bool allow = 7;
+}
+
+// Command "request.secret" opens a SecretRequest on a session, as the
+// request_secret tool does for its own session, and returns the opened
+// request's id. Only the Network's own devices may submit it; values still
+// go only through "request.answerSecret".
+message OpenSecretRequest {
+  string session_id = 1;
+  string label = 2;
+  string reason = 3;
+  string url = 4;
+  repeated SecretField fields = 5;
+}
+
+message SecretRequestOpened {
+  string request_id = 1;
+}
+
+// Command "request.answerSecret" gives the Node the values a SecretRequest
+// asks for, one per field, which it writes to owner-only files and nowhere
+// else. Only the Network's own devices may submit it.
+message AnswerSecret {
+  string request_id = 1;
+  repeated SecretValue values = 2;
+}
+
+message SecretValue {
+  string name = 1;
+  string value = 2;
 }
 
 // Query "session.list" is how another Node of the Network sees this one's
