@@ -12,7 +12,7 @@ import (
 
 // partyQuery is how another Node learns what a session of this one is, to
 // show whom a message went to.
-const partyQuery = "messages.party"
+const partyQuery = "message.party"
 
 // party is session id of this Node as messages show it, without the Node's
 // name: the Node a message reaches names the one it came from.

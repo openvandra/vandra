@@ -13,7 +13,7 @@ export const file_vandra_app_v1_relay_sync: GenFile = /*@__PURE__*/
   fileDesc("Ch52YW5kcmEvYXBwL3YxL3JlbGF5X3N5bmMucHJvdG8SDXZhbmRyYS5hcHAudjEiEQoPR2V0U2hhcmVkUmVsYXlzIk4KDFNoYXJlZFJlbGF5cxIqCgZyZWxheXMYASADKAsyGi52YW5kcmEuYXBwLnYxLlNoYXJlZFJlbGF5EhIKCmNoYW5nZWRfbXMYAiABKAMiRgoLU2hhcmVkUmVsYXkSCwoDdXJsGAEgASgJEioKBnNvdXJjZRgCIAEoCzIaLnZhbmRyYS5hcHAudjEuUmVsYXlTb3VyY2UicAoLUmVsYXlTb3VyY2USLAoEa2luZBgBIAEoDjIeLnZhbmRyYS5hcHAudjEuUmVsYXlTb3VyY2VLaW5kEjMKCmNsb3VkZmxhcmUYAiABKAsyHy52YW5kcmEuYXBwLnYxLkNsb3VkZmxhcmVTb3VyY2UiSwoQQ2xvdWRmbGFyZVNvdXJjZRIPCgdhY2NvdW50GAEgASgJEg4KBnNjcmlwdBgCIAEoCRIQCghuZXR3b3JrcxgEIAMoCUoECAMQBCIPCg1SZWxheXNDaGFuZ2VkIhUKE0dldFNoYXJlZENsb3VkZmxhcmUigwEKEFNoYXJlZENsb3VkZmxhcmUSDQoFdG9rZW4YASABKAkSDwoHYWNjb3VudBgCIAEoCRIOCgZzY3JpcHQYAyABKAkSEgoKY2hhbmdlZF9tcxgEIAEoAxIPCgdyZW1vdmVkGAUgASgIEgwKBHpvbmUYBiABKAkSDAoEaG9zdBgHIAEoCSITChFDbG91ZGZsYXJlQ2hhbmdlZCp0Cg9SZWxheVNvdXJjZUtpbmQSIQodUkVMQVlfU09VUkNFX0tJTkRfVU5TUEVDSUZJRUQQABIcChhSRUxBWV9TT1VSQ0VfS0lORF9NQU5VQUwQARIgChxSRUxBWV9TT1VSQ0VfS0lORF9DTE9VREZMQVJFEAJCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
 
 /**
- * Query "relays.shared" answers SharedRelays, the list as this Node holds
+ * Query "relay.shared" answers SharedRelays, the list as this Node holds
  * it; a Node with relays of its own refuses it as unavailable.
  *
  * @generated from message vandra.app.v1.GetSharedRelays
@@ -142,7 +142,7 @@ export const CloudflareSourceSchema: GenMessage<CloudflareSource> = /*@__PURE__*
   messageDesc(file_vandra_app_v1_relay_sync, 4);
 
 /**
- * Query "relays.changed" tells a Node that the asking one's list changed,
+ * Query "relay.changed" tells a Node that the asking one's list changed,
  * so that it asks for it.
  *
  * @generated from message vandra.app.v1.RelaysChanged
@@ -158,7 +158,7 @@ export const RelaysChangedSchema: GenMessage<RelaysChanged> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_relay_sync, 5);
 
 /**
- * Query "relays.cloudflare.shared" answers SharedCloudflare, the token as
+ * Query "cloudflare.shared" answers SharedCloudflare, the token as
  * this Node holds it: all empty if it never held one.
  *
  * @generated from message vandra.app.v1.GetSharedCloudflare
@@ -229,7 +229,7 @@ export const SharedCloudflareSchema: GenMessage<SharedCloudflare> = /*@__PURE__*
   messageDesc(file_vandra_app_v1_relay_sync, 7);
 
 /**
- * Query "relays.cloudflare.changed" tells a Node that the asking one's
+ * Query "cloudflare.changed" tells a Node that the asking one's
  * token changed, so that it asks for it.
  *
  * @generated from message vandra.app.v1.CloudflareChanged

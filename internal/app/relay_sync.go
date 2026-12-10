@@ -19,8 +19,8 @@ import (
 // for the list they hold, at start, every few minutes and when told of a
 // change, and takes it if newer; the last change wins.
 const (
-	sharedRelaysQuery  = "relays.shared"
-	relaysChangedQuery = "relays.changed"
+	sharedRelaysQuery  = "relay.shared"
+	relaysChangedQuery = "relay.changed"
 	// maxRelaySkew bounds how far ahead of this Node's clock another Node's
 	// change may be, so that no list can win for good.
 	maxRelaySkew = 24 * time.Hour

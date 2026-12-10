@@ -10,7 +10,7 @@ import "vandra/app/v1/app.proto";
 // asks the others what they hold and takes what is newer. Accounts and
 // bridges stay on their Node. Only the Network's other Nodes may ask.
 
-// Query "providers.stamps" answers ProviderStamps: what this Node holds of
+// Query "provider.stamps" answers ProviderStamps: what this Node holds of
 // the shared providers, and which it removed.
 message ListProviderStamps {}
 
@@ -28,7 +28,7 @@ message ProviderStamp {
   bool removed = 4;
 }
 
-// Query "providers.pull" answers SharedProviders: the shared providers
+// Query "provider.pull" answers SharedProviders: the shared providers
 // asked for, with their keys.
 message PullProviders {
   repeated string ids = 1;
@@ -43,7 +43,7 @@ message SharedProvider {
   string secret = 2;
 }
 
-// Query "providers.changed" tells a Node that the asking one's shared
+// Query "provider.changed" tells a Node that the asking one's shared
 // providers changed, so that it asks for them.
 message ProvidersChanged {}
 

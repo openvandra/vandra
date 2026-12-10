@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	sharedDefaultsQuery  = "child_defaults.shared"
-	defaultsChangedQuery = "child_defaults.changed"
+	sharedDefaultsQuery  = "childDefaults.shared"
+	defaultsChangedQuery = "childDefaults.changed"
 )
 
 // readSharedDefaults reads another Node's setting; false where it never

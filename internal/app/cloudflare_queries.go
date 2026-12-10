@@ -20,7 +20,7 @@ const (
 	maxCloudflareZones = 200
 )
 
-// cloudflareConnector answers "relays.cloudflare.connect". Only the
+// cloudflareConnector answers "relay.connectCloudflare". Only the
 // Network's devices may ask: the token is theirs to give.
 type cloudflareConnector struct{ a *App }
 
@@ -104,7 +104,7 @@ func (q cloudflareConnector) answer(accounts []CloudflareAccount) ([]byte, error
 	return proto.Marshal(out)
 }
 
-// cloudflareDisconnector answers "relays.cloudflare.disconnect" on any
+// cloudflareDisconnector answers "relay.disconnectCloudflare" on any
 // Node holding the Network's token, and has every Node forget it.
 type cloudflareDisconnector struct{ a *App }
 
@@ -158,7 +158,7 @@ func (q cloudflareDisconnector) Query(ctx context.Context, peer keywire.Peer, ar
 	return proto.Marshal(a.relaysRow(a.Relays.RelaysInfo()))
 }
 
-// cloudflareCanceller answers "relays.cloudflare.cancel": it stops the
+// cloudflareCanceller answers "relay.cancelCloudflare": it stops the
 // deploy under way, or clears the last one's failure.
 type cloudflareCanceller struct{ a *App }
 

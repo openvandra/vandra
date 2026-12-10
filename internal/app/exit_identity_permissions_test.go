@@ -48,7 +48,7 @@ func TestExitSharedAndRedemptionRejectHostIdentities(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = cl.Query(f.ctx, "exits.shared", nil)
+			_, err = cl.Query(f.ctx, "exit.shared", nil)
 			mustRefuseExit(t, err)
 		})
 	}
@@ -72,7 +72,7 @@ func TestExitForeignNodeCannotReadSharedIdentity(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		_, err = cl.Query(ctx, "exits.shared", nil)
+		_, err = cl.Query(ctx, "exit.shared", nil)
 	}
 	mustRefuseExit(t, err)
 }

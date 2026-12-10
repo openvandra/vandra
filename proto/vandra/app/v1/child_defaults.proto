@@ -66,11 +66,11 @@ message SetProjectChildDefaults {
 // setting: each asks the others and takes what is newer. Only the
 // Network's other Nodes may ask.
 
-// Query "child_defaults.shared" answers ChildDefaults, the Network's
+// Query "childDefaults.shared" answers ChildDefaults, the Network's
 // setting as this Node holds it: all empty if it never held one. The
 // later change wins; at a tie, the larger sum of it.
 message GetSharedChildDefaults {}
 
-// Query "child_defaults.changed" tells a Node that the asking one's
+// Query "childDefaults.changed" tells a Node that the asking one's
 // setting changed, so that it asks for it.
 message ChildDefaultsChanged {}

@@ -88,7 +88,7 @@ func (a *App) exitsLoop(ctx context.Context) {
 	for {
 		if a.Nodes != nil && a.Secrets != "" {
 			a.eachOtherNode(ctx, func(ctx context.Context, cl *state.Client) {
-				b, err := cl.Query(ctx, "exits.shared", nil)
+				b, err := cl.Query(ctx, "exit.shared", nil)
 				if err != nil {
 					return
 				}

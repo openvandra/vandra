@@ -72,7 +72,7 @@ func (RelaySourceKind) EnumDescriptor() ([]byte, []int) {
 	return file_vandra_app_v1_relay_sync_proto_rawDescGZIP(), []int{0}
 }
 
-// Query "relays.shared" answers SharedRelays, the list as this Node holds
+// Query "relay.shared" answers SharedRelays, the list as this Node holds
 // it; a Node with relays of its own refuses it as unavailable.
 type GetSharedRelays struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -339,7 +339,7 @@ func (x *CloudflareSource) GetNetworks() []string {
 	return nil
 }
 
-// Query "relays.changed" tells a Node that the asking one's list changed,
+// Query "relay.changed" tells a Node that the asking one's list changed,
 // so that it asks for it.
 type RelaysChanged struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -377,7 +377,7 @@ func (*RelaysChanged) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_relay_sync_proto_rawDescGZIP(), []int{5}
 }
 
-// Query "relays.cloudflare.shared" answers SharedCloudflare, the token as
+// Query "cloudflare.shared" answers SharedCloudflare, the token as
 // this Node holds it: all empty if it never held one.
 type GetSharedCloudflare struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -513,7 +513,7 @@ func (x *SharedCloudflare) GetHost() string {
 	return ""
 }
 
-// Query "relays.cloudflare.changed" tells a Node that the asking one's
+// Query "cloudflare.changed" tells a Node that the asking one's
 // token changed, so that it asks for it.
 type CloudflareChanged struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

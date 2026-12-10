@@ -65,7 +65,7 @@ func TestExitProviderSecretNeverLeavesHost(t *testing.T) {
 			t.Fatal("provider secret escaped host")
 		}
 	}
-	for _, query := range []string{enginesQuery, "providers.pull", "exits.shared", "unknown"} {
+	for _, query := range []string{enginesQuery, "provider.pull", "exit.shared", "unknown"} {
 		b, err := cl.Query(f.ctx, query, nil)
 		check(b, err)
 	}

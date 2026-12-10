@@ -33,9 +33,9 @@ import (
 // it is a change like any other, newer than the removal, and spreads.
 const (
 	providerRemoved = "provider_removed"
-	stampsQuery     = "providers.stamps"
-	pullQuery       = "providers.pull"
-	changedQuery    = "providers.changed"
+	stampsQuery     = "provider.stamps"
+	pullQuery       = "provider.pull"
+	changedQuery    = "provider.changed"
 	maxRemoved      = 256
 	keepRemoved     = 30 * 24 * time.Hour
 	syncEvery       = 2 * time.Minute

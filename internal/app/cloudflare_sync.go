@@ -16,8 +16,8 @@ import (
 // change, and takes it if newer; the last change wins, and a removal is
 // kept so that it wins over older copies. Only the Network's Nodes ask.
 const (
-	sharedCloudflareQuery  = "relays.cloudflare.shared"
-	cloudflareChangedQuery = "relays.cloudflare.changed"
+	sharedCloudflareQuery  = "cloudflare.shared"
+	cloudflareChangedQuery = "cloudflare.changed"
 )
 
 // changeCloudflare keeps next as this Node's change to the Network's token,

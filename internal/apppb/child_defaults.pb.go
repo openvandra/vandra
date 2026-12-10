@@ -313,7 +313,7 @@ func (x *SetProjectChildDefaults) GetDefaults() *ChildDefaults {
 	return nil
 }
 
-// Query "child_defaults.shared" answers ChildDefaults, the Network's
+// Query "childDefaults.shared" answers ChildDefaults, the Network's
 // setting as this Node holds it: all empty if it never held one. The
 // later change wins; at a tie, the larger sum of it.
 type GetSharedChildDefaults struct {
@@ -352,7 +352,7 @@ func (*GetSharedChildDefaults) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_child_defaults_proto_rawDescGZIP(), []int{5}
 }
 
-// Query "child_defaults.changed" tells a Node that the asking one's
+// Query "childDefaults.changed" tells a Node that the asking one's
 // setting changed, so that it asks for it.
 type ChildDefaultsChanged struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

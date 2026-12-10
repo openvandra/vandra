@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	actQuery = "sessions.act"
+	actQuery = "session.act"
 	// actTimeout bounds asking another Node to act.
 	actTimeout = 15 * time.Second
 )
@@ -56,7 +56,7 @@ func (a *App) actOn(ctx context.Context, node keywire.NodeID, c starter, tool st
 	return out.GetResult(), nil
 }
 
-// sessionActor answers "sessions.act" from another Node of the Network,
+// sessionActor answers "session.act" from another Node of the Network,
 // for one of that Node's sessions.
 type sessionActor struct{ a *App }
 

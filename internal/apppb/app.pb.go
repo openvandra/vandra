@@ -13759,7 +13759,7 @@ func (x *CloudflareRelay) GetHost() string {
 	return ""
 }
 
-// Query "relays.cloudflare.connect" deploys the relay Worker into a
+// Query "relay.connectCloudflare" deploys the relay Worker into a
 // Cloudflare account with token, in the background, and adds it to the
 // Network's list, sharing the token with the Network's other Nodes; it
 // answers CloudflareConnect at once. Without an account, a token that
@@ -14043,7 +14043,7 @@ func (x *CloudflareAccount) GetName() string {
 	return ""
 }
 
-// Query "relays.cloudflare.cancel" stops the deploy under way on this
+// Query "relay.cancelCloudflare" stops the deploy under way on this
 // Node, or clears its last deploy's failure; it answers Relays. A Worker
 // uploaded before the deploy stopped stays in the account, off the list.
 // Only the Network's devices may ask.
@@ -14083,7 +14083,7 @@ func (*CancelCloudflare) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{149}
 }
 
-// Query "relays.cloudflare.disconnect" removes the Worker from the
+// Query "relay.disconnectCloudflare" removes the Worker from the
 // Network's list and has every Node forget the token, deleting the Worker
 // first if delete_worker; it answers Relays. It fails as "unavailable" on a
 // Node that holds no token and "busy" while a deploy is under way.
@@ -16541,7 +16541,7 @@ func (x *WaitedMessages) GetResults() []*MessageResult {
 	return nil
 }
 
-// Query "sessions.act" has a session of the asking Node start, stop or
+// Query "session.act" has a session of the asking Node start, stop or
 // change a session on this one, as its session_start, session_stop and
 // session_update tools do here. Other Nodes of the Network ask it; the
 // Node asking must be the one its caller is on, and is trusted to say

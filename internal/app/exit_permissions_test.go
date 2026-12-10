@@ -289,7 +289,7 @@ func TestExitGuestPermissionsOnTransport(t *testing.T) {
 	if len(engines.Engines) != 1 || engines.Engines[0].Agent != "gate" || len(engines.Engines[0].Models) == 0 || len(engines.Engines[0].Providers) != 0 {
 		t.Fatalf("unfiltered engines: %v", engines)
 	}
-	for _, query := range []string{listSessionsQuery, readSessionQuery, actQuery, "providers.pull", "exits.shared", filesQuery, changesQuery, "exit.status", "unknown"} {
+	for _, query := range []string{listSessionsQuery, readSessionQuery, actQuery, "provider.pull", "exit.shared", filesQuery, changesQuery, "exit.status", "unknown"} {
 		t.Run(query, func(t *testing.T) { _, err := cl.Query(f.ctx, query, nil); mustRefuseExit(t, err) })
 	}
 	for i, command := range []string{"session.create", "session.send", "request.answer", "provider.save", releaseQuery, "exit.offer"} {

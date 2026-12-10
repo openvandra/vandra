@@ -21,7 +21,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Query "providers.stamps" answers ProviderStamps: what this Node holds of
+// Query "provider.stamps" answers ProviderStamps: what this Node holds of
 // the shared providers, and which it removed.
 type ListProviderStamps struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -174,7 +174,7 @@ func (x *ProviderStamp) GetRemoved() bool {
 	return false
 }
 
-// Query "providers.pull" answers SharedProviders: the shared providers
+// Query "provider.pull" answers SharedProviders: the shared providers
 // asked for, with their keys.
 type PullProviders struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -316,7 +316,7 @@ func (x *SharedProvider) GetSecret() string {
 	return ""
 }
 
-// Query "providers.changed" tells a Node that the asking one's shared
+// Query "provider.changed" tells a Node that the asking one's shared
 // providers changed, so that it asks for them.
 type ProvidersChanged struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

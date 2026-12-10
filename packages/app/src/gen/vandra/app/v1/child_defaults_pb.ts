@@ -164,7 +164,7 @@ export const SetProjectChildDefaultsSchema: GenMessage<SetProjectChildDefaults> 
   messageDesc(file_vandra_app_v1_child_defaults, 4);
 
 /**
- * Query "child_defaults.shared" answers ChildDefaults, the Network's
+ * Query "childDefaults.shared" answers ChildDefaults, the Network's
  * setting as this Node holds it: all empty if it never held one. The
  * later change wins; at a tie, the larger sum of it.
  *
@@ -181,7 +181,7 @@ export const GetSharedChildDefaultsSchema: GenMessage<GetSharedChildDefaults> = 
   messageDesc(file_vandra_app_v1_child_defaults, 5);
 
 /**
- * Query "child_defaults.changed" tells a Node that the asking one's
+ * Query "childDefaults.changed" tells a Node that the asking one's
  * setting changed, so that it asks for it.
  *
  * @generated from message vandra.app.v1.ChildDefaultsChanged

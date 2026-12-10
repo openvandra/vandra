@@ -26,7 +26,7 @@ type exitQuery struct {
 }
 
 func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if q.name == "exits.shared" {
+	if q.name == "exit.shared" {
 		return q.a.sharedExits(ctx, peer)
 	}
 	if !device(peer) {

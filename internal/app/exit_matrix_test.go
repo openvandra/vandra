@@ -57,7 +57,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		buildQuery,
 		"exit.status",
 		"exit.hostEngines",
-		"exits.shared",
+		"exit.shared",
 	}
 	for _, name := range queries {
 		t.Run("query/"+name, func(t *testing.T) { _, err := cl.Query(f.ctx, name, nil); mustDenyExitOperation(t, err) })

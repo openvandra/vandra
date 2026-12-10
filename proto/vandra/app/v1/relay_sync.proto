@@ -9,7 +9,7 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 // given when it started keeps them and neither shares nor follows the list.
 // Only the Network's other Nodes may ask.
 
-// Query "relays.shared" answers SharedRelays, the list as this Node holds
+// Query "relay.shared" answers SharedRelays, the list as this Node holds
 // it; a Node with relays of its own refuses it as unavailable.
 message GetSharedRelays {}
 
@@ -56,7 +56,7 @@ message CloudflareSource {
   repeated string networks = 4;
 }
 
-// Query "relays.changed" tells a Node that the asking one's list changed,
+// Query "relay.changed" tells a Node that the asking one's list changed,
 // so that it asks for it.
 message RelaysChanged {}
 
@@ -65,7 +65,7 @@ message RelaysChanged {}
 // takes what is newer. Only the Network's other Nodes may ask; the token
 // never reaches a device.
 
-// Query "relays.cloudflare.shared" answers SharedCloudflare, the token as
+// Query "cloudflare.shared" answers SharedCloudflare, the token as
 // this Node holds it: all empty if it never held one.
 message GetSharedCloudflare {}
 
@@ -85,6 +85,6 @@ message SharedCloudflare {
   string host = 7;
 }
 
-// Query "relays.cloudflare.changed" tells a Node that the asking one's
+// Query "cloudflare.changed" tells a Node that the asking one's
 // token changed, so that it asks for it.
 message CloudflareChanged {}

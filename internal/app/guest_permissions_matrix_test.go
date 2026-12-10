@@ -325,7 +325,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 		sharedDefaultsQuery, defaultsChangedQuery, sharedRouterQuery, routerChangedQuery,
 		sharedAntigravityQuery, antigravityChangedQuery,
 		voiceReachQuery, sharedCloudflareQuery, cloudflareChangedQuery, buildQuery,
-		"exit.status", "exit.hostEngines", "exits.shared",
+		"exit.status", "exit.hostEngines", "exit.shared",
 		// Removed legacy share.* mirror queries.
 		"share.files", "share.changes",
 	}

@@ -15,7 +15,7 @@ export const file_vandra_app_v1_provider_sync: GenFile = /*@__PURE__*/
   fileDesc("CiF2YW5kcmEvYXBwL3YxL3Byb3ZpZGVyX3N5bmMucHJvdG8SDXZhbmRyYS5hcHAudjEiFAoSTGlzdFByb3ZpZGVyU3RhbXBzIj4KDlByb3ZpZGVyU3RhbXBzEiwKBnN0YW1wcxgBIAMoCzIcLnZhbmRyYS5hcHAudjEuUHJvdmlkZXJTdGFtcCJICg1Qcm92aWRlclN0YW1wEgoKAmlkGAEgASgJEg0KBWF0X21zGAIgASgDEgsKA3N1bRgDIAEoDBIPCgdyZW1vdmVkGAQgASgIIhwKDVB1bGxQcm92aWRlcnMSCwoDaWRzGAEgAygJIkMKD1NoYXJlZFByb3ZpZGVycxIwCglwcm92aWRlcnMYASADKAsyHS52YW5kcmEuYXBwLnYxLlNoYXJlZFByb3ZpZGVyIksKDlNoYXJlZFByb3ZpZGVyEikKCHByb3ZpZGVyGAEgASgLMhcudmFuZHJhLmFwcC52MS5Qcm92aWRlchIOCgZzZWNyZXQYAiABKAkiEgoQUHJvdmlkZXJzQ2hhbmdlZCIsCg9Qcm92aWRlclJlbW92ZWQSCgoCaWQYASABKAkSDQoFYXRfbXMYAiABKANCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_app]);
 
 /**
- * Query "providers.stamps" answers ProviderStamps: what this Node holds of
+ * Query "provider.stamps" answers ProviderStamps: what this Node holds of
  * the shared providers, and which it removed.
  *
  * @generated from message vandra.app.v1.ListProviderStamps
@@ -84,7 +84,7 @@ export const ProviderStampSchema: GenMessage<ProviderStamp> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_provider_sync, 2);
 
 /**
- * Query "providers.pull" answers SharedProviders: the shared providers
+ * Query "provider.pull" answers SharedProviders: the shared providers
  * asked for, with their keys.
  *
  * @generated from message vandra.app.v1.PullProviders
@@ -143,7 +143,7 @@ export const SharedProviderSchema: GenMessage<SharedProvider> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_provider_sync, 5);
 
 /**
- * Query "providers.changed" tells a Node that the asking one's shared
+ * Query "provider.changed" tells a Node that the asking one's shared
  * providers changed, so that it asks for them.
  *
  * @generated from message vandra.app.v1.ProvidersChanged
