@@ -139,8 +139,8 @@ func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb
 		exitID = uri.NewID().String()
 	}
 	var existing, redeemed *apppb.Exit
-	if redeemKey != "" {
-		if err := a.update(ctx, func(tx state.Tx) error {
+	if err := a.update(ctx, func(tx state.Tx) error {
+		if redeemKey != "" {
 			if b, ok, err := tx.Get(exits, exitID); err != nil {
 				return err
 			} else if ok {
@@ -152,27 +152,39 @@ func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb
 				return tx.Delete(sharePrivate, redeemKey)
 			}
 			b, ok, err := tx.Get(sharePrivate, redeemKey)
-			if err != nil || !ok {
+			if err != nil {
 				return err
 			}
-			var r apppb.Exit
-			if proto.Unmarshal(b, &r) == nil && r.GetId() == exitID && len(r.GetShare()) > 0 {
-				redeemed = &r
+			if ok {
+				var r apppb.Exit
+				if proto.Unmarshal(b, &r) == nil && r.GetId() == exitID && len(r.GetShare()) > 0 {
+					redeemed = &r
+					return nil
+				}
 			}
-			return nil
-		}); err != nil {
-			return nil, err
 		}
-		if existing != nil {
-			return existing, nil
+		list, err := ids(tx, exits)
+		if err != nil {
+			return err
 		}
+		if len(list) >= maxExits {
+			return busy()
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return existing, nil
 	}
 	var kp keywire.Keypair
 	var share []byte
 	if redeemed != nil {
-		if savedKP, err := a.exitKey(exitID); err == nil {
-			kp, share = savedKP, redeemed.Share
+		savedKP, err := a.exitKey(exitID)
+		if err != nil {
+			return nil, &state.Rejection{Code: "unavailable", Message: "redeemed Exit key could not be read"}
 		}
+		kp, share = savedKP, redeemed.Share
 	}
 	if len(share) == 0 {
 		kp, err = keywire.GenerateKeypair()
@@ -204,38 +216,32 @@ func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb
 	}
 	if a.afterExitRedeem != nil {
 		if err := a.afterExitRedeem(); err != nil {
-			return nil, err
+			return nil, plainExitError(err)
 		}
 	}
-	cleanupRejected := func(err error) error {
-		var rej *state.Rejection
-		if redeemKey != "" && errors.As(err, &rej) {
-			_ = a.update(context.WithoutCancel(ctx), func(tx state.Tx) error { return tx.Delete(sharePrivate, redeemKey) })
-			_ = os.Remove(a.exitKeyPath(exitID))
-		}
-		return err
-	}
+	// Remote or listing failures after redemption return plain errors so the
+	// redeemed grant survives and a resend retries without re-redeeming.
 	conn, err := dialExit(ctx, q.Offer, kp, share, nil, addresses)
 	if err != nil {
-		return nil, cleanupRejected(err)
+		return nil, plainExitError(err)
 	}
 	defer func() { _ = conn.Close() }()
 	cl, err := state.NewClient(conn, state.ClientOptions{})
 	if err != nil {
-		return nil, cleanupRejected(err)
+		return nil, plainExitError(err)
 	}
 	asked := time.Now()
 	b, err := cl.Query(ctx, enginesQuery, nil)
 	if err != nil {
-		return nil, cleanupRejected(err)
+		return nil, plainExitError(err)
 	}
 	listed := &apppb.Engines{}
 	if len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil {
-		return nil, cleanupRejected(invalid("invalid Exit engines"))
+		return nil, errors.New("invalid Exit engines")
 	}
 	engines, err := checkExitEngines(listed, time.Now())
 	if err != nil {
-		return nil, cleanupRejected(err)
+		return nil, plainExitError(err)
 	}
 	e := &apppb.Exit{Id: exitID, Host: q.Offer, Share: share, ChangedMs: time.Now().UnixMilli()}
 	for _, engine := range engines.Engines {
@@ -247,7 +253,7 @@ func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb
 		}
 	}
 	if len(e.Providers) == 0 || len(e.Providers) > maxExitEntries {
-		return nil, cleanupRejected(invalid("Exit has no usable entries or too many entries"))
+		return nil, errors.New("exit has no usable entries or too many entries")
 	}
 	err = a.update(ctx, func(tx state.Tx) error {
 		if b, ok, err := tx.Get(exits, e.Id); err != nil {
@@ -291,10 +297,25 @@ func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb
 		return nil
 	})
 	if err != nil {
-		return nil, cleanupRejected(err)
+		var rej *state.Rejection
+		if redeemKey != "" && errors.As(err, &rej) {
+			_ = a.update(context.WithoutCancel(ctx), func(tx state.Tx) error { return tx.Delete(sharePrivate, redeemKey) })
+			_ = os.Remove(a.exitKeyPath(exitID))
+		}
+		return nil, err
 	}
 	a.refreshExitAddresses(ctx, cl, e)
 	return e, nil
+}
+
+// plainExitError turns a remote or post-redemption rejection into a plain error
+// so keywire records nothing and a resend retries using the redeemed grant.
+func plainExitError(err error) error {
+	var rej *state.Rejection
+	if errors.As(err, &rej) {
+		return errors.New(rej.Message)
+	}
+	return err
 }
 
 func (a *App) writeExitKey(id string, private []byte) error {

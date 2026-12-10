@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -194,5 +195,100 @@ func TestExitAddResendReusesConsumedInvite(t *testing.T) {
 	}
 	if got := len(f.rows(exits)); got != 1 {
 		t.Fatalf("saved exits = %d, want 1", got)
+	}
+}
+
+// Transient remote refusals or unusable engine listings after invite redemption
+// must return a plain error so the redeemed grant survives and a resend retries.
+func TestExitAddPreservesRedeemedGrantOnPostRedemptionListingFailure(t *testing.T) {
+	host := exitHost(t)
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.Secrets = t.TempDir()
+	})
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	// Temporarily turn off gate's own engine on the lender so bridge.engines
+	// returns no usable entries after the one-time invite has been redeemed.
+	host.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(true)})
+
+	args, _ := proto.Marshal(&apppb.RedeemExit{
+		Invitation:    &apppb.AddExit{Offer: host.offer, InvitePrivate: host.private},
+		DialAddresses: host.dialAddresses(t),
+	})
+	cmdID := [16]byte{6, 5, 4, 3}
+	_, err := cl.CommandResult(ctx, cmdID, "exit.add", args)
+	if err == nil {
+		t.Fatal("expected exit.add failure with no usable engines")
+	}
+	var rej *state.Rejection
+	if errors.As(err, &rej) {
+		t.Fatalf("post-redemption listing failure recorded rejection %v; must stay transient", rej)
+	}
+
+	// Re-enable gate's own engine on the lender; resending under the same
+	// command key must reuse the preserved grant and succeed without
+	// re-redeeming the spent invite.
+	host.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(false)})
+
+	if _, err := cl.CommandResult(ctx, cmdID, "exit.add", args); err != nil {
+		t.Fatalf("exit.add resend after transient listing failure: %v", err)
+	}
+	if got := len(f.rows(exits)); got != 1 {
+		t.Fatalf("saved exits = %d, want 1", got)
+	}
+}
+
+// If the redemption record exists in sharePrivate but the saved Exit key file
+// cannot be read, exit.add must reject clearly instead of falling through to
+// re-redeem the spent one-time invite.
+func TestExitAddRejectsUnreadableRedeemedKeyWithoutReRedeeming(t *testing.T) {
+	host := exitHost(t)
+	var failOnce atomic.Bool
+	failOnce.Store(true)
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.Secrets = t.TempDir()
+		a.afterExitRedeem = func() error {
+			if failOnce.Swap(false) {
+				return errors.New("stop after persisting redemption")
+			}
+			return nil
+		}
+	})
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	args, _ := proto.Marshal(&apppb.RedeemExit{
+		Invitation:    &apppb.AddExit{Offer: host.offer, InvitePrivate: host.private},
+		DialAddresses: host.dialAddresses(t),
+	})
+	cmdID := [16]byte{7, 6, 5, 4}
+	if _, err := cl.CommandResult(ctx, cmdID, "exit.add", args); err == nil {
+		t.Fatal("first exit.add unexpectedly succeeded")
+	}
+
+	// Delete the saved Exit key file while leaving the sharePrivate redemption record.
+	var redeemedID string
+	for k, raw := range f.rows(sharePrivate) {
+		if len(k) > len("exit-redeem/") && k[:len("exit-redeem/")] == "exit-redeem/" {
+			var r apppb.Exit
+			if proto.Unmarshal(raw, &r) == nil {
+				redeemedID = r.GetId()
+			}
+		}
+	}
+	if redeemedID == "" {
+		t.Fatal("expected persisted redemption record in sharePrivate")
+	}
+	if err := os.Remove(f.app.exitKeyPath(redeemedID)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := cl.CommandResult(ctx, cmdID, "exit.add", args)
+	var rej *state.Rejection
+	if !errors.As(err, &rej) || rej.Code != "unavailable" || rej.Message != "redeemed Exit key could not be read" {
+		t.Fatalf("unreadable redeemed key err = %v, want unavailable rejection", err)
 	}
 }
