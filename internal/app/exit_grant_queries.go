@@ -39,7 +39,11 @@ func (q exitGrantQuery) Query(ctx context.Context, peer keywire.Peer, args []byt
 		if proto.Unmarshal(args, req) != nil {
 			return nil, invalid("malformed Exit offer")
 		}
-		return q.a.createExitOffer(ctx, req)
+		code, err := q.a.createExitOffer(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&apppb.ExitOfferCode{Code: string(code)})
 	}
 	if q.name == "exit.setExpiry" {
 		req := &apppb.SetExitGrantExpiry{}

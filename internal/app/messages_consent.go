@@ -85,7 +85,7 @@ func (a *App) named(ctx context.Context, u string) string {
 		if a.Nodes == nil {
 			err = errors.New("this Node reaches no other")
 		} else if cl, err = a.Nodes.Client(ctx, keywire.NodeID(p.Node)); err == nil {
-			if b, err = cl.Query(ctx, partyQuery, []byte(p.Session.String())); err == nil {
+			if b, err = cl.Query(ctx, partyQuery, partyArgs(p.Session.String())); err == nil {
 				err = proto.Unmarshal(b, party)
 			}
 		}

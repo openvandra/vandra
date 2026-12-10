@@ -2733,6 +2733,13 @@ message Message {
   string call = 19;
 }
 
+// GetMessageParty asks a Node what one of its sessions is, as a message
+// shows it.
+message GetMessageParty {
+  // session is the session's id on the Node asked.
+  string session = 1;
+}
+
 // MessageParty is a session as a message shows it.
 message MessageParty {
   string uri = 1;
@@ -2928,8 +2935,8 @@ message Grant {
   bool review = 7;
 }
 
-// Query "share.invite" makes an invite to the session and answers with
-// its token (transport Token, encoded). It fails as "not_found" for a
+// Command "share.invite" makes an invite to the session and answers with
+// a ShareInvitation. It fails as "not_found" for a
 // session not on this Node and "invalid" for a bad scope, level or
 // expiry.
 message CreateInvite {
@@ -2953,6 +2960,12 @@ message CreateInvite {
   // title defaults to the session's.
   string title = 8;
   bool review = 10;
+}
+
+// ShareInvitation is an invite "share.invite" made: the token the link
+// carries (a keywire transport Token, encoded).
+message ShareInvitation {
+  bytes token = 1;
 }
 
 message ItemRange {

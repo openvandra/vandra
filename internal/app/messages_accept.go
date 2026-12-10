@@ -101,23 +101,21 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	return saveIf(tx, s, dirty || changed)
 }
 
-// deliverHandler serves "message.send" outside State's write tx: another Node
-// delivers a Deliver payload in one short update, while a member device posts
-// a SendSessionMessage from its own authenticated device identity (allowing
-// cross-Node delivery without holding State's write lock).
+// deliverHandler serves "message.deliver": another Node of the Network
+// hands this one a message from one of its sessions.
 func (a *App) deliverHandler(ctx context.Context, call state.UnlockedCall) error {
-	if call.Peer.Role == keywire.RoleOwner {
-		var d apppb.Deliver
-		if err := proto.Unmarshal(call.Payload, &d); err != nil {
-			return invalid("malformed message")
-		}
-		return a.srv.Update(ctx, func(tx state.Tx) error {
-			return a.accept(tx, call.Peer.Node, &d)
-		})
+	var d apppb.Deliver
+	if err := proto.Unmarshal(call.Payload, &d); err != nil {
+		return invalid("malformed message")
 	}
-	if !device(call.Peer) {
-		return &state.Rejection{Code: "forbidden", Message: "only Nodes and devices send messages"}
-	}
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		return a.accept(tx, call.Peer.Node, &d)
+	})
+}
+
+// sendHandler serves "message.send" from a member device, under its own
+// identity, outside State's write lock, as a message may go to another Node.
+func (a *App) sendHandler(ctx context.Context, call state.UnlockedCall) error {
 	b, err := a.deliverDevice(ctx, call.Peer, call.ID, call.Payload)
 	if err != nil {
 		return err

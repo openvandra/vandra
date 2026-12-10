@@ -6,6 +6,7 @@ import {
   AddExitSchema,
   CreateExitOfferSchema,
   type ExitEntry,
+  ExitOfferCodeSchema,
   ExitStatusesSchema,
   RedeemExitSchema,
   RemoveExitSchema,
@@ -37,9 +38,10 @@ export async function createExitOffer(
     noExpiry: expiresMs === undefined,
     label,
   });
-  return new TextDecoder().decode(
+  return fromBinary(
+    ExitOfferCodeSchema,
     await commandResult(client, "exit.offer", toBinary(CreateExitOfferSchema, offer)),
-  );
+  ).code;
 }
 // setExitGrantExpiry has grant id end at expiresMs; undefined, not until
 // revoked. Its borrower keeps it.

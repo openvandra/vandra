@@ -274,8 +274,11 @@ func TestShareAuthorityUsesRealTransportTokens(t *testing.T) {
 	t.Cleanup(func() { _ = node.Close() })
 	f.App.ShareTokens = node
 	q := whole(apppb.ShareLevel_SHARE_LEVEL_VIEW)
-	invite, err := f.Query(f.ctx, member, "share.invite", q)
+	b, err := f.Query(f.ctx, member, "share.invite", q)
 	must(t, err)
+	var invitation apppb.ShareInvitation
+	must(t, proto.Unmarshal(b, &invitation))
+	invite := invitation.GetToken()
 	verified, err := keywire.VerifyToken(invite, network, time.Now(), app.Domain)
 	must(t, err)
 	if verified.Kind != keywire.TokenInvite || verified.NodeKey != key.Public {

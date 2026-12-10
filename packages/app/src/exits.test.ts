@@ -5,6 +5,7 @@ import {
   AddExitSchema,
   CreateExitOfferSchema,
   ExitEntrySchema,
+  ExitOfferCodeSchema,
   ExitOfferSchema,
   RedeemExitSchema,
 } from "./gen/vandra/app/v1/exit_pb.ts";
@@ -32,7 +33,10 @@ describe("Exit offers", () => {
           expect(q.entries).toHaveLength(1);
           expect(q.label).toBe("Alice");
           expect(q.expiresMs).toBe(100n);
-          return { accepted: true, result: new TextEncoder().encode(hostCode) };
+          return {
+            accepted: true,
+            result: toBinary(ExitOfferCodeSchema, create(ExitOfferCodeSchema, { code: hostCode })),
+          };
         },
       },
       [create(ExitEntrySchema, { agent: "synthetic" })],

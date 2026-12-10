@@ -13,7 +13,9 @@ import (
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 // A device of Network S shares a session with Network G: a device of G
@@ -54,6 +56,7 @@ func TestShareAcrossNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	invite = inviteToken(t, invite)
 
 	guests := guestNetwork(t, g.network, gDevice, gRoster)
 	redeem, err := guests.DialGuest(ctx(t), s.url, s.network, s.key, nil)
@@ -224,6 +227,7 @@ func TestShareWithAnonymousGuest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	invite = inviteToken(t, invite)
 	static, err := keywire.GenerateKeypair()
 	if err != nil {
 		t.Fatal(err)
@@ -445,4 +449,14 @@ func tailLog(t *testing.T, cl *state.Client, log string, n uint64) (state.LogBat
 	}
 	defer func() { _ = sub.Close() }()
 	return sub.Next(ctx(t))
+}
+
+// inviteToken is the token of the ShareInvitation "share.invite" answered.
+func inviteToken(t *testing.T, b []byte) []byte {
+	t.Helper()
+	var inv apppb.ShareInvitation
+	if err := proto.Unmarshal(b, &inv); err != nil {
+		t.Fatal(err)
+	}
+	return inv.GetToken()
 }

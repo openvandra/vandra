@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	deliverCommand = "message.send"
+	deliverCommand = "message.deliver"
+	sendCommand    = "message.send"
 	waitCommand    = "message.wait"
 	// expireAfter is how long a message waits for its Node to be reached.
 	expireAfter = 24 * time.Hour
@@ -113,7 +114,7 @@ func (a *App) resolve(ctx context.Context, target uri.URI) *apppb.MessageParty {
 	ctx, cancel := context.WithTimeout(ctx, partyTimeout)
 	defer cancel()
 	if cl, err := a.Nodes.Client(ctx, node); err == nil {
-		if b, err := cl.Query(ctx, partyQuery, []byte(target.Session.String())); err == nil {
+		if b, err := cl.Query(ctx, partyQuery, partyArgs(target.Session.String())); err == nil {
 			got := &apppb.MessageParty{}
 			if proto.Unmarshal(b, got) == nil && got.GetUri() == p.GetUri() {
 				p = got

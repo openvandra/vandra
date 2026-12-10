@@ -13,6 +13,7 @@ import {
   RevokeShareSchema,
   type Shared,
   SharedSchema,
+  ShareInvitationSchema,
   ShareSchema,
 } from "./gen/vandra/app/v1/app_pb.ts";
 
@@ -44,15 +45,18 @@ export const decodeShare = (data: Uint8Array) => fromBinary(ShareSchema, data);
 export const decodeReview = (data: Uint8Array) => fromBinary(ReviewSchema, data);
 export const decodeAuditEvent = (data: Uint8Array) => fromBinary(AuditEventSchema, data);
 
-export function shareInvite(
+export async function shareInvite(
   client: Pick<Remote, "command">,
   invite: MessageInitShape<typeof CreateInviteSchema>,
 ) {
-  return commandResult(
-    client,
-    "share.invite",
-    toBinary(CreateInviteSchema, create(CreateInviteSchema, invite)),
-  );
+  return fromBinary(
+    ShareInvitationSchema,
+    await commandResult(
+      client,
+      "share.invite",
+      toBinary(CreateInviteSchema, create(CreateInviteSchema, invite)),
+    ),
+  ).token;
 }
 export async function revokeShare(client: Pick<Remote, "command">, id: Uint8Array): Promise<void> {
   await commandResult(

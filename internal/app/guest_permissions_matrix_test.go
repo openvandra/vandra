@@ -126,6 +126,11 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("invite level %v: %v", level, err)
 		}
+		var invitation apppb.ShareInvitation
+		if err := proto.Unmarshal(invBytes, &invitation); err != nil {
+			t.Fatal(err)
+		}
+		invBytes = invitation.GetToken()
 		gKP, _ := keywire.GenerateKeypair()
 		redeem, err := keywire.DialAnonymous(ctx, "vandra", wsURL, p.network, p.k1.Public, gKP, nil, Domain)
 		if err != nil {
@@ -293,7 +298,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 
 	// 4. EVERY disallowed command across the entire public contract is refused to MANAGE guest!
 	refusedCommands := []string{
-		deliverCommand, waitCommand, fileShowCommand,
+		deliverCommand, sendCommand, waitCommand, fileShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
 		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,

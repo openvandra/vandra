@@ -236,7 +236,7 @@ func TestMessageSendAndWaitPublicCommands(t *testing.T) {
 		Text:  "reply with pong",
 		Reply: true,
 	})
-	rawSent, err := cl1.CommandResult(ctx, [16]byte{11}, deliverCommand, askPayload)
+	rawSent, err := cl1.CommandResult(ctx, [16]byte{11}, sendCommand, askPayload)
 	if err != nil {
 		t.Fatalf("message.send: %v", err)
 	}
@@ -362,7 +362,7 @@ func TestDeviceAskReplyReturnedByUnnamedWait(t *testing.T) {
 		Text:  "reply with pong",
 		Reply: true,
 	})
-	rawSent, err := cl.CommandResult(ctx, [16]byte{31}, deliverCommand, askPayload)
+	rawSent, err := cl.CommandResult(ctx, [16]byte{31}, sendCommand, askPayload)
 	if err != nil {
 		t.Fatalf("message.send: %v", err)
 	}

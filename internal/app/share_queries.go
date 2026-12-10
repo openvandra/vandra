@@ -29,7 +29,11 @@ func (h shareQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 		if proto.Unmarshal(args, q) != nil {
 			return nil, invalid("malformed invite")
 		}
-		return h.a.createShareInvite(ctx, q)
+		token, err := h.a.createShareInvite(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(&apppb.ShareInvitation{Token: token})
 	case "share.revoke":
 		q := &apppb.RevokeShare{}
 		if proto.Unmarshal(args, q) != nil || len(q.GetId()) != 16 {

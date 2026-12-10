@@ -1,11 +1,12 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
-import { fromBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { expect, test } from "vitest";
 import {
   AnswerRequestSchema,
   CreateInviteSchema,
   RevokeShareSchema,
+  ShareInvitationSchema,
   ShareLevel,
 } from "./gen/vandra/app/v1/app_pb.ts";
 import { answerReview, generateInviteKey, revokeShare, shareInvite } from "./shares.ts";
@@ -24,7 +25,16 @@ test("sharing helpers carry typed payloads and keep Node outcomes and failures",
     command: async (name: string, data: Uint8Array): Promise<CommandOutcome> => {
       calls.push([name, data]);
       if (name === "request.answer") return outcome;
-      return { accepted: true, result: Uint8Array.of(9) };
+      if (name === "share.invite") {
+        return {
+          accepted: true,
+          result: toBinary(
+            ShareInvitationSchema,
+            create(ShareInvitationSchema, { token: Uint8Array.of(9) }),
+          ),
+        };
+      }
+      return { accepted: true, result: new Uint8Array() };
     },
   } as unknown as Remote;
   expect(

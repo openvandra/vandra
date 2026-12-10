@@ -118,6 +118,11 @@ func TestExitDevice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var offer apppb.ExitOfferCode
+		if err := proto.Unmarshal(code, &offer); err != nil {
+			t.Fatal(err)
+		}
+		code = []byte(offer.GetCode())
 		if err := os.WriteFile("/io/offer", code, 0o600); err != nil {
 			t.Fatal(err)
 		}

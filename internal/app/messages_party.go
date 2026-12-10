@@ -31,14 +31,24 @@ func (a *App) party(tx state.Tx, id string) (*apppb.MessageParty, error) {
 type partyLookup struct{ a *App }
 
 func (q partyLookup) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	var in apppb.GetMessageParty
+	if proto.Unmarshal(args, &in) != nil {
+		return nil, invalid("malformed party lookup")
+	}
 	var p *apppb.MessageParty
 	err := q.a.srv.Update(ctx, func(tx state.Tx) error {
 		var err error
-		p, err = q.a.party(tx, string(args))
+		p, err = q.a.party(tx, in.GetSession())
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return proto.Marshal(p)
+}
+
+// partyArgs asks for the party of session id.
+func partyArgs(id string) []byte {
+	b, _ := proto.Marshal(&apppb.GetMessageParty{Session: id})
+	return b
 }

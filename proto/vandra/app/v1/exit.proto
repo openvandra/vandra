@@ -56,6 +56,12 @@ message CreateExitOffer {
   bool no_expiry = 5;
 }
 
+// ExitOfferCode is the offer "exit.offer" made: the vandra-exit: code a
+// borrower redeems with "exit.add".
+message ExitOfferCode {
+  string code = 1;
+}
+
 // Query "exit.expiry" sets when an existing grant ends, in place: its
 // borrower keeps it without being invited again.
 message SetExitGrantExpiry {
