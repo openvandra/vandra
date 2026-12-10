@@ -212,13 +212,16 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, s
 	var got []*apppb.Message
 	var at state.FeedCursor
 	done := false
+	var unpend []*apppb.Message
 	err := a.update(ctx, func(tx state.Tx) error {
 		got = got[:0]
+		unpend = unpend[:0]
 		var err error
 		if at, err = tx.FeedHead(eventsFeed); err != nil {
 			return err
 		}
-		if _, isDev := deviceOwnerID(w.session); !isDev {
+		_, isDev := deviceOwnerID(w.session)
+		if !isDev {
 			q, err := loadQueue(tx, w.session)
 			if err != nil {
 				return err
@@ -242,13 +245,30 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, s
 						return err
 					}
 				}
+				if isDev {
+					unpend = append(unpend, m)
+				}
 			case apppb.MessageStatus_MESSAGE_STATUS_FAILED, apppb.MessageStatus_MESSAGE_STATUS_REFUSED:
 				done = true
+				if isDev {
+					if !m.GetTaken() {
+						m.Taken = true
+						if err := a.saveMessage(tx, m); err != nil {
+							return err
+						}
+					}
+					unpend = append(unpend, m)
+				}
 			}
 			got = append(got, m)
 		}
 		return nil
 	})
+	if err == nil {
+		for _, m := range unpend {
+			a.unpend(m)
+		}
+	}
 	return got, done, at, err
 }
 

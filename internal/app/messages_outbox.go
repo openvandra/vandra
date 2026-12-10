@@ -69,6 +69,13 @@ func (a *App) loadOutbox(ctx context.Context) error {
 					}
 					a.pendingAsks[m.GetSession()][m.GetId()] = struct{}{}
 				}
+			default:
+				if _, isDev := deviceOwnerID(m.GetSession()); isDev && m.GetKind() == apppb.MessageKind_MESSAGE_KIND_ASK && !m.GetTaken() {
+					if a.pendingAsks[m.GetSession()] == nil {
+						a.pendingAsks[m.GetSession()] = map[string]struct{}{}
+					}
+					a.pendingAsks[m.GetSession()][m.GetId()] = struct{}{}
+				}
 			}
 		}
 		a.mu.Unlock()

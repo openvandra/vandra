@@ -35,12 +35,16 @@ func (a *App) settle(tx state.Tx, in *apppb.Inbound) error {
 	}
 	if in.GetKind() == apppb.MessageKind_MESSAGE_KIND_NOTICE {
 		m.Status, m.Error = apppb.MessageStatus_MESSAGE_STATUS_FAILED, in.GetText()
-		a.unpend(m)
+		if ask.Device == (uri.ID{}) {
+			a.unpend(m)
+		}
 		return a.saveMessage(tx, m)
 	}
 	m.Status, m.Reply, m.RepliedMs, m.Error, m.ReplyUri = apppb.MessageStatus_MESSAGE_STATUS_REPLIED, in.GetText(), time.Now().UnixMilli(), "", in.GetUri()
-	a.unpend(m)
 	m.Taken = a.take(m.GetId())
+	if ask.Device == (uri.ID{}) || m.GetTaken() {
+		a.unpend(m)
+	}
 	if err := a.saveMessage(tx, m); err != nil {
 		return err
 	}

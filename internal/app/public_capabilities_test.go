@@ -279,6 +279,80 @@ func TestDeviceMessageSendIdempotentByCommandKey(t *testing.T) {
 	}
 }
 
+// A device ask whose reply arrives before the device ever calls message.wait
+// must still be returned by an unnamed message.wait, and then cleared once
+// taken.
+func TestDeviceAskReplyReturnedByUnnamedWait(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	cl := connectMemberClient(t, f)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	askPayload, _ := proto.Marshal(&apppb.SendSessionMessage{
+		To:    f.app.sessionURI(sidB),
+		Text:  "reply with pong",
+		Reply: true,
+	})
+	rawSent, err := cl.CommandResult(ctx, [16]byte{31}, deliverCommand, askPayload)
+	if err != nil {
+		t.Fatalf("message.send: %v", err)
+	}
+	var sent apppb.MessageResult
+	if err := proto.Unmarshal(rawSent, &sent); err != nil {
+		t.Fatal(err)
+	}
+
+	// Wait until sidB's turn finishes and settles the ask BEFORE the device
+	// calls message.wait at all.
+	f.waitIdle(sidB)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var settled bool
+		for _, raw := range f.rows(messages) {
+			var m apppb.Message
+			if proto.Unmarshal(raw, &m) == nil && m.GetStatus() == apppb.MessageStatus_MESSAGE_STATUS_REPLIED {
+				settled = true
+				break
+			}
+		}
+		if settled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("ask did not settle")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Unnamed message.wait (no message ids) must return the settled reply.
+	emptyWait, _ := proto.Marshal(&apppb.WaitMessages{})
+	rawWaited, err := cl.CommandResult(ctx, [16]byte{32}, waitCommand, emptyWait)
+	if err != nil {
+		t.Fatalf("unnamed message.wait: %v", err)
+	}
+	var waited apppb.WaitedMessages
+	if err := proto.Unmarshal(rawWaited, &waited); err != nil {
+		t.Fatal(err)
+	}
+	if len(waited.GetResults()) != 1 || waited.GetResults()[0].GetMessage() != sent.GetMessage() ||
+		waited.GetResults()[0].GetStatus() != "replied" || waited.GetResults()[0].GetReply() == "" {
+		t.Fatalf("unnamed message.wait = %+v, want replied ask %s", waited.GetResults(), sent.GetMessage())
+	}
+
+	// Once taken, a subsequent unnamed message.wait returns empty.
+	rawSecond, err := cl.CommandResult(ctx, [16]byte{33}, waitCommand, emptyWait)
+	if err != nil {
+		t.Fatalf("second unnamed message.wait: %v", err)
+	}
+	var second apppb.WaitedMessages
+	if err := proto.Unmarshal(rawSecond, &second); err != nil {
+		t.Fatal(err)
+	}
+	if len(second.GetResults()) != 0 {
+		t.Fatalf("second unnamed message.wait = %+v, want empty", second.GetResults())
+	}
+}
+
 func connectTwoMemberClients(t *testing.T, f *fixture) (*state.Client, *state.Client) {
 	t.Helper()
 	p := newNodePair(t)

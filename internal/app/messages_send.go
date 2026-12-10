@@ -238,7 +238,9 @@ func (a *App) conclude(ctx context.Context, id string, status apppb.MessageStatu
 	a.dequeue(id)
 	m, err := a.message(ctx, id)
 	if err == nil && m.GetStatus() != apppb.MessageStatus_MESSAGE_STATUS_DELIVERED {
-		a.unpend(m)
+		if _, isDev := deviceOwnerID(m.GetSession()); !isDev {
+			a.unpend(m)
+		}
 	}
 	return m, err
 }
