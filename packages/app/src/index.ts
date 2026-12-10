@@ -18,8 +18,6 @@ import {
   AnswerPairingSchema,
   AnswerRequestSchema,
   ArchiveSessionSchema,
-  ArrangeProjectsSchema,
-  ArrangeSessionsSchema,
   BranchSchema,
   CancelCloudflareSchema,
   CancelTurnSchema,
@@ -704,19 +702,6 @@ export class AppCommands {
 
   cancel(sessionId: string): Promise<CommandOutcome> {
     return this.#send("session.cancel", CancelTurnSchema, { sessionId });
-  }
-
-  // arrangeSessions places sessions in their lists: pinned or not, and
-  // their rank there, from 1 (0, none).
-  arrangeSessions(
-    sessions: { sessionId: string; pinned?: boolean; rank?: bigint }[],
-  ): Promise<CommandOutcome> {
-    return this.#send("sessions.arrange", ArrangeSessionsSchema, { sessions });
-  }
-
-  // arrangeProjects places projects in the list, by their paths.
-  arrangeProjects(projects: { path: string; rank: bigint }[]): Promise<CommandOutcome> {
-    return this.#send("projects.arrange", ArrangeProjectsSchema, { projects });
   }
 
   // stopSession ends a session's agent process, and the turn it runs;

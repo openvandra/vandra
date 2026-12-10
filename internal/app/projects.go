@@ -58,7 +58,7 @@ func writeProject(tx state.Tx, path string, hidden bool) (string, error) {
 	if len(path) > maxProjectPath {
 		return "", invalid("a project's path must be at most 256 bytes")
 	}
-	old, exists, err := tx.Get(projects, path)
+	_, exists, err := tx.Get(projects, path)
 	if err != nil {
 		return "", err
 	}
@@ -74,14 +74,7 @@ func writeProject(tx state.Tx, path string, hidden bool) (string, error) {
 			return "", err
 		}
 	}
-	// Its place in the list stays.
-	kept := &apppb.Project{}
-	if exists {
-		if err := proto.Unmarshal(old, kept); err != nil {
-			return "", err
-		}
-	}
-	b, err := proto.Marshal(&apppb.Project{Path: path, AddedMs: time.Now().UnixMilli(), Hidden: hidden, Rank: kept.GetRank()})
+	b, err := proto.Marshal(&apppb.Project{Path: path, AddedMs: time.Now().UnixMilli(), Hidden: hidden})
 	if err != nil {
 		return "", err
 	}

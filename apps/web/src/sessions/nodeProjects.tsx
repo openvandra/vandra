@@ -1,7 +1,6 @@
 import { mergeSessions, parseUri, scopedId, uriNodeId } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
 import { agentIcon } from "./agentIcon.tsx";
-import { ranked } from "./arrange.ts";
 import { NodeMark, NodeName } from "./NodeLabel.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import {
@@ -14,14 +13,10 @@ import {
 } from "./projects.ts";
 import { subagentOfRow, subagentRows, withSubagents } from "./subagents.ts";
 
-// Placed is where the user put a conversation: pinned or not, and its rank.
-export type Placed = { pinned: boolean; rank: bigint };
-
 // nodeProjects merges every Node's sessions and projects. Directories known
 // only from the agents' own history are left out unless withHistory. Where
 // there are several Nodes, a conversation on another than here is marked
-// with its machine. Each list is as the user arranged it (arrange.ts), the
-// pinned conversations in a list of their own, following the Nodes' state.
+// with its machine.
 export function nodeProjects(
   nodes: NodeClient[],
   models: Map<string, NodeModel>,
@@ -48,24 +43,19 @@ export function nodeProjects(
       : [];
   });
   const sessions = mergeSessions(sources);
-  // Projects keep to their names; conversations to when each started,
-  // newest first. Neither moves as an agent works.
+  // Projects keep to their names; conversations to when each last
+  // stopped, or started if it never has, latest first: one moves up as a
+  // turn ends, not while it runs.
+  const latest = (row: (typeof sessions)[number]["row"]) =>
+    row.stoppedMs > row.createdMs ? row.stoppedMs : row.createdMs;
   const started = sessions.toSorted(
     (a, b) =>
-      (a.row.createdMs > b.row.createdMs ? -1 : a.row.createdMs < b.row.createdMs ? 1 : 0) ||
+      (latest(a.row) > latest(b.row) ? -1 : latest(a.row) < latest(b.row) ? 1 : 0) ||
       a.id.localeCompare(b.id),
   );
   const order = new Map(started.map(({ id }, i) => [id, i]));
-  const placeOf = (id: string): Placed => {
-    const row = byId.get(id)?.row;
-    return { pinned: row?.pinned ?? false, rank: row?.rank ?? 0n };
-  };
-  // A list of conversations as the user arranged it.
-  const arranged = <T extends { id: string }>(list: T[]) =>
-    ranked(
-      list.toSorted((a, b) => order.get(a.id)! - order.get(b.id)!),
-      (c) => placeOf(c.id).rank,
-    );
+  const inOrder = <T extends { id: string }>(list: T[]) =>
+    list.toSorted((a, b) => order.get(a.id)! - order.get(b.id)!);
   const multi = nodes.length > 1;
   const byId = new Map(sessions.map((source) => [source.id, source]));
   const waitingByNode = new Map(
@@ -97,8 +87,6 @@ export function nodeProjects(
     nodes.flatMap(({ entry }) => (entry.node ? [[uriNodeId(entry.node), entry.key]] : [])),
   );
   const parentOf = (id: string) => {
-    // An explicit pin takes precedence over the session's ancestry.
-    if (placeOf(id).pinned) return undefined;
     const parent = byId.get(id)?.row.parent;
     if (!parent) return undefined;
     try {
@@ -109,54 +97,35 @@ export function nodeProjects(
       return undefined;
     }
   };
-  const pinnedHere = (key: string, id: string) => placeOf(scopedId(key, id)).pinned;
-  const listed = ranked(
-    sources
-      .flatMap(({ node, rows, history, projects }) => {
-        const waiting = waitingSessions(models.get(node.key)!.requests);
-        // A pinned conversation is listed with the pinned, not its project's.
-        const unpinned = rows.filter((row) => !pinnedHere(node.key, row.id));
-        return projectsOf(unpinned, waiting, projects, withHistory ? history : undefined).map(
-          (project) => {
-            const id = scopedId(node.key, project.id);
-            const row = projects.find((p) => p.path === project.path);
-            return {
-              ...project,
-              id,
-              rank: row?.rank ?? 0n,
-              added: row !== undefined && !row.hidden,
-              conversations: arranged(
-                project.conversations.map((c) => conversation(node.key, c.id)),
-              ),
-            };
-          },
-        );
-      })
-      .sort(
-        (a, b) =>
-          folderName(a.path).localeCompare(folderName(b.path), undefined, {
-            sensitivity: "base",
-          }) ||
-          a.path.localeCompare(b.path) ||
-          a.id.localeCompare(b.id),
-      ),
-    (p) => p.rank,
-  );
-  const inList = ({ node, row }: (typeof started)[number]) =>
-    inLists(row) && !pinnedHere(node.key, row.id);
-  const unplaced = arranged(
-    started
-      .filter((s) => inList(s) && (s.row.scratch || s.row.home))
-      .map(({ node, row }) => conversation(node.key, row.id)),
-  );
-  const pinned = arranged(
-    started
-      .filter(({ node, row }) => inLists(row) && pinnedHere(node.key, row.id))
-      .map(({ node, row }) => conversation(node.key, row.id)),
-  );
+  const listed = sources
+    .flatMap(({ node, rows, history, projects }) => {
+      const waiting = waitingSessions(models.get(node.key)!.requests);
+      return projectsOf(rows, waiting, projects, withHistory ? history : undefined).map(
+        (project) => {
+          const row = projects.find((p) => p.path === project.path);
+          return {
+            ...project,
+            id: scopedId(node.key, project.id),
+            added: row !== undefined && !row.hidden,
+            conversations: inOrder(project.conversations.map((c) => conversation(node.key, c.id))),
+          };
+        },
+      );
+    })
+    .sort(
+      (a, b) =>
+        folderName(a.path).localeCompare(folderName(b.path), undefined, {
+          sensitivity: "base",
+        }) ||
+        a.path.localeCompare(b.path) ||
+        a.id.localeCompare(b.id),
+    );
+  const unplaced = started
+    .filter(({ row }) => inLists(row) && (row.scratch || row.home))
+    .map(({ node, row }) => conversation(node.key, row.id));
   // Each under the conversation it was started from, in whichever list.
   const nested = nestUnder(
-    [...listed.map((p) => p.conversations), unplaced, pinned],
+    [...listed.map((p) => p.conversations), unplaced],
     parentOf,
     (id) => order.get(id)!,
   );
@@ -165,26 +134,25 @@ export function nodeProjects(
     const row = byId.get(id)?.row;
     return row?.subagents.length ? subagentRows(row, id, agentIcon(row.agent)) : [];
   };
-  const startedAt = (id: string) => {
+  // Children by the same key: a conversation by when it last stopped, a
+  // subagent by when it started.
+  const at = (id: string) => {
     const sub = subagentOfRow(id);
-    if (!sub) return Number(byId.get(id)?.row.createdMs ?? 0n);
+    if (!sub) {
+      const row = byId.get(id)?.row;
+      return row ? Number(latest(row)) : 0;
+    }
     return Number(
       byId.get(sub.conversation)?.row.subagents.find((s) => s.call === sub.call)?.sinceMs ?? 0n,
     );
   };
-  const withOwn = nested.map((rows) => withSubagents(rows, subagentsOf, startedAt));
-  const projects = listed.flatMap(({ added, rank: _, ...p }, i) =>
+  const withOwn = nested.map((rows) => withSubagents(rows, subagentsOf, at));
+  const projects = listed.flatMap(({ added, ...p }, i) =>
     withHistory || !emptiedByNesting(p.conversations, withOwn[i]!, added)
       ? [{ ...p, conversations: withOwn[i]! }]
       : [],
   );
-  const loose = withOwn.at(-2)!;
-  return {
-    sessions,
-    projects,
-    loose,
-    pinned: withOwn.at(-1)!,
-  };
+  return { sessions, projects, loose: withOwn.at(-1)! };
 }
 
 // folderName is a project's name: its directory's.

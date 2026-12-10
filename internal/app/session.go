@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -38,6 +39,12 @@ func saveIf(tx state.Tx, s *apppb.Session, changed bool) error {
 
 func outcome(status apppb.TurnStatus, msg string) *apppb.TurnOutcome {
 	return &apppb.TurnOutcome{Status: status, Error: msg}
+}
+
+// stopped marks s's turn over, as of now, which the sidebar lists it by.
+func stopped(s *apppb.Session) {
+	s.State = apppb.SessionState_SESSION_STATE_IDLE
+	s.StoppedMs = time.Now().UnixMilli()
 }
 
 // transcriptRef is s as its transcript is read: a copy yet to be made reads as

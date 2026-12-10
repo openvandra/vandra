@@ -231,7 +231,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			return err
 		}
 		// The agent that ran this turn is gone; its outcome is unknown.
-		s.State = apppb.SessionState_SESSION_STATE_IDLE
+		stopped(s)
 		if err := unsteerAll(tx, id); err != nil {
 			return err
 		}
@@ -390,7 +390,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		s.State = apppb.SessionState_SESSION_STATE_IDLE
+		stopped(s)
 		s.LastTurn = outcome(status, msg)
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
 			s.LastTurn.Code = code

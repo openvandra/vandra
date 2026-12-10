@@ -105,7 +105,7 @@ func (a *App) failStarting(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage
 
 func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage, o *apppb.TurnOutcome) error {
 	msg := o.GetError()
-	s.State = apppb.SessionState_SESSION_STATE_IDLE
+	stopped(s)
 	s.LastTurn = o
 	if err := a.settleCarried(tx, s.GetId(), q.GetMessages(), apppb.TurnStatus_TURN_STATUS_FAILED, "", msg); err != nil {
 		return err

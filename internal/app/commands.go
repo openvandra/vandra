@@ -57,8 +57,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"pairing.answer":         peerHandler(a.answerPairing),
 		"project.add":            handler(a.addProject),
 		"project.remove":         handler(a.removeProject),
-		"projects.arrange":       peerHandler(a.arrangeProjects),
-		"sessions.arrange":       peerHandler(a.arrangeSessions),
 		"prices.source":          handler(a.setPriceSource),
 		"scratch.place":          handler(a.setScratch),
 		"agent.own":              handler(a.setOwnConfiguration),
@@ -481,7 +479,7 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session) error {
 	switch {
 	case starting != nil:
 		// Not yet handed to the agent, so it ends here.
-		s.State = apppb.SessionState_SESSION_STATE_IDLE
+		stopped(s)
 		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
 			return err
 		}

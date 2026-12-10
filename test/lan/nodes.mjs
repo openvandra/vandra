@@ -210,87 +210,33 @@ try {
   console.log(
     "nodes: conversation and new-conversation drafts stayed separate and survived reload",
   );
-  // The conversations in no project, newest first, are dragged into the
-  // order the reader wants, and one pinned; both kept by C, so they stay
-  // after a reload.
+  // The conversations in no project are listed by when each last stopped:
+  // a new one first, then the older one once a turn of its own ends.
   await page.evaluate((key) => {
     location.hash = `#/n/${key}/new`;
   }, cKey);
-  await page.getByRole("textbox", { name: "Message the agent", exact: true }).fill("Second");
+  const composer = page.getByRole("textbox", { name: "Message the agent", exact: true });
+  await composer.fill("Second");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByText("You said: Second", { exact: true }).waitFor();
   const loose = navigation.locator("[data-slot=agent-app-conversations] [data-slot=conversation]");
   const looseOrder = async () =>
     (await loose.allTextContents()).map((text) => (text.includes("Second") ? "second" : "first"));
   assert.deepEqual(await looseOrder(), ["second", "first"]);
-  const first = navigation.locator(`a[href="#/n/${cKey}/c/${session}"]`);
-  // Space takes hold, the arrows move it once held, Space drops it.
-  const dragged = navigation.locator("[data-slot=conversation][data-dragging]");
-  const over = navigation.locator("[data-slot=conversation][data-over]:not([data-dragging])");
-  await first.focus();
-  await page.keyboard.press("Space");
-  await dragged.waitFor();
-  // dnd-kit hears the keys of a drag from the next task on.
-  await delay(200);
-  await page.keyboard.press("ArrowUp");
-  await over.waitFor();
-  await page.keyboard.press("Space");
-  await dragged.waitFor({ state: "detached" });
-  await waitUntil(async () => (await looseOrder()).join() === "first,second");
-  await navigation.getByRole("button", { name: "More for Second", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
-  const pinned = navigation.locator("[data-slot=agent-app-pinned]");
-  await pinned.getByText("Second", { exact: true }).waitFor();
-  await page.reload();
-  await pinned.getByText("Second", { exact: true }).waitFor();
-  assert.deepEqual(await looseOrder(), ["first"]);
-  // Pinning belongs to the menu; once pinned, a row can be dragged only
-  // among the pinned. New pins follow the list's initial order.
-  const pinnedOrder = async () =>
-    (await pinned.locator("[data-slot=conversation]").allTextContents()).map((text) =>
-      text.includes("Second") ? "second" : "first",
-    );
-  await first
-    .locator("..")
-    .getByRole("button", { name: /^More for / })
-    .click();
-  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
-  await waitUntil(async () => (await pinnedOrder()).join() === "second,first");
-  await first.focus();
-  await page.keyboard.press("Space");
-  await dragged.waitFor();
-  // dnd-kit hears the keys of a drag from the next task on.
-  await delay(200);
-  await page.keyboard.press("ArrowUp");
-  await over.waitFor();
-  await page.keyboard.press("Space");
-  await dragged.waitFor({ state: "detached" });
-  await waitUntil(async () => (await pinnedOrder()).join() === "first,second");
-  await page.reload();
-  await pinned.getByText("Second", { exact: true }).waitFor();
-  assert.deepEqual(await pinnedOrder(), ["first", "second"]);
-  console.log("nodes: conversations kept their dragged order and were pinned by the menu");
-  // A click whose cursor wobbles still opens the conversation: one put
-  // back where it was, or carried sideways, which rows never move.
-  const wobbled = async (row, moves) => {
-    const box = await row.boundingBox();
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    for (const [dx, dy] of moves) await page.mouse.move(x + dx, y + dy, { steps: 3 });
-    await page.mouse.up();
-  };
-  const second = pinned.locator("a").filter({ hasText: "Second" });
-  await wobbled(second, [
-    [0, 12],
-    [0, 0],
-  ]);
-  await waitUntil(() => !page.url().endsWith(session));
-  await wobbled(first, [[14, 0]]);
+  await navigation.locator(`a[href="#/n/${cKey}/c/${session}"]`).click();
   await page.waitForURL(new RegExp(`/c/${session}$`));
-  assert.deepEqual(await pinnedOrder(), ["first", "second"]);
-  console.log("nodes: a click that wobbled still opened its conversation");
+  // Its draft, restored as it opens, may land after the first fill.
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await waitUntil(async () => {
+    await composer.fill("Again");
+    return send.isEnabled();
+  });
+  await send.click();
+  await page.getByText("You said: Again", { exact: true }).waitFor();
+  await waitUntil(async () => (await looseOrder()).join() === "first,second");
+  await page.reload();
+  await waitUntil(async () => (await looseOrder()).join() === "first,second");
+  console.log("nodes: conversations were listed by when each last stopped");
 
   const key = await deviceKey();
   assert.match(key, /^[0-9a-f]{64}$/);

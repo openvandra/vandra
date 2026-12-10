@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ProjectSchema, SessionSchema, sessionUri } from "@vandra/app";
+import { ProjectSchema, SessionSchema, SessionState, sessionUri } from "@vandra/app";
 import { expect, it } from "vitest";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -24,7 +24,7 @@ const models = (sessions: ReturnType<typeof session>[]) =>
         history: [],
         projects: [
           create(ProjectSchema, { path: "/w/zed", addedMs: 1n }),
-          create(ProjectSchema, { path: "/w/lib", addedMs: 1n, rank: 1n }),
+          create(ProjectSchema, { path: "/w/lib", addedMs: 1n }),
         ],
         usage: new Map(),
         requests: [],
@@ -33,50 +33,36 @@ const models = (sessions: ReturnType<typeof session>[]) =>
   ]);
 const ids = (list: { id: string }[]) => list.map((c) => c.id.slice(65));
 
-const sessions = [
-  session("one", 1, { rank: 2n }),
-  session("two", 2, { rank: 1n }),
-  session("three", 3),
-  session("pinned", 4, { pinned: true, rank: 1n }),
-  session("loose", 5, { scratch: true, cwd: "/scratch/x" }),
-];
-
-it("lists each list as the user arranged it, the pinned apart", () => {
+it("lists projects by name and conversations by when each last stopped", () => {
+  const sessions = [
+    session("old", 1, { stoppedMs: 9n }),
+    session("running", 2, { stoppedMs: 3n, state: SessionState.RUNNING }),
+    session("new", 5),
+    session("loose", 4, { scratch: true, cwd: "/scratch/x" }),
+  ];
   const views = nodeProjects(nodes, models(sessions));
-  // Those never placed first: projects by name, conversations newest first.
-  expect(views.projects.map((p) => p.path)).toEqual(["/w/app", "/w/zed", "/w/lib"]);
-  expect(ids(views.projects[0]!.conversations)).toEqual(["three", "two", "one"]);
-  expect(ids(views.pinned)).toEqual(["pinned"]);
+  expect(views.projects.map((p) => p.path)).toEqual(["/w/app", "/w/lib", "/w/zed"]);
+  // One that never stopped stands at when it started; one running, at
+  // when it last stopped, until its turn ends.
+  expect(ids(views.projects[0]!.conversations)).toEqual(["old", "new", "running"]);
   expect(ids(views.loose)).toEqual(["loose"]);
 });
 
-it("moves a pinned child to Pinned with its descendants, independent of its parent", () => {
-  const node = "0123456789abcdef0123456789abcdef";
-  const network = new Uint8Array(32);
-  const parentId = "a".repeat(26),
-    childId = `${"b".repeat(25)}a`,
-    grandchildId = `${"c".repeat(25)}a`;
-  const members = [{ entry: { key, name: "box", node } }] as unknown as NodeClient[];
-  const parent = session(parentId, 1);
-  const child = session(childId, 2, { parent: sessionUri(network, node, parentId) });
-  const grandchild = session(grandchildId, 3, { parent: sessionUri(network, node, childId) });
-  const state = models([parent, child, grandchild]);
-  const read = () => nodeProjects(members, state);
-  const before = read();
-  expect(ids(before.pinned)).toEqual([]);
-  expect(ids(before.projects[0]!.conversations)).toEqual([parentId]);
-  expect(ids(before.projects[0]!.conversations[0]!.children!)).toEqual([childId]);
-  child.pinned = true;
-  const pinned = read();
-  expect(ids(pinned.projects[0]!.conversations)).toEqual([parentId]);
-  expect(pinned.projects[0]!.conversations[0]!.children).toBeUndefined();
-  expect(ids(pinned.pinned)).toEqual([childId]);
-  expect(ids(pinned.pinned[0]!.children!)).toEqual([grandchildId]);
-  parent.pinned = true;
-  expect(ids(read().pinned)).toEqual([childId, parentId]);
-  child.pinned = false;
-  const returned = read();
-  expect(ids(returned.pinned)).toEqual([parentId]);
-  expect(ids(returned.pinned[0]!.children!)).toEqual([childId]);
-  expect(ids(returned.pinned[0]!.children![0]!.children!)).toEqual([grandchildId]);
+it("lists conversations started from another by when each last stopped too", () => {
+  const node = "0b".repeat(16);
+  const withNode = [{ entry: { key, name: "box", node } }] as unknown as NodeClient[];
+  const [parent, older, newer] = ["p", "o", "n"].map((c) => `${c.repeat(25)}a`) as [
+    string,
+    string,
+    string,
+  ];
+  const under = { parent: sessionUri(new Uint8Array(32).fill(1), node, parent) };
+  const sessions = [
+    session(parent, 1),
+    // Started before the newer one and stopped after it: listed first.
+    session(older, 3, { ...under, stoppedMs: 100n }),
+    session(newer, 4, { ...under, stoppedMs: 5n }),
+  ];
+  const [top] = nodeProjects(withNode, models(sessions)).projects[0]!.conversations;
+  expect(ids(top!.children ?? [])).toEqual([older, newer]);
 });
