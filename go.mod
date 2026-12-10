@@ -4,21 +4,21 @@ go 1.27
 
 require (
 	github.com/Bowl42/hark v0.0.0-20261123115619-5bd6654a59c6
-	github.com/Bowl42/keywire/go v0.7.8
+	github.com/Bowl42/keywire/go v0.7.9
 	github.com/Bowl42/keywire/go/state/sqlitestore v0.7.7
 	github.com/Bowl42/modelwire v0.4.21
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/vt v0.1.1
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/wailsapp/go-webview2 v1.0.23
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.30.0
 	golang.org/x/net v0.63.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.63.0
