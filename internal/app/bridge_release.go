@@ -5,8 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -94,9 +93,6 @@ func (a *App) remoteRelease(ctx context.Context, node keywire.NodeID, agent, ses
 type releaser struct{ a *App }
 
 func (q releaser) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes release bridges"}
-	}
 	m := &apppb.ReleaseBridge{}
 	if proto.Unmarshal(args, m) != nil || !validAgentID(m.GetAgent()) || !q.a.sessionOf(peer.Node, m.GetSession()) {
 		return nil, invalid("malformed release")

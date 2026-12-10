@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -17,19 +17,6 @@ import (
 
 func TestAntigravityModeIsSharedAndOnlyDevicesSetIt(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t)
-	for _, peer := range []keywire.Peer{{Role: keywire.RoleGuest}, {Role: keywire.RoleOwner}, {}} {
-		err := one.srv.Update(one.ctx, func(tx state.Tx) error { return one.app.saveAntigravityMode(tx, peer, true) })
-		var rejection *state.Rejection
-		if !errors.As(err, &rejection) || rejection.Code != "forbidden" {
-			t.Fatalf("peer %v set mode: %v", peer, err)
-		}
-	}
-	for _, peer := range []keywire.Peer{{Role: keywire.RoleMember}, {Role: keywire.RoleOwner, Node: keywire.NodeID{9}}} {
-		var rejection *state.Rejection
-		if _, err := (antigravitySharer{one.app}).Query(one.ctx, peer, nil); !errors.As(err, &rejection) || rejection.Code != "forbidden" {
-			t.Fatalf("peer %v read shared mode: %v", peer, err)
-		}
-	}
 	for _, acp := range []bool{true, false} {
 		one.must("agent.configure", &apppb.ConfigureAgent{AntigravityAcp: proto.Bool(acp)})
 		deadline := time.Now().Add(4 * time.Second)

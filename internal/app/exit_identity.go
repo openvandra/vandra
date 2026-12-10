@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 )
 
 // Only the caller holds this grant's private key. Purpose separation keeps

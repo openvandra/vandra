@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -26,8 +26,6 @@ const (
 	maxAgentDefaults     = 64
 	maxEffortID          = 64
 )
-
-var childDefaultsForbidden = &state.Rejection{Code: "forbidden", Message: "only the Network's devices set what started sessions run"}
 
 // cleanDefaults checks d and drops its rows that set nothing.
 func cleanDefaults(d *apppb.ChildDefaults) error {
@@ -84,9 +82,6 @@ func loadChildDefaults(tx state.Tx, collection, id string) (*apppb.ChildDefaults
 }
 
 func (a *App) saveChildDefaults(tx state.Tx, peer keywire.Peer, m *apppb.SaveChildDefaults) error {
-	if !device(peer) {
-		return childDefaultsForbidden
-	}
 	next := proto.CloneOf(m.GetDefaults())
 	if next == nil {
 		next = &apppb.ChildDefaults{}
@@ -129,9 +124,6 @@ func defaultsSum(d *apppb.ChildDefaults) [32]byte {
 }
 
 func (a *App) setProjectDefaults(tx state.Tx, peer keywire.Peer, m *apppb.SetProjectChildDefaults) error {
-	if !device(peer) {
-		return childDefaultsForbidden
-	}
 	// Kept as sessions name the directory, its links resolved.
 	path := m.GetPath()
 	if cleanAbs(path) {

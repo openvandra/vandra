@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/coder/websocket"
@@ -222,9 +222,6 @@ func (a *App) voiceRouteLoop(ctx context.Context) {
 type voiceReachTeller struct{ a *App }
 
 func (q voiceReachTeller) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes learn how a Node reaches the voice engine"}
-	}
 	if proto.Unmarshal(args, &apppb.GetVoiceReach{}) != nil {
 		return nil, invalid("malformed query")
 	}

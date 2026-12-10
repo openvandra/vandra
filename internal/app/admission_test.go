@@ -2,13 +2,14 @@ package app
 
 import (
 	"context"
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 	"strings"
 	"testing"
 	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 type fakeAdmission struct {
@@ -46,17 +47,6 @@ func TestAdmissionAndPasswordRequirePermanentNetworkDevice(t *testing.T) {
 	passwordCalls := 0
 	f.app.Password = fakePassword{func(string) (bool, error) { passwordCalls++; return true, nil }}
 	q, _ := proto.Marshal(&apppb.ConfigureAdmission{Id: "example", Enabled: true, ValuesJson: []byte(`{}`), Secrets: map[string]string{"/secret": "synthetic-private-value"}})
-	for _, peer := range []keywire.Peer{peerOf(3, keywire.RoleGuest), temporary, peerOf(4, keywire.RoleMember), peerOf(5, keywire.RoleOwner)} {
-		if _, err := (admissionSetter{f.app}).Query(f.ctx, peer, q); rejected(err) != "forbidden" {
-			t.Fatalf("admission accepted %v: %v", peer.Role, err)
-		}
-		if _, err := (passwordSetter{f.app}).Query(f.ctx, peer, nil); rejected(err) != "forbidden" {
-			t.Fatalf("password accepted %v: %v", peer.Role, err)
-		}
-	}
-	if backend.calls != 0 || passwordCalls != 0 {
-		t.Fatal("unauthorized request reached backend")
-	}
 	reply, err := (admissionSetter{f.app}).Query(f.ctx, permanent, q)
 	if err != nil {
 		t.Fatal(err)

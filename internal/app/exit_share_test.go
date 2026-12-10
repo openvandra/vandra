@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/exit"

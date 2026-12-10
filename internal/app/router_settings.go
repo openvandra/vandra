@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/router"
@@ -31,9 +31,6 @@ func loadRouterSettings(tx state.Tx) (*apppb.RouterSettings, error) {
 	return d, proto.Unmarshal(b, d)
 }
 func (a *App) saveRouter(tx state.Tx, peer keywire.Peer, m *apppb.SaveRouter) error {
-	if err := a.networkSettingsAuthority(peer); err != nil {
-		return err
-	}
 	if err := cleanRouter(m.GetRouter()); err != nil {
 		return err
 	}

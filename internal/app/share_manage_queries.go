@@ -4,7 +4,7 @@ import (
 	"context"
 	"path/filepath"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -16,18 +16,12 @@ type manageQuery struct {
 }
 
 func (h manageQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if peer.Guest == nil {
-		return nil, forbidden()
-	}
 	var g *apppb.Grant
 	var session *apppb.Session
 	err := h.a.srv.Update(ctx, func(tx state.Tx) error {
-		_, grant, err := h.a.guestGrant(tx, peer, peer.Guest.Share[:])
+		_, grant, err := h.a.authorizeGuest(tx, peer, h.name, args)
 		if err != nil {
 			return err
-		}
-		if grant.GetLevel() != apppb.ShareLevel_SHARE_LEVEL_MANAGE {
-			return forbidden()
 		}
 		g = grant
 		session, err = loadSession(tx, g.GetSession())

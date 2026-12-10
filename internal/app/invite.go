@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -25,9 +25,6 @@ func (i inviter) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byt
 	if i.a.Devices == nil {
 		return nil, noDevices()
 	}
-	if i.a.temporary(peer) {
-		return nil, temporaryForbidden()
-	}
 	links, reach, expires, err := i.a.Devices.Invite()
 	if err != nil {
 		return nil, err
@@ -45,9 +42,6 @@ func (h handoffOpener) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	if h.a.Devices == nil {
 		return nil, noDevices()
-	}
-	if !device(peer) || h.a.temporary(peer) {
-		return nil, temporaryForbidden()
 	}
 	if err := h.a.update(ctx, func(tx state.Tx) error {
 		_, err := loadSession(tx, q.GetSession())

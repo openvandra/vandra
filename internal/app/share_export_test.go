@@ -6,8 +6,9 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -46,6 +47,9 @@ func (h ShareTest) Query(ctx context.Context, peer keywire.Peer, name string, m 
 	if err != nil {
 		return nil, err
 	}
+	if err := h.authorize(ctx, peer, name); err != nil {
+		return nil, err
+	}
 	if name == filesQuery {
 		return (filer{h.App}).Query(ctx, peer, b)
 	}
@@ -57,6 +61,9 @@ func (h ShareTest) Query(ctx context.Context, peer keywire.Peer, name string, m 
 func (h ShareTest) Command(ctx context.Context, peer keywire.Peer, name string, m proto.Message) error {
 	b, err := proto.Marshal(m)
 	if err != nil {
+		return err
+	}
+	if err := h.authorize(ctx, peer, name); err != nil {
 		return err
 	}
 	err = h.Server.Update(ctx, func(tx state.Tx) error {
@@ -280,4 +287,17 @@ var UploadChunk = blobChunk
 // PutLive starts session's live log anew with item, as a turn would.
 func (h ShareTest) PutLive(session string, item *apppb.Item) {
 	h.App.liveLogs.put(session, &turn{}, item, "")
+}
+
+// authorize asks the App, as keywire does, before name runs for peer, as
+// the kind the catalogue declares it.
+func (h ShareTest) authorize(ctx context.Context, peer keywire.Peer, name string) error {
+	kind := state.KindQuery
+	if m, ok := api.Node.Method(name); ok && m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+		kind = state.KindCommand
+	}
+	if err := h.App.Authorize(ctx, state.AuthRequest{Peer: peer, Kind: kind, Name: name}); err != nil {
+		return &state.Rejection{Code: "forbidden", Message: err.Error()}
+	}
+	return nil
 }

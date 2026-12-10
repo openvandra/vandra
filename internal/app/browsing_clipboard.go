@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -134,9 +134,6 @@ func (v *viewer) pastePart(p *apppb.BrowserClipboardPart) (browser.Clip, bool, e
 type browserClipboardReader struct{ bs *browsing }
 
 func (h browserClipboardReader) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserClipboardRead
 	if err := proto.Unmarshal(args, &q); err != nil || (q.GetType() != "text/html" && q.GetType() != "image/png") {
 		return nil, invalid("malformed browser.clipboard query")

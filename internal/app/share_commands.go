@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -13,15 +13,9 @@ import (
 
 func (a *App) guestCommand(name string) state.CommandHandler {
 	return func(ctx context.Context, c state.Call) error {
-		if c.Peer.Guest == nil {
-			return forbidden()
-		}
-		s, g, err := a.guestGrant(c.Tx, c.Peer, c.Peer.Guest.Share[:])
+		s, g, err := a.authorizeGuest(c.Tx, c.Peer, name, c.Payload)
 		if err != nil {
 			return err
-		}
-		if g.GetLevel() < apppb.ShareLevel_SHARE_LEVEL_MESSAGE {
-			return forbidden()
 		}
 		guest := guestIdentity(s, c.Peer)
 		if manageName(name) {

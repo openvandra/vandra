@@ -7,8 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -57,13 +56,6 @@ func TestLimitsReadKeepsEachAgentsPlanAlone(t *testing.T) {
 	})
 	ask, _ := proto.Marshal(&apppb.ReadLimits{})
 	query := limitsReader{f.app}
-	var rejection *state.Rejection
-	if _, err := query.Query(f.ctx, keywire.Peer{Role: keywire.RoleGuest}, ask); !errors.As(err, &rejection) {
-		t.Fatalf("a guest read limits: %v", err)
-	}
-	if acp.calls.Load() != 0 {
-		t.Fatal("a guest's ask ran a read")
-	}
 	if _, err := query.Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, ask); err != nil {
 		t.Fatal(err)
 	}

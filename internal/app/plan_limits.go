@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -61,9 +61,6 @@ func (p *planReads) done(agent string) {
 type limitsReader struct{ a *App }
 
 func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices read limits"}
-	}
 	if proto.Unmarshal(args, &apppb.ReadLimits{}) != nil {
 		return nil, invalid("malformed limits read")
 	}

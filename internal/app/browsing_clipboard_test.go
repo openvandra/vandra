@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -110,8 +110,6 @@ func TestBrowserClipboardIsReadOnlyByTheViewerThatCopied(t *testing.T) {
 	refusedAs(t, "forbidden", err)
 	_, err = read(member, offered.GetId(), "text/plain", 0)
 	refusedAs(t, "invalid", err)
-	_, err = read(keywire.Peer{Role: keywire.RoleGuest, Key: member.Key, Guest: &keywire.GuestPeer{}}, offered.GetId(), "text/html", 0)
-	refusedAs(t, "forbidden", err)
 	copier.mu.Lock()
 	expired := copier.copied
 	copier.mu.Unlock()

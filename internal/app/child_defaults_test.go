@@ -2,12 +2,10 @@ package app
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -131,14 +129,6 @@ func TestChildDefaultsAreCheckedAndShared(t *testing.T) {
 		f.reject("invalid", "childDefaults.save", &apppb.SaveChildDefaults{Defaults: d})
 	}
 	f.reject("invalid", "project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: "relative", Defaults: &apppb.ChildDefaults{Agent: "gate"}})
-
-	// Only the Network's other Nodes may ask for it.
-	for _, peer := range []keywire.Peer{{Role: keywire.RoleMember}, {Role: keywire.RoleOwner, Node: keywire.NodeID{9}}} {
-		var r *state.Rejection
-		if _, err := (defaultsSharer{f.app}).Query(f.ctx, peer, nil); !errors.As(err, &r) || r.Code != "forbidden" {
-			t.Fatalf("%v asked: %v", peer, err)
-		}
-	}
 
 	// Another Node's newer setting replaces this one's, an older one or
 	// one from too far ahead does not.

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -50,40 +50,16 @@ func (f *fixture) manage(name string, peer keywire.Peer, m proto.Message) error 
 	})
 }
 
-func TestOnlyMemberDevicesManageAgents(t *testing.T) {
+func TestMemberDevicesManageAgents(t *testing.T) {
 	mgr := &fakeManager{}
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.manager = mgr })
-	refused := map[string]keywire.Peer{
-		"guest": {Role: keywire.RoleGuest, Key: keywire.Key{2}, Guest: &keywire.GuestPeer{}},
-		// Another Node, as for a request it forwards for its sessions.
-		"node": {Role: keywire.RoleOwner, Key: keywire.Key{3}, Node: keywire.NodeID{3}},
-		// An agent's tool reaches a handler with no peer.
-		"agent tool": {},
-	}
 	for name, m := range manageRequests {
-		for who, peer := range refused {
-			var rej *state.Rejection
-			if err := f.manage(name, peer, m); !errors.As(err, &rej) || rej.Code != "forbidden" {
-				t.Fatalf("%s by %s: %v", name, who, err)
-			}
-		}
 		if err := f.manage(name, member, m); err != nil {
 			t.Fatalf("%s by a member: %v", name, err)
 		}
 	}
 	if mgr.calls != len(manageRequests) {
-		t.Fatalf("%d commands reached the manager, want those of members alone", mgr.calls)
-	}
-	for who, peer := range refused {
-		var rej *state.Rejection
-		if err := f.app.signIn(f.ctx, peer, nil, nil); !errors.As(err, &rej) || rej.Code != "forbidden" {
-			t.Fatalf("sign-in by %s: %v", who, err)
-		}
-	}
-	for _, o := range []Origin{{Kind: OriginAgent, Session: "vandra://x"}, {Kind: OriginSelf}, {Kind: OriginDevice}} {
-		if mayManageAgents(o) == nil {
-			t.Fatalf("%+v may manage agents", o)
-		}
+		t.Fatalf("%d commands reached the manager, want %d", mgr.calls, len(manageRequests))
 	}
 }
 

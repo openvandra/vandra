@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -19,9 +19,6 @@ func TestExitEngineErrorsChoiceIsKept(t *testing.T) {
 	devices.standings[temporary.Key.String()] = "temporary"
 	b, _ := proto.Marshal(&apppb.SetExitEngineErrors{Hide: true})
 	q := exitErrorsSetter{f.app}
-	if _, err := q.Query(f.ctx, temporary, b); rejected(err) != "forbidden" {
-		t.Fatalf("unauthorized setting: %v", err)
-	}
 	if f.app.ExitHidesEngineErrors() {
 		t.Fatal("engine errors hidden by default")
 	}

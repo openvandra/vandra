@@ -5,8 +5,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -97,9 +96,6 @@ func (a *App) leads(ctx context.Context, chore string) bool {
 type buildTeller struct{ a *App }
 
 func (q buildTeller) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes elect"}
-	}
 	m := &apppb.GetNodeBuild{}
 	if proto.Unmarshal(args, m) != nil || len(m.GetChore()) > maxChore {
 		return nil, invalid("malformed query")

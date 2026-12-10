@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -47,7 +47,9 @@ func TestSessionTerminal(t *testing.T) {
 		{peerOf(3, keywire.RoleMember), sid, "forbidden"},
 		{member, otherSid, "not_found"},
 	} {
-		err := f.app.viewTerminal(f.ctx, tc.peer, payload(tc.id, sid, true), newPipeChannel())
+		err := asKeywire(f.app, tc.peer, state.KindOpenChannel, "terminal.view", func() error {
+			return f.app.viewTerminal(f.ctx, tc.peer, payload(tc.id, sid, true), newPipeChannel())
+		})
 		var r *state.Rejection
 		if !errors.As(err, &r) || r.Code != tc.code {
 			t.Fatalf("expected %s, got %v", tc.code, err)

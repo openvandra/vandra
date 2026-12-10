@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -18,9 +18,6 @@ type ModelDiscoverer interface {
 type modelDiscoverer struct{ a *App }
 
 func (q modelDiscoverer) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices discover models"}
-	}
 	m := &apppb.DiscoverAgentModels{}
 	if proto.Unmarshal(args, m) != nil || !validAgentID(m.GetAgent()) {
 		return nil, invalid("malformed agent")

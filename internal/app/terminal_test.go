@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -98,7 +98,7 @@ func TestNativeTerminalDeviceStanding(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, peer := range []keywire.Peer{temporary, peerOf(3, keywire.RoleMember), peerOf(1, keywire.RoleGuest), peerOf(1, keywire.RoleOwner), {Role: keywire.RoleMember}} {
-		err := f.app.viewTerminal(f.ctx, peer, request, nil)
+		err := asKeywire(f.app, peer, state.KindOpenChannel, "terminal.view", func() error { return f.app.viewTerminal(f.ctx, peer, request, nil) })
 		var r *state.Rejection
 		if !errors.As(err, &r) || r.Code != "forbidden" {
 			t.Fatalf("peer %v: %v", peer.Role, err)

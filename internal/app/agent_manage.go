@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -70,9 +70,6 @@ func (a *App) configureAgentCmd(_ context.Context, c state.Call) error {
 		return a.saveAntigravityMode(c.Tx, c.Peer, m.GetAntigravityAcp())
 	}
 	by := originOf(c.Peer)
-	if err := mayManageAgents(by); err != nil {
-		return err
-	}
 	if err := checkConfigureAgent(m); err != nil {
 		return err
 	}
@@ -96,9 +93,6 @@ func manageHandler[M any, PM interface {
 }](a *App, check func(PM) error, do func(agentManager, state.Tx, Origin, PM) error) state.CommandHandler {
 	return func(_ context.Context, c state.Call) error {
 		by := originOf(c.Peer)
-		if err := mayManageAgents(by); err != nil {
-			return err
-		}
 		m := PM(new(M))
 		if err := proto.Unmarshal(c.Payload, m); err != nil {
 			return invalid("malformed payload")
@@ -116,9 +110,6 @@ func manageHandler[M any, PM interface {
 // signIn serves channel "agent.signIn".
 func (a *App) signIn(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
 	by := originOf(peer)
-	if err := mayManageAgents(by); err != nil {
-		return err
-	}
 	var m apppb.AgentSignIn
 	if proto.Unmarshal(payload, &m) != nil {
 		return invalid("malformed payload")

@@ -1,8 +1,7 @@
 package app
 
 import (
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/Bowl42/keywire/go"
 )
 
 // Origin is who a request comes from, as this Node established it: from
@@ -48,14 +47,4 @@ func originOf(peer keywire.Peer) Origin {
 		return Origin{Kind: OriginNode}
 	}
 	return Origin{}
-}
-
-// mayManageAgents refuses anything but a member device: a Network is one
-// person, whose devices manage its Nodes' agents, and no guest, other
-// Node or agent may.
-func mayManageAgents(o Origin) error {
-	if o.Kind != OriginDevice || o.Device == (keywire.Key{}) {
-		return &state.Rejection{Code: "forbidden", Message: "only the Network's devices manage agents"}
-	}
-	return nil
 }

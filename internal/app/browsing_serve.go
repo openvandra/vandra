@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -34,16 +34,9 @@ const (
 	browserViewChannel     = "browser.view"
 )
 
-// errNotDevice refuses all but the Network's devices: the browser reaches
-// what the Node's machine does, its local network included.
-var errNotDevice = &state.Rejection{Code: "forbidden", Message: "only the Network's devices use the browser"}
-
 type browserOpener struct{ bs *browsing }
 
 func (h browserOpener) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserOpen
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.open query")
@@ -58,9 +51,6 @@ func (h browserOpener) Query(ctx context.Context, peer keywire.Peer, args []byte
 type browserDownloader struct{ bs *browsing }
 
 func (h browserDownloader) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	row, err := h.bs.download(ctx)
 	if err != nil {
 		return nil, err
@@ -73,9 +63,6 @@ func (h browserDownloader) Query(ctx context.Context, peer keywire.Peer, _ []byt
 type browserChecker struct{ bs *browsing }
 
 func (h browserChecker) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	if err := h.bs.publish(ctx); err != nil {
 		return nil, err
 	}
@@ -85,9 +72,6 @@ func (h browserChecker) Query(ctx context.Context, peer keywire.Peer, _ []byte) 
 type browserSelection struct{ bs *browsing }
 
 func (h browserSelection) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserSelection
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.selection query")
@@ -151,9 +135,6 @@ func (bs *browsing) list(ctx context.Context) []*apppb.BrowserTab {
 type browserLister struct{ bs *browsing }
 
 func (h browserLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	return proto.Marshal(&apppb.BrowserTabs{Tabs: h.bs.list(ctx)})
 }
 
@@ -172,9 +153,6 @@ func outlinePage(ctx context.Context, t *tab) (*apppb.BrowserOutline, error) {
 type browserOutliner struct{ bs *browsing }
 
 func (h browserOutliner) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserOutlineRequest
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.outline query")
@@ -262,9 +240,6 @@ func actType(ctx context.Context, t *tab, target *apppb.BrowserTarget, text stri
 type browserActor struct{ bs *browsing }
 
 func (h browserActor) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserAct
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.act")
@@ -372,9 +347,6 @@ func screenshotPage(ctx context.Context, t *tab, quality int) (*apppb.BrowserScr
 type browserScreenshotter struct{ bs *browsing }
 
 func (h browserScreenshotter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserScreenshotRequest
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.screenshot query")
@@ -415,9 +387,6 @@ func evaluatePage(ctx context.Context, t *tab, expression string) (string, error
 type browserEvaluator struct{ bs *browsing }
 
 func (h browserEvaluator) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserEvaluate
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.evaluate")
@@ -458,9 +427,6 @@ func consolePage(ctx context.Context, t *tab, stop bool) (*apppb.BrowserConsoleR
 type browserConsoler struct{ bs *browsing }
 
 func (h browserConsoler) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserConsoleRequest
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.console")
@@ -495,9 +461,6 @@ func mediaPage(t *tab, microphone, camera string) (bool, error) {
 type browserMediar struct{ bs *browsing }
 
 func (h browserMediar) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserMediaRequest
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.media")
@@ -516,9 +479,6 @@ func (h browserMediar) Query(_ context.Context, peer keywire.Peer, args []byte) 
 // viewBrowser serves channel "browser.view": the page's frames and dialogs
 // out, a person's input in.
 func (bs *browsing) viewBrowser(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
-	if !device(peer) {
-		return errNotDevice
-	}
 	var q apppb.BrowserView
 	if err := proto.Unmarshal(payload, &q); err != nil {
 		return invalid("malformed browser.view")

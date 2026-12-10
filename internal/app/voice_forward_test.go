@@ -9,7 +9,8 @@ import (
 
 	"github.com/Bowl42/hark"
 	"github.com/Bowl42/hark/engine/mock"
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -93,13 +94,13 @@ func TestVoiceOnlyTheNetworksNodesForwardAndNeverTwice(t *testing.T) {
 	one, two, oneNodes, oneDialed := voiceNodes(t, func() (hark.Engine, error) { return mock.New(mock.Config{StepMS: 1}) })
 	for name, peer := range outsiders() {
 		if peer.Role != keywire.RoleMember {
-			if err := two.app.dictateVoice(two.ctx, peer, nil, newPipeChannel()); err == nil {
+			if err := asKeywire(two.app, peer, state.KindOpenChannel, voiceDictateChannel, func() error { return two.app.dictateVoice(two.ctx, peer, nil, newPipeChannel()) }); err == nil {
 				t.Errorf("%s used dictation", name)
 			} else {
 				refusedAs(t, "forbidden", err)
 			}
 		}
-		if _, err := (voiceReachTeller{two.app}).Query(two.ctx, peer, nil); err == nil {
+		if err := asKeywire(two.app, peer, state.KindQuery, voiceReachQuery, func() error { _, err := (voiceReachTeller{two.app}).Query(two.ctx, peer, nil); return err }); err == nil {
 			t.Errorf("%s learnt how a Node reaches the engine", name)
 		}
 	}

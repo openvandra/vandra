@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -33,9 +33,6 @@ var frameableClient = &http.Client{
 type browserFrameable struct{}
 
 func (browserFrameable) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, errNotDevice
-	}
 	var q apppb.BrowserFrameable
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.frameable query")

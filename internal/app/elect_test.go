@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -94,15 +94,8 @@ func outsiders() map[string]keywire.Peer {
 	}
 }
 
-func TestOnlyTheNetworksNodesLearnABuild(t *testing.T) {
+func TestTheNetworksNodesLearnABuild(t *testing.T) {
 	a := &App{Nodes: &testNodes{other: NodeInfo{ID: keywire.NodeID{2}}}, Build: 100}
-	for name, peer := range outsiders() {
-		if _, err := (buildTeller{a}).Query(context.Background(), peer, nil); err == nil {
-			t.Errorf("%s learnt the build", name)
-		} else {
-			refusedAs(t, "forbidden", err)
-		}
-	}
 	testReadiness.Store(a, "v")
 	defer testReadiness.Delete(a)
 	b, err := buildTeller{a}.Query(context.Background(), keywire.Peer{Role: keywire.RoleOwner, Node: keywire.NodeID{2}}, mustMarshal(&apppb.GetNodeBuild{Chore: testChore}))

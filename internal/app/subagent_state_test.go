@@ -1,8 +1,9 @@
 package app
 
 import (
-	"github.com/Bowl42/vandra/internal/apppb"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestChildTerminalStatesEndBackgroundTasksWithoutParentNotifications(t *testing.T) {

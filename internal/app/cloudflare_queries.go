@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -26,9 +26,6 @@ type cloudflareConnector struct{ a *App }
 
 func (q cloudflareConnector) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	a := q.a
-	if !device(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices connect Cloudflare"}
-	}
 	if !a.cloudflareReady() || !a.Cloudflare.Available() {
 		return nil, &state.Rejection{Code: "unavailable", Message: "this Node cannot deploy the relay Worker"}
 	}
@@ -110,9 +107,6 @@ type cloudflareDisconnector struct{ a *App }
 
 func (q cloudflareDisconnector) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	a := q.a
-	if !device(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices disconnect Cloudflare"}
-	}
 	var m apppb.DisconnectCloudflare
 	if proto.Unmarshal(args, &m) != nil {
 		return nil, invalid("malformed query")
@@ -164,9 +158,6 @@ type cloudflareCanceller struct{ a *App }
 
 func (q cloudflareCanceller) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	a := q.a
-	if !device(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices cancel a deploy"}
-	}
 	var m apppb.CancelCloudflare
 	if proto.Unmarshal(args, &m) != nil {
 		return nil, invalid("malformed query")

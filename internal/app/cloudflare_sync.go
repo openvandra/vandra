@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -71,9 +71,6 @@ func readSharedCloudflare(b []byte, now time.Time) (cloudflareToken, bool, error
 type cloudflareSharer struct{ a *App }
 
 func (q cloudflareSharer) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share the Cloudflare token"}
-	}
 	if proto.Unmarshal(args, &apppb.GetSharedCloudflare{}) != nil {
 		return nil, invalid("malformed query")
 	}
@@ -89,9 +86,6 @@ func (q cloudflareSharer) Query(_ context.Context, peer keywire.Peer, args []byt
 type cloudflareTold struct{ a *App }
 
 func (q cloudflareTold) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share the Cloudflare token"}
-	}
 	if proto.Unmarshal(args, &apppb.CloudflareChanged{}) != nil {
 		return nil, invalid("malformed query")
 	}

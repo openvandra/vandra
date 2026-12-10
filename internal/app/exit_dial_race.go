@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Bowl42/keywire/go"
 	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
 )
 
 var errExitDiscovery = errors.New("exit locality discovery failed")

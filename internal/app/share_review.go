@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -54,9 +54,6 @@ func txDeleteReview(tx state.Tx, id string) error {
 }
 
 func (a *App) answerDeviceRequest(_ context.Context, c state.Call) error {
-	if !device(c.Peer) {
-		return forbidden()
-	}
 	m := &apppb.AnswerRequest{}
 	if proto.Unmarshal(c.Payload, m) != nil {
 		return invalid("malformed request answer")

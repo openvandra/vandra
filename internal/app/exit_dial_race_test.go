@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +11,10 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestExitDialBoundsConcurrencyAndOverallDeadline(t *testing.T) {

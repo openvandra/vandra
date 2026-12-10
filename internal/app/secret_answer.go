@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -16,9 +16,6 @@ const answerSecretCommand = "request.answerSecret"
 // a SecretRequest asks for to files of their own and marks it saved. No
 // row, outcome, log or error carries a value.
 func (a *App) answerSecret(tx state.Tx, peer keywire.Peer, m *apppb.AnswerSecret) error {
-	if !device(peer) {
-		return &state.Rejection{Code: "forbidden", Message: "only the Network's devices give secrets"}
-	}
 	r, ok, err := loadRequest(tx, m.GetRequestId())
 	switch {
 	case err != nil:

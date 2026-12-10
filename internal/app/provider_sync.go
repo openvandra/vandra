@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -163,9 +163,6 @@ func (a *App) providerStamps(ctx context.Context) (map[string]*apppb.ProviderSta
 type providerStamper struct{ a *App }
 
 func (q providerStamper) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share providers"}
-	}
 	if proto.Unmarshal(args, &apppb.ListProviderStamps{}) != nil {
 		return nil, invalid("malformed query")
 	}
@@ -183,9 +180,6 @@ func (q providerStamper) Query(ctx context.Context, peer keywire.Peer, args []by
 type providerPuller struct{ a *App }
 
 func (q providerPuller) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share providers"}
-	}
 	m := &apppb.PullProviders{}
 	if proto.Unmarshal(args, m) != nil || len(m.GetIds()) > maxProviders {
 		return nil, invalid("malformed query")
@@ -206,9 +200,6 @@ func (q providerPuller) Query(ctx context.Context, peer keywire.Peer, args []byt
 type providersTold struct{ a *App }
 
 func (q providersTold) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share providers"}
-	}
 	if proto.Unmarshal(args, &apppb.ProvidersChanged{}) != nil {
 		return nil, invalid("malformed query")
 	}

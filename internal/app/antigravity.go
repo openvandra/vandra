@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -32,9 +32,6 @@ func loadAntigravity(tx state.Tx) (*apppb.Antigravity, error) {
 }
 
 func (a *App) saveAntigravityMode(tx state.Tx, peer keywire.Peer, acp bool) error {
-	if !device(peer) {
-		return &state.Rejection{Code: "forbidden", Message: "only the Network's devices set Antigravity mode"}
-	}
 	held, err := loadAntigravity(tx)
 	if err != nil {
 		return err

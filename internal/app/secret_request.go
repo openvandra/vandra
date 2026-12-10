@@ -183,9 +183,6 @@ func secretCard(in secretArgs) (*apppb.SecretRequest, time.Duration, error) {
 // SecretRequest on the named session and returns its request id. Values
 // still go only through "request.answerSecret".
 func (a *App) openSecretRequestCmd(_ context.Context, c state.Call) error {
-	if !device(c.Peer) {
-		return &state.Rejection{Code: "forbidden", Message: "only the Network's devices ask for secrets"}
-	}
 	var m apppb.OpenSecretRequest
 	if err := proto.Unmarshal(c.Payload, &m); err != nil {
 		return invalid("malformed payload")

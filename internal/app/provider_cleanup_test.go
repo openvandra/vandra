@@ -1,12 +1,9 @@
 package app
 
 import (
-	"errors"
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -104,15 +101,5 @@ func TestProviderCleanupStopsAtStaleRefusalOrDestinationRemoval(t *testing.T) {
 				t.Fatal("stale refusal kept pending cleanup")
 			}
 		})
-	}
-}
-
-func TestProviderCleanupRejectsNonNodePeers(t *testing.T) {
-	a := newProvidedFixture(t)
-	a.must("provider.save", localEndpoint())
-	_, err := (providerCleaner{a.app}).Query(a.ctx, keywire.Peer{}, mustMarshal(&apppb.DeleteProvider{Id: pid, Expected: a.providerRevision(pid)}))
-	var rejected *state.Rejection
-	if !errors.As(err, &rejected) || rejected.Code != "forbidden" || !a.holds(pid) {
-		t.Fatal("non-Node peer could clean up a provider")
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -28,9 +28,6 @@ type exitQuery struct {
 func (q exitQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	if q.name == "exit.shared" {
 		return q.a.sharedExits(ctx, peer)
-	}
-	if !device(peer) {
-		return nil, forbidden()
 	}
 	switch q.name {
 	case "exit.status":
@@ -97,9 +94,6 @@ func exitIDForCommand(peer keywire.Key, id [16]byte) string {
 // addExitHandler serves command "exit.add" outside State's write tx, keeping
 // one-time invite redemption idempotent by the command's key (Peer.Key, ID).
 func (a *App) addExitHandler(ctx context.Context, call state.UnlockedCall) error {
-	if !device(call.Peer) {
-		return forbidden()
-	}
 	req := &apppb.RedeemExit{}
 	if proto.Unmarshal(call.Payload, req) != nil || req.Invitation == nil {
 		return invalid("malformed Exit redemption")

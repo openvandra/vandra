@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -29,7 +29,7 @@ func (d *countingInviteDevices) Invite() ([]string, string, time.Time, error) {
 func TestResultCommandReplaysRecordedOutcome(t *testing.T) {
 	p := newNodePair(t)
 	f := newFixture(t)
-	devs := &countingInviteDevices{}
+	devs := &countingInviteDevices{fakeDevices: *newFakeDevices()}
 	f.app.Devices = devs
 
 	node, err := keywire.New(keywire.Config{
@@ -48,6 +48,7 @@ func TestResultCommandReplaysRecordedOutcome(t *testing.T) {
 	if err := p.roster.Grant(p.s1, keywire.Grant{Kind: keywire.GrantMember, Noise: mk.Public, Name: "phone", Expires: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
+	devs.standings[mk.Public.String()] = "member"
 	devState, err := state.Open(t.Context(), state.Options{Store: memStore()})
 	if err != nil {
 		t.Fatal(err)

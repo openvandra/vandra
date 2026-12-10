@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -18,9 +18,6 @@ const cleanupMax = 2 * time.Minute
 type providerCleaner struct{ a *App }
 
 func (q providerCleaner) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes clean up moved providers"}
-	}
 	m := new(apppb.DeleteProvider)
 	if proto.Unmarshal(args, m) != nil {
 		return nil, invalid("malformed query")

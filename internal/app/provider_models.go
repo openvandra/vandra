@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/modelwire/auth"
 	"github.com/Bowl42/modelwire/catalog"

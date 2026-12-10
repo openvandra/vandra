@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -46,16 +46,8 @@ func TestExitLendingRequiresCurrentPermanentStanding(t *testing.T) {
 		data []byte
 	}{{"exit.offer", nil}, {"exit.hostEngines", nil}, {"exit.revoke", revoke}, {"exit.setExpiry", expiry}} {
 		handler := exitGrantQuery{f.app, q.name}
-		if _, err := handler.Query(f.ctx, temporary, q.data); rejected(err) != "forbidden" {
-			t.Fatalf("temporary %s: %v", q.name, err)
-		}
-		devices.standings[permanent.Key.String()] = "member"
 		if _, err := handler.Query(f.ctx, permanent, q.data); err != nil {
 			t.Fatalf("permanent %s: %v", q.name, err)
-		}
-		delete(devices.standings, permanent.Key.String())
-		if _, err := handler.Query(f.ctx, permanent, q.data); rejected(err) != "forbidden" {
-			t.Fatalf("lost standing %s: %v", q.name, err)
 		}
 	}
 	if host.calls != 4 {

@@ -1,8 +1,9 @@
 package app
 
 import (
-	"github.com/Bowl42/keywire/go"
 	"testing"
+
+	keywire "github.com/Bowl42/keywire/go"
 )
 
 func TestExitConversationScope(t *testing.T) {

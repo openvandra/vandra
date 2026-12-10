@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -20,9 +20,6 @@ type shareQuery struct {
 }
 
 func (h shareQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, forbidden()
-	}
 	switch h.name {
 	case "share.invite":
 		q := &apppb.CreateInvite{}

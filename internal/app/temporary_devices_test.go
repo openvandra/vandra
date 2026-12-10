@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -24,8 +24,10 @@ func (f *fixture) doAs(peer keywire.Peer, name string, m proto.Message) error {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return f.srv.Update(f.ctx, func(tx state.Tx) error {
-		return f.app.commands()[name](f.ctx, state.Call{Peer: peer, Payload: payload, Tx: tx})
+	return asKeywire(f.app, peer, state.KindCommand, name, func() error {
+		return f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return f.app.commands()[name](f.ctx, state.Call{Peer: peer, Payload: payload, Tx: tx})
+		})
 	})
 }
 
@@ -66,7 +68,7 @@ func TestKeepTemporaryDevice(t *testing.T) {
 		{"a guest", guest, phone, "forbidden"},
 		{"a lapsed device", full, lapsed, "not_found"},
 		{"a device not temporary", full, kept, "not_temporary"},
-		{"a lapsed device itself", lapsed, lapsed, "not_found"},
+		{"a lapsed device itself", lapsed, lapsed, "forbidden"},
 	}
 	for _, c := range cases {
 		if got := rejected(f.doAs(c.by, "device.keep", &apppb.KeepDevice{Key: c.key.Key.String()})); got != c.want {
@@ -110,11 +112,11 @@ func TestTemporaryDeviceManagesOnlyItself(t *testing.T) {
 	if got := rejected(f.doAs(phone, "pairing.answer", &apppb.AnswerPairing{Id: "p1", Allow: true})); got != "forbidden" {
 		t.Errorf("answer a pairing: %q", got)
 	}
-	if _, err := (inviter{f.app}).Query(f.ctx, phone, nil); rejected(err) != "forbidden" {
+	if err := asKeywire(f.app, phone, state.KindCommand, inviteQuery, func() error { _, err := (inviter{f.app}).Query(f.ctx, phone, nil); return err }); rejected(err) != "forbidden" {
 		t.Errorf("open an invite: %v", err)
 	}
 	args, _ := proto.Marshal(&apppb.OpenHandoff{Session: sid})
-	if _, err := (handoffOpener{f.app}).Query(f.ctx, phone, args); rejected(err) != "forbidden" {
+	if err := asKeywire(f.app, phone, state.KindCommand, handoffQuery, func() error { _, err := (handoffOpener{f.app}).Query(f.ctx, phone, args); return err }); rejected(err) != "forbidden" {
 		t.Errorf("open a handoff: %v", err)
 	}
 	if err := f.doAs(phone, "device.revoke", &apppb.RevokeDevice{Key: phone.Key.String()}); err != nil {
@@ -141,9 +143,6 @@ func TestHandoffNamesAnExistingSession(t *testing.T) {
 	var h apppb.Handoff
 	if err := proto.Unmarshal(out, &h); err != nil || h.GetId() != "h1" || !strings.HasSuffix(h.GetLinks()[0], sid) {
 		t.Fatalf("handoff: %v %v", &h, err)
-	}
-	if _, err := (handoffOpener{f.app}).Query(f.ctx, peerOf(6, keywire.RoleGuest), args); rejected(err) != "forbidden" {
-		t.Fatalf("guest opened a handoff: %v", err)
 	}
 }
 

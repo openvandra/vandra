@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -46,9 +46,6 @@ func (a *App) answerPairing(tx state.Tx, peer keywire.Peer, m *apppb.AnswerPairi
 	if a.Devices == nil {
 		return noDevices()
 	}
-	if a.temporary(peer) {
-		return temporaryForbidden()
-	}
 	if _, ok, err := tx.Get(pairings, id); err != nil {
 		return err
 	} else if !ok {
@@ -70,9 +67,6 @@ func (a *App) keepDevice(_ state.Tx, peer keywire.Peer, m *apppb.KeepDevice) err
 	}
 	if a.Devices == nil {
 		return noDevices()
-	}
-	if !device(peer) || a.temporary(peer) {
-		return temporaryForbidden()
 	}
 	member, temporary := a.Devices.Standing(key)
 	switch {
@@ -102,9 +96,6 @@ func (a *App) renameDevice(tx state.Tx, peer keywire.Peer, m *apppb.RenameDevice
 	}
 	if a.Devices == nil {
 		return noDevices()
-	}
-	if !device(peer) || a.temporary(peer) {
-		return temporaryForbidden()
 	}
 	b, ok, err := tx.Get(devicesName, key)
 	if err != nil {
@@ -139,11 +130,6 @@ func deviceName(s string) (string, error) {
 
 // temporary tells whether peer is a temporary device, which may only
 // revoke itself.
-func (a *App) temporary(peer keywire.Peer) bool {
-	_, temporary := a.Devices.Standing(peer.Key.String())
-	return temporary
-}
-
 func temporaryForbidden() error {
 	return &state.Rejection{Code: "forbidden", Message: "only a paired device manages devices; a temporary one only revokes itself"}
 }

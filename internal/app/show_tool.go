@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -186,16 +186,7 @@ func (a *App) turnShowHandler(ctx context.Context, call state.UnlockedCall) erro
 	return setUnlockedResult(call, b)
 }
 
-type turnShower struct{ a *App }
-
-func (h turnShower) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	return h.a.showTurnPayload(ctx, peer, "", args)
-}
-
 func (a *App) showTurnPayload(ctx context.Context, peer keywire.Peer, showKey string, args []byte) ([]byte, error) {
-	if !device(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's devices may show turn files"}
-	}
 	var q apppb.ShowTurnFiles
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed file.show")

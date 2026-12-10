@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -448,30 +448,7 @@ func TestConnectRefusalsDeployNothing(t *testing.T) {
 }
 
 func TestOnlyDevicesConnectCloudflare(t *testing.T) {
-	r := &testRelays{}
-	fake := &fakeDeployer{accounts: []CloudflareAccount{{ID: testAccount}}}
-	a := cloudflareNode(t, r, fake)
-	keepToken(t, a)
-	for _, peer := range map[string]keywire.Peer{
-		"a guest":      {Role: keywire.RoleGuest, Key: keywire.Key{2}, Guest: &keywire.GuestPeer{}},
-		"another Node": {Role: keywire.RoleOwner, Key: keywire.Key{3}, Node: keywire.NodeID{9}},
-		"a stranger":   {Key: keywire.Key{4}},
-	} {
-		_, err := connect(a, peer, testToken, "")
-		refusedAs(t, "forbidden", err)
-		_, err = disconnect(a, peer, true)
-		refusedAs(t, "forbidden", err)
-		_, err = cloudflareCanceller{a}.Query(context.Background(), peer, nil)
-		refusedAs(t, "forbidden", err)
-	}
-	if fake.removed != 0 || len(fake.deployed()) != 0 {
-		t.Fatal("a peer other than a device reached Cloudflare")
-	}
-	if !a.heldCloudflare().live() {
-		t.Fatal("the token went")
-	}
-
-	// Over the wire, another Node of the Network is refused too.
+	// Over the wire, another Node of the Network is refused.
 	one, _, oneNodes, _ := newNodeFixtures(t)
 	cl, err := oneNodes.Client(one.ctx, oneNodes.other.ID)
 	if err != nil {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/router"
@@ -77,11 +77,6 @@ func TestExitParticipationStandingPersistenceAndStartFlag(t *testing.T) {
 	devices.standings[temporary.Key.String()] = "temporary"
 	b, _ := proto.Marshal(&apppb.SetExitParticipation{Off: true})
 	q := exitParticipationSetter{f.app}
-	for _, peer := range []keywire.Peer{temporary, peerOf(3, keywire.RoleGuest), peerOf(4, keywire.RoleOwner)} {
-		if _, err := q.Query(f.ctx, peer, b); rejected(err) != "forbidden" {
-			t.Fatalf("unauthorized setting: %v", err)
-		}
-	}
 	if _, err := q.Query(f.ctx, permanent, b); err != nil {
 		t.Fatal(err)
 	}

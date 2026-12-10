@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/hark"
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -45,9 +45,6 @@ func putVoice(tx state.Tx, c voiceSetting) error {
 }
 
 func (a *App) saveVoice(tx state.Tx, peer keywire.Peer, m *apppb.SaveVoice) error {
-	if !device(peer) {
-		return voiceForbidden
-	}
 	if a.VoiceFile == "" {
 		return voiceUnavailable
 	}
@@ -62,9 +59,6 @@ func (a *App) saveVoice(tx state.Tx, peer keywire.Peer, m *apppb.SaveVoice) erro
 }
 
 func (a *App) removeVoice(tx state.Tx, peer keywire.Peer, _ *apppb.RemoveVoice) error {
-	if !device(peer) {
-		return voiceForbidden
-	}
 	if a.VoiceFile == "" {
 		return voiceUnavailable
 	}

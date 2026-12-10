@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -161,9 +161,6 @@ func TestRequestSecretPublicCommandAndReplay(t *testing.T) {
 	if guestAllowedCommand(requestSecretCommand) {
 		t.Fatal("guests must not be allowed request.secret")
 	}
-	if err := f.app.openSecretRequestCmd(ctx, state.Call{Payload: payload, Peer: keywire.Peer{Role: keywire.RoleOwner}}); !errors.As(err, &rej) || rej.Code != "forbidden" {
-		t.Fatalf("non-device request.secret err = %v, want forbidden", err)
-	}
 }
 
 func TestTurnShowPublicCommandAndReplay(t *testing.T) {
@@ -216,11 +213,6 @@ func TestTurnShowPublicCommandAndReplay(t *testing.T) {
 	}
 	if got := readBlob(t, f, res.GetShown()[0].GetBlob()); !bytes.Equal(got, report) {
 		t.Fatalf("blob = %q, want %q", got, report)
-	}
-
-	// Non-device member/node peer is refused.
-	if _, err := (turnShower{f.app}).Query(ctx, keywire.Peer{Role: keywire.RoleOwner}, payload); !errors.As(err, &rej) || rej.Code != "forbidden" {
-		t.Fatalf("non-device file.show err = %v, want forbidden", err)
 	}
 }
 
@@ -518,21 +510,6 @@ func TestBrowserPublicMethodsValidationAndAccess(t *testing.T) {
 		b, _ := proto.Marshal(c.msg)
 		if _, err := cl.CommandResult(ctx, [16]byte{30, byte(i)}, c.name, b); !errors.As(err, &rej) || rej.Code != "not_found" {
 			t.Fatalf("%s missing tab err = %v, want not_found", c.name, err)
-		}
-	}
-
-	// Non-device (Node owner) peer is refused on every new browser handler.
-	nodePeer := keywire.Peer{Role: keywire.RoleOwner}
-	for _, fn := range []func() error{
-		func() error { _, err := (browserLister{f.app.browse}).Query(ctx, nodePeer, nil); return err },
-		func() error { _, err := (browserOutliner{f.app.browse}).Query(ctx, nodePeer, nil); return err },
-		func() error { _, err := (browserScreenshotter{f.app.browse}).Query(ctx, nodePeer, nil); return err },
-		func() error { _, err := (browserEvaluator{f.app.browse}).Query(ctx, nodePeer, nil); return err },
-		func() error { _, err := (browserConsoler{f.app.browse}).Query(ctx, nodePeer, nil); return err },
-		func() error { _, err := (browserMediar{f.app.browse}).Query(ctx, nodePeer, nil); return err },
-	} {
-		if err := fn(); !errors.As(err, &rej) || rej.Code != "forbidden" {
-			t.Fatalf("non-device browser err = %v, want forbidden", err)
 		}
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -27,8 +27,10 @@ func voiceVolc(key string) *apppb.SaveVoice {
 }
 
 func voiceCommand(f *fixture, peer keywire.Peer, name string, m proto.Message) error {
-	return f.srv.Update(f.ctx, func(tx state.Tx) error {
-		return f.app.commands()[name](f.ctx, state.Call{Peer: peer, Tx: tx, Payload: mustMarshal(m)})
+	return asKeywire(f.app, peer, state.KindCommand, name, func() error {
+		return f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return f.app.commands()[name](f.ctx, state.Call{Peer: peer, Tx: tx, Payload: mustMarshal(m)})
+		})
 	})
 }
 
@@ -103,7 +105,8 @@ func TestVoiceSyncKeepsTheNewerSettingAndRemoval(t *testing.T) {
 	}
 	for _, peer := range outsiders() {
 		for _, src := range []state.QuerySource{voiceSharer{two.app}, voiceTold{two.app}} {
-			b, err := src.Query(two.ctx, peer, nil)
+			var b []byte
+			err := asKeywire(two.app, peer, state.KindQuery, sharedVoiceQuery, func() (err error) { b, err = src.Query(two.ctx, peer, nil); return err })
 			refusedAs(t, "forbidden", err)
 			if bytes.Contains(b, []byte(voiceTestSecret)) {
 				t.Fatal("secret reached outsider")

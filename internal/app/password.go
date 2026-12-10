@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -42,9 +42,6 @@ func (a *App) SetPasswordInfo(ctx context.Context, enabled bool) error {
 type passwordSetter struct{ a *App }
 
 func (h passwordSetter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if err := h.a.networkSettingsAuthority(peer); err != nil {
-		return nil, err
-	}
 	if !h.a.admissionMu.TryLock() {
 		return nil, busy()
 	}

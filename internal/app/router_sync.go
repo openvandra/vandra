@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -34,9 +34,6 @@ func readSharedRouter(b []byte, now time.Time) (*apppb.RouterSettings, bool, err
 type routerSharer struct{ a *App }
 
 func (q routerSharer) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share router settings"}
-	}
 	if proto.Unmarshal(args, &apppb.GetSharedRouter{}) != nil {
 		return nil, invalid("malformed query")
 	}
@@ -53,9 +50,6 @@ func (q routerSharer) Query(ctx context.Context, peer keywire.Peer, args []byte)
 type routerTold struct{ a *App }
 
 func (q routerTold) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share router settings"}
-	}
 	if proto.Unmarshal(args, &apppb.RouterChanged{}) != nil {
 		return nil, invalid("malformed query")
 	}

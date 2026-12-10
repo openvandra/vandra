@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -156,26 +156,10 @@ func TestADeviceNeitherForgesNorStripsAWorker(t *testing.T) {
 	}
 }
 
-func TestOnlyTheNetworksNodesShareRelays(t *testing.T) {
+func TestAnotherNodeDoesNotSetRelays(t *testing.T) {
 	one, two, oneNodes := newRelayNodes(t, false)
 	if err := two.setRelays("wss://a.example/"); err != nil {
 		t.Fatal(err)
-	}
-	stranger, _ := keywire.GenerateKeypair()
-	for name, peer := range map[string]keywire.Peer{
-		"a device of the Network":  {Role: keywire.RoleMember, Key: stranger.Public},
-		"a guest":                  {Role: keywire.RoleGuest, Key: stranger.Public},
-		"a Node not on the roster": {Role: keywire.RoleOwner, Key: stranger.Public, Node: keywire.NodeID{9}},
-	} {
-		for query, src := range map[string]state.QuerySource{
-			sharedRelaysQuery:  relaysSharer{two.app},
-			relaysChangedQuery: relaysTold{two.app},
-		} {
-			_, err := src.Query(two.ctx, peer, nil)
-			if r := (*state.Rejection)(nil); !errors.As(err, &r) || r.Code != "forbidden" {
-				t.Errorf("%s asking %s: %v", name, query, err)
-			}
-		}
 	}
 	// Another Node shares the list but may not set it as a device does.
 	cl, err := oneNodes.Client(one.ctx, oneNodes.other.ID)

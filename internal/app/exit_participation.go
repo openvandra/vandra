@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -44,9 +44,6 @@ func (a *App) ConfigureExits(ctx context.Context, enabled *bool) error {
 type exitParticipationSetter struct{ a *App }
 
 func (q exitParticipationSetter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if err := q.a.networkSettingsAuthority(peer); err != nil {
-		return nil, err
-	}
 	var m apppb.SetExitParticipation
 	if proto.Unmarshal(args, &m) != nil {
 		return nil, invalid("malformed Exit setting")

@@ -18,9 +18,6 @@ func manageName(name string) bool {
 }
 
 func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *apppb.Grant, guest *apppb.Guest) error {
-	if g.GetLevel() != apppb.ShareLevel_SHARE_LEVEL_MANAGE {
-		return forbidden()
-	}
 	var m proto.Message
 	switch name {
 	case "session.update":

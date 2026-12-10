@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -48,9 +48,6 @@ func admissionMessage(i AdmissionInfo) *apppb.AdmissionSettings {
 type admissionSetter struct{ a *App }
 
 func (h admissionSetter) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if err := h.a.networkSettingsAuthority(peer); err != nil {
-		return nil, err
-	}
 	if !h.a.admissionMu.TryLock() {
 		return nil, errors.New("admission settings busy")
 	}

@@ -2,13 +2,14 @@ package app
 
 import (
 	"context"
-	"github.com/Bowl42/keywire/go"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"

@@ -1,15 +1,13 @@
 package app
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -110,29 +108,6 @@ func TestAnAccountIsSharedAndABridgeIsNot(t *testing.T) {
 		mustMarshal(&apppb.PullProviders{Ids: []string{bridge}}))
 	if err != nil || len(got) != 0 {
 		t.Fatalf("pulled a bridge: %d bytes, %v", len(got), err)
-	}
-}
-
-func TestOnlyTheNetworksNodesReadSharedKeys(t *testing.T) {
-	_, two, _ := newSharingNodes(t)
-	two.must("provider.save", endpoint())
-	pull := mustMarshal(&apppb.PullProviders{Ids: []string{pid}})
-	stranger, _ := keywire.GenerateKeypair()
-	for name, peer := range map[string]keywire.Peer{
-		"a device of the Network":  {Role: keywire.RoleMember, Key: stranger.Public},
-		"a guest":                  {Role: keywire.RoleGuest, Key: stranger.Public},
-		"a Node not on the roster": {Role: keywire.RoleOwner, Key: stranger.Public, Node: keywire.NodeID{9}},
-	} {
-		for query, src := range map[string]state.QuerySource{
-			stampsQuery:  providerStamper{two.app},
-			pullQuery:    providerPuller{two.app},
-			changedQuery: providersTold{two.app},
-		} {
-			_, err := src.Query(two.ctx, peer, pull)
-			if r := (*state.Rejection)(nil); !errors.As(err, &r) || r.Code != "forbidden" {
-				t.Errorf("%s asking %s: %v", name, query, err)
-			}
-		}
 	}
 }
 

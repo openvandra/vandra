@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/Bowl42/vandra/internal/exit"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,7 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/exit"
+
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -604,12 +605,6 @@ func TestExitConfigSyncAndRemovalStayWithinCallerNetwork(t *testing.T) {
 			t.Fatal("caller became a host member")
 		}
 	}
-	_, err = one.app.sharedExits(one.ctx, keywire.Peer{Role: keywire.RoleOwner, Node: host.pair.id1})
-	mustRefuseExit(t, err)
-	_, err = one.app.sharedExits(one.ctx, keywire.Peer{Role: keywire.RoleMember})
-	mustRefuseExit(t, err)
-	_, err = one.app.sharedExits(one.ctx, keywire.Peer{Role: keywire.RoleGuest})
-	mustRefuseExit(t, err)
 	req, _ := proto.Marshal(&apppb.RemoveExit{Id: saved.Exit.Id})
 	_, err = (exitQuery{one.app, "exit.remove"}).Query(one.ctx, keywire.Peer{Role: keywire.RoleMember}, req)
 	if err != nil {

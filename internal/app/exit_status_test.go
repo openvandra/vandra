@@ -2,12 +2,13 @@ package app
 
 import (
 	"errors"
-	"github.com/Bowl42/keywire/go/state"
 	"math"
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )

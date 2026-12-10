@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -34,9 +34,6 @@ func readSharedAntigravity(b []byte, now time.Time) (*apppb.Antigravity, bool, e
 type antigravitySharer struct{ a *App }
 
 func (q antigravitySharer) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share Antigravity mode"}
-	}
 	if proto.Unmarshal(args, &apppb.GetSharedAntigravity{}) != nil {
 		return nil, invalid("malformed query")
 	}
@@ -53,9 +50,6 @@ func (q antigravitySharer) Query(ctx context.Context, peer keywire.Peer, args []
 type antigravityTold struct{ a *App }
 
 func (q antigravityTold) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share Antigravity mode"}
-	}
 	if proto.Unmarshal(args, &apppb.AntigravityChanged{}) != nil {
 		return nil, invalid("malformed query")
 	}

@@ -24,6 +24,7 @@ func openState(a *App, store state.Store) *state.State {
 		Feeds:        a.Feeds(),
 		OnRefused:    a.GuestRefused,
 		OnSubscribed: a.GuestSubscribed,
+		Authorize:    a.Authorize,
 	})
 	if err != nil {
 		panic(err)

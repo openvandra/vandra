@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -237,8 +237,11 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 		}
 	}
 
-	// 3. MANAGE guest: allowed canonical queries & commands succeed (unwrapped payloads!).
-	if b, err := manageCl.Query(ctx, filesQuery, mustMarshal(&apppb.FindFiles{SessionId: sidB})); err != nil {
+	// 3. MANAGE guest: naming a session the share does not cover is refused;
+	// allowed canonical queries & commands succeed (unwrapped payloads!).
+	_, err = manageCl.Query(ctx, filesQuery, mustMarshal(&apppb.FindFiles{SessionId: sidB}))
+	mustRefuse(t, "MANAGE file.find of another session", err)
+	if b, err := manageCl.Query(ctx, filesQuery, mustMarshal(&apppb.FindFiles{SessionId: sidA})); err != nil {
 		t.Fatalf("MANAGE file.find: %v", err)
 	} else {
 		var found apppb.FoundFiles
@@ -246,11 +249,12 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 			t.Fatalf("MANAGE file.find unexpected result: %+v (%v)", &found, err)
 		}
 	}
-	if _, err := manageCl.Query(ctx, changesQuery, mustMarshal(&apppb.ListChanges{SessionId: sidB, Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED})); err != nil {
+	if _, err := manageCl.Query(ctx, changesQuery, mustMarshal(&apppb.ListChanges{SessionId: sidA, Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED})); err != nil {
 		t.Fatalf("MANAGE git.changes: %v", err)
 	}
+	mustRefuse(t, "MANAGE session.update of another session", manageCl.Command(ctx, nextID(), "session.update", mustMarshal(&apppb.UpdateSession{SessionId: sidB, Title: proto.String("Taken")})))
 	// session.update: title & permission allowed; router & dangerous refused!
-	if err := manageCl.Command(ctx, nextID(), "session.update", mustMarshal(&apppb.UpdateSession{SessionId: sidB, Title: proto.String("Updated by guest")})); err != nil {
+	if err := manageCl.Command(ctx, nextID(), "session.update", mustMarshal(&apppb.UpdateSession{SessionId: sidA, Title: proto.String("Updated by guest")})); err != nil {
 		t.Fatalf("MANAGE session.update title: %v", err)
 	}
 	if f.session(sidA).GetTitle() != "Updated by guest" || f.session(sidB).GetTitle() != "Private" {
@@ -262,7 +266,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	mustRefuse(t, "MANAGE request.answer on review", manageCl.Command(ctx, nextID(), "request.answer", mustMarshal(&apppb.AnswerRequest{RequestId: reviewID, Allow: true})))
 
 	// session.send, queue.edit, queue.reorder, queue.remove, turn.cancel, session.archive all work on canonical methods.
-	if err := msgCl.Command(ctx, nextID(), "session.send", mustMarshal(&apppb.SendMessage{SessionId: sidB, Text: "hold-1"})); err != nil {
+	if err := msgCl.Command(ctx, nextID(), "session.send", mustMarshal(&apppb.SendMessage{SessionId: sidA, Text: "hold-1"})); err != nil {
 		t.Fatalf("MESSAGE session.send: %v", err)
 	}
 	f.started("hold-1")
@@ -289,7 +293,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	}
 	f.agent.release <- nil
 	f.waitIdle(sidA)
-	if err := manageCl.Command(ctx, nextID(), "session.archive", mustMarshal(&apppb.ArchiveSession{SessionId: sidB})); err != nil {
+	if err := manageCl.Command(ctx, nextID(), "session.archive", mustMarshal(&apppb.ArchiveSession{SessionId: sidA})); err != nil {
 		t.Fatalf("MANAGE session.archive: %v", err)
 	}
 	if !f.session(sidA).GetUnlisted() || f.session(sidB).GetUnlisted() {

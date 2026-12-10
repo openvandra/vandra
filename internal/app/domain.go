@@ -1,6 +1,6 @@
 package app
 
-import "github.com/Bowl42/keywire/go"
+import keywire "github.com/Bowl42/keywire/go"
 
 // Domain is Vandra's permanent signature namespace.
 var Domain = func() keywire.Domain {

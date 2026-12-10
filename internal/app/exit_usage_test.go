@@ -1,9 +1,10 @@
 package app
 
 import (
-	"github.com/Bowl42/vandra/internal/apppb"
 	"math"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestExitUsageSaturates(t *testing.T) {

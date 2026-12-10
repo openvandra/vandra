@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/browser"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -22,32 +22,10 @@ import (
 
 var member = keywire.Peer{Role: keywire.RoleMember, Key: keywire.Key{1}}
 
-// Only the Network's devices reach the browser: it reaches what the
-// Node's machine does.
-func TestOnlyDevicesUseTheBrowser(t *testing.T) {
+// Only web addresses open in the browser: it reaches what the Node's
+// machine does.
+func TestOnlyWebAddressesOpen(t *testing.T) {
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = t.TempDir() })
-	open, _ := proto.Marshal(&apppb.BrowserOpen{Url: "http://127.0.0.1:1/"})
-	view, _ := proto.Marshal(&apppb.BrowserView{Tab: "x"})
-	for _, peer := range map[string]keywire.Peer{
-		"a guest":      {Role: keywire.RoleGuest, Key: keywire.Key{2}, Guest: &keywire.GuestPeer{}},
-		"another Node": {Role: keywire.RoleOwner, Key: keywire.Key{3}, Node: keywire.NodeID{9}},
-		"a stranger":   {Key: keywire.Key{4}},
-	} {
-		_, err := browserOpener{f.app.browse}.Query(f.ctx, peer, open)
-		refusedAs(t, "forbidden", err)
-		_, err = browserActor{f.app.browse}.Query(f.ctx, peer, nil)
-		refusedAs(t, "forbidden", err)
-		_, err = browserDownloader{f.app.browse}.Query(f.ctx, peer, nil)
-		refusedAs(t, "forbidden", err)
-		_, err = browserSelection{f.app.browse}.Query(f.ctx, peer, nil)
-		refusedAs(t, "forbidden", err)
-		_, err = browserFrameable{}.Query(f.ctx, peer, open)
-		refusedAs(t, "forbidden", err)
-		_, err = browserChecker{f.app.browse}.Query(f.ctx, peer, nil)
-		refusedAs(t, "forbidden", err)
-		refusedAs(t, "forbidden", f.app.browse.viewBrowser(f.ctx, peer, view, newPipeChannel()))
-	}
-	// Only web addresses open.
 	for _, u := range []string{"file:///etc/passwd", "javascript:alert(1)", "chrome://settings", "data:text/html,x"} {
 		args, _ := proto.Marshal(&apppb.BrowserOpen{Url: u})
 		_, err := browserOpener{f.app.browse}.Query(f.ctx, member, args)

@@ -44,7 +44,9 @@ func TestManageQueriesStayInsideSessionDirectory(t *testing.T) {
 	must(t, f.Get(f.ctx, "sessions", sessionID, s))
 	s.Cwd = cwd
 	must(t, f.Put(f.ctx, "sessions", sessionID, s))
-	data, err := f.query(p, "file.find", &apppb.FindFiles{SessionId: otherSessionID})
+	_, err := f.query(p, "file.find", &apppb.FindFiles{SessionId: otherSessionID})
+	refused(t, "forbidden", err)
+	data, err := f.query(p, "file.find", &apppb.FindFiles{SessionId: sessionID})
 	must(t, err)
 	files := &apppb.FoundFiles{}
 	must(t, proto.Unmarshal(data, files))
@@ -57,7 +59,7 @@ func TestManageQueriesStayInsideSessionDirectory(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"", "shared/visible.txt"} {
-		data, err := f.query(p, "git.changes", &apppb.ListChanges{SessionId: otherSessionID, Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: path})
+		data, err := f.query(p, "git.changes", &apppb.ListChanges{SessionId: sessionID, Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: path})
 		must(t, err)
 		changes := &apppb.Changes{}
 		must(t, proto.Unmarshal(data, changes))

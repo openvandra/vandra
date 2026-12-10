@@ -40,8 +40,10 @@ func (f *fixture) giveSecret(peer keywire.Peer, id string, values map[string]str
 	}
 	b, _ := proto.Marshal(m)
 	h := f.app.commands()[answerSecretCommand]
-	return f.srv.Update(f.ctx, func(tx state.Tx) error {
-		return h(f.ctx, state.Call{Payload: b, Tx: tx, Peer: peer})
+	return asKeywire(f.app, peer, state.KindCommand, answerSecretCommand, func() error {
+		return f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return h(f.ctx, state.Call{Payload: b, Tx: tx, Peer: peer})
+		})
 	})
 }
 

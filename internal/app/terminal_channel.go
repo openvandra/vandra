@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -20,9 +20,6 @@ func (a *App) terminalDevice(peer keywire.Peer) bool {
 }
 
 func (a *App) viewTerminal(ctx context.Context, peer keywire.Peer, payload []byte, ch state.Channel) error {
-	if !a.terminalDevice(peer) {
-		return terminalForbidden()
-	}
 	var q apppb.TerminalOpen
 	if proto.Unmarshal(payload, &q) != nil {
 		return invalid("invalid terminal request")

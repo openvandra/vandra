@@ -8,16 +8,13 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 
 func (a *App) sharedExits(ctx context.Context, peer keywire.Peer) ([]byte, error) {
-	if !a.networkNode(peer) {
-		return nil, forbidden()
-	}
 	out := &apppb.SharedExits{}
 	err := a.eachEntity(ctx, exits, func(b []byte) {
 		e := &apppb.Exit{}

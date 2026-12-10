@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -34,9 +34,6 @@ func readSharedDefaults(b []byte, now time.Time) (*apppb.ChildDefaults, bool, er
 type defaultsSharer struct{ a *App }
 
 func (q defaultsSharer) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share what started sessions run"}
-	}
 	if proto.Unmarshal(args, &apppb.GetSharedChildDefaults{}) != nil {
 		return nil, invalid("malformed query")
 	}
@@ -53,9 +50,6 @@ func (q defaultsSharer) Query(ctx context.Context, peer keywire.Peer, args []byt
 type defaultsTold struct{ a *App }
 
 func (q defaultsTold) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share what started sessions run"}
-	}
 	if proto.Unmarshal(args, &apppb.ChildDefaultsChanged{}) != nil {
 		return nil, invalid("malformed query")
 	}

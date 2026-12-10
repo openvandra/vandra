@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -33,9 +33,6 @@ func readSharedVoice(b []byte, now time.Time) (voiceSetting, bool, error) {
 type voiceSharer struct{ a *App }
 
 func (q voiceSharer) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share the voice setting"}
-	}
 	if proto.Unmarshal(args, &apppb.GetSharedVoice{}) != nil {
 		return nil, invalid("malformed query")
 	}
@@ -51,9 +48,6 @@ func (q voiceSharer) Query(_ context.Context, peer keywire.Peer, args []byte) ([
 type voiceTold struct{ a *App }
 
 func (q voiceTold) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	if !q.a.networkNode(peer) {
-		return nil, &state.Rejection{Code: "forbidden", Message: "only the Network's Nodes share the voice setting"}
-	}
 	if proto.Unmarshal(args, &apppb.VoiceChanged{}) != nil {
 		return nil, invalid("malformed query")
 	}

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"google.golang.org/protobuf/proto"
 
-	"github.com/Bowl42/keywire/go/state"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Bowl42/keywire/go/state"
 
 	"github.com/Bowl42/vandra/internal/apppb"
 )

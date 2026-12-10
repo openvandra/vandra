@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/fakeagent"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 const otherSessionID = "sessionbbbbbbbbbbbbbbbbbbb"
@@ -58,15 +59,15 @@ func manageCommands() []struct {
 		name    string
 		payload proto.Message
 	}{
-		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Provider: proto.String(""), Model: proto.String("claude-opus-5-5"), Effort: proto.String("high")}},
-		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Provider: proto.String(providerID), Model: proto.String("configured-model"), Effort: proto.String("")}},
-		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Permission: proto.String("ask")}},
-		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Title: proto.String("Managed title")}},
-		{"queue.reorder", &apppb.ReorderQueue{SessionId: otherSessionID, Ids: []int64{2, 1}}},
-		{"queue.edit", &apppb.EditQueued{SessionId: otherSessionID, Id: 1, Text: "edited by manager"}},
-		{"queue.remove", &apppb.Unqueue{SessionId: otherSessionID, Id: 2}},
-		{"session.compact", &apppb.CompactSession{SessionId: otherSessionID}},
-		{"session.archive", &apppb.ArchiveSession{SessionId: otherSessionID}},
+		{"session.update", &apppb.UpdateSession{SessionId: sessionID, Provider: proto.String(""), Model: proto.String("claude-opus-5-5"), Effort: proto.String("high")}},
+		{"session.update", &apppb.UpdateSession{SessionId: sessionID, Provider: proto.String(providerID), Model: proto.String("configured-model"), Effort: proto.String("")}},
+		{"session.update", &apppb.UpdateSession{SessionId: sessionID, Permission: proto.String("ask")}},
+		{"session.update", &apppb.UpdateSession{SessionId: sessionID, Title: proto.String("Managed title")}},
+		{"queue.reorder", &apppb.ReorderQueue{SessionId: sessionID, Ids: []int64{2, 1}}},
+		{"queue.edit", &apppb.EditQueued{SessionId: sessionID, Id: 1, Text: "edited by manager"}},
+		{"queue.remove", &apppb.Unqueue{SessionId: sessionID, Id: 2}},
+		{"session.compact", &apppb.CompactSession{SessionId: sessionID}},
+		{"session.archive", &apppb.ArchiveSession{SessionId: sessionID}},
 	}
 }
 
@@ -78,6 +79,12 @@ func TestManageCommandsAffectOnlyTheirShareSession(t *testing.T) {
 	f, p := managed(t)
 	before := &apppb.Session{}
 	must(t, f.Get(f.ctx, "sessions", otherSessionID, before))
+	// Naming a session the share does not cover is refused.
+	for _, command := range manageCommands() {
+		named := proto.Clone(command.payload)
+		named.ProtoReflect().Set(named.ProtoReflect().Descriptor().Fields().ByName("session_id"), protoreflect.ValueOfString(otherSessionID))
+		refused(t, "forbidden", f.command(p, command.name, named))
+	}
 	reasons := map[string]bool{}
 	for _, command := range manageCommands() {
 		if command.name == "session.compact" {
