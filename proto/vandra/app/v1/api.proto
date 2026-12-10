@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
+import "google/protobuf/descriptor.proto";
 import "google/protobuf/empty.proto";
 import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/antigravity.proto";
@@ -591,6 +592,20 @@ service Vandra {
     description:
       "What happened on the Node: sessions, turns, requests and messages."
   };
+
+  rpc ApiCatalogue(.google.protobuf.Empty) returns (.google.protobuf.FileDescriptorSet) {
+    option (method) = {
+      name: "api.catalogue"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_NODE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_VIEW
+      description:
+        "Answers these declarations, and the messages they name, with their "
+        "comments: only the methods and surfaces the caller may use."
+    };
+  }
 
   rpc SessionCreate(.vandra.app.v1.CreateSession) returns (.vandra.app.v1.CreatedSession) {
     option (method) = {

@@ -791,6 +791,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleBlobWrites(uploadPrefix, uploadSink{a})
 	r.HandleBlobs(subagentPrefix, wholeBlobs{subagents{a}})
 	r.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })})
+	r.HandleQuery(catalogueQuery, catalogue{a})
 	r.HandleQuery(listSessionsQuery, sessionLister{a})
 	r.HandleQuery(readSessionQuery, sessionReader{a})
 	r.HandleUnlocked(followSessionCommand, unlockedCommand(a.followSession), state.WithDeadline(maxFollowWait+30*time.Second))

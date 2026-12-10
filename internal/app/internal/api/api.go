@@ -8,12 +8,14 @@ package api
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 // Callers is a set of kinds of caller.
@@ -221,3 +223,38 @@ func (c *Catalogue) Surface(kind apppb.SurfaceKind, name string) (*Surface, bool
 
 // Surfaces lists the declared surfaces in the order declared.
 func (c *Catalogue) Surfaces() []*Surface { return c.surfaces }
+
+// Descriptors are the declarations, and the files of the messages they
+// name, with their comments, as a FileDescriptorSet: only the methods and
+// surfaces callers may use.
+func Descriptors(callers Callers) ([]byte, error) {
+	var set descriptorpb.FileDescriptorSet
+	if err := proto.Unmarshal(descriptors, &set); err != nil {
+		return nil, err
+	}
+	for _, f := range set.GetFile() {
+		for _, s := range f.GetService() {
+			s.Method = slices.DeleteFunc(s.Method, func(m *descriptorpb.MethodDescriptorProto) bool {
+				o, _ := proto.GetExtension(m.GetOptions(), apppb.E_Method).(*apppb.Method)
+				return o == nil || callersOf(o.GetCallers())&callers == 0
+			})
+			if s.GetOptions() == nil {
+				continue
+			}
+			var kept []*apppb.Surface
+			for _, d := range proto.GetExtension(s.GetOptions(), apppb.E_Surface).([]*apppb.Surface) {
+				if callersOf(d.GetCallers())&callers != 0 {
+					kept = append(kept, d)
+				}
+			}
+			proto.SetExtension(s.GetOptions(), apppb.E_Surface, kept)
+		}
+	}
+	// Source locations point at what was removed: they go with it.
+	for _, f := range set.GetFile() {
+		if f.GetName() == apppb.File_vandra_app_v1_api_proto.Path() {
+			f.SourceCodeInfo = nil
+		}
+	}
+	return proto.MarshalOptions{Deterministic: true}.Marshal(&set)
+}
