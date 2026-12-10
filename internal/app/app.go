@@ -585,11 +585,16 @@ type App struct {
 	connectionsListed map[string]struct{}
 	// Pending device intents are guarded by mu and bounded by the mirrored
 	// collections: at most 256 device keys and 16 pairing ids.
-	pendingRevokes map[string]struct{}
+	pendingRevokes map[string]*apppb.EventActor
 	pendingAnswers map[string]pairingAnswer
 	pendingKeeps   map[string]struct{}
-	pendingRenames map[string]string
-	devicesWake    chan struct{}
+	pendingRenames map[string]deviceRename
+	// Active device intents carry the acting device into synchronous
+	// SetDevices / SetPairings updates from devicesLoop.
+	activeRevokes map[string]*apppb.EventActor
+	activeAnswers map[string]pairingAnswer
+	activeRenames map[string]*apppb.EventActor
+	devicesWake   chan struct{}
 
 	// ledgerPoke asks the ledger loop to read the agents' records again.
 	ledgerPoke chan struct{}
@@ -723,10 +728,13 @@ func New(offered ...Offered) *App {
 		agentCommands:        map[string][]*apppb.Command{},
 		sessionAccounts:      map[string]bool{},
 		stall:                stallAfter,
-		pendingRevokes:       map[string]struct{}{},
+		pendingRevokes:       map[string]*apppb.EventActor{},
 		pendingAnswers:       map[string]pairingAnswer{},
 		pendingKeeps:         map[string]struct{}{},
-		pendingRenames:       map[string]string{},
+		pendingRenames:       map[string]deviceRename{},
+		activeRevokes:        map[string]*apppb.EventActor{},
+		activeAnswers:        map[string]pairingAnswer{},
+		activeRenames:        map[string]*apppb.EventActor{},
 		devicesWake:          make(chan struct{}, 1),
 	}
 	a.refresh <- struct{}{}

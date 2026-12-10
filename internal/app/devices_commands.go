@@ -32,7 +32,7 @@ func (a *App) revokeDevice(tx state.Tx, peer keywire.Peer, m *apppb.RevokeDevice
 		return &state.Rejection{Code: "not_found", Message: "no paired device " + key}
 	}
 	a.mu.Lock()
-	a.pendingRevokes[key] = struct{}{}
+	a.pendingRevokes[key] = deviceActor(peer)
 	a.mu.Unlock()
 	a.wakeDevices()
 	return nil
@@ -55,7 +55,7 @@ func (a *App) answerPairing(tx state.Tx, peer keywire.Peer, m *apppb.AnswerPairi
 		return &state.Rejection{Code: "not_found", Message: "no pairing waiting under " + id}
 	}
 	a.mu.Lock()
-	a.pendingAnswers[id] = pairingAnswer{allow: m.GetAllow()}
+	a.pendingAnswers[id] = pairingAnswer{allow: m.GetAllow(), actor: deviceActor(peer)}
 	a.mu.Unlock()
 	a.wakeDevices()
 	return nil
@@ -121,7 +121,7 @@ func (a *App) renameDevice(tx state.Tx, peer keywire.Peer, m *apppb.RenameDevice
 		return &state.Rejection{Code: "forbidden", Message: "a desktop app is named by its Node"}
 	}
 	a.mu.Lock()
-	a.pendingRenames[key] = name
+	a.pendingRenames[key] = deviceRename{name: name, actor: deviceActor(peer)}
 	a.mu.Unlock()
 	a.wakeDevices()
 	return nil
@@ -166,6 +166,12 @@ func validDeviceKey(key string) error {
 
 type pairingAnswer struct {
 	allow bool
+	actor *apppb.EventActor
+}
+
+type deviceRename struct {
+	name  string
+	actor *apppb.EventActor
 }
 
 func (a *App) wakeDevices() {
@@ -184,24 +190,48 @@ func (a *App) devicesLoop(ctx context.Context) {
 		}
 		a.mu.Lock()
 		revokes, answers, keeps, renames := a.pendingRevokes, a.pendingAnswers, a.pendingKeeps, a.pendingRenames
-		a.pendingRevokes = map[string]struct{}{}
+		a.pendingRevokes = map[string]*apppb.EventActor{}
 		a.pendingAnswers = map[string]pairingAnswer{}
 		a.pendingKeeps = map[string]struct{}{}
-		a.pendingRenames = map[string]string{}
+		a.pendingRenames = map[string]deviceRename{}
 		a.mu.Unlock()
 		// The Node is the authority and republishes the collections, so
 		// errors and missing targets need no local outcome.
-		for key := range revokes {
+		for key, actor := range revokes {
+			a.mu.Lock()
+			a.activeRevokes[key] = actor
+			a.mu.Unlock()
 			_, _ = a.Devices.Revoke(key)
+			a.mu.Lock()
+			delete(a.activeRevokes, key)
+			a.mu.Unlock()
 		}
 		for id, answer := range answers {
-			_ = a.Devices.AnswerPairing(id, answer.allow)
+			a.mu.Lock()
+			a.activeAnswers[id] = answer
+			a.mu.Unlock()
+			ok := a.Devices.AnswerPairing(id, answer.allow)
+			a.mu.Lock()
+			_, unemitted := a.activeAnswers[id]
+			delete(a.activeAnswers, id)
+			a.mu.Unlock()
+			if ok && unemitted {
+				_ = a.srv.Update(ctx, func(tx state.Tx) error {
+					return a.pairingAnswered(tx, id, answer.allow, answer.actor)
+				})
+			}
 		}
 		for key := range keeps {
 			_, _ = a.Devices.Keep(key)
 		}
-		for key, name := range renames {
-			_, _ = a.Devices.Rename(key, name)
+		for key, ren := range renames {
+			a.mu.Lock()
+			a.activeRenames[key] = ren.actor
+			a.mu.Unlock()
+			_, _ = a.Devices.Rename(key, ren.name)
+			a.mu.Lock()
+			delete(a.activeRenames, key)
+			a.mu.Unlock()
 		}
 	}
 }

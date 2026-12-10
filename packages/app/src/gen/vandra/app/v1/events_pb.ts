@@ -4,7 +4,9 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
-import type { MessageKind, MessageStatus, TurnUsage } from "./app_pb.ts";
+import type { AgentPhase } from "./agent_manage_pb.ts";
+import { file_vandra_app_v1_agent_manage } from "./agent_manage_pb.ts";
+import type { AgentState, MessageKind, MessageStatus, TurnUsage } from "./app_pb.ts";
 import { file_vandra_app_v1_app } from "./app_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -12,13 +14,16 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/events.proto.
  */
 export const file_vandra_app_v1_events: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSKiBQoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBWF0X21zGAIgASgDEgwKBHR5cGUYAyABKAkSDwoHc3ViamVjdBgEIAEoCRIPCgdzZXNzaW9uGAggASgJEg8KB3Byb2plY3QYBSABKAkSKAoFYWN0b3IYBiABKAsyGS52YW5kcmEuYXBwLnYxLkV2ZW50QWN0b3ISDQoFY2F1c2UYByABKAkSOAoPc2Vzc2lvbl9jcmVhdGVkGAogASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uQ3JlYXRlZEgAEjoKEHNlc3Npb25fYXJjaGl2ZWQYCyABKAsyHi52YW5kcmEuYXBwLnYxLlNlc3Npb25BcmNoaXZlZEgAEjgKD3Nlc3Npb25fdXBkYXRlZBgMIAEoCzIdLnZhbmRyYS5hcHAudjEuU2Vzc2lvblVwZGF0ZWRIABIyCgx0dXJuX3N0YXJ0ZWQYDSABKAsyGi52YW5kcmEuYXBwLnYxLlR1cm5TdGFydGVkSAASLgoKdHVybl9lbmRlZBgOIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVybkVuZGVkSAASNgoOcmVxdWVzdF9vcGVuZWQYDyABKAsyHC52YW5kcmEuYXBwLnYxLlJlcXVlc3RPcGVuZWRIABI2Cg5yZXF1ZXN0X2Nsb3NlZBgQIAEoCzIcLnZhbmRyYS5hcHAudjEuUmVxdWVzdENsb3NlZEgAEjoKEG1lc3NhZ2VfcmVjZWl2ZWQYESABKAsyHi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZWNlaXZlZEgAEjgKD21lc3NhZ2VfcmVwbGllZBgSIAEoCzIdLnZhbmRyYS5hcHAudjEuTWVzc2FnZVJlcGxpZWRIAEIJCgdwYXlsb2FkIkgKCkV2ZW50QWN0b3ISEAoGZGV2aWNlGAEgASgJSAASEQoHc2Vzc2lvbhgCIAEoCUgAEg4KBG5vZGUYAyABKAhIAEIFCgN3aG8iPgoOU2Vzc2lvbkNyZWF0ZWQSDQoFYWdlbnQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGcGFyZW50GAMgASgJIhEKD1Nlc3Npb25BcmNoaXZlZCIvCg5TZXNzaW9uVXBkYXRlZBIOCgZmaWVsZHMYASADKAkSDQoFdGl0bGUYAiABKAkiPAoLVHVyblN0YXJ0ZWQSDAoEdHVybhgBIAEoCRINCgV3b2tlbhgCIAEoCBIQCghtZXNzYWdlcxgDIAMoCSLGAQoJVHVybkVuZGVkEgwKBHR1cm4YASABKAkSJwoHb3V0Y29tZRgCIAEoDjIWLnZhbmRyYS5hcHAudjEuVHVybkVuZBINCgVlcnJvchgDIAEoCRIMCgRjb2RlGAQgASgJEicKBXVzYWdlGAUgASgLMhgudmFuZHJhLmFwcC52MS5UdXJuVXNhZ2USFAoMcmVzZXRzX2F0X21zGAYgASgDEhMKC3JldHJ5X2F0X21zGAcgASgDEhEKCWNvbnRpbnVlcxgIIAEoCCJZCg1SZXF1ZXN0T3BlbmVkEg8KB3JlcXVlc3QYASABKAkSKAoEa2luZBgCIAEoDjIaLnZhbmRyYS5hcHAudjEuUmVxdWVzdEtpbmQSDQoFdGl0bGUYAyABKAkiUAoNUmVxdWVzdENsb3NlZBIPCgdyZXF1ZXN0GAEgASgJEi4KB291dGNvbWUYAiABKA4yHS52YW5kcmEuYXBwLnYxLlJlcXVlc3RPdXRjb21lImsKD01lc3NhZ2VSZWNlaXZlZBIPCgdtZXNzYWdlGAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VLaW5kEgwKBGZyb20YAyABKAkSDwoHc3RlZXJlZBgEIAEoCCJPCg5NZXNzYWdlUmVwbGllZBIPCgdtZXNzYWdlGAEgASgJEiwKBnN0YXR1cxgCIAEoDjIcLnZhbmRyYS5hcHAudjEuTWVzc2FnZVN0YXR1cyqeAQoHVHVybkVuZBIYChRUVVJOX0VORF9VTlNQRUNJRklFRBAAEhYKElRVUk5fRU5EX0NPTVBMRVRFRBABEhMKD1RVUk5fRU5EX0ZBSUxFRBACEhYKElRVUk5fRU5EX0NBTkNFTExFRBADEhgKFFRVUk5fRU5EX0lOVEVSUlVQVEVEEAQSGgoWVFVSTl9FTkRfTElNSVRfUkVBQ0hFRBAFKnwKC1JlcXVlc3RLaW5kEhwKGFJFUVVFU1RfS0lORF9VTlNQRUNJRklFRBAAEhsKF1JFUVVFU1RfS0lORF9QRVJNSVNTSU9OEAESGgoWUkVRVUVTVF9LSU5EX1FVRVNUSU9OUxACEhYKElJFUVVFU1RfS0lORF9TVEFSVBADKm4KDlJlcXVlc3RPdXRjb21lEh8KG1JFUVVFU1RfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhwKGFJFUVVFU1RfT1VUQ09NRV9BTlNXRVJFRBABEh0KGVJFUVVFU1RfT1VUQ09NRV9XSVRIRFJBV04QAkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_app]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSLmCQoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBWF0X21zGAIgASgDEgwKBHR5cGUYAyABKAkSDwoHc3ViamVjdBgEIAEoCRIPCgdzZXNzaW9uGAggASgJEg8KB3Byb2plY3QYBSABKAkSKAoFYWN0b3IYBiABKAsyGS52YW5kcmEuYXBwLnYxLkV2ZW50QWN0b3ISDQoFY2F1c2UYByABKAkSOAoPc2Vzc2lvbl9jcmVhdGVkGAogASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uQ3JlYXRlZEgAEjoKEHNlc3Npb25fYXJjaGl2ZWQYCyABKAsyHi52YW5kcmEuYXBwLnYxLlNlc3Npb25BcmNoaXZlZEgAEjgKD3Nlc3Npb25fdXBkYXRlZBgMIAEoCzIdLnZhbmRyYS5hcHAudjEuU2Vzc2lvblVwZGF0ZWRIABIyCgx0dXJuX3N0YXJ0ZWQYDSABKAsyGi52YW5kcmEuYXBwLnYxLlR1cm5TdGFydGVkSAASLgoKdHVybl9lbmRlZBgOIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVybkVuZGVkSAASNgoOcmVxdWVzdF9vcGVuZWQYDyABKAsyHC52YW5kcmEuYXBwLnYxLlJlcXVlc3RPcGVuZWRIABI2Cg5yZXF1ZXN0X2Nsb3NlZBgQIAEoCzIcLnZhbmRyYS5hcHAudjEuUmVxdWVzdENsb3NlZEgAEjoKEG1lc3NhZ2VfcmVjZWl2ZWQYESABKAsyHi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZWNlaXZlZEgAEjgKD21lc3NhZ2Vfc2V0dGxlZBgSIAEoCzIdLnZhbmRyYS5hcHAudjEuTWVzc2FnZVNldHRsZWRIABI+ChJzZXNzaW9uX3VuYXJjaGl2ZWQYEyABKAsyIC52YW5kcmEuYXBwLnYxLlNlc3Npb25VbmFyY2hpdmVkSAASNgoOc2Vzc2lvbl9zdGF0dXMYFCABKAsyHC52YW5kcmEuYXBwLnYxLlNlc3Npb25TdGF0dXNIABI4Cg9zZXNzaW9uX3Jld291bmQYFSABKAsyHS52YW5kcmEuYXBwLnYxLlNlc3Npb25SZXdvdW5kSAASPAoRc2Vzc2lvbl9jb21wYWN0ZWQYFiABKAsyHy52YW5kcmEuYXBwLnYxLlNlc3Npb25Db21wYWN0ZWRIABI8ChFwYWlyaW5nX3JlcXVlc3RlZBgXIAEoCzIfLnZhbmRyYS5hcHAudjEuUGFpcmluZ1JlcXVlc3RlZEgAEjoKEHBhaXJpbmdfYW5zd2VyZWQYGCABKAsyHi52YW5kcmEuYXBwLnYxLlBhaXJpbmdBbnN3ZXJlZEgAEjYKDmRldmljZV9yZXZva2VkGBkgASgLMhwudmFuZHJhLmFwcC52MS5EZXZpY2VSZXZva2VkSAASNgoOZGV2aWNlX3JlbmFtZWQYGiABKAsyHC52YW5kcmEuYXBwLnYxLkRldmljZVJlbmFtZWRIABI0Cg1hZ2VudF91cGRhdGVkGBsgASgLMhsudmFuZHJhLmFwcC52MS5BZ2VudFVwZGF0ZWRIABIyCgxub2RlX3VwZGF0ZWQYHCABKAsyGi52YW5kcmEuYXBwLnYxLk5vZGVVcGRhdGVkSABCCQoHcGF5bG9hZCJICgpFdmVudEFjdG9yEhAKBmRldmljZRgBIAEoCUgAEhEKB3Nlc3Npb24YAiABKAlIABIOCgRub2RlGAMgASgISABCBQoDd2hvIj4KDlNlc3Npb25DcmVhdGVkEg0KBWFnZW50GAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnBhcmVudBgDIAEoCSIRCg9TZXNzaW9uQXJjaGl2ZWQiEwoRU2Vzc2lvblVuYXJjaGl2ZWQidgoNU2Vzc2lvblN0YXR1cxIPCgdydW5uaW5nGAEgASgIEg0KBXF1aWV0GAIgASgIEg0KBXJldHJ5GAMgASgIEhEKCWVsc2V3aGVyZRgEIAEoCBISCgpiYWNrZ3JvdW5kGAUgASgNEg8KB2NoYW5nZWQYBiADKAkiLwoOU2Vzc2lvblJld291bmQSDAoEdHVybhgBIAEoCRIPCgdyZXdpbmRzGAIgASgNIiAKEFNlc3Npb25Db21wYWN0ZWQSDAoEdHVybhgBIAEoCSIvCg5TZXNzaW9uVXBkYXRlZBIOCgZmaWVsZHMYASADKAkSDQoFdGl0bGUYAiABKAkiPAoLVHVyblN0YXJ0ZWQSDAoEdHVybhgBIAEoCRINCgV3b2tlbhgCIAEoCBIQCghtZXNzYWdlcxgDIAMoCSLGAQoJVHVybkVuZGVkEgwKBHR1cm4YASABKAkSJwoHb3V0Y29tZRgCIAEoDjIWLnZhbmRyYS5hcHAudjEuVHVybkVuZBINCgVlcnJvchgDIAEoCRIMCgRjb2RlGAQgASgJEicKBXVzYWdlGAUgASgLMhgudmFuZHJhLmFwcC52MS5UdXJuVXNhZ2USFAoMcmVzZXRzX2F0X21zGAYgASgDEhMKC3JldHJ5X2F0X21zGAcgASgDEhEKCWNvbnRpbnVlcxgIIAEoCCJZCg1SZXF1ZXN0T3BlbmVkEg8KB3JlcXVlc3QYASABKAkSKAoEa2luZBgCIAEoDjIaLnZhbmRyYS5hcHAudjEuUmVxdWVzdEtpbmQSDQoFdGl0bGUYAyABKAkiUAoNUmVxdWVzdENsb3NlZBIPCgdyZXF1ZXN0GAEgASgJEi4KB291dGNvbWUYAiABKA4yHS52YW5kcmEuYXBwLnYxLlJlcXVlc3RPdXRjb21lImsKD01lc3NhZ2VSZWNlaXZlZBIPCgdtZXNzYWdlGAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VLaW5kEgwKBGZyb20YAyABKAkSDwoHc3RlZXJlZBgEIAEoCCJ5Cg5NZXNzYWdlU2V0dGxlZBIPCgdtZXNzYWdlGAEgASgJEiwKBnN0YXR1cxgCIAEoDjIcLnZhbmRyYS5hcHAudjEuTWVzc2FnZVN0YXR1cxIoCgRraW5kGAMgASgOMhoudmFuZHJhLmFwcC52MS5NZXNzYWdlS2luZCIsChBQYWlyaW5nUmVxdWVzdGVkEgoKAmlkGAEgASgJEgwKBG5vZGUYAiABKAgiLAoPUGFpcmluZ0Fuc3dlcmVkEgoKAmlkGAEgASgJEg0KBWFsbG93GAIgASgIIh8KDURldmljZVJldm9rZWQSDgoGZGV2aWNlGAEgASgJIh8KDURldmljZVJlbmFtZWQSDgoGZGV2aWNlGAEgASgJIsMBCgxBZ2VudFVwZGF0ZWQSDQoFYWdlbnQYASABKAkSLAoEa2luZBgCIAEoDjIeLnZhbmRyYS5hcHAudjEuQWdlbnRVcGRhdGVLaW5kEhEKCW9wZXJhdGlvbhgDIAEoCRIoCgVwaGFzZRgEIAEoDjIZLnZhbmRyYS5hcHAudjEuQWdlbnRQaGFzZRIPCgd2ZXJzaW9uGAUgASgJEigKBXN0YXRlGAYgASgOMhkudmFuZHJhLmFwcC52MS5BZ2VudFN0YXRlIksKC05vZGVVcGRhdGVkEisKBGtpbmQYASABKA4yHS52YW5kcmEuYXBwLnYxLk5vZGVVcGRhdGVLaW5kEg8KB3ZlcnNpb24YAiABKAkqngEKB1R1cm5FbmQSGAoUVFVSTl9FTkRfVU5TUEVDSUZJRUQQABIWChJUVVJOX0VORF9DT01QTEVURUQQARITCg9UVVJOX0VORF9GQUlMRUQQAhIWChJUVVJOX0VORF9DQU5DRUxMRUQQAxIYChRUVVJOX0VORF9JTlRFUlJVUFRFRBAEEhoKFlRVUk5fRU5EX0xJTUlUX1JFQUNIRUQQBSp8CgtSZXF1ZXN0S2luZBIcChhSRVFVRVNUX0tJTkRfVU5TUEVDSUZJRUQQABIbChdSRVFVRVNUX0tJTkRfUEVSTUlTU0lPThABEhoKFlJFUVVFU1RfS0lORF9RVUVTVElPTlMQAhIWChJSRVFVRVNUX0tJTkRfU1RBUlQQAypuCg5SZXF1ZXN0T3V0Y29tZRIfChtSRVFVRVNUX09VVENPTUVfVU5TUEVDSUZJRUQQABIcChhSRVFVRVNUX09VVENPTUVfQU5TV0VSRUQQARIdChlSRVFVRVNUX09VVENPTUVfV0lUSERSQVdOEAIqkwEKD0FnZW50VXBkYXRlS2luZBIhCh1BR0VOVF9VUERBVEVfS0lORF9VTlNQRUNJRklFRBAAEh8KG0FHRU5UX1VQREFURV9LSU5EX09QRVJBVElPThABEh0KGUFHRU5UX1VQREFURV9LSU5EX1ZFUlNJT04QAhIdChlBR0VOVF9VUERBVEVfS0lORF9TSUdOX0lOEAMqWQoOTm9kZVVwZGF0ZUtpbmQSIAocTk9ERV9VUERBVEVfS0lORF9VTlNQRUNJRklFRBAAEiUKIU5PREVfVVBEQVRFX0tJTkRfVVBEQVRFX0FWQUlMQUJMRRABQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_agent_manage, file_vandra_app_v1_app]);
 
 /**
  * Event is one thing that happened. type names its payload:
- * "session.created", "session.archived", "session.updated",
- * "turn.started", "turn.ended", "request.opened", "request.closed",
- * "message.received", "message.replied".
+ * "session.created", "session.archived", "session.unarchived",
+ * "session.updated", "session.status", "session.rewound",
+ * "session.compacted", "turn.started", "turn.ended", "request.opened",
+ * "request.closed", "message.received", "message.settled",
+ * "pairing.requested", "pairing.answered", "device.revoked",
+ * "device.renamed", "agent.updated", "node.updated".
  *
  * @generated from message vandra.app.v1.Event
  */
@@ -126,10 +131,70 @@ export type Event = Message<"vandra.app.v1.Event"> & {
     case: "messageReceived";
   } | {
     /**
-     * @generated from field: vandra.app.v1.MessageReplied message_replied = 18;
+     * @generated from field: vandra.app.v1.MessageSettled message_settled = 18;
      */
-    value: MessageReplied;
-    case: "messageReplied";
+    value: MessageSettled;
+    case: "messageSettled";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.SessionUnarchived session_unarchived = 19;
+     */
+    value: SessionUnarchived;
+    case: "sessionUnarchived";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.SessionStatus session_status = 20;
+     */
+    value: SessionStatus;
+    case: "sessionStatus";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.SessionRewound session_rewound = 21;
+     */
+    value: SessionRewound;
+    case: "sessionRewound";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.SessionCompacted session_compacted = 22;
+     */
+    value: SessionCompacted;
+    case: "sessionCompacted";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.PairingRequested pairing_requested = 23;
+     */
+    value: PairingRequested;
+    case: "pairingRequested";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.PairingAnswered pairing_answered = 24;
+     */
+    value: PairingAnswered;
+    case: "pairingAnswered";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.DeviceRevoked device_revoked = 25;
+     */
+    value: DeviceRevoked;
+    case: "deviceRevoked";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.DeviceRenamed device_renamed = 26;
+     */
+    value: DeviceRenamed;
+    case: "deviceRenamed";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.AgentUpdated agent_updated = 27;
+     */
+    value: AgentUpdated;
+    case: "agentUpdated";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.NodeUpdated node_updated = 28;
+     */
+    value: NodeUpdated;
+    case: "nodeUpdated";
   } | { case: undefined; value?: undefined };
 };
 
@@ -226,6 +291,110 @@ export const SessionArchivedSchema: GenMessage<SessionArchived> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_events, 3);
 
 /**
+ * @generated from message vandra.app.v1.SessionUnarchived
+ */
+export type SessionUnarchived = Message<"vandra.app.v1.SessionUnarchived"> & {
+};
+
+/**
+ * Describes the message vandra.app.v1.SessionUnarchived.
+ * Use `create(SessionUnarchivedSchema)` to create a new message.
+ */
+export const SessionUnarchivedSchema: GenMessage<SessionUnarchived> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 4);
+
+/**
+ * SessionStatus reports a session's operational status when any of
+ * running, quiet, retry, elsewhere or background changes.
+ *
+ * @generated from message vandra.app.v1.SessionStatus
+ */
+export type SessionStatus = Message<"vandra.app.v1.SessionStatus"> & {
+  /**
+   * @generated from field: bool running = 1;
+   */
+  running: boolean;
+
+  /**
+   * @generated from field: bool quiet = 2;
+   */
+  quiet: boolean;
+
+  /**
+   * @generated from field: bool retry = 3;
+   */
+  retry: boolean;
+
+  /**
+   * @generated from field: bool elsewhere = 4;
+   */
+  elsewhere: boolean;
+
+  /**
+   * @generated from field: uint32 background = 5;
+   */
+  background: number;
+
+  /**
+   * changed names which of those changed: "running", "quiet", "retry",
+   * "elsewhere" or "background".
+   *
+   * @generated from field: repeated string changed = 6;
+   */
+  changed: string[];
+};
+
+/**
+ * Describes the message vandra.app.v1.SessionStatus.
+ * Use `create(SessionStatusSchema)` to create a new message.
+ */
+export const SessionStatusSchema: GenMessage<SessionStatus> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 5);
+
+/**
+ * @generated from message vandra.app.v1.SessionRewound
+ */
+export type SessionRewound = Message<"vandra.app.v1.SessionRewound"> & {
+  /**
+   * turn is the id of the turn rewound to, if named.
+   *
+   * @generated from field: string turn = 1;
+   */
+  turn: string;
+
+  /**
+   * @generated from field: uint32 rewinds = 2;
+   */
+  rewinds: number;
+};
+
+/**
+ * Describes the message vandra.app.v1.SessionRewound.
+ * Use `create(SessionRewoundSchema)` to create a new message.
+ */
+export const SessionRewoundSchema: GenMessage<SessionRewound> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 6);
+
+/**
+ * @generated from message vandra.app.v1.SessionCompacted
+ */
+export type SessionCompacted = Message<"vandra.app.v1.SessionCompacted"> & {
+  /**
+   * turn is the compaction turn's id in turns/<session>.
+   *
+   * @generated from field: string turn = 1;
+   */
+  turn: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.SessionCompacted.
+ * Use `create(SessionCompactedSchema)` to create a new message.
+ */
+export const SessionCompactedSchema: GenMessage<SessionCompacted> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 7);
+
+/**
  * SessionUpdated names the fields that changed: "title", "permission",
  * "model", "effort", "provider" or "router".
  *
@@ -248,7 +417,7 @@ export type SessionUpdated = Message<"vandra.app.v1.SessionUpdated"> & {
  * Use `create(SessionUpdatedSchema)` to create a new message.
  */
 export const SessionUpdatedSchema: GenMessage<SessionUpdated> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 4);
+  messageDesc(file_vandra_app_v1_events, 8);
 
 /**
  * @generated from message vandra.app.v1.TurnStarted
@@ -281,7 +450,7 @@ export type TurnStarted = Message<"vandra.app.v1.TurnStarted"> & {
  * Use `create(TurnStartedSchema)` to create a new message.
  */
 export const TurnStartedSchema: GenMessage<TurnStarted> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 5);
+  messageDesc(file_vandra_app_v1_events, 9);
 
 /**
  * @generated from message vandra.app.v1.TurnEnded
@@ -340,7 +509,7 @@ export type TurnEnded = Message<"vandra.app.v1.TurnEnded"> & {
  * Use `create(TurnEndedSchema)` to create a new message.
  */
 export const TurnEndedSchema: GenMessage<TurnEnded> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 6);
+  messageDesc(file_vandra_app_v1_events, 10);
 
 /**
  * @generated from message vandra.app.v1.RequestOpened
@@ -371,7 +540,7 @@ export type RequestOpened = Message<"vandra.app.v1.RequestOpened"> & {
  * Use `create(RequestOpenedSchema)` to create a new message.
  */
 export const RequestOpenedSchema: GenMessage<RequestOpened> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 7);
+  messageDesc(file_vandra_app_v1_events, 11);
 
 /**
  * @generated from message vandra.app.v1.RequestClosed
@@ -393,7 +562,7 @@ export type RequestClosed = Message<"vandra.app.v1.RequestClosed"> & {
  * Use `create(RequestClosedSchema)` to create a new message.
  */
 export const RequestClosedSchema: GenMessage<RequestClosed> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 8);
+  messageDesc(file_vandra_app_v1_events, 12);
 
 /**
  * MessageReceived: the subject session was sent a message, by its user or
@@ -435,35 +604,199 @@ export type MessageReceived = Message<"vandra.app.v1.MessageReceived"> & {
  * Use `create(MessageReceivedSchema)` to create a new message.
  */
 export const MessageReceivedSchema: GenMessage<MessageReceived> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 9);
+  messageDesc(file_vandra_app_v1_events, 13);
 
 /**
- * MessageReplied: an ask the subject session sent is settled.
+ * MessageSettled: a message the subject session sent reached its outcome:
+ * DELIVERED (for one that expects no reply), REPLIED, FAILED or REFUSED.
  *
- * @generated from message vandra.app.v1.MessageReplied
+ * @generated from message vandra.app.v1.MessageSettled
  */
-export type MessageReplied = Message<"vandra.app.v1.MessageReplied"> & {
+export type MessageSettled = Message<"vandra.app.v1.MessageSettled"> & {
   /**
-   * message is the ask's URI.
+   * message is the message's URI.
    *
    * @generated from field: string message = 1;
    */
   message: string;
 
   /**
-   * status is REPLIED, FAILED or REFUSED.
-   *
    * @generated from field: vandra.app.v1.MessageStatus status = 2;
    */
   status: MessageStatus;
+
+  /**
+   * @generated from field: vandra.app.v1.MessageKind kind = 3;
+   */
+  kind: MessageKind;
 };
 
 /**
- * Describes the message vandra.app.v1.MessageReplied.
- * Use `create(MessageRepliedSchema)` to create a new message.
+ * Describes the message vandra.app.v1.MessageSettled.
+ * Use `create(MessageSettledSchema)` to create a new message.
  */
-export const MessageRepliedSchema: GenMessage<MessageReplied> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 10);
+export const MessageSettledSchema: GenMessage<MessageSettled> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 14);
+
+/**
+ * @generated from message vandra.app.v1.PairingRequested
+ */
+export type PairingRequested = Message<"vandra.app.v1.PairingRequested"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * node is true when another Node asks to join, false for a device.
+   *
+   * @generated from field: bool node = 2;
+   */
+  node: boolean;
+};
+
+/**
+ * Describes the message vandra.app.v1.PairingRequested.
+ * Use `create(PairingRequestedSchema)` to create a new message.
+ */
+export const PairingRequestedSchema: GenMessage<PairingRequested> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 15);
+
+/**
+ * @generated from message vandra.app.v1.PairingAnswered
+ */
+export type PairingAnswered = Message<"vandra.app.v1.PairingAnswered"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: bool allow = 2;
+   */
+  allow: boolean;
+};
+
+/**
+ * Describes the message vandra.app.v1.PairingAnswered.
+ * Use `create(PairingAnsweredSchema)` to create a new message.
+ */
+export const PairingAnsweredSchema: GenMessage<PairingAnswered> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 16);
+
+/**
+ * @generated from message vandra.app.v1.DeviceRevoked
+ */
+export type DeviceRevoked = Message<"vandra.app.v1.DeviceRevoked"> & {
+  /**
+   * device is the revoked device's key, as the devices collection names it.
+   *
+   * @generated from field: string device = 1;
+   */
+  device: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.DeviceRevoked.
+ * Use `create(DeviceRevokedSchema)` to create a new message.
+ */
+export const DeviceRevokedSchema: GenMessage<DeviceRevoked> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 17);
+
+/**
+ * @generated from message vandra.app.v1.DeviceRenamed
+ */
+export type DeviceRenamed = Message<"vandra.app.v1.DeviceRenamed"> & {
+  /**
+   * device is the renamed device's key, as the devices collection names it.
+   *
+   * @generated from field: string device = 1;
+   */
+  device: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.DeviceRenamed.
+ * Use `create(DeviceRenamedSchema)` to create a new message.
+ */
+export const DeviceRenamedSchema: GenMessage<DeviceRenamed> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 18);
+
+/**
+ * AgentUpdated reports a lifecycle change on an agent.
+ *
+ * @generated from message vandra.app.v1.AgentUpdated
+ */
+export type AgentUpdated = Message<"vandra.app.v1.AgentUpdated"> & {
+  /**
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: vandra.app.v1.AgentUpdateKind kind = 2;
+   */
+  kind: AgentUpdateKind;
+
+  /**
+   * operation and phase are set for AGENT_UPDATE_KIND_OPERATION.
+   *
+   * @generated from field: string operation = 3;
+   */
+  operation: string;
+
+  /**
+   * @generated from field: vandra.app.v1.AgentPhase phase = 4;
+   */
+  phase: AgentPhase;
+
+  /**
+   * version is the available release, set for AGENT_UPDATE_KIND_VERSION.
+   *
+   * @generated from field: string version = 5;
+   */
+  version: string;
+
+  /**
+   * state is the agent's sign-in state, set for AGENT_UPDATE_KIND_SIGN_IN.
+   *
+   * @generated from field: vandra.app.v1.AgentState state = 6;
+   */
+  state: AgentState;
+};
+
+/**
+ * Describes the message vandra.app.v1.AgentUpdated.
+ * Use `create(AgentUpdatedSchema)` to create a new message.
+ */
+export const AgentUpdatedSchema: GenMessage<AgentUpdated> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 19);
+
+/**
+ * NodeUpdated reports a Node-level lifecycle change.
+ *
+ * @generated from message vandra.app.v1.NodeUpdated
+ */
+export type NodeUpdated = Message<"vandra.app.v1.NodeUpdated"> & {
+  /**
+   * @generated from field: vandra.app.v1.NodeUpdateKind kind = 1;
+   */
+  kind: NodeUpdateKind;
+
+  /**
+   * version is the available release, set for NODE_UPDATE_KIND_UPDATE_AVAILABLE.
+   *
+   * @generated from field: string version = 2;
+   */
+  version: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.NodeUpdated.
+ * Use `create(NodeUpdatedSchema)` to create a new message.
+ */
+export const NodeUpdatedSchema: GenMessage<NodeUpdated> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 20);
 
 /**
  * @generated from enum vandra.app.v1.TurnEnd
@@ -565,4 +898,56 @@ export enum RequestOutcome {
  */
 export const RequestOutcomeSchema: GenEnum<RequestOutcome> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_events, 2);
+
+/**
+ * @generated from enum vandra.app.v1.AgentUpdateKind
+ */
+export enum AgentUpdateKind {
+  /**
+   * @generated from enum value: AGENT_UPDATE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: AGENT_UPDATE_KIND_OPERATION = 1;
+   */
+  OPERATION = 1,
+
+  /**
+   * @generated from enum value: AGENT_UPDATE_KIND_VERSION = 2;
+   */
+  VERSION = 2,
+
+  /**
+   * @generated from enum value: AGENT_UPDATE_KIND_SIGN_IN = 3;
+   */
+  SIGN_IN = 3,
+}
+
+/**
+ * Describes the enum vandra.app.v1.AgentUpdateKind.
+ */
+export const AgentUpdateKindSchema: GenEnum<AgentUpdateKind> = /*@__PURE__*/
+  enumDesc(file_vandra_app_v1_events, 3);
+
+/**
+ * @generated from enum vandra.app.v1.NodeUpdateKind
+ */
+export enum NodeUpdateKind {
+  /**
+   * @generated from enum value: NODE_UPDATE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: NODE_UPDATE_KIND_UPDATE_AVAILABLE = 1;
+   */
+  UPDATE_AVAILABLE = 1,
+}
+
+/**
+ * Describes the enum vandra.app.v1.NodeUpdateKind.
+ */
+export const NodeUpdateKindSchema: GenEnum<NodeUpdateKind> = /*@__PURE__*/
+  enumDesc(file_vandra_app_v1_events, 4);
 

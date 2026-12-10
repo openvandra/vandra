@@ -185,7 +185,13 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 		if !changed && proto.Equal(row.GetRestrictions(), previousRestrictions) && row.GetProblem() == previousProblem {
 			return nil
 		}
-		return putAgent(tx, o.ID, row)
+		if err := putAgent(tx, o.ID, row); err != nil {
+			return err
+		}
+		if changed {
+			return a.agentSignInChanged(tx, o.ID, row.GetState())
+		}
+		return nil
 	})
 	if saveErr != nil {
 		if ctx.Err() == nil {
@@ -215,10 +221,14 @@ func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentR
 			return err
 		}
 		agent = s.GetAgent()
-		if err := saveAccount(tx, agent, account, restrictions); err != nil {
+		changed, st, err := saveAccountChanged(tx, agent, account, restrictions)
+		if err != nil {
 			return err
 		}
 		o.a.sessionAccounts[agent] = true
+		if changed {
+			return o.a.agentSignInChanged(tx, agent, st)
+		}
 		return nil
 	})
 	if err != nil || o.t.use == apppb.AgentUse_AGENT_USE_UNSPECIFIED {
@@ -230,18 +240,24 @@ func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentR
 }
 
 func saveAccount(tx state.Tx, id string, account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) error {
+	_, _, err := saveAccountChanged(tx, id, account, restrictions)
+	return err
+}
+
+func saveAccountChanged(tx state.Tx, id string, account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) (bool, apppb.AgentState, error) {
 	agent, err := loadAgent(tx, id)
 	if err != nil {
-		return err
+		return false, 0, err
 	}
 	previousAccount, previousState := agent.GetAccount(), agent.GetState()
 	setAccount(agent, account)
 	restrictions = boundRestrictions(restrictions)
-	if proto.Equal(agent.GetAccount(), previousAccount) && proto.Equal(agent.GetRestrictions(), restrictions) && agent.GetState() == previousState {
-		return nil
+	signInChanged := agent.GetState() != previousState || !proto.Equal(agent.GetAccount(), previousAccount)
+	if !signInChanged && proto.Equal(agent.GetRestrictions(), restrictions) {
+		return false, agent.GetState(), nil
 	}
 	agent.Restrictions = restrictions
-	return putAgent(tx, id, agent)
+	return signInChanged, agent.GetState(), putAgent(tx, id, agent)
 }
 
 func setAccount(agent *apppb.Agent, account *apppb.AgentAccount) {
@@ -274,6 +290,22 @@ func saveState(tx state.Tx, id string, state apppb.AgentState, problem string) e
 	}
 	setAgentState(agent, state, problem)
 	return putAgent(tx, id, agent)
+}
+
+func (a *App) markAgentState(tx state.Tx, id string, st apppb.AgentState, problem string) error {
+	agent, err := loadAgent(tx, id)
+	if err != nil {
+		return err
+	}
+	prev := agent.GetState()
+	setAgentState(agent, st, problem)
+	if err := putAgent(tx, id, agent); err != nil {
+		return err
+	}
+	if prev != agent.GetState() {
+		return a.agentSignInChanged(tx, id, agent.GetState())
+	}
+	return nil
 }
 
 func setAgentState(agent *apppb.Agent, state apppb.AgentState, problem string) {

@@ -384,8 +384,28 @@ func (m *manager) publishFound(ctx context.Context, found map[string][]agentfind
 				}
 				row.Candidates = append(row.Candidates, inst)
 			}
+			var prev apppb.AgentInstallations
+			if old, ok, err := tx.Get(agentInstallations, id); err != nil {
+				return err
+			} else if ok {
+				_ = proto.Unmarshal(old, &prev)
+			}
+			hadNewer := map[string]bool{}
+			for _, inst := range prev.GetCandidates() {
+				if l := inst.GetLatest(); l.GetNewer() && l.GetVersion() != "" {
+					hadNewer[l.GetVersion()] = true
+				}
+			}
 			if err := putProto(tx, agentInstallations, id, row); err != nil {
 				return err
+			}
+			for _, inst := range row.GetCandidates() {
+				if l := inst.GetLatest(); l.GetNewer() && l.GetVersion() != "" && !hadNewer[l.GetVersion()] {
+					hadNewer[l.GetVersion()] = true
+					if err := m.a.agentVersionAvailable(tx, id, l.GetVersion()); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		for id := range gone {

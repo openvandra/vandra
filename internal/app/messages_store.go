@@ -25,7 +25,7 @@ const (
 	maxSettled  = 8
 )
 
-// saveMessage writes m, reporting an ask it settles.
+// saveMessage writes m, reporting a message it settles.
 func (a *App) saveMessage(tx state.Tx, m *apppb.Message) error {
 	was, _, err := loadMessage(tx, m.GetId())
 	if err != nil {
@@ -39,7 +39,7 @@ func (a *App) saveMessage(tx state.Tx, m *apppb.Message) error {
 		return err
 	}
 	if settledNow(was, m) {
-		if err := a.askSettled(tx, m); err != nil {
+		if err := a.messageSettled(tx, m); err != nil {
 			return err
 		}
 	}

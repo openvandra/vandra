@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
+import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/app.proto";
 
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
@@ -14,9 +15,12 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 // events, at most 100000; its members follow it.
 
 // Event is one thing that happened. type names its payload:
-// "session.created", "session.archived", "session.updated",
-// "turn.started", "turn.ended", "request.opened", "request.closed",
-// "message.received", "message.replied".
+// "session.created", "session.archived", "session.unarchived",
+// "session.updated", "session.status", "session.rewound",
+// "session.compacted", "turn.started", "turn.ended", "request.opened",
+// "request.closed", "message.received", "message.settled",
+// "pairing.requested", "pairing.answered", "device.revoked",
+// "device.renamed", "agent.updated", "node.updated".
 message Event {
   // seq and at_ms are the feed entry's, not stored in the event.
   uint64 seq = 1;
@@ -41,7 +45,17 @@ message Event {
     RequestOpened request_opened = 15;
     RequestClosed request_closed = 16;
     MessageReceived message_received = 17;
-    MessageReplied message_replied = 18;
+    MessageSettled message_settled = 18;
+    SessionUnarchived session_unarchived = 19;
+    SessionStatus session_status = 20;
+    SessionRewound session_rewound = 21;
+    SessionCompacted session_compacted = 22;
+    PairingRequested pairing_requested = 23;
+    PairingAnswered pairing_answered = 24;
+    DeviceRevoked device_revoked = 25;
+    DeviceRenamed device_renamed = 26;
+    AgentUpdated agent_updated = 27;
+    NodeUpdated node_updated = 28;
   }
 }
 
@@ -65,6 +79,32 @@ message SessionCreated {
 }
 
 message SessionArchived {}
+
+message SessionUnarchived {}
+
+// SessionStatus reports a session's operational status when any of
+// running, quiet, retry, elsewhere or background changes.
+message SessionStatus {
+  bool running = 1;
+  bool quiet = 2;
+  bool retry = 3;
+  bool elsewhere = 4;
+  uint32 background = 5;
+  // changed names which of those changed: "running", "quiet", "retry",
+  // "elsewhere" or "background".
+  repeated string changed = 6;
+}
+
+message SessionRewound {
+  // turn is the id of the turn rewound to, if named.
+  string turn = 1;
+  uint32 rewinds = 2;
+}
+
+message SessionCompacted {
+  // turn is the compaction turn's id in turns/<session>.
+  string turn = 1;
+}
 
 // SessionUpdated names the fields that changed: "title", "permission",
 // "model", "effort", "provider" or "router".
@@ -147,10 +187,64 @@ message MessageReceived {
   bool steered = 4;
 }
 
-// MessageReplied: an ask the subject session sent is settled.
-message MessageReplied {
-  // message is the ask's URI.
+// MessageSettled: a message the subject session sent reached its outcome:
+// DELIVERED (for one that expects no reply), REPLIED, FAILED or REFUSED.
+message MessageSettled {
+  // message is the message's URI.
   string message = 1;
-  // status is REPLIED, FAILED or REFUSED.
   MessageStatus status = 2;
+  MessageKind kind = 3;
+}
+
+message PairingRequested {
+  string id = 1;
+  // node is true when another Node asks to join, false for a device.
+  bool node = 2;
+}
+
+message PairingAnswered {
+  string id = 1;
+  bool allow = 2;
+}
+
+message DeviceRevoked {
+  // device is the revoked device's key, as the devices collection names it.
+  string device = 1;
+}
+
+message DeviceRenamed {
+  // device is the renamed device's key, as the devices collection names it.
+  string device = 1;
+}
+
+enum AgentUpdateKind {
+  AGENT_UPDATE_KIND_UNSPECIFIED = 0;
+  AGENT_UPDATE_KIND_OPERATION = 1;
+  AGENT_UPDATE_KIND_VERSION = 2;
+  AGENT_UPDATE_KIND_SIGN_IN = 3;
+}
+
+// AgentUpdated reports a lifecycle change on an agent.
+message AgentUpdated {
+  string agent = 1;
+  AgentUpdateKind kind = 2;
+  // operation and phase are set for AGENT_UPDATE_KIND_OPERATION.
+  string operation = 3;
+  AgentPhase phase = 4;
+  // version is the available release, set for AGENT_UPDATE_KIND_VERSION.
+  string version = 5;
+  // state is the agent's sign-in state, set for AGENT_UPDATE_KIND_SIGN_IN.
+  AgentState state = 6;
+}
+
+enum NodeUpdateKind {
+  NODE_UPDATE_KIND_UNSPECIFIED = 0;
+  NODE_UPDATE_KIND_UPDATE_AVAILABLE = 1;
+}
+
+// NodeUpdated reports a Node-level lifecycle change.
+message NodeUpdated {
+  NodeUpdateKind kind = 1;
+  // version is the available release, set for NODE_UPDATE_KIND_UPDATE_AVAILABLE.
+  string version = 2;
 }

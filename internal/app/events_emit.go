@@ -22,6 +22,16 @@ func (a *App) eventURI(seq uint64) string {
 	return uri.URI{Kind: uri.KindEvent, Network: uri.Network(network), Node: uri.ID(node), Event: seq}.String()
 }
 
+func (a *App) nodeURI() string {
+	network, node := a.self()
+	return uri.URI{Kind: uri.KindNode, Network: uri.Network(network), Node: uri.ID(node)}.String()
+}
+
+func (a *App) agentURI(id string) string {
+	network, node := a.self()
+	return uri.URI{Kind: uri.KindAgent, Network: uri.Network(network), Node: uri.ID(node), Agent: id}.String()
+}
+
 func (a *App) sessionCreated(tx state.Tx, s *apppb.Session) error {
 	e := sessionEvent(s)
 	e.Payload = &apppb.Event_SessionCreated{SessionCreated: &apppb.SessionCreated{
@@ -61,53 +71,168 @@ var settingFields = func() []settingField {
 	return out
 }()
 
-// settingsOf reads the setting fields of a session from its wire form,
-// decoding nothing else: sessions are saved often, and most saves change
-// none of them.
-func settingsOf(b []byte) ([][]byte, error) {
-	out := make([][]byte, len(settingFields))
+var sessionFieldNums = func() struct {
+	state, quietSinceMs, unlisted, elsewhere, background, retry protowire.Number
+} {
+	fields := (&apppb.Session{}).ProtoReflect().Descriptor().Fields()
+	num := func(name protoreflect.Name) protowire.Number { return fields.ByName(name).Number() }
+	return struct {
+		state, quietSinceMs, unlisted, elsewhere, background, retry protowire.Number
+	}{
+		state:        num("state"),
+		quietSinceMs: num("quiet_since_ms"),
+		unlisted:     num("unlisted"),
+		elsewhere:    num("elsewhere"),
+		background:   num("background"),
+		retry:        num("retry"),
+	}
+}()
+
+// sessionPrev holds the tracked fields of a stored session row read in one
+// wire scan without decoding the full protobuf.
+type sessionPrev struct {
+	settings   [6][]byte
+	running    bool
+	quiet      bool
+	unlisted   bool
+	elsewhere  bool
+	retry      bool
+	background uint32
+}
+
+func sessionRunning(st apppb.SessionState) bool {
+	return st == apppb.SessionState_SESSION_STATE_RUNNING || st == apppb.SessionState_SESSION_STATE_CANCELLING
+}
+
+// prevOf reads the tracked fields of a session from its wire form, decoding
+// nothing else: sessions are saved often, and most saves change none of them.
+func prevOf(b []byte) (sessionPrev, error) {
+	var out sessionPrev
 	for len(b) > 0 {
 		num, typ, n := protowire.ConsumeTag(b)
 		if n < 0 {
-			return nil, protowire.ParseError(n)
+			return out, protowire.ParseError(n)
 		}
 		b = b[n:]
-		i := -1
-		if typ == protowire.BytesType {
-			i = slices.IndexFunc(settingFields, func(f settingField) bool { return f.num == num })
-		}
-		if i < 0 {
+		switch typ {
+		case protowire.BytesType:
+			switch num {
+			case sessionFieldNums.elsewhere:
+				out.elsewhere = true
+				n = protowire.ConsumeFieldValue(num, typ, b)
+			case sessionFieldNums.retry:
+				out.retry = true
+				n = protowire.ConsumeFieldValue(num, typ, b)
+			case sessionFieldNums.background:
+				out.background++
+				n = protowire.ConsumeFieldValue(num, typ, b)
+			default:
+				if i := slices.IndexFunc(settingFields, func(f settingField) bool { return f.num == num }); i >= 0 {
+					out.settings[i], n = protowire.ConsumeBytes(b)
+				} else {
+					n = protowire.ConsumeFieldValue(num, typ, b)
+				}
+			}
+		case protowire.VarintType:
+			switch num {
+			case sessionFieldNums.state:
+				var v uint64
+				v, n = protowire.ConsumeVarint(b)
+				out.running = sessionRunning(apppb.SessionState(v))
+			case sessionFieldNums.quietSinceMs:
+				var v uint64
+				v, n = protowire.ConsumeVarint(b)
+				out.quiet = v != 0
+			case sessionFieldNums.unlisted:
+				var v uint64
+				v, n = protowire.ConsumeVarint(b)
+				out.unlisted = v != 0
+			default:
+				n = protowire.ConsumeFieldValue(num, typ, b)
+			}
+		default:
 			n = protowire.ConsumeFieldValue(num, typ, b)
-		} else {
-			out[i], n = protowire.ConsumeBytes(b)
 		}
 		if n < 0 {
-			return nil, protowire.ParseError(n)
+			return out, protowire.ParseError(n)
 		}
 		b = b[n:]
 	}
 	return out, nil
 }
 
-// sessionUpdated reports what of s's title and settings changed from old,
-// its stored row.
-func sessionUpdated(tx state.Tx, old []byte, s *apppb.Session) error {
-	was, err := settingsOf(old)
+// sessionChanged reports what of s's settings, archival or operational status
+// changed from old, its stored row.
+func sessionChanged(tx state.Tx, old []byte, s *apppb.Session) error {
+	was, err := prevOf(old)
 	if err != nil {
 		return err
 	}
 	var fields []string
 	for i, f := range settingFields {
-		if string(was[i]) != f.get(s) {
+		if string(was.settings[i]) != f.get(s) {
 			fields = append(fields, f.name)
 		}
 	}
-	if len(fields) == 0 {
-		return nil
+	if len(fields) > 0 {
+		e := sessionEvent(s)
+		e.Payload = &apppb.Event_SessionUpdated{SessionUpdated: &apppb.SessionUpdated{Fields: fields, Title: truncate(s.GetTitle(), maxEventText)}}
+		if _, err := emit(tx, e); err != nil {
+			return err
+		}
 	}
+	if was.unlisted && !s.GetUnlisted() {
+		e := sessionEvent(s)
+		e.Payload = &apppb.Event_SessionUnarchived{SessionUnarchived: &apppb.SessionUnarchived{}}
+		if _, err := emit(tx, e); err != nil {
+			return err
+		}
+	}
+	running := sessionRunning(s.GetState())
+	quiet := s.GetQuietSinceMs() != 0
+	retry := s.GetRetry() != nil
+	elsewhere := s.GetElsewhere() != nil
+	background := uint32(len(s.GetBackground()))
+	var changed []string
+	if was.running != running {
+		changed = append(changed, "running")
+	}
+	if was.quiet != quiet {
+		changed = append(changed, "quiet")
+	}
+	if was.retry != retry {
+		changed = append(changed, "retry")
+	}
+	if was.elsewhere != elsewhere {
+		changed = append(changed, "elsewhere")
+	}
+	if was.background != background {
+		changed = append(changed, "background")
+	}
+	if len(changed) > 0 {
+		e := sessionEvent(s)
+		e.Payload = &apppb.Event_SessionStatus{SessionStatus: &apppb.SessionStatus{
+			Running: running, Quiet: quiet, Retry: retry, Elsewhere: elsewhere, Background: background, Changed: changed,
+		}}
+		if _, err := emit(tx, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func sessionRewound(tx state.Tx, s *apppb.Session, turn string) error {
 	e := sessionEvent(s)
-	e.Payload = &apppb.Event_SessionUpdated{SessionUpdated: &apppb.SessionUpdated{Fields: fields, Title: truncate(s.GetTitle(), maxEventText)}}
-	_, err = emit(tx, e)
+	e.Payload = &apppb.Event_SessionRewound{SessionRewound: &apppb.SessionRewound{Turn: turn, Rewinds: s.GetRewinds()}}
+	_, err := emit(tx, e)
+	return err
+}
+
+func (a *App) sessionCompacted(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
+	e := sessionEvent(s)
+	e.Cause = a.eventURI(r.GetStartedEvent())
+	e.Payload = &apppb.Event_SessionCompacted{SessionCompacted: &apppb.SessionCompacted{Turn: r.GetId()}}
+	_, err := emit(tx, e)
 	return err
 }
 
@@ -218,8 +343,8 @@ func userMessage(tx state.Tx, s *apppb.Session, steered bool) error {
 	return err
 }
 
-// askSettled reports ask m, which was waiting, settled now.
-func (a *App) askSettled(tx state.Tx, m *apppb.Message) error {
+// messageSettled reports outgoing message m reaching its outcome.
+func (a *App) messageSettled(tx state.Tx, m *apppb.Message) error {
 	s, err := loadSession(tx, m.GetSession())
 	if isNotFound(err) {
 		return nil
@@ -228,14 +353,103 @@ func (a *App) askSettled(tx state.Tx, m *apppb.Message) error {
 		return err
 	}
 	e := sessionEvent(s)
-	e.Payload = &apppb.Event_MessageReplied{MessageReplied: &apppb.MessageReplied{
-		Message: a.messageURI(m.GetSession(), m.GetId()), Status: m.GetStatus()}}
+	e.Payload = &apppb.Event_MessageSettled{MessageSettled: &apppb.MessageSettled{
+		Message: a.messageURI(m.GetSession(), m.GetId()), Status: m.GetStatus(), Kind: m.GetKind()}}
 	_, err = emit(tx, e)
 	return err
 }
 
-// settledNow says whether ask m moves from waiting to settled, from was.
+// messageDone says whether m has reached its final status for its kind:
+// an ask waits past DELIVERED for a reply; other messages settle on DELIVERED.
+func messageDone(m *apppb.Message) bool {
+	switch m.GetStatus() {
+	case apppb.MessageStatus_MESSAGE_STATUS_REPLIED,
+		apppb.MessageStatus_MESSAGE_STATUS_FAILED,
+		apppb.MessageStatus_MESSAGE_STATUS_REFUSED:
+		return true
+	case apppb.MessageStatus_MESSAGE_STATUS_DELIVERED:
+		return m.GetKind() != apppb.MessageKind_MESSAGE_KIND_ASK
+	}
+	return false
+}
+
+// settledNow says whether m moves from unsettled to settled, from was.
 func settledNow(was, m *apppb.Message) bool {
-	return m.GetKind() == apppb.MessageKind_MESSAGE_KIND_ASK && !waiting(m.GetStatus()) &&
-		(was == nil || waiting(was.GetStatus()))
+	return messageDone(m) && (was == nil || !messageDone(was))
+}
+
+func (a *App) pairingRequested(tx state.Tx, id string, node bool) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.nodeURI(),
+		Payload: &apppb.Event_PairingRequested{PairingRequested: &apppb.PairingRequested{Id: id, Node: node}},
+	})
+	return err
+}
+
+func (a *App) pairingAnswered(tx state.Tx, id string, allow bool, actor *apppb.EventActor) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.nodeURI(),
+		Actor:   actor,
+		Payload: &apppb.Event_PairingAnswered{PairingAnswered: &apppb.PairingAnswered{Id: id, Allow: allow}},
+	})
+	return err
+}
+
+func (a *App) deviceRevoked(tx state.Tx, key string, actor *apppb.EventActor) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.nodeURI(),
+		Actor:   actor,
+		Payload: &apppb.Event_DeviceRevoked{DeviceRevoked: &apppb.DeviceRevoked{Device: key}},
+	})
+	return err
+}
+
+func (a *App) deviceRenamed(tx state.Tx, key string, actor *apppb.EventActor) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.nodeURI(),
+		Actor:   actor,
+		Payload: &apppb.Event_DeviceRenamed{DeviceRenamed: &apppb.DeviceRenamed{Device: key}},
+	})
+	return err
+}
+
+func (a *App) agentOperationFinished(tx state.Tx, op *apppb.AgentOperation) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.agentURI(op.GetAgent()),
+		Payload: &apppb.Event_AgentUpdated{AgentUpdated: &apppb.AgentUpdated{
+			Agent: op.GetAgent(), Kind: apppb.AgentUpdateKind_AGENT_UPDATE_KIND_OPERATION,
+			Operation: op.GetId(), Phase: op.GetPhase(),
+		}},
+	})
+	return err
+}
+
+func (a *App) agentVersionAvailable(tx state.Tx, agent, version string) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.agentURI(agent),
+		Payload: &apppb.Event_AgentUpdated{AgentUpdated: &apppb.AgentUpdated{
+			Agent: agent, Kind: apppb.AgentUpdateKind_AGENT_UPDATE_KIND_VERSION, Version: version,
+		}},
+	})
+	return err
+}
+
+func (a *App) agentSignInChanged(tx state.Tx, agent string, st apppb.AgentState) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.agentURI(agent),
+		Payload: &apppb.Event_AgentUpdated{AgentUpdated: &apppb.AgentUpdated{
+			Agent: agent, Kind: apppb.AgentUpdateKind_AGENT_UPDATE_KIND_SIGN_IN, State: st,
+		}},
+	})
+	return err
+}
+
+func (a *App) nodeUpdateAvailable(tx state.Tx, version string) error {
+	_, err := emit(tx, &apppb.Event{
+		Subject: a.nodeURI(),
+		Payload: &apppb.Event_NodeUpdated{NodeUpdated: &apppb.NodeUpdated{
+			Kind: apppb.NodeUpdateKind_NODE_UPDATE_KIND_UPDATE_AVAILABLE, Version: version,
+		}},
+	})
+	return err
 }

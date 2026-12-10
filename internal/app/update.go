@@ -70,11 +70,24 @@ type UpdateInfo struct {
 // SetUpdateInfo replaces the "update" collection's row with info.
 func (a *App) SetUpdateInfo(ctx context.Context, info UpdateInfo) error {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
-		b, err := proto.Marshal(updateRow(info))
+		row := updateRow(info)
+		var prev apppb.Update
+		if old, ok, err := tx.Get(updateName, "update"); err != nil {
+			return err
+		} else if ok {
+			_ = proto.Unmarshal(old, &prev)
+		}
+		b, err := proto.Marshal(row)
 		if err != nil {
 			return err
 		}
-		return tx.Put(updateName, "update", b)
+		if err := tx.Put(updateName, "update", b); err != nil {
+			return err
+		}
+		if row.GetAvailable() != "" && row.GetAvailable() != prev.GetAvailable() {
+			return a.nodeUpdateAvailable(tx, row.GetAvailable())
+		}
+		return nil
 	})
 }
 

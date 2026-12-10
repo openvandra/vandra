@@ -85,6 +85,9 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 			return err
 		}
 	}
+	if err := sessionRewound(tx, s, m.GetTurn()); err != nil {
+		return err
+	}
 	// After this commits, the session's transcript is looked up again.
 	a.touch(s.GetId())
 	return saveSession(tx, s)

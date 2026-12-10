@@ -22,7 +22,7 @@ func loadSession(tx state.Tx, id string) (*apppb.Session, error) {
 	return s, proto.Unmarshal(b, s)
 }
 
-// saveSession writes s, reporting a change of its title or settings.
+// saveSession writes s, reporting changes to its settings, archival or status.
 func saveSession(tx state.Tx, s *apppb.Session) error {
 	b, err := proto.Marshal(s)
 	if err != nil {
@@ -33,7 +33,7 @@ func saveSession(tx state.Tx, s *apppb.Session) error {
 		return err
 	}
 	if ok && !bytes.Equal(old, b) {
-		if err := sessionUpdated(tx, old, s); err != nil {
+		if err := sessionChanged(tx, old, s); err != nil {
 			return err
 		}
 	}

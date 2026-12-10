@@ -426,7 +426,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// The agent's own configuration turned out not to sign in: what
 		// offers it no longer does.
 		if signedOut {
-			if err := saveState(tx, s.GetAgent(), apppb.AgentState_AGENT_STATE_SIGNED_OUT, ""); err != nil {
+			if err := a.markAgentState(tx, s.GetAgent(), apppb.AgentState_AGENT_STATE_SIGNED_OUT, ""); err != nil {
 				return err
 			}
 		}
@@ -444,6 +444,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		if err := a.turnEnded(tx, s, t.record); err != nil {
 			return err
+		}
+		if t.compact && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
+			if err := a.sessionCompacted(tx, s, t.record); err != nil {
+				return err
+			}
 		}
 		return saveSession(tx, s)
 	})

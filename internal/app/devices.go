@@ -78,7 +78,19 @@ func (a *App) SetDevices(ctx context.Context, list []DeviceInfo) error {
 	defer a.deviceListsMu.Unlock()
 	listed := map[string]struct{}{}
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		clear(listed)
 		for _, d := range list {
+			renamed := false
+			if _, had := a.devicesListed[d.Key]; had {
+				if oldB, ok, err := tx.Get(devicesName, d.Key); err != nil {
+					return err
+				} else if ok {
+					var old apppb.Device
+					if proto.Unmarshal(oldB, &old) == nil && old.GetName() != d.Name {
+						renamed = true
+					}
+				}
+			}
 			b, err := proto.Marshal(&apppb.Device{Key: d.Key, PairedMs: d.PairedMs, LastSeenMs: d.LastSeenMs, App: d.App, Online: d.Online, Name: d.Name, ExpiresMs: d.ExpiresMs, Os: d.OS, Temporary: d.Temporary, Handoff: d.Handoff, Node: d.Node, NodeKey: d.NodeKey})
 			if err != nil {
 				return err
@@ -86,11 +98,25 @@ func (a *App) SetDevices(ctx context.Context, list []DeviceInfo) error {
 			if err := tx.Put(devicesName, d.Key, b); err != nil {
 				return err
 			}
+			if renamed {
+				a.mu.Lock()
+				actor := a.activeRenames[d.Key]
+				a.mu.Unlock()
+				if err := a.deviceRenamed(tx, d.Key, actor); err != nil {
+					return err
+				}
+			}
 			listed[d.Key] = struct{}{}
 		}
 		for key := range a.devicesListed {
 			if _, ok := listed[key]; !ok {
 				if err := tx.Delete(devicesName, key); err != nil {
+					return err
+				}
+				a.mu.Lock()
+				actor := a.activeRevokes[key]
+				a.mu.Unlock()
+				if err := a.deviceRevoked(tx, key, actor); err != nil {
 					return err
 				}
 			}
@@ -118,7 +144,10 @@ func (a *App) SetPairings(ctx context.Context, list []PairingInfo) error {
 	a.deviceListsMu.Lock()
 	defer a.deviceListsMu.Unlock()
 	listed := map[string]struct{}{}
+	var answered []string
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		clear(listed)
+		answered = answered[:0]
 		for _, p := range list {
 			b, err := proto.Marshal(&apppb.Pairing{Id: p.ID, Key: p.Key, Code: p.Code, StartedMs: p.StartedMs, ExpiresMs: p.ExpiresMs, Node: p.Kind == keywire.PairNode, Name: p.Name, Os: p.OS})
 			if err != nil {
@@ -127,12 +156,26 @@ func (a *App) SetPairings(ctx context.Context, list []PairingInfo) error {
 			if err := tx.Put(pairings, p.ID, b); err != nil {
 				return err
 			}
+			if _, had := a.pairingsListed[p.ID]; !had {
+				if err := a.pairingRequested(tx, p.ID, p.Kind == keywire.PairNode); err != nil {
+					return err
+				}
+			}
 			listed[p.ID] = struct{}{}
 		}
 		for id := range a.pairingsListed {
 			if _, ok := listed[id]; !ok {
 				if err := tx.Delete(pairings, id); err != nil {
 					return err
+				}
+				a.mu.Lock()
+				ans, ok := a.activeAnswers[id]
+				a.mu.Unlock()
+				if ok {
+					if err := a.pairingAnswered(tx, id, ans.allow, ans.actor); err != nil {
+						return err
+					}
+					answered = append(answered, id)
 				}
 			}
 		}
@@ -147,6 +190,13 @@ func (a *App) SetPairings(ctx context.Context, list []PairingInfo) error {
 	})
 	if err == nil {
 		a.pairingsListed = listed
+		if len(answered) > 0 {
+			a.mu.Lock()
+			for _, id := range answered {
+				delete(a.activeAnswers, id)
+			}
+			a.mu.Unlock()
+		}
 	}
 	return err
 }

@@ -199,7 +199,10 @@ func (m *manager) Cancel(tx state.Tx, _ Origin, cancel *apppb.CancelAgentOperati
 			return nil
 		}
 		endOperation(op, apppb.AgentPhase_AGENT_PHASE_CANCELED, "canceled", "canceled before it started")
-		return saveOperation(tx, op)
+		if err := saveOperation(tx, op); err != nil {
+			return err
+		}
+		return m.a.agentOperationFinished(tx, op)
 	case apppb.AgentPhase_AGENT_PHASE_RUNNING:
 		m.mu.Lock()
 		stop := m.stops[op.GetId()]
@@ -242,6 +245,9 @@ func (m *manager) recoverOperations(ctx context.Context) error {
 			if p := agentops.Recovered(op.GetPhase()); p != op.GetPhase() {
 				endOperation(op, p, "interrupted", "the Node stopped while it ran")
 				if err := saveOperation(tx, op); err != nil {
+					return err
+				}
+				if err := m.a.agentOperationFinished(tx, op); err != nil {
 					return err
 				}
 			}
@@ -320,6 +326,11 @@ func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.Ag
 		}
 		if err := saveOperation(tx, next); err != nil {
 			return err
+		}
+		if agentops.Final(p) {
+			if err := m.a.agentOperationFinished(tx, next); err != nil {
+				return err
+			}
 		}
 		proto.Reset(op)
 		proto.Merge(op, next)

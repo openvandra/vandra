@@ -71,8 +71,16 @@ func eventType(e *apppb.Event) string {
 		return "session.created"
 	case *apppb.Event_SessionArchived:
 		return "session.archived"
+	case *apppb.Event_SessionUnarchived:
+		return "session.unarchived"
 	case *apppb.Event_SessionUpdated:
 		return "session.updated"
+	case *apppb.Event_SessionStatus:
+		return "session.status"
+	case *apppb.Event_SessionRewound:
+		return "session.rewound"
+	case *apppb.Event_SessionCompacted:
+		return "session.compacted"
 	case *apppb.Event_TurnStarted:
 		return "turn.started"
 	case *apppb.Event_TurnEnded:
@@ -83,8 +91,20 @@ func eventType(e *apppb.Event) string {
 		return "request.closed"
 	case *apppb.Event_MessageReceived:
 		return "message.received"
-	case *apppb.Event_MessageReplied:
-		return "message.replied"
+	case *apppb.Event_MessageSettled:
+		return "message.settled"
+	case *apppb.Event_PairingRequested:
+		return "pairing.requested"
+	case *apppb.Event_PairingAnswered:
+		return "pairing.answered"
+	case *apppb.Event_DeviceRevoked:
+		return "device.revoked"
+	case *apppb.Event_DeviceRenamed:
+		return "device.renamed"
+	case *apppb.Event_AgentUpdated:
+		return "agent.updated"
+	case *apppb.Event_NodeUpdated:
+		return "node.updated"
 	}
 	panic("app: an event with no payload")
 }
