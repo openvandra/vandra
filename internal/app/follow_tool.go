@@ -10,15 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
-
-const followDescription = `Follow another session as it works, given its uri (as for session_read): what it wrote since your last follow, and what it is writing now. Use it to watch a session you started or were pointed to, to see its progress or react to what it does, not only that its turn ended.
-Returns its title, agent and node, turns: the transcript items written since cursor (user, assistant, tool calls and results, long ones cut), live: what it is writing now and has not finished (a reply being streamed, a running command's latest output, a retry of its model), running: whether a turn runs, and cursor: pass it to the next follow. Without cursor it starts from now: use session_read for what came before. With wait (seconds, at most 60) it waits until there is something new, then answers. If more is true, follow again at once for the rest. started_over says the session's conversation was rewritten since your cursor: turns start from its beginning.`
 
 const followSchema = `{"type":"object","properties":{
 "session":{"type":"string","description":"session uri"},

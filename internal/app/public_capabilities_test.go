@@ -17,6 +17,7 @@ import (
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/browser"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -90,12 +91,22 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"turn_cancel",
 	}
 	var got []string
-	for _, tool := range a.tools {
+	for _, tool := range a.offeredTools(false) {
 		got = append(got, tool.Name)
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Fatalf("offered tools = %v, want %v", got, want)
+	}
+	// Every method a session may call is offered as its tool, and a
+	// guest's turn is offered none: not offered and then refused.
+	for _, m := range api.Node.Methods() {
+		if _, offered := slices.BinarySearch(got, m.Tool()); offered != m.Callers.Has(api.BySession) {
+			t.Errorf("%s: offered %v, declared for sessions %v", m.Name, offered, m.Callers.Has(api.BySession))
+		}
+	}
+	if tools := a.offeredTools(true); len(tools) != 0 {
+		t.Fatalf("a guest's turn is offered %d tools", len(tools))
 	}
 }
 

@@ -189,7 +189,7 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		}
 		r = ref(s)
 		runAt(l.Agent, &r)
-		r.Provider, r.Tools = provider, a.offeredTools()
+		r.Provider, r.Tools = provider, a.offeredTools(false)
 		return saveSession(tx, s)
 	})
 	if err == nil && ask.start {

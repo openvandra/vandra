@@ -41,12 +41,10 @@ var showable = map[string]bool{
 // show in the conversation; a larger one it downloads, as any file.
 const maxInline = 32 << 20
 
-var showDescription = fmt.Sprintf("Send or show the user files of this machine in the conversation, the way to give them a file: any file, of any size. Pictures (PNG, JPEG, GIF, WebP) and videos (MP4, WebM) show in the conversation; any other file (a document, a spreadsheet, an archive) shows as one the user can download or open. A large file (over %d MB) is not copied, nor read when shown: it is read only when the user downloads it, from where it is, so leave it in place, unchanged; moved or changed, it can no longer be downloaded. Use it to give the user what you made, e.g. a report, a screen recording or a screenshot: reading a file does not show it to the user. Paths are absolute or in the conversation's directory.", maxUploads/4>>20)
-
 const showSchema = `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8,"description":"The files to show, in order."}},"required":["paths"]}`
 
 func (a *App) offerShow() {
-	a.offer(Tool{Name: "file_show", Description: showDescription, Schema: json.RawMessage(showSchema)}, a.showTool)
+	a.offer("file_show", showSchema, a.showTool)
 }
 
 // shownFile is how the tool tells of a file it showed: the agent reads

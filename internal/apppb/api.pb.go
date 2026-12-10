@@ -25,26 +25,44 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto2\xf7\xe5\x01\n" +
-	"\x06Vandra\x12\xac\x02\n" +
-	"\rSessionCreate\x12\x1c.vandra.app.v1.CreateSession\x1a\x1d.vandra.app.v1.CreatedSession\"\xdd\x01\xc2\xf3\x18\xd8\x01\n" +
-	"\x0esession.create\x10\x02\x1a\x01\x012\xc0\x01Creates a session on this Node: new in a directory, continuing or forking a past one from history, or as a copy; with a prompt, it starts its first turn at once. Answers with the session's id.\x12\xa1\x01\n" +
-	"\vSessionList\x12\x1b.vandra.app.v1.ListSessions\x1a\x1d.vandra.app.v1.ListedSessions\"V\xc2\xf3\x18R\n" +
-	"\fsession.list\x10\x01\x1a\x02\x01\x022<Lists this Node's sessions, the most recently changed first.\x12\xa6\x01\n" +
-	"\vSessionRead\x12\x1a.vandra.app.v1.ReadSession\x1a\x1a.vandra.app.v1.SessionRead\"_\xc2\xf3\x18[\n" +
-	"\fsession.read\x10\x01\x1a\x02\x01\x022EReads a session and a page of its turns, newest first, from a cursor.\x12\xf4\x01\n" +
-	"\rSessionFollow\x12\x1c.vandra.app.v1.FollowSession\x1a\x1e.vandra.app.v1.SessionFollowed\"\xa4\x01\xc2\xf3\x18\x9f\x01\n" +
-	"\x0esession.follow\x10\x02\x1a\x02\x01\x022\x86\x01Follows what a session does: its transcript past a cursor and the items being written now, waiting up to a while for either to change.\x12\xaf\x01\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto2̳\x02\n" +
+	"\x06Vandra\x12\xb4\x18\n" +
+	"\rSessionCreate\x12\x1c.vandra.app.v1.CreateSession\x1a\x1d.vandra.app.v1.CreatedSession\"\xe5\x17\xc2\xf3\x18\xe0\x17\n" +
+	"\x0esession.create\x10\x02\x1a\x02\x01\x042\xc7\x17Start a new session and send it prompt: like message_send with reply, it waits up to wait_seconds (default 120) for the answer, which is what the new session says last in its first turn.\n" +
+	"Use it when the user wants another agent or model's view, or a separate piece of work done; do not borrow a session someone else is working in for that.\n" +
+	"When the user asks for another kind of agent, another model or provider, or a session on another machine, use this, not a subagent tool of your own nor that agent's command line run in a shell: a session started here is one the user sees, follows and can take over.\n" +
+	"A <vandra-start uri=\"…\" …/> tag in the user's message names a session to start: pass its uri as agent, and its provider, model, effort and cwd as they are, and omit node; the other attributes only describe it. Write the prompt yourself from what the user asked of it. The result's ref is how to mention the new session to the user.\n" +
+	"node: the machine to start it on, by its name in session_list; default this one. On another machine, agent, provider, cwd and from are that machine's, and cwd is best taken from a session of it in session_list.\n" +
+	"agent: the kind of agent (those of this machine are listed at the end; default the user's choice for started sessions, else your own). provider: the name of one of the user's providers to run it on, or \"own\" for the agent's own sign-in; omitted, it runs on the user's choice for that agent, else a session of your agent here runs as yours does, on your model unless model is given. via: instead of provider, to have the model answered by an agent of a machine of the Network (via.node, default this one), with its own sign-in or via.provider, one of that machine's; model is then that agent's. model and effort: only if the user named them, else omit; through a provider, an omitted model is the one last used through it.\n" +
+	"from: a session uri on that machine to continue from, as a copy: your own to fork your conversation; its agent and directory are used. Without it, the session starts fresh in cwd (default your own directory here, or that machine's directory for sessions outside projects).\n" +
+	"permission: one of that agent's level ids, as listed with it above, only if the user named one, else omit: it then runs at the level nearest yours, its riskiest that is not riskier than yours. Do not pass a lower one to be careful: what a lower level cannot do on its own it asks the user for, and the user follows the work in that session anyway. Never riskier than yours.\n" +
+	"child: true (default) keeps it under your session, where the user sees it and you can stop and change it; false makes it a session of its own, which you can stop or change only as the user allows.\n" +
+	"A session you started can start one more, no deeper. To ask a child more of the same work, such as a review again after changes, send it with message_send rather than starting another. Once a child has done what you started it for and you need nothing more of it, archive it with session_archive.\x12\x84\a\n" +
+	"\vSessionList\x12\x1b.vandra.app.v1.ListSessions\x1a\x1d.vandra.app.v1.ListedSessions\"\xb8\x06\xc2\xf3\x18\xb3\x06\n" +
+	"\fsession.list\x10\x01\x1a\x03\x01\x02\x042\x9b\x06List the other agent sessions you can message: on this machine and on the user's other machines (Nodes).\n" +
+	"Each row has the session's uri (use it as \"to\"), title, project and its directory (cwd), agent, model, node and state (idle or working), the most recently changed first; \"self\" marks your own session. Its ref is how to mention it in what you write for the user: paste the ref unchanged where you name that session, as text and not in backticks or a code block, and the user sees it as a link to it.\n" +
+	"scope: \"project\" (default) lists sessions in a project with the same name as yours, \"node\" this machine's, \"network\" every machine's. query filters by title or project.\n" +
+	"If no session clearly matches what you need, do not message the closest-looking one: tell the user, or ask them which one.\x12\xd4\x06\n" +
+	"\vSessionRead\x12\x1a.vandra.app.v1.ReadSession\x1a\x1a.vandra.app.v1.SessionRead\"\x8c\x06\xc2\xf3\x18\x87\x06\n" +
+	"\fsession.read\x10\x01\x1a\x03\x01\x02\x042\xef\x05Read another session's conversation, given its uri: the uri of a <vandra-ref uri=\"…\" …/> tag or vandra:// link the user gives you, or a uri from session_list. A tag's other attributes are what the session was called when it was written, not what it holds now. Use it when the user links a session or asks about another conversation. It only reads: the other session is not told; use message_send to message it.\n" +
+	"Returns its title, project, agent and node, its ref (paste it unchanged to mention the session to the user), and its latest turns (user, assistant, tool calls and results, long ones cut) in order. If there is more, pass the returned before to read the turns just earlier. limit: transcript items read per call (default 40, at most 200).\x12\x99\b\n" +
+	"\rSessionFollow\x12\x1c.vandra.app.v1.FollowSession\x1a\x1e.vandra.app.v1.SessionFollowed\"\xc9\a\xc2\xf3\x18\xc4\a\n" +
+	"\x0esession.follow\x10\x02\x1a\x03\x01\x02\x042\xaa\aFollow another session as it works, given its uri (as for session_read): what it wrote since your last follow, and what it is writing now. Use it to watch a session you started or were pointed to, to see its progress or react to what it does, not only that its turn ended.\n" +
+	"Returns its title, agent and node, turns: the transcript items written since cursor (user, assistant, tool calls and results, long ones cut), live: what it is writing now and has not finished (a reply being streamed, a running command's latest output, a retry of its model), running: whether a turn runs, and cursor: pass it to the next follow. Without cursor it starts from now: use session_read for what came before. With wait (seconds, at most 60) it waits until there is something new, then answers. If more is true, follow again at once for the rest. started_over says the session's conversation was rewritten since your cursor: turns start from its beginning.\x12\xaf\x01\n" +
 	"\rSessionSearch\x12\x15.vandra.app.v1.Search\x1a\x1c.vandra.app.v1.SearchResults\"i\xc2\xf3\x18e\n" +
 	"\x0esession.search\x10\x01\x1a\x01\x012NSearches the text of this Node's sessions, past ones its agents left included.\x12\xf5\x01\n" +
 	"\vSessionSend\x12\x1a.vandra.app.v1.SendMessage\x1a\x16.google.protobuf.Empty\"\xb1\x01\xc2\xf3\x18\xac\x01\n" +
-	"\fsession.send\x10\x02\x1a\x02\x01\x03 \x022\x93\x01Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn.\x12\xd2\x01\n" +
-	"\rSessionUpdate\x12\x1c.vandra.app.v1.UpdateSession\x1a\x16.google.protobuf.Empty\"\x8a\x01\xc2\xf3\x18\x85\x01\n" +
-	"\x0esession.update\x10\x02\x1a\x02\x01\x03 \x042kChanges a session's title, provider, model, effort, permission level or router; fields left unset are kept.\x12\xb5\x01\n" +
+	"\fsession.send\x10\x02\x1a\x02\x01\x03 \x022\x93\x01Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn.\x12\x9a\x06\n" +
+	"\rSessionUpdate\x12\x1c.vandra.app.v1.UpdateSession\x1a\x16.google.protobuf.Empty\"\xd2\x05\xc2\xf3\x18\xcd\x05\n" +
+	"\x0esession.update\x10\x02\x1a\x03\x01\x03\x04 \x042\xb1\x05Change a session: its title, provider, model, effort or permission. Only what you pass changes.\n" +
+	"Your own session and those you started (or they started) change at once; any other only once the user allows it when asked, so change one only when the user asked you to. If they do not, it is refused (declined).\n" +
+	"provider: the name of one of the user's providers; \"\" for the agent's own. model and effort: \"\" for the agent's default. A change of provider, model or effort takes effect from the session's next turn, not the one running.\n" +
+	"permission: a level id of that session's agent, never riskier than your own level.\n" +
+	"Change only what the user asked for. Returns where the session now stands.\x12\xb5\x01\n" +
 	"\x0eSessionCompact\x12\x1d.vandra.app.v1.CompactSession\x1a\x16.google.protobuf.Empty\"l\xc2\xf3\x18h\n" +
-	"\x0fsession.compact\x10\x02\x1a\x02\x01\x03 \x042MHas the session's agent compact its context, as its own compact command does.\x12\xd6\x01\n" +
-	"\x0eSessionArchive\x12\x1d.vandra.app.v1.ArchiveSession\x1a\x16.google.protobuf.Empty\"\x8c\x01\xc2\xf3\x18\x87\x01\n" +
-	"\x0fsession.archive\x10\x02\x1a\x02\x01\x03 \x042lArchives a session: it leaves the session lists, its transcript is kept, and a message to it brings it back.\x12\xa0\x01\n" +
+	"\x0fsession.compact\x10\x02\x1a\x02\x01\x03 \x042MHas the session's agent compact its context, as its own compact command does.\x12\xc6\x04\n" +
+	"\x0eSessionArchive\x12\x1d.vandra.app.v1.ArchiveSession\x1a\x16.google.protobuf.Empty\"\xfc\x03\xc2\xf3\x18\xf7\x03\n" +
+	"\x0fsession.archive\x10\x02\x1a\x03\x01\x03\x04 \x042\xda\x03Archive a session: take it, and the sessions it started, out of the user's lists, keeping it whole, to be found and reopened. Archive a child you started once you need nothing more of it, so it does not stay in the user's lists. One you started (or one it started) is archived at once; any other only once the user allows it when asked, so archive one only when the user asked you to. A session that is working is not archived: stop it first with turn_cancel if you mean to.\x12\xa0\x01\n" +
 	"\x10SessionUnarchive\x12\x1f.vandra.app.v1.UnarchiveSession\x1a\x16.google.protobuf.Empty\"S\xc2\xf3\x18O\n" +
 	"\x11session.unarchive\x10\x02\x1a\x01\x0125Brings an archived session back to the session lists.\x12\xc5\x01\n" +
 	"\rSessionRewind\x12\x1c.vandra.app.v1.RewindSession\x1a\x16.google.protobuf.Empty\"~\xc2\xf3\x18z\n" +
@@ -57,10 +75,10 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\x10session.takeOver\x10\x02\x1a\x01\x012MTakes over a session its agent is running outside Vandra, so it goes on here.\x12\xd9\x01\n" +
 	"\n" +
 	"SessionAct\x12\x19.vandra.app.v1.SessionAct\x1a\x1b.vandra.app.v1.SessionActed\"\x92\x01\xc2\xf3\x18\x8d\x01\n" +
-	"\vsession.act\x10\x01\x1a\x01\x022yHas a session of the asking Node create, cancel, archive or change a session of this one, as one of its tools would here.\x12\x99\x01\n" +
+	"\vsession.act\x10\x01\x1a\x01\x022yHas a session of the asking Node create, cancel, archive or change a session of this one, as one of its tools would here.\x12\xb3\x02\n" +
 	"\n" +
-	"TurnCancel\x12\x19.vandra.app.v1.CancelTurn\x1a\x16.google.protobuf.Empty\"X\xc2\xf3\x18T\n" +
-	"\vturn.cancel\x10\x02\x1a\x02\x01\x03 \x022=Cancels a session's running turn; what it did so far is kept.\x12\xb9\x01\n" +
+	"TurnCancel\x12\x19.vandra.app.v1.CancelTurn\x1a\x16.google.protobuf.Empty\"\xf1\x01\xc2\xf3\x18\xec\x01\n" +
+	"\vturn.cancel\x10\x02\x1a\x03\x01\x03\x04 \x022\xd3\x01Stop the running turn of a session. One you started (or one it started) stops at once; any other only once the user allows it when asked, so stop one only when the user asked you to. Returns its previous status.\x12\xb9\x01\n" +
 	"\vQueueRemove\x12\x16.vandra.app.v1.Unqueue\x1a\x16.google.protobuf.Empty\"z\xc2\xf3\x18v\n" +
 	"\fqueue.remove\x10\x02\x1a\x02\x01\x03 \x022^Takes a message back out of a session's queue, or with run sends it into the running turn now.\x12\x95\x01\n" +
 	"\tQueueEdit\x12\x19.vandra.app.v1.EditQueued\x1a\x16.google.protobuf.Empty\"U\xc2\xf3\x18Q\n" +
@@ -71,27 +89,41 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\fProcessStart\x12\x1b.vandra.app.v1.StartSession\x1a\x16.google.protobuf.Empty\"\x80\x01\xc2\xf3\x18|\n" +
 	"\rprocess.start\x10\x02\x1a\x01\x012fStarts the agent process of a session that is at rest, for agents that keep one running between turns.\x12\xa0\x01\n" +
 	"\vProcessStop\x12\x1a.vandra.app.v1.StopSession\x1a\x16.google.protobuf.Empty\"]\xc2\xf3\x18Y\n" +
-	"\fprocess.stop\x10\x02\x1a\x01\x012DStops the agent process of a session; its next turn starts it again.\x12\x95\x02\n" +
-	"\vMessageSend\x12!.vandra.app.v1.SendSessionMessage\x1a\x1c.vandra.app.v1.MessageResult\"\xc4\x01\xc2\xf3\x18\xbf\x01\n" +
-	"\fmessage.send\x10\x02\x1a\x01\x012\xa9\x01Sends a message to a session, on this Node or another of the Network; with reply, asks for an answer, which message.wait collects. Answers with where the message stands.\x12\xb9\x01\n" +
-	"\vMessageWait\x12\x1b.vandra.app.v1.WaitMessages\x1a\x1d.vandra.app.v1.WaitedMessages\"n\xc2\xf3\x18j\n" +
-	"\fmessage.wait\x10\x02\x1a\x01\x012UWaits for answers to messages the caller asked with reply, and takes those that came.\x12\xb1\x01\n" +
+	"\fprocess.stop\x10\x02\x1a\x01\x012DStops the agent process of a session; its next turn starts it again.\x12\xd6\a\n" +
+	"\vMessageSend\x12!.vandra.app.v1.SendSessionMessage\x1a\x1c.vandra.app.v1.MessageResult\"\x85\a\xc2\xf3\x18\x80\a\n" +
+	"\fmessage.send\x10\x02\x1a\x02\x01\x042\xe9\x06Send a message to another session, given its uri from session_list. The session's agent sees it with its next turn, or starts one if idle.\n" +
+	"reply: true when you need an answer: what its agent says last in that turn is returned to you as the reply. It waits up to wait_seconds (default 120, at most 3600); if the reply has not come by then, status is \"working\": carry on, and the reply reaches you later as a message, or call message_wait.\n" +
+	"Do not ask a session someone is working in about something unrelated to its work. To get another model's opinion, use session_create instead of borrowing a session.\n" +
+	"The result names the session it reached (title, project, agent, node): check it is the one you meant.\n" +
+	"Status: \"delivered\", \"working\" (asked, no reply yet), \"replied\", \"queued\" (its machine is unreachable; it is tried again for a day), \"refused\" or \"failed\" (with error).\x12\xfa\x04\n" +
+	"\vMessageWait\x12\x1b.vandra.app.v1.WaitMessages\x1a\x1d.vandra.app.v1.WaitedMessages\"\xae\x04\xc2\xf3\x18\xa9\x04\n" +
+	"\fmessage.wait\x10\x02\x1a\x02\x01\x042\x92\x04Wait for replies to messages you sent with reply: those named in messages (message uris), or all you have open.\n" +
+	"Returns as soon as any is replied to or fails, when your user or another session says or has said something to you, or after timeout_seconds (at most 3600), with where each stands. If none is settled, something was said to you: it reaches you once this turn ends, so end it soon; later replies reach you as messages.\n" +
+	"Prefer one long wait to many short ones. A reply returned here does not reach you again as a message.\x12\xb1\x01\n" +
 	"\x0eMessageDeliver\x12\x16.vandra.app.v1.Deliver\x1a\x16.google.protobuf.Empty\"o\xc2\xf3\x18k\n" +
 	"\x0fmessage.deliver\x10\x02\x1a\x01\x022SHands this Node a message a session of the asking Node sent to one of its sessions.\x12\xc0\x01\n" +
 	"\fMessageParty\x12\x1e.vandra.app.v1.GetMessageParty\x1a\x1b.vandra.app.v1.MessageParty\"s\xc2\xf3\x18o\n" +
 	"\rmessage.party\x10\x01\x1a\x01\x022YSays what a session of this Node is, as a message shows it: its title, agent and project.\x12\xf0\x01\n" +
 	"\rRequestAnswer\x12\x1c.vandra.app.v1.AnswerRequest\x1a\x16.google.protobuf.Empty\"\xa8\x01\xc2\xf3\x18\xa3\x01\n" +
-	"\x0erequest.answer\x10\x02\x1a\x02\x01\x03 \x022\x88\x01Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.\x12\xc4\x01\n" +
-	"\rRequestSecret\x12 .vandra.app.v1.OpenSecretRequest\x1a\".vandra.app.v1.SecretRequestOpened\"m\xc2\xf3\x18i\n" +
-	"\x0erequest.secret\x10\x02\x1a\x01\x012RAsks the user for a secret in a session, in a card only the answering device sees.\x12\xa6\x01\n" +
+	"\x0erequest.answer\x10\x02\x1a\x02\x01\x03 \x022\x88\x01Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.\x12\xbb\v\n" +
+	"\rRequestSecret\x12 .vandra.app.v1.OpenSecretRequest\x1a\".vandra.app.v1.SecretRequestOpened\"\xe3\n" +
+	"\xc2\xf3\x18\xde\n" +
+	"\n" +
+	"\x0erequest.secret\x10\x02\x1a\x02\x01\x042\xc5\n" +
+	"Ask the user, in a private card on their own devices, for values only they have: a token, an API key, a password, a PIN, a pairing code, a sudo password. Never ask for these in the conversation, and never hand the asking to another session: call this instead, at once, rather than offering to. Not for access you already have.\n" +
+	"The values are kept out of the conversation, in files on this Node only this user may read. Returns {status:\"saved\", file} (or files by field name), \"declined\", or \"timed_out\". Read a file only inside the command that uses it, as \"$(cat <file>)\", and never print, echo or copy its contents; for sudo, sudo -S -p '' <cmd> < \"<file>\". The files are removed after 24 hours or when this session is archived.\n" +
+	"label: what is asked for, as \"CI API token\". reason: what it is for and where the user finds it; a page to get it from goes in url (shown as a button).\n" +
+	"fields: for several values in one card, such as a user name and a password, each {name, label}; secret:false shows it as it is typed, as a user name; multiline:true takes several lines, as a private key. Omitted: one value, in file.\n" +
+	"value: a secret the user has already pasted in this conversation, kept in a file with no card, so that what follows uses the file and not the value; give it alone.\n" +
+	"timeout_s: how long to wait for the user (default 600, at most 3600).\x12\xa6\x01\n" +
 	"\x13RequestAnswerSecret\x12\x1b.vandra.app.v1.AnswerSecret\x1a\x16.google.protobuf.Empty\"Z\xc2\xf3\x18V\n" +
 	"\x14request.answerSecret\x10\x02\x1a\x01\x0129Answers a secret request with the secret, or declines it.\x12\xb7\x01\n" +
 	"\x0eTranscriptFrom\x12\x1d.vandra.app.v1.TranscriptFrom\x1a\x1e.vandra.app.v1.TranscriptPlace\"f\xc2\xf3\x18b\n" +
 	"\x0ftranscript.from\x10\x01\x1a\x01\x012JFinds where in a session's transcript log to start reading its last bytes.\x12\xb8\x01\n" +
 	"\x0eTranscriptBack\x12\x1d.vandra.app.v1.TranscriptBack\x1a\x1e.vandra.app.v1.TranscriptPlace\"g\xc2\xf3\x18c\n" +
-	"\x0ftranscript.back\x10\x01\x1a\x01\x012KFinds where in a session's transcript log to read the bytes before a place.\x12\xb4\x01\n" +
-	"\bFileShow\x12\x1c.vandra.app.v1.ShowTurnFiles\x1a\x1d.vandra.app.v1.ShownTurnFiles\"k\xc2\xf3\x18g\n" +
-	"\tfile.show\x10\x02\x1a\x01\x012UShows files of this Node in a session's latest turn, where its viewers can open them.\x12\xab\x01\n" +
+	"\x0ftranscript.back\x10\x01\x1a\x01\x012KFinds where in a session's transcript log to read the bytes before a place.\x12\x99\x06\n" +
+	"\bFileShow\x12\x1c.vandra.app.v1.ShowTurnFiles\x1a\x1d.vandra.app.v1.ShownTurnFiles\"\xcf\x05\xc2\xf3\x18\xca\x05\n" +
+	"\tfile.show\x10\x02\x1a\x02\x01\x042\xb6\x05Send or show the user files of this machine in the conversation, the way to give them a file: any file, of any size. Pictures (PNG, JPEG, GIF, WebP) and videos (MP4, WebM) show in the conversation; any other file (a document, a spreadsheet, an archive) shows as one the user can download or open. A large file (over 256 MB) is not copied, nor read when shown: it is read only when the user downloads it, from where it is, so leave it in place, unchanged; moved or changed, it can no longer be downloaded. Use it to give the user what you made, e.g. a report, a screen recording or a screenshot: reading a file does not show it to the user. Paths are absolute or in the conversation's directory.\x12\xab\x01\n" +
 	"\vFilePrepare\x12\x1b.vandra.app.v1.PrepareShown\x1a\x16.google.protobuf.Empty\"g\xc2\xf3\x18c\n" +
 	"\ffile.prepare\x10\x02\x1a\x01\x012NHas the Node hash a shown file kept by reference, so it can be read as a blob.\x12\x99\x01\n" +
 	"\bFileFind\x12\x18.vandra.app.v1.FindFiles\x1a\x19.vandra.app.v1.FoundFiles\"X\xc2\xf3\x18T\n" +
@@ -168,24 +200,24 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\rnode.setStart\x10\x02\x1a\x01\x012ESets whether sessions agents start run without asking, and with what.\x12\xbd\x01\n" +
 	"\tNodeBuild\x12\x1b.vandra.app.v1.GetNodeBuild\x1a\x18.vandra.app.v1.NodeBuild\"y\xc2\xf3\x18u\n" +
 	"\n" +
-	"node.build\x10\x01\x1a\x01\x022bSays this Node's build and whether it is ready, to choose which Node does a chore for the Network.\x12\x87\x01\n" +
-	"\vBrowserOpen\x12\x1a.vandra.app.v1.BrowserOpen\x1a\x19.vandra.app.v1.BrowserTab\"A\xc2\xf3\x18=\n" +
-	"\fbrowser.open\x10\x02\x1a\x01\x012(Opens a web page in this Node's browser.\x12\x88\x01\n" +
-	"\vBrowserList\x12\x16.google.protobuf.Empty\x1a\x1a.vandra.app.v1.BrowserTabs\"E\xc2\xf3\x18A\n" +
-	"\fbrowser.list\x10\x01\x1a\x01\x012,Lists the pages open in this Node's browser.\x12\xc3\x01\n" +
-	"\x0eBrowserOutline\x12$.vandra.app.v1.BrowserOutlineRequest\x1a\x1d.vandra.app.v1.BrowserOutline\"l\xc2\xf3\x18h\n" +
-	"\x0fbrowser.outline\x10\x01\x1a\x01\x012PReads a page's outline: its accessibility tree, the elements to act on numbered.\x12\x8a\x02\n" +
+	"node.build\x10\x01\x1a\x01\x022bSays this Node's build and whether it is ready, to choose which Node does a chore for the Network.\x12\x87\x03\n" +
+	"\vBrowserOpen\x12\x1a.vandra.app.v1.BrowserOpen\x1a\x19.vandra.app.v1.BrowserTab\"\xc0\x02\xc2\xf3\x18\xbb\x02\n" +
+	"\fbrowser.open\x10\x02\x1a\x02\x01\x042\xa4\x02Open a web page in this machine's browser, which the user sees beside the conversation. It reaches what this machine does, local addresses (http://localhost:5173) too. Answers with the page's id and its outline: the page as its accessibility tree reads, the elements to act on numbered [e12].\x12\x8b\x01\n" +
+	"\vBrowserList\x12\x16.google.protobuf.Empty\x1a\x1a.vandra.app.v1.BrowserTabs\"H\xc2\xf3\x18D\n" +
+	"\fbrowser.list\x10\x01\x1a\x02\x01\x042.List the pages open in this machine's browser.\x12\xe3\x01\n" +
+	"\x0eBrowserOutline\x12$.vandra.app.v1.BrowserOutlineRequest\x1a\x1d.vandra.app.v1.BrowserOutline\"\x8b\x01\xc2\xf3\x18\x86\x01\n" +
+	"\x0fbrowser.outline\x10\x01\x1a\x02\x01\x042mRead a page's outline again: the page as its accessibility tree reads, the elements to act on numbered [e12].\x12\xac\x02\n" +
 	"\n" +
-	"BrowserAct\x12\x19.vandra.app.v1.BrowserAct\x1a\x1d.vandra.app.v1.BrowserOutline\"\xc1\x01\xc2\xf3\x18\xbc\x01\n" +
-	"\vbrowser.act\x10\x02\x1a\x01\x012\xa7\x01Acts on a page: clicks or types into an element or a point, navigates, goes back or forward, reloads or closes it. With outline, answers with the page's outline after.\x12\xa9\x01\n" +
-	"\x11BrowserScreenshot\x12'.vandra.app.v1.BrowserScreenshotRequest\x1a .vandra.app.v1.BrowserScreenshot\"I\xc2\xf3\x18E\n" +
-	"\x12browser.screenshot\x10\x01\x1a\x01\x012*Takes a picture of a page as it looks now.\x12\xbc\x01\n" +
-	"\x0fBrowserEvaluate\x12\x1e.vandra.app.v1.BrowserEvaluate\x1a\x1f.vandra.app.v1.BrowserEvaluated\"h\xc2\xf3\x18d\n" +
-	"\x10browser.evaluate\x10\x02\x1a\x01\x012KRuns a JavaScript expression in a page and answers with its value, as JSON.\x12\xcd\x01\n" +
-	"\x0eBrowserConsole\x12$.vandra.app.v1.BrowserConsoleRequest\x1a#.vandra.app.v1.BrowserConsoleResult\"p\xc2\xf3\x18l\n" +
-	"\x0fbrowser.console\x10\x02\x1a\x01\x012TFollows a page's console messages and errors, or stops, and answers with the latest.\x12\xa3\x01\n" +
-	"\fBrowserMedia\x12\".vandra.app.v1.BrowserMediaRequest\x1a\x16.google.protobuf.Empty\"W\xc2\xf3\x18S\n" +
-	"\rbrowser.media\x10\x02\x1a\x01\x012=Gives a page files of this Node as its microphone and camera.\x12\x94\x01\n" +
+	"BrowserAct\x12\x19.vandra.app.v1.BrowserAct\x1a\x1d.vandra.app.v1.BrowserOutline\"\xe3\x01\xc2\xf3\x18\xde\x01\n" +
+	"\vbrowser.act\x10\x02\x1a\x02\x01\x042\xc8\x01Act on a page: click or type into an element ref from its outline or a CSS pixel point, navigate to a URL, go back or forward, reload, or close the page. Answers with the outline after (except close).\x12\xe3\x01\n" +
+	"\x11BrowserScreenshot\x12'.vandra.app.v1.BrowserScreenshotRequest\x1a .vandra.app.v1.BrowserScreenshot\"\x82\x01\xc2\xf3\x18~\n" +
+	"\x12browser.screenshot\x10\x01\x1a\x02\x01\x042bTake a picture of a page as it looks now. Answers with the path of a JPEG file, to read to see it.\x12\xfb\x01\n" +
+	"\x0fBrowserEvaluate\x12\x1e.vandra.app.v1.BrowserEvaluate\x1a\x1f.vandra.app.v1.BrowserEvaluated\"\xa6\x01\xc2\xf3\x18\xa1\x01\n" +
+	"\x10browser.evaluate\x10\x02\x1a\x02\x01\x042\x86\x01Run a JavaScript expression in a page and answer with its value, as JSON; a promise is awaited. The page's own scripts can see it run.\x12\xb3\x02\n" +
+	"\x0eBrowserConsole\x12$.vandra.app.v1.BrowserConsoleRequest\x1a#.vandra.app.v1.BrowserConsoleResult\"\xd5\x01\xc2\xf3\x18\xd0\x01\n" +
+	"\x0fbrowser.console\x10\x02\x1a\x02\x01\x042\xb6\x01Follow a page's console messages and uncaught errors, and read the latest. The first call starts following; while it follows, the site can tell the page is driven, so stop when done.\x12\xe6\x02\n" +
+	"\fBrowserMedia\x12\".vandra.app.v1.BrowserMediaRequest\x1a\x16.google.protobuf.Empty\"\x99\x02\xc2\xf3\x18\x94\x02\n" +
+	"\rbrowser.media\x10\x02\x1a\x02\x01\x042\xfc\x01Give a page files on this machine, played over and over, as its microphone and camera, for the next time it asks for them (getUserMedia); with neither, a person's devices again. Only pages of this machine or its network can have a microphone or camera.\x12\x94\x01\n" +
 	"\x0fBrowserDownload\x12\x16.google.protobuf.Empty\x1a\x16.vandra.app.v1.Browser\"Q\xc2\xf3\x18M\n" +
 	"\x10browser.download\x10\x02\x1a\x01\x0124Downloads a browser for this Node, when it has none.\x12\x81\x01\n" +
 	"\fBrowserCheck\x12\x16.google.protobuf.Empty\x1a\x16.vandra.app.v1.Browser\"A\xc2\xf3\x18=\n" +

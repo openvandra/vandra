@@ -28,15 +28,15 @@ const (
 
 // offerMessaging gives every session the tools to reach the others.
 func (a *App) offerMessaging() {
-	a.offer(Tool{Name: "session_list", Description: listDescription, Schema: json.RawMessage(listSchema)}, a.sessionsTool)
-	a.offer(Tool{Name: "session_read", Description: readDescription, Schema: json.RawMessage(readSchema)}, a.readTool)
-	a.offer(Tool{Name: "session_follow", Description: followDescription, Schema: json.RawMessage(followSchema)}, a.followTool)
-	a.offer(Tool{Name: "message_send", Description: sendDescription, Schema: json.RawMessage(sendSchema)}, a.sendTool)
-	a.offer(Tool{Name: "message_wait", Description: waitDescription, Schema: json.RawMessage(waitSchema)}, a.waitTool)
-	a.offerAsking(Tool{Name: "session_create", Description: a.startToolDescription(), Schema: json.RawMessage(startSchema)}, a.startTool)
-	a.offerAsking(Tool{Name: "session_update", Description: updateDescription, Schema: json.RawMessage(updateSchema)}, a.updateTool)
-	a.offerAsking(Tool{Name: "turn_cancel", Description: stopDescription, Schema: json.RawMessage(stopSchema)}, a.stopTool)
-	a.offerAsking(Tool{Name: "session_archive", Description: archiveDescription, Schema: json.RawMessage(stopSchema)}, a.archiveTool)
+	a.offer("session_list", listSchema, a.sessionsTool)
+	a.offer("session_read", readSchema, a.readTool)
+	a.offer("session_follow", followSchema, a.followTool)
+	a.offer("message_send", sendSchema, a.sendTool)
+	a.offer("message_wait", waitSchema, a.waitTool)
+	a.offerAsking("session_create", startSchema, a.startTool)
+	a.offerAsking("session_update", updateSchema, a.updateTool)
+	a.offerAsking("turn_cancel", stopSchema, a.stopTool)
+	a.offerAsking("session_archive", stopSchema, a.archiveTool)
 }
 
 // sent is what session_send and session_wait say of a message.
@@ -490,7 +490,9 @@ func result(v any) (string, error) {
 // startToolDescription describes session_start with the agents registered
 // now, each with its permission levels: a model told only that there are
 // some guesses their ids.
-func (a *App) startToolDescription() string {
+// startToolAgents ends session_create's description with this machine's
+// agents, as registered now, and their permission levels.
+func (a *App) startToolAgents() string {
 	var agents []string
 	acp := a.antigravityACP.Load()
 	for _, o := range a.offeredNow() {
@@ -499,5 +501,5 @@ func (a *App) startToolDescription() string {
 		}
 		agents = append(agents, o.ID+" (permission "+levelIDs(o.Agent)+")")
 	}
-	return fmt.Sprintf(startDescription, strings.Join(agents, ", "))
+	return "\nThis machine's agents: " + strings.Join(agents, ", ") + "."
 }

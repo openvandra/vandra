@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -29,30 +29,47 @@ type askingFunc func(ctx context.Context, session string, ask asker, args json.R
 
 type asker func(context.Context, *apppb.Request) (Answer, error)
 
-// offer adds a tool every session's turns get.
-func (a *App) offer(t Tool, run toolFunc) {
-	a.offerAsking(t, func(ctx context.Context, session string, _ asker, args json.RawMessage) (string, error) {
+// offer serves the method whose tool is named tool to sessions' agents,
+// with run: the catalogue declares the method, its description and that
+// sessions may call it; schema is its arguments'.
+func (a *App) offer(tool, schema string, run toolFunc) {
+	a.offerAsking(tool, schema, func(ctx context.Context, session string, _ asker, args json.RawMessage) (string, error) {
 		return run(ctx, session, args)
 	})
 }
 
-// offerAsking adds a tool that may ask the user.
-func (a *App) offerAsking(t Tool, run askingFunc) {
-	a.tools = append(a.tools, t)
-	a.toolFuncs[t.Name] = func(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
+// offerAsking is offer for a tool that may ask the user.
+func (a *App) offerAsking(tool, schema string, run askingFunc) {
+	m, ok := api.Node.ByTool(tool)
+	if !ok || !m.Callers.Has(api.BySession) {
+		panic("app: tool " + tool + " is not a method sessions may call in api.proto")
+	}
+	a.toolSchemas[m.Name] = json.RawMessage(schema)
+	a.toolFuncs[tool] = func(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
 		out, err := run(ctx, session, ask, args)
 		return out, asRefusal(err)
 	}
 }
 
-// offeredTools lists the tools in the order they were offered, the agents
-// session_start names as registered now.
-func (a *App) offeredTools() []Tool {
-	tools := slices.Clone(a.tools)
-	for i, t := range tools {
-		if t.Name == "session_create" {
-			tools[i].Description = a.startToolDescription()
+// offeredTools lists a turn's tools: the methods sessions may call, in the
+// order the catalogue declares them, none for a guest's turn, whose agent
+// acts for someone outside the Network. session_create names the agents
+// as registered now.
+func (a *App) offeredTools(guest bool) []Tool {
+	if guest {
+		return nil
+	}
+	var tools []Tool
+	for _, m := range api.Node.Methods() {
+		schema, ok := a.toolSchemas[m.Name]
+		if !ok || !m.Callers.Has(api.BySession) {
+			continue
 		}
+		t := Tool{Name: m.Tool(), Description: m.Description, Schema: schema}
+		if m.Name == "session.create" {
+			t.Description += a.startToolAgents()
+		}
+		tools = append(tools, t)
 	}
 	return tools
 }

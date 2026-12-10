@@ -434,9 +434,10 @@ type App struct {
 	// recent is which providers sessions chose, for what stands in for an
 	// own configuration that cannot run.
 	recent recentProviders
-	// tools and toolFuncs are what turns offer; set before Start.
-	tools     []Tool
-	toolFuncs map[string]askingFunc
+	// toolSchemas and toolFuncs are the tools turns offer, by method and
+	// by tool name; set before Start.
+	toolSchemas map[string]json.RawMessage
+	toolFuncs   map[string]askingFunc
 	// waiters are tool calls waiting for replies; guarded by mu.
 	waiters map[*waiter]struct{}
 	// outbox holds the messages still to be delivered, and delivering
@@ -686,6 +687,7 @@ func New(offered ...Offered) *App {
 		wake:                 make(chan struct{}, 1),
 		active:               map[string]*turn{},
 		toolFuncs:            map[string]askingFunc{},
+		toolSchemas:          map[string]json.RawMessage{},
 		waiters:              map[*waiter]struct{}{},
 		outbox:               map[string]struct{}{},
 		delivering:           map[string]struct{}{},
@@ -756,7 +758,7 @@ func New(offered ...Offered) *App {
 	a.offerMessaging()
 	a.offerBrowser()
 	a.offerShow()
-	a.offerAsking(Tool{Name: "request_secret", Description: secretDescription, Schema: json.RawMessage(secretSchema)}, a.secretTool)
+	a.offerAsking("request_secret", secretSchema, a.secretTool)
 	a.follower = newFollower()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)

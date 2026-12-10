@@ -60,7 +60,7 @@ func TestAntigravityOffersOnlyTheChosenModeAndKeepsExistingSessions(t *testing.T
 			}
 			time.Sleep(time.Millisecond)
 		}
-		description := f.app.startToolDescription()
+		description := f.app.startToolAgents()
 		if strings.Contains(description, "agy (permission") == acp || strings.Contains(description, "agy-acp (permission") != acp {
 			t.Fatalf("tool agents: %s", description)
 		}

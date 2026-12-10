@@ -33,19 +33,14 @@ const actSchema = `{"type":"object","properties":{"page":{"type":"string","descr
 // it opens are shown to the user beside the conversation, and what it
 // does in them.
 func (a *App) offerBrowser() {
-	a.offer(Tool{Name: "browser_open", Description: "Open a web page in this machine's browser, which the user sees beside the conversation. It reaches what this machine does, local addresses (http://localhost:5173) too. Answers with the page's id and its outline: the page as its accessibility tree reads, the elements to act on numbered [e12].",
-		Schema: json.RawMessage(`{"type":"object","properties":{"url":{"type":"string","description":"An http or https address."}},"required":["url"]}`)}, a.browserOpenTool)
-	a.offer(Tool{Name: "browser_list", Description: "List the pages open in this machine's browser.", Schema: json.RawMessage(`{"type":"object","properties":{}}`)}, a.browserListTool)
-	a.offer(Tool{Name: "browser_outline", Description: "Read a page's outline again: the page as its accessibility tree reads, the elements to act on numbered [e12].", Schema: json.RawMessage(pageSchema)}, a.browserOutlineTool)
-	a.offer(Tool{Name: "browser_act", Description: "Act on a page: click or type into an element ref from its outline or a CSS pixel point, navigate to a URL, go back or forward, reload, or close the page. Answers with the outline after (except close).",
-		Schema: json.RawMessage(actSchema)}, a.browserActTool)
-	a.offer(Tool{Name: "browser_screenshot", Description: "Take a picture of a page as it looks now. Answers with the path of a JPEG file, to read to see it.", Schema: json.RawMessage(pageSchema)}, a.browserScreenshotTool)
-	a.offer(Tool{Name: "browser_console", Description: "Follow a page's console messages and uncaught errors, and read the latest. The first call starts following; while it follows, the site can tell the page is driven, so stop when done.",
-		Schema: json.RawMessage(`{"type":"object","properties":{"page":{"type":"string"},"stop":{"type":"boolean","description":"Stop following the console."}},"required":["page"]}`)}, a.browserConsoleTool)
-	a.offer(Tool{Name: "browser_evaluate", Description: "Run a JavaScript expression in a page and answer with its value, as JSON; a promise is awaited. The page's own scripts can see it run.",
-		Schema: json.RawMessage(`{"type":"object","properties":{"page":{"type":"string"},"expression":{"type":"string"}},"required":["page","expression"]}`)}, a.browserEvaluateTool)
-	a.offer(Tool{Name: "browser_media", Description: "Give a page files on this machine, played over and over, as its microphone and camera, for the next time it asks for them (getUserMedia); with neither, a person's devices again. Only pages of this machine or its network can have a microphone or camera.",
-		Schema: json.RawMessage(`{"type":"object","properties":{"page":{"type":"string"},"microphone":{"type":"string","description":"An audio file's absolute path."},"camera":{"type":"string","description":"A video file's absolute path."}},"required":["page"]}`)}, a.browserMediaTool)
+	a.offer("browser_open", `{"type":"object","properties":{"url":{"type":"string","description":"An http or https address."}},"required":["url"]}`, a.browserOpenTool)
+	a.offer("browser_list", `{"type":"object","properties":{}}`, a.browserListTool)
+	a.offer("browser_outline", pageSchema, a.browserOutlineTool)
+	a.offer("browser_act", actSchema, a.browserActTool)
+	a.offer("browser_screenshot", pageSchema, a.browserScreenshotTool)
+	a.offer("browser_console", `{"type":"object","properties":{"page":{"type":"string"},"stop":{"type":"boolean","description":"Stop following the console."}},"required":["page"]}`, a.browserConsoleTool)
+	a.offer("browser_evaluate", `{"type":"object","properties":{"page":{"type":"string"},"expression":{"type":"string"}},"required":["page","expression"]}`, a.browserEvaluateTool)
+	a.offer("browser_media", `{"type":"object","properties":{"page":{"type":"string"},"microphone":{"type":"string","description":"An audio file's absolute path."},"camera":{"type":"string","description":"A video file's absolute path."}},"required":["page"]}`, a.browserMediaTool)
 }
 
 type pointArg struct {

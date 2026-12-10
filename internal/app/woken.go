@@ -69,7 +69,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	r.Provider = provider
 	a.bridgeEffort(s.GetAgent(), &r)
 	r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
-	r.Tools = a.offeredTools()
+	r.Tools = a.offeredTools(false)
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
 	t := &turn{level: level, agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,

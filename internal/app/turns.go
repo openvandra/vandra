@@ -196,7 +196,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			r.Provider = provider
 			a.bridgeEffort(s.GetAgent(), &r)
 			r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
-			r.Tools = a.offeredTools()
+			r.Tools = a.offeredTools(guest != nil)
 			managed, err := a.guestManaged(tx, guest)
 			if err != nil {
 				return err
