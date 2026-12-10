@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -199,7 +200,7 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 		{reflect.TypeFor[app.Accounted](), true},
 		{reflect.TypeFor[app.Modeled](), true},
 		{reflect.TypeFor[app.ModelDiscoverer](), true},
-		{reflect.TypeFor[app.Reattacher](), false},
+		{reflect.TypeFor[app.Reattacher](), runtime.GOOS != "windows"},
 		{reflect.TypeFor[app.Engine](), false},
 		{reflect.TypeFor[app.Steerer](), false},
 		{reflect.TypeFor[app.Tasking](), false},

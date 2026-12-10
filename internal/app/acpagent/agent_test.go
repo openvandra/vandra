@@ -14,6 +14,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -22,6 +23,12 @@ import (
 const fakeEnv = "VANDRA_FAKE_ACP"
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "agent-hold" {
+		if err := agentprocess.RunHolder(os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "acp-mcp" {
 		if err := BridgeMCP(context.Background(), os.Stdin, os.Stdout); err != nil {
 			os.Exit(1)

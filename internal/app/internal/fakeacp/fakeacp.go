@@ -117,6 +117,12 @@ func Serve(r io.Reader, w io.Writer, o Options) error {
 			continue
 		}
 		if m.Method == "" {
+			if a.o.Dir != "" && len(m.ID) > 0 {
+				if f, err := os.OpenFile(filepath.Join(a.o.Dir, "answers.log"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600); err == nil {
+					_, _ = f.Write(append(m.ID, '\n'))
+					_ = f.Close()
+				}
+			}
 			a.mu.Lock()
 			ch := a.waiting[string(m.ID)]
 			delete(a.waiting, string(m.ID))
@@ -408,6 +414,26 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Working"}})
 		<-cancel
 		end("cancelled", "Working")
+		return
+	case "gate":
+		a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "Thinking"}})
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Before"}})
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(rest); err == nil {
+				break
+			}
+			select {
+			case <-cancel:
+				end("cancelled", "Before")
+				return
+			case <-tick.C:
+			}
+		}
+		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": " After"}})
+		a.update(sid, map[string]any{"sessionUpdate": "usage_update", "used": 1200, "size": 200000})
+		end("end_turn", "Before After")
 		return
 	case "junk":
 		a.raw([]byte("this is not json\n"))

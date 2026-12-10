@@ -108,7 +108,7 @@ func (a *Agent) load(ctx context.Context, p *proc, native, cwd string, held sink
 		p.closeLater(p.open.reserve(native))
 		giveBack()
 	}
-	m, err := newMCP(tools)
+	m, err := a.newSessionMCP(tools)
 	if err != nil {
 		return acp.SessionSetup{}, err
 	}

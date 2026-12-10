@@ -48,6 +48,13 @@ type Config struct {
 	Dir string
 	// Version is Vandra's, said to the agent with its name.
 	Version string
+	// Holds is the directory of Unix sockets this agent's holder and MCP
+	// endpoints serve on; empty uses a temporary directory for this process.
+	// Unused on Windows.
+	Holds string
+	// Holder runs a detached holder process; empty runs the holder within
+	// this process. Unused on Windows.
+	Holder []string
 }
 
 // Agent is an ACP agent as an app.Agent.
@@ -79,7 +86,8 @@ type Agent struct {
 	mu   sync.Mutex
 	proc *proc
 	// cur is proc, read without waiting for a program starting.
-	cur atomic.Pointer[proc]
+	cur  atomic.Pointer[proc]
+	held holdsState
 
 	sinks    sinks
 	loading  loads
@@ -143,7 +151,12 @@ func (a *Agent) process(ctx context.Context) (*proc, error) {
 			return a.proc, nil
 		}
 	}
-	p, err := acp.Start(a.cfg.Command, a)
+	if p, err := a.adoptHeldLocked(ctx); err != nil {
+		return nil, err
+	} else if p != nil {
+		return p, nil
+	}
+	p, err := a.startProc(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.cfg.Name, err)
 	}
@@ -172,11 +185,13 @@ func (a *Agent) Close() {
 	p := a.proc
 	a.proc = nil
 	a.cur.Store(nil)
+	a.clearDetachedLocked()
 	a.mu.Unlock()
 	if p != nil {
 		p.open.closeMCP()
 		p.p.Close()
 	}
+	a.cleanupHolds()
 }
 
 // Permissions are the Levels, or the one level of asking as the agent

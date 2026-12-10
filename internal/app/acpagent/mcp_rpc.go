@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acp"
 )
 
@@ -55,24 +56,62 @@ func (m *mcpServer) call(ctx context.Context, raw json.RawMessage) (any, error) 
 	if json.Unmarshal(p.Arguments, &object) != nil || object == nil {
 		return nil, errors.New("arguments must be an object")
 	}
-	m.mu.Lock()
-	t := m.turn
-	found := false
-	for _, tool := range m.tools {
-		found = found || tool.Name == p.Name
-	}
-	if t == nil || t.ctx.Err() != nil || !found {
+	var waitDeadline time.Time
+	var t *mcpTurn
+	for {
+		m.mu.Lock()
+		if m.detached {
+			m.mu.Unlock()
+			return nil, errMCPDetached
+		}
+		t = m.turn
+		if t == nil && m.expecting {
+			ready := m.turnReady
+			m.mu.Unlock()
+			if waitDeadline.IsZero() {
+				waitDeadline = time.Now().Add(mcpWait)
+			}
+			rem := time.Until(waitDeadline)
+			if rem <= 0 {
+				return nil, errors.New("tool unavailable in this session's turn")
+			}
+			timer := time.NewTimer(rem)
+			select {
+			case <-ready:
+				timer.Stop()
+				continue
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			case <-timer.C:
+				return nil, errors.New("tool unavailable in this session's turn")
+			}
+		}
+		found := false
+		for _, tool := range m.tools {
+			found = found || tool.Name == p.Name
+		}
+		if t == nil || t.ctx.Err() != nil || !found {
+			detached := m.detached || (t != nil && errors.Is(context.Cause(t.ctx), app.ErrDetached))
+			m.mu.Unlock()
+			if detached {
+				return nil, errMCPDetached
+			}
+			return nil, errors.New("tool unavailable in this session's turn")
+		}
+		t.calls.Add(1)
 		m.mu.Unlock()
-		return nil, errors.New("tool unavailable in this session's turn")
+		break
 	}
-	t.calls.Add(1)
-	m.mu.Unlock()
 	defer t.calls.Done()
 	callCtx, cancel := context.WithTimeout(t.ctx, 5*time.Minute)
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 	text, err := t.out.Call(callCtx, p.Name, p.Arguments)
+	if errors.Is(context.Cause(t.ctx), app.ErrDetached) {
+		return nil, errMCPDetached
+	}
 	if callCtx.Err() != nil {
 		err = callCtx.Err()
 	}

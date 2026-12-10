@@ -19,6 +19,11 @@ func (m *mcpServer) notifyLocked() {
 func (m *mcpServer) changes(w http.ResponseWriter, r *http.Request) {
 	since := r.URL.Query().Get("since")
 	m.mu.Lock()
+	if m.detached {
+		m.mu.Unlock()
+		http.Error(w, "restarting", http.StatusServiceUnavailable)
+		return
+	}
 	revision, changed := m.revision, m.changed
 	m.mu.Unlock()
 	if since == strconv.FormatUint(revision, 10) {
@@ -32,13 +37,27 @@ func (m *mcpServer) changes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	m.mu.Lock()
+	if m.detached {
+		m.mu.Unlock()
+		http.Error(w, "restarting", http.StatusServiceUnavailable)
+		return
+	}
 	revision = m.revision
 	m.mu.Unlock()
 	_, _ = io.WriteString(w, strconv.FormatUint(revision, 10))
 }
 
-func mcpChanges(ctx context.Context, client *http.Client, address, token string, out io.Writer, writes *sync.Mutex) error {
+func mcpChanges(ctx context.Context, client *http.Client, address, token string, retryable bool, out io.Writer, writes *sync.Mutex) error {
 	since := ""
+	var deadline time.Time
+	backoff := 50 * time.Millisecond
+	retry := func(err error) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		since = ""
+		return sleepRetry(ctx, &deadline, &backoff)
+	}
 	for {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"/changes?since="+since, nil)
 		if err != nil {
@@ -47,16 +66,30 @@ func mcpChanges(ctx context.Context, client *http.Client, address, token string,
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := client.Do(req)
 		if err != nil {
+			if retryable && retry(err) {
+				continue
+			}
 			return err
 		}
 		b, err := io.ReadAll(io.LimitReader(resp.Body, 32))
 		_ = resp.Body.Close()
 		if err != nil {
+			if retryable && retry(err) {
+				continue
+			}
 			return err
+		}
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			if retry(errMCPDetached) {
+				continue
+			}
+			return errMCPDetached
 		}
 		if resp.StatusCode != http.StatusOK {
 			return io.ErrUnexpectedEOF
 		}
+		deadline = time.Time{}
+		backoff = 50 * time.Millisecond
 		next := string(b)
 		if _, err := strconv.ParseUint(next, 10, 64); err != nil {
 			return err

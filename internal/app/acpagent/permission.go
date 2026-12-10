@@ -37,6 +37,7 @@ func (a *Agent) SetPermission(ctx context.Context, s app.SessionRef) error {
 		p.open.setMode(s.Native, mode)
 	}
 	rec.setLevel(s.Permission)
+	a.updateTurnLevel(p, s.Native, s.Permission)
 	return nil
 }
 

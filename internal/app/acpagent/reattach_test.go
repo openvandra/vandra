@@ -1,0 +1,338 @@
+//go:build !windows
+
+package acpagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vh-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+func heldAgent(t *testing.T, pluginDir, holdsDir string, o fakeacp.Options) *Agent {
+	t.Helper()
+	b, _ := json.Marshal(o)
+	a, err := New(ctx(t), Config{
+		Name:    "Fake",
+		Lazy:    true,
+		Command: acp.Command{Path: os.Args[0], Env: append(os.Environ(), fakeEnv+"="+string(b))},
+		Dir:     pluginDir,
+		Version: "1.2.3",
+		Holds:   holdsDir,
+		Holder:  []string{os.Args[0], "agent-hold"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func waitUntil(t *testing.T, cond func() bool, msg string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for " + msg)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	opts := fakeacp.Options{Dir: agentDir}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	out1 := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1) }()
+
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(out1)), "agent:Before")
+	}, "initial streamed output")
+
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("first turn ended with %v, want ErrDetached", err)
+	}
+	a1.Detach()
+	s.Native = out1.bound
+
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	out2 := &output{}
+	reattachErr := make(chan error, 1)
+	go func() { reattachErr <- a2.Reattach(ctx(t), s, out2) }()
+
+	waitUntil(t, func() bool {
+		a2.mu.Lock()
+		defer a2.mu.Unlock()
+		return a2.proc != nil
+	}, "reattach to adopt holder")
+
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reattachErr; err != nil {
+		t.Fatalf("reattach: %v", err)
+	}
+	want := "user:gate " + gate + " | thought:Thinking | agent:Before After | usage"
+	if got := summary(items(t, a2, s)); got != want {
+		t.Fatalf("transcript = %q, want %q", got, want)
+	}
+	if got := summary(liveOf(out2)); !strings.Contains(got, "agent:Before After") {
+		t.Fatalf("reattached live output = %q", got)
+	}
+	// Follow-up turn continues on the adopted process.
+	if err := a2.Turn(ctx(t), s, app.Prompt{Text: "next"}, &output{}); err != nil {
+		t.Fatalf("follow-up turn: %v", err)
+	}
+	if got := summary(items(t, a2, s)); !strings.HasSuffix(got, "user:next | thought:Thinking | agent:Heard: next | usage") {
+		t.Fatalf("follow-up transcript = %q", got)
+	}
+}
+
+func TestTurnFinishedWhileDetachedIsReportedOnce(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	opts := fakeacp.Options{Dir: agentDir}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	out1 := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1) }()
+
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(out1)), "agent:Before")
+	}, "initial streamed output")
+
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach: %v", err)
+	}
+	a1.Detach()
+	s.Native = out1.bound
+
+	// Let the held agent finish while no plugin is attached.
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		b, err := os.ReadFile(filepath.Join(agentDir, "sessions.json"))
+		return err == nil && strings.Contains(string(b), "Before After")
+	}, "agent finishing while detached")
+
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	if err := a2.Reattach(ctx(t), s, &output{}); err != nil {
+		t.Fatalf("reattach: %v", err)
+	}
+	want := "user:gate " + gate + " | thought:Thinking | agent:Before After | usage"
+	if got := summary(items(t, a2, s)); got != want {
+		t.Fatalf("transcript = %q, want %q", got, want)
+	}
+	// A second Reattach reports no turn.
+	if err := a2.Reattach(ctx(t), s, &output{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("second reattach = %v, want ErrNoTurn", err)
+	}
+}
+
+func TestHolderWithNothingToHoldGoesAway(t *testing.T) {
+	t.Run("idle detach ends holder", func(t *testing.T) {
+		pluginDir := t.TempDir()
+		holdsDir := shortTempDir(t)
+		a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: t.TempDir()})
+		if err := a.Turn(ctx(t), app.SessionRef{ID: "v1", Cwd: t.TempDir()}, app.Prompt{Text: "hi"}, &output{}); err != nil {
+			t.Fatal(err)
+		}
+		sock, err := a.socket()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Detach()
+		waitUntil(t, func() bool {
+			h, err := agentprocess.Attach(ctx(t), sock)
+			if err == nil {
+				h.Release()
+				return false
+			}
+			return errors.Is(err, agentprocess.ErrNotHeld)
+		}, "idle holder to exit")
+	})
+
+	t.Run("holder without sent prompt goes away on reattach", func(t *testing.T) {
+		pluginDir := t.TempDir()
+		holdsDir := shortTempDir(t)
+		opts := fakeacp.Options{Dir: t.TempDir()}
+		a1 := heldAgent(t, pluginDir, holdsDir, opts)
+		p, err := a1.process(ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate a plugin that crashed or detached with an empty active turn tag.
+		sock, err := a1.socket()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(heldTag{Init: p.init, Turns: map[string]keptTurn{"v1": {Native: "s1", PromptID: 99}}})
+		if err := p.p.Held().SetTag(b); err != nil {
+			t.Fatal(err)
+		}
+		p.p.Detach()
+
+		a2 := heldAgent(t, pluginDir, holdsDir, opts)
+		defer a2.Close()
+		if err := a2.Reattach(ctx(t), app.SessionRef{ID: "v1", Native: "s1"}, &output{}); !errors.Is(err, app.ErrNoTurn) {
+			t.Fatalf("reattach = %v, want ErrNoTurn", err)
+		}
+		waitUntil(t, func() bool {
+			h, err := agentprocess.Attach(ctx(t), sock)
+			if err == nil {
+				h.Release()
+				return false
+			}
+			return errors.Is(err, agentprocess.ErrNotHeld)
+		}, "empty holder to exit")
+	})
+}
+
+func TestPendingPermissionAcrossDetachAskedAndAnsweredOnce(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	opts := fakeacp.Options{Dir: agentDir}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	out1 := &output{asked: make(chan *apppb.Request, 4)}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "run ls"}, out1) }()
+
+	reqBefore := <-out1.asked
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach: %v", err)
+	}
+	a1.Detach()
+	s.Native = out1.bound
+
+	if b, err := os.ReadFile(filepath.Join(agentDir, "answers.log")); err == nil && len(b) > 0 {
+		t.Fatalf("agent received answer on detach: %q", b)
+	}
+
+	var askCount atomic.Int32
+	out2 := &output{
+		asked: make(chan *apppb.Request, 4),
+		answer: func(*apppb.Request) app.Answer {
+			askCount.Add(1)
+			return app.Answer{Option: "allow"}
+		},
+	}
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	if err := a2.Reattach(ctx(t), s, out2); err != nil {
+		t.Fatalf("reattach: %v", err)
+	}
+	reqAfter := <-out2.asked
+	if reqAfter.GetId() != reqBefore.GetId() {
+		t.Fatalf("reasked id = %q, want %q", reqAfter.GetId(), reqBefore.GetId())
+	}
+	if askCount.Load() != 1 || len(out2.asked) != 0 {
+		t.Fatalf("asked %d times (extra queued %d), want 1", askCount.Load(), len(out2.asked))
+	}
+	b, err := os.ReadFile(filepath.Join(agentDir, "answers.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(answers) != 1 {
+		t.Fatalf("agent received %d answers (%q), want 1", len(answers), b)
+	}
+	if got := summary(items(t, a2, s)); !strings.Contains(got, "call:ls | result:ran: ls | agent:Ran it.") {
+		t.Fatalf("transcript = %q", got)
+	}
+}
+
+type detachToolOutput struct {
+	output
+	onCall func(ctx context.Context, name string, args json.RawMessage) (string, error)
+}
+
+func (o *detachToolOutput) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	return o.onCall(ctx, name, args)
+}
+
+func TestMCPToolCallSurvivesDetachAndReattach(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	opts := fakeacp.Options{Dir: agentDir}
+	tools := []app.Tool{{Name: "echo", Description: "Synthetic echo", Schema: json.RawMessage(`{"type":"object"}`)}}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	out1 := &detachToolOutput{onCall: func(c context.Context, _ string, _ json.RawMessage) (string, error) {
+		detach(app.ErrDetached)
+		<-c.Done()
+		return "", c.Err()
+	}}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Tools: tools}
+	if err := a1.Turn(turnCtx, s, app.Prompt{Text: "mcp echo"}, out1); !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach: %v", err)
+	}
+	a1.Detach()
+	s.Native = out1.bound
+	// Node's Reattach does not populate SessionRef.Tools; tools must come from the holder tag.
+	s.Tools = nil
+
+	var calls atomic.Int32
+	out2 := &detachToolOutput{onCall: func(_ context.Context, name string, _ json.RawMessage) (string, error) {
+		if name != "echo" {
+			t.Errorf("unexpected tool %q", name)
+		}
+		calls.Add(1)
+		return "after restart", nil
+	}}
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	if err := a2.Reattach(ctx(t), s, out2); err != nil {
+		t.Fatalf("reattach: %v", err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("reattached MCP calls = %d, want 1", calls.Load())
+	}
+	if got := summary(items(t, a2, s)); !strings.Contains(got, "after restart") {
+		t.Fatalf("transcript = %q", got)
+	}
+}

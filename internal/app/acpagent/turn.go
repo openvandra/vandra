@@ -32,6 +32,39 @@ func (a *Agent) CompactWith(ctx context.Context, s app.SessionRef, out app.Outpu
 	return a.turn(ctx, s, app.Prompt{Text: command}, out, true)
 }
 
+type turnInfo struct {
+	Native       string
+	StartOffset  int64
+	Model        string
+	Cwd          string
+	Level        string
+	Compact      bool
+	CompactionID string
+	Tools        []app.Tool
+}
+
+func turnKey(s app.SessionRef, native string) string {
+	if s.ID != "" {
+		return s.ID
+	}
+	return native
+}
+
+func fileSize(path string) int64 {
+	if fi, err := os.Stat(path); err == nil {
+		return fi.Size()
+	}
+	return 0
+}
+
+func (a *Agent) newSessionMCP(tools []app.Tool) (*mcpServer, error) {
+	sock, err := a.mcpSocket()
+	if err != nil {
+		return nil, err
+	}
+	return newMCPAt(sock, "", tools)
+}
+
 func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output, compact bool) error {
 	if s.Provider != nil {
 		return fmt.Errorf("%s runs only on its own configuration", a.cfg.Name)
@@ -46,6 +79,7 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	f := &lazyFile{}
 	defer f.Close()
 	rec := newRecorder(a, f, out)
+	rec.turnCtx = ctx
 	rec.offered = s.Tools
 	rec.id = s.Native
 	// A session it goes on with is the turn's from before it is opened
@@ -87,13 +121,17 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		}
 	}
 	rec.mu.Lock()
+	var model string
 	if a.ModelOption != "" {
-		_, rec.model = p.open.optionID(id, a.ModelOption)
+		_, model = p.open.optionID(id, a.ModelOption)
+		rec.model = model
 	}
 	rec.cwd = s.Cwd
 	rec.mu.Unlock()
 	blocks, user := a.blocks(p, prompt)
+	compactionID := ""
 	if compact {
+		compactionID = user.ID
 		rec.compacting(user.ID)
 	} else {
 		rec.write(user)
@@ -102,8 +140,24 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if m := p.open.get(id).mcp; m != nil {
 		defer m.serve(ctx, s.Tools, out)()
 	}
+	key := turnKey(s, id)
+	a.prepareTurn(p, key, turnInfo{
+		Native:       id,
+		StartOffset:  fileSize(f.path),
+		Model:        model,
+		Cwd:          s.Cwd,
+		Compact:      compact,
+		CompactionID: compactionID,
+		Tools:        s.Tools,
+	})
 	out.Submitted()
-	res, err := p.p.Prompt(ctx, acp.PromptRequest{SessionID: id, Prompt: blocks})
+	res, err := p.p.PromptWith(ctx, acp.PromptRequest{SessionID: id, Prompt: blocks}, func(reqID int64) {
+		a.setTurnPromptID(p, key, reqID)
+	})
+	if a.turnDetached(ctx, err) {
+		a.sinks.drop(id, rec)
+		return app.ErrDetached
+	}
 	if a.Used != nil && res.Usage != nil {
 		a.Used(*res.Usage)
 	}
@@ -111,9 +165,13 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	ferr := rec.finish()
 	interrupted := ctx.Err() != nil || res.StopReason == acp.StopCancelled
 	serr := rec.stop(res, interrupted)
+	a.finishTurn(p, key)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if a.lostTrack(p) {
+			return app.ErrLostTrack
 		}
 		return a.failed(p, err)
 	}
@@ -127,7 +185,7 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 // is bound to, resumed or loaded where this program has not opened it.
 func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Output, held sink) (string, error) {
 	if s.Native == "" {
-		m, err := newMCP(s.Tools)
+		m, err := a.newSessionMCP(s.Tools)
 		if err != nil {
 			return "", err
 		}
@@ -174,7 +232,7 @@ func (a *Agent) reopen(ctx context.Context, p *proc, s app.SessionRef, held sink
 	caps := p.init.AgentCapabilities
 	switch {
 	case caps.CanResume():
-		m, err := newMCP(s.Tools)
+		m, err := a.newSessionMCP(s.Tools)
 		if err != nil {
 			return acp.SessionSetup{}, err
 		}

@@ -28,18 +28,22 @@ const (
 type recorder struct {
 	a       *Agent
 	w       io.Writer
-	out     app.Output // nil while loading
+	out     app.Output // nil while loading or awaiting Reattach
+	turnCtx context.Context
 	offered []app.Tool
 
 	mu sync.Mutex
 	// id is a turn's session, and prompting says its prompt was sent.
 	id        string
 	prompting bool
-	msg       *line // the message being written
-	tools     map[string]*line
-	order     []string
-	window    int64
-	used      int64
+	// skipWrites is how many transcript writes to skip during replay because
+	// an earlier Node already wrote them to disk before detaching.
+	skipWrites int
+	msg        *line // the message being written
+	tools      map[string]*line
+	order      []string
+	window     int64
+	used       int64
 	// model and cwd are the turn's, for its stop line.
 	model, cwd string
 	err        error
@@ -48,6 +52,25 @@ type recorder struct {
 	// compaction is the line of the compaction the turn is, if it is one,
 	// written once it has ended.
 	compaction *line
+}
+
+func (r *recorder) attach(ctx context.Context, out app.Output) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.turnCtx = ctx
+	r.out = out
+	out.Alive()
+	if r.compaction != nil {
+		r.live(*r.compaction)
+	}
+	if r.msg != nil {
+		r.live(*r.msg)
+	}
+	for _, id := range r.order {
+		if l := r.tools[id]; l != nil {
+			r.live(*l)
+		}
+	}
 }
 
 func (r *recorder) setLevel(level string) {
@@ -63,6 +86,10 @@ func newRecorder(a *Agent, w io.Writer, out app.Output) *recorder {
 func now() int64 { return time.Now().UnixMilli() }
 
 func (r *recorder) write(l line) {
+	if r.skipWrites > 0 {
+		r.skipWrites--
+		return
+	}
 	if r.err != nil {
 		return
 	}
@@ -74,7 +101,7 @@ func (r *recorder) write(l line) {
 }
 
 func (r *recorder) live(l line) {
-	if r.out == nil {
+	if r.out == nil || r.skipWrites > 0 {
 		return
 	}
 	items, err := project(l)
@@ -103,7 +130,7 @@ func (r *recorder) update(u acp.SessionUpdate) {
 	switch u.SessionUpdate {
 	case acp.UpdateUserChunk:
 		// A turn wrote its prompt itself; only a load replays prompts.
-		if r.out == nil {
+		if r.out == nil && !r.prompting {
 			r.chunk(lineUser, u)
 		}
 	case acp.UpdateAgentChunk:
@@ -312,13 +339,13 @@ func (r *recorder) moved(mode string) {
 
 // permit asks the person following the turn, by the agent's own options.
 func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (acp.Outcome, error) {
-	if r.out == nil {
+	r.mu.Lock()
+	out, turnCtx, level, prompting := r.out, r.turnCtx, r.level, r.prompting
+	r.mu.Unlock()
+	if out == nil {
 		return acp.Outcome{}, nil
 	}
 	call := q.ToolCall
-	r.mu.Lock()
-	level, prompting := r.level, r.prompting
-	r.mu.Unlock()
 	// These tools still pass through the Node's checks in Output.Call;
 	// agy asks for them even in default mode.
 	if id := allowOnce(q); prompting && id != "" && nodeTool(call, r.offered) {
@@ -326,6 +353,18 @@ func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (
 	}
 	if id := allowOnce(q); level != "" && id != "" && r.a.allows(level, call) {
 		return acp.Outcome{OptionID: id}, nil
+	}
+	askCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	if turnCtx != nil {
+		if turnCtx.Err() != nil {
+			if errors.Is(context.Cause(turnCtx), app.ErrDetached) {
+				return acp.Outcome{}, app.ErrDetached
+			}
+			return acp.Outcome{}, turnCtx.Err()
+		}
+		stop := context.AfterFunc(turnCtx, func() { cancel(context.Cause(turnCtx)) })
+		defer stop()
 	}
 	p := &apppb.Permission{Tool: deref(call.Kind), Title: deref(call.Title), Detail: "**" + r.a.cfg.Name + "** asks to go on."}
 	if p.Tool == "" {
@@ -345,7 +384,10 @@ func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (
 		}
 		p.Options = append(p.Options, &apppb.Option{Id: o.OptionID, Label: o.Name, Kind: kind})
 	}
-	ans, err := r.out.Ask(ctx, &apppb.Request{Id: "acp:" + call.ToolCallID, Call: call.ToolCallID, Kind: &apppb.Request_Permission{Permission: p}})
+	ans, err := out.Ask(askCtx, &apppb.Request{Id: "acp:" + call.ToolCallID, Call: call.ToolCallID, Kind: &apppb.Request_Permission{Permission: p}})
+	if errors.Is(context.Cause(askCtx), app.ErrDetached) {
+		return acp.Outcome{}, app.ErrDetached
+	}
 	if err != nil {
 		return acp.Outcome{}, err
 	}
