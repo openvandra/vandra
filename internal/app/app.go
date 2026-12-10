@@ -848,7 +848,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(worktreesQuery, worktreeLister{}, state.Members))
 	add(srv.HandleQuery(branchQuery, branchReader{}, state.Members))
 	add(srv.HandleQuery(changesQuery, changeLister{a}, state.Members|state.Guests))
-	add(srv.HandleUnlocked(addWorktreeQuery, unlockedCommand(worktreeAdder{a}.Query), state.Members))
+	add(srv.HandleUnlocked(addWorktreeQuery, a.worktreeAddHandler, state.Members))
 	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes))
 	add(srv.Handle(openQuery, resultCommand(opener{a}.Query), state.Members))
 	add(srv.HandleUnlocked(releaseQuery, unlockedCommand(releaser{a}.Query), state.Nodes))

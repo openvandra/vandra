@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -20,9 +21,32 @@ import (
 
 const addWorktreeQuery = "worktree.add"
 
+func worktreeIDForCommand(peer keywire.Key, cmdID [16]byte) string {
+	h := sha256.New()
+	h.Write([]byte("vandra worktree\x00"))
+	h.Write(peer[:])
+	h.Write(cmdID[:])
+	var id uri.ID
+	copy(id[:], h.Sum(nil))
+	return id.String()
+}
+
+func (a *App) worktreeAddHandler(ctx context.Context, call state.UnlockedCall) error {
+	ctx = withActor(WithoutTx(ctx), deviceActor(call.Peer))
+	b, err := a.addWorktreePayload(ctx, worktreeIDForCommand(call.Peer.Key, call.ID), call.Payload)
+	if err != nil {
+		return err
+	}
+	return setUnlockedResult(call, b)
+}
+
 type worktreeAdder struct{ a *App }
 
 func (h worktreeAdder) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	return h.a.addWorktreePayload(ctx, "", args)
+}
+
+func (a *App) addWorktreePayload(ctx context.Context, dirID string, args []byte) ([]byte, error) {
 	var q apppb.AddWorktree
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed worktree.add query")
@@ -30,7 +54,7 @@ func (h worktreeAdder) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 	if err := worktreeDirectory(q.GetPath()); err != nil {
 		return nil, err
 	}
-	checkout, err := h.a.addWorktree(ctx, &q)
+	checkout, err := a.addWorktreeFor(ctx, dirID, &q)
 	if err != nil {
 		return nil, err
 	}
@@ -38,13 +62,13 @@ func (h worktreeAdder) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 }
 
 // autoBranch prefixes the branches the Node names: by when they are made,
-// in the Node's time, as month, day, hour and minute.
+// in the Node's time, as month, day, hour and minute, or by the command key.
 const autoBranch = "vandra/"
 
 // autoTries bounds the names tried for worktrees made in one minute.
 const autoTries = 100
 
-func (a *App) addWorktree(ctx context.Context, q *apppb.AddWorktree) (*apppb.Checkout, error) {
+func (a *App) addWorktreeFor(ctx context.Context, dirID string, q *apppb.AddWorktree) (*apppb.Checkout, error) {
 	path, name, from := q.GetPath(), q.GetBranch(), q.GetFrom()
 	if !branchLike(name) || !branchLike(from) {
 		return nil, invalid("worktree must name a new branch")
@@ -55,6 +79,21 @@ func (a *App) addWorktree(ctx context.Context, q *apppb.AddWorktree) (*apppb.Che
 	}
 	if !ok {
 		return nil, invalid("worktree needs a git repository")
+	}
+	var dir string
+	if dirID != "" && a.Worktrees != "" {
+		dir, err = filepath.Abs(filepath.Join(a.Worktrees, dirID))
+		if err != nil {
+			return nil, err
+		}
+		if name == "" {
+			name = autoBranch + dirID[:8]
+		}
+		if info, statErr := os.Stat(dir); statErr == nil && info.IsDir() {
+			if existing, err := existingWorktreeBranch(ctx, dir); err == nil && existing == name {
+				return &apppb.Checkout{Path: dir, Branch: existing}, nil
+			}
+		}
 	}
 	if name == "" {
 		if name, err = freeBranch(ctx, path, autoBranch+time.Now().Format("0102-1504")); err != nil {
@@ -87,12 +126,20 @@ func (a *App) addWorktree(ctx context.Context, q *apppb.AddWorktree) (*apppb.Che
 	if err := os.MkdirAll(a.Worktrees, 0o700); err != nil {
 		return nil, err
 	}
-	dir, err := filepath.Abs(filepath.Join(a.Worktrees, uri.NewID().String()))
-	if err != nil {
-		return nil, err
+	if dir == "" {
+		dir, err = filepath.Abs(filepath.Join(a.Worktrees, uri.NewID().String()))
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, err
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil || len(entries) != 0 {
+			return nil, err
+		}
 	}
 	// Worktrees survive failed requests and sessions.
 	_, partial, err := worktreeGit(ctx, path, "worktree", "add", "-b", name, "--", dir, start)
@@ -103,6 +150,14 @@ func (a *App) addWorktree(ctx context.Context, q *apppb.AddWorktree) (*apppb.Che
 		return nil, errors.New("git worktree creation exceeds the output limit")
 	}
 	return &apppb.Checkout{Path: dir, Branch: name}, nil
+}
+
+func existingWorktreeBranch(ctx context.Context, dir string) (string, error) {
+	b, partial, err := worktreeGit(ctx, dir, "branch", "--show-current")
+	if err != nil || partial {
+		return "", cmp.Or(err, errors.New("git branch output exceeds the output limit"))
+	}
+	return strings.TrimSpace(string(b)), nil
 }
 
 // branchLike rules out what git would take for an option, and what no

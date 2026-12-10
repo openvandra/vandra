@@ -222,3 +222,54 @@ func TestAddWorktreeThroughSymlink(t *testing.T) {
 		t.Fatalf("listing = %v, added %v", out, checkout)
 	}
 }
+
+// Rerunning worktree.add with the same command key (e.g. after the worktree
+// was created but before the command outcome was recorded) must return the
+// existing checkout for both explicit and auto-named branches without making
+// a second worktree or failing "branch already exists".
+func TestAddWorktreeIdempotentByCommandKey(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		branch string
+		cmdID  [16]byte
+	}{
+		{"explicit branch", "feature-idempotent", [16]byte{1, 2, 3}},
+		{"auto branch", "", [16]byte{4, 5, 6}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			main := worktreeRepo(t)
+			f := newFixture(t)
+			f.app.Worktrees = filepath.Join(realTempDir(t), "worktrees")
+			dirID := worktreeIDForCommand(keywire.Key{9}, tc.cmdID)
+			payload, err := proto.Marshal(&apppb.AddWorktree{Path: main, Branch: tc.branch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			firstRaw, err := f.app.addWorktreePayload(t.Context(), dirID, payload)
+			if err != nil {
+				t.Fatalf("first worktree.add: %v", err)
+			}
+			secondRaw, err := f.app.addWorktreePayload(t.Context(), dirID, payload)
+			if err != nil {
+				t.Fatalf("rerun worktree.add: %v", err)
+			}
+			var first, second apppb.Checkout
+			if err := proto.Unmarshal(firstRaw, &first); err != nil {
+				t.Fatal(err)
+			}
+			if err := proto.Unmarshal(secondRaw, &second); err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(&first, &second) {
+				t.Fatalf("rerun checkout mismatch: %v vs %v", &first, &second)
+			}
+			entries, err := os.ReadDir(f.app.Worktrees)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 {
+				t.Fatalf("worktree directories = %d, want 1", len(entries))
+			}
+		})
+	}
+}
