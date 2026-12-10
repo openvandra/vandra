@@ -82,7 +82,7 @@ func (x *RouterInfo) GetCapabilities() []string {
 	return nil
 }
 
-// Collection "router_settings", row "network", is shared by Network Nodes.
+// Collection "router-settings", row "network", is shared by Network Nodes.
 type RouterSettings struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Router        string                 `protobuf:"bytes,1,opt,name=router,proto3" json:"router,omitempty"`

@@ -1527,7 +1527,7 @@ export const CommandSchema: GenMessage<Command> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_app, 22);
 
 /**
- * Collection "commands" holds, by session id, the commands a session's
+ * Collection "agent-commands" holds, by session id, the commands a session's
  * agent offers in it, as the agent last reported them; a session without
  * an entry offers its agent's. It is rebuilt as sessions run.
  *
@@ -3866,7 +3866,7 @@ export const StartChoiceSchema: GenMessage<StartChoice> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_app, 67);
 
 /**
- * Collection "start_settings" holds, under id "start", how this Node
+ * Collection "start-settings" holds, under id "start", how this Node
  * starts the sessions agents ask for. Command "start.settings" replaces it.
  *
  * @generated from message vandra.app.v1.StartSettings

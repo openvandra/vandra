@@ -374,8 +374,8 @@ export const VoiceChangedSchema: GenMessage<VoiceChanged> = /*@__PURE__*/
 
 /**
  * VoiceReach is whether this Node reaches the Network's engine, as it
- * last probed it: collection "voice.reach" has one entity, id
- * "voice.reach", while an engine is set. Probing opens no take and sends
+ * last probed it: collection "voice-routes" has one entity, id
+ * "voice-routes", while an engine is set. Probing opens no take and sends
  * no audio.
  *
  * @generated from message vandra.app.v1.VoiceReach

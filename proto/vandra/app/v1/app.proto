@@ -535,7 +535,7 @@ message Command {
   string argument_hint = 3;
 }
 
-// Collection "commands" holds, by session id, the commands a session's
+// Collection "agent-commands" holds, by session id, the commands a session's
 // agent offers in it, as the agent last reported them; a session without
 // an entry offers its agent's. It is rebuilt as sessions run.
 message SessionCommands {
@@ -1349,7 +1349,7 @@ message StartChoice {
   string prompt = 10;
 }
 
-// Collection "start_settings" holds, under id "start", how this Node
+// Collection "start-settings" holds, under id "start", how this Node
 // starts the sessions agents ask for. Command "start.settings" replaces it.
 message StartSettings {
   // auto starts them without asking the user, filling in what an agent

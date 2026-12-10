@@ -3,7 +3,7 @@ import { type Agent, type Command, CommandSchema, type SessionCommands } from "@
 import type { ComposerSuggestion } from "@/components/composer";
 import { t } from "../shared/messages.ts";
 
-// commandsFor is what a session offers: its entry in COMMANDS, even an
+// commandsFor is what a session offers: its entry in AGENT_COMMANDS, even an
 // empty one, replaces its agent's commands. One the Node compacts lists
 // "compact" too, which the Node takes itself when its agent lists none.
 export function commandsFor(

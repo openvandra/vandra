@@ -4052,7 +4052,7 @@ func (x *Command) GetArgumentHint() string {
 	return ""
 }
 
-// Collection "commands" holds, by session id, the commands a session's
+// Collection "agent-commands" holds, by session id, the commands a session's
 // agent offers in it, as the agent last reported them; a session without
 // an entry offers its agent's. It is rebuilt as sessions run.
 type SessionCommands struct {
@@ -8256,7 +8256,7 @@ func (x *StartChoice) GetPrompt() string {
 	return ""
 }
 
-// Collection "start_settings" holds, under id "start", how this Node
+// Collection "start-settings" holds, under id "start", how this Node
 // starts the sessions agents ask for. Command "start.settings" replaces it.
 type StartSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

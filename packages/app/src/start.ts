@@ -4,7 +4,7 @@ import { type StartSettings, StartSettingsSchema } from "./gen/vandra/app/v1/app
 
 // START_SETTINGS holds, under START_SETTINGS_ID, how a Node starts the
 // sessions agents ask for.
-export const START_SETTINGS = "start_settings";
+export const START_SETTINGS = "start-settings";
 export const START_SETTINGS_ID = "start";
 
 export const decodeStartSettings = (data: Uint8Array): StartSettings =>

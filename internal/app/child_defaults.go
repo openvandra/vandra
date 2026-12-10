@@ -17,9 +17,9 @@ import (
 // Network's setting, shared by its Nodes, and each project's override,
 // kept on its Node.
 const (
-	childDefaults   = "child_defaults"
+	childDefaults   = "child-defaults"
 	childDefaultsID = "network"
-	projectDefaults = "project_child_defaults"
+	projectDefaults = "project-child-defaults"
 	// projectDefaultsCount keeps the number of rows in projectDefaults, in
 	// its row projectCountID, so the limit holds without reading them.
 	projectDefaultsCount = "project-child-defaults-count"

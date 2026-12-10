@@ -16,11 +16,11 @@ export { ChildDefaultsSchema } from "./gen/vandra/app/v1/child_defaults_pb.ts";
 
 // CHILD_DEFAULTS holds, under CHILD_DEFAULTS_ID, what sessions agents
 // start run where the call leaves it out, as the Network's Nodes share it.
-export const CHILD_DEFAULTS = "child_defaults";
+export const CHILD_DEFAULTS = "child-defaults";
 export const CHILD_DEFAULTS_ID = "network";
 // PROJECT_CHILD_DEFAULTS holds a project's override, by its path, on the
 // project's Node.
-export const PROJECT_CHILD_DEFAULTS = "project_child_defaults";
+export const PROJECT_CHILD_DEFAULTS = "project-child-defaults";
 
 export type ChildDefaultsInit = MessageInitShape<typeof ChildDefaultsSchema>;
 

@@ -9,7 +9,7 @@ import {
 
 export type { RouterInfo, RouterSettings } from "./gen/vandra/app/v1/router_pb.ts";
 export const ROUTERS = "routers";
-export const ROUTER_SETTINGS = "router_settings";
+export const ROUTER_SETTINGS = "router-settings";
 export const decodeRouter = (data: Uint8Array) => fromBinary(RouterInfoSchema, data);
 export const decodeRouterSettings = (data: Uint8Array) => fromBinary(RouterSettingsSchema, data);
 export function saveRouter(client: Pick<Remote, "command">, router: string) {

@@ -42,7 +42,7 @@ export const RouterInfoSchema: GenMessage<RouterInfo> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_router, 0);
 
 /**
- * Collection "router_settings", row "network", is shared by Network Nodes.
+ * Collection "router-settings", row "network", is shared by Network Nodes.
  *
  * @generated from message vandra.app.v1.RouterSettings
  */

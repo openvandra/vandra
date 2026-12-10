@@ -14,7 +14,7 @@ import (
 )
 
 const routersName = "routers"
-const routerSettingsName = "router_settings"
+const routerSettingsName = "router-settings"
 
 func cleanRouter(id string) error {
 	if id != "" && !router.ValidID(id) {

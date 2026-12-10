@@ -16,7 +16,7 @@ import (
 const (
 	// startSettings holds, under startSettingsID, how this Node starts
 	// the sessions agents ask for.
-	startSettings   = "start_settings"
+	startSettings   = "start-settings"
 	startSettingsID = "start"
 
 	// The options a StartRequest is answered with.

@@ -32,7 +32,7 @@ const (
 	usage            = "usage"
 	usageHours       = "usage-hours"
 	limits           = "limits"
-	commands         = "commands"
+	commands         = "agent-commands"
 	devicesName      = "devices"
 	pairings         = "pairings"
 	httpsName        = "https"
@@ -45,7 +45,18 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants}
+var Volatile = []string{livePrefix, loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
+
+// publicPersistent are the durable collections clients may read; any
+// other persistent collection stays local to the Node (state.NoPeers).
+var publicPersistent = []string{
+	sessions, turnsPrefix, queuePrefix, reviews, projects,
+	agentConfigs, agentOperations, providers, limits,
+	routerSettingsName, childDefaults, projectDefaults, startSettings,
+	voiceName, antigravity, exits, exitOffers,
+	shares, shared, audit, pricesName, scratchCollection,
+	modelCallsPrefix, prepares,
+}
 
 func transcript(session string) string { return transcriptPrefix + session }
 func live(session string) string       { return livePrefix + session }
@@ -879,14 +890,21 @@ func (a *App) Register(srv *state.State) error {
 // sees ciphertext lengths learns something, as HTTPS with gzip does.
 var compressed = []string{sessions, history, usage, usageHours, projects}
 
-// Collections declares the Node's state collections: everything is durable
-// and reaches this Node's own devices, but the runtime collections live in
-// memory, and the share/ prefix is the guests' view, served by the App.
+// Collections declares the Node's state collections: durable internal
+// collections stay private (NoPeers), public durable and runtime
+// collections reach this Node's own devices (Members), and the share/
+// prefix is the guests' view, served by the App.
 func (a *App) Collections() []state.Collection {
 	cols := []state.Collection{
-		{Name: "", Prefix: true, Mode: state.Owned, Storage: state.Persistent, Access: state.Members},
+		{Name: "", Prefix: true, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers},
 		{Name: "share/", Prefix: true, Mode: state.Owned, Storage: state.Live, Access: state.Guests, View: a},
-		{Name: terminalPrompts, Mode: state.Owned, Storage: state.Persistent, Access: state.NoPeers},
+	}
+	for _, name := range publicPersistent {
+		c := state.Collection{Name: name, Mode: state.Owned, Storage: state.Persistent, Access: state.Members}
+		if strings.HasSuffix(name, "/") {
+			c.Prefix = true
+		}
+		cols = append(cols, c)
 	}
 	for _, name := range Volatile {
 		c := state.Collection{Name: name, Mode: state.Owned, Storage: state.Live, Access: state.Members}

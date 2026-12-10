@@ -111,7 +111,7 @@ export const DefaultModelSchema: GenMessage<DefaultModel> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_child_defaults, 2);
 
 /**
- * Collection "child_defaults" holds the Network's setting under id
+ * Collection "child-defaults" holds the Network's setting under id
  * "network", once a device set it.
  *
  * Command "child_defaults.save" sets it, for every Node of the Network.
@@ -135,7 +135,7 @@ export const SaveChildDefaultsSchema: GenMessage<SaveChildDefaults> = /*@__PURE_
   messageDesc(file_vandra_app_v1_child_defaults, 3);
 
 /**
- * Collection "project_child_defaults" holds a project's override, by the
+ * Collection "project-child-defaults" holds a project's override, by the
  * project's path, where it sets any part.
  *
  * Command "project.child_defaults" sets a project's override; one setting

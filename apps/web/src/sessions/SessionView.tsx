@@ -3,9 +3,9 @@ import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { NodeIdentity, SessionUsage as SessionUsageRow } from "@vandra/app";
 import {
+  AGENT_COMMANDS,
   type Agent,
   type AppCommands,
-  COMMANDS,
   decodeItem,
   decodeSessionCommands,
   earlierCount,
@@ -219,7 +219,7 @@ export function SessionView({
   ownKey = "",
 }: Props) {
   const router = useSessionRouter(client, session, (agent?.providerDialects.length ?? 0) > 0);
-  const commandRows = useCollection(client, COMMANDS, nodeKey);
+  const commandRows = useCollection(client, AGENT_COMMANDS, nodeKey);
   const now = useMinute();
   const temporary = useOwnTemporary(client, ownKey, now);
   const welcome = useHandoffWelcome();

@@ -205,7 +205,7 @@ func (x *DefaultModel) GetModel() string {
 	return ""
 }
 
-// Collection "child_defaults" holds the Network's setting under id
+// Collection "child-defaults" holds the Network's setting under id
 // "network", once a device set it.
 //
 // Command "child_defaults.save" sets it, for every Node of the Network.
@@ -255,7 +255,7 @@ func (x *SaveChildDefaults) GetDefaults() *ChildDefaults {
 	return nil
 }
 
-// Collection "project_child_defaults" holds a project's override, by the
+// Collection "project-child-defaults" holds a project's override, by the
 // project's path, where it sets any part.
 //
 // Command "project.child_defaults" sets a project's override; one setting

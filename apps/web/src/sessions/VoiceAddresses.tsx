@@ -1,6 +1,6 @@
 import { Cancel01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { decodeVoiceReach, VOICE_REACH, type Voice } from "@vandra/app";
+import { decodeVoiceReach, VOICE_ROUTES, type Voice } from "@vandra/app";
 import { useMemo } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
@@ -74,9 +74,9 @@ export function VoiceAddresses({
 export function VoiceMachines({ nodes, held }: { nodes: NodeClient[]; held: Voice }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: The clients themselves, not the array holding them.
   const clients = useMemo(() => nodes.map((n) => n.client), [...nodes.map((n) => n.client)]);
-  const rows = useCollections(clients, VOICE_REACH);
+  const rows = useCollections(clients, VOICE_ROUTES);
   const reaches = nodes.map((_, i) => {
-    const row = rows[i]?.find((r) => r.id === VOICE_REACH);
+    const row = rows[i]?.find((r) => r.id === VOICE_ROUTES);
     return row && decodeVoiceReach(row.data);
   });
   return (

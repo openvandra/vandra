@@ -33,9 +33,9 @@ export type VoiceSetting = MessageInitShape<typeof SaveVoiceSchema>;
 
 export const decodeVoice = (data: Uint8Array): Voice => fromBinary(VoiceSchema, data);
 
-// VOICE_REACH is the collection of how a Node reaches the engine: one
-// entity, id VOICE_REACH, while an engine is set.
-export const VOICE_REACH = "voice.reach";
+// VOICE_ROUTES is the collection of how a Node reaches the engine: one
+// entity, id VOICE_ROUTES, while an engine is set.
+export const VOICE_ROUTES = "voice-routes";
 
 export const decodeVoiceReach = (data: Uint8Array): VoiceReach =>
   fromBinary(VoiceReachSchema, data);

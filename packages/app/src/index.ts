@@ -185,7 +185,7 @@ export const REQUESTS = "requests";
 export const HISTORY = "history";
 export const USAGE = "usage";
 export const USAGE_HOURS = "usage-hours";
-export const COMMANDS = "commands";
+export const AGENT_COMMANDS = "agent-commands";
 export const DEVICES = "devices";
 export const PAIRINGS = "pairings";
 // CONNECTIONS holds how a Node is connected now: to each device and Node by
