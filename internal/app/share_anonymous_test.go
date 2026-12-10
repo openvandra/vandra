@@ -67,7 +67,7 @@ func TestAnonymousShareAuthority(t *testing.T) {
 	if _, _, ok := f.App.Admit(c.id, p.Grantee()); ok {
 		t.Fatal("revoked key admitted")
 	}
-	refused(t, "forbidden", f.command(p, "share.send", &apppb.SendMessage{Text: "revoked"}))
+	refused(t, "forbidden", f.command(p, "session.send", &apppb.SendMessage{Text: "revoked"}))
 	must(t, f.App.GuestDisconnected(f.ctx, p, "direct"))
 	if len(f.tokens.closed) != 1 || f.tokens.closed[0] != c.id {
 		t.Fatal("anonymous share not closed")
@@ -89,13 +89,13 @@ func TestAnonymousShareAuthority(t *testing.T) {
 func TestAnonymousLevelsReviewAndPermission(t *testing.T) {
 	f := sharing(t)
 	_, view := f.anonymousInvite(t, whole(apppb.ShareLevel_SHARE_LEVEL_VIEW))
-	refused(t, "forbidden", f.command(view, "share.send", &apppb.SendMessage{Text: "view"}))
-	refused(t, "forbidden", f.command(view, "share.permission", &apppb.SetPermission{Level: "full"}))
+	refused(t, "forbidden", f.command(view, "session.send", &apppb.SendMessage{Text: "view"}))
+	refused(t, "forbidden", f.command(view, "session.update", &apppb.UpdateSession{Permission: proto.String("full")}))
 	q := whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE)
 	q.Review = true
 	_, message := f.anonymousInvite(t, q)
-	must(t, f.command(message, "share.send", &apppb.SendMessage{Text: "held"}))
-	refused(t, "forbidden", f.command(message, "share.permission", &apppb.SetPermission{Level: "full"}))
+	must(t, f.command(message, "session.send", &apppb.SendMessage{Text: "held"}))
+	refused(t, "forbidden", f.command(message, "session.update", &apppb.UpdateSession{Permission: proto.String("full")}))
 	var s apppb.Session
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	if f.starting(t).GetText() != "" || len(f.queue(t)) != 0 {
@@ -113,21 +113,21 @@ func TestAnonymousLevelsReviewAndPermission(t *testing.T) {
 		q.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
 		_, p := f.anonymousInvite(t, q)
 		if level == apppb.ShareLevel_SHARE_LEVEL_APPROVE {
-			refused(t, "forbidden", f.command(p, "share.permission", &apppb.SetPermission{Level: "full"}))
+			refused(t, "forbidden", f.command(p, "session.update", &apppb.UpdateSession{Permission: proto.String("full")}))
 		} else {
 			models, err := f.agent.Models(f.ctx)
 			must(t, err)
 			f.ConfigureAgent(f.agent, models)
 			for _, permission := range []string{"ask", "full"} {
 				must(t, f.Get(f.ctx, "sessions", sessionID, &s))
-				must(t, f.command(p, "share.permission", &apppb.SetPermission{Level: permission, Revision: s.GetPermissionRevision()}))
+				must(t, f.command(p, "session.update", &apppb.UpdateSession{Permission: proto.String(permission), PermissionRevision: proto.Int64(s.GetPermissionRevision())}))
 			}
 			must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 			if s.GetPermission() != "full" {
 				t.Fatal("MANAGE permission change was capped")
 			}
 			// Approving for the session is only the Network's own.
-			refused(t, "forbidden", f.command(p, "share.permission", &apppb.SetPermission{Level: "dangerous", Revision: s.GetPermissionRevision()}))
+			refused(t, "forbidden", f.command(p, "session.update", &apppb.UpdateSession{Permission: proto.String("dangerous"), PermissionRevision: proto.Int64(s.GetPermissionRevision())}))
 		}
 		q.ExpiresMs = time.Now().Add(8 * 24 * time.Hour).UnixMilli()
 		_, err := f.Query(f.ctx, member, "share.invite", q)
@@ -138,8 +138,8 @@ func TestAnonymousLevelsReviewAndPermission(t *testing.T) {
 func TestAnonymousQueuedTurnAndRequestAttribution(t *testing.T) {
 	f := sharing(t)
 	_, p := f.anonymousInvite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "ask synthetic"}))
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "queued"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "ask synthetic"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "queued"}))
 	var s apppb.Session
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	if len(f.queue(t)) != 1 {

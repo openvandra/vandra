@@ -6,7 +6,6 @@ import {
   ReachSchema,
   RequestSchema,
   SendMessageSchema,
-  ShareCommandSchema,
   ShareLevel,
 } from "@vandra/app";
 import { expect, test, vi } from "vitest";
@@ -19,7 +18,6 @@ import {
   guestQueries,
   ownsGuest,
   verifiedInvite,
-  wrapShareCommand,
 } from "./guestModel.ts";
 import { bytes, inviteFixture, now } from "./guestTestFixture.ts";
 
@@ -124,7 +122,7 @@ test("paths prefer direct before relays and leave out what is no WebSocket", () 
   ]);
 });
 
-test("guest commands preserve the inner payload, constrain names, and use the share namespace", async () => {
+test("guest commands send canonical names and unwrapped payloads constrained by level", async () => {
   const command = vi.fn().mockResolvedValue({ accepted: true });
   const query = vi.fn().mockResolvedValue(new Uint8Array());
   const writeBlob = vi.fn().mockResolvedValue("uploaded");
@@ -133,10 +131,8 @@ test("guest commands preserve the inner payload, constrain names, and use the sh
   const commands = guestCommands(client, id, ShareLevel.MESSAGE);
   await commands.send("ignored-session", "Hello");
   const [name, payload] = command.mock.calls[0]!;
-  expect(name).toBe("share.send");
-  const wrapped = fromBinary(ShareCommandSchema, payload);
-  expect(wrapped.share).toEqual(id);
-  expect(fromBinary(SendMessageSchema, wrapped.command).text).toBe("Hello");
+  expect(name).toBe("session.send");
+  expect(fromBinary(SendMessageSchema, payload).text).toBe("Hello");
   expect(await commands.rename("ignored", "Denied")).toMatchObject({ accepted: false });
   expect(await commands.forkSession("new", "old", "at")).toMatchObject({ accepted: false });
   await commands.upload(new Blob([bytes(1)]));
@@ -148,11 +144,11 @@ test("guest commands preserve the inner payload, constrain names, and use the sh
     guestQueries(client, id, ShareLevel.APPROVE).query("file.find", bytes(2)),
   ).rejects.toThrow();
   await guestQueries(client, id, ShareLevel.MANAGE).query("file.find", bytes(2));
-  expect(query.mock.calls[0]![0]).toBe("share.files");
+  expect(query.mock.calls[0]![0]).toBe("file.find");
+  expect(query.mock.calls[0]![1]).toEqual(bytes(2));
   await expect(
     guestQueries(client, id, ShareLevel.MANAGE).query("file.list", bytes(2)),
   ).rejects.toThrow();
-  expect(() => wrapShareCommand(bytes(9), bytes(1))).toThrow();
 });
 
 test("anonymous ownership needs its share and Noise key, and never matches a Network identity", () => {

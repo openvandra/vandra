@@ -22,8 +22,8 @@ func TestGuestUploadsAreBoundedAndCannotBeGuessed(t *testing.T) {
 	must(t, err)
 	other := p
 	other.Key = keywire.Key{8}
-	refused(t, "forbidden", f.command(other, "share.send", &apppb.SendMessage{Text: "steal", Attachments: []*apppb.Attachment{{Blob: name, Name: "file.txt"}}}))
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "attached", Attachments: []*apppb.Attachment{{Blob: name, Name: "file.txt"}}}))
+	refused(t, "forbidden", f.command(other, "session.send", &apppb.SendMessage{Text: "steal", Attachments: []*apppb.Attachment{{Blob: name, Name: "file.txt"}}}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "attached", Attachments: []*apppb.Attachment{{Blob: name, Name: "file.txt"}}}))
 	for _, blob := range []string{prefix(p) + "/image/guessed", prefix(p) + "/subagent/" + sessionID + "/guessed", name, "image/" + sessionID + "/guessed"} {
 		_, _, err := f.ReadGuestBlob(f.ctx, p, blob)
 		refused(t, "forbidden", err)
@@ -126,9 +126,9 @@ func TestShareNodeAndReviewCapacityRefuseOverflow(t *testing.T) {
 	q := whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE)
 	q.Review = true
 	_, p := f.invite(t, q)
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: strings.Repeat("x", 64<<10)}))
-	refused(t, "busy", f.command(p, "share.send", &apppb.SendMessage{Text: strings.Repeat("x", 64<<10)}))
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "within the byte bound"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: strings.Repeat("x", 64<<10)}))
+	refused(t, "busy", f.command(p, "session.send", &apppb.SendMessage{Text: strings.Repeat("x", 64<<10)}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "within the byte bound"}))
 	if len(liveRows(f.rows(t, "reviews"))) != 2 {
 		t.Fatal("review overflow was kept")
 	}

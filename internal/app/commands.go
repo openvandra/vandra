@@ -411,7 +411,7 @@ func unbindNative(tx state.Tx, s *apppb.Session) error {
 // sendOwn sends for this Network's own devices, taking "/compact" alone
 // as "session.compact" for an agent that compacts through the Node, so it
 // queues as one. A guest's text stays a message: compacting is theirs only
-// with "share.compact".
+// with guest "session.compact".
 func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, m *apppb.SendMessage) error {
 	if m.GetSentId() != "" && !validID(m.GetSentId()) {
 		return invalid("sent_id must be 26 lowercase base32 characters")

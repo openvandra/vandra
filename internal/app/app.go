@@ -808,7 +808,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleChannel(bridgeChannel, a.serveRemoteBridge, state.Members|state.Nodes))
 	add(srv.HandleChannel(resumeChannel, a.resumeRemoteBridge, state.Members|state.Nodes))
 	add(srv.HandleQuery(searchQuery, searcher{a}, state.Members))
-	add(srv.HandleQuery(filesQuery, filer{a}, state.Members))
+	add(srv.HandleQuery(filesQuery, filer{a}, state.Members|state.Guests))
 	add(srv.Handle(inviteQuery, resultCommand(inviter{a}.Query), state.Members))
 	add(srv.Handle(handoffQuery, resultCommand(handoffOpener{a}.Query), state.Members))
 	add(srv.Handle(httpsQuery, resultCommand(httpsSetter{a}.Query), state.Members))
@@ -837,7 +837,7 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(dirsQuery, dirLister{a}, state.Members))
 	add(srv.HandleQuery(worktreesQuery, worktreeLister{}, state.Members))
 	add(srv.HandleQuery(branchQuery, branchReader{}, state.Members))
-	add(srv.HandleQuery(changesQuery, changeLister{a}, state.Members))
+	add(srv.HandleQuery(changesQuery, changeLister{a}, state.Members|state.Guests))
 	add(srv.Handle(addWorktreeQuery, resultCommand(worktreeAdder{a}.Query), state.Members))
 	add(srv.HandleQuery(enginesQuery, engineLister{a}, state.Members|state.Nodes))
 	add(srv.Handle(openQuery, resultCommand(opener{a}.Query), state.Members))
@@ -870,9 +870,16 @@ func (a *App) Register(srv *state.State) error {
 	add(srv.HandleQuery(buildQuery, buildTeller{a}, state.Nodes))
 	for name, h := range a.commands() {
 		access := state.Members
-		if name == "request.answer" {
-			// A guest answers its own requests; the handler tells the two apart.
+		if guestAllowedCommand(name) {
 			access |= state.Guests
+			memberHandler := h
+			cmdName := name
+			h = func(ctx context.Context, c state.Call) error {
+				if c.Peer.Role == keywire.RoleGuest {
+					return a.guestCommand(cmdName)(ctx, c)
+				}
+				return memberHandler(ctx, c)
+			}
 		}
 		add(srv.Handle(name, acted(h), access))
 	}

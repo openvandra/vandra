@@ -58,21 +58,20 @@ func manageCommands() []struct {
 		name    string
 		payload proto.Message
 	}{
-		{"share.model", &apppb.SetModel{SessionId: otherSessionID, Model: "claude-opus-5-5", Effort: "high"}},
-		{"share.model", &apppb.SetModel{SessionId: otherSessionID, Provider: providerID, Model: "configured-model"}},
-		{"share.permission", &apppb.SetPermission{SessionId: otherSessionID, Level: "ask"}},
-		{"share.rename", &apppb.RenameSession{SessionId: otherSessionID, Title: "Managed title"}},
-		{"share.reorderQueue", &apppb.ReorderQueue{SessionId: otherSessionID, Ids: []int64{2, 1}}},
-		{"share.editQueued", &apppb.EditQueued{SessionId: otherSessionID, Id: 1, Text: "edited by manager"}},
-		{"share.unqueue", &apppb.Unqueue{SessionId: otherSessionID, Id: 2}},
-		{"share.compact", &apppb.CompactSession{SessionId: otherSessionID}},
-		{"share.archive", &apppb.ArchiveSession{SessionId: otherSessionID}},
+		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Provider: proto.String(""), Model: proto.String("claude-opus-5-5"), Effort: proto.String("high")}},
+		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Provider: proto.String(providerID), Model: proto.String("configured-model"), Effort: proto.String("")}},
+		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Permission: proto.String("ask")}},
+		{"session.update", &apppb.UpdateSession{SessionId: otherSessionID, Title: proto.String("Managed title")}},
+		{"queue.reorder", &apppb.ReorderQueue{SessionId: otherSessionID, Ids: []int64{2, 1}}},
+		{"queue.edit", &apppb.EditQueued{SessionId: otherSessionID, Id: 1, Text: "edited by manager"}},
+		{"queue.remove", &apppb.Unqueue{SessionId: otherSessionID, Id: 2}},
+		{"session.compact", &apppb.CompactSession{SessionId: otherSessionID}},
+		{"session.archive", &apppb.ArchiveSession{SessionId: otherSessionID}},
 	}
 }
 
 func (f shareFixture) query(peer keywire.Peer, name string, m proto.Message) ([]byte, error) {
-	payload, _ := proto.Marshal(m)
-	return f.Query(f.ctx, peer, name, &apppb.ShareCommand{Share: peer.Guest.Share[:], Command: payload})
+	return f.Query(f.ctx, peer, name, m)
 }
 
 func TestManageCommandsAffectOnlyTheirShareSession(t *testing.T) {
@@ -81,46 +80,44 @@ func TestManageCommandsAffectOnlyTheirShareSession(t *testing.T) {
 	must(t, f.Get(f.ctx, "sessions", otherSessionID, before))
 	reasons := map[string]bool{}
 	for _, command := range manageCommands() {
-		if command.name == "share.compact" {
+		if command.name == "session.compact" {
 			// Leave no queued work for the completed compaction to start.
-			must(t, f.command(p, "share.unqueue", &apppb.Unqueue{Id: 1}))
+			must(t, f.command(p, "queue.remove", &apppb.Unqueue{Id: 1}))
 		}
 		must(t, f.command(p, command.name, command.payload))
 		s := &apppb.Session{}
 		must(t, f.Get(f.ctx, "sessions", sessionID, s))
 		switch command.name {
-		case "share.model":
-			q := command.payload.(*apppb.SetModel)
-			if s.GetProvider() != q.GetProvider() || s.GetModel() != q.GetModel() || s.GetEffort() != q.GetEffort() {
+		case "session.update":
+			q := command.payload.(*apppb.UpdateSession)
+			if q.Model != nil && (s.GetProvider() != q.GetProvider() || s.GetModel() != q.GetModel() || s.GetEffort() != q.GetEffort()) {
 				t.Fatal("model did not change")
 			}
-		case "share.permission":
-			if s.GetPermission() != "ask" || s.GetPermissionRevision() != 1 {
+			if q.Permission != nil && (s.GetPermission() != "ask" || s.GetPermissionRevision() != 1) {
 				t.Fatal("permission did not change")
 			}
-		case "share.rename":
-			if s.GetTitle() != "Managed title" {
+			if q.Title != nil && s.GetTitle() != "Managed title" {
 				t.Fatal("title did not change")
 			}
-		case "share.reorderQueue":
+		case "queue.reorder":
 			if f.queue(t)[0].GetId() != 2 {
 				t.Fatal("queue not reordered")
 			}
-		case "share.editQueued":
+		case "queue.edit":
 			if f.queue(t)[1].GetText() != "edited by manager" {
 				t.Fatal("owner queue not editable")
 			}
-		case "share.unqueue":
+		case "queue.remove":
 			if len(f.queue(t)) != 1 || f.queue(t)[0].GetId() != 1 {
 				t.Fatal("foreign queue not removed")
 			}
-		case "share.compact":
+		case "session.compact":
 			if f.starting(t).GetCommand().GetCompact() == nil {
 				t.Fatal("compaction not scheduled")
 			}
 			must(t, f.Step(f.ctx, sessionID))
 			f.Wait()
-		case "share.archive":
+		case "session.archive":
 			if !s.GetUnlisted() {
 				t.Fatal("session not closed")
 			}
@@ -162,7 +159,7 @@ func TestManageOperationsAreForbiddenBelowManage(t *testing.T) {
 		for _, query := range []struct {
 			name    string
 			payload proto.Message
-		}{{"share.files", &apppb.FindFiles{}}, {"share.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED}}} {
+		}{{"file.find", &apppb.FindFiles{}}, {"git.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED}}} {
 			_, err := f.query(p, query.name, query.payload)
 			refused(t, "forbidden", err)
 		}

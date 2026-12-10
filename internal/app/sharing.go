@@ -38,15 +38,19 @@ type ShareReach struct {
 	Endpoints, Relays []string
 }
 
+func guestAllowedCommand(name string) bool {
+	switch name {
+	case "session.send", "session.update", "session.compact", "session.archive",
+		"queue.remove", "queue.edit", "queue.reorder", "turn.cancel", "request.answer":
+		return true
+	}
+	return false
+}
+
 func (a *App) registerSharing(add func(error)) {
 	for _, name := range []string{"share.invite", "share.revoke", "share.join", "share.leave"} {
 		add(a.srv.Handle(name, resultCommand(shareQuery{a, name}.Query), state.Members))
 	}
-	for _, name := range []string{"share.send", "share.unqueue", "share.editQueued", "share.cancel", "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue"} {
-		add(a.srv.Handle(name, acted(a.guestCommand(name)), state.Guests))
-	}
-	add(a.srv.HandleQuery("share.files", manageQuery{a, "share.files"}, state.Guests))
-	add(a.srv.HandleQuery("share.changes", manageQuery{a, "share.changes"}, state.Guests))
 	// The guests' view of the share/ prefix collections is declared in
 	// Collections; its logs, blobs and blob writes are served here, for
 	// guests alone (the sources read each peer's own view).

@@ -1,6 +1,6 @@
 import { TokenKind, verifyToken } from "@bowl42/keywire";
 import type { Remote } from "@bowl42/keywire/state";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary } from "@bufbuild/protobuf";
 import {
   AppCommands,
   DOMAIN,
@@ -9,16 +9,11 @@ import {
   GrantSchema,
   type Guest,
   type Reach,
-  RenameSessionSchema,
   type Request,
   SessionSchema,
   SessionState,
-  SetModelSchema,
-  SetPermissionSchema,
-  ShareCommandSchema,
   type SharedSession,
   ShareLevel,
-  UpdateSessionSchema,
 } from "@vandra/app";
 
 export const sameKey = (a: Uint8Array, b: Uint8Array) =>
@@ -104,73 +99,34 @@ export function canAnswerGuest(level: ShareLevel, request: Request, own: boolean
 export const canStopGuest = (level: ShareLevel, own: boolean) =>
   guestActions(level).stop === "all" || (guestActions(level).stop === "own" && own);
 
-export function wrapShareCommand(id: Uint8Array, command: Uint8Array) {
-  if (id.length !== 16) throw new Error("Invalid share ID");
-  return toBinary(ShareCommandSchema, create(ShareCommandSchema, { share: id, command }));
-}
-
-const commands: Record<string, string> = {
-  "session.send": "share.send",
-  "queue.remove": "share.unqueue",
-  "queue.edit": "share.editQueued",
-  "turn.cancel": "share.cancel",
-  "request.answer": "request.answer",
-  "session.compact": "share.compact",
-  "session.archive": "share.archive",
-  "queue.reorder": "share.reorderQueue",
-};
-const manage = new Set([
-  "share.model",
-  "share.permission",
-  "share.rename",
-  "share.compact",
-  "share.archive",
-  "share.reorderQueue",
+const allowedCommands = new Set([
+  "session.send",
+  "queue.remove",
+  "queue.edit",
+  "turn.cancel",
+  "request.answer",
+  "session.update",
+  "session.compact",
+  "session.archive",
+  "queue.reorder",
+]);
+const manageCommands = new Set([
+  "session.update",
+  "session.compact",
+  "session.archive",
+  "queue.reorder",
 ]);
 
 export function guestCommands(client: Remote, id: Uint8Array, level: ShareLevel) {
   return new AppCommands({
     command: (name, payload = new Uint8Array()) => {
-      let mapped = commands[name];
-      let inner = payload;
-      if (name === "session.update") {
-        const u = fromBinary(UpdateSessionSchema, payload);
-        if (u.title !== undefined) {
-          mapped = "share.rename";
-          inner = toBinary(
-            RenameSessionSchema,
-            create(RenameSessionSchema, { sessionId: u.sessionId, title: u.title }),
-          );
-        } else if (u.permission !== undefined) {
-          mapped = "share.permission";
-          inner = toBinary(
-            SetPermissionSchema,
-            create(SetPermissionSchema, {
-              sessionId: u.sessionId,
-              level: u.permission,
-              revision: u.permissionRevision ?? 0n,
-            }),
-          );
-        } else {
-          mapped = "share.model";
-          inner = toBinary(
-            SetModelSchema,
-            create(SetModelSchema, {
-              sessionId: u.sessionId,
-              provider: u.provider ?? "",
-              model: u.model ?? "",
-              effort: u.effort ?? "",
-            }),
-          );
-        }
-      }
       if (
-        !mapped ||
+        !allowedCommands.has(name) ||
         !guestActions(level).send ||
-        (manage.has(mapped) && !guestActions(level).manage)
+        (manageCommands.has(name) && !guestActions(level).manage)
       )
         return Promise.resolve({ accepted: false, code: "forbidden", message: "" });
-      return client.command(mapped, wrapShareCommand(id, inner));
+      return client.command(name, payload);
     },
     writeBlob: (_, data) =>
       guestActions(level).send
@@ -181,16 +137,14 @@ export function guestCommands(client: Remote, id: Uint8Array, level: ShareLevel)
 
 export function guestQueries(
   client: Remote,
-  id: Uint8Array,
+  _id: Uint8Array,
   level: ShareLevel,
 ): Pick<Remote, "query"> {
   return {
     query: (name, payload) => {
-      const mapped =
-        name === "file.find" ? "share.files" : name === "git.changes" ? "share.changes" : "";
-      if (!guestActions(level).manage || !mapped)
+      if (!guestActions(level).manage || (name !== "file.find" && name !== "git.changes"))
         return Promise.reject(new Error("Forbidden guest query"));
-      return client.query(mapped, wrapShareCommand(id, payload));
+      return client.query(name, payload);
     },
   };
 }

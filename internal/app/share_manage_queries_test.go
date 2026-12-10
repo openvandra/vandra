@@ -44,7 +44,7 @@ func TestManageQueriesStayInsideSessionDirectory(t *testing.T) {
 	must(t, f.Get(f.ctx, "sessions", sessionID, s))
 	s.Cwd = cwd
 	must(t, f.Put(f.ctx, "sessions", sessionID, s))
-	data, err := f.query(p, "share.files", &apppb.FindFiles{SessionId: otherSessionID})
+	data, err := f.query(p, "file.find", &apppb.FindFiles{SessionId: otherSessionID})
 	must(t, err)
 	files := &apppb.FoundFiles{}
 	must(t, proto.Unmarshal(data, files))
@@ -57,7 +57,7 @@ func TestManageQueriesStayInsideSessionDirectory(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"", "shared/visible.txt"} {
-		data, err := f.query(p, "share.changes", &apppb.ListChanges{SessionId: otherSessionID, Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: path})
+		data, err := f.query(p, "git.changes", &apppb.ListChanges{SessionId: otherSessionID, Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: path})
 		must(t, err)
 		changes := &apppb.Changes{}
 		must(t, proto.Unmarshal(data, changes))
@@ -74,7 +74,7 @@ func TestManageQueriesStayInsideSessionDirectory(t *testing.T) {
 		}
 	}
 	must(t, os.Symlink("visible.txt", filepath.Join(cwd, "inside-link")))
-	_, err = f.query(p, "share.files", &apppb.FindFiles{Text: "inside-link"})
+	_, err = f.query(p, "file.find", &apppb.FindFiles{Text: "inside-link"})
 	must(t, err)
 }
 
@@ -89,21 +89,21 @@ func TestManageQueriesRefuseLexicalAndSymlinkEscapes(t *testing.T) {
 	must(t, os.Symlink(filepath.Join(top, "private.txt"), filepath.Join(cwd, "out.txt")))
 	for _, path := range []string{"../private.txt", "sub/../../private.txt", filepath.Join(top, "private.txt"), "escape/private.txt", "escape/missing.txt", "out.txt"} {
 		for _, q := range []*apppb.FindFiles{{Cwd: path}, {Text: path}} {
-			_, err := f.query(p, "share.files", q)
+			_, err := f.query(p, "file.find", q)
 			refused(t, "forbidden", err)
 		}
-		_, err := f.query(p, "share.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: path})
+		_, err := f.query(p, "git.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: path})
 		refused(t, "forbidden", err)
 		if !filepath.IsAbs(path) && !strings.Contains(path, "..") {
-			_, err := f.query(p, "share.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: "shared/" + path})
+			_, err := f.query(p, "git.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: "shared/" + path})
 			refused(t, "forbidden", err)
 		}
 	}
 	// Results are checked too: a broad query cannot reveal an escaping link.
-	_, err := f.query(p, "share.files", &apppb.FindFiles{})
+	_, err := f.query(p, "file.find", &apppb.FindFiles{})
 	refused(t, "forbidden", err)
-	_, err = f.query(p, "share.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED})
+	_, err = f.query(p, "git.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED})
 	refused(t, "forbidden", err)
-	_, err = f.query(p, "share.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: "shared/visible.txt"})
+	_, err = f.query(p, "git.changes", &apppb.ListChanges{Scope: apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, Path: "shared/visible.txt"})
 	must(t, err)
 }

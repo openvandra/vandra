@@ -29,14 +29,14 @@ func TestGuestNamespaceLevelsAndQueueOwnership(t *testing.T) {
 		name string
 		m    proto.Message
 	}{
-		{"share.send", &apppb.SendMessage{Text: "hello"}}, {"share.cancel", &apppb.CancelTurn{}}, {"share.unqueue", &apppb.Unqueue{Id: 1}}, {"share.editQueued", &apppb.EditQueued{Id: 1, Text: "x"}}, {"request.answer", &apppb.AnswerRequest{}},
+		{"session.send", &apppb.SendMessage{Text: "hello"}}, {"turn.cancel", &apppb.CancelTurn{}}, {"queue.remove", &apppb.Unqueue{Id: 1}}, {"queue.edit", &apppb.EditQueued{Id: 1, Text: "x"}}, {"request.answer", &apppb.AnswerRequest{}},
 	} {
 		refused(t, "forbidden", f.command(view, command.name, command.m))
 	}
 	_, err = f.GuestBlobSink(f.ctx, view, prefix(view)+"/upload")
 	refused(t, "forbidden", err)
-	must(t, f.command(message, "share.send", &apppb.SendMessage{Text: "first"}))
-	must(t, f.command(message, "share.send", &apppb.SendMessage{Text: "second"}))
+	must(t, f.command(message, "session.send", &apppb.SendMessage{Text: "first"}))
+	must(t, f.command(message, "session.send", &apppb.SendMessage{Text: "second"}))
 	var s apppb.Session
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	if len(f.queue(t)) != 1 || f.queue(t)[0].GetGuest() == nil {
@@ -45,13 +45,13 @@ func TestGuestNamespaceLevelsAndQueueOwnership(t *testing.T) {
 	queued := f.queue(t)[0].GetId()
 	other := message
 	other.Key = keywire.Key{8}
-	refused(t, "forbidden", f.command(other, "share.editQueued", &apppb.EditQueued{Id: queued, Text: "stolen"}))
-	refused(t, "forbidden", f.command(other, "share.unqueue", &apppb.Unqueue{Id: queued}))
-	refused(t, "forbidden", f.command(other, "share.cancel", &apppb.CancelTurn{}))
-	refused(t, "forbidden", f.command(other, "share.send", &apppb.SendMessage{Text: "steer", Steer: true}))
-	must(t, f.command(message, "share.editQueued", &apppb.EditQueued{Id: queued, Text: "edited"}))
-	must(t, f.command(message, "share.unqueue", &apppb.Unqueue{Id: queued}))
-	must(t, f.command(message, "share.cancel", &apppb.CancelTurn{}))
+	refused(t, "forbidden", f.command(other, "queue.edit", &apppb.EditQueued{Id: queued, Text: "stolen"}))
+	refused(t, "forbidden", f.command(other, "queue.remove", &apppb.Unqueue{Id: queued}))
+	refused(t, "forbidden", f.command(other, "turn.cancel", &apppb.CancelTurn{}))
+	refused(t, "forbidden", f.command(other, "session.send", &apppb.SendMessage{Text: "steer", Steer: true}))
+	must(t, f.command(message, "queue.edit", &apppb.EditQueued{Id: queued, Text: "edited"}))
+	must(t, f.command(message, "queue.remove", &apppb.Unqueue{Id: queued}))
+	must(t, f.command(message, "turn.cancel", &apppb.CancelTurn{}))
 }
 
 func TestGuestReviewHoldsAllowsAndPermanentlyDrops(t *testing.T) {
@@ -59,7 +59,7 @@ func TestGuestReviewHoldsAllowsAndPermanentlyDrops(t *testing.T) {
 	q := whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE)
 	q.Review = true
 	_, p := f.invite(t, q)
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "held"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "held"}))
 	var s apppb.Session
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	if f.starting(t).GetText() != "" || len(f.queue(t)) != 0 {
@@ -90,7 +90,7 @@ func TestGuestReviewHoldsAllowsAndPermanentlyDrops(t *testing.T) {
 	if f.starting(t).GetText() != "" {
 		t.Fatal("refused review reached agent")
 	}
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "allowed"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "allowed"}))
 	rows = liveRows(f.rows(t, "reviews"))
 	must(t, f.Command(f.ctx, member, "request.answer", &apppb.AnswerRequest{RequestId: rows[0].ID, Allow: true}))
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
@@ -151,7 +151,7 @@ func TestGuestTurnUsesAskingLevelAndKeepsProvenance(t *testing.T) {
 	_, p := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "ask synthetic"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "ask synthetic"}))
 	must(t, f.Step(ctx, sessionID))
 	var request *apppb.Request
 	deadline := time.Now().Add(5 * time.Second)
@@ -189,8 +189,8 @@ func TestGuestTurnUsesAskingLevelAndKeepsProvenance(t *testing.T) {
 func TestGuestQueuesRetainProvenanceWhenPromoted(t *testing.T) {
 	f := sharing(t)
 	_, p := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "first"}))
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "ask second"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "first"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "ask second"}))
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	must(t, f.Step(ctx, sessionID))
@@ -222,7 +222,7 @@ func TestGuestTurnCannotRunWithoutAskingLevel(t *testing.T) {
 	f := sharing(t)
 	_, p := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
 	f.NoAskingPermission()
-	refused(t, "unavailable", f.command(p, "share.send", &apppb.SendMessage{Text: "unsafe"}))
+	refused(t, "unavailable", f.command(p, "session.send", &apppb.SendMessage{Text: "unsafe"}))
 	var s apppb.Session
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	if f.starting(t).GetText() != "" || s.GetPermission() != "full" {
@@ -235,7 +235,7 @@ func TestGuestCannotReachOtherSessionsThroughNodeTools(t *testing.T) {
 	_, p := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
 	must(t, f.Put(f.ctx, "sessions", "bbbbbbbbbbbbbbbbbbbbbbbbba", &apppb.Session{Id: "bbbbbbbbbbbbbbbbbbbbbbbbba", Title: "Private title", Agent: "fake", Cwd: "/synthetic/private", State: apppb.SessionState_SESSION_STATE_IDLE}))
 	for _, call := range []string{"call session_list {}", `call session_read {"session":"vandra://networks/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/nodes/aaaaaaaaaaaaaaaaaaaaaaaaaa/sessions/bbbbbbbbbbbbbbbbbbbbbbbbba"}`} {
-		must(t, f.command(p, "share.send", &apppb.SendMessage{Text: call}))
+		must(t, f.command(p, "session.send", &apppb.SendMessage{Text: call}))
 		must(t, f.Step(f.ctx, sessionID))
 		f.Wait()
 	}
@@ -264,8 +264,8 @@ func TestApproveCanStopAnOwnNetworkTurnWhileMessageCannot(t *testing.T) {
 	q.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
 	_, approve := f.invite(t, q)
 	must(t, f.Command(f.ctx, member, "session.send", &apppb.SendMessage{SessionId: sessionID, Text: "own Network"}))
-	refused(t, "forbidden", f.command(message, "share.cancel", &apppb.CancelTurn{}))
-	must(t, f.command(approve, "share.cancel", &apppb.CancelTurn{}))
+	refused(t, "forbidden", f.command(message, "turn.cancel", &apppb.CancelTurn{}))
+	must(t, f.command(approve, "turn.cancel", &apppb.CancelTurn{}))
 }
 
 func TestEveryGuestLevelRefusesTheNeverListAndForeignEnvelope(t *testing.T) {
@@ -276,11 +276,12 @@ func TestEveryGuestLevelRefusesTheNeverListAndForeignEnvelope(t *testing.T) {
 			q.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
 		}
 		_, p := f.invite(t, q)
-		for _, name := range []string{"session.permission", "session.model", "session.effort", "session.provider", "session.rename", "session.archive", "session.compact", "session.stop", "session.start", "session.create", "session.fork", "project.add", "provider.save"} {
+		for _, name := range []string{"session.update", "session.archive", "session.compact", "process.stop", "process.start", "session.create", "session.unarchive", "project.add", "provider.save"} {
 			refused(t, "forbidden", f.command(p, name, &apppb.SendMessage{Text: "forbidden"}))
 		}
-		b, _ := proto.Marshal(&apppb.SendMessage{Text: "foreign"})
-		refused(t, "forbidden", f.Command(f.ctx, p, "share.send", &apppb.ShareCommand{Share: bytes.Repeat([]byte{10}, 16), Command: b}))
+		foreign := p
+		foreign.Guest = &keywire.GuestPeer{Share: [16]byte{10}, Network: p.Guest.Network, Grant: p.Guest.Grant}
+		refused(t, "forbidden", f.command(foreign, "session.send", &apppb.SendMessage{Text: "foreign"}))
 	}
 }
 
@@ -297,7 +298,7 @@ func TestInviteOnlyGuestNeverMatchesZeroNamespace(t *testing.T) {
 	refused(t, "forbidden", err)
 	_, err = f.GuestBlobSink(f.ctx, p, prefix(p)+"/upload")
 	refused(t, "forbidden", err)
-	refused(t, "forbidden", f.command(p, "share.send", &apppb.SendMessage{Text: "no share"}))
+	refused(t, "forbidden", f.command(p, "session.send", &apppb.SendMessage{Text: "no share"}))
 }
 
 // Sending a queued message now while another's turn runs steers that
@@ -313,15 +314,15 @@ func TestGuestSendsNowOnlyIntoATurnTheyMaySteer(t *testing.T) {
 	must(t, f.Get(f.ctx, "sessions", sessionID, &s))
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING
 	must(t, f.Put(f.ctx, "sessions", sessionID, &s))
-	must(t, f.command(message, "share.send", &apppb.SendMessage{Text: "mine"}))
+	must(t, f.command(message, "session.send", &apppb.SendMessage{Text: "mine"}))
 	mine := f.queue(t)[0].GetId()
-	refused(t, "forbidden", f.command(message, "share.send", &apppb.SendMessage{Text: "steer", Steer: true}))
-	refused(t, "forbidden", f.command(message, "share.unqueue", &apppb.Unqueue{Id: mine, Run: true}))
-	must(t, f.command(approve, "share.send", &apppb.SendMessage{Text: "theirs"}))
+	refused(t, "forbidden", f.command(message, "session.send", &apppb.SendMessage{Text: "steer", Steer: true}))
+	refused(t, "forbidden", f.command(message, "queue.remove", &apppb.Unqueue{Id: mine, Run: true}))
+	must(t, f.command(approve, "session.send", &apppb.SendMessage{Text: "theirs"}))
 	theirs := f.queue(t)[1].GetId()
-	must(t, f.command(approve, "share.unqueue", &apppb.Unqueue{Id: theirs, Run: true}))
+	must(t, f.command(approve, "queue.remove", &apppb.Unqueue{Id: theirs, Run: true}))
 	if q := f.queue(t); len(q) != 2 || q[0].GetId() != theirs {
 		t.Fatalf("queue %v", q)
 	}
-	must(t, f.command(message, "share.unqueue", &apppb.Unqueue{Id: mine}))
+	must(t, f.command(message, "queue.remove", &apppb.Unqueue{Id: mine}))
 }

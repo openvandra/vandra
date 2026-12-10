@@ -11,7 +11,7 @@ import (
 
 func manageName(name string) bool {
 	switch name {
-	case "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue":
+	case "session.update", "session.compact", "session.archive", "queue.reorder":
 		return true
 	}
 	return false
@@ -23,17 +23,13 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 	}
 	var m proto.Message
 	switch name {
-	case "share.model":
-		m = &apppb.SetModel{}
-	case "share.permission":
-		m = &apppb.SetPermission{}
-	case "share.rename":
-		m = &apppb.RenameSession{}
-	case "share.compact":
+	case "session.update":
+		m = &apppb.UpdateSession{}
+	case "session.compact":
 		m = &apppb.CompactSession{}
-	case "share.archive":
+	case "session.archive":
 		m = &apppb.ArchiveSession{}
-	case "share.reorderQueue":
+	case "queue.reorder":
 		m = &apppb.ReorderQueue{}
 	default:
 		return forbidden()
@@ -41,30 +37,20 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 	if proto.Unmarshal(c.Payload, m) != nil {
 		return invalid("malformed share command")
 	}
-	if p, ok := m.(*apppb.SetPermission); ok && p.GetLevel() == dangerous {
-		// Only this Network's own devices approve for the session.
-		return forbidden()
+	if u, ok := m.(*apppb.UpdateSession); ok {
+		if u.Permission != nil && u.GetPermission() == dangerous {
+			// Only this Network's own devices approve for the session.
+			return forbidden()
+		}
+		if u.Router != nil {
+			// Only this Network's own devices choose routers.
+			return forbidden()
+		}
 	}
 	forceSession(m, g.GetSession())
 	switch v := m.(type) {
-	case *apppb.SetModel:
-		return a.updateSessionCmd(c.Tx, c.Peer, &apppb.UpdateSession{
-			SessionId: v.GetSessionId(),
-			Provider:  proto.String(v.GetProvider()),
-			Model:     proto.String(v.GetModel()),
-			Effort:    proto.String(v.GetEffort()),
-		})
-	case *apppb.SetPermission:
-		return a.updateSessionCmd(c.Tx, c.Peer, &apppb.UpdateSession{
-			SessionId:          v.GetSessionId(),
-			Permission:         proto.String(v.GetLevel()),
-			PermissionRevision: proto.Int64(v.GetRevision()),
-		})
-	case *apppb.RenameSession:
-		return a.updateSessionCmd(c.Tx, c.Peer, &apppb.UpdateSession{
-			SessionId: v.GetSessionId(),
-			Title:     proto.String(v.GetTitle()),
-		})
+	case *apppb.UpdateSession:
+		return a.updateSessionCmd(c.Tx, c.Peer, v)
 	case *apppb.CompactSession:
 		return a.compactAs(c.Tx, v, guest, "", "")
 	case *apppb.ArchiveSession:

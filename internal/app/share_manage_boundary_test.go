@@ -39,7 +39,7 @@ func TestManageRequiresExpiryAndWholeScope(t *testing.T) {
 	for _, name := range []string{"share.fork", "session.create", "session.fork", "project.add", "project.remove", "provider.save", "provider.delete", "device.revoke", "network.rename", "share.invite"} {
 		refused(t, "forbidden", f.command(p, name, &apppb.SendMessage{SessionId: otherSessionID, Text: "forbidden"}))
 	}
-	for _, name := range []string{"dirs", "projects", "providers", "network.rename", "share.invite", "files", "changes"} {
+	for _, name := range []string{"file.list", "projects", "providers", "network.rename", "share.invite", "git.branch", "worktree.list"} {
 		_, err := f.Query(f.ctx, p, name, &apppb.FindFiles{})
 		refused(t, "forbidden", err)
 	}
@@ -50,7 +50,7 @@ func TestManageTurnKeepsAutomaticLevelAndCanApprove(t *testing.T) {
 	f.NoAskingPermission()
 	ctx, cancel := context.WithCancel(f.ctx)
 	t.Cleanup(func() { cancel(); f.Wait() })
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "ask synthetic"}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "ask synthetic"}))
 	must(t, f.Step(ctx, sessionID))
 	var request *apppb.Request
 	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); {
@@ -74,8 +74,8 @@ func TestManageTurnKeepsAutomaticLevelAndCanApprove(t *testing.T) {
 		t.Fatal("MANAGE turn lost provenance")
 	}
 	// Remove queued work while the agent still waits for an answer.
-	must(t, f.command(p, "share.unqueue", &apppb.Unqueue{Id: 1}))
-	must(t, f.command(p, "share.unqueue", &apppb.Unqueue{Id: 2}))
+	must(t, f.command(p, "queue.remove", &apppb.Unqueue{Id: 1}))
+	must(t, f.command(p, "queue.remove", &apppb.Unqueue{Id: 2}))
 	must(t, f.command(p, "request.answer", &apppb.AnswerRequest{RequestId: request.GetId(), OptionId: "deny"}))
 	f.Wait()
 }
@@ -85,7 +85,7 @@ func TestManageTurnKeepsAutomaticLevelAndCanApprove(t *testing.T) {
 func TestManageViewFitsAFullQueue(t *testing.T) {
 	f, p := managed(t)
 	for _, q := range f.queue(t) {
-		must(t, f.command(p, "share.unqueue", &apppb.Unqueue{Id: q.GetId()}))
+		must(t, f.command(p, "queue.remove", &apppb.Unqueue{Id: q.GetId()}))
 	}
 	for range 16 {
 		must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Text: strings.Repeat("x", 16<<10)}))

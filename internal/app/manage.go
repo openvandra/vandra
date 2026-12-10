@@ -10,15 +10,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (a *App) rename(tx state.Tx, m *apppb.RenameSession) error {
-	if err := validTitle(m.GetTitle()); err != nil {
+func (a *App) renameSession(tx state.Tx, sessionID, title string) error {
+	if err := validTitle(title); err != nil {
 		return err
 	}
-	s, err := loadSession(tx, m.GetSessionId())
+	s, err := loadSession(tx, sessionID)
 	if err != nil {
 		return err
 	}
-	s.Title, s.Named = m.GetTitle(), true
+	s.Title, s.Named = title, true
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}

@@ -90,7 +90,7 @@ func (a *App) updateFor(tx state.Tx, c starter, id string, in updateArgs) (*appp
 		return nil, &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 	}
 	if in.Title != nil {
-		if err := a.rename(tx, &apppb.RenameSession{SessionId: id, Title: *in.Title}); err != nil {
+		if err := a.renameSession(tx, id, *in.Title); err != nil {
 			return nil, err
 		}
 		if s, err = loadSession(tx, id); err != nil {

@@ -16,14 +16,13 @@ type manageQuery struct {
 }
 
 func (h manageQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
-	envelope := &apppb.ShareCommand{}
-	if proto.Unmarshal(args, envelope) != nil {
-		return nil, invalid("malformed share query")
+	if peer.Guest == nil {
+		return nil, forbidden()
 	}
 	var g *apppb.Grant
 	var session *apppb.Session
 	err := h.a.srv.Update(ctx, func(tx state.Tx) error {
-		_, grant, err := h.a.guestGrant(tx, peer, envelope.GetShare())
+		_, grant, err := h.a.guestGrant(tx, peer, peer.Guest.Share[:])
 		if err != nil {
 			return err
 		}
@@ -38,15 +37,15 @@ func (h manageQuery) Query(ctx context.Context, peer keywire.Peer, args []byte) 
 		return nil, err
 	}
 	switch h.name {
-	case "share.files":
-		return h.a.manageFiles(ctx, peer, g, session.GetCwd(), envelope.GetCommand())
-	case "share.changes":
-		return h.a.manageChanges(ctx, peer, g, session.GetCwd(), envelope.GetCommand())
+	case filesQuery:
+		return h.a.manageFiles(ctx, g, session.GetCwd(), args)
+	case changesQuery:
+		return h.a.manageChanges(ctx, g, session.GetCwd(), args)
 	}
 	return nil, forbidden()
 }
 
-func (a *App) manageFiles(ctx context.Context, peer keywire.Peer, g *apppb.Grant, cwd string, args []byte) ([]byte, error) {
+func (a *App) manageFiles(ctx context.Context, g *apppb.Grant, cwd string, args []byte) ([]byte, error) {
 	q := &apppb.FindFiles{}
 	if proto.Unmarshal(args, q) != nil {
 		return nil, invalid("malformed files query")
@@ -62,7 +61,7 @@ func (a *App) manageFiles(ctx context.Context, peer keywire.Peer, g *apppb.Grant
 	if err != nil {
 		return nil, err
 	}
-	data, err := (filer{a}).Query(ctx, peer, payload)
+	data, err := (filer{a}).queryMember(ctx, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +77,7 @@ func (a *App) manageFiles(ctx context.Context, peer keywire.Peer, g *apppb.Grant
 	return data, nil
 }
 
-func (a *App) manageChanges(ctx context.Context, peer keywire.Peer, g *apppb.Grant, cwd string, args []byte) ([]byte, error) {
+func (a *App) manageChanges(ctx context.Context, g *apppb.Grant, cwd string, args []byte) ([]byte, error) {
 	q := &apppb.ListChanges{}
 	if proto.Unmarshal(args, q) != nil {
 		return nil, invalid("malformed changes query")
@@ -106,7 +105,7 @@ func (a *App) manageChanges(ctx context.Context, peer keywire.Peer, g *apppb.Gra
 	if err != nil {
 		return nil, err
 	}
-	data, err := (changeLister{a}).Query(ctx, peer, payload)
+	data, err := (changeLister{a}).queryMember(ctx, payload)
 	if err != nil {
 		return nil, err
 	}

@@ -46,8 +46,11 @@ func (h ShareTest) Query(ctx context.Context, peer keywire.Peer, name string, m 
 	if err != nil {
 		return nil, err
 	}
-	if name == "share.files" || name == "share.changes" {
-		return (manageQuery{h.App, name}).Query(ctx, peer, b)
+	if name == filesQuery {
+		return (filer{h.App}).Query(ctx, peer, b)
+	}
+	if name == changesQuery {
+		return (changeLister{h.App}).Query(ctx, peer, b)
 	}
 	return (shareQuery{h.App, name}).Query(ctx, peer, b)
 }

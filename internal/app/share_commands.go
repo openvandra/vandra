@@ -13,11 +13,10 @@ import (
 
 func (a *App) guestCommand(name string) state.CommandHandler {
 	return func(ctx context.Context, c state.Call) error {
-		envelope := &apppb.ShareCommand{}
-		if proto.Unmarshal(c.Payload, envelope) != nil {
-			return invalid("malformed share command")
+		if c.Peer.Guest == nil {
+			return forbidden()
 		}
-		s, g, err := a.guestGrant(c.Tx, c.Peer, envelope.GetShare())
+		s, g, err := a.guestGrant(c.Tx, c.Peer, c.Peer.Guest.Share[:])
 		if err != nil {
 			return err
 		}
@@ -26,18 +25,16 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 		}
 		guest := guestIdentity(s, c.Peer)
 		if manageName(name) {
-			inner := c
-			inner.Payload = envelope.GetCommand()
-			if err := a.manageCommand(ctx, inner, name, g, guest); err != nil {
+			if err := a.manageCommand(ctx, c, name, g, guest); err != nil {
 				return err
 			}
 			return a.auditEvent(c.Tx, &apppb.AuditEvent{Kind: apppb.AuditKind_AUDIT_KIND_GUEST_CHANGED, Share: s.GetId(), Session: s.GetSession(), Guest: guest, Reason: name})
 		}
 		kind := apppb.AuditKind_AUDIT_KIND_GUEST_SENT
 		switch name {
-		case "share.send":
+		case "session.send":
 			m := &apppb.SendMessage{}
-			if proto.Unmarshal(envelope.GetCommand(), m) != nil {
+			if proto.Unmarshal(c.Payload, m) != nil {
 				return invalid("malformed send")
 			}
 			m.SessionId = g.GetSession()
@@ -93,21 +90,21 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			} else if err := a.sendGuest(c.Tx, m, guest); err != nil {
 				return err
 			}
-		case "share.unqueue", "share.editQueued":
+		case "queue.remove", "queue.edit":
 			session, err := loadSession(c.Tx, g.GetSession())
 			if err != nil {
 				return err
 			}
 			var id int64
 			unqueue, edit := &apppb.Unqueue{}, &apppb.EditQueued{}
-			if name == "share.unqueue" {
-				if proto.Unmarshal(envelope.GetCommand(), unqueue) != nil {
+			if name == "queue.remove" {
+				if proto.Unmarshal(c.Payload, unqueue) != nil {
 					return invalid("malformed unqueue")
 				}
 				id = unqueue.GetId()
 				unqueue.SessionId = g.GetSession()
 			} else {
-				if proto.Unmarshal(envelope.GetCommand(), edit) != nil {
+				if proto.Unmarshal(c.Payload, edit) != nil {
 					return invalid("malformed edit")
 				}
 				id = edit.GetId()
@@ -125,7 +122,7 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 				return forbidden()
 			}
 			// Sent now into a running turn, as steering it.
-			if name == "share.unqueue" && unqueue.GetRun() && session.GetState() != apppb.SessionState_SESSION_STATE_IDLE && g.GetLevel() < apppb.ShareLevel_SHARE_LEVEL_APPROVE {
+			if name == "queue.remove" && unqueue.GetRun() && session.GetState() != apppb.SessionState_SESSION_STATE_IDLE && g.GetLevel() < apppb.ShareLevel_SHARE_LEVEL_APPROVE {
 				own, err := guestOwnsTurn(c.Tx, g.GetSession(), c.Peer)
 				if err != nil {
 					return err
@@ -134,7 +131,7 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 					return forbidden()
 				}
 			}
-			if name == "share.unqueue" {
+			if name == "queue.remove" {
 				err = a.unqueue(c.Tx, unqueue)
 			} else {
 				err = a.editQueued(c.Tx, edit)
@@ -142,9 +139,9 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			if err != nil {
 				return err
 			}
-		case "share.cancel":
+		case "turn.cancel":
 			m := &apppb.CancelTurn{}
-			if proto.Unmarshal(envelope.GetCommand(), m) != nil {
+			if proto.Unmarshal(c.Payload, m) != nil {
 				return invalid("malformed cancel")
 			}
 			m.SessionId = g.GetSession()
@@ -163,7 +160,7 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			kind = apppb.AuditKind_AUDIT_KIND_GUEST_STOPPED
 		case "request.answer":
 			m := &apppb.AnswerRequest{}
-			if proto.Unmarshal(envelope.GetCommand(), m) != nil {
+			if proto.Unmarshal(c.Payload, m) != nil {
 				return invalid("malformed answer")
 			}
 			r, ok, err := loadRequest(c.Tx, m.GetRequestId())
@@ -181,7 +178,7 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			return forbidden()
 		}
 		reason := ""
-		if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE && (name == "share.editQueued" || name == "share.unqueue") {
+		if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE && (name == "queue.edit" || name == "queue.remove") {
 			kind = apppb.AuditKind_AUDIT_KIND_GUEST_CHANGED
 			reason = name
 		}

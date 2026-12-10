@@ -55,15 +55,12 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		"exit.status",
 		"exit.hostEngines",
 		"exits.shared",
-		"share.files",
-		"share.changes",
 	}
 	for _, name := range queries {
 		t.Run("query/"+name, func(t *testing.T) { _, err := cl.Query(f.ctx, name, nil); mustDenyExitOperation(t, err) })
 	}
 	commands := []string{
 		deliverCommand,
-		"share.send", "share.unqueue", "share.editQueued", "share.cancel", "share.model", "share.permission", "share.rename", "share.compact", "share.archive", "share.reorderQueue",
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
 		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,

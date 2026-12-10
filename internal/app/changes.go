@@ -28,7 +28,14 @@ const (
 
 type changeLister struct{ a *App }
 
-func (c changeLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (c changeLister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if peer.Role == keywire.RoleGuest {
+		return (manageQuery{c.a, changesQuery}).Query(ctx, peer, args)
+	}
+	return c.queryMember(ctx, args)
+}
+
+func (c changeLister) queryMember(ctx context.Context, args []byte) ([]byte, error) {
 	var q apppb.ListChanges
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed changes query")

@@ -1474,24 +1474,6 @@ message UpdateSession {
   optional string router = 8;
 }
 
-// Command "session.model" changes the provider, model and effort a
-// session's turns use, from the next turn on. Empty means the agent's
-// own.
-message SetModel {
-  string session_id = 1;
-  string model = 2;
-  string effort = 3;
-  string provider = 4;
-}
-
-// Command "session.rename" gives a session another title, which its
-// agent's titles no longer replace.
-message RenameSession {
-  string session_id = 1;
-  // title is 1 to 200 bytes on one line, without spaces at either end.
-  string title = 2;
-}
-
 // Command "session.archive" unlists a session, and those it started at
 // rest, while no turn runs; its past session, where the agent has one,
 // stands for it on its Node. Sessions are never deleted: what the Node
@@ -1663,19 +1645,7 @@ message ProviderProblem {
   string message = 7;
 }
 
-// Command "session.permission" changes the level a session runs at. It
-// takes effect as soon as the agent can apply it: for some agents within
-// the running turn, for others from the next turn. Requests already
-// answered stand; pending ones still need an answer.
-message SetPermission {
-  string session_id = 1;
-  string level = 2;
-  // revision is the session's permission_revision the change is based on;
-  // a change based on an older one is rejected as "stale".
-  int64 revision = 3;
-}
-
-// Command "history.refresh" reads the agents' history again into
+// Command "project.refreshHistory" reads the agents' history again into
 // "history".
 message RefreshHistory {}
 
@@ -3006,21 +2976,15 @@ message Shared {
 // Blob "share/<id>/upload" takes a MESSAGE guest's attachments, as
 // WriteBlob does, at most 10 MiB each.
 //
-// Commands, for the levels above: "share.send" (SendMessage, its session
-// ignored), "share.unqueue" and "share.editQueued" (its own queued
-// messages only, below MANAGE), "share.cancel" and "request.answer" as
-// the level allows; for MANAGE also "share.model", "share.permission",
-// "share.rename", "share.compact", "share.archive" and
-// "share.reorderQueue". Each payload is a ShareCommand wrapping the named
-// command's, whose session is the share's whatever it says.
-// Queries for MANAGE: "share.changes" and "share.files", a ShareCommand
-// wrapping ListChanges or FindFiles, confined to the session's directory.
-message ShareCommand {
-  bytes share = 1;
-  // command is the named command's payload.
-  bytes command = 2;
-}
-
+// Commands, for the levels above: "session.send" (SendMessage, its session
+// forced to the share's), "queue.remove" and "queue.edit" (its own queued
+// messages only, below MANAGE), "turn.cancel" and "request.answer" as the
+// level allows; for MANAGE also "session.update" (without router or
+// dangerous permission), "session.compact", "session.archive" and
+// "queue.reorder". Guests send the same payloads as Members, authorized
+// via the authenticated peer's share.
+// Queries for MANAGE: "file.find" and "git.changes", confined to the
+// session's directory.
 message SharedSession {
   string title = 1;
   string sharer = 2;

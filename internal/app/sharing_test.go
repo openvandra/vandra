@@ -118,8 +118,7 @@ func (f shareFixture) invite(t *testing.T, q *apppb.CreateInvite) (tokenCall, ke
 	return c, p
 }
 func (f shareFixture) command(peer keywire.Peer, name string, m proto.Message) error {
-	b, _ := proto.Marshal(m)
-	return f.Command(f.ctx, peer, name, &apppb.ShareCommand{Share: peer.Guest.Share[:], Command: b})
+	return f.Command(f.ctx, peer, name, m)
 }
 func (f shareFixture) queue(t *testing.T) []*apppb.QueuedMessage {
 	t.Helper()
@@ -186,5 +185,5 @@ func TestAGuestFileResumedWholeIsKeptAsSent(t *testing.T) {
 	if room, writing := app.UploadsHeld(f.App); room != 0 || writing != 0 {
 		t.Fatalf("still held: %d bytes by %d uploads", room, writing)
 	}
-	must(t, f.command(p, "share.send", &apppb.SendMessage{Text: "attached", Attachments: []*apppb.Attachment{{Blob: name, Name: "f.bin"}}}))
+	must(t, f.command(p, "session.send", &apppb.SendMessage{Text: "attached", Attachments: []*apppb.Attachment{{Blob: name, Name: "f.bin"}}}))
 }

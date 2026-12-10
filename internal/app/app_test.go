@@ -815,7 +815,7 @@ func TestPendingAgentTitleCannotReplaceARename(t *testing.T) {
 	done := make(chan error, 1)
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		go func() { done <- f.app.publishTitles(f.ctx) }()
-		return f.app.rename(tx, &apppb.RenameSession{SessionId: sid, Title: "Mine"})
+		return f.app.renameSession(tx, sid, "Mine")
 	}); err != nil {
 		t.Fatal(err)
 	}

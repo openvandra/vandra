@@ -11,7 +11,7 @@ func TestGuestSentOutcomeUsesAuthenticatedDevice(t *testing.T) {
 	f := sharing(t)
 	_, peer := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
 	const id = "sentfirstaaaaaaaaaaaaaaaaa"
-	must(t, f.command(peer, "share.send", &apppb.SendMessage{Text: "guest message", SentId: id}))
+	must(t, f.command(peer, "session.send", &apppb.SendMessage{Text: "guest message", SentId: id}))
 	if got := f.starting(t); got.GetSender() != peer.Key.String() || got.GetSentId() != id {
 		t.Fatalf("guest sender %v", got)
 	}

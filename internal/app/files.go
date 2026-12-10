@@ -37,7 +37,14 @@ var filesLimits = fileLimits{bytes: 8 << 20, paths: 50_000, depth: 12}
 // filer answers the "files" query.
 type filer struct{ a *App }
 
-func (f filer) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (f filer) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	if peer.Role == keywire.RoleGuest {
+		return (manageQuery{f.a, filesQuery}).Query(ctx, peer, args)
+	}
+	return f.queryMember(ctx, args)
+}
+
+func (f filer) queryMember(ctx context.Context, args []byte) ([]byte, error) {
 	var q apppb.FindFiles
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed files query")
