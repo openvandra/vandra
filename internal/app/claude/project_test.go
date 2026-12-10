@@ -41,6 +41,8 @@ func show(it *apppb.Item) string {
 			out += fmt.Sprintf("[image %q]", im.GetData())
 		}
 		return out
+	case *apppb.Item_Retry:
+		return fmt.Sprintf("retry:%d/%d:%d:%d:%s", k.Retry.GetAttempt(), k.Retry.GetMax(), k.Retry.GetDelayMs(), k.Retry.GetStatus(), k.Retry.GetError())
 	case *apppb.Item_Compaction:
 		return "compaction:" + k.Compaction.GetSummary()
 	case *apppb.Item_Interruption:

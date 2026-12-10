@@ -173,6 +173,8 @@ type turn struct {
 	// owed counts the turns Claude Code began on its own whose results
 	// come before this turn's.
 	owed int
+	// retrying and compacting say a retry or a compaction shows live.
+	retrying, compacting bool
 }
 
 // partial is a text or thinking block being streamed, under a temporary id
@@ -266,7 +268,12 @@ func (t *turn) system(f frame) error {
 		if f.Mode == t.mode {
 			return t.out.Applied()
 		}
-	case f.Subtype == "status" && f.Mode != "":
+	case f.Subtype == "api_retry":
+		return t.retry(f)
+	case f.Subtype == "status":
+		if err := t.status(f); err != nil || f.Mode == "" {
+			return err
+		}
 		if !t.p.reported(f.Mode) {
 			return nil
 		}
@@ -322,6 +329,11 @@ func (t *turn) stream(raw json.RawMessage) error {
 	switch ev.Type {
 	case "message_start":
 		t.msg, t.block = ev.Message.ID, nil
+		if t.retrying {
+			// The request went through.
+			t.retrying = false
+			return t.out.Live(app.Live{Replaces: retryID})
+		}
 	case "content_block_start":
 		t.block = nil
 		if (ev.Block.Type == "text" || ev.Block.Type == "thinking") && t.msg != "" {

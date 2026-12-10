@@ -56,7 +56,11 @@ func (r *recorder) Live(l app.Live) error {
 	if l.Replaces != "" {
 		s += "<" + l.Replaces
 	}
-	r.got = append(r.got, s+"="+show(l.Item))
+	if l.Item == nil {
+		r.got = append(r.got, "drop:"+l.Replaces)
+	} else {
+		r.got = append(r.got, s+"="+show(l.Item))
+	}
 	if r.live != nil {
 		r.live(l)
 	}
@@ -236,6 +240,20 @@ func TestTurnStreamsTextAndMovesItToTranscriptID(t *testing.T) {
 	tr := h.transcript()
 	if len(tr) != 3 || tr[0] != "user:hi there" || tr[1] != "think:"+thought+":hmm" || tr[2] != "agent:final-hi there:You said: hi there" {
 		t.Fatalf("transcript %q", tr)
+	}
+}
+
+// A follower sees Claude Code retry a request and compact, each until it
+// says it is done.
+func TestRetryAndCompactionShowLive(t *testing.T) {
+	h := newHarness(t)
+	got, err := h.turn(ctx(t), "flaky")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"retry=retry:1/10:500:529:server_error", "compacting=compaction:", "drop:compacting", "drop:retry"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("live %q, want %q", got, want)
 	}
 }
 

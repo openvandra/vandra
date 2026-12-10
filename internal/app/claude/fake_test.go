@@ -380,6 +380,14 @@ func (f *fake) turn(userUUID, prompt string) {
 		return
 	}
 	switch prompt {
+	case "flaky":
+		// Retries a request, then compacts, before the request goes through.
+		f.write(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500,
+			"error_status": 529, "error": "server_error", "session_id": f.session, "uuid": newID()})
+		f.write(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": f.session, "uuid": newID()})
+		f.write(map[string]any{"type": "system", "subtype": "status", "status": nil, "session_id": f.session, "uuid": newID()})
+		f.event(map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_" + newID(), "role": "assistant"}})
+		f.result("success", false, "")
 	case "limits":
 		var info any
 		_ = json.Unmarshal([]byte(limitEvent), &info)

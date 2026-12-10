@@ -78,6 +78,16 @@ type frame struct {
 	ModelUsage map[string]struct {
 		ContextWindow int64 `json:"contextWindow"`
 	} `json:"modelUsage"`
+	// Status is what a status frame says Claude Code is doing, null when
+	// nothing more; absent from other frames.
+	Status *string `json:"status"`
+	// Attempt, MaxRetries, RetryDelayMs, ErrorStatus and RetryError are an
+	// api_retry frame's: Claude Code retrying a failed request.
+	Attempt      uint32          `json:"attempt"`
+	MaxRetries   uint32          `json:"max_retries"`
+	RetryDelayMs int64           `json:"retry_delay_ms"`
+	ErrorStatus  *uint32         `json:"error_status"`
+	RetryError   json.RawMessage `json:"error"`
 	// steered is the user's message given to the running turn, passed to
 	// it by the Node rather than read from Claude Code.
 	steered *apppb.Item
