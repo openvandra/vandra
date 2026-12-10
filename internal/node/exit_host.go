@@ -237,6 +237,13 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 			}
 		}
 	}()
+	if h.providers != nil {
+		current, err := h.providers(ctx)
+		if err != nil {
+			current = nil
+		}
+		providers = current
+	}
 	if err = h.writeProviders(providers); err != nil {
 		return err
 	}
