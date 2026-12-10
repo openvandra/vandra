@@ -61,7 +61,7 @@ export function PermissionRequest({
       </AgentRequestTitle>
       <AgentRequestDescription className="whitespace-pre-wrap">{p.title}</AgentRequestDescription>
       {(p.detail || p.inputTruncated || p.input !== "") && (
-        <AgentRequestContent className="grid gap-3">
+        <AgentRequestContent className="grid max-h-[min(--spacing(80),40dvh)] gap-3 overflow-y-auto overscroll-contain">
           {p.detail && <Markdown text={p.detail} streaming={false} />}
           {p.inputTruncated ? (
             <p className="text-sm text-muted-foreground">{t("request.truncated")}</p>
