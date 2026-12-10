@@ -126,6 +126,8 @@ func TestAnonymousLevelsReviewAndPermission(t *testing.T) {
 			if s.GetPermission() != "full" {
 				t.Fatal("MANAGE permission change was capped")
 			}
+			// Approving for the session is only the Network's own.
+			refused(t, "forbidden", f.command(p, "share.permission", &apppb.SetPermission{Level: "dangerous", Revision: s.GetPermissionRevision()}))
 		}
 		q.ExpiresMs = time.Now().Add(8 * 24 * time.Hour).UnixMilli()
 		_, err := f.Query(f.ctx, member, "share.invite", q)

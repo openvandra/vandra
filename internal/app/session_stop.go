@@ -188,6 +188,7 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 			return &state.Rejection{Code: "unavailable", Message: refused}
 		}
 		r = ref(s)
+		runAt(l.Agent, &r)
 		r.Provider, r.Tools = provider, a.offeredTools()
 		return saveSession(tx, s)
 	})

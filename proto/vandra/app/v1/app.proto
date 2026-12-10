@@ -919,6 +919,20 @@ message Turn {
   // started_event is the seq of its "turn.started" event, the cause of
   // its "turn.ended"; 0 if none was written.
   uint64 started_event = 25;
+  // approved are the permission requests of the turn the Node approved
+  // itself, the session being at the Dangerous level, the first 64.
+  repeated AutoApproval approved = 26;
+}
+
+// AutoApproval is a permission request the Node approved without asking.
+message AutoApproval {
+  // call is the id of the tool call it was about, where the agent said.
+  string call = 1;
+  string tool = 2;
+  string title = 3;
+  // option is the label of the option the Node picked.
+  string option = 4;
+  int64 at_ms = 5;
 }
 
 // TurnVia names where a bridged turn's model requests left from: the
@@ -2905,9 +2919,13 @@ enum AuditKind {
   AUDIT_KIND_GUEST_CHANGED = 15;
   // The Node itself started installing a required release; reason is its version.
   AUDIT_KIND_REQUIRED_UPDATE = 16;
+  // AUTO_APPROVED is a permission request of the session's the Node
+  // approved itself, the session being at the Dangerous level: reason is
+  // the agent's name for the tool.
+  AUDIT_KIND_AUTO_APPROVED = 17;
 }
 
-// Collection "audit" holds, by id, this Node's share and required-update events,
+// Collection "audit" holds, by id, this Node's share, auto-approval and required-update events,
 // newest kept: at most 10000 events and 90 days.
 message AuditEvent {
   string id = 1;

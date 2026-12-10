@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -18,7 +19,9 @@ func (a *App) manageView(ctx context.Context, view *apppb.SharedSession) error {
 		if err := proto.Unmarshal(b, agent); err != nil {
 			return err
 		}
-		view.Agent = &apppb.Agent{Id: agent.GetId(), Name: agent.GetName(), Permissions: agent.GetPermissions(), Models: agent.GetModels(), ProviderDialects: agent.GetProviderDialects(), ClaudeAccount: agent.GetClaudeAccount(), Commands: agent.GetCommands(), Compact: agent.GetCompact(), InlineFiles: agent.GetInlineFiles()}
+		// A guest is offered no level it may not choose.
+		levels := slices.DeleteFunc(agent.GetPermissions(), func(l *apppb.PermissionLevel) bool { return l.GetId() == dangerous })
+		view.Agent = &apppb.Agent{Id: agent.GetId(), Name: agent.GetName(), Permissions: levels, Models: agent.GetModels(), ProviderDialects: agent.GetProviderDialects(), ClaudeAccount: agent.GetClaudeAccount(), Commands: agent.GetCommands(), Compact: agent.GetCompact(), InlineFiles: agent.GetInlineFiles()}
 		return nil
 	})
 	if err != nil {

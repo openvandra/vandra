@@ -1096,7 +1096,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				ownHiddenProviders = sortedKeys(hidden)
 				shownModels = visibleOwnModels(shownModels, ownProviders[o.ID], hidden)
 			}
-			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: o.Agent.Permissions(), Models: shownModels,
+			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: levelsOf(o.Agent), Models: shownModels,
 				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),

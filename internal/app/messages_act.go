@@ -73,7 +73,7 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	if peer.Role != keywire.RoleOwner || peer.Node == (keywire.NodeID{}) || from.Node != uri.ID(peer.Node) {
 		return nil, &state.Rejection{Code: "forbidden", Message: "a Node acts only for its own sessions"}
 	}
-	c := starter{uri: m.GetCaller(), depth: m.GetDepth(), limit: m.GetLimit(), agent: m.GetAgent(), approved: m.GetApproved()}
+	c := starter{uri: m.GetCaller(), depth: m.GetDepth(), limit: capLimit(m.GetLimit()), agent: m.GetAgent(), approved: m.GetApproved()}
 	var out any
 	switch m.GetTool() {
 	case "session_start":

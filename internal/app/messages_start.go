@@ -327,11 +327,15 @@ func (a *App) lastModelOn(ctx context.Context, agent, provider, effort string) (
 	return model, cmp.Or(effort, last)
 }
 
-// risk is how risky level is among agent's; the default if empty.
+// risk is how risky level is among agent's, Dangerous above them all;
+// the default if empty.
 func risk(agent Agent, level string) apppb.PermissionRisk {
 	levels := agent.Permissions()
 	if len(levels) == 0 {
 		return apppb.PermissionRisk_PERMISSION_RISK_UNSPECIFIED
+	}
+	if level == dangerous {
+		return dangerousRisk
 	}
 	if level == "" {
 		return levels[0].GetRisk()

@@ -141,6 +141,9 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 			got = cur.GetAnswer()
 			return tx.Delete(requests, r.GetId())
 		}
+		if got, err = o.approveItself(tx, r, open); err != nil || got != nil {
+			return err
+		}
 		if err := tx.Put(requests, r.GetId(), b); err != nil {
 			return err
 		}

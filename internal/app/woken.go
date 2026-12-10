@@ -39,7 +39,9 @@ func (a *App) listenWoken(agent Agent) {
 // a turn with no prompt, recorded as any other.
 func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	w, ok := as[Waker](agent)
-	if !ok || !w.Awake(ref(s)) {
+	awake := ref(s)
+	runAt(agent, &awake)
+	if !ok || !w.Awake(awake) {
 		return nil, nil
 	}
 	if gen := a.gens.currentOf(s.GetAgent()); gen != nil && onOwnAccount(s) && a.gens.unreported(gen) {
@@ -68,8 +70,9 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	a.bridgeEffort(s.GetAgent(), &r)
 	r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
 	r.Tools = a.offeredTools()
+	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
-	t := &turn{agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, live: map[string]struct{}{}, startRevision: rev, revision: rev,
+	t := &turn{level: level, agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, live: map[string]struct{}{}, startRevision: rev, revision: rev,
 		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true}}
 	priceThrough(provider).record(t.record)
 	if t.record.Via, err = viaOf(tx, s); err != nil {

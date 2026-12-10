@@ -20,14 +20,14 @@ type PermissionChanger interface {
 }
 
 func hasLevel(agent Agent, id string) bool {
-	return slices.ContainsFunc(agent.Permissions(), func(l *apppb.PermissionLevel) bool { return l.GetId() == id })
+	return slices.ContainsFunc(levelsOf(agent), func(l *apppb.PermissionLevel) bool { return l.GetId() == id })
 }
 
 // levelIDs names agent's permission levels, as a model passes them, the
 // least risky first.
 func levelIDs(agent Agent) string {
 	var ids []string
-	for _, l := range agent.Permissions() {
+	for _, l := range levelsOf(agent) {
 		ids = append(ids, l.GetId())
 	}
 	return strings.Join(ids, ", ")
@@ -97,8 +97,10 @@ func applied(s *apppb.Session, level string, revision int64, err error) {
 
 // change is a level to put in force within a running turn.
 type change struct {
-	agent    PermissionChanger
-	ref      SessionRef
+	agent PermissionChanger
+	ref   SessionRef
+	// level is the session's, which ref names as the agent runs it.
+	level    string
 	revision int64
 }
 
@@ -117,8 +119,9 @@ func pendingChange(t *turn, s *apppb.Session) *change {
 			return nil
 		}
 	}
+	level := runAt(t.agent, &r)
 	t.changing = true
-	return &change{agent: c, ref: r, revision: s.GetPermissionRevision()}
+	return &change{agent: c, ref: r, level: level, revision: s.GetPermissionRevision()}
 }
 
 // applyChange puts c in force in t and records the outcome; a failure
@@ -139,7 +142,7 @@ func (a *App) applyChange(ctx context.Context, id string, t *turn, c *change) {
 		if err2 != nil {
 			return err2
 		}
-		applied(s, c.ref.Permission, c.revision, err)
+		applied(s, c.level, c.revision, err)
 		return saveSession(tx, s)
 	})
 	a.mu.Lock()
@@ -155,7 +158,7 @@ func (o *output) Applied() error {
 		if err != nil {
 			return err
 		}
-		applied(s, o.t.ref.Permission, o.t.startRevision, nil)
+		applied(s, o.t.level, o.t.startRevision, nil)
 		return saveSession(tx, s)
 	})
 }
@@ -179,6 +182,10 @@ func (o *output) Moved(level string) error {
 		s, err := loadSession(tx, o.id)
 		if err != nil {
 			return err
+		}
+		if s.GetPermission() == dangerous && level == riskiest(o.t.agent) {
+			// Where Dangerous runs it: the session stays at Dangerous.
+			level = dangerous
 		}
 		if s.GetPermission() != level {
 			s.Permission = level

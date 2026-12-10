@@ -42,6 +42,10 @@ func (a *App) manageCommand(ctx context.Context, c state.Call, name string, g *a
 	if proto.Unmarshal(c.Payload, m) != nil {
 		return invalid("malformed share command")
 	}
+	if p, ok := m.(*apppb.SetPermission); ok && p.GetLevel() == dangerous {
+		// Only this Network's own devices approve for the session.
+		return forbidden()
+	}
 	forceSession(m, g.GetSession())
 	payload, err := proto.Marshal(m)
 	if err != nil {

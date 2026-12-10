@@ -189,7 +189,8 @@ func withKept(in *startArgs, agent string) bool {
 			in.Effort = k.Effort
 		}
 	}
-	if in.Permission != "" || k.Permission == "" {
+	// Dangerous is chosen for each session, never kept for later ones.
+	if in.Permission != "" || k.Permission == "" || k.Permission == dangerous {
 		return false
 	}
 	in.Permission = k.Permission

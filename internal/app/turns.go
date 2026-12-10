@@ -30,8 +30,11 @@ type turn struct {
 	customModel bool
 	agent       Agent
 	// lease holds the generation agent belongs to while the turn runs.
-	lease   *lease
-	ref     SessionRef
+	lease *lease
+	ref   SessionRef
+	// level is the session's level the turn started at, which ref names
+	// as the agent runs it.
+	level   string
 	prompt  Prompt
 	compact bool
 	// removed says the session's directory must be rebuilt first.
@@ -207,7 +210,8 @@ func (a *App) step(ctx context.Context, id string) error {
 				}
 				r.Tools = nil
 			}
-			start = &turn{customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), live: map[string]struct{}{}, startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			level := runAt(agent, &r)
+			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), live: map[string]struct{}{}, startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), Unrecorded: true}}

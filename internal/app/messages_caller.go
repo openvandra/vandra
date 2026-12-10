@@ -42,7 +42,7 @@ func (a *App) callerOf(ctx context.Context, session string) (starter, error) {
 		if agent == nil {
 			return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 		}
-		c = starter{uri: a.sessionURI(session), depth: s.GetDepth(), limit: risk(agent, s.GetPermission()), agent: s.GetAgent(), cwd: s.GetCwd(), provider: s.GetProvider(), model: s.GetModel(), effort: s.GetEffort()}
+		c = starter{uri: a.sessionURI(session), depth: s.GetDepth(), limit: capLimit(risk(agent, s.GetPermission())), agent: s.GetAgent(), cwd: s.GetCwd(), provider: s.GetProvider(), model: s.GetModel(), effort: s.GetEffort()}
 		return nil
 	})
 	return c, err
