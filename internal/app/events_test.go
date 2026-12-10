@@ -160,3 +160,44 @@ func TestSessionUpdatedNamesWhatChanged(t *testing.T) {
 		t.Fatalf("updates %v", events)
 	}
 }
+
+// Every opened request is closed in the feed, whether answered or withdrawn.
+func TestRequestClosedReportsAnsweredAndWithdrawn(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	_, at := f.feed(nil)
+
+	f.must("session.send", send("ask"))
+	f.started("ask")
+	r := f.pending()
+	f.must("request.answer", answer(r.GetId(), "allow", ""))
+	f.waitIdle(sid)
+
+	events, next := f.feed(&at.Cursor)
+	var closed []*apppb.RequestClosed
+	for _, e := range events {
+		if c := e.GetRequestClosed(); c != nil {
+			closed = append(closed, c)
+		}
+	}
+	if len(closed) != 1 || closed[0].GetRequest() != r.GetId() || closed[0].GetOutcome() != apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED {
+		t.Fatalf("answered closed = %v (events %v)", closed, types(events))
+	}
+
+	f.must("session.send", send("ask"))
+	f.started("ask")
+	r = f.pending()
+	f.must("session.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.waitIdle(sid)
+
+	events, _ = f.feed(&next.Cursor)
+	closed = nil
+	for _, e := range events {
+		if c := e.GetRequestClosed(); c != nil {
+			closed = append(closed, c)
+		}
+	}
+	if len(closed) != 1 || closed[0].GetRequest() != r.GetId() || closed[0].GetOutcome() != apppb.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN {
+		t.Fatalf("withdrawn closed = %v (events %v)", closed, types(events))
+	}
+}

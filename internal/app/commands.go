@@ -533,11 +533,11 @@ func (a *App) answer(tx state.Tx, m *apppb.AnswerRequest) error {
 	if err := tx.Put(requests, r.GetId(), b); err != nil {
 		return err
 	}
-	if s, err := loadSession(tx, r.GetSessionId()); err == nil {
-		if err := requestAnswered(tx, s, r); err != nil {
-			return err
-		}
-	} else if !isNotFound(err) {
+	s, err := loadSession(tx, r.GetSessionId())
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+	if err := requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_ANSWERED); err != nil {
 		return err
 	}
 	// The waiter reads the answer in a later transaction, so waking it

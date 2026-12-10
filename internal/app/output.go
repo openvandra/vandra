@@ -179,11 +179,28 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
 	}
 }
 
-// withdraw removes a request nobody will wait for any more.
+// withdraw removes a request nobody will wait for any more, reporting it
+// withdrawn unless it was already answered.
 func (a *App) withdraw(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), endTimeout)
 	defer cancel()
-	_ = a.srv.Update(ctx, func(tx state.Tx) error { return tx.Delete(requests, id) })
+	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+		r, ok, err := loadRequest(tx, id)
+		if err != nil || !ok {
+			return err
+		}
+		if err := tx.Delete(requests, id); err != nil {
+			return err
+		}
+		if r.GetAnswer() != nil {
+			return nil
+		}
+		s, err := loadSession(tx, r.GetSessionId())
+		if err != nil && !isNotFound(err) {
+			return err
+		}
+		return requestClosed(tx, s, r, apppb.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN)
+	})
 }
 
 func loadRequest(tx state.Tx, id string) (*apppb.Request, bool, error) {

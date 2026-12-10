@@ -15,7 +15,7 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 // Event is one thing that happened. type names its payload:
 // "session.created", "session.archived", "session.updated",
-// "turn.started", "turn.ended", "request.opened", "request.answered",
+// "turn.started", "turn.ended", "request.opened", "request.closed",
 // "message.received", "message.replied".
 message Event {
   // seq and at_ms are the feed entry's, not stored in the event.
@@ -39,7 +39,7 @@ message Event {
     TurnStarted turn_started = 13;
     TurnEnded turn_ended = 14;
     RequestOpened request_opened = 15;
-    RequestAnswered request_answered = 16;
+    RequestClosed request_closed = 16;
     MessageReceived message_received = 17;
     MessageReplied message_replied = 18;
   }
@@ -123,8 +123,15 @@ message RequestOpened {
   string title = 3;
 }
 
-message RequestAnswered {
+enum RequestOutcome {
+  REQUEST_OUTCOME_UNSPECIFIED = 0;
+  REQUEST_OUTCOME_ANSWERED = 1;
+  REQUEST_OUTCOME_WITHDRAWN = 2;
+}
+
+message RequestClosed {
   string request = 1;
+  RequestOutcome outcome = 2;
 }
 
 // MessageReceived: the subject session was sent a message, by its user or

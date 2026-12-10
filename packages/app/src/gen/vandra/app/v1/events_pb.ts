@@ -12,12 +12,12 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/events.proto.
  */
 export const file_vandra_app_v1_events: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSKmBQoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBWF0X21zGAIgASgDEgwKBHR5cGUYAyABKAkSDwoHc3ViamVjdBgEIAEoCRIPCgdzZXNzaW9uGAggASgJEg8KB3Byb2plY3QYBSABKAkSKAoFYWN0b3IYBiABKAsyGS52YW5kcmEuYXBwLnYxLkV2ZW50QWN0b3ISDQoFY2F1c2UYByABKAkSOAoPc2Vzc2lvbl9jcmVhdGVkGAogASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uQ3JlYXRlZEgAEjoKEHNlc3Npb25fYXJjaGl2ZWQYCyABKAsyHi52YW5kcmEuYXBwLnYxLlNlc3Npb25BcmNoaXZlZEgAEjgKD3Nlc3Npb25fdXBkYXRlZBgMIAEoCzIdLnZhbmRyYS5hcHAudjEuU2Vzc2lvblVwZGF0ZWRIABIyCgx0dXJuX3N0YXJ0ZWQYDSABKAsyGi52YW5kcmEuYXBwLnYxLlR1cm5TdGFydGVkSAASLgoKdHVybl9lbmRlZBgOIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVybkVuZGVkSAASNgoOcmVxdWVzdF9vcGVuZWQYDyABKAsyHC52YW5kcmEuYXBwLnYxLlJlcXVlc3RPcGVuZWRIABI6ChByZXF1ZXN0X2Fuc3dlcmVkGBAgASgLMh4udmFuZHJhLmFwcC52MS5SZXF1ZXN0QW5zd2VyZWRIABI6ChBtZXNzYWdlX3JlY2VpdmVkGBEgASgLMh4udmFuZHJhLmFwcC52MS5NZXNzYWdlUmVjZWl2ZWRIABI4Cg9tZXNzYWdlX3JlcGxpZWQYEiABKAsyHS52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZXBsaWVkSABCCQoHcGF5bG9hZCJICgpFdmVudEFjdG9yEhAKBmRldmljZRgBIAEoCUgAEhEKB3Nlc3Npb24YAiABKAlIABIOCgRub2RlGAMgASgISABCBQoDd2hvIj4KDlNlc3Npb25DcmVhdGVkEg0KBWFnZW50GAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnBhcmVudBgDIAEoCSIRCg9TZXNzaW9uQXJjaGl2ZWQiLwoOU2Vzc2lvblVwZGF0ZWQSDgoGZmllbGRzGAEgAygJEg0KBXRpdGxlGAIgASgJIjwKC1R1cm5TdGFydGVkEgwKBHR1cm4YASABKAkSDQoFd29rZW4YAiABKAgSEAoIbWVzc2FnZXMYAyADKAkixgEKCVR1cm5FbmRlZBIMCgR0dXJuGAEgASgJEicKB291dGNvbWUYAiABKA4yFi52YW5kcmEuYXBwLnYxLlR1cm5FbmQSDQoFZXJyb3IYAyABKAkSDAoEY29kZRgEIAEoCRInCgV1c2FnZRgFIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVyblVzYWdlEhQKDHJlc2V0c19hdF9tcxgGIAEoAxITCgtyZXRyeV9hdF9tcxgHIAEoAxIRCgljb250aW51ZXMYCCABKAgiWQoNUmVxdWVzdE9wZW5lZBIPCgdyZXF1ZXN0GAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLlJlcXVlc3RLaW5kEg0KBXRpdGxlGAMgASgJIiIKD1JlcXVlc3RBbnN3ZXJlZBIPCgdyZXF1ZXN0GAEgASgJImsKD01lc3NhZ2VSZWNlaXZlZBIPCgdtZXNzYWdlGAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VLaW5kEgwKBGZyb20YAyABKAkSDwoHc3RlZXJlZBgEIAEoCCJPCg5NZXNzYWdlUmVwbGllZBIPCgdtZXNzYWdlGAEgASgJEiwKBnN0YXR1cxgCIAEoDjIcLnZhbmRyYS5hcHAudjEuTWVzc2FnZVN0YXR1cyqeAQoHVHVybkVuZBIYChRUVVJOX0VORF9VTlNQRUNJRklFRBAAEhYKElRVUk5fRU5EX0NPTVBMRVRFRBABEhMKD1RVUk5fRU5EX0ZBSUxFRBACEhYKElRVUk5fRU5EX0NBTkNFTExFRBADEhgKFFRVUk5fRU5EX0lOVEVSUlVQVEVEEAQSGgoWVFVSTl9FTkRfTElNSVRfUkVBQ0hFRBAFKnwKC1JlcXVlc3RLaW5kEhwKGFJFUVVFU1RfS0lORF9VTlNQRUNJRklFRBAAEhsKF1JFUVVFU1RfS0lORF9QRVJNSVNTSU9OEAESGgoWUkVRVUVTVF9LSU5EX1FVRVNUSU9OUxACEhYKElJFUVVFU1RfS0lORF9TVEFSVBADQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_app]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSKiBQoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBWF0X21zGAIgASgDEgwKBHR5cGUYAyABKAkSDwoHc3ViamVjdBgEIAEoCRIPCgdzZXNzaW9uGAggASgJEg8KB3Byb2plY3QYBSABKAkSKAoFYWN0b3IYBiABKAsyGS52YW5kcmEuYXBwLnYxLkV2ZW50QWN0b3ISDQoFY2F1c2UYByABKAkSOAoPc2Vzc2lvbl9jcmVhdGVkGAogASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uQ3JlYXRlZEgAEjoKEHNlc3Npb25fYXJjaGl2ZWQYCyABKAsyHi52YW5kcmEuYXBwLnYxLlNlc3Npb25BcmNoaXZlZEgAEjgKD3Nlc3Npb25fdXBkYXRlZBgMIAEoCzIdLnZhbmRyYS5hcHAudjEuU2Vzc2lvblVwZGF0ZWRIABIyCgx0dXJuX3N0YXJ0ZWQYDSABKAsyGi52YW5kcmEuYXBwLnYxLlR1cm5TdGFydGVkSAASLgoKdHVybl9lbmRlZBgOIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVybkVuZGVkSAASNgoOcmVxdWVzdF9vcGVuZWQYDyABKAsyHC52YW5kcmEuYXBwLnYxLlJlcXVlc3RPcGVuZWRIABI2Cg5yZXF1ZXN0X2Nsb3NlZBgQIAEoCzIcLnZhbmRyYS5hcHAudjEuUmVxdWVzdENsb3NlZEgAEjoKEG1lc3NhZ2VfcmVjZWl2ZWQYESABKAsyHi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZWNlaXZlZEgAEjgKD21lc3NhZ2VfcmVwbGllZBgSIAEoCzIdLnZhbmRyYS5hcHAudjEuTWVzc2FnZVJlcGxpZWRIAEIJCgdwYXlsb2FkIkgKCkV2ZW50QWN0b3ISEAoGZGV2aWNlGAEgASgJSAASEQoHc2Vzc2lvbhgCIAEoCUgAEg4KBG5vZGUYAyABKAhIAEIFCgN3aG8iPgoOU2Vzc2lvbkNyZWF0ZWQSDQoFYWdlbnQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGcGFyZW50GAMgASgJIhEKD1Nlc3Npb25BcmNoaXZlZCIvCg5TZXNzaW9uVXBkYXRlZBIOCgZmaWVsZHMYASADKAkSDQoFdGl0bGUYAiABKAkiPAoLVHVyblN0YXJ0ZWQSDAoEdHVybhgBIAEoCRINCgV3b2tlbhgCIAEoCBIQCghtZXNzYWdlcxgDIAMoCSLGAQoJVHVybkVuZGVkEgwKBHR1cm4YASABKAkSJwoHb3V0Y29tZRgCIAEoDjIWLnZhbmRyYS5hcHAudjEuVHVybkVuZBINCgVlcnJvchgDIAEoCRIMCgRjb2RlGAQgASgJEicKBXVzYWdlGAUgASgLMhgudmFuZHJhLmFwcC52MS5UdXJuVXNhZ2USFAoMcmVzZXRzX2F0X21zGAYgASgDEhMKC3JldHJ5X2F0X21zGAcgASgDEhEKCWNvbnRpbnVlcxgIIAEoCCJZCg1SZXF1ZXN0T3BlbmVkEg8KB3JlcXVlc3QYASABKAkSKAoEa2luZBgCIAEoDjIaLnZhbmRyYS5hcHAudjEuUmVxdWVzdEtpbmQSDQoFdGl0bGUYAyABKAkiUAoNUmVxdWVzdENsb3NlZBIPCgdyZXF1ZXN0GAEgASgJEi4KB291dGNvbWUYAiABKA4yHS52YW5kcmEuYXBwLnYxLlJlcXVlc3RPdXRjb21lImsKD01lc3NhZ2VSZWNlaXZlZBIPCgdtZXNzYWdlGAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VLaW5kEgwKBGZyb20YAyABKAkSDwoHc3RlZXJlZBgEIAEoCCJPCg5NZXNzYWdlUmVwbGllZBIPCgdtZXNzYWdlGAEgASgJEiwKBnN0YXR1cxgCIAEoDjIcLnZhbmRyYS5hcHAudjEuTWVzc2FnZVN0YXR1cyqeAQoHVHVybkVuZBIYChRUVVJOX0VORF9VTlNQRUNJRklFRBAAEhYKElRVUk5fRU5EX0NPTVBMRVRFRBABEhMKD1RVUk5fRU5EX0ZBSUxFRBACEhYKElRVUk5fRU5EX0NBTkNFTExFRBADEhgKFFRVUk5fRU5EX0lOVEVSUlVQVEVEEAQSGgoWVFVSTl9FTkRfTElNSVRfUkVBQ0hFRBAFKnwKC1JlcXVlc3RLaW5kEhwKGFJFUVVFU1RfS0lORF9VTlNQRUNJRklFRBAAEhsKF1JFUVVFU1RfS0lORF9QRVJNSVNTSU9OEAESGgoWUkVRVUVTVF9LSU5EX1FVRVNUSU9OUxACEhYKElJFUVVFU1RfS0lORF9TVEFSVBADKm4KDlJlcXVlc3RPdXRjb21lEh8KG1JFUVVFU1RfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhwKGFJFUVVFU1RfT1VUQ09NRV9BTlNXRVJFRBABEh0KGVJFUVVFU1RfT1VUQ09NRV9XSVRIRFJBV04QAkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_app]);
 
 /**
  * Event is one thing that happened. type names its payload:
  * "session.created", "session.archived", "session.updated",
- * "turn.started", "turn.ended", "request.opened", "request.answered",
+ * "turn.started", "turn.ended", "request.opened", "request.closed",
  * "message.received", "message.replied".
  *
  * @generated from message vandra.app.v1.Event
@@ -114,10 +114,10 @@ export type Event = Message<"vandra.app.v1.Event"> & {
     case: "requestOpened";
   } | {
     /**
-     * @generated from field: vandra.app.v1.RequestAnswered request_answered = 16;
+     * @generated from field: vandra.app.v1.RequestClosed request_closed = 16;
      */
-    value: RequestAnswered;
-    case: "requestAnswered";
+    value: RequestClosed;
+    case: "requestClosed";
   } | {
     /**
      * @generated from field: vandra.app.v1.MessageReceived message_received = 17;
@@ -374,20 +374,25 @@ export const RequestOpenedSchema: GenMessage<RequestOpened> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_events, 7);
 
 /**
- * @generated from message vandra.app.v1.RequestAnswered
+ * @generated from message vandra.app.v1.RequestClosed
  */
-export type RequestAnswered = Message<"vandra.app.v1.RequestAnswered"> & {
+export type RequestClosed = Message<"vandra.app.v1.RequestClosed"> & {
   /**
    * @generated from field: string request = 1;
    */
   request: string;
+
+  /**
+   * @generated from field: vandra.app.v1.RequestOutcome outcome = 2;
+   */
+  outcome: RequestOutcome;
 };
 
 /**
- * Describes the message vandra.app.v1.RequestAnswered.
- * Use `create(RequestAnsweredSchema)` to create a new message.
+ * Describes the message vandra.app.v1.RequestClosed.
+ * Use `create(RequestClosedSchema)` to create a new message.
  */
-export const RequestAnsweredSchema: GenMessage<RequestAnswered> = /*@__PURE__*/
+export const RequestClosedSchema: GenMessage<RequestClosed> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_events, 8);
 
 /**
@@ -534,4 +539,30 @@ export enum RequestKind {
  */
 export const RequestKindSchema: GenEnum<RequestKind> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_events, 1);
+
+/**
+ * @generated from enum vandra.app.v1.RequestOutcome
+ */
+export enum RequestOutcome {
+  /**
+   * @generated from enum value: REQUEST_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: REQUEST_OUTCOME_ANSWERED = 1;
+   */
+  ANSWERED = 1,
+
+  /**
+   * @generated from enum value: REQUEST_OUTCOME_WITHDRAWN = 2;
+   */
+  WITHDRAWN = 2,
+}
+
+/**
+ * Describes the enum vandra.app.v1.RequestOutcome.
+ */
+export const RequestOutcomeSchema: GenEnum<RequestOutcome> = /*@__PURE__*/
+  enumDesc(file_vandra_app_v1_events, 2);
 

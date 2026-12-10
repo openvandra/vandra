@@ -79,8 +79,8 @@ func eventType(e *apppb.Event) string {
 		return "turn.ended"
 	case *apppb.Event_RequestOpened:
 		return "request.opened"
-	case *apppb.Event_RequestAnswered:
-		return "request.answered"
+	case *apppb.Event_RequestClosed:
+		return "request.closed"
 	case *apppb.Event_MessageReceived:
 		return "message.received"
 	case *apppb.Event_MessageReplied:

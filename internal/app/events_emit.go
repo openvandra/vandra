@@ -182,9 +182,14 @@ func requestOpened(tx state.Tx, s *apppb.Session, r *apppb.Request) error {
 	return err
 }
 
-func requestAnswered(tx state.Tx, s *apppb.Session, r *apppb.Request) error {
-	e := sessionEvent(s)
-	e.Payload = &apppb.Event_RequestAnswered{RequestAnswered: &apppb.RequestAnswered{Request: r.GetId()}}
+func requestClosed(tx state.Tx, s *apppb.Session, r *apppb.Request, outcome apppb.RequestOutcome) error {
+	var e *apppb.Event
+	if s != nil {
+		e = sessionEvent(s)
+	} else {
+		e = &apppb.Event{Session: r.GetSessionId()}
+	}
+	e.Payload = &apppb.Event_RequestClosed{RequestClosed: &apppb.RequestClosed{Request: r.GetId(), Outcome: outcome}}
 	_, err := emit(tx, e)
 	return err
 }

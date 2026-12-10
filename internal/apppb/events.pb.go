@@ -133,9 +133,58 @@ func (RequestKind) EnumDescriptor() ([]byte, []int) {
 	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{1}
 }
 
+type RequestOutcome int32
+
+const (
+	RequestOutcome_REQUEST_OUTCOME_UNSPECIFIED RequestOutcome = 0
+	RequestOutcome_REQUEST_OUTCOME_ANSWERED    RequestOutcome = 1
+	RequestOutcome_REQUEST_OUTCOME_WITHDRAWN   RequestOutcome = 2
+)
+
+// Enum value maps for RequestOutcome.
+var (
+	RequestOutcome_name = map[int32]string{
+		0: "REQUEST_OUTCOME_UNSPECIFIED",
+		1: "REQUEST_OUTCOME_ANSWERED",
+		2: "REQUEST_OUTCOME_WITHDRAWN",
+	}
+	RequestOutcome_value = map[string]int32{
+		"REQUEST_OUTCOME_UNSPECIFIED": 0,
+		"REQUEST_OUTCOME_ANSWERED":    1,
+		"REQUEST_OUTCOME_WITHDRAWN":   2,
+	}
+)
+
+func (x RequestOutcome) Enum() *RequestOutcome {
+	p := new(RequestOutcome)
+	*p = x
+	return p
+}
+
+func (x RequestOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RequestOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_vandra_app_v1_events_proto_enumTypes[2].Descriptor()
+}
+
+func (RequestOutcome) Type() protoreflect.EnumType {
+	return &file_vandra_app_v1_events_proto_enumTypes[2]
+}
+
+func (x RequestOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RequestOutcome.Descriptor instead.
+func (RequestOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{2}
+}
+
 // Event is one thing that happened. type names its payload:
 // "session.created", "session.archived", "session.updated",
-// "turn.started", "turn.ended", "request.opened", "request.answered",
+// "turn.started", "turn.ended", "request.opened", "request.closed",
 // "message.received", "message.replied".
 type Event struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -161,7 +210,7 @@ type Event struct {
 	//	*Event_TurnStarted
 	//	*Event_TurnEnded
 	//	*Event_RequestOpened
-	//	*Event_RequestAnswered
+	//	*Event_RequestClosed
 	//	*Event_MessageReceived
 	//	*Event_MessageReplied
 	Payload       isEvent_Payload `protobuf_oneof:"payload"`
@@ -316,10 +365,10 @@ func (x *Event) GetRequestOpened() *RequestOpened {
 	return nil
 }
 
-func (x *Event) GetRequestAnswered() *RequestAnswered {
+func (x *Event) GetRequestClosed() *RequestClosed {
 	if x != nil {
-		if x, ok := x.Payload.(*Event_RequestAnswered); ok {
-			return x.RequestAnswered
+		if x, ok := x.Payload.(*Event_RequestClosed); ok {
+			return x.RequestClosed
 		}
 	}
 	return nil
@@ -371,8 +420,8 @@ type Event_RequestOpened struct {
 	RequestOpened *RequestOpened `protobuf:"bytes,15,opt,name=request_opened,json=requestOpened,proto3,oneof"`
 }
 
-type Event_RequestAnswered struct {
-	RequestAnswered *RequestAnswered `protobuf:"bytes,16,opt,name=request_answered,json=requestAnswered,proto3,oneof"`
+type Event_RequestClosed struct {
+	RequestClosed *RequestClosed `protobuf:"bytes,16,opt,name=request_closed,json=requestClosed,proto3,oneof"`
 }
 
 type Event_MessageReceived struct {
@@ -395,7 +444,7 @@ func (*Event_TurnEnded) isEvent_Payload() {}
 
 func (*Event_RequestOpened) isEvent_Payload() {}
 
-func (*Event_RequestAnswered) isEvent_Payload() {}
+func (*Event_RequestClosed) isEvent_Payload() {}
 
 func (*Event_MessageReceived) isEvent_Payload() {}
 
@@ -883,27 +932,28 @@ func (x *RequestOpened) GetTitle() string {
 	return ""
 }
 
-type RequestAnswered struct {
+type RequestClosed struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Request       string                 `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	Outcome       RequestOutcome         `protobuf:"varint,2,opt,name=outcome,proto3,enum=vandra.app.v1.RequestOutcome" json:"outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RequestAnswered) Reset() {
-	*x = RequestAnswered{}
+func (x *RequestClosed) Reset() {
+	*x = RequestClosed{}
 	mi := &file_vandra_app_v1_events_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RequestAnswered) String() string {
+func (x *RequestClosed) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RequestAnswered) ProtoMessage() {}
+func (*RequestClosed) ProtoMessage() {}
 
-func (x *RequestAnswered) ProtoReflect() protoreflect.Message {
+func (x *RequestClosed) ProtoReflect() protoreflect.Message {
 	mi := &file_vandra_app_v1_events_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -915,16 +965,23 @@ func (x *RequestAnswered) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RequestAnswered.ProtoReflect.Descriptor instead.
-func (*RequestAnswered) Descriptor() ([]byte, []int) {
+// Deprecated: Use RequestClosed.ProtoReflect.Descriptor instead.
+func (*RequestClosed) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_events_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *RequestAnswered) GetRequest() string {
+func (x *RequestClosed) GetRequest() string {
 	if x != nil {
 		return x.Request
 	}
 	return ""
+}
+
+func (x *RequestClosed) GetOutcome() RequestOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return RequestOutcome_REQUEST_OUTCOME_UNSPECIFIED
 }
 
 // MessageReceived: the subject session was sent a message, by its user or
@@ -1060,7 +1117,7 @@ var File_vandra_app_v1_events_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/events.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"\xea\x06\n" +
+	"\x1avandra/app/v1/events.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"\xe4\x06\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x12\n" +
@@ -1077,8 +1134,8 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\fturn_started\x18\r \x01(\v2\x1a.vandra.app.v1.TurnStartedH\x00R\vturnStarted\x129\n" +
 	"\n" +
 	"turn_ended\x18\x0e \x01(\v2\x18.vandra.app.v1.TurnEndedH\x00R\tturnEnded\x12E\n" +
-	"\x0erequest_opened\x18\x0f \x01(\v2\x1c.vandra.app.v1.RequestOpenedH\x00R\rrequestOpened\x12K\n" +
-	"\x10request_answered\x18\x10 \x01(\v2\x1e.vandra.app.v1.RequestAnsweredH\x00R\x0frequestAnswered\x12K\n" +
+	"\x0erequest_opened\x18\x0f \x01(\v2\x1c.vandra.app.v1.RequestOpenedH\x00R\rrequestOpened\x12E\n" +
+	"\x0erequest_closed\x18\x10 \x01(\v2\x1c.vandra.app.v1.RequestClosedH\x00R\rrequestClosed\x12K\n" +
 	"\x10message_received\x18\x11 \x01(\v2\x1e.vandra.app.v1.MessageReceivedH\x00R\x0fmessageReceived\x12H\n" +
 	"\x0fmessage_replied\x18\x12 \x01(\v2\x1d.vandra.app.v1.MessageRepliedH\x00R\x0emessageRepliedB\t\n" +
 	"\apayload\"_\n" +
@@ -1113,9 +1170,10 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\rRequestOpened\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.vandra.app.v1.RequestKindR\x04kind\x12\x14\n" +
-	"\x05title\x18\x03 \x01(\tR\x05title\"+\n" +
-	"\x0fRequestAnswered\x12\x18\n" +
-	"\arequest\x18\x01 \x01(\tR\arequest\"\x89\x01\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\"b\n" +
+	"\rRequestClosed\x12\x18\n" +
+	"\arequest\x18\x01 \x01(\tR\arequest\x127\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x1d.vandra.app.v1.RequestOutcomeR\aoutcome\"\x89\x01\n" +
 	"\x0fMessageReceived\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.vandra.app.v1.MessageKindR\x04kind\x12\x12\n" +
@@ -1135,7 +1193,11 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\x18REQUEST_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17REQUEST_KIND_PERMISSION\x10\x01\x12\x1a\n" +
 	"\x16REQUEST_KIND_QUESTIONS\x10\x02\x12\x16\n" +
-	"\x12REQUEST_KIND_START\x10\x03B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x12REQUEST_KIND_START\x10\x03*n\n" +
+	"\x0eRequestOutcome\x12\x1f\n" +
+	"\x1bREQUEST_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18REQUEST_OUTCOME_ANSWERED\x10\x01\x12\x1d\n" +
+	"\x19REQUEST_OUTCOME_WITHDRAWN\x10\x02B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_events_proto_rawDescOnce sync.Once
@@ -1149,47 +1211,49 @@ func file_vandra_app_v1_events_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_events_proto_rawDescData
 }
 
-var file_vandra_app_v1_events_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_vandra_app_v1_events_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_vandra_app_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_vandra_app_v1_events_proto_goTypes = []any{
 	(TurnEnd)(0),            // 0: vandra.app.v1.TurnEnd
 	(RequestKind)(0),        // 1: vandra.app.v1.RequestKind
-	(*Event)(nil),           // 2: vandra.app.v1.Event
-	(*EventActor)(nil),      // 3: vandra.app.v1.EventActor
-	(*SessionCreated)(nil),  // 4: vandra.app.v1.SessionCreated
-	(*SessionArchived)(nil), // 5: vandra.app.v1.SessionArchived
-	(*SessionUpdated)(nil),  // 6: vandra.app.v1.SessionUpdated
-	(*TurnStarted)(nil),     // 7: vandra.app.v1.TurnStarted
-	(*TurnEnded)(nil),       // 8: vandra.app.v1.TurnEnded
-	(*RequestOpened)(nil),   // 9: vandra.app.v1.RequestOpened
-	(*RequestAnswered)(nil), // 10: vandra.app.v1.RequestAnswered
-	(*MessageReceived)(nil), // 11: vandra.app.v1.MessageReceived
-	(*MessageReplied)(nil),  // 12: vandra.app.v1.MessageReplied
-	(*TurnUsage)(nil),       // 13: vandra.app.v1.TurnUsage
-	(MessageKind)(0),        // 14: vandra.app.v1.MessageKind
-	(MessageStatus)(0),      // 15: vandra.app.v1.MessageStatus
+	(RequestOutcome)(0),     // 2: vandra.app.v1.RequestOutcome
+	(*Event)(nil),           // 3: vandra.app.v1.Event
+	(*EventActor)(nil),      // 4: vandra.app.v1.EventActor
+	(*SessionCreated)(nil),  // 5: vandra.app.v1.SessionCreated
+	(*SessionArchived)(nil), // 6: vandra.app.v1.SessionArchived
+	(*SessionUpdated)(nil),  // 7: vandra.app.v1.SessionUpdated
+	(*TurnStarted)(nil),     // 8: vandra.app.v1.TurnStarted
+	(*TurnEnded)(nil),       // 9: vandra.app.v1.TurnEnded
+	(*RequestOpened)(nil),   // 10: vandra.app.v1.RequestOpened
+	(*RequestClosed)(nil),   // 11: vandra.app.v1.RequestClosed
+	(*MessageReceived)(nil), // 12: vandra.app.v1.MessageReceived
+	(*MessageReplied)(nil),  // 13: vandra.app.v1.MessageReplied
+	(*TurnUsage)(nil),       // 14: vandra.app.v1.TurnUsage
+	(MessageKind)(0),        // 15: vandra.app.v1.MessageKind
+	(MessageStatus)(0),      // 16: vandra.app.v1.MessageStatus
 }
 var file_vandra_app_v1_events_proto_depIdxs = []int32{
-	3,  // 0: vandra.app.v1.Event.actor:type_name -> vandra.app.v1.EventActor
-	4,  // 1: vandra.app.v1.Event.session_created:type_name -> vandra.app.v1.SessionCreated
-	5,  // 2: vandra.app.v1.Event.session_archived:type_name -> vandra.app.v1.SessionArchived
-	6,  // 3: vandra.app.v1.Event.session_updated:type_name -> vandra.app.v1.SessionUpdated
-	7,  // 4: vandra.app.v1.Event.turn_started:type_name -> vandra.app.v1.TurnStarted
-	8,  // 5: vandra.app.v1.Event.turn_ended:type_name -> vandra.app.v1.TurnEnded
-	9,  // 6: vandra.app.v1.Event.request_opened:type_name -> vandra.app.v1.RequestOpened
-	10, // 7: vandra.app.v1.Event.request_answered:type_name -> vandra.app.v1.RequestAnswered
-	11, // 8: vandra.app.v1.Event.message_received:type_name -> vandra.app.v1.MessageReceived
-	12, // 9: vandra.app.v1.Event.message_replied:type_name -> vandra.app.v1.MessageReplied
+	4,  // 0: vandra.app.v1.Event.actor:type_name -> vandra.app.v1.EventActor
+	5,  // 1: vandra.app.v1.Event.session_created:type_name -> vandra.app.v1.SessionCreated
+	6,  // 2: vandra.app.v1.Event.session_archived:type_name -> vandra.app.v1.SessionArchived
+	7,  // 3: vandra.app.v1.Event.session_updated:type_name -> vandra.app.v1.SessionUpdated
+	8,  // 4: vandra.app.v1.Event.turn_started:type_name -> vandra.app.v1.TurnStarted
+	9,  // 5: vandra.app.v1.Event.turn_ended:type_name -> vandra.app.v1.TurnEnded
+	10, // 6: vandra.app.v1.Event.request_opened:type_name -> vandra.app.v1.RequestOpened
+	11, // 7: vandra.app.v1.Event.request_closed:type_name -> vandra.app.v1.RequestClosed
+	12, // 8: vandra.app.v1.Event.message_received:type_name -> vandra.app.v1.MessageReceived
+	13, // 9: vandra.app.v1.Event.message_replied:type_name -> vandra.app.v1.MessageReplied
 	0,  // 10: vandra.app.v1.TurnEnded.outcome:type_name -> vandra.app.v1.TurnEnd
-	13, // 11: vandra.app.v1.TurnEnded.usage:type_name -> vandra.app.v1.TurnUsage
+	14, // 11: vandra.app.v1.TurnEnded.usage:type_name -> vandra.app.v1.TurnUsage
 	1,  // 12: vandra.app.v1.RequestOpened.kind:type_name -> vandra.app.v1.RequestKind
-	14, // 13: vandra.app.v1.MessageReceived.kind:type_name -> vandra.app.v1.MessageKind
-	15, // 14: vandra.app.v1.MessageReplied.status:type_name -> vandra.app.v1.MessageStatus
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	2,  // 13: vandra.app.v1.RequestClosed.outcome:type_name -> vandra.app.v1.RequestOutcome
+	15, // 14: vandra.app.v1.MessageReceived.kind:type_name -> vandra.app.v1.MessageKind
+	16, // 15: vandra.app.v1.MessageReplied.status:type_name -> vandra.app.v1.MessageStatus
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_events_proto_init() }
@@ -1205,7 +1269,7 @@ func file_vandra_app_v1_events_proto_init() {
 		(*Event_TurnStarted)(nil),
 		(*Event_TurnEnded)(nil),
 		(*Event_RequestOpened)(nil),
-		(*Event_RequestAnswered)(nil),
+		(*Event_RequestClosed)(nil),
 		(*Event_MessageReceived)(nil),
 		(*Event_MessageReplied)(nil),
 	}
@@ -1219,7 +1283,7 @@ func file_vandra_app_v1_events_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_events_proto_rawDesc), len(file_vandra_app_v1_events_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
