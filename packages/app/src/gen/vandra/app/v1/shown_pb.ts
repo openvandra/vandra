@@ -4,13 +4,14 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import { file_vandra_app_v1_api_fields } from "./api_fields_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file vandra/app/v1/shown.proto.
  */
 export const file_vandra_app_v1_shown: GenFile = /*@__PURE__*/
-  fileDesc("Chl2YW5kcmEvYXBwL3YxL3Nob3duLnByb3RvEg12YW5kcmEuYXBwLnYxImwKDFNob3duUHJlcGFyZRIqCgVwaGFzZRgBIAEoDjIbLnZhbmRyYS5hcHAudjEuUHJlcGFyZVBoYXNlEg4KBmhhc2hlZBgCIAEoBBIMCgRzaXplGAMgASgEEhIKCnVwZGF0ZWRfbXMYBCABKAMiPAoMUHJlcGFyZUluZGV4EiwKB2VudHJpZXMYASADKAsyGy52YW5kcmEuYXBwLnYxLlByZXBhcmVFbnRyeSJpCgxQcmVwYXJlRW50cnkSDAoEYmxvYhgBIAEoCRILCgNyZWYYAiABKAkSKgoFcGhhc2UYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByZXBhcmVQaGFzZRISCgp1cGRhdGVkX21zGAQgASgDIhwKDFByZXBhcmVTaG93bhIMCgRibG9iGAEgASgJIi8KDVNob3dUdXJuRmlsZXMSDwoHc2Vzc2lvbhgBIAEoCRINCgVwYXRocxgCIAMoCSJsCg1TaG93blR1cm5GaWxlEgwKBG5hbWUYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIMCgRzaXplGAMgASgEEgwKBGJsb2IYBCABKAkSDQoFd2lkdGgYBSABKA0SDgoGaGVpZ2h0GAYgASgNIj0KDlNob3duVHVybkZpbGVzEisKBXNob3duGAEgAygLMhwudmFuZHJhLmFwcC52MS5TaG93blR1cm5GaWxlKrABCgxQcmVwYXJlUGhhc2USHQoZUFJFUEFSRV9QSEFTRV9VTlNQRUNJRklFRBAAEhgKFFBSRVBBUkVfUEhBU0VfUVVFVUVEEAESGQoVUFJFUEFSRV9QSEFTRV9IQVNISU5HEAISFwoTUFJFUEFSRV9QSEFTRV9SRUFEWRADEhkKFVBSRVBBUkVfUEhBU0VfQ0hBTkdFRBAEEhgKFFBSRVBBUkVfUEhBU0VfRkFJTEVEEAVCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chl2YW5kcmEvYXBwL3YxL3Nob3duLnByb3RvEg12YW5kcmEuYXBwLnYxImwKDFNob3duUHJlcGFyZRIqCgVwaGFzZRgBIAEoDjIbLnZhbmRyYS5hcHAudjEuUHJlcGFyZVBoYXNlEg4KBmhhc2hlZBgCIAEoBBIMCgRzaXplGAMgASgEEhIKCnVwZGF0ZWRfbXMYBCABKAMiPAoMUHJlcGFyZUluZGV4EiwKB2VudHJpZXMYASADKAsyGy52YW5kcmEuYXBwLnYxLlByZXBhcmVFbnRyeSJpCgxQcmVwYXJlRW50cnkSDAoEYmxvYhgBIAEoCRILCgNyZWYYAiABKAkSKgoFcGhhc2UYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByZXBhcmVQaGFzZRISCgp1cGRhdGVkX21zGAQgASgDIhwKDFByZXBhcmVTaG93bhIMCgRibG9iGAEgASgJIjUKDVNob3dUdXJuRmlsZXMSDwoHc2Vzc2lvbhgBIAEoCRITCgVwYXRocxgCIAMoCUIEyPMYASJsCg1TaG93blR1cm5GaWxlEgwKBG5hbWUYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIMCgRzaXplGAMgASgEEgwKBGJsb2IYBCABKAkSDQoFd2lkdGgYBSABKA0SDgoGaGVpZ2h0GAYgASgNIj0KDlNob3duVHVybkZpbGVzEisKBXNob3duGAEgAygLMhwudmFuZHJhLmFwcC52MS5TaG93blR1cm5GaWxlKrABCgxQcmVwYXJlUGhhc2USHQoZUFJFUEFSRV9QSEFTRV9VTlNQRUNJRklFRBAAEhgKFFBSRVBBUkVfUEhBU0VfUVVFVUVEEAESGQoVUFJFUEFSRV9QSEFTRV9IQVNISU5HEAISFwoTUFJFUEFSRV9QSEFTRV9SRUFEWRADEhkKFVBSRVBBUkVfUEhBU0VfQ0hBTkdFRBAEEhgKFFBSRVBBUkVfUEhBU0VfRkFJTEVEEAVCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_api_fields]);
 
 /**
  * Collection "prepares" holds, by a shown file's blob name
@@ -139,11 +140,17 @@ export const PrepareShownSchema: GenMessage<PrepareShown> = /*@__PURE__*/
  */
 export type ShowTurnFiles = Message<"vandra.app.v1.ShowTurnFiles"> & {
   /**
+   * session is the session whose latest turn shows them; a session's
+   * agent omits it, for its own.
+   *
    * @generated from field: string session = 1;
    */
   session: string;
 
   /**
+   * paths are the files to show, in order, absolute or in the session's
+   * directory: 1 to 8.
+   *
    * @generated from field: repeated string paths = 2;
    */
   paths: string[];

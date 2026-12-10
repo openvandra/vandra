@@ -131,6 +131,9 @@ func (a *App) deliverDevice(ctx context.Context, peer keywire.Peer, cmdID [16]by
 	if q.GetTo() == "" {
 		return nil, invalid("recipient uri required")
 	}
+	if q.WaitSeconds != nil {
+		return nil, invalid("wait_seconds is for sessions' agents: a device collects answers with message.wait")
+	}
 	if q.GetText() == "" {
 		return nil, invalid("message text required")
 	}

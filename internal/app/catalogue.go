@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/internal/api"
 )
 

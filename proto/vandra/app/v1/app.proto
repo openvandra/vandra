@@ -1538,7 +1538,8 @@ message CreatedSession {
 // provider/model/effort, permission level (with optimistic-concurrency
 // permission_revision), or router. Only fields explicitly set change.
 message UpdateSession {
-  string session_id = 1 [(session) = true];
+  // session is the id or uri of the session; a session's agent may omit it for its own.
+  string session_id = 1 [json_name = "session", (session) = true];
   optional string title = 2;
   optional string provider = 3;
   optional string model = 4;
@@ -1553,7 +1554,8 @@ message UpdateSession {
 // stands for it on its Node. Sessions are never deleted: what the Node
 // keeps of them stays.
 message ArchiveSession {
-  string session_id = 1 [(session) = true];
+  // session is the id or uri of the session.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 
 // Command "session.unarchive" restores an archived session to the lists.
@@ -1800,7 +1802,8 @@ message RewindSession {
 
 // Command "turn.cancel" ends the running turn.
 message CancelTurn {
-  string session_id = 1 [(session) = true];
+  // session is the id or uri of the session.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 
 // Command "process.stop" ends the session's agent process, cancelling the
@@ -1880,6 +1883,13 @@ message SecretValue {
 message ListSessions {
   // limit is at most 500; 0 means 500.
   uint32 limit = 1;
+  // scope, for a session's agent: "project" (default) lists sessions in a
+  // project of the same name as its own, "node" this machine's,
+  // "network" every machine's.
+  string scope = 2;
+  // query keeps, for a session's agent, the sessions whose title or
+  // project holds it.
+  string query = 3;
 }
 
 message ListedSessions {
@@ -2808,9 +2818,16 @@ message Deliver {
 // Command "message.send" from a member device posts a message from the
 // calling device's own identity to a session, returning a MessageResult.
 message SendSessionMessage {
-  string to = 1;
-  string text = 2;
+  // to is the uri of the session to message.
+  string to = 1 [(required) = true];
+  string text = 2 [(required) = true];
+  // reply asks for an answer: what the session says last in the turn the
+  // message starts.
   bool reply = 3;
+  // wait_seconds, with reply, is how long a session's agent waits for the
+  // answer before going on (default 120, at most 3600); a device collects
+  // answers with message.wait instead.
+  optional double wait_seconds = 4;
 }
 
 // MessageResult is the state of a session-to-session message as
@@ -2826,7 +2843,12 @@ message MessageResult {
 // Command "message.wait" checks the calling device's open asks (or the
 // named ones), takes any settled replies, and returns where each stands.
 message WaitMessages {
+  // messages are the uris of messages asked with reply; none, all the
+  // caller has open.
   repeated string messages = 1;
+  // timeout_seconds is how long a session's agent waits for one to settle
+  // (at most 3600); a device is answered at once.
+  double timeout_seconds = 2;
 }
 
 message WaitedMessages {

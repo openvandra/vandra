@@ -23,6 +23,9 @@ func (l sessionLister) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed sessions query")
 	}
+	if q.GetScope() != "" || q.GetQuery() != "" {
+		return nil, invalid("scope and query are for sessions' agents: this lists this Node's sessions")
+	}
 	limit := int(q.GetLimit())
 	if limit == 0 || limit > maxListed {
 		limit = maxListed

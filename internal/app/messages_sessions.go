@@ -35,9 +35,15 @@ type listed struct {
 }
 
 func (a *App) sessionsTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
-	var in struct{ Scope, Query string }
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
+	var req apppb.ListSessions
+	if err := toolRequest("session_list", args, &req); err != nil {
+		return "", err
+	}
+	in := struct{ Scope, Query string }{req.GetScope(), req.GetQuery()}
+	switch in.Scope {
+	case "", "project", "node", "network":
+	default:
+		return "", errors.New(`scope is "project", "node" or "network"`)
 	}
 	var mine string
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {

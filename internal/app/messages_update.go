@@ -28,10 +28,14 @@ type updateArgs struct {
 }
 
 func (a *App) updateTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
-	var in updateArgs
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
+	var q apppb.UpdateSession
+	if err := toolRequest("session_update", args, &q); err != nil {
+		return "", err
 	}
+	if q.Router != nil || q.PermissionRevision != nil {
+		return "", errors.New("a session's agent changes no router and passes no permission_revision")
+	}
+	in := updateArgs{Session: q.GetSessionId(), Title: q.Title, Provider: q.Provider, Model: q.Model, Effort: q.Effort, Permission: q.Permission}
 	c, err := a.callerOf(ctx, session)
 	if err != nil {
 		return "", err

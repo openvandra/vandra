@@ -9222,15 +9222,16 @@ func (x *CreatedSession) GetUri() string {
 // provider/model/effort, permission level (with optimistic-concurrency
 // permission_revision), or router. Only fields explicitly set change.
 type UpdateSession struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	SessionId          string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Title              *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Provider           *string                `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
-	Model              *string                `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort             *string                `protobuf:"bytes,5,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
-	Permission         *string                `protobuf:"bytes,6,opt,name=permission,proto3,oneof" json:"permission,omitempty"`
-	PermissionRevision *int64                 `protobuf:"varint,7,opt,name=permission_revision,json=permissionRevision,proto3,oneof" json:"permission_revision,omitempty"`
-	Router             *string                `protobuf:"bytes,8,opt,name=router,proto3,oneof" json:"router,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id or uri of the session; a session's agent may omit it for its own.
+	SessionId          string  `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	Title              *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Provider           *string `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	Model              *string `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort             *string `protobuf:"bytes,5,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	Permission         *string `protobuf:"bytes,6,opt,name=permission,proto3,oneof" json:"permission,omitempty"`
+	PermissionRevision *int64  `protobuf:"varint,7,opt,name=permission_revision,json=permissionRevision,proto3,oneof" json:"permission_revision,omitempty"`
+	Router             *string `protobuf:"bytes,8,opt,name=router,proto3,oneof" json:"router,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -9326,8 +9327,9 @@ func (x *UpdateSession) GetRouter() string {
 // stands for it on its Node. Sessions are never deleted: what the Node
 // keeps of them stays.
 type ArchiveSession struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id or uri of the session.
+	SessionId     string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10806,8 +10808,9 @@ func (x *RewindSession) GetTurn() string {
 
 // Command "turn.cancel" ends the running turn.
 type CancelTurn struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id or uri of the session.
+	SessionId     string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11330,7 +11333,14 @@ func (x *SecretValue) GetValue() string {
 type ListSessions struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// limit is at most 500; 0 means 500.
-	Limit         uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	// scope, for a session's agent: "project" (default) lists sessions in a
+	// project of the same name as its own, "node" this machine's,
+	// "network" every machine's.
+	Scope string `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
+	// query keeps, for a session's agent, the sessions whose title or
+	// project holds it.
+	Query         string `protobuf:"bytes,3,opt,name=query,proto3" json:"query,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11370,6 +11380,20 @@ func (x *ListSessions) GetLimit() uint32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListSessions) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *ListSessions) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
 }
 
 type ListedSessions struct {
@@ -16361,10 +16385,17 @@ func (x *Deliver) GetHops() uint32 {
 // Command "message.send" from a member device posts a message from the
 // calling device's own identity to a session, returning a MessageResult.
 type SendSessionMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	To            string                 `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	Reply         bool                   `protobuf:"varint,3,opt,name=reply,proto3" json:"reply,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// to is the uri of the session to message.
+	To   string `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// reply asks for an answer: what the session says last in the turn the
+	// message starts.
+	Reply bool `protobuf:"varint,3,opt,name=reply,proto3" json:"reply,omitempty"`
+	// wait_seconds, with reply, is how long a session's agent waits for the
+	// answer before going on (default 120, at most 3600); a device collects
+	// answers with message.wait instead.
+	WaitSeconds   *float64 `protobuf:"fixed64,4,opt,name=wait_seconds,json=waitSeconds,proto3,oneof" json:"wait_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -16418,6 +16449,13 @@ func (x *SendSessionMessage) GetReply() bool {
 		return x.Reply
 	}
 	return false
+}
+
+func (x *SendSessionMessage) GetWaitSeconds() float64 {
+	if x != nil && x.WaitSeconds != nil {
+		return *x.WaitSeconds
+	}
+	return 0
 }
 
 // MessageResult is the state of a session-to-session message as
@@ -16501,10 +16539,15 @@ func (x *MessageResult) GetError() string {
 // Command "message.wait" checks the calling device's open asks (or the
 // named ones), takes any settled replies, and returns where each stands.
 type WaitMessages struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Messages      []string               `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// messages are the uris of messages asked with reply; none, all the
+	// caller has open.
+	Messages []string `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	// timeout_seconds is how long a session's agent waits for one to settle
+	// (at most 3600); a device is answered at once.
+	TimeoutSeconds float64 `protobuf:"fixed64,2,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *WaitMessages) Reset() {
@@ -16542,6 +16585,13 @@ func (x *WaitMessages) GetMessages() []string {
 		return x.Messages
 	}
 	return nil
+}
+
+func (x *WaitMessages) GetTimeoutSeconds() float64 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
 }
 
 type WaitedMessages struct {
@@ -23280,10 +23330,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06prompt\x18\x11 \x01(\tR\x06prompt\"2\n" +
 	"\x0eCreatedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xfe\x02\n" +
-	"\rUpdateSession\x12#\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xfc\x02\n" +
+	"\rUpdateSession\x12!\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x19\n" +
+	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x1f\n" +
 	"\bprovider\x18\x03 \x01(\tH\x01R\bprovider\x88\x01\x01\x12\x19\n" +
 	"\x05model\x18\x04 \x01(\tH\x02R\x05model\x88\x01\x01\x12\x1b\n" +
@@ -23299,10 +23349,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\a_effortB\r\n" +
 	"\v_permissionB\x16\n" +
 	"\x14_permission_revisionB\t\n" +
-	"\a_router\"5\n" +
-	"\x0eArchiveSession\x12#\n" +
+	"\a_router\"7\n" +
+	"\x0eArchiveSession\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\"1\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\"1\n" +
 	"\x10UnarchiveSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"\xe6\x04\n" +
@@ -23417,11 +23467,11 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x0e\n" +
 	"\x02at\x18\x02 \x01(\tR\x02at\x12\x12\n" +
-	"\x04turn\x18\x03 \x01(\tR\x04turn\"1\n" +
+	"\x04turn\x18\x03 \x01(\tR\x04turn\"3\n" +
 	"\n" +
-	"CancelTurn\x12#\n" +
+	"CancelTurn\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\",\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\",\n" +
 	"\vStopSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"-\n" +
@@ -23456,9 +23506,11 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06values\x18\x02 \x03(\v2\x1a.vandra.app.v1.SecretValueR\x06values\"7\n" +
 	"\vSecretValue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"$\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"P\n" +
 	"\fListSessions\x12\x14\n" +
-	"\x05limit\x18\x01 \x01(\rR\x05limit\"d\n" +
+	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x14\n" +
+	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x14\n" +
+	"\x05query\x18\x03 \x01(\tR\x05query\"d\n" +
 	"\x0eListedSessions\x128\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1c.vandra.app.v1.ListedSessionR\bsessions\x12\x18\n" +
 	"\apartial\x18\x02 \x01(\bR\apartial\"@\n" +
@@ -23823,19 +23875,22 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x19\n" +
 	"\breply_to\x18\x05 \x01(\tR\areplyTo\x12/\n" +
 	"\x04from\x18\x06 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\x04from\x12\x12\n" +
-	"\x04hops\x18\a \x01(\rR\x04hops\"N\n" +
-	"\x12SendSessionMessage\x12\x0e\n" +
-	"\x02to\x18\x01 \x01(\tR\x02to\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\x12\x14\n" +
-	"\x05reply\x18\x03 \x01(\bR\x05reply\"\xa2\x01\n" +
+	"\x04hops\x18\a \x01(\rR\x04hops\"\x93\x01\n" +
+	"\x12SendSessionMessage\x12\x14\n" +
+	"\x02to\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x02to\x12\x18\n" +
+	"\x04text\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\x04text\x12\x14\n" +
+	"\x05reply\x18\x03 \x01(\bR\x05reply\x12&\n" +
+	"\fwait_seconds\x18\x04 \x01(\x01H\x00R\vwaitSeconds\x88\x01\x01B\x0f\n" +
+	"\r_wait_seconds\"\xa2\x01\n" +
 	"\rMessageResult\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x123\n" +
 	"\x06target\x18\x03 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\x06target\x12\x14\n" +
 	"\x05reply\x18\x04 \x01(\tR\x05reply\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"*\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"S\n" +
 	"\fWaitMessages\x12\x1a\n" +
-	"\bmessages\x18\x01 \x03(\tR\bmessages\"H\n" +
+	"\bmessages\x18\x01 \x03(\tR\bmessages\x12'\n" +
+	"\x0ftimeout_seconds\x18\x02 \x01(\x01R\x0etimeoutSeconds\"H\n" +
 	"\x0eWaitedMessages\x126\n" +
 	"\aresults\x18\x01 \x03(\v2\x1c.vandra.app.v1.MessageResultR\aresults\"\xc9\x01\n" +
 	"\n" +
@@ -25066,6 +25121,7 @@ func file_vandra_app_v1_app_proto_init() {
 		(*Request_Secret)(nil),
 	}
 	file_vandra_app_v1_app_proto_msgTypes[79].OneofWrappers = []any{}
+	file_vandra_app_v1_app_proto_msgTypes[183].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[189].OneofWrappers = []any{
 		(*ShareScope_Whole)(nil),
 		(*ShareScope_From)(nil),

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
+import "vandra/app/v1/api_fields.proto";
+
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 // Files an agent shows that are too large to copy are kept by reference
@@ -64,8 +66,12 @@ message PrepareShown {
 // Command "file.show" attaches files on this machine to a session's
 // running turn and returns the shown files.
 message ShowTurnFiles {
+  // session is the session whose latest turn shows them; a session's
+  // agent omits it, for its own.
   string session = 1;
-  repeated string paths = 2;
+  // paths are the files to show, in order, absolute or in the session's
+  // directory: 1 to 8.
+  repeated string paths = 2 [(required) = true];
 }
 
 message ShownTurnFile {

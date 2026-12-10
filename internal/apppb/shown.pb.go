@@ -326,9 +326,13 @@ func (x *PrepareShown) GetBlob() string {
 // Command "file.show" attaches files on this machine to a session's
 // running turn and returns the shown files.
 type ShowTurnFiles struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	Paths         []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the session whose latest turn shows them; a session's
+	// agent omits it, for its own.
+	Session string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// paths are the files to show, in order, absolute or in the session's
+	// directory: 1 to 8.
+	Paths         []string `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -509,7 +513,7 @@ var File_vandra_app_v1_shown_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_shown_proto_rawDesc = "" +
 	"\n" +
-	"\x19vandra/app/v1/shown.proto\x12\rvandra.app.v1\"\x8c\x01\n" +
+	"\x19vandra/app/v1/shown.proto\x12\rvandra.app.v1\x1a\x1evandra/app/v1/api_fields.proto\"\x8c\x01\n" +
 	"\fShownPrepare\x121\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x1b.vandra.app.v1.PreparePhaseR\x05phase\x12\x16\n" +
 	"\x06hashed\x18\x02 \x01(\x04R\x06hashed\x12\x12\n" +
@@ -525,10 +529,10 @@ const file_vandra_app_v1_shown_proto_rawDesc = "" +
 	"\n" +
 	"updated_ms\x18\x04 \x01(\x03R\tupdatedMs\"\"\n" +
 	"\fPrepareShown\x12\x12\n" +
-	"\x04blob\x18\x01 \x01(\tR\x04blob\"?\n" +
+	"\x04blob\x18\x01 \x01(\tR\x04blob\"E\n" +
 	"\rShowTurnFiles\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
-	"\x05paths\x18\x02 \x03(\tR\x05paths\"\x98\x01\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x1a\n" +
+	"\x05paths\x18\x02 \x03(\tB\x04\xc8\xf3\x18\x01R\x05paths\"\x98\x01\n" +
 	"\rShownTurnFile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -588,6 +592,7 @@ func file_vandra_app_v1_shown_proto_init() {
 	if File_vandra_app_v1_shown_proto != nil {
 		return
 	}
+	file_vandra_app_v1_api_fields_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

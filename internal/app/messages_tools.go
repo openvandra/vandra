@@ -28,15 +28,15 @@ const (
 
 // offerMessaging gives every session the tools to reach the others.
 func (a *App) offerMessaging() {
-	a.offer("session_list", listSchema, a.sessionsTool)
+	a.offer("session_list", "", a.sessionsTool)
 	a.offer("session_read", readSchema, a.readTool)
 	a.offer("session_follow", followSchema, a.followTool)
-	a.offer("message_send", sendSchema, a.sendTool)
-	a.offer("message_wait", waitSchema, a.waitTool)
+	a.offer("message_send", "", a.sendTool)
+	a.offer("message_wait", "", a.waitTool)
 	a.offerAsking("session_create", startSchema, a.startTool)
-	a.offerAsking("session_update", updateSchema, a.updateTool)
-	a.offerAsking("turn_cancel", stopSchema, a.stopTool)
-	a.offerAsking("session_archive", stopSchema, a.archiveTool)
+	a.offerAsking("session_update", "", a.updateTool)
+	a.offerAsking("turn_cancel", "", a.stopTool)
+	a.offerAsking("session_archive", "", a.archiveTool)
 }
 
 // sent is what session_send and session_wait say of a message.
@@ -66,10 +66,11 @@ type sendArgs struct {
 }
 
 func (a *App) sendTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
-	var in sendArgs
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
+	var q apppb.SendSessionMessage
+	if err := toolRequest("message_send", args, &q); err != nil {
+		return "", err
 	}
+	in := sendArgs{To: q.GetTo(), Text: q.GetText(), Reply: q.GetReply(), WaitSeconds: q.WaitSeconds}
 	if in.Reply {
 		return a.ask(ctx, session, in)
 	}
@@ -112,14 +113,11 @@ func (a *App) ask(ctx context.Context, session string, in sendArgs) (string, err
 }
 
 func (a *App) waitTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
-	var in struct {
-		Messages       []string
-		TimeoutSeconds float64 `json:"timeout_seconds"`
+	var in apppb.WaitMessages
+	if err := toolRequest("message_wait", args, &in); err != nil {
+		return "", err
 	}
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
-	}
-	asks, err := a.openAsks(ctx, session, in.Messages)
+	asks, err := a.openAsks(ctx, session, in.GetMessages())
 	if err != nil {
 		return "", err
 	}
@@ -131,7 +129,7 @@ func (a *App) waitTool(ctx context.Context, session string, args json.RawMessage
 		return "", refused("cycle", "a session asked is waiting for this one")
 	}
 	defer a.endWait(w)
-	got, err := a.await(ctx, w, seconds(in.TimeoutSeconds))
+	got, err := a.await(ctx, w, seconds(in.GetTimeoutSeconds()))
 	if err != nil {
 		return "", err
 	}
@@ -423,6 +421,9 @@ func (h messageWaiter) Query(ctx context.Context, peer keywire.Peer, args []byte
 	var q apppb.WaitMessages
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed message.wait")
+	}
+	if q.GetTimeoutSeconds() != 0 {
+		return nil, invalid("timeout_seconds is for sessions' agents: a device is answered at once")
 	}
 	owner := deviceOwner(deviceSenderID(peer.Key))
 	asks, err := h.a.openAsks(ctx, owner, q.GetMessages())

@@ -381,10 +381,11 @@ func titleOf(title, prompt string) string {
 }
 
 func (a *App) stopTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
-	var in stopArgs
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
+	var q apppb.CancelTurn
+	if err := toolRequest("turn_cancel", args, &q); err != nil {
+		return "", err
 	}
+	in := stopArgs{Session: q.GetSessionId()}
 	target, here, err := a.sessionOn(in.Session)
 	if err != nil {
 		return "", err
@@ -408,10 +409,11 @@ func (a *App) stopTool(ctx context.Context, session string, ask asker, args json
 type stopArgs struct{ Session string }
 
 func (a *App) archiveTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
-	var in stopArgs
-	if err := json.Unmarshal(args, &in); err != nil {
-		return "", errors.New("arguments: " + err.Error())
+	var q apppb.ArchiveSession
+	if err := toolRequest("session_archive", args, &q); err != nil {
+		return "", err
 	}
+	in := stopArgs{Session: q.GetSessionId()}
 	target, here, err := a.sessionOn(in.Session)
 	if err != nil {
 		return "", err

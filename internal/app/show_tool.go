@@ -41,10 +41,8 @@ var showable = map[string]bool{
 // show in the conversation; a larger one it downloads, as any file.
 const maxInline = 32 << 20
 
-const showSchema = `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8,"description":"The files to show, in order."}},"required":["paths"]}`
-
 func (a *App) offerShow() {
-	a.offer("file_show", showSchema, a.showTool)
+	a.offer("file_show", "", a.showTool)
 }
 
 // shownFile is how the tool tells of a file it showed: the agent reads
@@ -59,13 +57,17 @@ type shownFile struct {
 }
 
 func (a *App) showTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
-	var q struct {
-		Paths []string `json:"paths"`
+	var q apppb.ShowTurnFiles
+	if err := toolRequest("file_show", args, &q); err != nil {
+		return "", err
 	}
-	if err := json.Unmarshal(args, &q); err != nil || len(q.Paths) == 0 {
+	if len(q.GetPaths()) == 0 {
 		return "", errors.New("paths: the files to show")
 	}
-	told, err := a.showTurnFiles(ctx, session, q.Paths)
+	if named := q.GetSession(); named != "" && named != session && named != a.sessionURI(session) {
+		return "", errors.New("an agent shows files in its own session's turn: omit session")
+	}
+	told, err := a.showTurnFiles(ctx, session, q.GetPaths())
 	if err != nil {
 		return "", err
 	}
