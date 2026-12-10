@@ -171,6 +171,12 @@ type turn struct {
 	stopped atomic.Bool
 	// spawned is told of each subagent the turn starts.
 	spawned func(call, thread string)
+	// running holds what commands print, by item id, until they complete.
+	running map[string]*running
+	// retries counts Codex's retries of its model; retryOver says the turn
+	// went on since the last.
+	retries   uint32
+	retryOver bool
 }
 
 type partial struct {
@@ -203,18 +209,32 @@ func (t *turn) handle(m message) (bool, error) {
 	case "item/started", "item/completed":
 		if m.Method == "item/completed" {
 			var it liveItem
-			if json.Unmarshal(ev.Item, &it) == nil && it.Type == "dynamicToolCall" {
-				t.cancelCall(it.ID)
+			if json.Unmarshal(ev.Item, &it) == nil {
+				if it.Type == "dynamicToolCall" {
+					t.cancelCall(it.ID)
+				}
+				if ev.TurnID == t.id {
+					delete(t.running, it.ID)
+				}
 			}
 		}
 		if ev.TurnID != t.id {
 			return false, nil
 		}
+		if err := t.going(ev); err != nil {
+			return false, err
+		}
 		return false, t.item(m.Method == "item/completed", ev.Item)
 	case "item/agentMessage/delta":
 		t.stream(ev, false)
+		return false, t.going(ev)
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
 		t.stream(ev, true)
+		return false, t.going(ev)
+	case "item/commandExecution/outputDelta":
+		t.printed(ev)
+	case "error":
+		return false, t.failed(m.Params)
 	case "serverRequest/resolved":
 		var p struct {
 			RequestID json.RawMessage `json:"requestId"`
@@ -285,6 +305,9 @@ func (t *turn) stream(ev itemEvent, reasoning bool) {
 }
 
 func (t *turn) flush() error {
+	if err := t.flushRunning(); err != nil {
+		return err
+	}
 	for id, p := range t.text {
 		if !p.dirty {
 			continue

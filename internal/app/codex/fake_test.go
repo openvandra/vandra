@@ -7,6 +7,7 @@ import (
 	"maps"
 	"sync"
 	"testing"
+	"time"
 )
 
 // pipe is an in-memory wire; the fake app-server holds the other end.
@@ -401,10 +402,21 @@ func (s *server) play(turn, prompt string) {
 		}})
 		s.done(turn, "completed", "")
 	case "quiet":
-		// A command's output, which shows nothing until the command ends.
+		// A command's output, each delta a sign of life.
 		for range 3 {
 			s.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "c", "delta": "."})
 		}
+		s.done(turn, "completed", "")
+	case "flaky":
+		// Retries its model, then runs a command that prints as it goes.
+		s.notify("error", map[string]any{"turnId": turn, "willRetry": true, "error": map[string]any{"message": "stream disconnected"}})
+		s.item("item/started", turn, cmd("inProgress", nil))
+		s.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "call-" + turn, "delta": "one\n"})
+		time.Sleep(3 * streamInterval)
+		s.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "call-" + turn, "delta": "two\n"})
+		time.Sleep(3 * streamInterval)
+		s.item("item/completed", turn, cmd("completed", "one\ntwo\n"))
+		time.Sleep(3 * streamInterval)
 		s.done(turn, "completed", "")
 	case "stubborn":
 		// Ignores interrupts until the test lets it end.

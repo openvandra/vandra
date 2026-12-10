@@ -46,7 +46,11 @@ type recordedCall struct {
 
 func (r *recorder) Live(l app.Live) error {
 	r.mu.Lock()
-	r.live = append(r.live, l.Item.GetId()+"="+show(l.Item))
+	if l.Item == nil {
+		r.live = append(r.live, "drop:"+l.Replaces)
+	} else {
+		r.live = append(r.live, l.Item.GetId()+"="+show(l.Item))
+	}
 	f, fail := r.onLive, r.failLive
 	r.mu.Unlock()
 	if f != nil {
@@ -150,6 +154,9 @@ func show(it *apppb.Item) string {
 	case *apppb.Item_ToolResult:
 		r := k.ToolResult
 		out := fmt.Sprintf("result:%s:%v:%s", r.GetCallId(), r.GetError(), r.GetOutput())
+		if r.GetRunning() {
+			out = "running:" + out
+		}
 		if r.GetTask() != "" {
 			out += "[task " + r.GetTask() + "]"
 		}
@@ -159,6 +166,8 @@ func show(it *apppb.Item) string {
 		return out
 	case *apppb.Item_Compaction:
 		return "compaction:" + k.Compaction.GetSummary()
+	case *apppb.Item_Retry:
+		return fmt.Sprintf("retry:%d:%s", k.Retry.GetAttempt(), k.Retry.GetError())
 	case *apppb.Item_Interruption:
 		return "interrupted:"
 	case *apppb.Item_Task:
@@ -284,6 +293,32 @@ func TestEventsThatShowNothingAreSignsOfLife(t *testing.T) {
 	}
 	if n := r.alive.Load(); n < 4 {
 		t.Fatalf("%d signs of life", n)
+	}
+}
+
+// A follower sees Codex retry its model until the turn goes on, and a
+// command's output as it prints, before the command ends.
+func TestRetriesAndCommandOutputAreLive(t *testing.T) {
+	a, _ := newServer(t)
+	r := &recorder{}
+	if err := a.Turn(ctx(t), session, app.Prompt{Text: "flaky"}, r); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range r.live {
+		if strings.HasPrefix(l, "turn-1/retry") || strings.HasPrefix(l, "drop:") || strings.Contains(l, "result:") {
+			got = append(got, l)
+		}
+	}
+	want := []string{
+		"turn-1/retry=retry:1:stream disconnected",
+		"drop:turn-1/retry",
+		"call-turn-1/result=running:result:call-turn-1:false:one\n",
+		"call-turn-1/result=running:result:call-turn-1:false:one\ntwo\n",
+		"call-turn-1/result=result:call-turn-1:false:one\ntwo\n",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("live\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
