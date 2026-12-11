@@ -46,6 +46,177 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/agent.list": {
+      "post": {
+        "description": "Lists the ids session_create and session_update take: this Node's agents, each with whether it runs on its own sign-in, its permission levels and its models with their efforts, and the providers, each with the agents that run through it and the models it offers them.",
+        "operationId": "agent_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "agents": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "description": "id is what agent takes.",
+                            "type": "string"
+                          },
+                          "models": {
+                            "description": "models are those it offers on its own sign-in: model takes a model's id, effort one of its efforts.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "defaultEffort": {
+                                  "type": "string"
+                                },
+                                "efforts": {
+                                  "description": "efforts are the ids of how hard it can think, least first.",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "own": {
+                            "description": "own says a session of it may run on its own sign-in, with no provider.",
+                            "type": "boolean"
+                          },
+                          "permissions": {
+                            "description": "permissions are its levels, the least risky first: permission takes a level's id.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "default": {
+                                  "description": "default marks the level a new session starts at when none is chosen. When no level sets it, the first level is the default.",
+                                  "type": "boolean"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "risk": {
+                                  "description": "risk is a hint for showing the level, not a guarantee.",
+                                  "enum": [
+                                    "PERMISSION_RISK_READ_ONLY",
+                                    "PERMISSION_RISK_ASK",
+                                    "PERMISSION_RISK_AUTO_EDIT",
+                                    "PERMISSION_RISK_FULL"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "providers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agents": {
+                            "description": "agents are those that run through it, each with the models it offers them; none listed means any model the agent takes, named.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "agent": {
+                                  "type": "string"
+                                },
+                                "models": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "defaultEffort": {
+                                        "type": "string"
+                                      },
+                                      "efforts": {
+                                        "description": "efforts are the ids of how hard it can think, least first.",
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "description": "id is what provider takes.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the ids session_create and session_update take: this Node's agents, each with whether it runs on its own sign-in, its permission levels and its models with their efforts, and the providers, each with the agents that run through it and the models it offers them.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/api.catalogue": {
       "post": {
         "description": "Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.",
@@ -870,7 +1041,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "agent": {
-                    "description": "agent is the id of one of the Node's agents, as \"claude\" or \"codex\"; session.list shows those its sessions use.",
+                    "description": "agent is the id of one of the Node's agents, as \"claude\" or \"codex\"; agent.list lists them, with the ids the fields below take.",
                     "type": "string"
                   },
                   "copy": {

@@ -114,12 +114,11 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		if !ok {
 			return invalid("agent " + s.GetAgent() + " cannot use provider " + p.GetName())
 		}
-		if offered := modelsFor(p, d); len(offered) > 0 {
-			list = nil
-			for _, id := range offered {
-				list = append(list, &apppb.Model{Id: id})
-			}
+		offered, known, err := a.providerModels(tx, s.GetAgent(), p, d)
+		if err != nil {
+			return err
 		}
+		list = offered
 		// Through a provider the model is named, never the agent's default:
 		// what that is depends on the account answering, which the Node
 		// does not know, so a default would show one model and run another.
@@ -128,17 +127,6 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 			list = nil
 			// Only what the answering Node offers, once it has said: a bridge runs no
 			// model it does not list.
-			var offered []*apppb.Model
-			var known bool
-			var err error
-			if p.GetExitId() != "" {
-				offered, known, err = exitOffered(tx, p)
-			} else {
-				offered, known, err = bridgeOffered(tx, p)
-			}
-			if err != nil {
-				return err
-			}
 			if known {
 				if model == "" && p.GetExitId() != "" {
 					model = namedDefault(offered)
@@ -173,6 +161,28 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 	s.CustomModel = model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 	a.recent.note(s.GetAgent(), provider, model, time.Now().UnixMilli())
 	return nil
+}
+
+// providerModels are the models agent offers through p, reached through
+// dialect d: those p offers, else the agent's own; a bridge's, those the
+// answering Node offers, known once it has said.
+func (a *App) providerModels(tx state.Tx, agent string, p *apppb.Provider, d string) ([]*apppb.Model, bool, error) {
+	if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		if p.GetExitId() != "" {
+			return exitOffered(tx, p)
+		}
+		return bridgeOffered(tx, p)
+	}
+	if offered := modelsFor(p, d); len(offered) > 0 {
+		var list []*apppb.Model
+		for _, id := range offered {
+			list = append(list, &apppb.Model{Id: id})
+		}
+		return list, true, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.models[agent], true, nil
 }
 
 // namedDefault is the model list names first: the one the agent's own

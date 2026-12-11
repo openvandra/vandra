@@ -1516,7 +1516,7 @@ message CreateSession {
   // of its own.
   string cwd = 3;
   // agent is the id of one of the Node's agents, as "claude" or "codex";
-  // session.list shows those its sessions use.
+  // agent.list lists them, with the ids the fields below take.
   string agent = 4;
   // from is the id of a "history" entry the session continues: in place,
   // or as a copy when fork is set. The entry's agent and cwd are used;
@@ -1963,6 +1963,53 @@ message ListSessions {
   // query keeps, for a session's agent, the sessions whose title or
   // project holds it.
   string query = 3 [(token_omit) = true];
+}
+
+// Query "agent.list" says, for a token's caller, what session.create and
+// session.update take: this Node's agents, with their permission levels
+// and models, and its providers, with the models each agent runs through
+// them. Nothing of a provider's address, key or account.
+message ListAgents {}
+
+message ListedAgents {
+  repeated ListedAgent agents = 1;
+  repeated ListedProvider providers = 2;
+}
+
+message ListedAgent {
+  // id is what agent takes.
+  string id = 1;
+  string name = 2;
+  // own says a session of it may run on its own sign-in, with no provider.
+  bool own = 3;
+  // permissions are its levels, the least risky first: permission takes
+  // a level's id.
+  repeated PermissionLevel permissions = 4;
+  // models are those it offers on its own sign-in: model takes a model's
+  // id, effort one of its efforts.
+  repeated ListedModel models = 5;
+}
+
+message ListedModel {
+  string id = 1;
+  string name = 2;
+  // efforts are the ids of how hard it can think, least first.
+  repeated string efforts = 3;
+  string default_effort = 4;
+}
+
+message ListedProvider {
+  // id is what provider takes.
+  string id = 1;
+  string name = 2;
+  // agents are those that run through it, each with the models it offers
+  // them; none listed means any model the agent takes, named.
+  repeated ProviderAgent agents = 3;
+}
+
+message ProviderAgent {
+  string agent = 1;
+  repeated ListedModel models = 2;
 }
 
 message ListedSessions {

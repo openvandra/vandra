@@ -727,6 +727,21 @@ service Vandra {
     };
   }
 
+  rpc AgentList(.vandra.app.v1.ListAgents) returns (.vandra.app.v1.ListedAgents) {
+    option (method) = {
+      name: "agent.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists the ids session_create and session_update take: this Node's "
+        "agents, each with whether it runs on its own sign-in, its "
+        "permission levels and its models with their efforts, and the "
+        "providers, each with the agents that run through it and the "
+        "models it offers them."
+    };
+  }
+
   rpc SessionRead(.vandra.app.v1.ReadSession) returns (.vandra.app.v1.SessionRead) {
     option (method) = {
       name: "session.read"
