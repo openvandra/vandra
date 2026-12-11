@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -169,8 +168,8 @@ func inProject(s *apppb.Session, dir string) bool {
 }
 
 // tokenScoped are the methods open to tokens that name no session: each
-// is scoped below, by what it makes or by filtering what it answers
-// (scopeAnswer).
+// is scoped below, by what it makes, or where it answers (session.list
+// lists only what the token's scope reaches).
 var tokenScoped = map[string]bool{
 	"api.catalogue":  true,
 	"session.list":   true,
@@ -258,22 +257,6 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		}
 	}
 	return nil
-}
-
-// scopeAnswer keeps, of what session.list answers token t, the sessions
-// t's scope reaches; others answer as they are scoped already.
-func (a *App) scopeAnswer(ctx context.Context, t *apppb.Token, m *api.Method, answer []byte) ([]byte, error) {
-	if m.Name != "session.list" {
-		return answer, nil
-	}
-	var l apppb.ListedSessions
-	if err := proto.Unmarshal(answer, &l); err != nil {
-		return nil, err
-	}
-	l.Sessions = slices.DeleteFunc(l.Sessions, func(s *apppb.ListedSession) bool {
-		return a.sessionInScope(ctx, t.GetScope(), s.GetId()) != nil
-	})
-	return proto.Marshal(&l)
 }
 
 func remarshal(from *dynamicpb.Message, to proto.Message) error {

@@ -158,9 +158,6 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 	if err == nil {
 		answer, err = a.callAsToken(ctx, t, m, scoped.node, commandID(r, t), payload)
 	}
-	if err == nil {
-		answer, err = a.scopeAnswer(ctx, t, m, answer)
-	}
 	if err != nil {
 		status, code, msg := apiFailure(err)
 		fail(status, code, msg)

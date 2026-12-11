@@ -18,7 +18,7 @@ const (
 
 type sessionLister struct{ a *App }
 
-func (l sessionLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.ListSessions
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed sessions query")
@@ -34,6 +34,12 @@ func (l sessionLister) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 		version uint64
 		s       *apppb.ListedSession
 	}
+	// A token lists the sessions its scope reaches, kept before the limit
+	// is: what it does not reach neither takes its place nor is counted.
+	reaches := func(*apppb.Session) bool { return true }
+	if t, ok := tokenFrom(ctx, peer); ok {
+		reaches = func(s *apppb.Session) bool { return scopeReaches(t.GetScope(), s) }
+	}
 	var all []changed
 	var after uint64
 	for {
@@ -44,7 +50,7 @@ func (l sessionLister) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 		for _, e := range page.Rows {
 			after = e.Version
 			var s apppb.Session
-			if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetUnlisted() {
+			if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetUnlisted() || !reaches(&s) {
 				continue
 			}
 			all = append(all, changed{e.Version, &apppb.ListedSession{

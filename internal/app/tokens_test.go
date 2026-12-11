@@ -281,20 +281,26 @@ func TestTokenScope(t *testing.T) {
 			}
 		}
 	}
-	// What session.list answers keeps to the scope.
-	m, _ := api.Node.Method("session.list")
-	answer, err := sessionLister{f.app}.Query(f.ctx, keywire.Peer{}, nil)
-	if err != nil {
-		t.Fatal(err)
+	// What session.list answers a token keeps to its scope, and fills its
+	// limit from what the scope reaches: a project's token asking for 2
+	// gets its project's 2 sessions however many others are newer.
+	for range 3 {
+		f.must("session.create", &apppb.CreateSession{Id: uri.NewID().String(), Cwd: elsewhere, Agent: "gate"})
 	}
-	kept, err := f.app.scopeAnswer(f.ctx, &apppb.Token{Scope: scopes["project"]}, m, answer)
+	tok := &apppb.Token{Id: "0011223344556677", Scope: scopes["project"]}
+	answer, err := sessionLister{f.app}.Query(withToken(f.ctx, tok), keywire.Peer{Key: tokenPeerKey(tok.GetId())}, mustMarshal(&apppb.ListSessions{Limit: 2}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var l apppb.ListedSessions
-	_ = proto.Unmarshal(kept, &l)
-	if len(l.GetSessions()) != 2 {
-		t.Fatalf("a project's token lists %d sessions, want its 2", len(l.GetSessions()))
+	_ = proto.Unmarshal(answer, &l)
+	if len(l.GetSessions()) != 2 || l.GetPartial() {
+		t.Fatalf("a project's token lists %d sessions, partial %v; want its 2 and no more", len(l.GetSessions()), l.GetPartial())
+	}
+	for _, s := range l.GetSessions() {
+		if s.GetId() != in && s.GetId() != deep {
+			t.Fatalf("a project's token lists %s, of another project", s.GetId())
+		}
 	}
 }
 
