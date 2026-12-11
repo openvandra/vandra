@@ -194,7 +194,37 @@ docker exec "$client" curl -sS -o /io/events-after.body -H "Authorization: Beare
 jq -e '.events | length == 0' "$work/io/events-after.body" >/dev/null ||
   fail "a cursor from annex read again at studio: $(head -c 2000 "$work/io/events-after.body")"
 
-echo "4. scope and level hold at the Node a token was not made at"
+echo "4. at studio, a token made there talks to annex's session: sends, steers, follows its reply, stops its turn"
+expect_status 200 follow-now studio "$full" session.follow "{\"session\":\"$at_annex\"}"
+follow_from=$(jq -r .cursor "$work/io/follow-now.body")
+[ -n "$follow_from" ] && [ "$follow_from" != null ] || fail "follow answered no cursor: $(body follow-now)"
+expect_status 200 send-over studio "$full" session.send "{\"session\":\"$at_annex\",\"text\":\"over the wire\"}"
+expect_status 200 follow-reply studio "$full" session.follow \
+  "{\"session\":\"$at_annex\",\"cursor\":\"$follow_from\",\"until\":\"idle\",\"wait\":30}"
+grep -q 'You said: over the wire' "$work/io/follow-reply.body" || fail "following annex's session at studio missed its reply: $(body follow-reply)"
+expect_status 200 steer-over studio "$full" session.send "{\"session\":\"$at_annex\",\"text\":\"steered over\",\"steer\":true}"
+poll 30 "the steered message's reply was not read at studio" replied read-steer studio "$at_annex" "steered over"
+expect_status 200 slow-over studio "$full" session.send "{\"session\":\"$at_annex\",\"text\":\"delegate slowly sleep\"}"
+annex_state() {
+  status "state-$1" studio "$full" session.list '{}' >/dev/null &&
+    jq -e --arg a "$at_annex" --arg s "$1" '.sessions[] | select(.uri == $a) | .state == $s' "$work/io/state-$1.body" >/dev/null
+}
+poll 15 "annex's slow turn did not start" annex_state SESSION_STATE_RUNNING
+expect_status 200 cancel-over studio "$full" turn.cancel "{\"session\":\"$at_annex\"}"
+poll 15 "annex's turn did not stop when cancelled from studio" annex_state SESSION_STATE_IDLE
+# The same over MCP, as a controlling agent's tools call it.
+mcp_send=$(docker exec "$client" curl -sS -o /io/mcp-send.body -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' -H "Authorization: Bearer $full" \
+  --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"session_send\",\"arguments\":{\"session\":\"$at_annex\",\"text\":\"by mcp\"}}}" \
+  https://studio.test:8443/mcp) || fail "/mcp: curl failed"
+[ "$mcp_send" = 200 ] && jq -e '.result.isError | not' "$work/io/mcp-send.body" >/dev/null ||
+  fail "/mcp at studio could not send to annex's session: $mcp_send $(body mcp-send)"
+poll 30 "the message sent by MCP was not answered" replied read-mcp studio "$at_annex" "by mcp"
+expect_status 200 list-at-studio studio "$full" session.list '{}'
+jq -e --arg a "$at_annex" '([.sessions[].uri] | index($a) != null) and (.unreachable | length == 0)' "$work/io/list-at-studio.body" >/dev/null ||
+  fail "studio does not list annex's session: $(body list-at-studio)"
+
+echo "5. scope and level hold at the Node a token was not made at"
 expect_status 403 reader-send annex "$reader" session.send "{\"session\":\"$at_studio\",\"text\":\"read only\"}"
 [ "$(code_of reader-send)" = forbidden ] || fail "reader send: $(body reader-send)"
 expect_status 403 reader-archive studio "$reader" session.archive "{\"session\":\"$at_annex\"}"
@@ -205,7 +235,7 @@ expect_status 200 annexed-read studio "$annexed" session.read "{\"session\":\"$a
 expect_status 403 annexed-studio studio "$annexed" session.read "{\"session\":\"$at_studio\"}"
 expect_status 403 annexed-create studio "$annexed" session.create '{"node":"studio","agent":"fake","cwd":"/work/alpha"}'
 
-echo "5. a token revoked at studio is refused at annex, and its stream there ends"
+echo "6. a token revoked at studio is refused at annex, and its stream there ends"
 docker exec -d "$client" sh -c "curl -sSN -H 'Accept: text/event-stream' -H 'Authorization: Bearer $doomed' \
   'https://annex.test:8443/api/events' >/io/doomed.sse 2>/io/doomed.sse.err; echo \$? >/io/doomed.sse.done"
 streaming() { grep -q '^id: ' "$work/io/doomed.sse" 2>/dev/null || [ -f "$work/io/doomed.sse.done" ]; }
