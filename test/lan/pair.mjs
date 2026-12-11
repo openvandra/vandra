@@ -112,8 +112,12 @@ async function addProject() {
     .getByRole("button", { name: "Add project", exact: true })
     .click();
   const dialog = page.locator("[data-slot=project-dialog]");
-  await dialog.getByRole("button", { name: "Browse folders…", exact: true }).click();
-  const browser = dialog.locator("[data-slot=folder-picker]");
+  // The dialog opens with its project choices open, "Browse folders…"
+  // among them; on a phone the folder picker then opens as a page of its
+  // own, its Choose in the page's header.
+  await page.getByRole("option", { name: "Browse folders…", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  const browser = page.locator("[data-slot=folder-picker-page]");
   const path = browser.locator("[data-folder-picker-path]");
   const shown = () => browser.locator("[data-viewer=files]");
   await browser.getByRole("button", { name: "Choose", exact: true }).click({ trial: true });
@@ -129,7 +133,7 @@ async function addProject() {
   await shown().getByText("beta", { exact: true }).waitFor();
   await shown().getByText("alpha", { exact: true }).waitFor();
   await shown().locator(`[aria-label="Git repository"]`).first().waitFor();
-  await dialog.getByRole("switch", { name: "Show hidden folders", exact: true }).click();
+  await browser.getByRole("switch", { name: "Show hidden folders", exact: true }).click();
   await shown().getByText(".cache", { exact: true }).waitFor();
   const entries = shown().locator("[data-slot=files-viewer-row]");
   assert.deepEqual(
@@ -139,11 +143,11 @@ async function addProject() {
   await entries.filter({ hasText: "alpha" }).click();
   await page.waitForFunction(
     () =>
-      document.querySelector("[data-slot=folder-picker] [data-folder-picker-path]")?.value ===
+      document.querySelector("[data-slot=folder-picker-page] [data-folder-picker-path]")?.value ===
       "/srv/work/alpha",
   );
   await browser.getByRole("button", { name: "Choose", exact: true }).click();
-  await dialog.waitFor({ state: "detached" });
+  await browser.waitFor({ state: "detached" });
   // A project added opens to its page; the machine's page lists it.
   await page.locator('[data-slot=project-overview] [title="/srv/work/alpha"]').waitFor();
   await page.evaluate(() => {
