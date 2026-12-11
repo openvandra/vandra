@@ -8,9 +8,9 @@ import (
 
 // The calls tokens have under way are bounded: per token, and in all.
 const (
-	maxTokenCalls   = 8
-	maxTokenStreams = 4
-	maxAllCalls     = 64
+	maxTokenCalls   = 256
+	maxTokenStreams = 64
+	maxAllCalls     = 1024
 	tokenCallsFeed  = "token-calls"
 )
 

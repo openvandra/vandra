@@ -325,7 +325,7 @@ func (*TokenNode) Descriptor() ([]byte, []int) {
 // Command "token.create" keeps a token a device made. id is new, hash the
 // SHA-256 of the whole token as the caller presents it, expires_ms after
 // now and at most a year from it; else it fails as "invalid". A Node keeps
-// at most 100 tokens; one more fails as "full".
+// at most 1000 tokens; one more fails as "full".
 type CreateToken struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

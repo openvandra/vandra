@@ -18,7 +18,7 @@ const (
 	// nowhere, is the Node's alone.
 	tokens       = "tokens"
 	tokenHashes  = "token-hashes"
-	maxTokens    = 100
+	maxTokens    = 1000
 	maxTokenAge  = 366 * 24 * time.Hour
 	maxTokenName = 100
 )
@@ -57,7 +57,7 @@ func (a *App) createToken(ctx context.Context, c state.Call) error {
 		return err
 	}
 	if len(kept) >= maxTokens {
-		return &state.Rejection{Code: "full", Message: "this Node keeps at most 100 tokens: revoke one first"}
+		return &state.Rejection{Code: "full", Message: "this Node keeps at most 1000 tokens: revoke one first"}
 	}
 	t := &apppb.Token{Id: m.GetId(), Name: m.GetName(), Scope: m.GetScope(), Level: m.GetLevel(),
 		CreatedMs: now.UnixMilli(), ExpiresMs: m.GetExpiresMs(), CreatedBy: c.Peer.Key.String()}

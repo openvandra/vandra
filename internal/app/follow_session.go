@@ -23,7 +23,7 @@ const (
 	// maxFollowWait bounds how long a follow waits for news.
 	maxFollowWait = time.Minute
 	// maxFollowWaiters bounds the follows waiting at once on this Node.
-	maxFollowWaiters = 64
+	maxFollowWaiters = 1024
 )
 
 // followWaits wakes the follows waiting on a session when its transcript
