@@ -33,6 +33,8 @@ const (
 //	POST /api/<method>      the method's request as JSON, its response as JSON
 //	GET  /api/events        the events feed, as JSON or text/event-stream
 //	GET  /api/openapi.json  the API as far as the caller's token reaches
+//	POST /mcp               the token's methods as MCP tools, over
+//	                        Streamable HTTP
 //
 // It answers only over TLS or from this machine: a bearer token never
 // crosses a network in the clear. It sends no CORS headers, so no web
@@ -42,6 +44,7 @@ func (a *App) APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/openapi.json", a.withToken(a.serveOpenAPI))
 	mux.HandleFunc("GET /api/events", a.withToken(a.serveEvents))
 	mux.HandleFunc("POST /api/{method}", a.withToken(a.serveCall))
+	mux.HandleFunc("/mcp", a.mcpEndpoint())
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		apiError(r.Context(), w, http.StatusNotFound, "not_found", "no such route")
 	})

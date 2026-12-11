@@ -2,7 +2,8 @@
 # Exercises personal access tokens and the HTTP API from outside the
 # Network: a device paired for good makes tokens as Settings does, and a
 # client on another machine calls the Node over HTTPS with vandra api,
-# vandra mcp and curl, within and outside each token's scope and level.
+# vandra mcp and curl, at /api and /mcp, within and outside each token's
+# scope and level.
 # Requires Go and Docker; no agent account is used.
 set -eu
 cd "$(dirname "$0")/.."
@@ -281,7 +282,52 @@ mcp 3 | jq -e '(.result.isError | not) and (.result.content[0].text | contains("
 mcp 4 | jq -e '.result.isError == true and (.result.content[0].text | contains("forbidden"))' >/dev/null ||
   fail "MCP tools/call outside the token's scope: $(mcp 4 | head -c 1000)"
 
-echo "9. the tokens' call log records each call with what came of it"
+echo "9. the Node serves the same tools at /mcp over HTTPS, with no local process"
+remote=$(make_token remote read project=/work/alpha 3600)
+# mcp_post posts one MCP message to /mcp: name, token, body, then curl's
+# further arguments; it answers the HTTP status, the body in $work/io/$1.body.
+mcp_post() {
+  name=$1
+  token=$2
+  body=$3
+  shift 3
+  docker exec "$client" curl -sS -o "/io/$name.body" -D "/io/$name.headers" -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -H "Authorization: Bearer $token" "$@" --data "$body" "$api/mcp"
+}
+expect_mcp() {
+  want=$1
+  name=$2
+  shift 2
+  got=$(mcp_post "$name" "$@") || fail "$name: curl failed"
+  [ "$got" = "$want" ] || fail "$name: HTTP $got, want $want: $(cat "$work/io/$name.body")"
+}
+expect_mcp 200 mcp-init "$remote" \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}'
+jq -e '.result.protocolVersion == "2025-11-25" and .result.capabilities.tools' "$work/io/mcp-init.body" >/dev/null ||
+  fail "/mcp initialize: $(cat "$work/io/mcp-init.body")"
+! grep -qi '^mcp-session-id:' "$work/io/mcp-init.headers" || fail "/mcp made a session"
+expect_mcp 202 mcp-initialized "$remote" '{"jsonrpc":"2.0","method":"notifications/initialized"}' -H 'MCP-Protocol-Version: 2025-11-25'
+expect_mcp 200 mcp-list "$remote" '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' -H 'MCP-Protocol-Version: 2025-11-25'
+jq -e '[.result.tools[].name] | (index("session_read") != null) and (index("session_send") == null)' "$work/io/mcp-list.body" >/dev/null ||
+  fail "/mcp tools/list for a read token: $(head -c 1000 "$work/io/mcp-list.body")"
+expect_mcp 200 mcp-call "$remote" \
+  "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"session_read\",\"arguments\":{\"session\":\"$session\"}}}" \
+  -H 'MCP-Protocol-Version: 2025-11-25'
+jq -e '(.result.isError | not) and (.result.content[0].text | contains("You said: hello from outside"))' "$work/io/mcp-call.body" >/dev/null ||
+  fail "/mcp tools/call: $(head -c 1000 "$work/io/mcp-call.body")"
+meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'
+expect_mcp 200 mcp-modern "$remote" \
+  "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"session_read\",\"arguments\":{\"session\":\"$beta\"},$meta}}" \
+  -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: session_read'
+jq -e '.result.resultType == "complete" and .result.isError == true and (.result.content[0].text | contains("forbidden"))' \
+  "$work/io/mcp-modern.body" >/dev/null || fail "/mcp tools/call outside the token's scope: $(cat "$work/io/mcp-modern.body")"
+expect_mcp 401 mcp-no-token "" '{"jsonrpc":"2.0","id":5,"method":"tools/list"}'
+plain=$(docker exec "$client" curl -sS -o /io/mcp-plain.body -w '%{http_code}' -X POST -H "Authorization: Bearer $remote" \
+  --data '{"jsonrpc":"2.0","id":6,"method":"tools/list"}' "http://$lan_ip:7985/mcp") || fail "/mcp over plain HTTP: curl failed"
+[ "$plain" = 403 ] && [ "$(code_of mcp-plain)" = insecure ] || fail "/mcp over plain HTTP answered $plain: $(cat "$work/io/mcp-plain.body")"
+
+echo "10. the tokens' call log records each call with what came of it"
 docker exec "$device" pair-dial -state /io/device.json calls studio >"$work/calls.json" 2>"$work/calls.log" ||
   fail "could not read the call log: $(cat "$work/calls.log")"
 logged() {
@@ -303,6 +349,8 @@ logged one session.read forbidden
 logged doomed events unauthenticated
 logged brief session.list ok
 logged brief events expired
+logged remote session.read ok
+logged remote session.read forbidden
 jq -e -s --arg b "$beta" --arg t "$(token_id alpha)" 'map(select(.token == $t and .method == "session.read" and .session == $b)) | length > 0' \
   "$work/calls.json" >/dev/null || fail "the call log does not name the session a refused call named"
 

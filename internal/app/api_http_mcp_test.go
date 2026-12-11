@@ -1,0 +1,121 @@
+package app
+
+import (
+	"crypto/tls"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+// mcp posts body to /mcp as a caller at addr, with token and headers in
+// pairs, and answers the response.
+func (f *fixture) mcp(addr, token, body string, header ...string) *httptest.ResponseRecorder {
+	f.t.Helper()
+	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+	r.RemoteAddr = addr
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		r.Header.Set(header[i], header[i+1])
+	}
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	return w
+}
+
+const listTools = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+
+// /mcp takes a token as /api does: over TLS or from this machine, proved,
+// live, and not from a page of another origin; and no more than a bound
+// of request.
+func TestMCPRefusesWhatTheAPIRefuses(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	expired, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	f.expireAt(kept, time.Now().Add(-time.Second))
+	for _, c := range []struct {
+		label, addr, token, body string
+		header                   []string
+		status                   int
+	}{
+		{"no token", loopback, "", listTools, nil, 401},
+		{"bad token", loopback, "vandra_nope", listTools, nil, 401},
+		{"expired token", loopback, expired, listTools, nil, 401},
+		{"plain HTTP from another machine", "192.168.1.20:5000", token, listTools, nil, 403},
+		{"a page of another origin", loopback, token, listTools, []string{"Origin", "https://evil.example"}, 403},
+		{"over a MiB", loopback, token, `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("x", maxAPIBody) + `"}}`, nil, 413},
+		{"a client that sends no origin", loopback, token, listTools, nil, 200},
+		{"the Node's own page", loopback, token, listTools, []string{"Origin", "http://example.com"}, 200},
+	} {
+		if w := f.mcp(c.addr, c.token, c.body, c.header...); w.Code != c.status {
+			t.Errorf("%s: %d %s, want %d", c.label, w.Code, w.Body, c.status)
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(listTools))
+	r.RemoteAddr, r.TLS = "192.168.1.20:5000", &tls.ConnectionState{}
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("over TLS from another machine: %d %s", w.Code, w.Body)
+	}
+}
+
+// A token's tools are the methods its level reaches, and a call of one
+// is authorized, made and recorded as the API's: one outside the token's
+// scope is refused, as a tool error the model reads. No session is kept.
+func TestMCPToolsAreTheTokensAndCallsAreTheAPIs(t *testing.T) {
+	f := newFixture(t)
+	proj, in := f.tempProject()
+	_, out := f.tempProject()
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: proj}}, time.Hour)
+
+	w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"protocolVersion":"2025-06-18"`) || w.Header().Get("Mcp-Session-Id") != "" {
+		t.Fatalf("initialize: %d %s %v", w.Code, w.Body, w.Header())
+	}
+	var list struct {
+		Result struct{ Tools []struct{ Name string } }
+	}
+	if err := json.Unmarshal(f.mcp(loopback, token, listTools).Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, tool := range list.Result.Tools {
+		listed[tool.Name] = true
+	}
+	if !listed["session_read"] || listed["session_send"] || listed["session_create"] || listed["api_catalogue"] {
+		t.Fatalf("a READ token's tools: %v", listed)
+	}
+
+	callRead := func(session string) (bool, string) {
+		w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"session_read","arguments":{"session":"`+session+`"}}}`)
+		var res struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &res) != nil || len(res.Result.Content) != 1 {
+			t.Fatalf("tools/call: %d %s", w.Code, w.Body)
+		}
+		return res.Result.IsError, res.Result.Content[0].Text
+	}
+	if isError, text := callRead(in); isError {
+		t.Fatalf("reading a session in scope: %s", text)
+	}
+	if isError, text := callRead(out); !isError || !strings.HasPrefix(text, "forbidden:") {
+		t.Fatalf("reading a session out of scope: %v %s", isError, text)
+	}
+	calls := f.tokenCalls()
+	if len(calls) != 2 || calls[0].GetOutcome() != "ok" || calls[1].GetOutcome() != "forbidden" ||
+		calls[1].GetMethod() != "session.read" || calls[1].GetSession() != out {
+		t.Fatalf("recorded: %v", calls)
+	}
+}
