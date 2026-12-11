@@ -79,6 +79,11 @@ func (a *App) authorizeTokenScope(ctx context.Context, t *apppb.Token, m *api.Me
 		return scopedRequest{}, invalid("malformed payload")
 	}
 	out := scopedRequest{req: req}
+	// A file a message carries is one its sender uploaded, and a token
+	// uploads none: the uploads there are devices' and guests'.
+	if f := m.Input.Fields().ByName("attachments"); f != nil && req.Get(f).List().Len() > 0 {
+		return out, tokenRefusal("invalid", "a token's message carries no files")
+	}
 	if m.Session == nil {
 		if !tokenScoped[m.Name] {
 			return out, errTokenScope

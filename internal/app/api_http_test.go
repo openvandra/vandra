@@ -433,3 +433,16 @@ func TestATokenReadsTheEventsOfWhatItMayRead(t *testing.T) {
 	}
 	t.Fatalf("the session's update was not among the token's %d events", len(batch.Events))
 }
+
+// A token's message carries no file: the uploads on the Node are
+// devices', which a token may not send.
+func TestATokenSendsNoOnesUploads(t *testing.T) {
+	f := newUploadFixture(t)
+	create(f)
+	blob := f.upload([]byte("a device's notes"))
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope(), time.Hour)
+	body := `{"session_id":"` + sid + `","text":"see","attachments":[{"blob":"` + blob + `","name":"notes.txt","at":0}]}`
+	if code, got := f.api(loopback, token, "session.send", body); code != http.StatusBadRequest {
+		t.Fatalf("sending a device's upload: %d %v", code, got)
+	}
+}
