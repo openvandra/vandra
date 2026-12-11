@@ -9,7 +9,7 @@ import {
   type Provider,
   ProviderKind,
 } from "@vandra/app";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   type ModelCustomPlace,
   type ModelGroup,
@@ -18,6 +18,7 @@ import {
   type ModelPlace,
   ModelPicker as Picker,
 } from "@/components/model-picker";
+import { InputGroupSheetContext } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
@@ -67,10 +68,12 @@ const fromPickId = (id: string) => {
 
 export type { ModelChoice } from "./modelChoice.ts";
 
-// The trigger's span after the model's name: its route's provider, else
-// its effort; not its plan's bar.
-const afterNameGivesWay =
-  "[&>[data-slot=composer-select-value]+span:not([data-slot])]:min-w-0 [&>[data-slot=composer-select-value]+span:not([data-slot])]:shrink-1000 [&>[data-slot=composer-select-value]+span:not([data-slot])]:truncate";
+// The trigger's badge, after the model's name, where the chosen model has
+// one (its route's provider): agentui keeps it whole, and a long one ran
+// past the trigger, over the toolbar's other buttons. Cut short before
+// the name; gone, as the effort is, where the toolbar folds or is narrow.
+const badgeGivesWay =
+  "[&>[data-slot=composer-select-value]+span:not([data-slot])]:min-w-0 [&>[data-slot=composer-select-value]+span:not([data-slot])]:shrink-1000 [&>[data-slot=composer-select-value]+span:not([data-slot])]:truncate group-data-folded/composer-toolbar:[&>[data-slot=composer-select-value]+span:not([data-slot])]:hidden @max-sm/composer-toolbar:[&>[data-slot=composer-select-value]+span:not([data-slot])]:hidden";
 
 // noChoice is the value of an agent the picker is not on.
 export const noChoice: ModelChoice = { provider: AGENT, model: "", effort: "" };
@@ -456,6 +459,8 @@ export function ModelPicker({
   field?: boolean;
 }) {
   const bridging = useBridging(node);
+  // On one line: the trigger is a row of the add button's sheet.
+  const line = useContext(InputGroupSheetContext) !== null;
   const [other, setOther] = useState<Other>();
   const [opened, setOpened] = useState(false);
   const isOpen = open ?? opened;
@@ -660,6 +665,23 @@ export function ModelPicker({
       );
   const chosenGroup = groups.find((g) => g.models.some((m) => m.id === pickerValue));
   const chosenModel = chosenGroup?.models.find((m) => m.id === pickerValue);
+  // A sheet's row shows the trigger's words but not its class: there, the
+  // chosen model's badge pushed the row's name and the model's out of it.
+  const shownGroups =
+    line && chosenModel?.badge
+      ? groups.map((g) =>
+          g === chosenGroup
+            ? {
+                ...g,
+                models: g.models.map((m) => {
+                  if (m !== chosenModel) return m;
+                  const { badge: _, ...rest } = m;
+                  return rest;
+                }),
+              }
+            : g,
+        )
+      : groups;
   const model = current
     ? bridgeModel(bridging?.machines ?? [], current, value.model)
     : models.find((m) => m.id === value.model);
@@ -764,7 +786,7 @@ export function ModelPicker({
   return (
     <>
       <Picker
-        groups={groups}
+        groups={shownGroups}
         valueLabel={chosenModel?.label ?? (model?.name || value.model || t("model.default"))}
         {...(unset ? { unset: { label: unset.label, onSelect: unset.choose } } : {})}
         field={field}
@@ -796,10 +818,7 @@ export function ModelPicker({
         // A field takes its row. Otherwise the first to give way on a
         // narrow toolbar, its name before its plan's bar: the send
         // button's group gave way with it, and ran past the composer.
-        // What follows the name is cut short before it: agentui keeps it
-        // whole, and a long route's provider ran past the trigger, over
-        // the toolbar's other buttons.
-        className={`${field ? "min-w-0 flex-1" : "shrink-999"} ${afterNameGivesWay}`}
+        className={`${field ? "min-w-0 flex-1" : "shrink-999"} ${chosenModel?.badge ? badgeGivesWay : ""}`}
         // Another agent's provider is said by the agent's mark.
         showGroupIcon={label.agent !== undefined}
         // The provider, but for the agent's own sign-in.
