@@ -480,6 +480,14 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer func() { _ = ln.Close() }()
+	// lan is made below, once the main listener is: names reads it then.
+	var lan *lanManager
+	names := func() []string {
+		if lan == nil {
+			return nil
+		}
+		return lanNames(lan.Info().URLs)
+	}
 	mux := http.NewServeMux()
 	localMayKnock := func(r *http.Request) bool {
 		return knockingOrigin(r, publisher.Pages) || (pairingOverHTTPS(r) && hub.admission.hasHTTP())
@@ -488,7 +496,7 @@ func Run(ctx context.Context, cfg Config) error {
 	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
 	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing, settings))
 	registerAdmissionHTTP(mux, id, hub.admission)
-	apiHandler := application.APIHandler()
+	apiHandler := apiFromPages(application.APIHandler(), names, trustedPairing)
 	mux.Handle("/api/", apiHandler)
 	mux.Handle("/mcp", apiHandler)
 	web := webui.Handler(cfg.Web)
@@ -524,8 +532,6 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	// Devices on the local network may knock to pair without an invite.
-	var lan *lanManager
-	names := func() []string { return lanNames(lan.Info().URLs) }
 	mayKnock := func(r *http.Request) bool { return lanMayKnock(r, publisher.Pages, names) }
 	lanMux := http.NewServeMux()
 	lanMux.Handle("/ws", pairingWebSocket(network, mayKnock, trustedPairing))

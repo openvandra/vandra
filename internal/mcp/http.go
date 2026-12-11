@@ -10,20 +10,6 @@ import (
 	"strings"
 )
 
-// SameOrigin says whether r is from no web page, or from the Node's own:
-// a page of another origin, as a DNS rebinding attack sends, is refused.
-func SameOrigin(r *http.Request) bool {
-	o := r.Header.Get("Origin")
-	if o == "" {
-		return true
-	}
-	scheme := "http://"
-	if r.TLS != nil {
-		scheme = "https://"
-	}
-	return o == scheme+r.Host
-}
-
 // HandleHTTP answers body, the one JSON-RPC message of a POST to the MCP
 // endpoint, with r's headers: its HTTP status and the JSON it answers,
 // nothing for a notification. No session is kept, and no stream opened.

@@ -343,6 +343,18 @@ got=$(plain_mcp plain-call "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/cal
   fail "plain /mcp call: curl failed"
 [ "$got" = 200 ] && jq -e '.result.isError | not' "$work/io/plain-call.body" >/dev/null ||
   fail "plain /mcp tools/call answered $got: $(head -c 1000 "$work/io/plain-call.body")"
+# A page of a site whose name is rebound to the Node sends an Origin equal
+# to its Host: refused, at /mcp and /api; the Node's own page passes.
+for path in mcp api/session.list; do
+  got=$(docker exec "$client" curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $remote" \
+    -H 'Host: rebound.test:7985' -H 'Origin: http://rebound.test:7985' --data '{}' "http://$lan_ip:7985/$path") ||
+    fail "rebinding /$path: curl failed"
+  [ "$got" = 403 ] || fail "a page rebinding its name to the Node reached /$path: $got"
+done
+got=$(docker exec "$client" curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $remote" \
+  -H "Origin: http://$lan_ip:7985" --data '{"jsonrpc":"2.0","id":10,"method":"ping"}' "http://$lan_ip:7985/mcp") ||
+  fail "own page /mcp: curl failed"
+[ "$got" = 200 ] || fail "the Node's own page could not reach /mcp: $got"
 lan_api off
 got=$(plain_mcp plain-off '{"jsonrpc":"2.0","id":9,"method":"tools/list"}') || fail "plain /mcp: curl failed"
 [ "$got" = 403 ] && [ "$(code_of plain-off)" = insecure ] || fail "plain /mcp, turned off, answered $got: $(cat "$work/io/plain-off.body")"

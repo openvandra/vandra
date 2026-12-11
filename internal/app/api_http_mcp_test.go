@@ -31,9 +31,8 @@ func (f *fixture) mcp(addr, token, body string, header ...string) *httptest.Resp
 
 const listTools = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
 
-// /mcp takes a token as /api does: over TLS or from this machine, proved,
-// live, and not from a page of another origin; and no more than a bound
-// of request.
+// /mcp takes a token as /api does: over TLS or from this machine, proved
+// and live; and no more than a bound of request.
 func TestMCPRefusesWhatTheAPIRefuses(t *testing.T) {
 	f := newFixture(t)
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
@@ -48,10 +47,8 @@ func TestMCPRefusesWhatTheAPIRefuses(t *testing.T) {
 		{"bad token", loopback, "vandra_nope", listTools, nil, 401},
 		{"expired token", loopback, expired, listTools, nil, 401},
 		{"plain HTTP from another machine", "192.168.1.20:5000", token, listTools, nil, 403},
-		{"a page of another origin", loopback, token, listTools, []string{"Origin", "https://evil.example"}, 403},
 		{"over a MiB", loopback, token, `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("x", maxAPIBody) + `"}}`, nil, 413},
-		{"a client that sends no origin", loopback, token, listTools, nil, 200},
-		{"the Node's own page", loopback, token, listTools, []string{"Origin", "http://example.com"}, 200},
+		{"from this machine", loopback, token, listTools, nil, 200},
 	} {
 		if w := f.mcp(c.addr, c.token, c.body, c.header...); w.Code != c.status {
 			t.Errorf("%s: %d %s, want %d", c.label, w.Code, w.Body, c.status)

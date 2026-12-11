@@ -76,17 +76,14 @@ func (b *tokenTools) Call(ctx context.Context, tool mcp.Tool, args json.RawMessa
 	return out, nil
 }
 
-// mcpEndpoint is /mcp: POST alone, from no web page but the Node's own.
+// mcpEndpoint is /mcp: POST alone. The Node keeps web pages of other
+// sites from it, and from /api, by their Origin and Host.
 func (a *App) mcpEndpoint() http.HandlerFunc {
 	serve := a.withToken(a.serveMCP)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
 			apiError(r.Context(), w, http.StatusMethodNotAllowed, "not_allowed", "MCP is served by POST")
-			return
-		}
-		if !mcp.SameOrigin(r) {
-			apiError(r.Context(), w, http.StatusForbidden, "forbidden", "not from a page of another origin")
 			return
 		}
 		serve(w, r)
