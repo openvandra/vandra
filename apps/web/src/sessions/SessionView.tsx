@@ -80,6 +80,7 @@ import { Compaction } from "./Compaction.tsx";
 import { usagePage } from "./ConversationUsage.tsx";
 import { commandsFor } from "./commands.ts";
 import { compactAction } from "./compact.ts";
+import { sentMessageHistory } from "./composerHistory.ts";
 import { ElsewhereTakeOver } from "./ElsewhereTakeOver.tsx";
 import { SentFollow } from "./endOnSend.ts";
 import { HandoffDialog } from "./HandoffDialog.tsx";
@@ -337,6 +338,7 @@ export function SessionView({
     shownBefore.current = next;
     return next;
   }, [items, base, epoch, live, records, session, queue.starting]);
+  const composerHistory = useMemo(() => sentMessageHistory(shown), [shown]);
   // openCall takes the reader to a tool call, opened: e.g. a subagent's,
   // whose details show what it did.
   const setFold = useSetFold();
@@ -530,6 +532,7 @@ export function SessionView({
           }
         : {})}
       state={composerState}
+      history={composerHistory}
       addMenu={router.menu}
       suggestions={
         <>

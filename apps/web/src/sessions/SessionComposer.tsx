@@ -9,6 +9,7 @@ import {
   useEffectEvent,
   useId,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -25,6 +26,7 @@ import {
   ComposerAttachments,
   ComposerEditor,
   type ComposerFollowUp,
+  ComposerHistoryHint,
   ComposerSubmit,
   ComposerTakeover,
   ComposerToolbar,
@@ -191,6 +193,7 @@ function SessionComposerBox({
   inlineFiles = false,
   voice,
   editing,
+  history,
 }: {
   state: ComposerState;
   ref?: Ref<SessionComposerHandle>;
@@ -238,12 +241,14 @@ function SessionComposerBox({
   // editing, given, says a sent message is being edited, put in the box by
   // edit; onCancel is told when the edit is let go.
   editing?: { onCancel: () => void };
+  history?: readonly string[];
 }) {
   const { setDraft, failure, setFailure, files, sending, machine } = state;
   const error =
     failure &&
     (uploadFailure(failure, machine) ?? t("command.rejected", { message: failure.message }));
   const draft = useDraft(state.draft);
+  const historyValues = useMemo(() => history?.map((text): ComposerValue => [text]), [history]);
   const enterSends = useEnterSends();
   // The directory of a new conversation being picked to mention.
   const [starting, setStarting] = useState<string>();
@@ -348,6 +353,7 @@ function SessionComposerBox({
             setDraft(v);
             files.keep(v);
           }}
+          {...(!editing && historyValues ? { history: historyValues } : {})}
           onSubmit={submit}
           {...(editing
             ? {
@@ -459,6 +465,7 @@ function SessionComposerBox({
               />
             )}
             {tools}
+            <ComposerHistoryHint />
             {voice && dictates && <ComposerDictation client={voice} className="ms-auto" />}
             <ComposerSubmit className={dictates ? undefined : "ms-auto"} />
           </ComposerToolbar>

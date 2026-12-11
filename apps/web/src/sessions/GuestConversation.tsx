@@ -53,6 +53,7 @@ import { observeStopped, stopAndArchive } from "./archive.ts";
 import { uploader } from "./attachments.ts";
 import { noAsksSent, TasksContext, useTasks } from "./backgroundTasks.ts";
 import { Compaction } from "./Compaction.tsx";
+import { sentMessageHistory } from "./composerHistory.ts";
 import { GuestLabels } from "./GuestLabels.tsx";
 import type { GuestConnection, GuestConnections } from "./guestConnection.ts";
 import {
@@ -226,6 +227,13 @@ function GuestContent({
       ),
     [entries, live, session, view.starting, base, epoch, records],
   );
+  const composerHistory = useMemo(
+    () =>
+      sentMessageHistory(shown, (guest) =>
+        ownsGuest(guest, shared.id, guests.identity.network, guests.identity.keypair.publicKey),
+      ),
+    [shown, shared.id, guests.identity.network, guests.identity.keypair.publicKey],
+  );
   const taskIndex = useTasks(shown, view.backgroundCalls, view.session?.asks ?? noAsksSent);
   const [notice, setNotice] = useState("");
   const archiveLifetime = useRef(new AbortController());
@@ -287,8 +295,10 @@ function GuestContent({
   // under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
     <SessionComposer
+      key={namespace}
       {...(main ? { ref: composer, focusOnOpen: !renaming && !archiving } : {})}
       state={composerState}
+      history={composerHistory}
       status={view.running && stoppable ? "running" : "ready"}
       canSend={(text, files) => ready && canSend(session, view.queued.length, text, files)}
       onSend={(text, attachments, steer) =>
