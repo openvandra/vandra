@@ -245,8 +245,9 @@ docker exec "$client" curl -sS -o /dev/null -w '%{http_code}' -H "Authorization:
 
 echo "7. an expired token is refused, and its stream ends when it expires"
 # Made here, so slow steps before cannot outlive it.
-brief=$(make_token brief read network 12)
+# Taken before the token is made, so its 12 seconds start no earlier.
 brief_made=$(date +%s)
+brief=$(make_token brief read network 12)
 call brief-ok "$brief" session.list '{}'
 docker exec -d "$client" sh -c "curl -sSN -H 'Accept: text/event-stream' -H 'Authorization: Bearer $brief' \
   '$api/api/events' >/io/brief.sse 2>/io/brief.sse.err; echo \$? >/io/brief.sse.done"
