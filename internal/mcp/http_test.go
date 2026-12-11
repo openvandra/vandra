@@ -33,6 +33,11 @@ func headers(version, method, name string) http.Header {
 	return h
 }
 
+func twice(h http.Header, name, value string) http.Header {
+	h.Add(name, value)
+	return h
+}
+
 // A request whose mirrored headers say other than its body is refused
 // before any tool is called: something routing on the headers would
 // otherwise see one call and the Node make another.
@@ -44,6 +49,9 @@ func TestHeadersThatDisagreeWithTheBodyCallNothing(t *testing.T) {
 		"an older version":    headers("2025-11-25", "tools/call", "session_send"),
 		"no version":          {"Mcp-Method": {"tools/call"}, "Mcp-Name": {"session_send"}},
 		"a bad base64 header": headers(Modern, "tools/call", "=?base64?!!?="),
+		"two names":           twice(headers(Modern, "tools/call", "session_send"), "Mcp-Name", "session_read"),
+		"two methods":         twice(headers(Modern, "tools/call", "session_send"), "Mcp-Method", "tools/list"),
+		"two versions":        twice(headers(Modern, "tools/call", "session_send"), "MCP-Protocol-Version", "2025-11-25"),
 	}
 	for what, h := range cases {
 		b := &countingBackend{}

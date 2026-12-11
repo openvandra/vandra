@@ -44,6 +44,12 @@ func handleHTTP(ctx context.Context, b Backend, h http.Header, body []byte) (ans
 // checkHeaders checks the headers a request's body is mirrored in. One
 // without MCP-Protocol-Version is of a client older than 2025-06-18.
 func checkHeaders(h http.Header, m message, p params) (answer, bool) {
+	// One of them given twice may be read as either by what routes on it.
+	for _, name := range []string{"MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"} {
+		if len(h.Values(name)) > 1 {
+			return mismatch(name + " is given more than once"), false
+		}
+	}
 	hv := h.Get("MCP-Protocol-Version")
 	bv, modern := p.version()
 	switch {
