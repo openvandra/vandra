@@ -119,3 +119,38 @@ func TestMCPToolsAreTheTokensAndCallsAreTheAPIs(t *testing.T) {
 		t.Fatalf("recorded: %v", calls)
 	}
 }
+
+// A tool's schema is the API's for the token: what only devices or agents
+// set is not in it, and a call that sets it anyway is refused as /api
+// refuses it, while what a token may give, as parent and
+// permission_revision, is offered.
+func TestMCPToolSchemasKeepToWhatATokenSets(t *testing.T) {
+	f := newFixture(t)
+	_, in := f.tempProject()
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	var list struct {
+		Result struct {
+			Tools []struct {
+				Name        string
+				InputSchema struct{ Properties map[string]any }
+			}
+		}
+	}
+	if err := json.Unmarshal(f.mcp(loopback, token, listTools).Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	props := map[string]map[string]any{}
+	for _, tool := range list.Result.Tools {
+		props[tool.Name] = tool.InputSchema.Properties
+	}
+	if props["session_send"]["sentId"] != nil || props["session_create"]["parent"] == nil || props["session_update"]["permissionRevision"] == nil {
+		t.Fatalf("schemas: send %v, create %v, update %v", props["session_send"], props["session_create"], props["session_update"])
+	}
+	w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"session_send","arguments":{"session":"`+in+`","text":"hi","sentId":"bbbbbbbbbbbbbbbbbbbbbbbbba"}}}`)
+	if !strings.Contains(w.Body.String(), `"isError":true`) || !strings.Contains(w.Body.String(), "invalid: sentId is not a token") {
+		t.Fatalf("a hidden field set: %s", w.Body)
+	}
+	if calls := f.tokenCalls(); len(calls) != 1 || calls[0].GetOutcome() != "invalid" {
+		t.Fatalf("recorded: %v", calls)
+	}
+}
