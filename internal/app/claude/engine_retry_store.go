@@ -20,6 +20,9 @@ type retryEntry struct {
 }
 
 func (a *Agent) retryPoints(key string) []retryPoint {
+	if key == "" {
+		return nil
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.readRetry(key, time.Now())
@@ -70,7 +73,7 @@ func decodeRetry(b []byte) []retryPoint {
 // A zero byte count forgets the earlier answer to this input. Repeating an
 // input can produce a different answer without a retry, even on another run.
 func (a *Agent) saveRetryPoint(key string, point retryPoint) error {
-	if a.Engine == "" {
+	if a.Engine == "" || key == "" {
 		return nil
 	}
 	a.mu.Lock()

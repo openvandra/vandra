@@ -151,7 +151,7 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil, "digest"
 	case b.Work != filepath.Join(a.keptStore().dir(b.ID), "work"):
 		return nil, "work"
-	case a.engineSessions[b.ID] || a.kept[b.ID] != nil:
+	case a.engineSessions[b.ID] || a.kept[b.ID] != nil || a.keptRefs[b.ID] > 0:
 		return nil, "live"
 	}
 	return &keptRun{ID: b.ID, GrantID: b.GrantID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}, "ok"
@@ -222,6 +222,7 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 	}
 	path := filepath.Join(r.project, r.claude+".jsonl")
 	var data []byte
+	var digest [32]byte
 	deadline := time.Now().Add(time.Second)
 	for {
 		// Claude Code writes its transcript a moment after it says what
@@ -237,11 +238,12 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 			return nil
 		}
 		if err == nil && r.recorded(data, state.Pending) {
+			digest = sha256.Sum256(data)
 			a.mu.Lock()
 			if len(r.points) == maxPoints {
 				r.points = slices.Delete(r.points, 0, 1)
 			}
-			r.points = append(r.points, point{state: state, settings: settings, size: len(data)})
+			r.points = append(r.points, point{state: state, settings: settings, size: len(data), digest: digest})
 			a.mu.Unlock()
 			break
 		}
@@ -252,7 +254,7 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 	}
 	a.mu.Lock()
 	sum := sha256.Sum256(a.nativeKey)
-	binding, err := json.Marshal(nativeBinding{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
+	binding, err := json.Marshal(nativeBinding{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: digest, Used: k.Used})
 	mac := a.nativeMAC(binding)
 	a.mu.Unlock()
 	if err != nil || len(binding) > 1<<20 {

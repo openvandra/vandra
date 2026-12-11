@@ -177,15 +177,65 @@ func (r *rankedRun) Alive() bool         { return !r.closed }
 func (r *rankedRun) Close()              { r.closed = true }
 func (r *rankedRun) EvictFirst() bool    { return r.evictFirst }
 
+func TestConversationResendsDistinguishesDroppedToolUseFromSideQuery(t *testing.T) {
+	u := func(s string) *apppb.BridgeItem { return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}} }
+	said := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: "ok"}}
+	call1 := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Call{Call: &apppb.BridgeToolCall{Id: "call_1", Name: "echo", Arguments: `{}`}}}
+	res1 := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: "call_1", Text: "out"}}}
+
+	var c Conversation
+	t1 := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("first")}}
+	c.Served(t1, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END)
+
+	t2 := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("first"), said, u("run tool")}}
+	c.Served(t2, []string{"call_1"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+
+	// Exact resend of the request whose tool_use response was lost.
+	if !c.Resends(t2) {
+		t.Fatal("exact resend of pending tool_use turn not recognized")
+	}
+	// Side query branching off the same prefix with a different prompt.
+	side := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("first"), said, u("side check")}}
+	if c.Resends(side) {
+		t.Fatal("side query misclassified as resend")
+	}
+	// Query adding another user message after the pending prompt.
+	extra := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("first"), said, u("run tool"), u("extra")}}
+	if c.Resends(extra) {
+		t.Fatal("query with appended user message misclassified as resend")
+	}
+	// Invalid turn with no user/result tail must not match.
+	noTail := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("first"), said, u("run tool"), said}}
+	if c.Resends(noTail) {
+		t.Fatal("turn without trailing input misclassified as resend")
+	}
+
+	// Tool-result turn that emitted a second tool call, then resent.
+	t3 := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("first"), said, u("run tool"), call1, res1}}
+	c.Served(t3, []string{"call_2"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+	if !c.Resends(t3) {
+		t.Fatal("exact resend of tool-result turn not recognized")
+	}
+	wrongCall := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{
+		u("first"), said, u("run tool"),
+		&apppb.BridgeItem{Kind: &apppb.BridgeItem_Call{Call: &apppb.BridgeToolCall{Id: "call_other", Name: "echo", Arguments: `{}`}}},
+		res1,
+	}}
+	if c.Resends(wrongCall) {
+		t.Fatal("turn with different prior call ID misclassified as resend")
+	}
+}
+
 func TestEvictionPrefersOneShotAndSideForksOverMultiTurnAndToolWaits(t *testing.T) {
 	ctx := context.Background()
-	runs := &Runs[*rankedRun]{Max: 3}
+	runs := &Runs[*rankedRun]{Max: 4}
 	fits := func(*rankedRun) bool { return true }
 	u := func(s string) *apppb.BridgeItem { return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}} }
 	said := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: "ok"}}
+	tools := []*apppb.BridgeTool{{Name: "echo", Schema: `{"type":"object"}`}}
 
-	claim := func(group string, items []*apppb.BridgeItem, emitted []string, stop apppb.BridgeStopReason, ef bool) *rankedRun {
-		turn := &apppb.BridgeTurn{Items: items}
+	claim := func(group string, items []*apppb.BridgeItem, offered []*apppb.BridgeTool, emitted []string, stop apppb.BridgeStopReason, ef bool) *rankedRun {
+		turn := &apppb.BridgeTurn{Items: items, Tools: offered}
 		r, _, err := runs.Claim(ctx, group, "s", turn, fits, func(context.Context) (*rankedRun, Input, error) {
 			r := &rankedRun{evictFirst: ef}
 			r.Resume(turn)
@@ -199,20 +249,41 @@ func TestEvictionPrefersOneShotAndSideForksOverMultiTurnAndToolWaits(t *testing.
 		return r
 	}
 
-	// Fill pool with: oldest multi-turn idle, older tool-waiting, newest one-shot single-turn.
-	multi := claim("g-multi", []*apppb.BridgeItem{u("t1"), said, u("t2")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
-	waiting := claim("g-wait", []*apppb.BridgeItem{u("w1")}, []string{"call_1"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL, false)
-	oneShot := claim("g-oneshot", []*apppb.BridgeItem{u("check")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	// Fill pool (oldest to newest):
+	// 1. tool-waiting run (rank 3)
+	// 2. brand-new main conversation after 1st answer with tools (rank 2)
+	// 3. brand-new main conversation after 1st answer without tools / one-shot (rank 1)
+	// 4. newest side fork (rank 0)
+	waiting := claim("g-wait", []*apppb.BridgeItem{u("w1")}, tools, []string{"call_1"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL, false)
+	freshMain := claim("g-fresh-main", []*apppb.BridgeItem{u("hello")}, tools, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	freshPlain := claim("g-fresh-plain", []*apppb.BridgeItem{u("plain hello")}, nil, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	sideFork := claim("g-fork", []*apppb.BridgeItem{u("t1"), said, u("fork")}, tools, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, true)
 
-	// A new run must evict the newer one-shot run, leaving multi-turn and tool-waiting intact.
-	sideFork := claim("g-fork", []*apppb.BridgeItem{u("t1"), said, u("fork")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, true)
-	if !oneShot.closed || multi.closed || waiting.closed {
-		t.Fatalf("eviction picked wrong run: oneShot=%v multi=%v waiting=%v", oneShot.closed, multi.closed, waiting.closed)
+	// Side fork (rank 0) must be evicted BEFORE older fresh plain-text main conversation (rank 1).
+	oneShot := claim("g-oneshot", []*apppb.BridgeItem{u("title")}, nil, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	if !sideFork.closed || freshPlain.closed || freshMain.closed || waiting.closed {
+		t.Fatalf("side fork not evicted before fresh conversations: sideFork=%v freshPlain=%v freshMain=%v waiting=%v",
+			sideFork.closed, freshPlain.closed, freshMain.closed, waiting.closed)
 	}
 
-	// Next new run must evict the EvictFirst side fork before the older multi-turn or tool-waiting run.
-	claim("g-another", []*apppb.BridgeItem{u("other")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
-	if !sideFork.closed || multi.closed || waiting.closed {
-		t.Fatalf("side fork not evicted first: sideFork=%v multi=%v waiting=%v", sideFork.closed, multi.closed, waiting.closed)
+	// Next eviction picks older tool-less single-turn run (rank 1) before fresh tool-equipped main conversation (rank 2).
+	multi := claim("g-multi", []*apppb.BridgeItem{u("t1"), said, u("t2")}, tools, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	if !freshPlain.closed || oneShot.closed || freshMain.closed || waiting.closed {
+		t.Fatalf("oldest rank-1 run not evicted first: freshPlain=%v oneShot=%v freshMain=%v waiting=%v",
+			freshPlain.closed, oneShot.closed, freshMain.closed, waiting.closed)
+	}
+
+	// Next eviction picks the newer tool-less one-shot (rank 1) before older freshMain (rank 2), multi (rank 2), or waiting (rank 3).
+	claim("g-another", []*apppb.BridgeItem{u("t1"), said, u("t3")}, tools, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	if !oneShot.closed || freshMain.closed || multi.closed || waiting.closed {
+		t.Fatalf("one-shot not evicted before freshMain/multi/waiting: oneShot=%v freshMain=%v multi=%v waiting=%v",
+			oneShot.closed, freshMain.closed, multi.closed, waiting.closed)
+	}
+
+	// Next eviction picks older freshMain (rank 2) over newer multi (rank 2) and older waiting (rank 3).
+	claim("g-last", []*apppb.BridgeItem{u("t1"), said, u("t4")}, tools, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	if !freshMain.closed || multi.closed || waiting.closed {
+		t.Fatalf("oldest rank-2 run not evicted before waiting: freshMain=%v multi=%v waiting=%v",
+			freshMain.closed, multi.closed, waiting.closed)
 	}
 }

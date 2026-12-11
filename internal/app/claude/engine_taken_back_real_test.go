@@ -5,7 +5,9 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,6 +193,82 @@ func TestRealEngineSideForkPreservesLiveToolWaitAndCache(t *testing.T) {
 	// Both busyTurn and concurrentSide share the full prefix through afterTool.
 	assertCachedPrefix(t, afterTool, concurrentSideRead, len(afterTool.messages))
 
+	a.Close()
+	assertNoNativeFiles(t, a)
+}
+
+// A resend after a dropped tool_use response must take back the dead pending
+// run instead of forking onto a kept==nil side run and orphaning the pending
+// kept run for keptTTL.
+func TestRealEngineResendAfterLostToolUseTakesBackPendingRun(t *testing.T) {
+	var toolCalls atomic.Int32
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		if len(r.ToolResults()) == 0 && strings.Contains(r.LastUserText(), "run the tool") {
+			n := toolCalls.Add(1)
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{
+				fakemodel.Thinking("plan"),
+				fakemodel.Text("calling"),
+				fakemodel.ToolUse(fmt.Sprintf("toolu_resend_%d", n), "echo", map[string]any{"say": "hi"}),
+			}}
+		}
+		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Thinking("thought"), fakemodel.Text("ok")}}
+	})
+	a := nativeRealEngine(t, model.URL())
+	turn := &apppb.BridgeTurn{
+		Conversation: "resend-tool-use",
+		System:       "BRIDGE_SYSTEM",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        []*apppb.BridgeItem{user("RESEND_TOOL_USE first")},
+	}
+	nativeServe(t, a, callerA, turn)
+	session := func() string {
+		var b nativeBinding
+		if turn.Native == nil || json.Unmarshal(turn.Native.Binding, &b) != nil {
+			t.Fatal("no checkpoint")
+		}
+		return b.ID
+	}
+	first := session()
+	keptBeforeTool := turn.Native
+
+	// Turn 2 produces tool_use, but the requester loses the answer and keeps
+	// only the Turn 1 checkpoint.
+	turn.Items = append(turn.Items, thinking("thought", "sig"), assistant("ok"), user("run the tool"))
+	lost := serveAs(t, a, callerA, turn)
+	if len(lost.calls) != 1 {
+		t.Fatalf("expected 1 tool call, got %v", lost.calls)
+	}
+	readsBeforeResend := modelReads(t, model, "RESEND_TOOL_USE")
+	beforeResend := readsBeforeResend[len(readsBeforeResend)-1]
+
+	// Requester resends the exact same Turn 2 with the Turn 1 checkpoint.
+	turn.Native = keptBeforeTool
+	retried := nativeServe(t, a, callerA, turn)
+	if len(retried.calls) != 1 {
+		t.Fatalf("resent turn did not produce tool call: %+v", retried)
+	}
+	if session() != first {
+		t.Fatalf("resend forked or rebuilt instead of taking back pending run: got %s, want %s", session(), first)
+	}
+	a.mu.Lock()
+	keptCount := len(a.kept)
+	a.mu.Unlock()
+	if keptCount != 1 {
+		t.Fatalf("orphaned kept runs after resend: len(a.kept) = %d, want 1", keptCount)
+	}
+	readsAfterResend := modelReads(t, model, "RESEND_TOOL_USE")
+	afterResend := readsAfterResend[len(readsAfterResend)-1]
+	assertCachedPrefix(t, beforeResend, afterResend, len(beforeResend.messages)-1)
+
+	// Continuing with the retried tool call's result stays on the same kept run.
+	turn.Items = append(turn.Items, thinking("plan", "sig"), assistant("calling"), call(retried.calls[0]), result(retried.calls[0].Id, "echoed"))
+	if got := nativeServe(t, a, callerA, turn); got.text != "ok" {
+		t.Fatalf("continuation after resend: %+v", got)
+	}
+	if session() != first {
+		t.Fatalf("continuation lost kept session: got %s, want %s", session(), first)
+	}
 	a.Close()
 	assertNoNativeFiles(t, a)
 }

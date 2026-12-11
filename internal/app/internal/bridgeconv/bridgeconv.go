@@ -95,8 +95,9 @@ type Conversation struct {
 	// seen are the prefixes of the requester's own items it was given
 	// last: a turn that does not follow says where it diverged.
 	seen []uint64
-	// singleTurn marks a run whose last served turn had no prior history.
-	singleTurn bool
+	// oneShot marks a run whose last served turn had no prior history and
+	// offered no tools (such as a standalone title or classifier query).
+	oneShot bool
 }
 
 // State is a Conversation as an engine keeps it beside the session it
@@ -119,9 +120,30 @@ func Restore(s State) Conversation {
 // Pending are the calls of the last answer still to be answered.
 func (c *Conversation) Pending() []string { return c.pending }
 
-// SingleTurn reports whether c has only answered an opening turn with no
-// prior history and no pending tool calls, such as a one-shot helper query.
-func (c *Conversation) SingleTurn() bool { return c.singleTurn && len(c.pending) == 0 }
+// OneShot reports whether c has only answered an opening turn with no
+// prior history, no offered tools, and no pending tool calls.
+func (c *Conversation) OneShot() bool { return c.oneShot && len(c.pending) == 0 }
+
+// Resends reports whether turn repeats the exact request c last served:
+// same requester items and same prior tool calls, with a non-empty tail,
+// as when the requester lost c's last answer and sends the request again.
+func (c *Conversation) Resends(turn *apppb.BridgeTurn) bool {
+	if c.digest == "" || c.failed != "" {
+		return false
+	}
+	items := turn.GetItems()
+	if _, tail := split(items); len(tail) == 0 {
+		return false
+	}
+	if ownDigest(items) != c.digest {
+		return false
+	}
+	if len(c.pending) > len(c.calls) || !slices.Equal(c.calls[len(c.calls)-len(c.pending):], c.pending) {
+		return false
+	}
+	prior := c.calls[:len(c.calls)-len(c.pending)]
+	return slices.Equal(callIDs(items), prior)
+}
 
 func said(it *apppb.BridgeItem) bool {
 	switch it.GetKind().(type) {
@@ -455,7 +477,7 @@ func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop app
 	history, _ := split(turn.GetItems())
 	c.digest = ownDigest(turn.GetItems())
 	c.seen = prefixes(turn.GetItems())
-	c.singleTurn = len(history) == 0
+	c.oneShot = len(history) == 0 && len(turn.GetTools()) == 0
 	c.failed, c.given = "", 0
 	c.calls = append(c.calls, emitted...)
 	c.pending = nil

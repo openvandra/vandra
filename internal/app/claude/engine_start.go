@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -29,11 +30,13 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 }
 
 func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun, fork *sideFork) (*run, bridgeconv.Input, error) {
-	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept, forked: fork != nil}
+	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept}
 	r.retryOwner = a
-	r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
 	if fork != nil {
+		r.forkKeptID = fork.keptID
 		r.cleanup = func() { a.releaseKeptRef(fork.keptID) }
+	} else {
+		r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
 	}
 	fail := func(err error) (*run, bridgeconv.Input, error) {
 		r.close()
@@ -105,6 +108,11 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
 		}
+		prefixLen := len(data)
+		var prefixDigest [32]byte
+		if kept != nil && prefixLen > 0 && prefixLen <= maxNative {
+			prefixDigest = sha256.Sum256(data)
+		}
 		if input.Answers != nil {
 			// Waiting on calls a process now ended made: their results
 			// recorded after them, as a live run would have, before Claude
@@ -119,6 +127,9 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		}
 		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
+		}
+		if kept != nil && prefixLen > 0 && prefixLen <= maxNative {
+			r.points = []point{{state: state, settings: kept.Settings, size: prefixLen, digest: prefixDigest}}
 		}
 		resumed = true
 	}
@@ -243,7 +254,6 @@ func (a *Agent) releaseWork(r *run, root string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	project := filepath.Base(r.project)
-
 	delete(a.engineSessions, r.claude)
 	if a.engineFolders[project]--; a.engineFolders[project] > 0 {
 		_ = os.Remove(filepath.Join(r.project, r.claude+".jsonl"))

@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"io/fs"
@@ -24,6 +25,10 @@ type keptRun struct {
 	Used                                                   time.Time
 	Ready                                                  bool
 	active                                                 bool
+	// removed marks an entry whose owning run has closed while side forks
+	// still hold keptRefs[ID] > 0; it stays in a.kept for retention accounting
+	// until the last reference drops.
+	removed bool
 	// data is the session's transcript to resume, where a run of this
 	// Exit's own was taken back to an earlier point; else the requester's
 	// checkpoint is.
@@ -47,11 +52,19 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 	}
 	a.mu.Lock()
 	if err := a.loadKept(); err != nil {
+		if branched != nil {
+			a.releaseKeptRefLocked(branched.ID)
+		}
 		a.mu.Unlock()
 		return nil, bridgeconv.Input{}, err
 	}
-	a.sweepKept(time.Now())
 	chosen := branched
+	if chosen != nil {
+		a.kept[chosen.ID] = chosen
+		chosen.active = true
+		a.releaseKeptRefLocked(chosen.ID)
+	}
+	a.sweepKept(time.Now())
 	if chosen == nil {
 		var why string
 		chosen, why = a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p), caller.GrantID)
@@ -98,12 +111,30 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 const maxPoints = 4
 
 // point is where a run stopped: what it had been given, its settings digest
-// then, and the length of its session's transcript then, which Claude Code
-// only appends to.
+// then, and the length and SHA-256 digest of its session's transcript then,
+// which Claude Code only appends to.
 type point struct {
 	state    bridgeconv.State
 	settings string
 	size     int
+	digest   [32]byte
+}
+
+func readTranscriptPrefix(path string, pt point) ([]byte, bool) {
+	if pt.size <= 0 || pt.size > maxNative {
+		return nil, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	data := make([]byte, pt.size)
+	_, err = io.ReadFull(f, data)
+	_ = f.Close()
+	if err != nil || sha256.Sum256(data) != pt.digest {
+		return nil, false
+	}
+	return data, true
 }
 
 // sideFork holds a non-destructive snapshot of a live kept run's transcript
@@ -118,23 +149,31 @@ type sideFork struct {
 	data    []byte
 }
 
-// branch takes back an idle between-turns run of group, asked as settings,
-// to the latest of its stops turn goes on from, where turn does not go on
-// from where it is: a request sent again after an answer its requester did
-// not keep. Runs waiting on tool calls are left alive for fork instead. The
-// run ends; the kept run returned resumes its own session, at that stop,
-// its model's cache still warm. nil where none is.
+// branch takes back an idle kept run of group, asked as settings, to the
+// latest of its stops turn goes on from, where turn does not go on from where
+// it is: a request sent again after an answer its requester did not keep.
+// Runs waiting on tool calls are left alive for fork unless turn resends that
+// exact pending request (after a lost tool_use response), in which case the
+// dead pending run is taken back (or discarded if it had no earlier stop).
+// The run ends; the kept run returned resumes its own session, at that stop,
+// its model's cache still warm, holding a handover reference in a.keptRefs
+// until the caller installs it in a.kept. nil where none can be resumed.
 func (a *Agent) branch(group, settings string, turn *apppb.BridgeTurn) *keptRun {
 	var chosen *keptRun
 	a.bridgeRuns().Take(group, "branched", func(r *run, id string) bool {
-		if r.kept == nil || len(r.conv.Pending()) != 0 {
+		if r.kept == nil {
+			return false
+		}
+		waiting := len(r.conv.Pending()) != 0
+		if waiting && (r.settings != settings || !r.conv.Resends(turn)) {
 			return false
 		}
 		a.mu.Lock()
 		pts := slices.Clone(r.points)
 		a.mu.Unlock()
+		srcPath := filepath.Join(r.project, r.claude+".jsonl")
 		for i, pt := range slices.Backward(pts) {
-			if pt.settings != settings {
+			if pt.settings != settings && r.settings != settings {
 				continue
 			}
 			back := len(pts) - 1 - i
@@ -142,22 +181,24 @@ func (a *Agent) branch(group, settings string, turn *apppb.BridgeTurn) *keptRun 
 			if _, ok := conv.Follows(turn); !ok {
 				continue
 			}
-			f, err := os.Open(filepath.Join(r.project, r.claude+".jsonl"))
-			if err != nil {
-				return false
-			}
-			data := make([]byte, pt.size)
-			_, err = io.ReadFull(f, data)
-			_ = f.Close()
-			if err != nil {
-				return false
+			data, ok := readTranscriptPrefix(srcPath, pt)
+			if !ok {
+				continue
 			}
 			a.mu.Lock()
 			k := r.kept
-			chosen = &keptRun{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Settings: k.Settings, Account: k.Account, Provider: k.Provider, Model: k.Model,
+			chosen = &keptRun{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Settings: settings, Account: k.Account, Provider: k.Provider, Model: k.Model,
 				State: pt.state, Used: time.Now(), Ready: true, data: data}
+			if a.keptRefs == nil {
+				a.keptRefs = map[string]int{}
+			}
+			a.keptRefs[k.ID]++
 			a.mu.Unlock()
 			slog.Info("bridge run taken back", "run", id, "group", shortID(group), "points_back", back)
+			return true
+		}
+		if waiting {
+			slog.Info("bridge pending run discarded on resend", "run", id, "group", shortID(group))
 			return true
 		}
 		return false
@@ -167,16 +208,18 @@ func (a *Agent) branch(group, settings string, turn *apppb.BridgeTurn) *keptRun 
 
 // fork snapshots a live kept run of group (parked on tool calls or currently
 // answering) at the latest of its stops that turn follows, without ending or
-// mutating that run. The caller must release keptRefs[fork.keptID] when the
-// forked run closes.
+// mutating that run. Transcript bytes are read and verified while Peek holds
+// the pool lock so a concurrent branch cannot take and rewrite the file under
+// the read. The caller must release keptRefs[fork.keptID] when the forked run
+// closes.
 func (a *Agent) fork(group, settings string, turn *apppb.BridgeTurn) *sideFork {
 	type match struct {
 		keptID  string
 		runID   string
-		srcPath string
 		work    string
 		project string
-		pt      point
+		state   bridgeconv.State
+		data    []byte
 		back    int
 		busy    bool
 	}
@@ -186,38 +229,52 @@ func (a *Agent) fork(group, settings string, turn *apppb.BridgeTurn) *sideFork {
 			return false
 		}
 		a.mu.Lock()
-		defer a.mu.Unlock()
 		keptID := r.kept.ID
-		if a.kept[keptID] == nil {
+		if k := a.kept[keptID]; k == nil || k.removed {
+			a.mu.Unlock()
 			return false
 		}
-		for i, pt := range slices.Backward(r.points) {
+		pts := slices.Clone(r.points)
+		a.mu.Unlock()
+		srcPath := filepath.Join(r.project, r.claude+".jsonl")
+		for i, pt := range slices.Backward(pts) {
 			if pt.settings != settings {
 				continue
 			}
-			back := len(r.points) - 1 - i
+			back := len(pts) - 1 - i
+			if best != nil && back >= best.back {
+				break
+			}
 			conv := bridgeconv.Restore(pt.state)
 			if _, ok := conv.Follows(turn); !ok {
 				continue
 			}
-			if best == nil || back < best.back {
-				if best != nil {
-					a.releaseKeptRefLocked(best.keptID)
-				}
-				if a.keptRefs == nil {
-					a.keptRefs = map[string]int{}
-				}
-				a.keptRefs[keptID]++
-				best = &match{
-					keptID:  keptID,
-					runID:   id,
-					srcPath: filepath.Join(r.project, r.claude+".jsonl"),
-					work:    r.work,
-					project: r.project,
-					pt:      pt,
-					back:    back,
-					busy:    busy,
-				}
+			data, ok := readTranscriptPrefix(srcPath, pt)
+			if !ok {
+				continue
+			}
+			a.mu.Lock()
+			if k := a.kept[keptID]; k == nil || k.removed {
+				a.mu.Unlock()
+				return false
+			}
+			if best != nil {
+				a.releaseKeptRefLocked(best.keptID)
+			}
+			if a.keptRefs == nil {
+				a.keptRefs = map[string]int{}
+			}
+			a.keptRefs[keptID]++
+			a.mu.Unlock()
+			best = &match{
+				keptID:  keptID,
+				runID:   id,
+				work:    r.work,
+				project: r.project,
+				state:   pt.state,
+				data:    data,
+				back:    back,
+				busy:    busy,
 			}
 			break
 		}
@@ -226,26 +283,13 @@ func (a *Agent) fork(group, settings string, turn *apppb.BridgeTurn) *sideFork {
 	if best == nil {
 		return nil
 	}
-
-	f, err := os.Open(best.srcPath)
-	if err != nil {
-		a.releaseKeptRef(best.keptID)
-		return nil
-	}
-	data := make([]byte, best.pt.size)
-	_, err = io.ReadFull(f, data)
-	_ = f.Close()
-	if err != nil {
-		a.releaseKeptRef(best.keptID)
-		return nil
-	}
 	slog.Info("bridge run forked", "run", best.runID, "group", shortID(group), "points_back", best.back, "busy", best.busy)
 	return &sideFork{
 		keptID:  best.keptID,
 		work:    best.work,
 		project: best.project,
-		state:   best.pt.state,
-		data:    data,
+		state:   best.state,
+		data:    best.data,
 	}
 }
 
@@ -270,7 +314,11 @@ func (a *Agent) holdFork(r *run, fork *sideFork) {
 		}
 		_ = os.Remove(filepath.Join(r.project, r.claude+".jsonl"))
 		_ = os.RemoveAll(filepath.Join(r.project, r.claude))
-		_ = os.Remove(filepath.Join(a.Engine, "retry-replay", r.retryKey+".json"))
+		if tmp, err := filepath.Glob(filepath.Join(r.work, "claude-*", "*", r.claude)); err == nil {
+			for _, dir := range tmp {
+				_ = os.RemoveAll(dir)
+			}
+		}
 		a.releaseKeptRefLocked(fork.keptID)
 		a.sweepKept(time.Now())
 	}
@@ -313,7 +361,6 @@ func (a *Agent) holdKept(r *run) error {
 			delete(a.engineFolders, project)
 		}
 		k.active = false
-
 		a.removeKept(k)
 		a.sweepKept(time.Now())
 	}
@@ -325,7 +372,7 @@ func (a *Agent) holdKept(r *run) error {
 // turn, is not expired or trimmed as idle.
 func (a *Agent) beginKept(r *run) error {
 	r.assistantUUID = ""
-	if r.kept != nil || r.forked {
+	if r.kept != nil || r.forkKeptID != "" {
 		now := time.Now()
 		a.mu.Lock()
 		r.used = now

@@ -145,9 +145,11 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		}
 		a.trimKept()
 	}()
-	r.retryAnchor = retryDigest(turn.GetItems())
-	if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
-		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude")
+	if r.retryKey != "" {
+		r.retryAnchor = retryDigest(turn.GetItems())
+		if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
+			slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude")
+		}
 	}
 	if r.settings != settings {
 		if err := r.grow(ctx, turn, settings); err != nil {

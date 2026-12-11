@@ -69,7 +69,7 @@ func (a *Agent) scheduleKept() {
 			if r.kept != nil {
 				return time.Since(r.kept.Used) > keptTTL
 			}
-			return r.forked && !r.used.IsZero() && time.Since(r.used) > keptTTL
+			return r.forkKeptID != "" && !r.used.IsZero() && time.Since(r.used) > keptTTL
 		})
 		a.trimKept()
 		a.mu.Lock()
@@ -81,10 +81,19 @@ func (a *Agent) scheduleKept() {
 }
 
 func (a *Agent) removeKept(k *keptRun) {
-	delete(a.kept, k.ID)
-	if a.keptRefs[k.ID] == 0 {
-		a.keptStore().remove(k.ID)
+	k.active = false
+	if a.kept[k.ID] != k {
+		return
 	}
+	if a.keptRefs[k.ID] > 0 {
+		// Keep deferred-removal entries in a.kept while references remain so
+		// their count and disk usage still count against maxKept/maxKeptBytes
+		// and openNative cannot reuse the ID until releaseKeptRef removes it.
+		k.removed = true
+		return
+	}
+	delete(a.kept, k.ID)
+	a.keptStore().remove(k.ID)
 }
 
 func (a *Agent) releaseKeptRef(id string) {
@@ -94,12 +103,17 @@ func (a *Agent) releaseKeptRef(id string) {
 }
 
 func (a *Agent) releaseKeptRefLocked(id string) {
-	if a.keptRefs[id] > 1 {
-		a.keptRefs[id]--
+	n := a.keptRefs[id]
+	if n == 0 {
+		return
+	}
+	if n > 1 {
+		a.keptRefs[id] = n - 1
 		return
 	}
 	delete(a.keptRefs, id)
-	if a.kept[id] == nil {
+	if k := a.kept[id]; k == nil || k.removed {
+		delete(a.kept, id)
 		a.keptStore().remove(id)
 	}
 }
@@ -109,12 +123,13 @@ func (a *Agent) sweepKept(now time.Time) {
 	var dormant []*keptRun
 	var bytes int64
 	for _, k := range a.kept {
-		bytes += a.keptStore().size(k.ID)
-		if k.active || a.keptRefs[k.ID] > 0 {
+		sz := a.keptStore().size(k.ID)
+		bytes += sz
+		if k.active || k.removed || a.keptRefs[k.ID] > 0 {
 			continue
 		}
 		if now.Sub(k.Used) > keptTTL {
-			bytes -= a.keptStore().size(k.ID)
+			bytes -= sz
 			a.removeKept(k)
 			continue
 		}
@@ -130,8 +145,9 @@ func (a *Agent) sweepKept(now time.Time) {
 	}
 }
 
-// trimKept runs after a pool release: dormant data goes first, then idle live
-// runs, in use order. Busy processes remain subject to the pool's own bound.
+// trimKept runs after a pool release: dormant data goes first, then idle runs
+// holding deferred-removal directories, then idle live runs, in use order.
+// Busy processes remain subject to the pool's own bound.
 func (a *Agent) trimKept() {
 	a.mu.Lock()
 	a.sweepKept(time.Now())
@@ -139,7 +155,15 @@ func (a *Agent) trimKept() {
 	for _, k := range a.kept {
 		runs = append(runs, k)
 	}
-	slices.SortFunc(runs, func(x, y *keptRun) int { return x.Used.Compare(y.Used) })
+	slices.SortFunc(runs, func(x, y *keptRun) int {
+		if x.removed != y.removed {
+			if x.removed {
+				return -1
+			}
+			return 1
+		}
+		return x.Used.Compare(y.Used)
+	})
 	a.mu.Unlock()
 	for _, k := range runs {
 		a.mu.Lock()
@@ -153,7 +177,9 @@ func (a *Agent) trimKept() {
 			break
 		}
 		// A busy oldest run cannot be ended; try the next idle one instead.
-		a.bridgeRuns().Drop("kept_trimmed", func(r *run) bool { return r.kept != nil && r.kept.ID == k.ID })
+		a.bridgeRuns().Drop("kept_trimmed", func(r *run) bool {
+			return r.kept != nil && r.kept.ID == k.ID || r.forkKeptID == k.ID
+		})
 		a.mu.Lock()
 		a.sweepKept(time.Now())
 		a.mu.Unlock()

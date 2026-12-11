@@ -233,22 +233,23 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 		}
 	}
 	if len(t.runs) >= t.Max {
-		// Evict least recently used in three tiers so one-shot utility calls
-		// and side forks never displace multi-turn conversations or live tool
-		// waits: (0) idle one-shot/side-fork runs, (1) idle multi-turn runs
-		// between turns, (2) runs waiting on tool calls.
+		// Evict least recently used in four tiers so side forks and one-shot
+		// utility calls never displace main conversations or live tool waits:
+		// (0) idle one-shot side forks, (1) idle single-turn tool-less runs,
+		// (2) idle main/multi-turn runs between turns, (3) runs waiting on
+		// tool calls.
 		oldest := -1
 		rank := func(h *held[R]) int {
 			if len(h.run.Conv().Pending()) != 0 {
-				return 2
+				return 3
 			}
 			if ef, ok := any(h.run).(evictFirst); ok && ef.EvictFirst() {
 				return 0
 			}
-			if h.run.Conv().SingleTurn() {
-				return 0
+			if h.run.Conv().OneShot() {
+				return 1
 			}
-			return 1
+			return 2
 		}
 		for i, h := range t.runs {
 			if !h.started || h.busy {
