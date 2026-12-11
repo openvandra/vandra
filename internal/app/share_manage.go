@@ -51,7 +51,9 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 	case *apppb.CompactSession:
 		return a.compactAs(c.Tx, v, guest, "", "")
 	case *apppb.ArchiveSession:
-		return a.archive(c.Tx, v)
+		// The share covers its session alone, not those it started, which
+		// archiving it would archive too.
+		return a.archiveWithin(c.Tx, v, func(s *apppb.Session) bool { return s.GetId() == g.GetSession() })
 	case *apppb.ReorderQueue:
 		return a.reorderQueue(c.Tx, v)
 	default:

@@ -203,3 +203,24 @@ func TestManageViewHasOnlyPublicAgentAndProviderFields(t *testing.T) {
 		}
 	}
 }
+
+// A MANAGE guest's archive takes the shared session alone: one that
+// would take a session it started too, outside the share, archives none.
+func TestAGuestArchivesOnlyTheSharedSession(t *testing.T) {
+	f, p := managed(t)
+	const child = "sessioncccccccccccccccccccc"
+	s := &apppb.Session{}
+	must(t, f.Get(f.ctx, "sessions", sessionID, s))
+	c := proto.CloneOf(s)
+	c.Id, c.Title, c.Cwd, c.Parent = child, "Started by it", t.TempDir(), ""
+	must(t, f.Put(f.ctx, "sessions", child, c))
+	f.NoteChild(sessionID, child)
+	refused(t, "forbidden", f.command(p, "session.archive", &apppb.ArchiveSession{SessionId: sessionID}))
+	for _, id := range []string{sessionID, child} {
+		got := &apppb.Session{}
+		must(t, f.Get(f.ctx, "sessions", id, got))
+		if got.GetUnlisted() {
+			t.Fatalf("a refused archive archived %s", id)
+		}
+	}
+}
