@@ -206,6 +206,12 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if r.GetRequestId() == "" {
 			return invalid("a request is required")
 		}
+		// remember changes how the Node starts sessions from now on, a
+		// setting only a device changes; a start choice says where and
+		// how a session starts. Neither is a token's to give.
+		if r.GetRemember() || r.GetStart() != nil {
+			return errDeviceOnly
+		}
 		row, ok, err := a.srv.Get(ctx, requests, r.GetRequestId())
 		if err != nil {
 			return err

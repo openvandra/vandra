@@ -360,4 +360,14 @@ func TestATokenAnswersOnlyItsSessionsAgentsOwnRequests(t *testing.T) {
 			t.Errorf("answering the %s request: %v", id, err)
 		}
 	}
+	// Nor does it answer with a setting of the Node's, or a start of its
+	// own, even to the agent's own request.
+	for label, a := range map[string]*apppb.AnswerRequest{
+		"remember": {RequestId: "agent", Allow: true, Remember: true},
+		"a start":  {RequestId: "agent", Start: &apppb.StartChoice{Node: "elsewhere", Cwd: "/"}},
+	} {
+		if _, err := f.app.authorizeTokenScope(f.ctx, tok, m, mustMarshal(a)); err == nil {
+			t.Errorf("answering with %s was let through", label)
+		}
+	}
 }
