@@ -52,11 +52,24 @@ func runAPI(args []string, stdout io.Writer) error {
 	node, token := apiFlags(fl)
 	cursor := fl.String("cursor", "", "for events: read after this cursor")
 	limit := fl.Int("limit", 0, "for events: at most this many")
-	if err := fl.Parse(args); err != nil {
-		return err
+	// Flags may follow the method too, as the usage writes events' own.
+	var pos []string
+	for {
+		if err := fl.Parse(args); err != nil {
+			return err
+		}
+		if fl.NArg() == 0 {
+			break
+		}
+		pos = append(pos, fl.Arg(0))
+		args = fl.Args()[1:]
 	}
-	if fl.NArg() < 1 || fl.NArg() > 2 {
-		return errors.New("usage: vandra api [--node URL] <method> ['<json>'], or vandra api events")
+	if len(pos) < 1 || len(pos) > 2 {
+		return errors.New("usage: vandra api [--node URL] <method> ['<json>'], or vandra api events [--cursor C] [--limit N]")
+	}
+	var request json.RawMessage
+	if len(pos) == 2 {
+		request = json.RawMessage(pos[1])
 	}
 	cl, err := apiClient(*node, *token)
 	if err != nil {
@@ -65,11 +78,11 @@ func runAPI(args []string, stdout io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var answer json.RawMessage
-	switch method := fl.Arg(0); method {
+	switch method := pos[0]; method {
 	case "events":
 		answer, err = cl.Events(ctx, *cursor, *limit)
 	default:
-		answer, err = cl.Call(ctx, method, json.RawMessage(fl.Arg(1)))
+		answer, err = cl.Call(ctx, method, request)
 	}
 	if err != nil {
 		return err
