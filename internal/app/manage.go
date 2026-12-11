@@ -131,6 +131,13 @@ func (a *App) unarchive(tx state.Tx, m *apppb.UnarchiveSession) error {
 }
 
 func (a *App) archive(tx state.Tx, m *apppb.ArchiveSession) error {
+	return a.archiveWithin(tx, m, nil)
+}
+
+// archiveWithin archives as archive does, but only if reaches, when set,
+// says yes of every session it would take out of the lists: the one
+// named and those it started at rest. Else it archives none.
+func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*apppb.Session) bool) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -138,23 +145,42 @@ func (a *App) archive(tx state.Tx, m *apppb.ArchiveSession) error {
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		return &state.Rejection{Code: "running", Message: "stop the running turn before archiving"}
 	}
-	return a.unlist(tx, s)
-}
-
-// unlist takes s, and the sessions it started that are at rest, out of
-// the lists.
-func (a *App) unlist(tx state.Tx, s *apppb.Session) error {
-	if err := a.unlistOnly(tx, s); err != nil {
-		return err
-	}
-	started, err := a.descendants(tx, s)
+	started, err := a.restingDescendants(tx, s)
 	if err != nil {
 		return err
 	}
-	for _, c := range started {
-		if c.GetUnlisted() || c.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-			continue
+	if reaches != nil {
+		for _, c := range append([]*apppb.Session{s}, started...) {
+			if !reaches(c) {
+				return &state.Rejection{Code: "forbidden", Message: "archiving it would archive a session the caller may not reach"}
+			}
 		}
+	}
+	return a.unlistAll(tx, s, started)
+}
+
+// restingDescendants are the sessions s started, and theirs, that are
+// listed and at rest: those archiving s archives too.
+func (a *App) restingDescendants(tx state.Tx, s *apppb.Session) ([]*apppb.Session, error) {
+	all, err := a.descendants(tx, s)
+	if err != nil {
+		return nil, err
+	}
+	var out []*apppb.Session
+	for _, c := range all {
+		if !c.GetUnlisted() && c.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// unlistAll takes s, and started, out of the lists.
+func (a *App) unlistAll(tx state.Tx, s *apppb.Session, started []*apppb.Session) error {
+	if err := a.unlistOnly(tx, s); err != nil {
+		return err
+	}
+	for _, c := range started {
 		if err := a.unlistOnly(tx, c); err != nil {
 			return err
 		}

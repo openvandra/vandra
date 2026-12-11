@@ -132,6 +132,19 @@ func (a *App) sessionInScope(ctx context.Context, scope *apppb.TokenScope, id st
 	return errTokenScope
 }
 
+// scopeReaches says whether scope reaches s, one of this Node's sessions.
+func scopeReaches(scope *apppb.TokenScope, s *apppb.Session) bool {
+	switch k := scope.GetKind().(type) {
+	case *apppb.TokenScope_Network, *apppb.TokenScope_Node:
+		return true
+	case *apppb.TokenScope_Session:
+		return s.GetId() == k.Session
+	case *apppb.TokenScope_Project:
+		return inProject(s, k.Project)
+	}
+	return false
+}
+
 func (a *App) storedSession(ctx context.Context, id string) (*apppb.Session, bool) {
 	row, ok, err := a.srv.Get(ctx, sessions, id)
 	if err != nil || !ok {

@@ -1,8 +1,10 @@
 package app
 
 import (
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
@@ -94,5 +96,30 @@ func TestArchivedChildAskedIsListed(t *testing.T) {
 	f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(child), "text": "again", "wait_seconds": 4})
 	if f.session(child).GetUnlisted() {
 		t.Fatal("an asked child stayed archived")
+	}
+}
+
+// A token archives a session only if its scope reaches every session the
+// archive takes with it: one scoped to the parent may not archive the
+// child the parent started.
+func TestATokenArchivesOnlyWhatItsScopeReaches(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	child := f.startedChild("review", 4)
+	f.waitIdle(child)
+	f.waitIdle(sidA)
+	f.recorded(sidA, child)
+	narrow, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: sidA}}, time.Hour)
+	if code, got := f.api(loopback, narrow, "session.archive", `{"session":"`+sidA+`"}`); code != http.StatusForbidden {
+		t.Fatalf("archiving with its child out of scope: %d %v", code, got)
+	}
+	if f.session(sidA).GetUnlisted() || f.session(child).GetUnlisted() {
+		t.Fatal("a refused archive archived a session")
+	}
+	wide, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	if code, got := f.api(loopback, wide, "session.archive", `{"session":"`+sidA+`"}`); code != http.StatusOK {
+		t.Fatalf("archiving within scope: %d %v", code, got)
+	}
+	if !f.session(sidA).GetUnlisted() || !f.session(child).GetUnlisted() {
+		t.Fatal("an allowed archive left a session listed")
 	}
 }
