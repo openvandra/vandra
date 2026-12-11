@@ -145,8 +145,10 @@ echo "3. refuses callers without a valid token, and the API over plain HTTP"
 expect_status 401 none "" session.list '{}'
 [ "$(code_of none)" = unauthenticated ] || fail "no token: $(cat "$work/io/none.body")"
 expect_status 401 garbage "not-a-token" session.list '{}'
-# One character changed: its checksum no longer holds.
-expect_status 401 wrong "$(printf '%s' "$full" | sed 's/^\(vandra_\).\(.*\)$/\1x\2/')" session.list '{}'
+# Its last character, of the checksum, changed: well formed, but the
+# checksum no longer holds.
+case "$full" in *a) last=b ;; *) last=a ;; esac
+expect_status 401 wrong "${full%?}$last" session.list '{}'
 lan_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$net\").IPAddress}}" "$node")
 plain=$(docker exec "$client" curl -sS -o /io/plain.body -w '%{http_code}' -X POST -H "Authorization: Bearer $full" \
   --data '{}' "http://$lan_ip:7985/api/session.list") || fail "plain HTTP: curl failed"
