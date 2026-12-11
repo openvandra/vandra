@@ -14,8 +14,11 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
 )
 
 // TestGuestMethodPermissionMatrix exercises a real cross-Network guest across
@@ -253,6 +256,37 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 		t.Fatalf("MANAGE git.changes: %v", err)
 	}
 	mustRefuse(t, "MANAGE session.update of another session", manageCl.Command(ctx, nextID(), "session.update", mustMarshal(&apppb.UpdateSession{SessionId: sidB, Title: proto.String("Taken")})))
+	// Every method guests may call, a later one included, names the
+	// session it acts on and is refused for one the share does not cover:
+	// it goes through authorizeGuest. The methods that name none check
+	// what they act on themselves, tested above and in their own tests.
+	for _, m := range api.Node.Methods() {
+		if !m.Callers.Has(api.ByGuest) {
+			continue
+		}
+		if m.Session == nil {
+			if m.Name != "api.catalogue" && m.Name != "request.answer" {
+				t.Errorf("%s admits guests but names no (session) field", m.Name)
+			}
+			continue
+		}
+		req := dynamicpb.NewMessage(m.Input)
+		req.Set(m.Session, protoreflect.ValueOfString(sidB))
+		body, err := proto.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch m.Kind {
+		case apppb.MethodKind_METHOD_KIND_QUERY:
+			_, err = manageCl.Query(ctx, m.Name, body)
+		case apppb.MethodKind_METHOD_KIND_COMMAND:
+			err = manageCl.Command(ctx, nextID(), m.Name, body)
+		default:
+			t.Errorf("%s admits guests as a %s, which this test does not cover", m.Name, m.Kind)
+			continue
+		}
+		mustRefuse(t, "MANAGE "+m.Name+" of another session", err)
+	}
 	// session.update: title & permission allowed; router & dangerous refused!
 	if err := manageCl.Command(ctx, nextID(), "session.update", mustMarshal(&apppb.UpdateSession{SessionId: sidA, Title: proto.String("Updated by guest")})); err != nil {
 		t.Fatalf("MANAGE session.update title: %v", err)
