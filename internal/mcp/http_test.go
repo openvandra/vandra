@@ -77,3 +77,35 @@ func TestAnUnservedVersionNamesTheServedOnes(t *testing.T) {
 		t.Fatalf("%d %s", status, body)
 	}
 }
+
+// What is not a JSON-RPC request or notification is refused as JSON-RPC
+// says, before any tool is looked at, and a refusal names the id when it
+// could be read.
+func TestMessagesOutsideJSONRPCAreRefused(t *testing.T) {
+	for _, c := range []struct {
+		label, body string
+		code        int
+		id          string
+	}{
+		{"not JSON", `{"jsonrpc":`, codeParse, ""},
+		{"a batch", `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`, codeInvalidRequest, ""},
+		{"another jsonrpc", `{"jsonrpc":"1.0","id":1,"method":"ping"}`, codeInvalidRequest, "1"},
+		{"no jsonrpc", `{"id":"a","method":"ping"}`, codeInvalidRequest, `"a"`},
+		{"a null id", `{"jsonrpc":"2.0","id":null,"method":"ping"}`, codeInvalidRequest, ""},
+		{"a fractional id", `{"jsonrpc":"2.0","id":1.5,"method":"ping"}`, codeInvalidRequest, ""},
+		{"an object id", `{"jsonrpc":"2.0","id":{},"method":"ping"}`, codeInvalidRequest, ""},
+		{"a method not a string", `{"jsonrpc":"2.0","id":2,"method":7}`, codeInvalidRequest, "2"},
+		{"a response", `{"jsonrpc":"2.0","id":3,"result":{}}`, codeInvalidRequest, "3"},
+		{"params not an object", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":["session_send"]}`, codeInvalidParams, "4"},
+	} {
+		b := &countingBackend{}
+		status, body := HandleHTTP(t.Context(), b, http.Header{}, []byte(c.body))
+		var res response
+		if json.Unmarshal(body, &res) != nil || status != http.StatusBadRequest || res.Error == nil || res.Error.Code != c.code || string(res.ID) != c.id || b.calls != 0 {
+			t.Errorf("%s: %d %s", c.label, status, body)
+		}
+	}
+	if status, body := HandleHTTP(t.Context(), &countingBackend{}, http.Header{}, []byte(`{"jsonrpc":"2.0","id":"x","method":"ping"}`)); status != http.StatusOK {
+		t.Fatalf("a string id: %d %s", status, body)
+	}
+}

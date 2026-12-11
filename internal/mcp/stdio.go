@@ -36,9 +36,10 @@ func ServeStdio(ctx context.Context, b Backend, in io.Reader, out io.Writer) err
 	scan := bufio.NewScanner(in)
 	scan.Buffer(make([]byte, 4096), maxLine)
 	for scan.Scan() {
-		var m message
-		if json.Unmarshal(scan.Bytes(), &m) != nil {
-			write(response{JSONRPC: "2.0", Error: &rpcError{Code: codeParse, Message: "parse error"}})
+		m, refused := parseMessage(scan.Bytes())
+		if refused != nil {
+			refused.res.JSONRPC = "2.0"
+			write(refused.res)
 			continue
 		}
 		if len(m.ID) == 0 {

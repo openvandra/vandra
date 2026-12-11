@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -24,21 +23,12 @@ func HandleHTTP(ctx context.Context, b Backend, h http.Header, body []byte) (int
 }
 
 func handleHTTP(ctx context.Context, b Backend, h http.Header, body []byte) (answer, bool) {
-	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
-		return failed(http.StatusBadRequest, codeInvalidRequest, "one message a request", nil), false
-	}
-	var m message
-	if json.Unmarshal(body, &m) != nil {
-		return failed(http.StatusBadRequest, codeParse, "parse error", nil), false
-	}
-	if m.Method == "" {
-		return failed(http.StatusBadRequest, codeInvalidRequest, "not a request", nil), false
+	m, refused := parseMessage(body)
+	if refused != nil {
+		return *refused, false
 	}
 	if len(m.ID) == 0 {
 		return answer{}, true
-	}
-	if string(m.ID) == "null" {
-		return failed(http.StatusBadRequest, codeInvalidRequest, "a request's id is not null", nil), false
 	}
 	p, err := readParams(m.Params)
 	if err != nil {
