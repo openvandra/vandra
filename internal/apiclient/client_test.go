@@ -111,3 +111,26 @@ func TestARefusalPrintsNoControlCharacters(t *testing.T) {
 		t.Fatalf("printed %q", got[:min(len(got), 80)])
 	}
 }
+
+// A Node's answer is printed only if it is JSON, and with no character a
+// terminal acts on: those within its strings are escaped, keeping what
+// the JSON says.
+func TestAnAnswerPrintsAsJSONWithNoControlCharacters(t *testing.T) {
+	answer := []byte("{\"title\":\"a\u009b2Jb\u202ec\U000e0001\",\"n\":1}\n")
+	got, err := Printable(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(got, "\u009b\u202e\U000e0001") {
+		t.Fatalf("printed %q", got)
+	}
+	var was, now map[string]any
+	if json.Unmarshal(answer, &was) != nil || json.Unmarshal([]byte(got), &now) != nil || now["title"] != was["title"] {
+		t.Fatalf("escaping changed the answer: %q", got)
+	}
+	for _, bad := range []string{"\x1b[2J", "not json", "{\"a\":\"\x1b\"}"} {
+		if _, err := Printable([]byte(bad)); err == nil {
+			t.Errorf("%q was printed", bad)
+		}
+	}
+}

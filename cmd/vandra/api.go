@@ -74,7 +74,11 @@ func runAPI(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(stdout, string(answer))
+	out, err := apiclient.Printable(answer)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, out)
 	return err
 }
 
