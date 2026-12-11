@@ -17,9 +17,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/dynamicpb"
 )
 
 // The HTTP API's bounds.
@@ -106,79 +104,49 @@ func (a *App) withToken(h tokenHandler) http.HandlerFunc {
 
 // serveCall makes a call of a method for token t.
 func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
-	// The call's context ends with its time, its token's revocation (its
-	// cause errTokenRevoked) or its caller going away, and with it the
-	// writing of its answer, a refusal's included.
-	revoked, revoke := context.WithCancelCause(r.Context())
-	defer revoke(nil)
-	ctx, cancel := context.WithTimeout(revoked, apiCallLimit)
-	defer cancel()
-	// A call takes one of its token's slots before anything of it is
-	// done or recorded, so a token writes at most so many records at once.
-	// One past the bound is refused unrecorded.
-	done, ok := a.tokenCalls.begin(t.GetId(), false, func() { revoke(errTokenRevoked) })
+	ctx, end, ok := a.beginTokenCall(r.Context(), t)
+	defer end()
 	if !ok {
 		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
 		return
 	}
-	defer done()
 	name := r.PathValue("method")
 	call := &apppb.TokenCall{Method: name, Address: r.RemoteAddr}
 	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
 	fail := func(status int, code, msg string) {
 		call.Outcome = apiError(ctx, w, status, code, msg)
 	}
-	m, ok := api.Node.Method(name)
-	if !ok || !m.Callers.Has(api.ByToken) {
+	m, ok := tokenMethod(name)
+	if !ok {
 		fail(http.StatusNotFound, "not_found", "no such method for tokens")
 		return
 	}
+	body, status, code, msg := readAPIBody(w, r)
+	if status != 0 {
+		fail(status, code, msg)
+		return
+	}
+	out, err := a.callMethodAsToken(ctx, t, m, body, commandID(r, t), call)
+	if err != nil {
+		fail(apiFailure(err))
+		return
+	}
+	call.Outcome = writeJSON(ctx, w, out)
+}
+
+// readAPIBody reads a request's body, within maxAPIBody and apiReadBody,
+// or answers why it could not, as a refusal's status, code and message.
+func readAPIBody(w http.ResponseWriter, r *http.Request) ([]byte, int, string, string) {
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(apiReadBody))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIBody))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			fail(http.StatusRequestEntityTooLarge, "too_large", "the request is larger than 1 MiB")
-			return
+			return nil, http.StatusRequestEntityTooLarge, "too_large", "the request is larger than 1 MiB"
 		}
-		fail(http.StatusBadRequest, "invalid", "the request could not be read")
-		return
+		return nil, http.StatusBadRequest, "invalid", "the request could not be read"
 	}
-	req := dynamicpb.NewMessage(m.Input)
-	if err := api.Decode(body, req); err != nil {
-		fail(http.StatusBadRequest, "invalid", "the request is not "+string(m.Input.FullName())+" as JSON: "+err.Error())
-		return
-	}
-	payload, err := deterministic.Marshal(req)
-	if err != nil {
-		fail(http.StatusBadRequest, "invalid", "the request could not be encoded")
-		return
-	}
-	scoped, err := a.authorizeTokenScope(ctx, t, m, payload)
-	call.Session = scoped.session
-	if err == nil {
-		payload, err = deterministic.Marshal(scoped.req)
-	}
-	var answer []byte
-	if err == nil {
-		answer, err = a.callAsToken(ctx, t, m, scoped.node, commandID(r, t), payload)
-	}
-	if err != nil {
-		status, code, msg := apiFailure(err)
-		fail(status, code, msg)
-		return
-	}
-	res := dynamicpb.NewMessage(m.Output)
-	if err := proto.Unmarshal(answer, res); err != nil {
-		fail(http.StatusInternalServerError, "internal", "the answer could not be read")
-		return
-	}
-	out, err := protojson.Marshal(res)
-	if err != nil {
-		fail(http.StatusInternalServerError, "internal", "the answer could not be encoded")
-		return
-	}
-	call.Outcome = writeJSON(ctx, w, out)
+	return body, 0, "", ""
 }
 
 // apiWriteTimeout bounds writing one answer: a reader that stops reading
