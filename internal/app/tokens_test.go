@@ -322,3 +322,39 @@ func TestTokenCallsAreBoundedAndEndWithTheToken(t *testing.T) {
 		t.Fatal("ended calls still count")
 	}
 }
+
+// A token answers only what a session's agent asks for its own turn:
+// never the Node's own asks, which are the user's, though the asking
+// session is in its scope. A consent request names one session and acts
+// on another.
+func TestATokenAnswersOnlyItsSessionsAgentsOwnRequests(t *testing.T) {
+	f := newFixture(t)
+	in := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: in, Cwd: realDir(t.TempDir()), Agent: "gate"})
+	reqs := map[string]*apppb.Request{
+		"agent":   {Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "Bash"}}},
+		"consent": {Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "session_archive", Node: true}}},
+		"start":   {Kind: &apppb.Request_Start{Start: &apppb.StartRequest{}}},
+		"secret":  {Kind: &apppb.Request_Secret{Secret: &apppb.SecretRequest{}}},
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		for id, r := range reqs {
+			r.Id, r.SessionId = id, in
+			if err := putMessage(tx, requests, id, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tok := &apppb.Token{Id: "0011223344556677", Level: apppb.TokenLevel_TOKEN_LEVEL_CONTROL,
+		Scope: &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}}
+	m, _ := api.Node.Method("request.answer")
+	for id := range reqs {
+		_, err := f.app.authorizeTokenScope(f.ctx, tok, m, mustMarshal(&apppb.AnswerRequest{RequestId: id, Allow: true}))
+		if (err == nil) != (id == "agent") {
+			t.Errorf("answering the %s request: %v", id, err)
+		}
+	}
+}

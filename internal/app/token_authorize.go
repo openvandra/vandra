@@ -49,6 +49,7 @@ var (
 	errTokenLevel = tokenRefusal("forbidden", "the token's level does not reach this method")
 	errTokenScope = tokenRefusal("forbidden", "the token's scope does not reach this session")
 	errNotLocal   = tokenRefusal("not_local", "a token changes only this Node's sessions")
+	errDeviceOnly = tokenRefusal("forbidden", "this is answered on a device of the Network")
 )
 
 type tokenError struct{ code, msg string }
@@ -199,6 +200,13 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if !ok || proto.Unmarshal(row.Data, q) != nil {
 			// Reviews of guests' messages are a device's to answer.
 			return errTokenScope
+		}
+		// The Node's own asks are the user's to answer, on a device: a
+		// consent to act on another session, a session to start (on any
+		// machine, in any directory), a secret. As for guests, a token
+		// answers only what a session's agent asks for its own turn.
+		if q.GetPermission().GetNode() || q.GetStart() != nil || q.GetSecret() != nil {
+			return errDeviceOnly
 		}
 		return a.sessionInScope(ctx, scope, q.GetSessionId())
 	case "session.search":
