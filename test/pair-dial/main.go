@@ -13,7 +13,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 )
 
-const usage = "usage: pair-dial [-state FILE] <invite link> | -state FILE dial <owner> | -state FILE reach <owner> | -state FILE key | -state FILE voice <owner> <url>... | -state FILE dictate <owner>"
+const usage = "usage: pair-dial [-state FILE] <invite link> | -state FILE dial <owner> | -state FILE reach <owner> | -state FILE key | -state FILE voice <owner> <url>... | -state FILE dictate <owner> | -state FILE token <owner> <name> <level> <scope> <seconds> | -state FILE revoke <owner> <id> | -state FILE calls <owner>"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -33,7 +33,8 @@ func run(args []string) error {
 		return pair(args[0], *path)
 	}
 	voice := len(args) >= 3 && args[0] == "voice" || len(args) == 2 && args[0] == "dictate"
-	if *path == "" || !voice && (len(args) != 1 || args[0] != "key") && (len(args) != 2 || (args[0] != "dial" && args[0] != "reach")) {
+	tokens := len(args) >= 2 && (args[0] == "token" || args[0] == "revoke" || args[0] == "calls")
+	if *path == "" || !voice && !tokens && (len(args) != 1 || args[0] != "key") && (len(args) != 2 || (args[0] != "dial" && args[0] != "reach")) {
 		return errors.New(usage)
 	}
 	d, err := loadDevice(*path)
@@ -83,6 +84,15 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Println("dictated:", text)
+	case "token":
+		return createToken(ctx, cl, args[2:])
+	case "revoke":
+		if len(args) != 3 {
+			return errors.New(usage)
+		}
+		return revokeToken(ctx, cl, args[2])
+	case "calls":
+		return printCalls(ctx, cl)
 	case "reach":
 		fmt.Println("welcome 1", n.Path(key).Kind)
 	default:
