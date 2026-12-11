@@ -382,7 +382,27 @@ answered() {
 poll 30 "the agent was not given the answers" answered
 on "$reader" vandra api request.list '{}' | jq -e '(.requests // []) | length == 0' >/dev/null || fail "an answered request is still listed"
 
-echo "12. the tokens' call log records each call with what came of it"
+echo "12. a message sent with a token reaches the agent as any of its user's, marked for people alone"
+marker=$(make_token marker-zqx message node 3600)
+call marker-send "$marker" session.send "{\"session\":\"$session\",\"text\":\"marked words\"}"
+call marker-follow "$marker" session.follow "{\"session\":\"$session\",\"until\":\"idle\",\"wait\":30}"
+said() {
+  on "$full" vandra api session.read "{\"session\":\"$session\"}" >"$work/marker-read.json" 2>"$work/marker-read.log" &&
+    grep -q 'You said: marked words' "$work/marker-read.json"
+}
+poll 30 "the agent did not answer the token's message" said
+# The agent was given the words alone: its echo is them, and nothing an
+# agent reads of the session names the token.
+grep -q 'You said: marked words"' "$work/marker-read.json" || fail "the agent was given more than the words: $(grep -o 'You said: marked words[^"]*' "$work/marker-read.json")"
+marker_id=$(token_id marker-zqx)
+[ -n "$marker_id" ] || fail "no id for the marker token"
+for f in marker-read.json marker-follow.json; do
+  if grep -qE "marker-zqx|$marker_id" "$work/$f"; then
+    fail "$f names the token a message was sent with"
+  fi
+done
+
+echo "13. the tokens' call log records each call with what came of it"
 docker exec "$device" pair-dial -state /io/device.json calls studio >"$work/calls.json" 2>"$work/calls.log" ||
   fail "could not read the call log: $(cat "$work/calls.log")"
 logged() {

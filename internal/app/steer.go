@@ -65,9 +65,35 @@ func (a *App) takeSteering(ctx context.Context, tx state.Tx, id string, t *turn)
 	if err := q.save(); err != nil {
 		return err
 	}
+	if err := a.noteTokenSteers(tx, id, t, given); err != nil {
+		return err
+	}
 	a.turns.Go(func() { a.giveSteering(ctx, id, t, given) })
 	return nil
 }
+
+// noteTokenSteers keeps on t's record which of given came with a token,
+// for people to see; the agent is given them as any other.
+func (a *App) noteTokenSteers(tx state.Tx, id string, t *turn, given []*apppb.QueuedMessage) error {
+	r := t.record
+	before := r.TokenSteers
+	for _, m := range given {
+		if v := m.GetViaToken(); v != nil && len(r.TokenSteers) < maxTokenSteers {
+			r.TokenSteers = append(r.TokenSteers, &apppb.TokenSteer{Text: m.GetText(), ViaToken: v})
+		}
+	}
+	if len(r.TokenSteers) == len(before) {
+		return nil
+	}
+	if err := saveTurn(tx, id, r); err != nil {
+		r.TokenSteers = before
+		return err
+	}
+	return nil
+}
+
+// maxTokenSteers bounds the token-sent messages a turn's record keeps.
+const maxTokenSteers = 64
 
 // giveSteering gives each of given to t's agent in order, putting those it
 // will not take back first in the queue.

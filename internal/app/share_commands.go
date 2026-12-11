@@ -198,7 +198,7 @@ func (a *App) sendGuest(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) e
 			return err
 		}
 	}
-	return a.sendAs(tx, m, guest, hex.EncodeToString(guest.GetDevice()))
+	return a.sendAs(tx, m, guest, hex.EncodeToString(guest.GetDevice()), nil)
 }
 
 func guestOwnsTurn(tx state.Tx, session string, peer keywire.Peer) (bool, error) {

@@ -48,11 +48,11 @@ func (a *App) ViewRows(ctx context.Context, peer keywire.Peer, name string, afte
 			}
 			for _, q := range entries {
 				if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE || ownsGuest(q.GetGuest(), peer) {
-					view.Queued = append(view.Queued, q)
+					view.Queued = append(view.Queued, withoutToken(q))
 				}
 			}
 			if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE {
-				view.Starting = queue.starting()
+				view.Starting = withoutToken(queue.starting())
 			}
 			list, err := ids(tx, reviews)
 			if err != nil {
@@ -167,4 +167,15 @@ func (a *App) shareReach() *apppb.Reach {
 	}
 	r := a.ShareNetwork.ShareReach()
 	return &apppb.Reach{Network: r.Network[:], NodeKey: r.NodeKey[:], Endpoints: r.Endpoints, Relays: r.Relays}
+}
+
+// withoutToken is q without the token its owner sent it with: a guest is
+// not told the owner's tokens.
+func withoutToken(q *apppb.QueuedMessage) *apppb.QueuedMessage {
+	if q.GetViaToken() == nil {
+		return q
+	}
+	q = proto.CloneOf(q)
+	q.ViaToken = nil
+	return q
 }

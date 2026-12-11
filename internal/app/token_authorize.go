@@ -33,6 +33,16 @@ func tokenFrom(ctx context.Context, peer keywire.Peer) (*apppb.Token, bool) {
 	return t, true
 }
 
+// viaToken is the token a call of peer came with, as the people reading
+// a message it sends see it named; nil for any other caller.
+func viaToken(ctx context.Context, peer keywire.Peer) *apppb.TokenSender {
+	t, ok := tokenFrom(ctx, peer)
+	if !ok {
+		return nil
+	}
+	return &apppb.TokenSender{Id: t.GetId(), Name: t.GetName()}
+}
+
 // authorizeTokenLevel refuses a token below m's token level, or one
 // revoked or expired since its call began.
 func (a *App) authorizeTokenLevel(ctx context.Context, t *apppb.Token, m *api.Method) error {

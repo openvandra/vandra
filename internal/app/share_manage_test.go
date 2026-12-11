@@ -38,7 +38,7 @@ func managed(t *testing.T) (shareFixture, keywire.Peer) {
 	must(t, f.Get(f.ctx, "sessions", sessionID, s))
 	s.Native = sessionID
 	must(t, f.Put(f.ctx, "sessions", sessionID, s))
-	must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Text: "owner queued"}, &apppb.QueuedMessage{Text: "another guest", Guest: &apppb.Guest{Share: bytes.Repeat([]byte{4}, 16), Device: bytes.Repeat([]byte{8}, 32)}}))
+	must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Text: "owner queued", ViaToken: &apppb.TokenSender{Id: "0011223344556677", Name: "owner's agent"}}, &apppb.QueuedMessage{Text: "another guest", Guest: &apppb.Guest{Share: bytes.Repeat([]byte{4}, 16), Device: bytes.Repeat([]byte{8}, 32)}}))
 	other := proto.CloneOf(s)
 	other.Id = otherSessionID
 	other.Title = "Private session"
@@ -181,6 +181,12 @@ func TestManageViewHasOnlyPublicAgentAndProviderFields(t *testing.T) {
 	must(t, proto.Unmarshal(page.Rows[0].Data, view))
 	if view.GetSession().GetId() != sessionID || len(view.GetQueued()) != 2 {
 		t.Fatal("MANAGE session or all queued messages missing")
+	}
+	// The owner's tokens are not a guest's to know.
+	for _, q := range view.GetQueued() {
+		if q.GetViaToken() != nil {
+			t.Fatalf("a queued message shows a guest the token it came with: %v", q.GetViaToken())
+		}
 	}
 	if view.GetAgent().GetId() != "fake" || len(view.GetAgent().GetModels()) == 0 || view.GetAgent().GetAccount() != nil || view.GetAgent().GetResume() != "" {
 		t.Fatal("agent metadata missing or private fields exposed")

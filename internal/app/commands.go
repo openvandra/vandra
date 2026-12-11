@@ -26,7 +26,7 @@ const (
 func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
-		"session.send":             peerHandler(a.sendOwn),
+		"session.send":             a.sendCmd,
 		"session.compact":          handler(a.compact),
 		"turn.cancel":              handler(a.cancel),
 		"process.stop":             handler(a.stopProcess),
@@ -117,7 +117,15 @@ func peerHandler[M any, PM interface {
 
 func invalid(msg string) error { return &state.Rejection{Code: "invalid", Message: msg} }
 
-func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
+func (a *App) sendCmd(ctx context.Context, c state.Call) error {
+	m := &apppb.SendMessage{}
+	if err := proto.Unmarshal(c.Payload, m); err != nil {
+		return invalid("malformed payload")
+	}
+	return a.sendOwn(c.Tx, c.Peer, viaToken(ctx, c.Peer), m)
+}
+
+func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 	m := &apppb.CreateSession{}
 	if err := proto.Unmarshal(c.Payload, m); err != nil {
 		return invalid("malformed payload")
@@ -192,7 +200,7 @@ func (a *App) createSessionCmd(_ context.Context, c state.Call) error {
 		}
 	}
 	if m.GetPrompt() != "" {
-		if err := a.sendOwn(c.Tx, c.Peer, &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt()}); err != nil {
+		if err := a.sendOwn(c.Tx, c.Peer, viaToken(ctx, c.Peer), &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt()}); err != nil {
 			return err
 		}
 	}
@@ -482,11 +490,12 @@ func unbindNative(tx state.Tx, s *apppb.Session) error {
 	return tx.Put(history, id, b)
 }
 
-// sendOwn sends for this Network's own devices, taking "/compact" alone
+// sendOwn sends for this Network's own devices, and its tokens' callers,
+// via naming the token it came with; taking "/compact" alone
 // as "session.compact" for an agent that compacts through the Node, so it
 // queues as one. A guest's text stays a message: compacting is theirs only
 // with guest "session.compact".
-func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, m *apppb.SendMessage) error {
+func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, via *apppb.TokenSender, m *apppb.SendMessage) error {
 	if m.GetSentId() != "" && !validID(m.GetSentId()) {
 		return invalid("sent_id must be 26 lowercase base32 characters")
 	}
@@ -499,11 +508,12 @@ func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, m *apppb.SendMessage) erro
 			return a.compactAs(tx, &apppb.CompactSession{SessionId: m.GetSessionId()}, nil, m.GetSentId(), peer.Key.String())
 		}
 	}
-	return a.sendAs(tx, m, nil, peer.Key.String())
+	return a.sendAs(tx, m, nil, peer.Key.String(), via)
 }
 
-// sendAs sends for guest, nil for this Network's own.
-func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, sender string) error {
+// sendAs sends for guest, nil for this Network's own, with the token it
+// came with, if any.
+func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, sender string, via *apppb.TokenSender) error {
 	if len(m.GetText()) > maxPrompt {
 		return invalid("text must be at most 65536 bytes")
 	}
@@ -534,7 +544,7 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	if s.GetElsewhere() != nil {
 		return &state.Rejection{Code: "elsewhere", Message: "the session runs outside this Node; take it over first"}
 	}
-	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest, SentId: m.GetSentId(), Sender: sender}
+	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest, SentId: m.GetSentId(), Sender: sender, ViaToken: via}
 	if m.GetSteer() && a.steerable(s, queued) {
 		q, err := loadQueue(tx, s.GetId())
 		if err != nil {

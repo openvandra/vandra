@@ -339,6 +339,8 @@ message QueuedMessage {
   bool limit = 10;
   // The Node-held watch that queued this wake, if any.
   WatchWake watch = 11;
+  // via_token is the token it was sent with, if it was.
+  TokenSender via_token = 12;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -927,6 +929,29 @@ message Turn {
   repeated AutoApproval approved = 26;
   // The watch result the Node delivered as the turn's prompt, if any.
   WatchWake watch = 27;
+  // via_token is the token the turn's prompt was sent with, if it was:
+  // for people to see, never given to the agent.
+  TokenSender via_token = 28;
+  // token_steers are the messages given to the turn while it ran that
+  // were sent with a token, in the order given, each by its text, for a
+  // client to mark the one the transcript holds: none of the rest.
+  repeated TokenSteer token_steers = 29;
+}
+
+// TokenSender is the token a message was sent with, as it was named when
+// it was sent: shown to people, and never to the agent, to whom it reads
+// as any message of its user's. It stays as it was when the token is
+// revoked, renamed or gone.
+message TokenSender {
+  string id = 1;
+  string name = 2;
+}
+
+// TokenSteer is a message given to a running turn that was sent with a
+// token.
+message TokenSteer {
+  string text = 1;
+  TokenSender via_token = 2;
 }
 
 // AutoApproval is a permission request the Node approved without asking.
