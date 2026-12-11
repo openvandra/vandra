@@ -11,7 +11,7 @@ import { file_google_protobuf_descriptor } from "@bufbuild/protobuf/wkt";
  * Describes the file vandra/app/v1/api_fields.proto.
  */
 export const file_vandra_app_v1_api_fields: GenFile = /*@__PURE__*/
-  fileDesc("Ch52YW5kcmEvYXBwL3YxL2FwaV9maWVsZHMucHJvdG8SDXZhbmRyYS5hcHAudjE6OQoHc2Vzc2lvbhIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuI4DIAEoCFIHc2Vzc2lvbjo7CghyZXF1aXJlZBIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuY4DIAEoCFIIcmVxdWlyZWRCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_google_protobuf_descriptor]);
+  fileDesc("Ch52YW5kcmEvYXBwL3YxL2FwaV9maWVsZHMucHJvdG8SDXZhbmRyYS5hcHAudjE6OQoHc2Vzc2lvbhIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuI4DIAEoCFIHc2Vzc2lvbjo7CghyZXF1aXJlZBIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuY4DIAEoCFIIcmVxdWlyZWQ6PgoKdG9rZW5fb21pdBIdLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE9wdGlvbnMYuo4DIAEoCFIJdG9rZW5PbWl0QilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_google_protobuf_descriptor]);
 
 /**
  * session marks the request field naming the session an operation acts
@@ -30,4 +30,13 @@ export const session: GenExtension<FieldOptions, boolean> = /*@__PURE__*/
  */
 export const required: GenExtension<FieldOptions, boolean> = /*@__PURE__*/
   extDesc(file_vandra_app_v1_api_fields, 1);
+
+/**
+ * token_omit leaves a field out of the schema a token's caller is given:
+ * one only the Network's devices or sessions' agents set.
+ *
+ * @generated from extension: bool token_omit = 51002;
+ */
+export const token_omit: GenExtension<FieldOptions, boolean> = /*@__PURE__*/
+  extDesc(file_vandra_app_v1_api_fields, 2);
 

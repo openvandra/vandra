@@ -38,6 +38,14 @@ var file_vandra_app_v1_api_fields_proto_extTypes = []protoimpl.ExtensionInfo{
 		Tag:           "varint,51001,opt,name=required",
 		Filename:      "vandra/app/v1/api_fields.proto",
 	},
+	{
+		ExtendedType:  (*descriptorpb.FieldOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         51002,
+		Name:          "vandra.app.v1.token_omit",
+		Tag:           "varint,51002,opt,name=token_omit",
+		Filename:      "vandra/app/v1/api_fields.proto",
+	},
 }
 
 // Extension fields to descriptorpb.FieldOptions.
@@ -52,6 +60,11 @@ var (
 	//
 	// optional bool required = 51001;
 	E_Required = &file_vandra_app_v1_api_fields_proto_extTypes[1]
+	// token_omit leaves a field out of the schema a token's caller is given:
+	// one only the Network's devices or sessions' agents set.
+	//
+	// optional bool token_omit = 51002;
+	E_TokenOmit = &file_vandra_app_v1_api_fields_proto_extTypes[2]
 )
 
 var File_vandra_app_v1_api_fields_proto protoreflect.FileDescriptor
@@ -60,7 +73,9 @@ const file_vandra_app_v1_api_fields_proto_rawDesc = "" +
 	"\n" +
 	"\x1evandra/app/v1/api_fields.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto:9\n" +
 	"\asession\x12\x1d.google.protobuf.FieldOptions\x18\xb8\x8e\x03 \x01(\bR\asession:;\n" +
-	"\brequired\x12\x1d.google.protobuf.FieldOptions\x18\xb9\x8e\x03 \x01(\bR\brequiredB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\brequired\x12\x1d.google.protobuf.FieldOptions\x18\xb9\x8e\x03 \x01(\bR\brequired:>\n" +
+	"\n" +
+	"token_omit\x12\x1d.google.protobuf.FieldOptions\x18\xba\x8e\x03 \x01(\bR\ttokenOmitB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var file_vandra_app_v1_api_fields_proto_goTypes = []any{
 	(*descriptorpb.FieldOptions)(nil), // 0: google.protobuf.FieldOptions
@@ -68,10 +83,11 @@ var file_vandra_app_v1_api_fields_proto_goTypes = []any{
 var file_vandra_app_v1_api_fields_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.session:extendee -> google.protobuf.FieldOptions
 	0, // 1: vandra.app.v1.required:extendee -> google.protobuf.FieldOptions
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	0, // [0:2] is the sub-list for extension extendee
+	0, // 2: vandra.app.v1.token_omit:extendee -> google.protobuf.FieldOptions
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	0, // [0:3] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
 }
 
@@ -87,7 +103,7 @@ func file_vandra_app_v1_api_fields_proto_init() {
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_api_fields_proto_rawDesc), len(file_vandra_app_v1_api_fields_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   0,
-			NumExtensions: 2,
+			NumExtensions: 3,
 			NumServices:   0,
 		},
 		GoTypes:           file_vandra_app_v1_api_fields_proto_goTypes,

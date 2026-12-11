@@ -89,6 +89,10 @@ message Method {
   // token_level is the least a token's level must be for a token to call
   // it; a method open to tokens declares one.
   TokenLevel token_level = 8;
+  // token_description, where description is written for sessions' agents,
+  // is what a token's caller, a program or an agent outside the Network,
+  // is told instead: what the operation does and what it answers.
+  string token_description = 9;
 }
 
 // SurfaceKind is a kind of state the Node serves besides operations.

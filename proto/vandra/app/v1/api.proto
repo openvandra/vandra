@@ -689,6 +689,11 @@ service Vandra {
         "with message_send rather than starting another. Once a child has "
         "done what you started it for and you need nothing more of it, "
         "archive it with session_archive."
+      token_description:
+        "Starts a new session of one of the Node's agents in a directory and "
+        "sends it prompt, if given, as its first message; answers the new "
+        "session's id and uri at once, so follow it with session_follow to "
+        "see what it answers."
     };
   }
 
@@ -715,6 +720,10 @@ service Vandra {
         "query filters by title or project.\n"
         "If no session clearly matches what you need, do not message the "
         "closest-looking one: tell the user, or ask them which one."
+      token_description:
+        "Lists the sessions of this Node the token reaches, the most "
+        "recently changed first, each with its id, title, agent, model, "
+        "effort, state (idle or working) and directory (cwd)."
     };
   }
 
@@ -741,6 +750,11 @@ service Vandra {
         "If there is more, pass the returned before to read the turns just "
         "earlier. limit: transcript items read per call (default 40, at most "
         "200)."
+      token_description:
+        "Reads a session's latest transcript items, oldest first (user and "
+        "assistant messages, tool calls and results, long ones cut), with "
+        "its title, project, agent and node, and before, a cursor to read "
+        "the items just earlier with."
     };
   }
 
@@ -769,6 +783,12 @@ service Vandra {
         "there is something new, then answers. If more is true, follow again "
         "at once for the rest. started_over says the session's conversation "
         "was rewritten since your cursor: turns start from its beginning."
+      token_description:
+        "Answers what a session wrote since cursor (turns), what it is "
+        "writing now (live), whether a turn is running, and the cursor to "
+        "follow on from; with wait, it first waits up to that many seconds "
+        "for something new, so call it in a loop to watch a turn until "
+        "running is false."
     };
   }
 
@@ -781,7 +801,9 @@ service Vandra {
       token_level: TOKEN_LEVEL_READ
       description:
         "Searches the text of this Node's sessions, past ones its agents left "
-        "included."
+        "included, and answers those that mention it, the latest first: each "
+        "one's agent, the agent's own id for it (native), how many of its "
+        "messages match, and its latest mention with the text around it."
     };
   }
 
@@ -797,7 +819,8 @@ service Vandra {
       description:
         "Sends a message to a session: it runs as the session's next turn, "
         "waits in its queue while a turn runs, or with steer is given to the "
-        "running turn."
+        "running turn. It answers nothing: what the session says is read "
+        "with session.follow."
     };
   }
 
@@ -826,6 +849,10 @@ service Vandra {
         "your own level.\n"
         "Change only what the user asked for. Returns where the session now "
         "stands."
+      token_description:
+        "Changes a session's title, provider, model, effort or permission, "
+        "only those given, a change of provider, model or effort from its "
+        "next turn on; answers nothing."
     };
   }
 
@@ -861,6 +888,10 @@ service Vandra {
         "so archive one only when the user asked you to. A session that is "
         "working is not archived: stop it first with turn_cancel if you mean "
         "to."
+      token_description:
+        "Archives an idle session and the sessions it started, taking them "
+        "out of the session lists while keeping everything they hold; "
+        "answers nothing."
     };
   }
 
@@ -872,7 +903,8 @@ service Vandra {
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_CONTROL
       description:
-        "Brings an archived session back to the session lists."
+        "Brings an archived session back to the session lists; answers "
+        "nothing."
     };
   }
 
@@ -984,6 +1016,8 @@ service Vandra {
         "started) stops at once; any other only once the user allows it when "
         "asked, so stop one only when the user asked you to. Returns its "
         "previous status."
+      token_description:
+        "Stops the turn a session is running; answers nothing."
     };
   }
 
@@ -997,8 +1031,9 @@ service Vandra {
       token_level: TOKEN_LEVEL_MESSAGE
       level: SHARE_LEVEL_MESSAGE
       description:
-        "Takes a message back out of a session's queue, or with run sends it "
-        "into the running turn now."
+        "Takes a message waiting in a session's queue back out, or with run "
+        "sends it now, into the running turn or as a new one; answers "
+        "nothing."
     };
   }
 
@@ -1012,7 +1047,8 @@ service Vandra {
       token_level: TOKEN_LEVEL_MESSAGE
       level: SHARE_LEVEL_MESSAGE
       description:
-        "Changes the text of a message waiting in a session's queue."
+        "Changes the text of a message waiting in a session's queue; answers "
+        "nothing."
     };
   }
 
@@ -1026,7 +1062,8 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
-        "Sets the order of the messages waiting in a session's queue."
+        "Sets the order of the messages waiting in a session's queue; "
+        "answers nothing."
     };
   }
 
@@ -1131,6 +1168,11 @@ service Vandra {
         "Answers a request a session's agent made: a permission, a question "
         "or a choice of how to start; or a guest's message waiting for "
         "review."
+      token_description:
+        "Answers a permission or questions a session's agent asked for its "
+        "turn, by the request's id from the events feed: a permission with "
+        "one of its options, questions with an answer to each; answers "
+        "nothing."
     };
   }
 
@@ -1187,8 +1229,8 @@ service Vandra {
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_READ
       description:
-        "Finds where in a session's transcript log to start reading its last "
-        "bytes."
+        "Answers the place in a session's transcript log, its epoch and an "
+        "offset, to start reading its last bytes from."
     };
   }
 
@@ -1200,8 +1242,8 @@ service Vandra {
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_READ
       description:
-        "Finds where in a session's transcript log to read the bytes before a "
-        "place."
+        "Answers the place in a session's transcript log, its epoch and an "
+        "offset, to read the bytes before another from."
     };
   }
 

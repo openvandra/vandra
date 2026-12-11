@@ -172,7 +172,7 @@ poll 10 "the event stream did not open" full_open
 call create "$full" session.create '{"agent":"fake","cwd":"/work/alpha","title":"alpha"}'
 session=$(jq -r '.id // .session.id // empty' "$work/create.json")
 [ -n "$session" ] || fail "session.create answered no id: $(cat "$work/create.json")"
-call send "$full" session.send "{\"sessionId\":\"$session\",\"text\":\"hello from outside\"}"
+call send "$full" session.send "{\"session\":\"$session\",\"text\":\"hello from outside\"}"
 replied() {
   on "$full" vandra api session.read "{\"session\":\"$session\"}" >"$work/read.json" 2>"$work/read.log" &&
     grep -q 'You said: hello from outside' "$work/read.json"
@@ -200,7 +200,7 @@ jq -e --arg a "$session" --arg b "$beta" '([.sessions[] | tostring] | (map(selec
   "$work/list-alpha.json" >/dev/null || fail "a project's token listed outside its project: $(cat "$work/list-alpha.json")"
 expect_status 403 alpha-read-beta "$alpha" session.read "{\"session\":\"$beta\"}"
 [ "$(code_of alpha-read-beta)" = forbidden ] || fail "alpha read beta: $(cat "$work/io/alpha-read-beta.body")"
-expect_status 403 alpha-send-beta "$alpha" session.send "{\"sessionId\":\"$beta\",\"text\":\"not yours\"}"
+expect_status 403 alpha-send-beta "$alpha" session.send "{\"session\":\"$beta\",\"text\":\"not yours\"}"
 expect_status 403 alpha-create-beta "$alpha" session.create '{"agent":"fake","cwd":"/work/beta"}'
 expect_status 200 alpha-read-alpha "$alpha" session.read "{\"session\":\"$session\"}"
 call events-alpha "$alpha" events
@@ -208,13 +208,13 @@ jq -e --arg b "$beta" '[.events[] | tostring | select(contains($b))] | length ==
   fail "a project's token read another project's events"
 jq -e --arg a "$session" '[.events[] | tostring | select(contains($a))] | length > 0' "$work/events-alpha.json" >/dev/null ||
   fail "a project's token read none of its project's events"
-expect_status 403 reader-send "$reader" session.send "{\"sessionId\":\"$session\",\"text\":\"read only\"}"
+expect_status 403 reader-send "$reader" session.send "{\"session\":\"$session\",\"text\":\"read only\"}"
 [ "$(code_of reader-send)" = forbidden ] || fail "reader send: $(cat "$work/io/reader-send.body")"
 expect_status 403 reader-create "$reader" session.create '{"agent":"fake","cwd":"/work/alpha"}'
 expect_status 404 reader-device-only "$reader" token.revoke "{\"id\":\"$(token_id full)\"}"
 expect_status 200 reader-list "$reader" session.list '{}'
 messenger=$(make_token messenger message node 3600)
-expect_status 200 messenger-send "$messenger" session.send "{\"sessionId\":\"$session\",\"text\":\"a message token talks\"}"
+expect_status 200 messenger-send "$messenger" session.send "{\"session\":\"$session\",\"text\":\"a message token talks\"}"
 expect_status 403 messenger-create "$messenger" session.create '{"agent":"fake","cwd":"/work/alpha"}'
 [ "$(code_of messenger-create)" = forbidden ] || fail "messenger create: $(cat "$work/io/messenger-create.body")"
 one=$(make_token one read "session=$beta" 3600)

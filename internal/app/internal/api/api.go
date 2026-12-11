@@ -57,14 +57,25 @@ type Method struct {
 	Callers Callers
 	Level   apppb.ShareLevel
 	// TokenLevel is the least a token's level must be to call it.
-	TokenLevel    apppb.TokenLevel
-	Permanent     bool
-	Description   string
-	Input, Output protoreflect.MessageDescriptor
+	TokenLevel  apppb.TokenLevel
+	Permanent   bool
+	Description string
+	// TokenDescription is what a token's caller is told it does, where
+	// Description is written for sessions' agents; else empty.
+	TokenDescription string
+	Input, Output    protoreflect.MessageDescriptor
 	// Frames is, for a channel, what each frame its caller sends is, or nil.
 	Frames protoreflect.MessageDescriptor
 	// Session is the request field naming the session it acts on, or nil.
 	Session protoreflect.FieldDescriptor
+}
+
+// ForToken is what a token's caller is told the method does.
+func (m *Method) ForToken() string {
+	if m.TokenDescription != "" {
+		return m.TokenDescription
+	}
+	return m.Description
 }
 
 // Tool is the name an agent knows the method's tool by.
@@ -135,7 +146,10 @@ func load(sd protoreflect.ServiceDescriptor) (*Catalogue, error) {
 		m := &Method{
 			Name: o.GetName(), Kind: o.GetKind(), Callers: callersOf(o.GetCallers()), Level: o.GetLevel(),
 			TokenLevel: o.GetTokenLevel(), Permanent: o.GetPermanent(), Description: o.GetDescription(),
-			Input: md.Input(), Output: md.Output(),
+			TokenDescription: o.GetTokenDescription(), Input: md.Input(), Output: md.Output(),
+		}
+		if m.TokenDescription != "" && !m.Callers.Has(ByToken) {
+			return nil, fmt.Errorf("api: %s: a token description goes with token callers", m.Name)
 		}
 		if f := o.GetFrames(); f != "" {
 			d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(f))

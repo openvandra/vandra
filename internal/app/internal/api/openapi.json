@@ -583,7 +583,7 @@
     },
     "/api/queue.edit": {
       "post": {
-        "description": "Changes the text of a message waiting in a session's queue.",
+        "description": "Changes the text of a message waiting in a session's queue; answers nothing.",
         "operationId": "queue_edit",
         "requestBody": {
           "content": {
@@ -592,9 +592,11 @@
                 "additionalProperties": false,
                 "properties": {
                   "id": {
+                    "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"
                   },
-                  "sessionId": {
+                  "session": {
+                    "description": "session is the id of the session.",
                     "type": "string"
                   },
                   "text": {
@@ -602,6 +604,9 @@
                     "type": "string"
                   }
                 },
+                "required": [
+                  "session"
+                ],
                 "type": "object"
               }
             }
@@ -625,13 +630,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Changes the text of a message waiting in a session's queue.",
+        "summary": "Changes the text of a message waiting in a session's queue; answers nothing.",
         "x-vandra-level": "message"
       }
     },
     "/api/queue.remove": {
       "post": {
-        "description": "Takes a message back out of a session's queue, or with run sends it into the running turn now.",
+        "description": "Takes a message waiting in a session's queue back out, or with run sends it now, into the running turn or as a new one; answers nothing.",
         "operationId": "queue_remove",
         "requestBody": {
           "content": {
@@ -640,15 +645,21 @@
                 "additionalProperties": false,
                 "properties": {
                   "id": {
+                    "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"
                   },
                   "run": {
+                    "description": "run sends it now instead of dropping it.",
                     "type": "boolean"
                   },
-                  "sessionId": {
+                  "session": {
+                    "description": "session is the id of the session.",
                     "type": "string"
                   }
                 },
+                "required": [
+                  "session"
+                ],
                 "type": "object"
               }
             }
@@ -672,13 +683,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Takes a message back out of a session's queue, or with run sends it into the running turn now.",
+        "summary": "Takes a message waiting in a session's queue back out, or with run sends it now, into the running turn or as a new one; answers nothing.",
         "x-vandra-level": "message"
       }
     },
     "/api/queue.reorder": {
       "post": {
-        "description": "Sets the order of the messages waiting in a session's queue.",
+        "description": "Sets the order of the messages waiting in a session's queue; answers nothing.",
         "operationId": "queue_reorder",
         "requestBody": {
           "content": {
@@ -693,10 +704,14 @@
                     },
                     "type": "array"
                   },
-                  "sessionId": {
+                  "session": {
+                    "description": "session is the id of the session.",
                     "type": "string"
                   }
                 },
+                "required": [
+                  "session"
+                ],
                 "type": "object"
               }
             }
@@ -720,13 +735,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Sets the order of the messages waiting in a session's queue.",
+        "summary": "Sets the order of the messages waiting in a session's queue; answers nothing.",
         "x-vandra-level": "control"
       }
     },
     "/api/request.answer": {
       "post": {
-        "description": "Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.",
+        "description": "Answers a permission or questions a session's agent asked for its turn, by the request's id from the events feed: a permission with one of its options, questions with an answer to each; answers nothing.",
         "operationId": "request_answer",
         "requestBody": {
           "content": {
@@ -734,10 +749,8 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "allow": {
-                    "type": "boolean"
-                  },
                   "answers": {
+                    "description": "answers answer questions, one for each.",
                     "items": {
                       "additionalProperties": false,
                       "properties": {
@@ -749,6 +762,7 @@
                           "type": "array"
                         },
                         "questionId": {
+                          "description": "question_id is the question's id, as the request names it.",
                           "type": "string"
                         },
                         "text": {
@@ -761,56 +775,16 @@
                     "type": "array"
                   },
                   "message": {
+                    "description": "message, with a permission refused, tells the agent why.",
                     "type": "string"
                   },
                   "optionId": {
+                    "description": "option_id is the id of the permission's option chosen.",
                     "type": "string"
-                  },
-                  "remember": {
-                    "type": "boolean"
                   },
                   "requestId": {
+                    "description": "request_id is the request's id, as the event that opened it names it.",
                     "type": "string"
-                  },
-                  "start": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "agent": {
-                        "type": "string"
-                      },
-                      "child": {
-                        "description": "child keeps it under the session that asked for it.",
-                        "type": "boolean"
-                      },
-                      "cwd": {
-                        "type": "string"
-                      },
-                      "effort": {
-                        "type": "string"
-                      },
-                      "model": {
-                        "type": "string"
-                      },
-                      "node": {
-                        "description": "node is the Node it starts on, by id.",
-                        "type": "string"
-                      },
-                      "permission": {
-                        "type": "string"
-                      },
-                      "prompt": {
-                        "description": "prompt, in an answer, is what the new session is sent first as the user changed it; empty sends the agent's. It is never kept.",
-                        "type": "string"
-                      },
-                      "provider": {
-                        "description": "provider is the id of the provider it runs through, empty for the agent's own sign-in.",
-                        "type": "string"
-                      },
-                      "title": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
                   }
                 },
                 "type": "object"
@@ -836,13 +810,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.",
+        "summary": "Answers a permission or questions a session's agent asked for its turn, by the request's id from the events feed: a permission with one of its options, questions with an answer to each; answers nothing.",
         "x-vandra-level": "control"
       }
     },
     "/api/session.archive": {
       "post": {
-        "description": "Archive a session: take it, and the sessions it started, out of the user's lists, keeping it whole, to be found and reopened. Archive a child you started once you need nothing more of it, so it does not stay in the user's lists. One you started (or one it started) is archived at once; any other only once the user allows it when asked, so archive one only when the user asked you to. A session that is working is not archived: stop it first with turn_cancel if you mean to.",
+        "description": "Archives an idle session and the sessions it started, taking them out of the session lists while keeping everything they hold; answers nothing.",
         "operationId": "session_archive",
         "requestBody": {
           "content": {
@@ -881,13 +855,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Archive a session: take it, and the sessions it started, out of the user's lists, keeping it whole, to be found and reopened.",
+        "summary": "Archives an idle session and the sessions it started, taking them out of the session lists while keeping everything they hold; answers nothing.",
         "x-vandra-level": "control"
       }
     },
     "/api/session.create": {
       "post": {
-        "description": "Start a new session and send it prompt: like message_send with reply, it waits up to wait_seconds (default 120) for the answer, which is what the new session says last in its first turn.\nUse it when the user wants another agent or model's view, or a separate piece of work done; do not borrow a session someone else is working in for that.\nWhen the user asks for another kind of agent, another model or provider, or a session on another machine, use this, not a subagent tool of your own nor that agent's command line run in a shell: a session started here is one the user sees, follows and can take over.\nA \u003cvandra-start uri=\"…\" …/\u003e tag in the user's message names a session to start: pass its uri as agent, and its provider, model, effort and cwd as they are, and omit node; the other attributes only describe it. Write the prompt yourself from what the user asked of it. The result's ref is how to mention the new session to the user.\nnode: the machine to start it on, by its name in session_list; default this one. On another machine, agent, provider, cwd and copy are that machine's, and cwd is best taken from a session of it in session_list.\nagent: the kind of agent (those of this machine are listed at the end; default the user's choice for started sessions, else your own). provider: the name of one of the user's providers to run it on, or \"own\" for the agent's own sign-in; omitted, it runs on the user's choice for that agent, else a session of your agent here runs as yours does, on your model unless model is given. via: instead of provider, to have the model answered by an agent of a machine of the Network (via.node, default this one), with its own sign-in or via.provider, one of that machine's; model is then that agent's. model and effort: only if the user named them, else omit; through a provider, an omitted model is the one last used through it.\ncopy: a session uri on that machine to continue from, as a copy: your own to fork your conversation; its agent and directory are used. Without it, the session starts fresh in cwd (default your own directory here, or that machine's directory for sessions outside projects).\npermission: one of that agent's level ids, as listed with it above, only if the user named one, else omit: it then runs at the level nearest yours, its riskiest that is not riskier than yours. Do not pass a lower one to be careful: what a lower level cannot do on its own it asks the user for, and the user follows the work in that session anyway. Never riskier than yours.\nchild: true (default) keeps it under your session, where the user sees it and you can stop and change it; false makes it a session of its own, which you can stop or change only as the user allows.\nA session you started can start one more, no deeper. To ask a child more of the same work, such as a review again after changes, send it with message_send rather than starting another. Once a child has done what you started it for and you need nothing more of it, archive it with session_archive.",
+        "description": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once, so follow it with session_follow to see what it answers.",
         "operationId": "session_create",
         "requestBody": {
           "content": {
@@ -896,15 +870,11 @@
                 "additionalProperties": false,
                 "properties": {
                   "agent": {
-                    "description": "agent is the id of one of the Node's agents.",
+                    "description": "agent is the id of one of the Node's agents, as \"claude\" or \"codex\"; session.list shows those its sessions use.",
                     "type": "string"
                   },
-                  "child": {
-                    "description": "child, for a session's agent, keeps the new session under its own (default true), where it can stop and change it.",
-                    "type": "boolean"
-                  },
                   "copy": {
-                    "description": "copy is the id of a session on this Node the session is a copy of, with its agent and cwd, as a fork of a past one is. Its agent must have made its transcript; agent, cwd and from must be empty. A session's agent passes a session's uri, on node, its own to fork its conversation.",
+                    "description": "copy is the id of a session of this Node to continue from, as a copy, with its agent and directory: agent and cwd are then left empty. Its agent must have made its transcript. A session's agent passes a session's uri, on node, its own to fork its conversation.",
                     "type": "string"
                   },
                   "cwd": {
@@ -912,82 +882,28 @@
                     "type": "string"
                   },
                   "effort": {
-                    "type": "string"
-                  },
-                  "fork": {
-                    "type": "boolean"
-                  },
-                  "forkAt": {
-                    "description": "fork_at, with fork or copy, is the item of the original's transcript the copy keeps through, as in Session.",
-                    "type": "string"
-                  },
-                  "from": {
-                    "description": "from is the id of a \"history\" entry the session continues: in place, or as a copy when fork is set. The entry's agent and cwd are used; agent and cwd must be empty or match them. Only one session continues an entry in place.",
-                    "type": "string"
-                  },
-                  "id": {
+                    "description": "effort is the model's id of how hard to think; empty means its default.",
                     "type": "string"
                   },
                   "model": {
-                    "description": "model and effort are as in Session; empty means the agent's default.",
-                    "type": "string"
-                  },
-                  "nativeTerminal": {
-                    "type": "boolean"
-                  },
-                  "node": {
-                    "description": "node, for a session's agent, is the machine to start it on, by its name in session.list; default this one.",
-                    "type": "string"
-                  },
-                  "parent": {
-                    "description": "parent is the URI of the session that started this one, if any.",
+                    "description": "model is the agent's id of the model to run; empty means the agent's default.",
                     "type": "string"
                   },
                   "permission": {
-                    "description": "permission is the level to run at; empty means the agent's default.",
+                    "description": "permission is the id of one of the agent's permission levels to run at; empty means the agent's default.",
                     "type": "string"
                   },
                   "prompt": {
-                    "description": "prompt, if set, queues an initial message on the created session; a session's agent must give one.",
+                    "description": "prompt, if set, is sent to the new session as its first message, which starts its first turn; a session's agent must give one.",
                     "type": "string"
                   },
                   "provider": {
-                    "description": "provider is as in Session.",
-                    "type": "string"
-                  },
-                  "terminalPrompt": {
+                    "description": "provider is the id of one of the Node's providers to run through; empty for the agent's own sign-in. A session's agent names it instead.",
                     "type": "string"
                   },
                   "title": {
+                    "description": "title is what the session is called in the lists, at most 200 bytes.",
                     "type": "string"
-                  },
-                  "via": {
-                    "additionalProperties": false,
-                    "description": "via, for a session's agent and instead of provider, has the model answered by an agent of a machine of the Network.",
-                    "properties": {
-                      "agent": {
-                        "type": "string"
-                      },
-                      "node": {
-                        "description": "node is the machine, by its name; default this one.",
-                        "type": "string"
-                      },
-                      "provider": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "agent"
-                    ],
-                    "type": "object"
-                  },
-                  "view": {
-                    "description": "view, with from and not fork, opens the entry to read: the session is unlisted until a turn is asked of it.",
-                    "type": "boolean"
-                  },
-                  "waitSeconds": {
-                    "description": "wait_seconds, for a session's agent, is how long to wait for the new session's first answer (default 120, at most 3600).",
-                    "type": "number"
                   }
                 },
                 "type": "object"
@@ -1020,13 +936,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Start a new session and send it prompt: like message_send with reply, it waits up to wait_seconds (default 120) for the answer, which is what the new session says last in its first turn.\nUse it when the user wants another agent or model's view, or a separate piece of work done; do not borrow a session someone else is working in for that.\nWhen the user asks for another kind of agent, another model or provider, or a session on another machine, use this, not a subagent tool of your own nor that agent's command line run in a shell: a session started here is one the user sees, follows and can take over.\nA \u003cvandra-start uri=\"…\" …/\u003e tag in the user's message names a session to start: pass its uri as agent, and its provider, model, effort and cwd as they are, and omit node; the other attributes only describe it.",
+        "summary": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once, so follow it with session_follow to see what it answers.",
         "x-vandra-level": "control"
       }
     },
     "/api/session.follow": {
       "post": {
-        "description": "Follow another session as it works, given its uri (as for session_read): what it wrote since your last follow, and what it is writing now. Use it to watch a session you started or were pointed to, to see its progress or react to what it does, not only that its turn ended.\nReturns its title, agent and node, turns: the transcript items written since cursor (user, assistant, tool calls and results, long ones cut), live: what it is writing now and has not finished (a reply being streamed, a running command's latest output, a retry of its model), running: whether a turn runs, and cursor: pass it to the next follow. Without cursor it starts from now: use session_read for what came before. With wait (seconds, at most 60) it waits until there is something new, then answers. If more is true, follow again at once for the rest. started_over says the session's conversation was rewritten since your cursor: turns start from its beginning.",
+        "description": "Answers what a session wrote since cursor (turns), what it is writing now (live), whether a turn is running, and the cursor to follow on from; with wait, it first waits up to that many seconds for something new, so call it in a loop to watch a turn until running is false.",
         "operationId": "session_follow",
         "requestBody": {
           "content": {
@@ -1035,11 +951,11 @@
                 "additionalProperties": false,
                 "properties": {
                   "cursor": {
-                    "description": "cursor is where a follow answered it left off; empty starts now.",
+                    "description": "cursor is the one the last follow answered, to go on from there; empty starts now, without what was written before.",
                     "type": "string"
                   },
                   "session": {
-                    "description": "session is the id of the session to follow; a session's agent may pass its uri, of a session of any Node of the Network.",
+                    "description": "session is the id of the session to follow; a token's caller or a session's agent may pass its uri instead, which may name a session of another Node of the Network.",
                     "type": "string"
                   },
                   "wait": {
@@ -1147,13 +1063,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Follow another session as it works, given its uri (as for session_read): what it wrote since your last follow, and what it is writing now.",
+        "summary": "Answers what a session wrote since cursor (turns), what it is writing now (live), whether a turn is running, and the cursor to follow on from; with wait, it first waits up to that many seconds for something new, so call it in a loop to watch a turn until running is false.",
         "x-vandra-level": "read"
       }
     },
     "/api/session.list": {
       "post": {
-        "description": "List the other agent sessions you can message: on this machine and on the user's other machines (Nodes).\nEach row has the session's uri (use it as \"to\"), title, project and its directory (cwd), agent, model, node and state (idle or working), the most recently changed first; \"self\" marks your own session. Its ref is how to mention it in what you write for the user: paste the ref unchanged where you name that session, as text and not in backticks or a code block, and the user sees it as a link to it.\nscope: \"project\" (default) lists sessions in a project with the same name as yours, \"node\" this machine's, \"network\" every machine's. query filters by title or project.\nIf no session clearly matches what you need, do not message the closest-looking one: tell the user, or ask them which one.",
+        "description": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, model, effort, state (idle or working) and directory (cwd).",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -1164,14 +1080,6 @@
                   "limit": {
                     "description": "limit is at most 500; 0 means 500.",
                     "type": "integer"
-                  },
-                  "query": {
-                    "description": "query keeps, for a session's agent, the sessions whose title or project holds it.",
-                    "type": "string"
-                  },
-                  "scope": {
-                    "description": "scope, for a session's agent: \"project\" (default) lists sessions in a project of the same name as its own, \"node\" this machine's, \"network\" every machine's.",
-                    "type": "string"
                   }
                 },
                 "type": "object"
@@ -1241,13 +1149,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "List the other agent sessions you can message: on this machine and on the user's other machines (Nodes).\nEach row has the session's uri (use it as \"to\"), title, project and its directory (cwd), agent, model, node and state (idle or working), the most recently changed first; \"self\" marks your own session.",
+        "summary": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, model, effort, state (idle or working) and directory (cwd).",
         "x-vandra-level": "read"
       }
     },
     "/api/session.read": {
       "post": {
-        "description": "Read another session's conversation, given its uri: the uri of a \u003cvandra-ref uri=\"…\" …/\u003e tag or vandra:// link the user gives you, or a uri from session_list. A tag's other attributes are what the session was called when it was written, not what it holds now. Use it when the user links a session or asks about another conversation. It only reads: the other session is not told; use message_send to message it.\nReturns its title, project, agent and node, its ref (paste it unchanged to mention the session to the user), and its latest turns (user, assistant, tool calls and results, long ones cut) in order. If there is more, pass the returned before to read the turns just earlier. limit: transcript items read per call (default 40, at most 200).",
+        "description": "Reads a session's latest transcript items, oldest first (user and assistant messages, tool calls and results, long ones cut), with its title, project, agent and node, and before, a cursor to read the items just earlier with.",
         "operationId": "session_read",
         "requestBody": {
           "content": {
@@ -1264,7 +1172,7 @@
                     "type": "integer"
                   },
                   "session": {
-                    "description": "session is the id of the session to read; a session's agent may pass its uri, of a session of any Node of the Network.",
+                    "description": "session is the id of the session to read; a token's caller or a session's agent may pass its uri instead, which may name a session of another Node of the Network.",
                     "type": "string"
                   }
                 },
@@ -1337,13 +1245,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Read another session's conversation, given its uri: the uri of a \u003cvandra-ref uri=\"…\" …/\u003e tag or vandra:// link the user gives you, or a uri from session_list.",
+        "summary": "Reads a session's latest transcript items, oldest first (user and assistant messages, tool calls and results, long ones cut), with its title, project, agent and node, and before, a cursor to read the items just earlier with.",
         "x-vandra-level": "read"
       }
     },
     "/api/session.search": {
       "post": {
-        "description": "Searches the text of this Node's sessions, past ones its agents left included.",
+        "description": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), how many of its messages match, and its latest mention with the text around it.",
         "operationId": "session_search",
         "requestBody": {
           "content": {
@@ -1360,9 +1268,13 @@
                     "type": "string"
                   },
                   "text": {
+                    "description": "text is what to look for, whatever its case.",
                     "type": "string"
                   }
                 },
+                "required": [
+                  "text"
+                ],
                 "type": "object"
               }
             }
@@ -1427,13 +1339,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Searches the text of this Node's sessions, past ones its agents left included.",
+        "summary": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), how many of its messages match, and its latest mention with the text around it.",
         "x-vandra-level": "read"
       }
     },
     "/api/session.send": {
       "post": {
-        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn.",
+        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. It answers nothing: what the session says is read with session.follow.",
         "operationId": "session_send",
         "requestBody": {
           "content": {
@@ -1441,73 +1353,8 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "attachments": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "at": {
-                          "description": "at is where the file sits in its message's text, as a byte offset into it, at the start of a character; 0, before the text. Only an agent with inline_files is given files where they sit.",
-                          "type": "integer"
-                        },
-                        "blob": {
-                          "description": "blob names its bytes, as the Node named them when a client wrote them under \"upload/\".",
-                          "type": "string"
-                        },
-                        "image": {
-                          "additionalProperties": false,
-                          "description": "image, on a turn's attachment that is a picture, shows it while the Node still has the file; the Node sets it.",
-                          "properties": {
-                            "at": {
-                              "description": "at is, on a user's message, where the image sits in its text, as a byte offset into it; 0, before the text.",
-                              "type": "integer"
-                            },
-                            "blob": {
-                              "description": "blob names the bytes; empty where the Node does not keep them, as for an image too large.",
-                              "type": "string"
-                            },
-                            "data": {
-                              "contentEncoding": "base64",
-                              "description": "data holds the bytes only within the Node, from the agent's adapter until the blob is named; clients never get it. An agent's plugin leaves it out of what it reads, describing the image instead.",
-                              "type": "string"
-                            },
-                            "height": {
-                              "type": "integer"
-                            },
-                            "mediaType": {
-                              "description": "media_type is image/png, image/jpeg, image/gif or image/webp, as the Node found the bytes to be.",
-                              "type": "string"
-                            },
-                            "size": {
-                              "type": "integer"
-                            },
-                            "width": {
-                              "description": "width and height are in pixels; 0 if unknown.",
-                              "type": "integer"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        "mediaType": {
-                          "description": "media_type and size are as the Node found the bytes to be; the Node sets them.",
-                          "type": "string"
-                        },
-                        "name": {
-                          "description": "name is the file's own, without a directory.",
-                          "type": "string"
-                        },
-                        "size": {
-                          "type": "integer"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  "sentId": {
-                    "description": "sent_id, if set, is the device's id for the message, 26 lowercase base32 characters: kept on its queue entry and its turn, so the device shows the message as sent until the Node shows it.",
-                    "type": "string"
-                  },
-                  "sessionId": {
+                  "session": {
+                    "description": "session is the id of the session to send to.",
                     "type": "string"
                   },
                   "steer": {
@@ -1515,10 +1362,13 @@
                     "type": "boolean"
                   },
                   "text": {
-                    "description": "text may be empty if attachments are not.",
+                    "description": "text is the message; it may be empty if attachments are not.",
                     "type": "string"
                   }
                 },
+                "required": [
+                  "session"
+                ],
                 "type": "object"
               }
             }
@@ -1548,7 +1398,7 @@
     },
     "/api/session.unarchive": {
       "post": {
-        "description": "Brings an archived session back to the session lists.",
+        "description": "Brings an archived session back to the session lists; answers nothing.",
         "operationId": "session_unarchive",
         "requestBody": {
           "content": {
@@ -1556,10 +1406,14 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "sessionId": {
+                  "session": {
+                    "description": "session is the id of the session.",
                     "type": "string"
                   }
                 },
+                "required": [
+                  "session"
+                ],
                 "type": "object"
               }
             }
@@ -1583,13 +1437,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Brings an archived session back to the session lists.",
+        "summary": "Brings an archived session back to the session lists; answers nothing.",
         "x-vandra-level": "control"
       }
     },
     "/api/session.update": {
       "post": {
-        "description": "Change a session: its title, provider, model, effort or permission. Only what you pass changes.\nYour own session and those you started (or they started) change at once; any other only once the user allows it when asked, so change one only when the user asked you to. If they do not, it is refused (declined).\nprovider: the name of one of the user's providers; \"\" for the agent's own. model and effort: \"\" for the agent's default. A change of provider, model or effort takes effect from the session's next turn, not the one running.\npermission: a level id of that session's agent, never riskier than your own level.\nChange only what the user asked for. Returns where the session now stands.",
+        "description": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; answers nothing.",
         "operationId": "session_update",
         "requestBody": {
           "content": {
@@ -1598,21 +1452,19 @@
                 "additionalProperties": false,
                 "properties": {
                   "effort": {
+                    "description": "effort is the model's id of how hard to think; \"\" for its default.",
                     "type": "string"
                   },
                   "model": {
+                    "description": "model is the agent's id of the model to run; \"\" for its default.",
                     "type": "string"
                   },
                   "permission": {
+                    "description": "permission is the id of one of the agent's permission levels.",
                     "type": "string"
-                  },
-                  "permissionRevision": {
-                    "type": "integer"
                   },
                   "provider": {
-                    "type": "string"
-                  },
-                  "router": {
+                    "description": "provider is the id of one of the Node's providers to run through; \"\" for the agent's own sign-in. A session's agent names it instead.",
                     "type": "string"
                   },
                   "session": {
@@ -1620,6 +1472,7 @@
                     "type": "string"
                   },
                   "title": {
+                    "description": "title is what the session is called in the lists.",
                     "type": "string"
                   }
                 },
@@ -1646,13 +1499,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Change a session: its title, provider, model, effort or permission.",
+        "summary": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; answers nothing.",
         "x-vandra-level": "control"
       }
     },
     "/api/transcript.back": {
       "post": {
-        "description": "Finds where in a session's transcript log to read the bytes before a place.",
+        "description": "Answers the place in a session's transcript log, its epoch and an offset, to read the bytes before another from.",
         "operationId": "transcript_back",
         "requestBody": {
           "content": {
@@ -1664,13 +1517,16 @@
                     "type": "integer"
                   },
                   "bytes": {
+                    "description": "bytes is about how much of the items before it to read.",
                     "type": "integer"
                   },
                   "epoch": {
                     "contentEncoding": "base64",
+                    "description": "epoch and before are the place, as a place answered them.",
                     "type": "string"
                   },
                   "session": {
+                    "description": "session is the id of the session.",
                     "type": "string"
                   }
                 },
@@ -1706,13 +1562,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Finds where in a session's transcript log to read the bytes before a place.",
+        "summary": "Answers the place in a session's transcript log, its epoch and an offset, to read the bytes before another from.",
         "x-vandra-level": "read"
       }
     },
     "/api/transcript.from": {
       "post": {
-        "description": "Finds where in a session's transcript log to start reading its last bytes.",
+        "description": "Answers the place in a session's transcript log, its epoch and an offset, to start reading its last bytes from.",
         "operationId": "transcript_from",
         "requestBody": {
           "content": {
@@ -1721,9 +1577,11 @@
                 "additionalProperties": false,
                 "properties": {
                   "bytes": {
+                    "description": "bytes is about how much of the latest items to read.",
                     "type": "integer"
                   },
                   "session": {
+                    "description": "session is the id of the session.",
                     "type": "string"
                   }
                 },
@@ -1759,13 +1617,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Finds where in a session's transcript log to start reading its last bytes.",
+        "summary": "Answers the place in a session's transcript log, its epoch and an offset, to start reading its last bytes from.",
         "x-vandra-level": "read"
       }
     },
     "/api/turn.cancel": {
       "post": {
-        "description": "Stop the running turn of a session. One you started (or one it started) stops at once; any other only once the user allows it when asked, so stop one only when the user asked you to. Returns its previous status.",
+        "description": "Stops the turn a session is running; answers nothing.",
         "operationId": "turn_cancel",
         "requestBody": {
           "content": {
@@ -1804,7 +1662,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Stop the running turn of a session.",
+        "summary": "Stops the turn a session is running; answers nothing.",
         "x-vandra-level": "message"
       }
     }

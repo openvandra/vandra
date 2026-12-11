@@ -1489,6 +1489,7 @@ message Answer {
 }
 
 message QuestionAnswer {
+  // question_id is the question's id, as the request names it.
   string question_id = 1;
   // choices are the labels picked.
   repeated string choices = 2;
@@ -1507,58 +1508,64 @@ message Via {
 }
 
 message CreateSession {
-  string id = 1;
+  string id = 1 [(token_omit) = true];
+  // title is what the session is called in the lists, at most 200 bytes.
   string title = 2;
   // cwd must be an absolute, clean path to an existing directory, or
   // empty for a session in no project, which the Node gives a directory
   // of its own.
   string cwd = 3;
-  // agent is the id of one of the Node's agents.
+  // agent is the id of one of the Node's agents, as "claude" or "codex";
+  // session.list shows those its sessions use.
   string agent = 4;
   // from is the id of a "history" entry the session continues: in place,
   // or as a copy when fork is set. The entry's agent and cwd are used;
   // agent and cwd must be empty or match them. Only one session continues
   // an entry in place.
-  string from = 5;
-  bool fork = 6;
-  // permission is the level to run at; empty means the agent's default.
+  string from = 5 [(token_omit) = true];
+  bool fork = 6 [(token_omit) = true];
+  // permission is the id of one of the agent's permission levels to run
+  // at; empty means the agent's default.
   string permission = 7;
-  // model and effort are as in Session; empty means the agent's default.
+  // model is the agent's id of the model to run; empty means the agent's
+  // default.
   string model = 8;
+  // effort is the model's id of how hard to think; empty means its
+  // default.
   string effort = 9;
-  // provider is as in Session.
+  // provider is the id of one of the Node's providers to run through;
+  // empty for the agent's own sign-in. A session's agent names it instead.
   string provider = 10;
-  // copy is the id of a session on this Node the session is a copy of,
-  // with its agent and cwd, as a fork of a past one is. Its agent must
-  // have made its transcript; agent, cwd and from must be empty. A
-  // session's agent passes a session's uri, on node, its own to fork its
-  // conversation.
+  // copy is the id of a session of this Node to continue from, as a copy,
+  // with its agent and directory: agent and cwd are then left empty. Its
+  // agent must have made its transcript. A session's agent passes a
+  // session's uri, on node, its own to fork its conversation.
   string copy = 11;
   // fork_at, with fork or copy, is the item of the original's transcript
   // the copy keeps through, as in Session.
-  string fork_at = 12;
+  string fork_at = 12 [(token_omit) = true];
   // view, with from and not fork, opens the entry to read: the session is
   // unlisted until a turn is asked of it.
-  bool view = 13;
-  bool native_terminal = 14;
-  string terminal_prompt = 15;
+  bool view = 13 [(token_omit) = true];
+  bool native_terminal = 14 [(token_omit) = true];
+  string terminal_prompt = 15 [(token_omit) = true];
   // parent is the URI of the session that started this one, if any.
-  string parent = 16;
-  // prompt, if set, queues an initial message on the created session; a
-  // session's agent must give one.
+  string parent = 16 [(token_omit) = true];
+  // prompt, if set, is sent to the new session as its first message, which
+  // starts its first turn; a session's agent must give one.
   string prompt = 17;
   // node, for a session's agent, is the machine to start it on, by its
   // name in session.list; default this one.
-  string node = 18;
+  string node = 18 [(token_omit) = true];
   // child, for a session's agent, keeps the new session under its own
   // (default true), where it can stop and change it.
-  optional bool child = 19;
+  optional bool child = 19 [(token_omit) = true];
   // via, for a session's agent and instead of provider, has the model
   // answered by an agent of a machine of the Network.
-  Via via = 20;
+  Via via = 20 [(token_omit) = true];
   // wait_seconds, for a session's agent, is how long to wait for the new
   // session's first answer (default 120, at most 3600).
-  optional double wait_seconds = 21;
+  optional double wait_seconds = 21 [(token_omit) = true];
 }
 
 // Result of command "session.create".
@@ -1573,13 +1580,19 @@ message CreatedSession {
 message UpdateSession {
   // session is the id or uri of the session; a session's agent may omit it for its own.
   string session_id = 1 [json_name = "session", (session) = true];
+  // title is what the session is called in the lists.
   optional string title = 2;
+  // provider is the id of one of the Node's providers to run through; ""
+  // for the agent's own sign-in. A session's agent names it instead.
   optional string provider = 3;
+  // model is the agent's id of the model to run; "" for its default.
   optional string model = 4;
+  // effort is the model's id of how hard to think; "" for its default.
   optional string effort = 5;
+  // permission is the id of one of the agent's permission levels.
   optional string permission = 6;
-  optional int64 permission_revision = 7;
-  optional string router = 8;
+  optional int64 permission_revision = 7 [(token_omit) = true];
+  optional string router = 8 [(token_omit) = true];
 }
 
 // Command "session.archive" unlists a session, and those it started at
@@ -1593,7 +1606,8 @@ message ArchiveSession {
 
 // Command "session.unarchive" restores an archived session to the lists.
 message UnarchiveSession {
-  string session_id = 1 [(session) = true];
+  // session is the id of the session.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 
 // Command "provider.save" adds a provider or changes one. An empty secret
@@ -1763,10 +1777,11 @@ message RefreshHistory {}
 // session it starts ahead of a queue left waiting. Text that is
 // "/compact" alone, for an agent that can compact, is "session.compact".
 message SendMessage {
-  string session_id = 1 [(session) = true];
-  // text may be empty if attachments are not.
+  // session is the id of the session to send to.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // text is the message; it may be empty if attachments are not.
   string text = 2;
-  repeated Attachment attachments = 3;
+  repeated Attachment attachments = 3 [(token_omit) = true];
   reserved 4;
   // steer, while a turn runs, gives this message to the turn, which takes
   // it between its steps, if its agent can; otherwise it goes first in the
@@ -1775,15 +1790,18 @@ message SendMessage {
   // sent_id, if set, is the device's id for the message, 26 lowercase
   // base32 characters: kept on its queue entry and its turn, so the device
   // shows the message as sent until the Node shows it.
-  string sent_id = 6;
+  string sent_id = 6 [(token_omit) = true];
 }
 
 // Command "queue.remove" takes a message or command out of the queue:
 // dropping it, or with run sending it now: starting a turn with it, or
 // while one runs steering it as "session.send" does.
 message Unqueue {
-  string session_id = 1 [(session) = true];
+  // session is the id of the session.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // id is the queued message's, as the session's queue names it.
   int64 id = 2;
+  // run sends it now instead of dropping it.
   bool run = 3;
 }
 
@@ -1791,7 +1809,9 @@ message Unqueue {
 // its attachments. A message no longer queued is rejected as "not_found";
 // a queued command, which has no text, as "invalid".
 message EditQueued {
-  string session_id = 1 [(session) = true];
+  // session is the id of the session.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // id is the queued message's, as the session's queue names it.
   int64 id = 2;
   // text may be empty if the message has attachments. The same text and
   // queue size limits apply as when sending.
@@ -1802,7 +1822,8 @@ message EditQueued {
 // ids must name every message currently queued, exactly once; a changed
 // queue rejects an order that no longer matches as "invalid".
 message ReorderQueue {
-  string session_id = 1 [(session) = true];
+  // session is the id of the session.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
   // ids is the full new order, at most 16 messages.
   repeated int64 ids = 2;
 }
@@ -1871,13 +1892,17 @@ message TakeOver {
 // message review: a Permission with one of its options, Questions with an
 // answer to each or none, or a Review with allow.
 message AnswerRequest {
+  // request_id is the request's id, as the event that opened it names it.
   string request_id = 1;
+  // option_id is the id of the permission's option chosen.
   string option_id = 2;
+  // message, with a permission refused, tells the agent why.
   string message = 3;
+  // answers answer questions, one for each.
   repeated QuestionAnswer answers = 4;
-  StartChoice start = 5;
-  bool remember = 6;
-  bool allow = 7;
+  StartChoice start = 5 [(token_omit) = true];
+  bool remember = 6 [(token_omit) = true];
+  bool allow = 7 [(token_omit) = true];
 }
 
 // Command "request.secret" opens a SecretRequest on a session, as the
@@ -1934,10 +1959,10 @@ message ListSessions {
   // scope, for a session's agent: "project" (default) lists sessions in a
   // project of the same name as its own, "node" this machine's,
   // "network" every machine's.
-  string scope = 2;
+  string scope = 2 [(token_omit) = true];
   // query keeps, for a session's agent, the sessions whose title or
   // project holds it.
-  string query = 3;
+  string query = 3 [(token_omit) = true];
 }
 
 message ListedSessions {
@@ -1950,7 +1975,9 @@ message ListedSessions {
 // session's transcript to be sent about bytes of its latest items: the
 // offset of the earliest of them, at least the last one.
 message TranscriptFrom {
+  // session is the id of the session.
   string session = 1 [(.vandra.app.v1.session) = true];
+  // bytes is about how much of the latest items to read.
   uint64 bytes = 2;
 }
 
@@ -1959,9 +1986,12 @@ message TranscriptFrom {
 // the offset of the earliest of them, at least the one just before. It
 // fails "stale" once the transcript has moved to another epoch.
 message TranscriptBack {
+  // session is the id of the session.
   string session = 1 [(.vandra.app.v1.session) = true];
+  // epoch and before are the place, as a place answered them.
   bytes epoch = 2;
   uint64 before = 3;
+  // bytes is about how much of the items before it to read.
   uint64 bytes = 4;
 }
 
@@ -1973,8 +2003,9 @@ message TranscriptPlace {
 
 // Query "sessions.read" reads a bounded page of another session's conversation.
 message ReadSession {
-  // session is the id of the session to read; a session's agent may pass
-  // its uri, of a session of any Node of the Network.
+  // session is the id of the session to read; a token's caller or a
+  // session's agent may pass its uri instead, which may name a session of
+  // another Node of the Network.
   string id = 1 [json_name = "session", (session) = true, (required) = true];
   // before is the cursor a read answered, to read the turns just earlier;
   // empty reads the newest.
@@ -2002,10 +2033,12 @@ message SessionRead {
 // Members and the Network's Nodes may send it, as they may read the
 // transcript.
 message FollowSession {
-  // session is the id of the session to follow; a session's agent may
-  // pass its uri, of a session of any Node of the Network.
+  // session is the id of the session to follow; a token's caller or a
+  // session's agent may pass its uri instead, which may name a session of
+  // another Node of the Network.
   string id = 1 [json_name = "session", (session) = true, (required) = true];
-  // cursor is where a follow answered it left off; empty starts now.
+  // cursor is the one the last follow answered, to go on from there;
+  // empty starts now, without what was written before.
   string cursor = 7;
   // wait, at most 60, is how many seconds to wait when nothing is new
   // since cursor, until something is. 0 answers at once.
@@ -2060,7 +2093,8 @@ message ListedSession {
 // Vandra's sessions. A Node that keeps no index refuses it as
 // "unavailable".
 message Search {
-  string text = 1;
+  // text is what to look for, whatever its case.
+  string text = 1 [(required) = true];
   // limit bounds the sessions found; 0 or more than 50 means 50.
   uint32 limit = 2;
   // project, if set, keeps to the sessions of that project: those whose

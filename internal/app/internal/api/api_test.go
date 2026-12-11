@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -49,5 +50,40 @@ func TestSurfaceMatchesTheLongestPrefix(t *testing.T) {
 	}
 	if s, ok := Node.Surface(apppb.SurfaceKind_SURFACE_KIND_LOG, "share/0011/transcript"); !ok || !s.Callers.Has(ByGuest) || s.Callers.Has(ByDevice) {
 		t.Fatalf("share log: %+v %v", s, ok)
+	}
+}
+
+// A token's caller is not offered the fields its requests are refused
+// for, as session.create's for sessions' agents (node, child, via,
+// wait_seconds) or a native terminal: a model that sets one, as the
+// schema offered, has its call fail. Sessions' agents keep theirs.
+func TestATokensSchemaLeavesOutWhatTokensCannotSet(t *testing.T) {
+	props := func(raw []byte) map[string]any {
+		var s struct {
+			Properties map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s.Properties
+	}
+	create, _ := Node.Method("session.create")
+	token, session := props(TokenSchema(create.Input)), props(Schema(create.Input))
+	for _, f := range []string{"node", "child", "via", "waitSeconds", "nativeTerminal", "from"} {
+		if _, ok := token[f]; ok {
+			t.Errorf("a token is offered session.create's %s", f)
+		}
+	}
+	for _, f := range []string{"agent", "cwd", "prompt", "title"} {
+		if _, ok := token[f]; !ok {
+			t.Errorf("a token is not offered session.create's %s", f)
+		}
+	}
+	if _, ok := session["node"]; !ok {
+		t.Error("sessions' agents lost session.create's node")
+	}
+	list, _ := Node.Method("session.list")
+	if p := props(TokenSchema(list.Input)); p["scope"] != nil || p["query"] != nil {
+		t.Errorf("a token is offered session.list's scope or query: %v", p)
 	}
 }

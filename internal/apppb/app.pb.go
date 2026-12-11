@@ -8955,8 +8955,9 @@ func (x *Answer) GetRemember() bool {
 }
 
 type QuestionAnswer struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	QuestionId string                 `protobuf:"bytes,1,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// question_id is the question's id, as the request names it.
+	QuestionId string `protobuf:"bytes,1,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
 	// choices are the labels picked.
 	Choices []string `protobuf:"bytes,2,rep,name=choices,proto3" json:"choices,omitempty"`
 	// text is an answer typed instead.
@@ -9083,12 +9084,14 @@ func (x *Via) GetProvider() string {
 type CreateSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// title is what the session is called in the lists, at most 200 bytes.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// cwd must be an absolute, clean path to an existing directory, or
 	// empty for a session in no project, which the Node gives a directory
 	// of its own.
 	Cwd string `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	// agent is the id of one of the Node's agents.
+	// agent is the id of one of the Node's agents, as "claude" or "codex";
+	// session.list shows those its sessions use.
 	Agent string `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
 	// from is the id of a "history" entry the session continues: in place,
 	// or as a copy when fork is set. The entry's agent and cwd are used;
@@ -9096,18 +9099,22 @@ type CreateSession struct {
 	// an entry in place.
 	From string `protobuf:"bytes,5,opt,name=from,proto3" json:"from,omitempty"`
 	Fork bool   `protobuf:"varint,6,opt,name=fork,proto3" json:"fork,omitempty"`
-	// permission is the level to run at; empty means the agent's default.
+	// permission is the id of one of the agent's permission levels to run
+	// at; empty means the agent's default.
 	Permission string `protobuf:"bytes,7,opt,name=permission,proto3" json:"permission,omitempty"`
-	// model and effort are as in Session; empty means the agent's default.
-	Model  string `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
+	// model is the agent's id of the model to run; empty means the agent's
+	// default.
+	Model string `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
+	// effort is the model's id of how hard to think; empty means its
+	// default.
 	Effort string `protobuf:"bytes,9,opt,name=effort,proto3" json:"effort,omitempty"`
-	// provider is as in Session.
+	// provider is the id of one of the Node's providers to run through;
+	// empty for the agent's own sign-in. A session's agent names it instead.
 	Provider string `protobuf:"bytes,10,opt,name=provider,proto3" json:"provider,omitempty"`
-	// copy is the id of a session on this Node the session is a copy of,
-	// with its agent and cwd, as a fork of a past one is. Its agent must
-	// have made its transcript; agent, cwd and from must be empty. A
-	// session's agent passes a session's uri, on node, its own to fork its
-	// conversation.
+	// copy is the id of a session of this Node to continue from, as a copy,
+	// with its agent and directory: agent and cwd are then left empty. Its
+	// agent must have made its transcript. A session's agent passes a
+	// session's uri, on node, its own to fork its conversation.
 	Copy string `protobuf:"bytes,11,opt,name=copy,proto3" json:"copy,omitempty"`
 	// fork_at, with fork or copy, is the item of the original's transcript
 	// the copy keeps through, as in Session.
@@ -9119,8 +9126,8 @@ type CreateSession struct {
 	TerminalPrompt string `protobuf:"bytes,15,opt,name=terminal_prompt,json=terminalPrompt,proto3" json:"terminal_prompt,omitempty"`
 	// parent is the URI of the session that started this one, if any.
 	Parent string `protobuf:"bytes,16,opt,name=parent,proto3" json:"parent,omitempty"`
-	// prompt, if set, queues an initial message on the created session; a
-	// session's agent must give one.
+	// prompt, if set, is sent to the new session as its first message, which
+	// starts its first turn; a session's agent must give one.
 	Prompt string `protobuf:"bytes,17,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	// node, for a session's agent, is the machine to start it on, by its
 	// name in session.list; default this one.
@@ -9374,11 +9381,17 @@ func (x *CreatedSession) GetUri() string {
 type UpdateSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// session is the id or uri of the session; a session's agent may omit it for its own.
-	SessionId          string  `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
-	Title              *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Provider           *string `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
-	Model              *string `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort             *string `protobuf:"bytes,5,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	// title is what the session is called in the lists.
+	Title *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	// provider is the id of one of the Node's providers to run through; ""
+	// for the agent's own sign-in. A session's agent names it instead.
+	Provider *string `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	// model is the agent's id of the model to run; "" for its default.
+	Model *string `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	// effort is the model's id of how hard to think; "" for its default.
+	Effort *string `protobuf:"bytes,5,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	// permission is the id of one of the agent's permission levels.
 	Permission         *string `protobuf:"bytes,6,opt,name=permission,proto3,oneof" json:"permission,omitempty"`
 	PermissionRevision *int64  `protobuf:"varint,7,opt,name=permission_revision,json=permissionRevision,proto3,oneof" json:"permission_revision,omitempty"`
 	Router             *string `protobuf:"bytes,8,opt,name=router,proto3,oneof" json:"router,omitempty"`
@@ -9523,8 +9536,9 @@ func (x *ArchiveSession) GetSessionId() string {
 
 // Command "session.unarchive" restores an archived session to the lists.
 type UnarchiveSession struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id of the session.
+	SessionId     string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10570,9 +10584,10 @@ func (*RefreshHistory) Descriptor() ([]byte, []int) {
 // session it starts ahead of a queue left waiting. Text that is
 // "/compact" alone, for an agent that can compact, is "session.compact".
 type SendMessage struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	// text may be empty if attachments are not.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id of the session to send to.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	// text is the message; it may be empty if attachments are not.
 	Text        string        `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	Attachments []*Attachment `protobuf:"bytes,3,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	// steer, while a turn runs, gives this message to the turn, which takes
@@ -10656,10 +10671,13 @@ func (x *SendMessage) GetSentId() string {
 // dropping it, or with run sending it now: starting a turn with it, or
 // while one runs steering it as "session.send" does.
 type Unqueue struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Id            int64                  `protobuf:"varint,2,opt,name=id,proto3" json:"id,omitempty"`
-	Run           bool                   `protobuf:"varint,3,opt,name=run,proto3" json:"run,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id of the session.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	// id is the queued message's, as the session's queue names it.
+	Id int64 `protobuf:"varint,2,opt,name=id,proto3" json:"id,omitempty"`
+	// run sends it now instead of dropping it.
+	Run           bool `protobuf:"varint,3,opt,name=run,proto3" json:"run,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10719,9 +10737,11 @@ func (x *Unqueue) GetRun() bool {
 // its attachments. A message no longer queued is rejected as "not_found";
 // a queued command, which has no text, as "invalid".
 type EditQueued struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Id        int64                  `protobuf:"varint,2,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id of the session.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	// id is the queued message's, as the session's queue names it.
+	Id int64 `protobuf:"varint,2,opt,name=id,proto3" json:"id,omitempty"`
 	// text may be empty if the message has attachments. The same text and
 	// queue size limits apply as when sending.
 	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
@@ -10784,8 +10804,9 @@ func (x *EditQueued) GetText() string {
 // ids must name every message currently queued, exactly once; a changed
 // queue rejects an order that no longer matches as "invalid".
 type ReorderQueue struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id of the session.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	// ids is the full new order, at most 16 messages.
 	Ids           []int64 `protobuf:"varint,2,rep,packed,name=ids,proto3" json:"ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -11154,14 +11175,18 @@ func (x *TakeOver) GetSessionId() string {
 // message review: a Permission with one of its options, Questions with an
 // answer to each or none, or a Review with allow.
 type AnswerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	OptionId      string                 `protobuf:"bytes,2,opt,name=option_id,json=optionId,proto3" json:"option_id,omitempty"`
-	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	Answers       []*QuestionAnswer      `protobuf:"bytes,4,rep,name=answers,proto3" json:"answers,omitempty"`
-	Start         *StartChoice           `protobuf:"bytes,5,opt,name=start,proto3" json:"start,omitempty"`
-	Remember      bool                   `protobuf:"varint,6,opt,name=remember,proto3" json:"remember,omitempty"`
-	Allow         bool                   `protobuf:"varint,7,opt,name=allow,proto3" json:"allow,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// request_id is the request's id, as the event that opened it names it.
+	RequestId string `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// option_id is the id of the permission's option chosen.
+	OptionId string `protobuf:"bytes,2,opt,name=option_id,json=optionId,proto3" json:"option_id,omitempty"`
+	// message, with a permission refused, tells the agent why.
+	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	// answers answer questions, one for each.
+	Answers       []*QuestionAnswer `protobuf:"bytes,4,rep,name=answers,proto3" json:"answers,omitempty"`
+	Start         *StartChoice      `protobuf:"bytes,5,opt,name=start,proto3" json:"start,omitempty"`
+	Remember      bool              `protobuf:"varint,6,opt,name=remember,proto3" json:"remember,omitempty"`
+	Allow         bool              `protobuf:"varint,7,opt,name=allow,proto3" json:"allow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11639,9 +11664,11 @@ func (x *ListedSessions) GetPartial() bool {
 // session's transcript to be sent about bytes of its latest items: the
 // offset of the earliest of them, at least the last one.
 type TranscriptFrom struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	Bytes         uint64                 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id of the session.
+	Session string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// bytes is about how much of the latest items to read.
+	Bytes         uint64 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11695,11 +11722,14 @@ func (x *TranscriptFrom) GetBytes() uint64 {
 // the offset of the earliest of them, at least the one just before. It
 // fails "stale" once the transcript has moved to another epoch.
 type TranscriptBack struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	Epoch         []byte                 `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	Before        uint64                 `protobuf:"varint,3,opt,name=before,proto3" json:"before,omitempty"`
-	Bytes         uint64                 `protobuf:"varint,4,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// session is the id of the session.
+	Session string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// epoch and before are the place, as a place answered them.
+	Epoch  []byte `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Before uint64 `protobuf:"varint,3,opt,name=before,proto3" json:"before,omitempty"`
+	// bytes is about how much of the items before it to read.
+	Bytes         uint64 `protobuf:"varint,4,opt,name=bytes,proto3" json:"bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11818,8 +11848,9 @@ func (x *TranscriptPlace) GetOffset() uint64 {
 // Query "sessions.read" reads a bounded page of another session's conversation.
 type ReadSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// session is the id of the session to read; a session's agent may pass
-	// its uri, of a session of any Node of the Network.
+	// session is the id of the session to read; a token's caller or a
+	// session's agent may pass its uri instead, which may name a session of
+	// another Node of the Network.
 	Id string `protobuf:"bytes,1,opt,name=id,json=session,proto3" json:"id,omitempty"`
 	// before is the cursor a read answered, to read the turns just earlier;
 	// empty reads the newest.
@@ -11949,10 +11980,12 @@ func (x *SessionRead) GetBefore() string {
 // transcript.
 type FollowSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// session is the id of the session to follow; a session's agent may
-	// pass its uri, of a session of any Node of the Network.
+	// session is the id of the session to follow; a token's caller or a
+	// session's agent may pass its uri instead, which may name a session of
+	// another Node of the Network.
 	Id string `protobuf:"bytes,1,opt,name=id,json=session,proto3" json:"id,omitempty"`
-	// cursor is where a follow answered it left off; empty starts now.
+	// cursor is the one the last follow answered, to go on from there;
+	// empty starts now, without what was written before.
 	Cursor string `protobuf:"bytes,7,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	// wait, at most 60, is how many seconds to wait when nothing is new
 	// since cursor, until something is. 0 answers at once.
@@ -12281,7 +12314,8 @@ func (x *ListedSession) GetCreatedMs() int64 {
 // "unavailable".
 type Search struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Text  string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// text is what to look for, whatever its case.
+	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
 	// limit bounds the sessions found; 0 or more than 50 means 50.
 	Limit uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	// project, if set, keeps to the sessions of that project: those whose
@@ -23439,14 +23473,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x03Via\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1a\n" +
 	"\x05agent\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\x05agent\x12\x1a\n" +
-	"\bprovider\x18\x03 \x01(\tR\bprovider\"\xca\x04\n" +
-	"\rCreateSession\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\"\x92\x05\n" +
+	"\rCreateSession\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tB\x04\xd0\xf3\x18\x01R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
 	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12\x14\n" +
-	"\x05agent\x18\x04 \x01(\tR\x05agent\x12\x12\n" +
-	"\x04from\x18\x05 \x01(\tR\x04from\x12\x12\n" +
-	"\x04fork\x18\x06 \x01(\bR\x04fork\x12\x1e\n" +
+	"\x05agent\x18\x04 \x01(\tR\x05agent\x12\x18\n" +
+	"\x04from\x18\x05 \x01(\tB\x04\xd0\xf3\x18\x01R\x04from\x12\x18\n" +
+	"\x04fork\x18\x06 \x01(\bB\x04\xd0\xf3\x18\x01R\x04fork\x12\x1e\n" +
 	"\n" +
 	"permission\x18\a \x01(\tR\n" +
 	"permission\x12\x14\n" +
@@ -23454,22 +23488,22 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06effort\x18\t \x01(\tR\x06effort\x12\x1a\n" +
 	"\bprovider\x18\n" +
 	" \x01(\tR\bprovider\x12\x12\n" +
-	"\x04copy\x18\v \x01(\tR\x04copy\x12\x17\n" +
-	"\afork_at\x18\f \x01(\tR\x06forkAt\x12\x12\n" +
-	"\x04view\x18\r \x01(\bR\x04view\x12'\n" +
-	"\x0fnative_terminal\x18\x0e \x01(\bR\x0enativeTerminal\x12'\n" +
-	"\x0fterminal_prompt\x18\x0f \x01(\tR\x0eterminalPrompt\x12\x16\n" +
-	"\x06parent\x18\x10 \x01(\tR\x06parent\x12\x16\n" +
-	"\x06prompt\x18\x11 \x01(\tR\x06prompt\x12\x12\n" +
-	"\x04node\x18\x12 \x01(\tR\x04node\x12\x19\n" +
-	"\x05child\x18\x13 \x01(\bH\x00R\x05child\x88\x01\x01\x12$\n" +
-	"\x03via\x18\x14 \x01(\v2\x12.vandra.app.v1.ViaR\x03via\x12&\n" +
-	"\fwait_seconds\x18\x15 \x01(\x01H\x01R\vwaitSeconds\x88\x01\x01B\b\n" +
+	"\x04copy\x18\v \x01(\tR\x04copy\x12\x1d\n" +
+	"\afork_at\x18\f \x01(\tB\x04\xd0\xf3\x18\x01R\x06forkAt\x12\x18\n" +
+	"\x04view\x18\r \x01(\bB\x04\xd0\xf3\x18\x01R\x04view\x12-\n" +
+	"\x0fnative_terminal\x18\x0e \x01(\bB\x04\xd0\xf3\x18\x01R\x0enativeTerminal\x12-\n" +
+	"\x0fterminal_prompt\x18\x0f \x01(\tB\x04\xd0\xf3\x18\x01R\x0eterminalPrompt\x12\x1c\n" +
+	"\x06parent\x18\x10 \x01(\tB\x04\xd0\xf3\x18\x01R\x06parent\x12\x16\n" +
+	"\x06prompt\x18\x11 \x01(\tR\x06prompt\x12\x18\n" +
+	"\x04node\x18\x12 \x01(\tB\x04\xd0\xf3\x18\x01R\x04node\x12\x1f\n" +
+	"\x05child\x18\x13 \x01(\bB\x04\xd0\xf3\x18\x01H\x00R\x05child\x88\x01\x01\x12*\n" +
+	"\x03via\x18\x14 \x01(\v2\x12.vandra.app.v1.ViaB\x04\xd0\xf3\x18\x01R\x03via\x12,\n" +
+	"\fwait_seconds\x18\x15 \x01(\x01B\x04\xd0\xf3\x18\x01H\x01R\vwaitSeconds\x88\x01\x01B\b\n" +
 	"\x06_childB\x0f\n" +
 	"\r_wait_seconds\"2\n" +
 	"\x0eCreatedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xfc\x02\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\"\x88\x03\n" +
 	"\rUpdateSession\x12!\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x19\n" +
@@ -23479,9 +23513,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06effort\x18\x05 \x01(\tH\x03R\x06effort\x88\x01\x01\x12#\n" +
 	"\n" +
 	"permission\x18\x06 \x01(\tH\x04R\n" +
-	"permission\x88\x01\x01\x124\n" +
-	"\x13permission_revision\x18\a \x01(\x03H\x05R\x12permissionRevision\x88\x01\x01\x12\x1b\n" +
-	"\x06router\x18\b \x01(\tH\x06R\x06router\x88\x01\x01B\b\n" +
+	"permission\x88\x01\x01\x12:\n" +
+	"\x13permission_revision\x18\a \x01(\x03B\x04\xd0\xf3\x18\x01H\x05R\x12permissionRevision\x88\x01\x01\x12!\n" +
+	"\x06router\x18\b \x01(\tB\x04\xd0\xf3\x18\x01H\x06R\x06router\x88\x01\x01B\b\n" +
 	"\x06_titleB\v\n" +
 	"\t_providerB\b\n" +
 	"\x06_modelB\t\n" +
@@ -23491,10 +23525,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\a_router\"7\n" +
 	"\x0eArchiveSession\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\"7\n" +
-	"\x10UnarchiveSession\x12#\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\"9\n" +
+	"\x10UnarchiveSession\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\"\xe6\x04\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\"\xe6\x04\n" +
 	"\fSaveProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -23576,28 +23610,28 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"candidates\x126\n" +
 	"\amatches\x18\x06 \x03(\v2\x1c.vandra.app.v1.CatalogTargetR\amatches\x12\x18\n" +
 	"\amessage\x18\a \x01(\tR\amessage\"\x10\n" +
-	"\x0eRefreshHistory\"\xb8\x01\n" +
-	"\vSendMessage\x12#\n" +
+	"\x0eRefreshHistory\"\xc6\x01\n" +
+	"\vSendMessage\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\x12;\n" +
-	"\vattachments\x18\x03 \x03(\v2\x19.vandra.app.v1.AttachmentR\vattachments\x12\x14\n" +
-	"\x05steer\x18\x05 \x01(\bR\x05steer\x12\x17\n" +
-	"\asent_id\x18\x06 \x01(\tR\x06sentIdJ\x04\b\x04\x10\x05\"P\n" +
-	"\aUnqueue\x12#\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12A\n" +
+	"\vattachments\x18\x03 \x03(\v2\x19.vandra.app.v1.AttachmentB\x04\xd0\xf3\x18\x01R\vattachments\x12\x14\n" +
+	"\x05steer\x18\x05 \x01(\bR\x05steer\x12\x1d\n" +
+	"\asent_id\x18\x06 \x01(\tB\x04\xd0\xf3\x18\x01R\x06sentIdJ\x04\b\x04\x10\x05\"R\n" +
+	"\aUnqueue\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x0e\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x10\n" +
-	"\x03run\x18\x03 \x01(\bR\x03run\"U\n" +
+	"\x03run\x18\x03 \x01(\bR\x03run\"W\n" +
 	"\n" +
-	"EditQueued\x12#\n" +
+	"EditQueued\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x0e\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"E\n" +
-	"\fReorderQueue\x12#\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"G\n" +
+	"\fReorderQueue\x12%\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x10\n" +
+	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x10\n" +
 	"\x03ids\x18\x02 \x03(\x03R\x03ids\"5\n" +
 	"\x0eCompactSession\x12#\n" +
 	"\n" +
@@ -23619,16 +23653,16 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\")\n" +
 	"\bTakeOver\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\x82\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x94\x02\n" +
 	"\rAnswerRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
 	"\toption_id\x18\x02 \x01(\tR\boptionId\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x127\n" +
-	"\aanswers\x18\x04 \x03(\v2\x1d.vandra.app.v1.QuestionAnswerR\aanswers\x120\n" +
-	"\x05start\x18\x05 \x01(\v2\x1a.vandra.app.v1.StartChoiceR\x05start\x12\x1a\n" +
-	"\bremember\x18\x06 \x01(\bR\bremember\x12\x14\n" +
-	"\x05allow\x18\a \x01(\bR\x05allow\"\x84\x02\n" +
+	"\aanswers\x18\x04 \x03(\v2\x1d.vandra.app.v1.QuestionAnswerR\aanswers\x126\n" +
+	"\x05start\x18\x05 \x01(\v2\x1a.vandra.app.v1.StartChoiceB\x04\xd0\xf3\x18\x01R\x05start\x12 \n" +
+	"\bremember\x18\x06 \x01(\bB\x04\xd0\xf3\x18\x01R\bremember\x12\x1a\n" +
+	"\x05allow\x18\a \x01(\bB\x04\xd0\xf3\x18\x01R\x05allow\"\x84\x02\n" +
 	"\x11OpenSecretRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -23649,11 +23683,11 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06values\x18\x02 \x03(\v2\x1a.vandra.app.v1.SecretValueR\x06values\"7\n" +
 	"\vSecretValue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"P\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\\\n" +
 	"\fListSessions\x12\x14\n" +
-	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x14\n" +
-	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x14\n" +
-	"\x05query\x18\x03 \x01(\tR\x05query\"d\n" +
+	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x1a\n" +
+	"\x05scope\x18\x02 \x01(\tB\x04\xd0\xf3\x18\x01R\x05scope\x12\x1a\n" +
+	"\x05query\x18\x03 \x01(\tB\x04\xd0\xf3\x18\x01R\x05query\"d\n" +
 	"\x0eListedSessions\x128\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1c.vandra.app.v1.ListedSessionR\bsessions\x12\x18\n" +
 	"\apartial\x18\x02 \x01(\bR\apartial\"F\n" +
@@ -23705,9 +23739,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\x0e2\x1b.vandra.app.v1.SessionStateR\x05state\x12\x10\n" +
 	"\x03cwd\x18\a \x01(\tR\x03cwd\x12\x1d\n" +
 	"\n" +
-	"created_ms\x18\b \x01(\x03R\tcreatedMs\"L\n" +
-	"\x06Search\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\x12\x14\n" +
+	"created_ms\x18\b \x01(\x03R\tcreatedMs\"R\n" +
+	"\x06Search\x12\x18\n" +
+	"\x04text\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04text\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x18\n" +
 	"\aproject\x18\x03 \x01(\tR\aproject\"W\n" +
 	"\rSearchResults\x12,\n" +

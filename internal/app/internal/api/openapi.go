@@ -35,11 +35,11 @@ func OpenAPI() ([]byte, error) {
 		}
 		paths["/api/"+m.Name] = map[string]any{"post": map[string]any{
 			"operationId":    m.Tool(),
-			"summary":        summary(m.Description),
-			"description":    m.Description,
+			"summary":        summary(m.ForToken()),
+			"description":    m.ForToken(),
 			"x-vandra-level": levelNames[m.TokenLevel],
 			"requestBody": map[string]any{"required": true, "content": map[string]any{
-				"application/json": map[string]any{"schema": json.RawMessage(Schema(m.Input))},
+				"application/json": map[string]any{"schema": json.RawMessage(TokenSchema(m.Input))},
 			}},
 			"responses": map[string]any{
 				"200": map[string]any{"description": "Done.", "content": map[string]any{

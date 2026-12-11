@@ -306,9 +306,13 @@ type Method struct {
 	Frames string `protobuf:"bytes,7,opt,name=frames,proto3" json:"frames,omitempty"`
 	// token_level is the least a token's level must be for a token to call
 	// it; a method open to tokens declares one.
-	TokenLevel    TokenLevel `protobuf:"varint,8,opt,name=token_level,json=tokenLevel,proto3,enum=vandra.app.v1.TokenLevel" json:"token_level,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TokenLevel TokenLevel `protobuf:"varint,8,opt,name=token_level,json=tokenLevel,proto3,enum=vandra.app.v1.TokenLevel" json:"token_level,omitempty"`
+	// token_description, where description is written for sessions' agents,
+	// is what a token's caller, a program or an agent outside the Network,
+	// is told instead: what the operation does and what it answers.
+	TokenDescription string `protobuf:"bytes,9,opt,name=token_description,json=tokenDescription,proto3" json:"token_description,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Method) Reset() {
@@ -395,6 +399,13 @@ func (x *Method) GetTokenLevel() TokenLevel {
 		return x.TokenLevel
 	}
 	return TokenLevel_TOKEN_LEVEL_UNSPECIFIED
+}
+
+func (x *Method) GetTokenDescription() string {
+	if x != nil {
+		return x.TokenDescription
+	}
+	return ""
 }
 
 // Surface declares a collection, log, blob prefix or feed.
@@ -519,7 +530,7 @@ var File_vandra_app_v1_api_options_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_options_proto_rawDesc = "" +
 	"\n" +
-	"\x1fvandra/app/v1/api_options.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x17vandra/app/v1/app.proto\"\xc5\x02\n" +
+	"\x1fvandra/app/v1/api_options.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x17vandra/app/v1/app.proto\"\xf2\x02\n" +
 	"\x06Method\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x19.vandra.app.v1.MethodKindR\x04kind\x123\n" +
@@ -529,7 +540,8 @@ const file_vandra_app_v1_api_options_proto_rawDesc = "" +
 	"\vdescription\x18\x06 \x01(\tR\vdescription\x12\x16\n" +
 	"\x06frames\x18\a \x01(\tR\x06frames\x12:\n" +
 	"\vtoken_level\x18\b \x01(\x0e2\x19.vandra.app.v1.TokenLevelR\n" +
-	"tokenLevel\"\xce\x01\n" +
+	"tokenLevel\x12+\n" +
+	"\x11token_description\x18\t \x01(\tR\x10tokenDescription\"\xce\x01\n" +
 	"\aSurface\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06prefix\x18\x02 \x01(\bR\x06prefix\x12.\n" +

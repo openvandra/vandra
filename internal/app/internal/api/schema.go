@@ -50,24 +50,39 @@ func ArgName(f protoreflect.FieldDescriptor) string {
 
 // Schema is the JSON Schema of the JSON form of md, as a tool takes its
 // arguments: every field with its comment, nested messages as objects.
-func Schema(md protoreflect.MessageDescriptor) json.RawMessage {
-	b, err := json.Marshal(object(md, 0, false))
+func Schema(md protoreflect.MessageDescriptor) json.RawMessage { return schema(md, request) }
+
+// TokenSchema is Schema as a token's caller is given it: without the
+// fields only devices or sessions' agents set.
+func TokenSchema(md protoreflect.MessageDescriptor) json.RawMessage { return schema(md, tokenRequest) }
+
+func schema(md protoreflect.MessageDescriptor, as form) json.RawMessage {
+	b, err := json.Marshal(object(md, 0, as))
 	if err != nil {
 		panic(err)
 	}
 	return b
 }
 
+// form is what a schema describes.
+type form uint8
+
+const (
+	request form = iota
+	tokenRequest
+	answer
+)
+
 // AnswerSchema is the JSON Schema of the JSON form a method's answer md
 // takes over HTTP: protobuf's canonical one, its fields by JSON name and
 // 64-bit integers as strings.
-func AnswerSchema(md protoreflect.MessageDescriptor) map[string]any { return object(md, 0, true) }
+func AnswerSchema(md protoreflect.MessageDescriptor) map[string]any { return object(md, 0, answer) }
 
 // maxDepth bounds how deep nested messages are described.
 const maxDepth = 4
 
-// object describes md; answer describes it as an answer, not a request.
-func object(md protoreflect.MessageDescriptor, depth int, answer bool) map[string]any {
+// object describes md in the form as.
+func object(md protoreflect.MessageDescriptor, depth int, as form) map[string]any {
 	out := map[string]any{"type": "object"}
 	if depth > maxDepth {
 		return out
@@ -77,16 +92,19 @@ func object(md protoreflect.MessageDescriptor, depth int, answer bool) map[strin
 	fields := md.Fields()
 	for i := range fields.Len() {
 		f := fields.Get(i)
-		s := field(f, depth, answer)
+		if omit, _ := proto.GetExtension(f.Options(), apppb.E_TokenOmit).(bool); omit && as == tokenRequest {
+			continue
+		}
+		s := field(f, depth, as)
 		if doc := Doc(f.FullName()); doc != "" {
 			s["description"] = doc
 		}
 		name := ArgName(f)
-		if answer {
+		if as == answer {
 			name = f.JSONName()
 		}
 		props[name] = s
-		if on, _ := proto.GetExtension(f.Options(), apppb.E_Required).(bool); on && !answer {
+		if on, _ := proto.GetExtension(f.Options(), apppb.E_Required).(bool); on && as != answer {
 			required = append(required, name)
 		}
 	}
@@ -98,21 +116,21 @@ func object(md protoreflect.MessageDescriptor, depth int, answer bool) map[strin
 	return out
 }
 
-func field(f protoreflect.FieldDescriptor, depth int, answer bool) map[string]any {
+func field(f protoreflect.FieldDescriptor, depth int, as form) map[string]any {
 	switch {
 	case f.IsMap():
-		return map[string]any{"type": "object", "additionalProperties": kind(f.MapValue(), depth, answer)}
+		return map[string]any{"type": "object", "additionalProperties": kind(f.MapValue(), depth, as)}
 	case f.IsList():
-		return map[string]any{"type": "array", "items": kind(f, depth, answer)}
+		return map[string]any{"type": "array", "items": kind(f, depth, as)}
 	}
-	return kind(f, depth, answer)
+	return kind(f, depth, as)
 }
 
-func kind(f protoreflect.FieldDescriptor, depth int, answer bool) map[string]any {
+func kind(f protoreflect.FieldDescriptor, depth int, as form) map[string]any {
 	switch f.Kind() {
 	case protoreflect.Int64Kind, protoreflect.Uint64Kind, protoreflect.Sint64Kind,
 		protoreflect.Fixed64Kind, protoreflect.Sfixed64Kind:
-		if answer {
+		if as == answer {
 			return map[string]any{"type": "string", "format": "int64"}
 		}
 	case protoreflect.BoolKind:
@@ -133,7 +151,7 @@ func kind(f protoreflect.FieldDescriptor, depth int, answer bool) map[string]any
 		}
 		return map[string]any{"type": "string", "enum": names}
 	case protoreflect.MessageKind, protoreflect.GroupKind:
-		return object(f.Message(), depth+1, answer)
+		return object(f.Message(), depth+1, as)
 	}
 	return map[string]any{"type": "integer"}
 }
