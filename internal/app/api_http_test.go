@@ -597,3 +597,26 @@ func TestAnAnswerAfterTheCallEndedSaysWhy(t *testing.T) {
 		t.Fatalf("a live call: %d, recorded %q", w.Code, outcome)
 	}
 }
+
+// A token writes records of its calls no faster than it may make them:
+// with all its slots held, a call past them is refused unrecorded,
+// whatever method it names.
+func TestACallPastItsTokensSlotsIsNotRecorded(t *testing.T) {
+	f := newFixture(t)
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	for range maxTokenCalls {
+		done, ok := f.app.tokenCalls.begin(kept.GetId(), false, func() {})
+		if !ok {
+			t.Fatal("a slot within the bound was refused")
+		}
+		defer done()
+	}
+	for range 20 {
+		if code, _ := f.api(loopback, token, "no.such", "{}"); code != http.StatusTooManyRequests {
+			t.Fatalf("a call past the token's slots: %d", code)
+		}
+	}
+	if n := len(f.tokenCalls()); n != 0 {
+		t.Fatalf("%d calls past the token's slots were recorded", n)
+	}
+}

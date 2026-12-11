@@ -43,6 +43,16 @@ var eventWriteTimeout = 10 * time.Second
 // event "reset" when the cursor named another feed or entries past it
 // were dropped: what the caller holds may then miss some.
 func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
+	stream := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	// As a call does (serveCall): a slot first, then a record.
+	done, ok := a.tokenCalls.begin(t.GetId(), stream, cancel)
+	if !ok {
+		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
+		return
+	}
+	defer done()
 	call := &apppb.TokenCall{Method: eventsFeed, Address: r.RemoteAddr}
 	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
 	from := r.URL.Query().Get("cursor")
@@ -54,21 +64,11 @@ func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token
 		c, ok := parseFeedCursor(from)
 		if !ok {
 			call.Outcome = "invalid"
-			apiError(r.Context(), w, http.StatusBadRequest, "invalid", "cursor is not one the API gave")
+			apiError(ctx, w, http.StatusBadRequest, "invalid", "cursor is not one the API gave")
 			return
 		}
 		at = &c
 	}
-	stream := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	done, ok := a.tokenCalls.begin(t.GetId(), stream, cancel)
-	if !ok {
-		call.Outcome = "busy"
-		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
-		return
-	}
-	defer done()
 	call.Outcome = "ok"
 	if !stream {
 		call.Outcome = a.eventBatch(ctx, w, r, t, at)

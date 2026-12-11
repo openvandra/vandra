@@ -106,13 +106,22 @@ func (a *App) withToken(h tokenHandler) http.HandlerFunc {
 
 // serveCall makes a call of a method for token t.
 func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
-	name := r.PathValue("method")
-	call := &apppb.TokenCall{Method: name, Address: r.RemoteAddr}
-	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
 	// The call's context ends with its time or its token's revocation,
 	// and with it the writing of its answer, a refusal's included.
 	ctx, cancel := context.WithTimeout(r.Context(), apiCallLimit)
 	defer cancel()
+	// A call takes one of its token's slots before anything of it is
+	// done or recorded, so a token writes at most so many records at once.
+	// One past the bound is refused unrecorded.
+	done, ok := a.tokenCalls.begin(t.GetId(), false, cancel)
+	if !ok {
+		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
+		return
+	}
+	defer done()
+	name := r.PathValue("method")
+	call := &apppb.TokenCall{Method: name, Address: r.RemoteAddr}
+	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
 	fail := func(status int, code, msg string) {
 		call.Outcome = code
 		apiError(ctx, w, status, code, msg)
@@ -122,12 +131,6 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 		fail(http.StatusNotFound, "not_found", "no such method for tokens")
 		return
 	}
-	done, ok := a.tokenCalls.begin(t.GetId(), false, cancel)
-	if !ok {
-		fail(http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
-		return
-	}
-	defer done()
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(apiReadBody))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIBody))
 	if err != nil {
