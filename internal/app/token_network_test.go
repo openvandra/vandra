@@ -207,3 +207,17 @@ func TestTokenSyncKeepsRemovalsAndRefusesClashes(t *testing.T) {
 		t.Fatal("a removed token was taken back from another Node")
 	}
 }
+
+// A token kept before scopes named their Node (a Node's token with none)
+// ends, rather than reach every Node's events.
+func TestATokenWhoseScopeNamesNoNodeEnds(t *testing.T) {
+	f := newFixture(t)
+	_, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{}}}, time.Hour)
+	kept.Scope = &apppb.TokenScope{Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{}}}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return putMessage(tx, tokens, kept.GetId(), kept) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.app.keptToken(f.ctx, kept.GetId()); ok {
+		t.Fatal("a Node's token naming no Node still works")
+	}
+}

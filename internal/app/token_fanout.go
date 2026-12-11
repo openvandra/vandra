@@ -91,7 +91,10 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 			got = append(got, ans.answer)
 			continue
 		}
-		if !unreachableErr(ans.err) {
+		// Another Node's refusal is its not answering for the token: one
+		// of a release without tokens of the Network refuses what it
+		// does not know.
+		if a.isSelf(ans.node) && !unreachableErr(ans.err) {
 			return nil, ans.err
 		}
 		unreachable = append(unreachable, a.nodeLabel(ans.node))

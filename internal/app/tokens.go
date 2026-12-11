@@ -288,7 +288,8 @@ func (a *App) liveToken(ctx context.Context, token string) (*apppb.Token, bool) 
 	return a.keptToken(ctx, id)
 }
 
-// keptToken is token id as kept now, if it is kept, unexpired, and the
+// keptToken is token id as kept now, if it is kept, unexpired, of a scope
+// as token.create keeps it, and the
 // device that made it is still the Network's: a token ends with its
 // device, asked of the roster each time, so a Node that was down when
 // the device went ends it too.
@@ -299,6 +300,11 @@ func (a *App) keptToken(ctx context.Context, id string) (*apppb.Token, bool) {
 	}
 	t := &apppb.Token{}
 	if proto.Unmarshal(row.Data, t) != nil || time.Now().UnixMilli() >= t.GetExpiresMs() {
+		return nil, false
+	}
+	// A scope that does not name its Node, as a token kept before scopes
+	// did, reaches nothing: the token ends rather than reach more.
+	if !a.validScope(t.GetScope()) {
 		return nil, false
 	}
 	if a.Devices != nil {

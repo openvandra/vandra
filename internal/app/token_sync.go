@@ -279,8 +279,7 @@ func (a *App) takeToken(tx state.Tx, kept []string, st *apppb.SharedToken, now t
 }
 
 // validSharedToken says whether t, with hash, is a token token.create
-// would have kept at its Node. A project's directory is that Node's, and
-// is checked as its system's, not this one's.
+// would have kept at its Node.
 func (a *App) validSharedToken(t *apppb.Token, hash []byte, now time.Time) bool {
 	switch {
 	case !validTokenID(t.GetId()), len(hash) != 32, t.GetName() == "", len(t.GetName()) > maxTokenName,
@@ -289,7 +288,14 @@ func (a *App) validSharedToken(t *apppb.Token, hash []byte, now time.Time) bool 
 		t.GetCreatedBy() == "", t.GetLastUsedMs() > now.Add(maxRelaySkew).UnixMilli():
 		return false
 	}
-	switch k := t.GetScope().GetKind().(type) {
+	return a.validScope(t.GetScope())
+}
+
+// validScope says whether scope is one token.create keeps: a Node's,
+// project's or session's names its Node. A project's directory is that
+// Node's, and is checked as its system's, not this one's.
+func (a *App) validScope(scope *apppb.TokenScope) bool {
+	switch k := scope.GetKind().(type) {
 	case *apppb.TokenScope_Network:
 		return true
 	case *apppb.TokenScope_Node:
