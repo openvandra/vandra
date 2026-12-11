@@ -137,9 +137,7 @@ full=$(make_token full control network 3600)
 alpha=$(make_token alpha control project=/work/alpha 3600)
 reader=$(make_token reader read node 3600)
 doomed=$(make_token doomed read network 3600)
-brief=$(make_token brief read network 12)
-brief_made=$(date +%s)
-for t in "$full" "$alpha" "$reader" "$doomed" "$brief"; do
+for t in "$full" "$alpha" "$reader" "$doomed"; do
   case "$t" in vandra_*) [ "${#t}" -eq 67 ] || fail "a token is not 67 characters: $t" ;; *) fail "no token made" ;; esac
 done
 
@@ -166,7 +164,8 @@ jq -e '.paths["/api/session.send"].post and .paths["/api/session.create"].post' 
   fail "openapi.json does not offer a control token its methods"
 docker exec -d "$client" sh -c "curl -sSN -H 'Accept: text/event-stream' -H 'Authorization: Bearer $full' \
   '$api/api/events' >/io/full.sse 2>/io/full.sse.err; echo \$? >/io/full.sse.done"
-sleep 1
+full_open() { [ -s "$work/io/full.sse" ] || [ -f "$work/io/full.sse.done" ]; }
+poll 10 "the event stream did not open" full_open
 [ ! -f "$work/io/full.sse.done" ] || fail "the event stream ended at once: $(cat "$work/io/full.sse.err")"
 call create "$full" session.create '{"agent":"fake","cwd":"/work/alpha","title":"alpha"}'
 session=$(jq -r '.id // .session.id // empty' "$work/create.json")
@@ -193,7 +192,7 @@ call create-beta "$full" session.create '{"agent":"fake","cwd":"/work/beta","tit
 beta=$(jq -r '.id // .session.id // empty' "$work/create-beta.json")
 [ -n "$beta" ] || fail "no beta session"
 
-echo "5. a project's token reaches only its project, a read token only reads"
+echo "5. project, session, read and message tokens reach only their scope and level"
 call list-alpha "$alpha" session.list '{}'
 jq -e --arg a "$session" --arg b "$beta" '([.sessions[] | tostring] | (map(select(contains($a))) | length == 1) and (map(select(contains($b))) | length == 0))' \
   "$work/list-alpha.json" >/dev/null || fail "a project's token listed outside its project: $(cat "$work/list-alpha.json")"
@@ -212,6 +211,17 @@ expect_status 403 reader-send "$reader" session.send "{\"sessionId\":\"$session\
 expect_status 403 reader-create "$reader" session.create '{"agent":"fake","cwd":"/work/alpha"}'
 expect_status 404 reader-device-only "$reader" token.revoke "{\"id\":\"$(token_id full)\"}"
 expect_status 200 reader-list "$reader" session.list '{}'
+messenger=$(make_token messenger message node 3600)
+expect_status 200 messenger-send "$messenger" session.send "{\"sessionId\":\"$session\",\"text\":\"a message token talks\"}"
+expect_status 403 messenger-create "$messenger" session.create '{"agent":"fake","cwd":"/work/alpha"}'
+[ "$(code_of messenger-create)" = forbidden ] || fail "messenger create: $(cat "$work/io/messenger-create.body")"
+one=$(make_token one read "session=$beta" 3600)
+call list-one "$one" session.list '{}'
+jq -e --arg a "$session" --arg b "$beta" '([.sessions[] | tostring] | (map(select(contains($b))) | length == 1) and (map(select(contains($a))) | length == 0))' \
+  "$work/list-one.json" >/dev/null || fail "a session's token listed another session: $(cat "$work/list-one.json")"
+expect_status 200 one-read-own "$one" session.read "{\"session\":\"$beta\"}"
+expect_status 403 one-read-other "$one" session.read "{\"session\":\"$session\"}"
+expect_status 403 one-create "$one" session.create '{"agent":"fake","cwd":"/work/beta"}'
 docker exec "$client" curl -sS -H "Authorization: Bearer $reader" "$api/api/openapi.json" >"$work/openapi-read.json"
 jq -e '(.paths["/api/session.read"].post != null) and (.paths["/api/session.send"] == null)' "$work/openapi-read.json" >/dev/null ||
   fail "openapi.json offers a read token more than reading"
@@ -221,9 +231,10 @@ on "$reader" vandra api session.read "{\"session\":\"$session\"}" | grep -q 'You
 echo "6. revoking a token ends its open stream, and its next call is refused"
 docker exec -d "$client" sh -c "curl -sSN -H 'Accept: text/event-stream' -H 'Authorization: Bearer $doomed' \
   '$api/api/events' >/io/doomed.sse 2>/io/doomed.sse.err; echo \$? >/io/doomed.sse.done"
-doomed_open() { [ -s "$work/io/doomed.sse" ]; }
-poll 10 "the stream to be revoked did not open" doomed_open
-[ ! -f "$work/io/doomed.sse.done" ] || fail "the stream to be revoked ended early"
+# A live stream has sent a place in the feed; a refusal sends none.
+streaming() { grep -q '^id: ' "$work/io/$1.sse" 2>/dev/null || [ -f "$work/io/$1.sse.done" ]; }
+poll 10 "the stream to be revoked did not open" streaming doomed
+[ ! -f "$work/io/doomed.sse.done" ] || fail "the stream to be revoked ended early: $(cat "$work/io/doomed.sse")"
 device_revoke() { docker exec "$device" pair-dial -state /io/device.json revoke studio "$1" >/dev/null; }
 device_revoke "$(token_id doomed)" || fail "token.revoke failed"
 doomed_done() { [ -f "$work/io/doomed.sse.done" ]; }
@@ -233,11 +244,14 @@ docker exec "$client" curl -sS -o /dev/null -w '%{http_code}' -H "Authorization:
 [ "$(cat "$work/doomed-events.status")" = 401 ] || fail "a revoked token read events"
 
 echo "7. an expired token is refused, and its stream ends when it expires"
+# Made here, so slow steps before cannot outlive it.
+brief=$(make_token brief read network 12)
+brief_made=$(date +%s)
 call brief-ok "$brief" session.list '{}'
 docker exec -d "$client" sh -c "curl -sSN -H 'Accept: text/event-stream' -H 'Authorization: Bearer $brief' \
   '$api/api/events' >/io/brief.sse 2>/io/brief.sse.err; echo \$? >/io/brief.sse.done"
-brief_open() { [ -s "$work/io/brief.sse" ]; }
-poll 5 "the brief token's stream did not open" brief_open
+poll 5 "the brief token's stream did not open" streaming brief
+[ ! -f "$work/io/brief.sse.done" ] || fail "the brief token's stream ended at once: $(cat "$work/io/brief.sse")"
 brief_done() { [ -f "$work/io/brief.sse.done" ]; }
 poll 20 "the brief token's stream outlived it" brief_done
 [ $(( $(date +%s) - brief_made )) -ge 11 ] || fail "the brief token's stream ended before the token expired"
@@ -280,6 +294,9 @@ logged alpha session.read forbidden
 logged alpha session.create forbidden
 logged reader session.send forbidden
 logged reader token.revoke not_found
+logged messenger session.send ok
+logged messenger session.create forbidden
+logged one session.read forbidden
 logged doomed events unauthenticated
 logged brief session.list ok
 logged brief events expired
