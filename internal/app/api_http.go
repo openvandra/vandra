@@ -176,8 +176,7 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 		fail(http.StatusInternalServerError, "internal", "the answer could not be encoded")
 		return
 	}
-	call.Outcome = "ok"
-	writeJSON(ctx, w, out)
+	call.Outcome = writeJSON(ctx, w, out)
 }
 
 // apiWriteTimeout bounds writing one answer: a reader that stops reading
@@ -187,21 +186,40 @@ var apiWriteTimeout = 30 * time.Second
 // writeJSON writes body, JSON, as the answer, within apiWriteTimeout: a
 // reader that stops reading does not hold the handler, nor its token's
 // slot, and the end of ctx (the token revoked, the call's time up) cuts
-// off a write under way.
-func writeJSON(ctx context.Context, w http.ResponseWriter, body []byte) {
-	writeAnswer(ctx, w, http.StatusOK, body)
+// off a write under way. It answers what came of it, as a call's record
+// says: "ok", or why the answer did not go.
+func writeJSON(ctx context.Context, w http.ResponseWriter, body []byte) string {
+	return writeAnswer(ctx, w, http.StatusOK, body)
 }
 
-// writeAnswer writes body, JSON, with status, as writeJSON says.
-func writeAnswer(ctx context.Context, w http.ResponseWriter, status int, body []byte) {
+// writeAnswer writes body, JSON, with status, as writeJSON says. A call
+// that ended before its answer was written is answered for why it ended,
+// in a short refusal written in a time of its own, never as status with
+// nothing after it.
+func writeAnswer(ctx context.Context, w http.ResponseWriter, status int, body []byte) string {
 	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "application/json")
+	if err := ctx.Err(); err != nil {
+		code, msg, status := "unauthenticated", "the call ended: its token was revoked", http.StatusUnauthorized
+		if errors.Is(err, context.DeadlineExceeded) {
+			code, msg, status = "timeout", "the call took too long", http.StatusGatewayTimeout
+		}
+		_ = rc.SetWriteDeadline(time.Now().Add(apiWriteTimeout))
+		refusal, _ := json.Marshal(map[string]string{"code": code, "message": msg})
+		w.WriteHeader(status)
+		_, _ = w.Write(append(refusal, '\n'))
+		return code
+	}
 	_ = rc.SetWriteDeadline(time.Now().Add(apiWriteTimeout))
 	defer context.AfterFunc(ctx, func() { _ = rc.SetWriteDeadline(time.Now()) })()
-	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if ctx.Err() == nil {
-		_, _ = w.Write(body)
+	if _, err := w.Write(body); err != nil {
+		return "cut_off"
 	}
+	if status != http.StatusOK {
+		return "refused"
+	}
+	return "ok"
 }
 
 // deterministic marshals a request the same each time, so a command sent
@@ -300,7 +318,7 @@ func apiError(ctx context.Context, w http.ResponseWriter, status int, code, msg 
 
 func writeRefusal(ctx context.Context, w http.ResponseWriter, status int, code, msg string) {
 	body, _ := json.Marshal(map[string]string{"code": code, "message": msg})
-	writeAnswer(ctx, w, status, append(body, '\n'))
+	_ = writeAnswer(ctx, w, status, append(body, '\n'))
 }
 
 // serveOpenAPI answers the API's OpenAPI document as far as token t's
@@ -311,5 +329,5 @@ func (a *App) serveOpenAPI(w http.ResponseWriter, r *http.Request, t *apppb.Toke
 		apiError(r.Context(), w, http.StatusInternalServerError, "internal", "the document could not be made")
 		return
 	}
-	writeJSON(r.Context(), w, doc)
+	_ = writeJSON(r.Context(), w, doc)
 }

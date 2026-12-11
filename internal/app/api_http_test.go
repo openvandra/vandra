@@ -563,3 +563,37 @@ func TestAStalledRefusalEnds(t *testing.T) {
 		t.Fatal("a stalled reader held a refusal's writer past the call's end")
 	}
 }
+
+// A call whose context ended before its answer was written is answered
+// for why it ended, and recorded so, never as an empty success.
+func TestAnAnswerAfterTheCallEndedSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		end    func() context.Context
+		status int
+		code   string
+	}{
+		{"revoked", func() context.Context {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			return ctx
+		}, http.StatusUnauthorized, "unauthenticated"},
+		{"timed out", func() context.Context {
+			ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+			t.Cleanup(cancel)
+			return ctx
+		}, http.StatusGatewayTimeout, "timeout"},
+	} {
+		w := httptest.NewRecorder()
+		outcome := writeJSON(c.end(), w, []byte(`{"secret":"answer"}`))
+		var got map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if w.Code != c.status || got["code"] != c.code || outcome != c.code {
+			t.Errorf("%s: %d %q, recorded %q; want %d %s", c.name, w.Code, w.Body, outcome, c.status, c.code)
+		}
+	}
+	w := httptest.NewRecorder()
+	if outcome := writeJSON(t.Context(), w, []byte(`{}`)); outcome != "ok" || w.Code != http.StatusOK {
+		t.Fatalf("a live call: %d, recorded %q", w.Code, outcome)
+	}
+}

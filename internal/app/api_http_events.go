@@ -71,13 +71,14 @@ func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token
 	defer done()
 	call.Outcome = "ok"
 	if !stream {
-		a.eventBatch(ctx, w, r, t, at)
+		call.Outcome = a.eventBatch(ctx, w, r, t, at)
 		return
 	}
 	a.eventStream(ctx, w, t, at)
 }
 
-func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Request, t *apppb.Token, at *state.FeedCursor) {
+// eventBatch answers a batch of events, and what came of it (writeJSON).
+func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Request, t *apppb.Token, at *state.FeedCursor) string {
 	limit := defaultEventBatch
 	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 {
 		limit = min(l, maxEventBatch)
@@ -86,7 +87,7 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 	if err != nil {
 		status, code, msg := apiFailure(err)
 		apiError(ctx, w, status, code, msg)
-		return
+		return code
 	}
 	var events []string
 	for _, entry := range b.Entries {
@@ -94,7 +95,7 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 			events = append(events, e.json)
 		}
 	}
-	writeJSON(ctx, w, fmt.Appendf(nil, `{"events":[%s],"cursor":%q,"reset":%t,"missed":%d}`,
+	return writeJSON(ctx, w, fmt.Appendf(nil, `{"events":[%s],"cursor":%q,"reset":%t,"missed":%d}`,
 		strings.Join(events, ","), feedCursorString(b.Cursor), b.Reset, b.Missed))
 }
 
