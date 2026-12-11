@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -154,4 +155,43 @@ func TestAFollowUntilIdleAnswersAsTheTurnEnds(t *testing.T) {
 	if a.got.GetRunning() || strings.Join(said, "|") != "user:hold|assistant:You said: hold" || time.Since(start) > 30*time.Second {
 		t.Fatalf("after %v: running %v, %q", time.Since(start), a.got.GetRunning(), said)
 	}
+}
+
+// A follow until idle whose wait ends while the turn still runs answers
+// what the turn wrote during the wait, not only what it had written when
+// the follow came.
+func TestAFollowUntilIdleThatRunsOutAnswersWhatTheWaitSaw(t *testing.T) {
+	f, c := newMessagingFixture(t)
+	f.send(sidB, "hold\nlive working on it\nhold")
+	b, _ := proto.Marshal(&apppb.FollowSession{Id: sidB, Until: "idle", Wait: 2})
+	answered := make(chan []byte, 1)
+	go func() {
+		out, err := f.app.followSession(f.ctx, keywire.Peer{}, b)
+		if err != nil {
+			t.Error(err)
+		}
+		answered <- out
+	}()
+	waiting := func() bool {
+		f.app.followWaits.mu.Lock()
+		defer f.app.followWaits.mu.Unlock()
+		return f.app.followWaits.n > 0
+	}
+	for !waiting() && f.ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	c.hold <- struct{}{} // past the first hold: it writes, and holds again
+	var got apppb.SessionFollowed
+	if err := proto.Unmarshal(<-answered, &got); err != nil {
+		t.Fatal(err)
+	}
+	close(c.hold)
+	var live []string
+	for _, turn := range got.GetLive() {
+		live = append(live, turn.GetText())
+	}
+	if !got.GetRunning() || !slices.Contains(live, "working on it") {
+		t.Fatalf("running %v, live %q", got.GetRunning(), live)
+	}
+	f.waitIdle(sidB)
 }

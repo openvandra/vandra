@@ -183,7 +183,9 @@ func (a *App) followOnce(ctx context.Context, id string, from followPlace, deadl
 		if ctx.Err() != nil {
 			return nil, false, ctx.Err()
 		}
-		return out, true, nil
+		// Read again, past the deadline, so as not to wait: what the
+		// session wrote during the wait is in the answer.
+		return nil, false, nil
 	}
 }
 

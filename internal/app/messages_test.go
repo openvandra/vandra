@@ -18,7 +18,8 @@ import (
 
 // caller is an agent that runs the first "call <tool> <json>" line of its
 // prompt and replies with what the tool returned; a "hold" line makes it
-// wait for release first. Otherwise it echoes the prompt.
+// wait for release first, a "live <text>" line writes text as it would a
+// reply being streamed. Otherwise it echoes the prompt.
 type caller struct {
 	*gate
 	hold chan struct{}
@@ -72,6 +73,12 @@ func (c *caller) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) e
 				return err
 			}
 			return errors.New("You've hit your limit")
+		}
+		if text, ok := strings.CutPrefix(l, "live "); ok {
+			item := &apppb.Item{Id: fmt.Sprint("l", n), Kind: &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: text}}}
+			if err := out.Live(Live{Item: item}); err != nil {
+				return err
+			}
 		}
 		if l == "break" {
 			return errors.New("the agent broke")
