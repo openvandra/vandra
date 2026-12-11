@@ -1580,9 +1580,9 @@ message CreateSession {
   // prompt, if set, is sent to the new session as its first message, which
   // starts its first turn; a session's agent must give one.
   string prompt = 17;
-  // node is the machine to start it on, by its name or its Node's URI:
-  // for a session's agent default this one, for a token the Node its
-  // scope names, else the one it calls.
+  // node is the machine to start it on, by its name, or for a token its
+  // id or URI too: for a session's agent default this one, for a token
+  // the Node its scope names, else the one it calls.
   string node = 18;
   // child, for a session's agent, keeps the new session under its own
   // (default true), where it can stop and change it.
@@ -1933,8 +1933,8 @@ message AnswerRequest {
   StartChoice start = 5 [(token_omit) = true];
   bool remember = 6 [(token_omit) = true];
   bool allow = 7 [(token_omit) = true];
-  // node, for a token, is the Node whose session asked, by its name or
-  // its URI: default the Node the token's scope names, else the one it
+  // node, for a token, is the Node whose session asked, by its name, id
+  // or URI: default the Node the token's scope names, else the one it
   // calls.
   string node = 8;
 }
@@ -2004,8 +2004,8 @@ message ListSessions {
 // and models, and its providers, with the models each agent runs through
 // them. Nothing of a provider's address, key or account.
 message ListAgents {
-  // node, for a token, is the Node whose agents to list, by its name or
-  // its URI: default the Node the token's scope names, else the one it
+  // node, for a token, is the Node whose agents to list, by its name, id
+  // or URI: default the Node the token's scope names, else the one it
   // calls.
   string node = 1;
 }

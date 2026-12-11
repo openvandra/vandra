@@ -57,7 +57,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "node": {
-                    "description": "node, for a token, is the Node whose agents to list, by its name or its URI: default the Node the token's scope names, else the one it calls.",
+                    "description": "node, for a token, is the Node whose agents to list, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
                     "type": "string"
                   }
                 },
@@ -961,7 +961,7 @@
                     "type": "string"
                   },
                   "node": {
-                    "description": "node, for a token, is the Node whose session asked, by its name or its URI: default the Node the token's scope names, else the one it calls.",
+                    "description": "node, for a token, is the Node whose session asked, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
                     "type": "string"
                   },
                   "optionId": {
@@ -1212,7 +1212,7 @@
     },
     "/api/session.create": {
       "post": {
-        "description": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer. node names the Node (by name or URI) for a token of the Network; else it is the token's Node.",
+        "description": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer. node names the Node (by name, id or URI) for a token of the Network; else it is the token's Node.",
         "operationId": "session_create",
         "requestBody": {
           "content": {
@@ -1241,7 +1241,7 @@
                     "type": "string"
                   },
                   "node": {
-                    "description": "node is the machine to start it on, by its name or its Node's URI: for a session's agent default this one, for a token the Node its scope names, else the one it calls.",
+                    "description": "node is the machine to start it on, by its name, or for a token its id or URI too: for a session's agent default this one, for a token the Node its scope names, else the one it calls.",
                     "type": "string"
                   },
                   "parent": {

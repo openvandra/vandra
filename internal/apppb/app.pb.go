@@ -9270,9 +9270,9 @@ type CreateSession struct {
 	// prompt, if set, is sent to the new session as its first message, which
 	// starts its first turn; a session's agent must give one.
 	Prompt string `protobuf:"bytes,17,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	// node is the machine to start it on, by its name or its Node's URI:
-	// for a session's agent default this one, for a token the Node its
-	// scope names, else the one it calls.
+	// node is the machine to start it on, by its name, or for a token its
+	// id or URI too: for a session's agent default this one, for a token
+	// the Node its scope names, else the one it calls.
 	Node string `protobuf:"bytes,18,opt,name=node,proto3" json:"node,omitempty"`
 	// child, for a session's agent, keeps the new session under its own
 	// (default true), where it can stop and change it.
@@ -11332,8 +11332,8 @@ type AnswerRequest struct {
 	Start    *StartChoice      `protobuf:"bytes,5,opt,name=start,proto3" json:"start,omitempty"`
 	Remember bool              `protobuf:"varint,6,opt,name=remember,proto3" json:"remember,omitempty"`
 	Allow    bool              `protobuf:"varint,7,opt,name=allow,proto3" json:"allow,omitempty"`
-	// node, for a token, is the Node whose session asked, by its name or
-	// its URI: default the Node the token's scope names, else the one it
+	// node, for a token, is the Node whose session asked, by its name, id
+	// or URI: default the Node the token's scope names, else the one it
 	// calls.
 	Node          string `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -11769,8 +11769,8 @@ func (x *ListSessions) GetQuery() string {
 // them. Nothing of a provider's address, key or account.
 type ListAgents struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// node, for a token, is the Node whose agents to list, by its name or
-	// its URI: default the Node the token's scope names, else the one it
+	// node, for a token, is the Node whose agents to list, by its name, id
+	// or URI: default the Node the token's scope names, else the one it
 	// calls.
 	Node          string `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
 	unknownFields protoimpl.UnknownFields

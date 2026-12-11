@@ -694,8 +694,8 @@ service Vandra {
         "Starts a new session of one of a Node's agents in a directory and "
         "sends it prompt, if given, as its first message; answers the new "
         "session's id and uri at once: call session_follow with until "
-        "\"idle\" to wait for its answer. node names the Node (by name or "
-        "URI) for a token of the Network; else it is the token's Node."
+        "\"idle\" to wait for its answer. node names the Node (by name, id "
+        "or URI) for a token of the Network; else it is the token's Node."
     };
   }
 

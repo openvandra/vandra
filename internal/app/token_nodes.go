@@ -42,8 +42,8 @@ func (a *App) scopeNode(scope *apppb.TokenScope) (keywire.NodeID, bool) {
 	return keywire.NodeID{}, false
 }
 
-// tokenNode is the Node a token's call names by name or URI, or else its
-// scope's Node, or else this one.
+// tokenNode is the Node a token's call names by name, id or URI, or else
+// its scope's Node, or else this one.
 func (a *App) tokenNode(scope *apppb.TokenScope, named string) (keywire.NodeID, error) {
 	if named != "" {
 		if strings.HasPrefix(named, "vandra:") {
@@ -54,13 +54,34 @@ func (a *App) tokenNode(scope *apppb.TokenScope, named string) (keywire.NodeID, 
 			_, self := a.self()
 			return self, nil
 		}
-		return a.nodeNamed(named)
+		n, err := a.nodeNamed(named)
+		// A Node is named too by its id, as its URIs carry it.
+		if id, ok := nodeOfID(named); err != nil && ok && a.inNetwork(id) {
+			return id, nil
+		}
+		return n, err
 	}
 	if n, ok := a.scopeNode(scope); ok {
 		return n, nil
 	}
 	_, self := a.self()
 	return self, nil
+}
+
+// inNetwork says whether node is this one or another of the Network.
+func (a *App) inNetwork(node keywire.NodeID) bool {
+	if a.isSelf(node) {
+		return true
+	}
+	if a.Nodes == nil {
+		return false
+	}
+	for _, o := range a.Nodes.Others() {
+		if o.ID == node {
+			return true
+		}
+	}
+	return false
 }
 
 // isSelf says whether node is this one.

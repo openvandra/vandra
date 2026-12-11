@@ -4538,9 +4538,9 @@ export type CreateSession = Message$1<"vandra.app.v1.CreateSession"> & {
   prompt: string;
 
   /**
-   * node is the machine to start it on, by its name or its Node's URI:
-   * for a session's agent default this one, for a token the Node its
-   * scope names, else the one it calls.
+   * node is the machine to start it on, by its name, or for a token its
+   * id or URI too: for a session's agent default this one, for a token
+   * the Node its scope names, else the one it calls.
    *
    * @generated from field: string node = 18;
    */
@@ -5624,8 +5624,8 @@ export type AnswerRequest = Message$1<"vandra.app.v1.AnswerRequest"> & {
   allow: boolean;
 
   /**
-   * node, for a token, is the Node whose session asked, by its name or
-   * its URI: default the Node the token's scope names, else the one it
+   * node, for a token, is the Node whose session asked, by its name, id
+   * or URI: default the Node the token's scope names, else the one it
    * calls.
    *
    * @generated from field: string node = 8;
@@ -5833,8 +5833,8 @@ export const ListSessionsSchema: GenMessage<ListSessions> = /*@__PURE__*/
  */
 export type ListAgents = Message$1<"vandra.app.v1.ListAgents"> & {
   /**
-   * node, for a token, is the Node whose agents to list, by its name or
-   * its URI: default the Node the token's scope names, else the one it
+   * node, for a token, is the Node whose agents to list, by its name, id
+   * or URI: default the Node the token's scope names, else the one it
    * calls.
    *
    * @generated from field: string node = 1;

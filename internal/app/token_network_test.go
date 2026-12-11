@@ -175,6 +175,12 @@ func TestATokensScopeAndLevelHoldAtEveryNode(t *testing.T) {
 	if code, _ := two.events(node, "&node=two"); code != http.StatusForbidden {
 		t.Fatalf("one's node token asked for two's events: %d", code)
 	}
+	// A Node is named by its id as well as its name.
+	_, oneID := one.app.self()
+	code, out = two.events(node, "&node="+uri.ID(oneID).String())
+	if code != 200 || len(out["events"].([]any)) == 0 {
+		t.Fatalf("one's events asked for by its id: %d %v", code, out)
+	}
 }
 
 func jsonPath(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }
