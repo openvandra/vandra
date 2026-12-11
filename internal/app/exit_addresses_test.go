@@ -27,7 +27,7 @@ func TestRedeemedExitRefreshesAddressesThroughRelay(t *testing.T) {
 	offer.Relays = []string{f.relayURL}
 	current.Store(offer)
 	replacement := httptest.NewServer(f.net)
-	defer replacement.Close()
+	t.Cleanup(replacement.Close)
 	caller, _, _, _ := newNodeFixtures(t, withBridges(t))
 	allowed := exitTestAddresses(t, append(append([]string{replacement.URL}, offer.Endpoints...), offer.Relays...)...)
 	if _, err := caller.app.addExit(caller.ctx, &apppb.AddExit{Offer: offer, InvitePrivate: f.private}, allowed); err != nil {
@@ -171,6 +171,7 @@ func TestExitNameFollowsLenderNotLabel(t *testing.T) {
 		if err := host.SetName(name); err != nil {
 			t.Fatal(err)
 		}
+		caller.app.closeExitConn(e.Id)
 		_, closeConn, err := caller.app.exitClient(ctx, e.Id)
 		if err != nil {
 			t.Fatal(err)

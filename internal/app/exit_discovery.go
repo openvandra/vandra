@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -231,22 +232,39 @@ func (a *App) refreshExitEngines(ctx context.Context, id string) error {
 	}
 	defer func() { <-slots }()
 	asked := time.Now()
-	cl, closeConn, err := a.exitClient(ctx, id)
 	var engines *apppb.Engines
-	if err == nil {
+	var err error
+	for attempt := range 2 {
+		lease, lerr := a.acquireExit(ctx, id)
+		if lerr != nil {
+			err = lerr
+			break
+		}
 		var b []byte
-		b, err = cl.Query(ctx, enginesQuery, nil)
+		b, err = lease.client.Query(ctx, enginesQuery, nil)
 		if err == nil {
-			a.renewExitShare(ctx, cl, e)
+			a.renewExitShare(ctx, lease.client, e)
+			lease.release()
+			listed := &apppb.Engines{}
+			if len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil {
+				err = invalid("invalid Exit engines")
+			}
+			if err == nil {
+				engines, err = checkExitEngines(listed, time.Now())
+			}
+			break
 		}
-		closeConn()
-		listed := &apppb.Engines{}
-		if err == nil && (len(b) > maxExitListing || proto.Unmarshal(b, listed) != nil) {
-			err = invalid("invalid Exit engines")
+		var failure *state.Failure
+		retryable := ctx.Err() == nil && (!errors.As(err, &failure) || failure.Code == "forbidden")
+		reused := lease.reused
+		if retryable {
+			lease.evict()
 		}
-		if err == nil {
-			engines, err = checkExitEngines(listed, time.Now())
+		lease.release()
+		if attempt == 0 && reused && retryable {
+			continue
 		}
+		break
 	}
 	a.recordExitGrantState(ctx, e, err)
 	if err != nil {

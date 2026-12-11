@@ -19,7 +19,7 @@ func exitUnavailable() error {
 // ConfigureExits loads the local preference before serving. A start flag
 // overrides it for this run without replacing the saved preference.
 func (a *App) ConfigureExits(ctx context.Context, enabled *bool) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		row := &apppb.ExitParticipation{}
 		b, ok, err := tx.Get(exitPreference, "node")
 		if err != nil {
@@ -39,6 +39,10 @@ func (a *App) ConfigureExits(ctx context.Context, enabled *bool) error {
 		a.exitHideErrors.Store(row.HideEngineErrors)
 		return putMessage(tx, exitParticipation, "node", row)
 	})
+	if err == nil && a.exitOff.Load() {
+		a.closeExitConns()
+	}
+	return err
 }
 
 type exitParticipationSetter struct{ a *App }
@@ -84,6 +88,9 @@ func (a *App) setExitParticipation(ctx context.Context, off bool) error {
 		}
 	}
 	a.exitMu.Unlock()
+	if off {
+		a.closeExitConns()
+	}
 	a.exitDiscovery.mu.Lock()
 	signal(a.exitDiscovery.wake)
 	a.exitDiscovery.mu.Unlock()

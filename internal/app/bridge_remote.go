@@ -52,14 +52,6 @@ func (a *App) remoteBridge(ctx context.Context, node keywire.NodeID, open *apppb
 func exchangeBridge(ctx context.Context, c *state.Client, redial func(context.Context) (*state.Client, func(), error),
 	open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
 	began := time.Now()
-	events := 0
-	// broke logs where the exchange with the answering Node broke, before
-	// fail tells the agent: the link, not the engine, as the agent sees
-	// either as "Server error mid-response".
-	broke := func(stage string, err error) error {
-		slog.Info("bridge link failed", linkAttrs(ctx, stage, events, time.Since(began), err)...)
-		return fail(err)
-	}
 	head, err := proto.Marshal(open)
 	if err != nil {
 		return err
@@ -71,7 +63,21 @@ func exchangeBridge(ctx context.Context, c *state.Client, redial func(context.Co
 			slog.Info("bridge link failed", linkAttrs(ctx, "open", 0, time.Since(began), err)...)
 			return send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the Node answering this bridge cannot be reached: "+err.Error()))
 		}
-		return broke("open", err)
+		slog.Info("bridge link failed", linkAttrs(ctx, "open", 0, time.Since(began), err)...)
+		return fail(err)
+	}
+	return exchangeBridgeChannel(ctx, ch, redial, open, turn, began, send, fail)
+}
+
+func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(context.Context) (*state.Client, func(), error),
+	open *apppb.EngineOpen, turn *apppb.BridgeTurn, began time.Time, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+	events := 0
+	// broke logs where the exchange with the answering Node broke, before
+	// fail tells the agent: the link, not the engine, as the agent sees
+	// either as "Server error mid-response".
+	broke := func(stage string, err error) error {
+		slog.Info("bridge link failed", linkAttrs(ctx, stage, events, time.Since(began), err)...)
+		return fail(err)
 	}
 	stop := true
 	var closers []func()

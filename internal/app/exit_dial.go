@@ -140,59 +140,11 @@ func loadExit(tx state.Tx, id string) (*apppb.Exit, error) {
 	return e, proto.Unmarshal(b, e)
 }
 func (a *App) exitClient(ctx context.Context, id string) (*state.Client, func(), error) {
-	ctx, finish, err := a.beginExitCall(ctx)
+	lease, err := a.acquireExit(ctx, id)
 	if err != nil {
 		return nil, nil, err
 	}
-	success := false
-	defer func() {
-		if !success {
-			finish()
-		}
-	}()
-	var e *apppb.Exit
-	var addresses []string
-	err = a.update(ctx, func(tx state.Tx) error {
-		var err error
-		e, err = loadExit(tx, id)
-		if err != nil {
-			return err
-		}
-		addresses, err = loadExitDialAddresses(tx, id)
-		return err
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	if e.Removed {
-		return nil, nil, forbidden()
-	}
-	kp, err := a.exitKey(id)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Every reconnect rebuilds this Node's policy; refreshed lender addresses
-	// never grant an exception. Locality is proved independently in dialExit.
-	_, err = exitDialContext(ctx, addresses)
-	if err != nil {
-		return nil, nil, err
-	}
-	c, via, err := dialExitVia(ctx, e.Host, kp, e.Share, nil, addresses)
-	if err != nil {
-		return nil, nil, err
-	}
-	a.noteExitVia(id, via)
-	cl, err := state.NewClient(c, state.ClientOptions{})
-	if err != nil {
-		_ = c.Close()
-		return nil, nil, err
-	}
-	a.refreshExitAddresses(ctx, cl, e)
-	refreshCtx, stopRefresh := context.WithCancel(ctx)
-	go a.exitAddressesLoop(refreshCtx, cl, e)
-	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
-	success = true
-	return cl, func() { stopRefresh(); stop(); _ = c.Close(); finish() }, nil
+	return lease.client, lease.release, nil
 }
 
 func refuseExitQueries(c *keywire.Conn) {

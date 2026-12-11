@@ -69,6 +69,7 @@ func (a *App) removeExit(ctx context.Context, id string) error {
 	})
 	if err == nil {
 		_ = os.Remove(a.exitKeyPath(id))
+		a.closeExitConn(id)
 	}
 	return err
 }

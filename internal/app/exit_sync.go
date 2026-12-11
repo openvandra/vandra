@@ -146,6 +146,7 @@ func (a *App) mergeExit(ctx context.Context, s *apppb.SharedExit) error {
 	})
 	if err == nil && s.Exit.Removed {
 		_ = os.Remove(a.exitKeyPath(s.Exit.Id))
+		a.closeExitConn(s.Exit.Id)
 	}
 	return err
 }

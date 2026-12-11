@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -50,23 +51,10 @@ func (a *App) answerThroughExit(ctx context.Context, exit string, open *apppb.En
 // waited on for a restart it shows no sign of.
 func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error, first, may bool) (again bool, _ error) {
 	retry := func() bool { return may && ctx.Err() == nil }
-	cl, closeConn, err := a.exitClient(ctx, exit)
+	head, err := proto.Marshal(open)
 	if err != nil {
-		var rejection *state.Rejection
-		turnedAway := errors.As(err, &rejection) && rejection.Code != "busy"
-		if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || turnedAway {
-			return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, err.Error()))
-		}
-		// Busy is an Exit restarting, which says so: waited on.
-		if (!first || rejection != nil) && retry() {
-			return true, nil
-		}
-		if rejection != nil {
-			return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
-		}
-		return false, send(exitOffline(err))
+		return false, err
 	}
-	defer closeConn()
 	var usage *apppb.BridgeUsage
 	defer func() { a.recordExitUsage(exit, usage) }()
 	sent := false
@@ -82,10 +70,13 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		}
 		return send(event)
 	}
-	redial := func(ctx context.Context) (*state.Client, func(), error) { return a.exitClient(ctx, exit) }
-	err = exchangeBridge(ctx, cl, redial, open, turn, counted, func(err error) error {
+	var last *exitLease
+	onFail := func(err error) error {
 		var failure *state.Failure
 		refused := errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused")
+		if last != nil && (failure == nil && ctx.Err() == nil || failure != nil && failure.Code == "forbidden") {
+			last.evict()
+		}
 		// A refusal or a malformed turn would be the same again.
 		final := refused || failure != nil && failure.Code == "invalid"
 		if !sent && !final && retry() {
@@ -112,7 +103,58 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED
 		}
 		return counted(bridgeEvent(kind, msg))
-	})
+	}
+	began := time.Now()
+	var lease *exitLease
+	var ch state.Channel
+	for attempt := range 2 {
+		lease, err = a.acquireExit(ctx, exit)
+		if err != nil {
+			var rejection *state.Rejection
+			turnedAway := errors.As(err, &rejection) && rejection.Code != "busy"
+			if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || turnedAway {
+				return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, err.Error()))
+			}
+			// Busy is an Exit restarting, which says so: waited on.
+			if (!first || rejection != nil) && retry() {
+				return true, nil
+			}
+			if rejection != nil {
+				return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
+			}
+			return false, send(exitOffline(err))
+		}
+		ch, err = openAnswer(ctx, lease.client, bridgeChannel, head)
+		if err == nil {
+			break
+		}
+		var failure *state.Failure
+		transportErr := !errors.As(err, &failure) && ctx.Err() == nil
+		if transportErr || failure != nil && failure.Code == "forbidden" {
+			lease.evict()
+		}
+		reused := lease.reused
+		lease.release()
+		if attempt == 0 && reused && transportErr {
+			// A pooled connection went stale before the channel opened; redial once.
+			continue
+		}
+		slog.Info("bridge link failed", linkAttrs(ctx, "open", 0, time.Since(began), err)...)
+		err = onFail(err)
+		return again && err == nil, err
+	}
+	defer lease.release()
+	last = lease
+	redial := func(ctx context.Context) (*state.Client, func(), error) {
+		last.evict()
+		next, err := a.acquireExit(ctx, exit)
+		if err != nil {
+			return nil, nil, err
+		}
+		last = next
+		return next.client, next.release, nil
+	}
+	err = exchangeBridgeChannel(ctx, ch, redial, open, turn, began, counted, onFail)
 	return again && err == nil, err
 }
 

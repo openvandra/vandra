@@ -387,6 +387,7 @@ type App struct {
 	exitHideErrors  atomic.Bool
 	exitFixed       bool
 	exitCalls       map[*exitCall]struct{}
+	exitPool        exitPool
 	afterExitRedeem func() error
 	ExitHost        ExitHost
 
@@ -941,9 +942,13 @@ func (a *App) Collections() []state.Collection {
 // interrupts running turns and waits for them. When ctx ends with
 // ErrDetached, turns whose agents carry on are left to the next Node.
 func (a *App) Run(ctx context.Context) error {
-	defer func() { a.closeOwned(context.Cause(ctx)) }()
+	defer func() {
+		a.closeOwned(context.Cause(ctx))
+		a.closeExitConns()
+	}()
 	defer a.turns.Wait()
 	defer a.terminals.shutdown()
+	defer a.closeExitConns()
 	if err := a.resetShareGuests(ctx); err != nil {
 		return err
 	}
