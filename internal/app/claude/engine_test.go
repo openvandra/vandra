@@ -90,6 +90,8 @@ func fakeEngine() {
 	// each request to the model is logged whole, for tests to compare.
 	var history []string
 	messages, calls := 0, 0
+	pendingTool := false
+	var steered []string
 	// Its entries are as Claude Code writes them, of the fields a record
 	// given back is taken with: each message's text in one text block.
 	type text struct {
@@ -189,12 +191,18 @@ func fakeEngine() {
 			emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": f.RequestID, "response": map[string]any{}}})
 		case "control_response":
 			// The requester's result: say it and end the turn.
+			pendingTool = false
 			text := ""
 			if c := f.Response.Response.MCP.Result.Content; len(c) != 0 {
 				text = c[0].Text
 			}
 			record("result: " + text)
-			answer("got "+text, "end_turn", "")
+			reply := "got " + text
+			if len(steered) != 0 {
+				reply += " | steer: " + strings.Join(steered, "; ")
+				steered = nil
+			}
+			answer(reply, "end_turn", "")
 			emit(map[string]any{"type": "result", "subtype": "success", "modelUsage": map[string]any{"claude-fake": map[string]any{"contextWindow": fakeWindow}}})
 		case "user":
 			messages++
@@ -202,9 +210,15 @@ func fakeEngine() {
 			for _, c := range f.Message.Content {
 				text += c.Text
 			}
+			if pendingTool {
+				record("steer: " + text)
+				steered = append(steered, text)
+				continue
+			}
 			record("user: " + text)
 			if strings.Contains(text, "use the tool") {
 				calls++
+				pendingTool = true
 				id := fmt.Sprintf("toolu_%d_%d", messages, calls)
 				answer("calling", "tool_use", id)
 				emit(map[string]any{"type": "control_request", "request_id": "mcp" + id, "request": map[string]any{

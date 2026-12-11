@@ -67,23 +67,28 @@ func imageBlock(img *apppb.BridgeImage) map[string]any {
 	}}
 }
 
-// give hands Claude Code the request's input.
+// give hands Claude Code the request's input. When user parts arrive beside
+// tool results (such as mid-turn steering), send them as a user frame before
+// delivering the parked tool answers so Claude Code queues them outside
+// tool_result rather than folding them into untrusted tool output.
 func (r *run) give(in bridgeconv.Input) error {
+	if len(in.Message) != 0 {
+		content := make([]any, 0, len(in.Message))
+		for _, part := range in.Message {
+			if part.Image != nil {
+				content = append(content, imageBlock(part.Image))
+			} else {
+				content = append(content, map[string]any{"type": "text", "text": part.Text})
+			}
+		}
+		if err := r.send(content); err != nil {
+			return err
+		}
+	}
 	for id, a := range in.Answers {
 		r.parking.Deliver(id, a)
 	}
-	if in.Message == nil {
-		return nil
-	}
-	content := make([]any, 0, len(in.Message))
-	for _, part := range in.Message {
-		if part.Image != nil {
-			content = append(content, imageBlock(part.Image))
-		} else {
-			content = append(content, map[string]any{"type": "text", "text": part.Text})
-		}
-	}
-	return r.send(content)
+	return nil
 }
 
 // send gives Claude Code a message from the user.

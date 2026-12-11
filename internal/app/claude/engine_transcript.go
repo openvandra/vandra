@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -47,8 +46,7 @@ func transcript(t transcriptOf) []byte {
 	var said []any
 	var user []any
 	var results []*resultEntry
-	var extra []string
-	var images []*apppb.BridgeImage
+	var beside []any
 	var calls []string
 	historyHash := sha256.New()
 	var anchor string
@@ -82,20 +80,20 @@ func transcript(t transcriptOf) []byte {
 			said = nil
 		case len(results) != 0:
 			// Live MCP results follow call order, regardless of the order
-			// the requester returned them in. Beside-result input belongs
-			// to the last call too (as bridgeconv gives the live run).
+			// the requester returned them in. User text or images sent
+			// beside them stay sibling blocks outside tool_result so the
+			// model does not mistake user steering for untrusted tool output.
 			order := make(map[string]int, len(calls))
 			for i, id := range calls {
 				order[id] = i
 			}
 			slices.SortStableFunc(results, func(a, b *resultEntry) int { return order[a.res.GetCallId()] - order[b.res.GetCallId()] })
-			last := results[len(results)-1]
-			last.extra, last.images = extra, images
-			extra, images = nil, nil
-			content := make([]any, len(results))
-			for i, r := range results {
-				content[i] = r.block()
+			content := make([]any, 0, len(results)+len(beside))
+			for _, r := range results {
+				content = append(content, r.block())
 			}
+			content = append(content, beside...)
+			beside = nil
 			w.entry("user", map[string]any{}, userMessage{Role: "user", Content: content})
 			results = nil
 		case len(user) != 0:
@@ -119,9 +117,7 @@ func transcript(t transcriptOf) []byte {
 		switch k := it.GetKind().(type) {
 		case *apppb.BridgeItem_User:
 			if len(results) != 0 {
-				// Said beside the results: read with the last of them, as a
-				// run waiting on them is given it.
-				extra = append(extra, k.User)
+				beside = append(beside, textBlock{Text: k.User, Type: "text"})
 				continue
 			}
 			if len(user) == 0 {
@@ -130,7 +126,7 @@ func transcript(t transcriptOf) []byte {
 			user = append(user, textBlock{Text: k.User, Type: "text"})
 		case *apppb.BridgeItem_Image:
 			if len(results) != 0 {
-				images = append(images, k.Image)
+				beside = append(beside, imagePart(k.Image))
 				continue
 			}
 			if len(user) == 0 {
@@ -224,24 +220,19 @@ func imagePart(img *apppb.BridgeImage) imageBlockOf {
 	return imageBlockOf{Type: "image", Source: imageSource{Type: "base64", MediaType: img.GetMediaType(), Data: img.GetData()}}
 }
 
-// resultEntry is a tool's result, with what the requester said beside it.
+// resultEntry is a tool's result.
 type resultEntry struct {
-	res    *apppb.BridgeToolResult
-	extra  []string
-	images []*apppb.BridgeImage
+	res *apppb.BridgeToolResult
 }
 
 // block is the result as Claude Code has its model read an MCP tool's.
 func (r *resultEntry) block() resultBlockOf {
 	text := r.res.GetText()
-	if len(r.extra) != 0 {
-		text += "\n\n" + strings.Join(r.extra, "\n\n")
-	}
 	content := []any{}
-	if text != "" || len(r.res.GetImages())+len(r.images) == 0 {
+	if text != "" || len(r.res.GetImages()) == 0 {
 		content = append(content, saidText{Type: "text", Text: text})
 	}
-	for _, img := range append(append([]*apppb.BridgeImage{}, r.res.GetImages()...), r.images...) {
+	for _, img := range r.res.GetImages() {
 		content = append(content, imagePart(img))
 	}
 	return resultBlockOf{ToolUseID: r.res.GetCallId(), Type: "tool_result", Content: content, IsError: r.res.GetError()}

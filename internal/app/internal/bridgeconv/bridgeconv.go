@@ -48,11 +48,34 @@ type Answer struct {
 	Failed bool
 }
 
-// Input is what a request gives a run: a message from the user, or answers
-// to the calls it waits on.
+// Input is what a request gives a run: a message from the user, answers to
+// the calls it waits on, or both when user input arrives beside tool results.
 type Input struct {
 	Message []Part
 	Answers map[string]Answer
+}
+
+// FoldMessageIntoAnswers appends any Message parts to the last pending tool
+// answer, for engines that cannot take a user message alongside parked calls.
+func (in *Input) FoldMessageIntoAnswers(pending []string) {
+	if len(in.Answers) == 0 || len(in.Message) == 0 || len(pending) == 0 {
+		return
+	}
+	last := pending[len(pending)-1]
+	a := in.Answers[last]
+	var extra []string
+	for _, part := range in.Message {
+		if part.Image != nil {
+			a.Images = append(a.Images, part.Image)
+		} else if part.Text != "" {
+			extra = append(extra, part.Text)
+		}
+	}
+	if len(extra) != 0 {
+		a.Text += "\n\n" + strings.Join(extra, "\n\n")
+	}
+	in.Answers[last] = a
+	in.Message = nil
 }
 
 // Conversation is what a run has been given and said, as far as the
@@ -244,8 +267,6 @@ func (c *Conversation) FollowReason(turn *apppb.BridgeTurn) (Input, string) {
 		return Input{}, "no_input"
 	}
 	var in Input
-	var extra []string
-	var images []*apppb.BridgeImage
 	for _, it := range tail {
 		switch k := it.GetKind().(type) {
 		case *apppb.BridgeItem_Result:
@@ -254,10 +275,8 @@ func (c *Conversation) FollowReason(turn *apppb.BridgeTurn) (Input, string) {
 			}
 			in.Answers[k.Result.GetCallId()] = answer(k.Result)
 		case *apppb.BridgeItem_User:
-			extra = append(extra, k.User)
 			in.Message = append(in.Message, Part{Text: k.User})
 		case *apppb.BridgeItem_Image:
-			images = append(images, k.Image)
 			in.Message = append(in.Message, Part{Image: k.Image})
 		}
 	}
@@ -275,18 +294,6 @@ func (c *Conversation) FollowReason(turn *apppb.BridgeTurn) (Input, string) {
 			return Input{}, "results_changed"
 		}
 	}
-	if len(extra) != 0 || len(images) != 0 {
-		// Said beside the results, as Claude Code adds reminders: read with
-		// the last of them.
-		last := c.pending[len(c.pending)-1]
-		a := in.Answers[last]
-		if len(extra) != 0 {
-			a.Text += "\n\n" + strings.Join(extra, "\n\n")
-		}
-		a.Images = append(a.Images, images...)
-		in.Answers[last] = a
-	}
-	in.Message = nil
 	return in, ""
 }
 

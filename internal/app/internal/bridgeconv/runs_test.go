@@ -127,3 +127,41 @@ func TestStartSaysWhyTheConversationsOwnRunIsGone(t *testing.T) {
 		t.Fatalf("start line: %s", line)
 	}
 }
+
+func TestFollowReasonKeepsUserSteeringSeparateFromToolAnswers(t *testing.T) {
+	u := func(s string) *apppb.BridgeItem { return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}} }
+	call := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Call{Call: &apppb.BridgeToolCall{Id: "call_1", Name: "Bash", Arguments: `{"command":"ls"}`}}}
+	res := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: "call_1", Text: "stdout line"}}}
+	img := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Image{Image: &apppb.BridgeImage{MediaType: "image/png", Data: []byte("png")}}}
+
+	var c Conversation
+	t1 := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("start")}}
+	c.Served(t1, []string{"call_1"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+
+	t2 := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{u("start"), call, res, u("user mid-turn steer"), img}}
+	in, reason := c.FollowReason(t2)
+	if reason != "" {
+		t.Fatalf("FollowReason = %q, want empty", reason)
+	}
+	if got := in.Answers["call_1"].Text; got != "stdout line" {
+		t.Fatalf("tool answer contaminated: %q", got)
+	}
+	if len(in.Answers["call_1"].Images) != 0 {
+		t.Fatalf("tool answer gained trailing images: %d", len(in.Answers["call_1"].Images))
+	}
+	if len(in.Message) != 2 || in.Message[0].Text != "user mid-turn steer" || in.Message[1].Image == nil {
+		t.Fatalf("Message = %+v, want [text, image]", in.Message)
+	}
+
+	// Engines that cannot steer beside parked calls can fold explicitly.
+	in.FoldMessageIntoAnswers(c.Pending())
+	if in.Message != nil {
+		t.Fatalf("Message not cleared after fold: %+v", in.Message)
+	}
+	if got := in.Answers["call_1"].Text; got != "stdout line\n\nuser mid-turn steer" {
+		t.Fatalf("folded text = %q", got)
+	}
+	if len(in.Answers["call_1"].Images) != 1 {
+		t.Fatalf("folded images = %d, want 1", len(in.Answers["call_1"].Images))
+	}
+}

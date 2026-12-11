@@ -95,7 +95,11 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 			// recorded after them, as a live run would have, before Claude
 			// Code resumes and takes the calls for interrupted.
 			data = appendResults(data, r.claude, r.work, r.conv.Pending(), input.Answers)
-			input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
+			if len(input.Message) == 0 {
+				input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
+			} else {
+				input.Answers = nil
+			}
 		}
 		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
@@ -109,7 +113,11 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 			ans := input.Answers[id]
 			history = append(history, &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: id, Text: ans.Text, Images: ans.Images, Error: ans.Failed}}})
 		}
-		input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
+		if len(input.Message) == 0 {
+			input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
+		} else {
+			input.Answers = nil
+		}
 	}
 	if resumed && !native {
 		o, err := a.openingFor(ctx, p, turn, model, root)

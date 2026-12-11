@@ -215,6 +215,7 @@ func engineTools(tools []*apppb.BridgeTool) ([]any, map[string]string, error) {
 }
 
 func (r *run) give(ctx context.Context, in bridgeconv.Input) error {
+	in.FoldMessageIntoAnswers(r.conv.Pending())
 	for id, a := range in.Answers {
 		r.parking.Deliver(id, a)
 	}
