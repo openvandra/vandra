@@ -101,10 +101,25 @@ func TestTokenCreateRefusesWhatItCannotKeep(t *testing.T) {
 	}
 	f.must("token.create", base())
 	f.reject("invalid", "token.create", base())
-	for i := 1; i < maxTokens; i++ {
-		m := base()
-		m.Id = hex.EncodeToString([]byte{0, 0, 0, 0, 0, 0, byte(i >> 8), byte(i)})
-		f.must("token.create", m)
+	// The rest up to the bound are kept at once, as token.create keeps
+	// each: made one call at a time they took seconds under load.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		ids := []string{base().GetId()}
+		for i := 1; i < maxTokens; i++ {
+			id := hex.EncodeToString([]byte{0, 0, 0, 0, 0, 0, byte(i >> 8), byte(i)})
+			kept := &apppb.Token{Id: id, Name: "ci", Scope: networkScope(), Level: apppb.TokenLevel_TOKEN_LEVEL_READ,
+				CreatedMs: time.Now().UnixMilli(), ExpiresMs: time.Now().Add(time.Hour).UnixMilli()}
+			if err := tx.Put(tokenHashes, id, h[:]); err != nil {
+				return err
+			}
+			if err := putMessage(tx, tokens, id, kept); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return saveIDs(tx, tokens, ids)
+	}); err != nil {
+		t.Fatal(err)
 	}
 	m := base()
 	m.Id = "ffffffffffffffff"
