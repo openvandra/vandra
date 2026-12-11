@@ -38,7 +38,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	// is: what it does not reach neither takes its place nor is counted.
 	reaches := func(*apppb.Session) bool { return true }
 	if t, ok := tokenFrom(ctx, peer); ok {
-		reaches = func(s *apppb.Session) bool { return scopeReaches(t.GetScope(), s) }
+		reaches = func(s *apppb.Session) bool { return l.a.scopeReaches(t.GetScope(), s) }
 	}
 	var all []changed
 	var after uint64
@@ -57,6 +57,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 				Id: s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(),
 				State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
 				Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
+				Uri: l.a.sessionURI(s.GetId()), ActiveMs: max(s.GetCreatedMs(), s.GetActiveMs(), s.GetStoppedMs()),
 			}})
 		}
 		// Kept to the latest as the pages go by, one more than the limit to

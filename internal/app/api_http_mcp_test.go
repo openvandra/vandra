@@ -71,7 +71,7 @@ func TestMCPToolsAreTheTokensAndCallsAreTheAPIs(t *testing.T) {
 	f := newFixture(t)
 	proj, in := f.tempProject()
 	_, out := f.tempProject()
-	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: proj}}, time.Hour)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: proj}}}, time.Hour)
 
 	w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"protocolVersion":"2025-06-18"`) || w.Header().Get("Mcp-Session-Id") != "" {
@@ -140,7 +140,8 @@ func TestMCPToolSchemasKeepToWhatATokenSets(t *testing.T) {
 	for _, tool := range list.Result.Tools {
 		props[tool.Name] = tool.InputSchema.Properties
 	}
-	if props["session_send"]["sentId"] != nil || props["session_create"]["parent"] == nil || props["session_update"]["permissionRevision"] == nil {
+	if props["session_send"]["sentId"] != nil || props["session_create"]["parent"] == nil || props["session_update"]["permissionRevision"] == nil ||
+		props["session_create"]["node"] == nil {
 		t.Fatalf("schemas: send %v, create %v, update %v", props["session_send"], props["session_create"], props["session_update"])
 	}
 	w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"session_send","arguments":{"session":"`+in+`","text":"hi","sentId":"bbbbbbbbbbbbbbbbbbbbbbbbba"}}}`)

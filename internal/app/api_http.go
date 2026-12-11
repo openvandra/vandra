@@ -233,26 +233,9 @@ var errTokenRevoked = errors.New("the token was revoked")
 // again under its key is known for the same.
 var deterministic = proto.MarshalOptions{Deterministic: true}
 
-// callAsToken makes m's request, payload, for t: on node, which may only
-// be read through this Node, as this Node; else on this Node as the
+// callAsToken makes m's request, payload, for t on this Node, as the
 // token, authorized again, its commands kept by id.
-func (a *App) callAsToken(ctx context.Context, t *apppb.Token, m *api.Method, node keywire.NodeID, id [16]byte, payload []byte) ([]byte, error) {
-	if node != (keywire.NodeID{}) {
-		if err := a.authorizeTokenLevel(ctx, t, m); err != nil {
-			return nil, err
-		}
-		if a.Nodes == nil {
-			return nil, &state.Rejection{Code: "unavailable", Message: "this Node reaches no other"}
-		}
-		cl, err := a.Nodes.Client(ctx, node)
-		if err != nil {
-			return nil, &state.Rejection{Code: "unavailable", Message: "the session's Node cannot be reached"}
-		}
-		if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
-			return cl.CommandResult(ctx, id, m.Name, payload)
-		}
-		return cl.Query(ctx, m.Name, payload)
-	}
+func (a *App) callAsToken(ctx context.Context, t *apppb.Token, m *api.Method, id [16]byte, payload []byte) ([]byte, error) {
 	kind := state.KindQuery
 	if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
 		kind = state.KindCommand
@@ -302,7 +285,6 @@ func apiFailure(err error) (int, string, string) {
 var apiStatus = map[string]int{
 	"unauthenticated": http.StatusUnauthorized,
 	"forbidden":       http.StatusForbidden,
-	"not_local":       http.StatusForbidden,
 	"invalid":         http.StatusBadRequest,
 	"not_found":       http.StatusNotFound,
 	"conflict":        http.StatusConflict,

@@ -36,6 +36,12 @@ message Event {
   EventActor actor = 6;
   // cause is the URI of the event that led to this one, when one did.
   string cause = 7;
+  // node is, for a token, the URI of the Node whose feed holds it: its
+  // session's URI is node + "/sessions/" + session.
+  string node = 9;
+  // cwd is, for an event of a session in a project, its directory: with
+  // project, what a project's token reaches it by.
+  string cwd = 40;
   oneof payload {
     SessionCreated session_created = 10;
     SessionArchived session_archived = 11;

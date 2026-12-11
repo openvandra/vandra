@@ -16,7 +16,7 @@
       "Error": {
         "properties": {
           "code": {
-            "description": "What went wrong, for a program: unauthenticated, forbidden, not_local, invalid, not_found, conflict, busy, too_large, timeout, unavailable, insecure, internal, or a method's own refusal.",
+            "description": "What went wrong, for a program: unauthenticated, forbidden, invalid, not_found, conflict, busy, too_large, timeout, unavailable, insecure, internal, or a method's own refusal.",
             "type": "string"
           },
           "message": {
@@ -55,7 +55,12 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
-                "properties": {},
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose agents to list, by its name or its URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  }
+                },
                 "type": "object"
               }
             }
@@ -367,6 +372,9 @@
                           "cause": {
                             "type": "string"
                           },
+                          "cwd": {
+                            "type": "string"
+                          },
                           "deviceRenamed": {
                             "additionalProperties": false,
                             "properties": {
@@ -436,6 +444,9 @@
                               }
                             },
                             "type": "object"
+                          },
+                          "node": {
+                            "type": "string"
                           },
                           "nodeUpdated": {
                             "additionalProperties": false,
@@ -949,6 +960,10 @@
                     "description": "message, with a permission refused, tells the agent why.",
                     "type": "string"
                   },
+                  "node": {
+                    "description": "node, for a token, is the Node whose session asked, by its name or its URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  },
                   "optionId": {
                     "description": "option_id is the id of the permission's option chosen.",
                     "type": "string"
@@ -1032,7 +1047,7 @@
     },
     "/api/session.create": {
       "post": {
-        "description": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer.",
+        "description": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer. node names the Node (by name or URI) for a token of the Network; else it is the token's Node.",
         "operationId": "session_create",
         "requestBody": {
           "content": {
@@ -1058,6 +1073,10 @@
                   },
                   "model": {
                     "description": "model is the agent's id of the model to run; empty means the agent's default.",
+                    "type": "string"
+                  },
+                  "node": {
+                    "description": "node is the machine to start it on, by its name or its Node's URI: for a session's agent default this one, for a token the Node its scope names, else the one it calls.",
                     "type": "string"
                   },
                   "parent": {
@@ -1111,7 +1130,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer.",
+        "summary": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer.",
         "x-vandra-level": "control"
       }
     },
@@ -1248,7 +1267,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd).",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd); unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -1282,6 +1301,11 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "activeMs": {
+                            "description": "active_ms is when it last started or stopped a turn, or else was made: what a token's list of several Nodes is ordered by.",
+                            "format": "int64",
+                            "type": "string"
+                          },
                           "agent": {
                             "type": "string"
                           },
@@ -1323,9 +1347,20 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "uri": {
+                            "description": "uri is the session's vandra: URI.",
+                            "type": "string"
                           }
                         },
                         "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "description": "unreachable names, for a token, the Nodes its scope reaches that did not answer: their sessions are not listed.",
+                      "items": {
+                        "type": "string"
                       },
                       "type": "array"
                     }
@@ -1340,7 +1375,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd).",
+        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd); unreachable names the Nodes that did not answer.",
         "x-vandra-level": "read"
       }
     },
@@ -1442,7 +1477,7 @@
     },
     "/api/session.search": {
       "post": {
-        "description": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), the session of this Node that continues it (session and uri, to read it with session.read) if one does, how many of its messages match, and its latest mention with the text around it.",
+        "description": "Searches the text of the sessions of every Node the token reaches, past ones their agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), the session that continues it (uri, to read it with session.read) if one does, how many of its messages match, and its latest mention with the text around it; unreachable names the Nodes that did not answer.",
         "operationId": "session_search",
         "requestBody": {
           "content": {
@@ -1523,8 +1558,15 @@
                       "type": "array"
                     },
                     "partial": {
-                      "description": "partial says the Node has not yet read everything to search.",
+                      "description": "partial says a Node has not yet read everything to search.",
                       "type": "boolean"
+                    },
+                    "unreachable": {
+                      "description": "unreachable names, for a token, the Nodes its scope reaches that did not answer: their sessions are not searched.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "type": "object"
@@ -1537,7 +1579,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), the session of this Node that continues it (session and uri, to read it with session.read) if one does, how many of its messages match, and its latest mention with the text around it.",
+        "summary": "Searches the text of the sessions of every Node the token reaches, past ones their agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), the session that continues it (uri, to read it with session.read) if one does, how many of its messages match, and its latest mention with the text around it; unreachable names the Nodes that did not answer.",
         "x-vandra-level": "read"
       }
     },

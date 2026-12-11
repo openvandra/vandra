@@ -1,5 +1,7 @@
+import { create } from "@bufbuild/protobuf";
+import { TokenSchema } from "@vandra/app";
 import { expect, test } from "vitest";
-import { scopeOf, tokenExpiry, tokenScope } from "./accessTokens.ts";
+import { mergeTokens, scopeOf, tokenExpiry, tokenScope } from "./accessTokens.ts";
 
 test("a token always ends, within a year", () => {
   const now = 1_000_000;
@@ -14,6 +16,21 @@ test("a project or session scope needs what it names", () => {
   expect(scopeOf(tokenScope("project", "/home/a/p")!)).toEqual({
     kind: "project",
     target: "/home/a/p",
+    node: "",
   });
-  expect(scopeOf(tokenScope("network", "ignored")!)).toEqual({ kind: "network", target: "" });
+  expect(scopeOf(tokenScope("network", "ignored")!)).toEqual({
+    kind: "network",
+    target: "",
+    node: "",
+  });
+});
+
+test("each machine's copy of a token is listed once, with its latest use", () => {
+  const token = (id: string, created: number, used: number) =>
+    create(TokenSchema, { id, createdMs: BigInt(created), lastUsedMs: BigInt(used) });
+  const merged = mergeTokens([[token("a", 1, 5), token("b", 2, 0)], [token("a", 1, 9)], []]);
+  expect(merged.map((t) => [t.id, t.lastUsedMs])).toEqual([
+    ["b", 0n],
+    ["a", 9n],
+  ]);
 });

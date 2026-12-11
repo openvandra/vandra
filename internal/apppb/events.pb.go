@@ -306,6 +306,12 @@ type Event struct {
 	Actor   *EventActor `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
 	// cause is the URI of the event that led to this one, when one did.
 	Cause string `protobuf:"bytes,7,opt,name=cause,proto3" json:"cause,omitempty"`
+	// node is, for a token, the URI of the Node whose feed holds it: its
+	// session's URI is node + "/sessions/" + session.
+	Node string `protobuf:"bytes,9,opt,name=node,proto3" json:"node,omitempty"`
+	// cwd is, for an event of a session in a project, its directory: with
+	// project, what a project's token reaches it by.
+	Cwd string `protobuf:"bytes,40,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	// Types that are valid to be assigned to Payload:
 	//
 	//	*Event_SessionCreated
@@ -415,6 +421,20 @@ func (x *Event) GetActor() *EventActor {
 func (x *Event) GetCause() string {
 	if x != nil {
 		return x.Cause
+	}
+	return ""
+}
+
+func (x *Event) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *Event) GetCwd() string {
+	if x != nil {
+		return x.Cwd
 	}
 	return ""
 }
@@ -2026,7 +2046,7 @@ var File_vandra_app_v1_events_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/events.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x17vandra/app/v1/app.proto\"\x92\r\n" +
+	"\x1avandra/app/v1/events.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x17vandra/app/v1/app.proto\"\xb8\r\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x12\n" +
@@ -2035,7 +2055,9 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\asession\x18\b \x01(\tR\asession\x12\x18\n" +
 	"\aproject\x18\x05 \x01(\tR\aproject\x12/\n" +
 	"\x05actor\x18\x06 \x01(\v2\x19.vandra.app.v1.EventActorR\x05actor\x12\x14\n" +
-	"\x05cause\x18\a \x01(\tR\x05cause\x12H\n" +
+	"\x05cause\x18\a \x01(\tR\x05cause\x12\x12\n" +
+	"\x04node\x18\t \x01(\tR\x04node\x12\x10\n" +
+	"\x03cwd\x18( \x01(\tR\x03cwd\x12H\n" +
 	"\x0fsession_created\x18\n" +
 	" \x01(\v2\x1d.vandra.app.v1.SessionCreatedH\x00R\x0esessionCreated\x12K\n" +
 	"\x10session_archived\x18\v \x01(\v2\x1e.vandra.app.v1.SessionArchivedH\x00R\x0fsessionArchived\x12H\n" +

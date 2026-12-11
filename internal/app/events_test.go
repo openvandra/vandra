@@ -119,29 +119,23 @@ func TestReaderBehindTheFeedIsTold(t *testing.T) {
 	}
 }
 
-// Only member devices may read the feed: not guests, and not other
-// Nodes, which are refused over the wire.
-func TestOnlyMembersReadEvents(t *testing.T) {
-	for role, want := range map[keywire.Role]bool{keywire.RoleMember: true, keywire.RoleGuest: false, keywire.RoleOwner: false} {
+// Member devices read the feed, and the Network's other Nodes, for the
+// tokens presented there; guests do not.
+func TestMembersAndNodesReadEvents(t *testing.T) {
+	for role, want := range map[keywire.Role]bool{keywire.RoleMember: true, keywire.RoleGuest: false, keywire.RoleOwner: true} {
 		if got := eventVisible(keywire.Peer{Role: role}, eventsFeed, state.FeedEntry{}); got != want {
 			t.Errorf("role %v sees events: %v", role, got)
 		}
 	}
 	one, two, oneNodes, _ := newNodeFixtures(t)
-	two.must("session.update", &apppb.UpdateSession{SessionId: sidA, Title: proto.String("seen?")})
+	two.must("session.update", &apppb.UpdateSession{SessionId: sidB, Title: proto.String("seen?")})
 	cl, err := oneNodes.Client(one.ctx, oneNodes.other.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.ReadFeed(one.ctx, eventsFeed, nil, 16); err == nil {
-		t.Fatal("another Node read the events")
-	}
-	sub, err := cl.SubscribeFeed(one.ctx, eventsFeed, nil)
-	if err == nil {
-		defer func() { _ = sub.Close() }()
-		if b, err := sub.Next(one.ctx); err == nil {
-			t.Fatalf("another Node followed the events: %v", b)
-		}
+	b, err := cl.ReadFeed(one.ctx, eventsFeed, nil, 500)
+	if err != nil || len(b.Entries) == 0 {
+		t.Fatalf("another Node of the Network read no events: %v %v", b, err)
 	}
 }
 

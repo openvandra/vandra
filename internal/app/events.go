@@ -37,9 +37,10 @@ func (a *App) Feeds() []state.Feed {
 // eventVisible says whether peer may see e: the one place events are
 // filtered for their reader. A member device reads every event, as it
 // reads every session, and every token call; a session of the Node reads
-// them all locally, a token through the HTTP API, which filters them.
+// them all locally, a token through the HTTP API, which filters them, at
+// this Node or at another of the Network, which reads them so.
 func eventVisible(peer keywire.Peer, _ string, _ state.FeedEntry) bool {
-	return peer.Role == keywire.RoleMember
+	return peer.Role == keywire.RoleMember || peer.Role == keywire.RoleOwner
 }
 
 // emit appends e to the log, in tx, the transaction of the change it
@@ -121,7 +122,11 @@ func eventType(e *apppb.Event) string {
 
 // sessionEvent is an event of session s.
 func sessionEvent(s *apppb.Session) *apppb.Event {
-	return &apppb.Event{Session: s.GetId(), Project: sessionProject(s)}
+	e := &apppb.Event{Session: s.GetId(), Project: sessionProject(s)}
+	if !s.GetScratch() {
+		e.Cwd = s.GetCwd()
+	}
+	return e
 }
 
 // sessionProject is the directory of s's project, as clients group it.

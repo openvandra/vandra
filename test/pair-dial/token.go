@@ -61,7 +61,7 @@ func parseScope(s string) (*apppb.TokenScope, error) {
 	case "node":
 		return &apppb.TokenScope{Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{}}}, nil
 	case "project":
-		return &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: target}}, nil
+		return &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: target}}}, nil
 	case "session":
 		return &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: target}}, nil
 	}

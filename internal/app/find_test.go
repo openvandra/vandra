@@ -336,7 +336,7 @@ func TestASearchHitOpensWithSessionRead(t *testing.T) {
 	for scope, names := range map[string]bool{"network": true, "project": false} {
 		tok := &apppb.Token{Id: "0011223344556677", Scope: networkScope()}
 		if scope == "project" {
-			tok.Scope = &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: osPath("/elsewhere")}}
+			tok.Scope = &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: osPath("/elsewhere")}}}
 		}
 		ctx := withToken(context.Background(), tok)
 		b, err := searcher{f.app}.Query(ctx, keywire.Peer{Key: tokenPeerKey(tok.GetId())}, args)

@@ -74,7 +74,7 @@ func OpenAPI() ([]byte, error) {
 				"required": []string{"code", "message"},
 				"properties": map[string]any{
 					"code": map[string]any{"type": "string", "description": "What went wrong, for a program: " +
-						"unauthenticated, forbidden, not_local, invalid, not_found, conflict, busy, too_large, " +
+						"unauthenticated, forbidden, invalid, not_found, conflict, busy, too_large, " +
 						"timeout, unavailable, insecure, internal, or a method's own refusal."},
 					"message": map[string]any{"type": "string", "description": "What went wrong, for a person."},
 				},

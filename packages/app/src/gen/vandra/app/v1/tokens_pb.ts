@@ -12,10 +12,10 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/tokens.proto.
  */
 export const file_vandra_app_v1_tokens: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3Rva2Vucy5wcm90bxINdmFuZHJhLmFwcC52MSLHAQoFVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgVzY29wZRgDIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgEIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpjcmVhdGVkX21zGAUgASgDEhIKCmV4cGlyZXNfbXMYBiABKAMSFAoMbGFzdF91c2VkX21zGAcgASgDEhIKCmNyZWF0ZWRfYnkYCCABKAkilAEKClRva2VuU2NvcGUSLgoHbmV0d29yaxgBIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5OZXR3b3JrSAASKAoEbm9kZRgCIAEoCzIYLnZhbmRyYS5hcHAudjEuVG9rZW5Ob2RlSAASEQoHcHJvamVjdBgDIAEoCUgAEhEKB3Nlc3Npb24YBCABKAlIAEIGCgRraW5kIg4KDFRva2VuTmV0d29yayILCglUb2tlbk5vZGUinQEKC0NyZWF0ZVRva2VuEgoKAmlkGAEgASgJEgwKBGhhc2gYAiABKAwSDAoEbmFtZRgDIAEoCRIoCgVzY29wZRgEIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgFIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpleHBpcmVzX21zGAYgASgDIhkKC1Jldm9rZVRva2VuEgoKAmlkGAEgASgJInkKCVRva2VuQ2FsbBILCgNzZXEYASABKAQSDQoFYXRfbXMYAiABKAMSDQoFdG9rZW4YAyABKAkSDgoGbWV0aG9kGAQgASgJEg8KB3Nlc3Npb24YBSABKAkSDwoHb3V0Y29tZRgGIAEoCRIPCgdhZGRyZXNzGAcgASgJQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_options]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3Rva2Vucy5wcm90bxINdmFuZHJhLmFwcC52MSLHAQoFVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgVzY29wZRgDIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgEIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpjcmVhdGVkX21zGAUgASgDEhIKCmV4cGlyZXNfbXMYBiABKAMSFAoMbGFzdF91c2VkX21zGAcgASgDEhIKCmNyZWF0ZWRfYnkYCCABKAkisQEKClRva2VuU2NvcGUSLgoHbmV0d29yaxgBIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5OZXR3b3JrSAASKAoEbm9kZRgCIAEoCzIYLnZhbmRyYS5hcHAudjEuVG9rZW5Ob2RlSAASLgoHcHJvamVjdBgDIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5Qcm9qZWN0SAASEQoHc2Vzc2lvbhgEIAEoCUgAQgYKBGtpbmQiDgoMVG9rZW5OZXR3b3JrIhkKCVRva2VuTm9kZRIMCgRub2RlGAEgASgJIikKDFRva2VuUHJvamVjdBIMCgRub2RlGAEgASgJEgsKA2RpchgCIAEoCSKdAQoLQ3JlYXRlVG9rZW4SCgoCaWQYASABKAkSDAoEaGFzaBgCIAEoDBIMCgRuYW1lGAMgASgJEigKBXNjb3BlGAQgASgLMhkudmFuZHJhLmFwcC52MS5Ub2tlblNjb3BlEigKBWxldmVsGAUgASgOMhkudmFuZHJhLmFwcC52MS5Ub2tlbkxldmVsEhIKCmV4cGlyZXNfbXMYBiABKAMiGQoLUmV2b2tlVG9rZW4SCgoCaWQYASABKAkihwEKCVRva2VuQ2FsbBILCgNzZXEYASABKAQSDQoFYXRfbXMYAiABKAMSDQoFdG9rZW4YAyABKAkSDgoGbWV0aG9kGAQgASgJEg8KB3Nlc3Npb24YBSABKAkSDwoHb3V0Y29tZRgGIAEoCRIPCgdhZGRyZXNzGAcgASgJEgwKBG5vZGUYCCABKAkiEQoPTGlzdFRva2VuU3RhbXBzIjgKC1Rva2VuU3RhbXBzEikKBnN0YW1wcxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TdGFtcCJhCgpUb2tlblN0YW1wEgoKAmlkGAEgASgJEgwKBGhhc2gYAiABKAwSEgoKZXhwaXJlc19tcxgDIAEoAxIUCgxsYXN0X3VzZWRfbXMYBCABKAMSDwoHcmVtb3ZlZBgFIAEoCCIZCgpQdWxsVG9rZW5zEgsKA2lkcxgBIAMoCSI6CgxTaGFyZWRUb2tlbnMSKgoGdG9rZW5zGAEgAygLMhoudmFuZHJhLmFwcC52MS5TaGFyZWRUb2tlbiJACgtTaGFyZWRUb2tlbhIjCgV0b2tlbhgBIAEoCzIULnZhbmRyYS5hcHAudjEuVG9rZW4SDAoEaGFzaBgCIAEoDCIPCg1Ub2tlbnNDaGFuZ2VkIi4KDFRva2VuUmVtb3ZlZBIKCgJpZBgBIAEoCRISCgpleHBpcmVzX21zGAIgASgDIlYKEEZvcndhcmRUb2tlbkNhbGwSDQoFdG9rZW4YASABKAkSDgoGbWV0aG9kGAIgASgJEg8KB3BheWxvYWQYAyABKAwSEgoKY29tbWFuZF9pZBgEIAEoDCIhCg9Gb3J3YXJkZWRBbnN3ZXISDgoGYW5zd2VyGAEgASgMQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_options]);
 
 /**
- * Token is what the Node keeps of a token, in collection "tokens" by id:
+ * Token is what a Node keeps of a token, in collection "tokens" by id:
  * never its secret or hash.
  *
  * @generated from message vandra.app.v1.Token
@@ -56,7 +56,8 @@ export type Token = Message<"vandra.app.v1.Token"> & {
   expiresMs: bigint;
 
   /**
-   * last_used_ms is when a call last presented it, to the minute; 0 never.
+   * last_used_ms is when a call last presented it, at any Node, to the
+   * minute; 0 never. Another Node's use shows within minutes.
    *
    * @generated from field: int64 last_used_ms = 7;
    */
@@ -78,9 +79,9 @@ export const TokenSchema: GenMessage<Token> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_tokens, 0);
 
 /**
- * TokenScope is what a token reaches. Whatever its scope, a token changes
- * only this Node's sessions: one acting on another Node's is refused as
- * "not_local".
+ * TokenScope is what a token reaches, wherever it is presented: a call is
+ * made at the Node of the session it names, and refused there unless the
+ * scope reaches it.
  *
  * @generated from message vandra.app.v1.TokenScope
  */
@@ -90,8 +91,7 @@ export type TokenScope = Message<"vandra.app.v1.TokenScope"> & {
    */
   kind: {
     /**
-     * network reads every Node's sessions of the Network, through this
-     * Node, and acts on this Node's.
+     * network is every session of every Node of the Network.
      *
      * @generated from field: vandra.app.v1.TokenNetwork network = 1;
      */
@@ -99,7 +99,7 @@ export type TokenScope = Message<"vandra.app.v1.TokenScope"> & {
     case: "network";
   } | {
     /**
-     * node is this Node's sessions.
+     * node is the sessions of one Node.
      *
      * @generated from field: vandra.app.v1.TokenNode node = 2;
      */
@@ -107,16 +107,16 @@ export type TokenScope = Message<"vandra.app.v1.TokenScope"> & {
     case: "node";
   } | {
     /**
-     * project is the sessions of the project in this directory on this
-     * Node: those whose directory it is or holds.
+     * project is the sessions of the project in a directory of one Node:
+     * those whose directory it is or holds.
      *
-     * @generated from field: string project = 3;
+     * @generated from field: vandra.app.v1.TokenProject project = 3;
      */
-    value: string;
+    value: TokenProject;
     case: "project";
   } | {
     /**
-     * session is the one session of this Node with this id.
+     * session is the one session with this vandra: URI.
      *
      * @generated from field: string session = 4;
      */
@@ -149,6 +149,13 @@ export const TokenNetworkSchema: GenMessage<TokenNetwork> = /*@__PURE__*/
  * @generated from message vandra.app.v1.TokenNode
  */
 export type TokenNode = Message<"vandra.app.v1.TokenNode"> & {
+  /**
+   * node is the Node's id, as its URIs carry it. token.create fills it
+   * with the Node that keeps the token.
+   *
+   * @generated from field: string node = 1;
+   */
+  node: string;
 };
 
 /**
@@ -159,10 +166,40 @@ export const TokenNodeSchema: GenMessage<TokenNode> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_tokens, 3);
 
 /**
- * Command "token.create" keeps a token a device made. id is new, hash the
- * SHA-256 of the whole token as the caller presents it, expires_ms after
- * now and at most a year from it; else it fails as "invalid". A Node keeps
- * at most 1000 tokens; one more fails as "full".
+ * @generated from message vandra.app.v1.TokenProject
+ */
+export type TokenProject = Message<"vandra.app.v1.TokenProject"> & {
+  /**
+   * node is the Node's id, as its URIs carry it. token.create fills it
+   * with the Node that keeps the token.
+   *
+   * @generated from field: string node = 1;
+   */
+  node: string;
+
+  /**
+   * dir is the project's absolute directory on that Node.
+   *
+   * @generated from field: string dir = 2;
+   */
+  dir: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.TokenProject.
+ * Use `create(TokenProjectSchema)` to create a new message.
+ */
+export const TokenProjectSchema: GenMessage<TokenProject> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 4);
+
+/**
+ * Command "token.create" keeps a token a device made, and shares it with
+ * the Network's other Nodes. id is new, hash the SHA-256 of the whole
+ * token as the caller presents it, expires_ms after now and at most a year
+ * from it; else it fails as "invalid". A scope of a Node, a project or a
+ * session is made at that Node: the Node it names is the one that keeps
+ * it, a session one of its own, named by id or URI. The Network keeps at
+ * most 1000 tokens; one more fails as "full".
  *
  * @generated from message vandra.app.v1.CreateToken
  */
@@ -203,10 +240,12 @@ export type CreateToken = Message<"vandra.app.v1.CreateToken"> & {
  * Use `create(CreateTokenSchema)` to create a new message.
  */
 export const CreateTokenSchema: GenMessage<CreateToken> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 4);
+  messageDesc(file_vandra_app_v1_tokens, 5);
 
 /**
- * Command "token.revoke" ends a token at once: its next call is refused.
+ * Command "token.revoke" ends a token at once, at any Node: its next call
+ * there is refused, and every Node the revoking one reaches is told at
+ * once; one out of reach, when it next reaches it.
  *
  * @generated from message vandra.app.v1.RevokeToken
  */
@@ -222,11 +261,13 @@ export type RevokeToken = Message<"vandra.app.v1.RevokeToken"> & {
  * Use `create(RevokeTokenSchema)` to create a new message.
  */
 export const RevokeTokenSchema: GenMessage<RevokeToken> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 5);
+  messageDesc(file_vandra_app_v1_tokens, 6);
 
 /**
- * TokenCall is an entry of feed "token-calls": one call a token made,
- * allowed or refused, newest kept for 90 days and at most 10000.
+ * TokenCall is an entry of feed "token-calls": one call a token made at
+ * this Node, allowed or refused, newest kept for 90 days and at most
+ * 10000. A call this Node passed to the session's Node is recorded here
+ * only: the Network's log is every Node's feed.
  *
  * @generated from message vandra.app.v1.TokenCall
  */
@@ -275,6 +316,13 @@ export type TokenCall = Message<"vandra.app.v1.TokenCall"> & {
    * @generated from field: string address = 7;
    */
   address: string;
+
+  /**
+   * node is the Node the call was made at, when not this one: its id.
+   *
+   * @generated from field: string node = 8;
+   */
+  node: string;
 };
 
 /**
@@ -282,5 +330,234 @@ export type TokenCall = Message<"vandra.app.v1.TokenCall"> & {
  * Use `create(TokenCallSchema)` to create a new message.
  */
 export const TokenCallSchema: GenMessage<TokenCall> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 6);
+  messageDesc(file_vandra_app_v1_tokens, 7);
+
+/**
+ * Query "token.stamps" answers TokenStamps.
+ *
+ * @generated from message vandra.app.v1.ListTokenStamps
+ */
+export type ListTokenStamps = Message<"vandra.app.v1.ListTokenStamps"> & {
+};
+
+/**
+ * Describes the message vandra.app.v1.ListTokenStamps.
+ * Use `create(ListTokenStampsSchema)` to create a new message.
+ */
+export const ListTokenStampsSchema: GenMessage<ListTokenStamps> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 8);
+
+/**
+ * @generated from message vandra.app.v1.TokenStamps
+ */
+export type TokenStamps = Message<"vandra.app.v1.TokenStamps"> & {
+  /**
+   * @generated from field: repeated vandra.app.v1.TokenStamp stamps = 1;
+   */
+  stamps: TokenStamp[];
+};
+
+/**
+ * Describes the message vandra.app.v1.TokenStamps.
+ * Use `create(TokenStampsSchema)` to create a new message.
+ */
+export const TokenStampsSchema: GenMessage<TokenStamps> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 9);
+
+/**
+ * @generated from message vandra.app.v1.TokenStamp
+ */
+export type TokenStamp = Message<"vandra.app.v1.TokenStamp"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * hash is the token's hash, or empty for a removal.
+   *
+   * @generated from field: bytes hash = 2;
+   */
+  hash: Uint8Array;
+
+  /**
+   * @generated from field: int64 expires_ms = 3;
+   */
+  expiresMs: bigint;
+
+  /**
+   * @generated from field: int64 last_used_ms = 4;
+   */
+  lastUsedMs: bigint;
+
+  /**
+   * @generated from field: bool removed = 5;
+   */
+  removed: boolean;
+};
+
+/**
+ * Describes the message vandra.app.v1.TokenStamp.
+ * Use `create(TokenStampSchema)` to create a new message.
+ */
+export const TokenStampSchema: GenMessage<TokenStamp> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 10);
+
+/**
+ * Query "token.pull" answers the tokens named, of those the Node holds.
+ *
+ * @generated from message vandra.app.v1.PullTokens
+ */
+export type PullTokens = Message<"vandra.app.v1.PullTokens"> & {
+  /**
+   * @generated from field: repeated string ids = 1;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message vandra.app.v1.PullTokens.
+ * Use `create(PullTokensSchema)` to create a new message.
+ */
+export const PullTokensSchema: GenMessage<PullTokens> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 11);
+
+/**
+ * @generated from message vandra.app.v1.SharedTokens
+ */
+export type SharedTokens = Message<"vandra.app.v1.SharedTokens"> & {
+  /**
+   * @generated from field: repeated vandra.app.v1.SharedToken tokens = 1;
+   */
+  tokens: SharedToken[];
+};
+
+/**
+ * Describes the message vandra.app.v1.SharedTokens.
+ * Use `create(SharedTokensSchema)` to create a new message.
+ */
+export const SharedTokensSchema: GenMessage<SharedTokens> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 12);
+
+/**
+ * @generated from message vandra.app.v1.SharedToken
+ */
+export type SharedToken = Message<"vandra.app.v1.SharedToken"> & {
+  /**
+   * @generated from field: vandra.app.v1.Token token = 1;
+   */
+  token?: Token | undefined;
+
+  /**
+   * @generated from field: bytes hash = 2;
+   */
+  hash: Uint8Array;
+};
+
+/**
+ * Describes the message vandra.app.v1.SharedToken.
+ * Use `create(SharedTokenSchema)` to create a new message.
+ */
+export const SharedTokenSchema: GenMessage<SharedToken> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 13);
+
+/**
+ * Query "token.changed" tells a Node that the asking one's tokens changed.
+ *
+ * @generated from message vandra.app.v1.TokensChanged
+ */
+export type TokensChanged = Message<"vandra.app.v1.TokensChanged"> & {
+};
+
+/**
+ * Describes the message vandra.app.v1.TokensChanged.
+ * Use `create(TokensChangedSchema)` to create a new message.
+ */
+export const TokensChangedSchema: GenMessage<TokensChanged> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 14);
+
+/**
+ * TokenRemoved is a removal a Node keeps, private, until expires_ms.
+ *
+ * @generated from message vandra.app.v1.TokenRemoved
+ */
+export type TokenRemoved = Message<"vandra.app.v1.TokenRemoved"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: int64 expires_ms = 2;
+   */
+  expiresMs: bigint;
+};
+
+/**
+ * Describes the message vandra.app.v1.TokenRemoved.
+ * Use `create(TokenRemovedSchema)` to create a new message.
+ */
+export const TokenRemovedSchema: GenMessage<TokenRemoved> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 15);
+
+/**
+ * ForwardTokenCall is a call a token made at the asking Node, of a
+ * session or for a Node that is this one's: query "token.query" for a
+ * query method, command "token.call" for a command, which answers its
+ * result. This Node authorizes it for the token as it keeps it, as it
+ * would a call made here.
+ *
+ * @generated from message vandra.app.v1.ForwardTokenCall
+ */
+export type ForwardTokenCall = Message<"vandra.app.v1.ForwardTokenCall"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * @generated from field: string method = 2;
+   */
+  method: string;
+
+  /**
+   * payload is the method's request.
+   *
+   * @generated from field: bytes payload = 3;
+   */
+  payload: Uint8Array;
+
+  /**
+   * command_id is the id the command goes by, so a retry runs it once.
+   *
+   * @generated from field: bytes command_id = 4;
+   */
+  commandId: Uint8Array;
+};
+
+/**
+ * Describes the message vandra.app.v1.ForwardTokenCall.
+ * Use `create(ForwardTokenCallSchema)` to create a new message.
+ */
+export const ForwardTokenCallSchema: GenMessage<ForwardTokenCall> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 16);
+
+/**
+ * ForwardedAnswer is a forwarded call's answer: the method's response.
+ *
+ * @generated from message vandra.app.v1.ForwardedAnswer
+ */
+export type ForwardedAnswer = Message<"vandra.app.v1.ForwardedAnswer"> & {
+  /**
+   * @generated from field: bytes answer = 1;
+   */
+  answer: Uint8Array;
+};
+
+/**
+ * Describes the message vandra.app.v1.ForwardedAnswer.
+ * Use `create(ForwardedAnswerSchema)` to create a new message.
+ */
+export const ForwardedAnswerSchema: GenMessage<ForwardedAnswer> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 17);
 

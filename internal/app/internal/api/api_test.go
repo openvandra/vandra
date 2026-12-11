@@ -54,9 +54,10 @@ func TestSurfaceMatchesTheLongestPrefix(t *testing.T) {
 }
 
 // A token's caller is not offered the fields its requests are refused
-// for, as session.create's for sessions' agents (node, child, via,
+// for, as session.create's for sessions' agents (child, via,
 // wait_seconds) or a native terminal: a model that sets one, as the
-// schema offered, has its call fail. Sessions' agents keep theirs.
+// schema offered, has its call fail. Sessions' agents keep theirs; both
+// choose the Node.
 func TestATokensSchemaLeavesOutWhatTokensCannotSet(t *testing.T) {
 	props := func(raw []byte) map[string]any {
 		var s struct {
@@ -69,12 +70,12 @@ func TestATokensSchemaLeavesOutWhatTokensCannotSet(t *testing.T) {
 	}
 	create, _ := Node.Method("session.create")
 	token, session := props(TokenSchema(create.Input)), props(Schema(create.Input))
-	for _, f := range []string{"node", "child", "via", "waitSeconds", "nativeTerminal", "from"} {
+	for _, f := range []string{"child", "via", "waitSeconds", "nativeTerminal", "from"} {
 		if _, ok := token[f]; ok {
 			t.Errorf("a token is offered session.create's %s", f)
 		}
 	}
-	for _, f := range []string{"agent", "cwd", "prompt", "title"} {
+	for _, f := range []string{"agent", "cwd", "prompt", "title", "node"} {
 		if _, ok := token[f]; !ok {
 			t.Errorf("a token is not offered session.create's %s", f)
 		}

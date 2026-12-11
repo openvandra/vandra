@@ -43,7 +43,8 @@ func TestListSessionsGivesTheLatestListedWithoutWhatWasSaid(t *testing.T) {
 	if got.GetPartial() || len(got.GetSessions()) != 2 {
 		t.Fatalf("listed %v", got)
 	}
-	want := &apppb.ListedSession{Id: "c", Title: "Newer", Agent: "codex", Model: "m", Effort: "high", State: apppb.SessionState_SESSION_STATE_RUNNING, CreatedMs: 5}
+	want := &apppb.ListedSession{Id: "c", Title: "Newer", Agent: "codex", Model: "m", Effort: "high", State: apppb.SessionState_SESSION_STATE_RUNNING, CreatedMs: 5,
+		Uri: a.sessionURI("c"), ActiveMs: 5}
 	if !proto.Equal(got.GetSessions()[0], want) || got.GetSessions()[1].GetId() != "a" {
 		t.Fatalf("listed %v", got)
 	}

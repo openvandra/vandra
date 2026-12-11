@@ -16,7 +16,9 @@ type tokenKey struct{}
 
 // withToken is ctx carrying t, a token whose secret a caller proved: the
 // one way a request becomes a token's. Only this Node's own HTTP API sets
-// it; a connection's requests never carry it.
+// it, and the call another Node of the Network makes here for a token
+// presented there (tokenForwarder); a connection's requests never carry
+// it.
 func withToken(ctx context.Context, t *apppb.Token) context.Context {
 	return context.WithValue(ctx, tokenKey{}, t)
 }
@@ -47,8 +49,8 @@ var (
 	errTokenEnded = tokenRefusal("unauthenticated", "the token was revoked or has expired")
 	errTokenLevel = tokenRefusal("forbidden", "the token's level does not reach this method")
 	errTokenScope = tokenRefusal("forbidden", "the token's scope does not reach this session")
-	errNotLocal   = tokenRefusal("not_local", "a token changes only this Node's sessions")
 	errDeviceOnly = tokenRefusal("forbidden", "this is answered on a device of the Network")
+	errNotHere    = tokenRefusal("invalid", "the session is not this Node's")
 )
 
 type tokenError struct{ code, msg string }
@@ -58,38 +60,28 @@ func (e *tokenError) Error() string { return e.code + ": " + e.msg }
 func tokenRefusal(code, msg string) error { return &tokenError{code, msg} }
 
 // scopedRequest is what authorizeTokenScope found of a token's request:
-// the session it names, here or on another Node, if it names one.
+// the session of this Node it names, if it names one.
 type scopedRequest struct {
 	session string
-	// node is the Node that holds the session, zero for this one.
-	node keywire.NodeID
-	req  *dynamicpb.Message
+	req     *dynamicpb.Message
 }
 
-// authorizeTokenScope checks, for token t, what a request of method m
-// says: the session it names must be within t's scope, and on this Node
-// unless m only reads and t's scope is the Network. A session may be
-// named by id or by its vandra: URI; a request naming one of this Node's
-// by URI is answered with it named by id. The methods that name no session
-// are scoped by what they answer, or by what they make (tokenScoped).
+// authorizeTokenScope checks, for token t, what a request of method m,
+// made at this Node, says: the session it names must be one of this
+// Node's, within t's scope. A session may be named by id or by its
+// vandra: URI; it is answered named by id. The methods that name no
+// session are scoped by what they answer, or by what they make
+// (tokenScoped). It is the one place a token's call is scoped, wherever
+// the token was presented: a call of another Node's session is made, and
+// scoped, there (callMethodAsToken).
 func (a *App) authorizeTokenScope(ctx context.Context, t *apppb.Token, m *api.Method, payload []byte) (scopedRequest, error) {
 	req := dynamicpb.NewMessage(m.Input)
 	if err := proto.Unmarshal(payload, req); err != nil {
 		return scopedRequest{}, invalid("malformed payload")
 	}
 	out := scopedRequest{req: req}
-	// A file a message carries is one its sender uploaded, and a token
-	// uploads none: the uploads there are devices' and guests'.
-	if f := m.Input.Fields().ByName("attachments"); f != nil && req.Get(f).List().Len() > 0 {
-		return out, tokenRefusal("invalid", "a token's message carries no files")
-	}
-	// What a token's schema leaves out is not a token's to set.
-	fields := m.Input.Fields()
-	for i := range fields.Len() {
-		f := fields.Get(i)
-		if omit, _ := proto.GetExtension(f.Options(), apppb.E_TokenOmit).(bool); omit && req.Has(f) {
-			return out, tokenRefusal("invalid", api.ArgName(f)+" is not a token's to set")
-		}
+	if err := tokenSets(m, req); err != nil {
+		return out, err
 	}
 	if m.Session == nil {
 		if !tokenScoped[m.Name] {
@@ -106,38 +98,50 @@ func (a *App) authorizeTokenScope(ctx context.Context, t *apppb.Token, m *api.Me
 		if err != nil {
 			return out, invalid("not a session's URI")
 		}
-		named = p.Session.String()
 		if !here {
-			out.node = keywire.NodeID(p.Node)
+			return out, errNotHere
 		}
+		named = p.Session.String()
 		req.Set(m.Session, protoreflect.ValueOfString(named))
 	}
 	out.session = named
-	if out.node != (keywire.NodeID{}) {
-		readsOnly := m.TokenLevel == apppb.TokenLevel_TOKEN_LEVEL_READ && m.Callers.Has(api.ByNode)
-		if !readsOnly {
-			return out, errNotLocal
-		}
-		if t.GetScope().GetNetwork() == nil {
-			return out, errTokenScope
-		}
-		return out, nil
-	}
 	return out, a.sessionInScope(ctx, t.GetScope(), named)
+}
+
+// tokenSets refuses what a token may not set in req, a request of m.
+func tokenSets(m *api.Method, req *dynamicpb.Message) error {
+	// A file a message carries is one its sender uploaded, and a token
+	// uploads none: the uploads there are devices' and guests'.
+	if f := m.Input.Fields().ByName("attachments"); f != nil && req.Get(f).List().Len() > 0 {
+		return tokenRefusal("invalid", "a token's message carries no files")
+	}
+	// What a token's schema leaves out is not a token's to set.
+	fields := m.Input.Fields()
+	for i := range fields.Len() {
+		f := fields.Get(i)
+		if omit, _ := proto.GetExtension(f.Options(), apppb.E_TokenOmit).(bool); omit && req.Has(f) {
+			return tokenRefusal("invalid", api.ArgName(f)+" is not a token's to set")
+		}
+	}
+	return nil
 }
 
 // sessionInScope refuses session id of this Node unless scope reaches it;
 // one the Node does not have is refused alike, telling nothing.
 func (a *App) sessionInScope(ctx context.Context, scope *apppb.TokenScope, id string) error {
 	switch k := scope.GetKind().(type) {
-	case *apppb.TokenScope_Network, *apppb.TokenScope_Node:
+	case *apppb.TokenScope_Network:
 		return nil
+	case *apppb.TokenScope_Node:
+		if k.Node.GetNode() == a.selfID() {
+			return nil
+		}
 	case *apppb.TokenScope_Session:
-		if k.Session == id {
+		if validID(id) && k.Session == a.sessionURI(id) {
 			return nil
 		}
 	case *apppb.TokenScope_Project:
-		if s, ok := a.storedSession(ctx, id); ok && inProject(s, k.Project) {
+		if s, ok := a.storedSession(ctx, id); ok && a.scopeReaches(scope, s) {
 			return nil
 		}
 	}
@@ -145,16 +149,26 @@ func (a *App) sessionInScope(ctx context.Context, scope *apppb.TokenScope, id st
 }
 
 // scopeReaches says whether scope reaches s, one of this Node's sessions.
-func scopeReaches(scope *apppb.TokenScope, s *apppb.Session) bool {
+func (a *App) scopeReaches(scope *apppb.TokenScope, s *apppb.Session) bool {
 	switch k := scope.GetKind().(type) {
-	case *apppb.TokenScope_Network, *apppb.TokenScope_Node:
+	case *apppb.TokenScope_Network:
 		return true
+	case *apppb.TokenScope_Node:
+		return k.Node.GetNode() == a.selfID()
 	case *apppb.TokenScope_Session:
-		return s.GetId() == k.Session
+		return k.Session == a.sessionURI(s.GetId())
 	case *apppb.TokenScope_Project:
-		return inProject(s, k.Project)
+		return k.Project.GetNode() == a.selfID() && inProject(s, k.Project.GetDir())
 	}
 	return false
+}
+
+// scopeHere refuses a scope naming another Node than this one.
+func (a *App) scopeHere(scope *apppb.TokenScope) error {
+	if n, ok := a.scopeNode(scope); ok && !a.isSelf(n) {
+		return errTokenScope
+	}
+	return nil
 }
 
 func (a *App) storedSession(ctx context.Context, id string) (*apppb.Session, bool) {
@@ -201,6 +215,10 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if _, ok := k.(*apppb.TokenScope_Session); ok {
 			return errTokenScope
 		}
+		// A token of a Node or a project makes sessions only there.
+		if err := a.scopeHere(scope); err != nil {
+			return err
+		}
 		project, inProject := k.(*apppb.TokenScope_Project)
 		// A session made with a parent is recorded as that session's,
 		// which a project's token does not name.
@@ -213,7 +231,7 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if c.GetCopy() != "" {
 			return a.sessionInScope(ctx, scope, c.GetCopy())
 		}
-		if inProject && (c.GetCwd() == "" || !within(project.Project, realDir(c.GetCwd()))) {
+		if inProject && (c.GetCwd() == "" || !within(project.Project.GetDir(), realDir(c.GetCwd()))) {
 			return errTokenScope
 		}
 		return nil
@@ -251,11 +269,14 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 	case "session.search":
 		// It finds past sessions of any agent, not only this Node's: a
 		// project's token finds its project's, a session's none.
+		if err := a.scopeHere(scope); err != nil {
+			return err
+		}
 		switch k := scope.GetKind().(type) {
 		case *apppb.TokenScope_Session:
 			return errTokenScope
 		case *apppb.TokenScope_Project:
-			req.Set(m.Input.Fields().ByName("project"), protoreflect.ValueOfString(k.Project))
+			req.Set(m.Input.Fields().ByName("project"), protoreflect.ValueOfString(k.Project.GetDir()))
 		}
 	case "session.list":
 		var l apppb.ListSessions

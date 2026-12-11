@@ -286,7 +286,7 @@ func (s searcher) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]
 				if err != nil && !isNotFound(err) {
 					return err
 				}
-				if err != nil || !scopeReaches(t.GetScope(), found) {
+				if err != nil || !s.a.scopeReaches(t.GetScope(), found) {
 					continue
 				}
 			}

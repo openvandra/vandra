@@ -90,7 +90,7 @@ func TestTokenCreateRefusesWhatItCannotKeep(t *testing.T) {
 			m.Scope = &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: uri.NewID().String()}}
 		},
 		"relative dir": func(m *apppb.CreateToken) {
-			m.Scope = &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: "src"}}
+			m.Scope = &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: "src"}}}
 		},
 	} {
 		m := base()
@@ -231,11 +231,17 @@ func TestTokenScope(t *testing.T) {
 	remote := uri.URI{Kind: uri.KindSession, Network: uri.Network(keywire.NetworkID{1}), Node: uri.ID(other), Session: uri.NewID()}.String()
 	here := f.app.sessionURI(out)
 
+	// Scopes as token.create keeps them, of this Node and of another:
+	// another's reaches nothing here.
+	self, there := f.app.selfID(), uri.ID(other).String()
 	scopes := map[string]*apppb.TokenScope{
-		"network": networkScope(),
-		"node":    {Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{}}},
-		"project": {Kind: &apppb.TokenScope_Project{Project: proj}},
-		"session": {Kind: &apppb.TokenScope_Session{Session: in}},
+		"network":       networkScope(),
+		"node":          {Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{Node: self}}},
+		"project":       {Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Node: self, Dir: proj}}},
+		"session":       {Kind: &apppb.TokenScope_Session{Session: f.app.sessionURI(in)}},
+		"other node":    {Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{Node: there}}},
+		"other project": {Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Node: there, Dir: proj}}},
+		"other session": {Kind: &apppb.TokenScope_Session{Session: remote}},
 	}
 	read := func(s string) (string, proto.Message) { return "session.read", &apppb.ReadSession{Id: s} }
 	send := func(s string) (string, proto.Message) {
@@ -247,12 +253,12 @@ func TestTokenScope(t *testing.T) {
 		allowed string
 		code    string
 	}{
-		{"read in", func() (string, proto.Message) { return read(in) }, "network node project session", ""},
+		{"read in", func() (string, proto.Message) { return read(in) }, "network node project session", "forbidden"},
 		{"read deeper in the project", func() (string, proto.Message) { return read(deep) }, "network node project", "forbidden"},
 		{"read out", func() (string, proto.Message) { return read(out) }, "network node", "forbidden"},
 		{"read out by URI", func() (string, proto.Message) { return read(here) }, "network node", "forbidden"},
-		{"read another Node's", func() (string, proto.Message) { return read(remote) }, "network", "forbidden"},
-		{"send to another Node's", func() (string, proto.Message) { return send(remote) }, "", "not_local"},
+		// Another Node's session is made there (callMethodAsToken).
+		{"read another Node's", func() (string, proto.Message) { return read(remote) }, "", "invalid"},
 		{"send out", func() (string, proto.Message) { return send(out) }, "network node", "forbidden"},
 		{"create in the project", func() (string, proto.Message) {
 			return "session.create", &apppb.CreateSession{Cwd: filepath.Join(proj, "sub"), Agent: "gate"}
@@ -376,7 +382,7 @@ func TestATokenAnswersOnlyItsSessionsAgentsOwnRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	tok := &apppb.Token{Id: "0011223344556677", Level: apppb.TokenLevel_TOKEN_LEVEL_CONTROL,
-		Scope: &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}}
+		Scope: &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: f.app.sessionURI(in)}}}
 	m, _ := api.Node.Method("request.answer")
 	for id := range reqs {
 		_, err := f.app.authorizeTokenScope(f.ctx, tok, m, mustMarshal(&apppb.AnswerRequest{RequestId: id, OptionId: "allow"}))

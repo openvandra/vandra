@@ -17,7 +17,7 @@ const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 export const TOKENS = "tokens";
 export const decodeToken = (data: Uint8Array): Token => fromBinary(TokenSchema, data);
-export { TokenScopeSchema } from "./gen/vandra/app/v1/tokens_pb.ts";
+export { TokenSchema, TokenScopeSchema } from "./gen/vandra/app/v1/tokens_pb.ts";
 export { type Token, TokenLevel, type TokenScope };
 
 // MAX_TOKEN_DAYS is the longest a token may last: the Node refuses more

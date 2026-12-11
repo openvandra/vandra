@@ -9130,8 +9130,9 @@ type CreateSession struct {
 	// prompt, if set, is sent to the new session as its first message, which
 	// starts its first turn; a session's agent must give one.
 	Prompt string `protobuf:"bytes,17,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	// node, for a session's agent, is the machine to start it on, by its
-	// name in session.list; default this one.
+	// node is the machine to start it on, by its name or its Node's URI:
+	// for a session's agent default this one, for a token the Node its
+	// scope names, else the one it calls.
 	Node string `protobuf:"bytes,18,opt,name=node,proto3" json:"node,omitempty"`
 	// child, for a session's agent, keeps the new session under its own
 	// (default true), where it can stop and change it.
@@ -11187,10 +11188,14 @@ type AnswerRequest struct {
 	// message, with a permission refused, tells the agent why.
 	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
 	// answers answer questions, one for each.
-	Answers       []*QuestionAnswer `protobuf:"bytes,4,rep,name=answers,proto3" json:"answers,omitempty"`
-	Start         *StartChoice      `protobuf:"bytes,5,opt,name=start,proto3" json:"start,omitempty"`
-	Remember      bool              `protobuf:"varint,6,opt,name=remember,proto3" json:"remember,omitempty"`
-	Allow         bool              `protobuf:"varint,7,opt,name=allow,proto3" json:"allow,omitempty"`
+	Answers  []*QuestionAnswer `protobuf:"bytes,4,rep,name=answers,proto3" json:"answers,omitempty"`
+	Start    *StartChoice      `protobuf:"bytes,5,opt,name=start,proto3" json:"start,omitempty"`
+	Remember bool              `protobuf:"varint,6,opt,name=remember,proto3" json:"remember,omitempty"`
+	Allow    bool              `protobuf:"varint,7,opt,name=allow,proto3" json:"allow,omitempty"`
+	// node, for a token, is the Node whose session asked, by its name or
+	// its URI: default the Node the token's scope names, else the one it
+	// calls.
+	Node          string `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11272,6 +11277,13 @@ func (x *AnswerRequest) GetAllow() bool {
 		return x.Allow
 	}
 	return false
+}
+
+func (x *AnswerRequest) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
 }
 
 // Command "request.secret" opens a SecretRequest on a session, as the
@@ -11616,7 +11628,11 @@ func (x *ListSessions) GetQuery() string {
 // and models, and its providers, with the models each agent runs through
 // them. Nothing of a provider's address, key or account.
 type ListAgents struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// node, for a token, is the Node whose agents to list, by its name or
+	// its URI: default the Node the token's scope names, else the one it
+	// calls.
+	Node          string `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11649,6 +11665,13 @@ func (x *ListAgents) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListAgents.ProtoReflect.Descriptor instead.
 func (*ListAgents) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{113}
+}
+
+func (x *ListAgents) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
 }
 
 type ListedAgents struct {
@@ -11975,7 +11998,10 @@ type ListedSessions struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Sessions []*ListedSession       `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
 	// partial says the limit, or the size of an answer, left some out.
-	Partial       bool `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
+	Partial bool `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
+	// unreachable names, for a token, the Nodes its scope reaches that did
+	// not answer: their sessions are not listed.
+	Unreachable   []string `protobuf:"bytes,3,rep,name=unreachable,proto3" json:"unreachable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12022,6 +12048,13 @@ func (x *ListedSessions) GetPartial() bool {
 		return x.Partial
 	}
 	return false
+}
+
+func (x *ListedSessions) GetUnreachable() []string {
+	if x != nil {
+		return x.Unreachable
+	}
+	return nil
 }
 
 // Query "transcript.from" finds where a client starts following a
@@ -12602,8 +12635,13 @@ type ListedSession struct {
 	// counts its changes, as session.update takes it.
 	Permission         string `protobuf:"bytes,10,opt,name=permission,proto3" json:"permission,omitempty"`
 	PermissionRevision int64  `protobuf:"varint,11,opt,name=permission_revision,json=permissionRevision,proto3" json:"permission_revision,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// uri is the session's vandra: URI.
+	Uri string `protobuf:"bytes,12,opt,name=uri,proto3" json:"uri,omitempty"`
+	// active_ms is when it last started or stopped a turn, or else was made:
+	// what a token's list of several Nodes is ordered by.
+	ActiveMs      int64 `protobuf:"varint,13,opt,name=active_ms,json=activeMs,proto3" json:"active_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListedSession) Reset() {
@@ -12713,6 +12751,20 @@ func (x *ListedSession) GetPermissionRevision() int64 {
 	return 0
 }
 
+func (x *ListedSession) GetUri() string {
+	if x != nil {
+		return x.Uri
+	}
+	return ""
+}
+
+func (x *ListedSession) GetActiveMs() int64 {
+	if x != nil {
+		return x.ActiveMs
+	}
+	return 0
+}
+
 // Query "search" finds the sessions whose messages, the user's or the
 // agent's, mention text whatever its case: in any agent's history, not only
 // Vandra's sessions. A Node that keeps no index refuses it as
@@ -12785,8 +12837,11 @@ type SearchResults struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// hits are the latest first.
 	Hits []*SearchHit `protobuf:"bytes,1,rep,name=hits,proto3" json:"hits,omitempty"`
-	// partial says the Node has not yet read everything to search.
-	Partial       bool `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
+	// partial says a Node has not yet read everything to search.
+	Partial bool `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
+	// unreachable names, for a token, the Nodes its scope reaches that did
+	// not answer: their sessions are not searched.
+	Unreachable   []string `protobuf:"bytes,3,rep,name=unreachable,proto3" json:"unreachable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12833,6 +12888,13 @@ func (x *SearchResults) GetPartial() bool {
 		return x.Partial
 	}
 	return false
+}
+
+func (x *SearchResults) GetUnreachable() []string {
+	if x != nil {
+		return x.Unreachable
+	}
+	return nil
 }
 
 // SearchHit is a session that mentions what was looked for: its latest
@@ -23966,7 +24028,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x03Via\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1a\n" +
 	"\x05agent\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\x05agent\x12\x1a\n" +
-	"\bprovider\x18\x03 \x01(\tR\bprovider\"\x8c\x05\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\"\x86\x05\n" +
 	"\rCreateSession\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xd0\xf3\x18\x01R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -23987,8 +24049,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0fnative_terminal\x18\x0e \x01(\bB\x04\xd0\xf3\x18\x01R\x0enativeTerminal\x12-\n" +
 	"\x0fterminal_prompt\x18\x0f \x01(\tB\x04\xd0\xf3\x18\x01R\x0eterminalPrompt\x12\x16\n" +
 	"\x06parent\x18\x10 \x01(\tR\x06parent\x12\x16\n" +
-	"\x06prompt\x18\x11 \x01(\tR\x06prompt\x12\x18\n" +
-	"\x04node\x18\x12 \x01(\tB\x04\xd0\xf3\x18\x01R\x04node\x12\x1f\n" +
+	"\x06prompt\x18\x11 \x01(\tR\x06prompt\x12\x12\n" +
+	"\x04node\x18\x12 \x01(\tR\x04node\x12\x1f\n" +
 	"\x05child\x18\x13 \x01(\bB\x04\xd0\xf3\x18\x01H\x00R\x05child\x88\x01\x01\x12*\n" +
 	"\x03via\x18\x14 \x01(\v2\x12.vandra.app.v1.ViaB\x04\xd0\xf3\x18\x01R\x03via\x12,\n" +
 	"\fwait_seconds\x18\x15 \x01(\x01B\x04\xd0\xf3\x18\x01H\x01R\vwaitSeconds\x88\x01\x01B\b\n" +
@@ -24146,7 +24208,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\")\n" +
 	"\bTakeOver\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\x94\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\xa8\x02\n" +
 	"\rAnswerRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
@@ -24155,7 +24217,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\aanswers\x18\x04 \x03(\v2\x1d.vandra.app.v1.QuestionAnswerR\aanswers\x126\n" +
 	"\x05start\x18\x05 \x01(\v2\x1a.vandra.app.v1.StartChoiceB\x04\xd0\xf3\x18\x01R\x05start\x12 \n" +
 	"\bremember\x18\x06 \x01(\bB\x04\xd0\xf3\x18\x01R\bremember\x12\x1a\n" +
-	"\x05allow\x18\a \x01(\bB\x04\xd0\xf3\x18\x01R\x05allow\"\x84\x02\n" +
+	"\x05allow\x18\a \x01(\bB\x04\xd0\xf3\x18\x01R\x05allow\x12\x12\n" +
+	"\x04node\x18\b \x01(\tR\x04node\"\x84\x02\n" +
 	"\x11OpenSecretRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -24180,9 +24243,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\fListSessions\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x1a\n" +
 	"\x05scope\x18\x02 \x01(\tB\x04\xd0\xf3\x18\x01R\x05scope\x12\x1a\n" +
-	"\x05query\x18\x03 \x01(\tB\x04\xd0\xf3\x18\x01R\x05query\"\f\n" +
+	"\x05query\x18\x03 \x01(\tB\x04\xd0\xf3\x18\x01R\x05query\" \n" +
 	"\n" +
-	"ListAgents\"\x7f\n" +
+	"ListAgents\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\"\x7f\n" +
 	"\fListedAgents\x122\n" +
 	"\x06agents\x18\x01 \x03(\v2\x1a.vandra.app.v1.ListedAgentR\x06agents\x12;\n" +
 	"\tproviders\x18\x02 \x03(\v2\x1d.vandra.app.v1.ListedProviderR\tproviders\"\xb9\x01\n" +
@@ -24203,10 +24267,11 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06agents\x18\x03 \x03(\v2\x1c.vandra.app.v1.ProviderAgentR\x06agents\"Y\n" +
 	"\rProviderAgent\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x122\n" +
-	"\x06models\x18\x02 \x03(\v2\x1a.vandra.app.v1.ListedModelR\x06models\"d\n" +
+	"\x06models\x18\x02 \x03(\v2\x1a.vandra.app.v1.ListedModelR\x06models\"\x86\x01\n" +
 	"\x0eListedSessions\x128\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1c.vandra.app.v1.ListedSessionR\bsessions\x12\x18\n" +
-	"\apartial\x18\x02 \x01(\bR\apartial\"F\n" +
+	"\apartial\x18\x02 \x01(\bR\apartial\x12 \n" +
+	"\vunreachable\x18\x03 \x03(\tR\vunreachable\"F\n" +
 	"\x0eTranscriptFrom\x12\x1e\n" +
 	"\asession\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\"t\n" +
@@ -24246,7 +24311,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"live_epochR\tlive_head\"2\n" +
 	"\bReadTurn\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xca\x02\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xf9\x02\n" +
 	"\rListedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -24262,14 +24327,17 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"permission\x18\n" +
 	" \x01(\tR\n" +
 	"permission\x12/\n" +
-	"\x13permission_revision\x18\v \x01(\x03R\x12permissionRevision\"R\n" +
+	"\x13permission_revision\x18\v \x01(\x03R\x12permissionRevision\x12\x10\n" +
+	"\x03uri\x18\f \x01(\tR\x03uri\x12\x1b\n" +
+	"\tactive_ms\x18\r \x01(\x03R\bactiveMs\"R\n" +
 	"\x06Search\x12\x18\n" +
 	"\x04text\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04text\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x18\n" +
-	"\aproject\x18\x03 \x01(\tR\aproject\"W\n" +
+	"\aproject\x18\x03 \x01(\tR\aproject\"y\n" +
 	"\rSearchResults\x12,\n" +
 	"\x04hits\x18\x01 \x03(\v2\x18.vandra.app.v1.SearchHitR\x04hits\x12\x18\n" +
-	"\apartial\x18\x02 \x01(\bR\apartial\"l\n" +
+	"\apartial\x18\x02 \x01(\bR\apartial\x12 \n" +
+	"\vunreachable\x18\x03 \x03(\tR\vunreachable\"l\n" +
 	"\tFindFiles\x12#\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\tsessionId\x12\x10\n" +

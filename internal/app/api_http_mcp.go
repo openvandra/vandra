@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -58,7 +59,39 @@ func (b *tokenTools) Tools(context.Context) ([]mcp.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return mcp.ToolsFromOpenAPI(doc)
+	tools, err := mcp.ToolsFromOpenAPI(doc)
+	if err != nil {
+		return nil, err
+	}
+	// Only a token of the Network chooses a Node: any other's calls are
+	// made at the Node its scope names.
+	if _, named := b.a.scopeNode(b.t.GetScope()); named {
+		for i, tool := range tools {
+			tools[i].InputSchema = withoutProperty(tool.InputSchema, "node")
+		}
+	}
+	return tools, nil
+}
+
+// withoutProperty is schema, a JSON object schema, without property name.
+func withoutProperty(schema json.RawMessage, name string) json.RawMessage {
+	var s map[string]any
+	if json.Unmarshal(schema, &s) != nil {
+		return schema
+	}
+	props, ok := s["properties"].(map[string]any)
+	if !ok || props[name] == nil {
+		return schema
+	}
+	delete(props, name)
+	if req, ok := s["required"].([]any); ok {
+		s["required"] = slices.DeleteFunc(req, func(r any) bool { return r == name })
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return schema
+	}
+	return b
 }
 
 func (b *tokenTools) Call(ctx context.Context, tool mcp.Tool, args json.RawMessage) (json.RawMessage, error) {

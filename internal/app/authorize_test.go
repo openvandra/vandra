@@ -48,7 +48,8 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindQuery, "session.list session.read bridge.engines", anyDevice + " node"},
 		{state.KindCommand, "session.follow", anyDevice + " node"},
 		{state.KindQuery, "provider.pull provider.stamps provider.changed provider.cleanup cloudflare.shared node.build antigravity.shared childDefaults.shared exit.shared session.act message.party voice.route", "node"},
-		{state.KindCommand, "message.deliver bridge.release", "node"},
+		{state.KindQuery, "token.stamps token.pull token.changed token.query", "node"},
+		{state.KindCommand, "message.deliver bridge.release token.call", "node"},
 		{state.KindOpenChannel, "bridge.turn bridge.resume", "node"},
 		{state.KindOpenChannel, "voice.dictate", anyDevice + " node"},
 		{state.KindQuery, "no.such session.create", ""},
@@ -63,7 +64,8 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindReadBlob, "image/abc favicon/x", anyDevice},
 		{state.KindWriteBlob, "upload/abc", anyDevice},
 		{state.KindWriteBlob, "share/0011/upload", "guest"},
-		{state.KindSubscribeFeed, "events token-calls", anyDevice},
+		{state.KindSubscribeFeed, "events", anyDevice + " node"},
+		{state.KindSubscribeFeed, "token-calls", anyDevice},
 	} {
 		for _, name := range strings.Fields(c.names) {
 			for who, peer := range peers {

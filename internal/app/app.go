@@ -417,6 +417,7 @@ type App struct {
 	prep       preparer
 	follower   *follower
 	tokenCalls *tokenCalls
+	tokenSync  tokenSync
 	badTokens  *badTokens
 	// apiBodies bounds the request bodies the API holds at once.
 	apiBodies bodyBudget
@@ -773,6 +774,7 @@ func New(offered ...Offered) *App {
 	a.offer("session_watches", a.watchesTool)
 	a.follower = newFollower()
 	a.tokenCalls = newTokenCalls()
+	a.tokenSync = newTokenSync()
 	a.badTokens = newBadTokens()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)
@@ -876,6 +878,11 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel("agent.signIn", a.signIn)
 	r.HandleLogs(operationLogPrefix, operationLogSource{a})
 	r.HandleQuery(sharedVoiceQuery, voiceSharer{a})
+	r.HandleQuery(tokenStampsQuery, tokenStamper{a})
+	r.HandleQuery(tokenPullQuery, tokenPuller{a})
+	r.HandleQuery(tokenChangedQuery, tokensTold{a})
+	r.HandleQuery(tokenForwardQuery, tokenForwarder{a})
+	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a}.Query))
 	r.HandleQuery(voiceChangedQuery, voiceTold{a})
 	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
 	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})
@@ -1032,6 +1039,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.turns.Go(func() { a.relaySyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceSyncLoop(ctx) })
+	a.turns.Go(func() { a.tokenSyncLoop(ctx) })
 	a.turns.Go(func() { a.childDefaultsSyncLoop(ctx) })
 	a.turns.Go(func() { a.antigravitySyncLoop(ctx) })
 	a.turns.Go(func() { a.routerSyncLoop(ctx) })

@@ -86,7 +86,7 @@ func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
 	f := newFixture(t)
 	proj, in := f.tempProject()
 	_, out := f.tempProject()
-	read, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: proj}}, time.Hour)
+	read, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: proj}}}, time.Hour)
 	message, msgTok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}, time.Hour)
 	forged := message[:len(tokenPrefix)] + strings.Repeat("A", tokenBodyLen)
 	forged += toBase62(crc(forged), tokenCheckLen)
@@ -168,7 +168,7 @@ func TestTheAPISlowsAnAddressThatGuessesTokens(t *testing.T) {
 func TestATokenCommandRunsOncePerIdempotencyKey(t *testing.T) {
 	f := newFixture(t)
 	dir := realDir(t.TempDir())
-	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: dir}}, time.Hour)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: dir}}}, time.Hour)
 	body := `{"cwd":"` + dir + `","agent":"gate","title":"once"}`
 	var ids []any
 	for range 2 {
@@ -432,7 +432,7 @@ func TestAProjectTokenCopiesOnlyItsProjectsSessions(t *testing.T) {
 	proj, in := f.tempProject()
 	_, out := f.tempProject()
 	f.recorded(in, out)
-	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: proj}}, time.Hour)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: proj}}}, time.Hour)
 	code, got := f.api(loopback, token, "session.create", `{"copy":"`+in+`"}`)
 	if code != http.StatusOK {
 		t.Fatalf("copying a session of the project: %d %v", code, got)
@@ -489,7 +489,7 @@ func TestATokenReadsTheEventsOfWhatItMayRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.must("session.update", &apppb.UpdateSession{SessionId: id, Title: proto.String("renamed")})
-	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: sub}}, time.Hour)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: sub}}}, time.Hour)
 	if code, _ := f.api(loopback, token, "session.read", `{"session":"`+id+`"}`); code != http.StatusOK {
 		t.Fatalf("the token may not read the session: %d", code)
 	}
@@ -797,7 +797,7 @@ func TestAStreamThatCannotStartIsRecordedSo(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(errTokenRevoked)
 	w := httptest.NewRecorder()
-	if got := f.app.eventStream(ctx, w, kept, nil); got != "unauthenticated" || w.Code != http.StatusUnauthorized {
+	if got := f.app.eventStream(ctx, w, kept, f.app.scopeNodes(kept.GetScope()), eventCursor{}); got != "unauthenticated" || w.Code != http.StatusUnauthorized {
 		t.Fatalf("answered %d, outcome %q; want 401, unauthenticated", w.Code, got)
 	}
 }

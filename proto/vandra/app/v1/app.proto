@@ -1555,9 +1555,10 @@ message CreateSession {
   // prompt, if set, is sent to the new session as its first message, which
   // starts its first turn; a session's agent must give one.
   string prompt = 17;
-  // node, for a session's agent, is the machine to start it on, by its
-  // name in session.list; default this one.
-  string node = 18 [(token_omit) = true];
+  // node is the machine to start it on, by its name or its Node's URI:
+  // for a session's agent default this one, for a token the Node its
+  // scope names, else the one it calls.
+  string node = 18;
   // child, for a session's agent, keeps the new session under its own
   // (default true), where it can stop and change it.
   optional bool child = 19 [(token_omit) = true];
@@ -1907,6 +1908,10 @@ message AnswerRequest {
   StartChoice start = 5 [(token_omit) = true];
   bool remember = 6 [(token_omit) = true];
   bool allow = 7 [(token_omit) = true];
+  // node, for a token, is the Node whose session asked, by its name or
+  // its URI: default the Node the token's scope names, else the one it
+  // calls.
+  string node = 8;
 }
 
 // Command "request.secret" opens a SecretRequest on a session, as the
@@ -1973,7 +1978,12 @@ message ListSessions {
 // session.update take: this Node's agents, with their permission levels
 // and models, and its providers, with the models each agent runs through
 // them. Nothing of a provider's address, key or account.
-message ListAgents {}
+message ListAgents {
+  // node, for a token, is the Node whose agents to list, by its name or
+  // its URI: default the Node the token's scope names, else the one it
+  // calls.
+  string node = 1;
+}
 
 message ListedAgents {
   repeated ListedAgent agents = 1;
@@ -2022,6 +2032,9 @@ message ListedSessions {
   repeated ListedSession sessions = 1;
   // partial says the limit, or the size of an answer, left some out.
   bool partial = 2;
+  // unreachable names, for a token, the Nodes its scope reaches that did
+  // not answer: their sessions are not listed.
+  repeated string unreachable = 3;
 }
 
 // Query "transcript.from" finds where a client starts following a
@@ -2152,6 +2165,11 @@ message ListedSession {
   // counts its changes, as session.update takes it.
   string permission = 10;
   int64 permission_revision = 11;
+  // uri is the session's vandra: URI.
+  string uri = 12;
+  // active_ms is when it last started or stopped a turn, or else was made:
+  // what a token's list of several Nodes is ordered by.
+  int64 active_ms = 13;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -2171,8 +2189,11 @@ message Search {
 message SearchResults {
   // hits are the latest first.
   repeated SearchHit hits = 1;
-  // partial says the Node has not yet read everything to search.
+  // partial says a Node has not yet read everything to search.
   bool partial = 2;
+  // unreachable names, for a token, the Nodes its scope reaches that did
+  // not answer: their sessions are not searched.
+  repeated string unreachable = 3;
 }
 
 // SearchHit is a session that mentions what was looked for: its latest

@@ -609,6 +609,7 @@ service Vandra {
     kind: SURFACE_KIND_FEED
     row: "vandra.app.v1.Event"
     callers: CALLER_KIND_DEVICE
+    callers: CALLER_KIND_NODE
     callers: CALLER_KIND_TOKEN
     description:
       "What happened on the Node: sessions, turns, requests and messages."
@@ -690,10 +691,11 @@ service Vandra {
         "done what you started it for and you need nothing more of it, "
         "archive it with session_archive."
       token_description:
-        "Starts a new session of one of the Node's agents in a directory and "
+        "Starts a new session of one of a Node's agents in a directory and "
         "sends it prompt, if given, as its first message; answers the new "
         "session's id and uri at once: call session_follow with until "
-        "\"idle\" to wait for its answer."
+        "\"idle\" to wait for its answer. node names the Node (by name or "
+        "URI) for a token of the Network; else it is the token's Node."
     };
   }
 
@@ -721,10 +723,12 @@ service Vandra {
         "If no session clearly matches what you need, do not message the "
         "closest-looking one: tell the user, or ask them which one."
       token_description:
-        "Lists the sessions of this Node the token reaches, the most "
-        "recently changed first, each with its id, title, agent, provider, "
-        "model, effort, permission and permission_revision, state (idle or "
-        "working) and directory (cwd)."
+        "Lists the sessions of every Node the token reaches, the most "
+        "recently active first, each with its uri, id, title, agent, "
+        "provider, model, effort, permission and permission_revision, state "
+        "(idle or working) and directory (cwd); unreachable names the Nodes "
+        "that did not answer. Name a session by its uri: an id alone is of "
+        "the token's Node, or else of the Node called."
     };
   }
 
@@ -822,6 +826,14 @@ service Vandra {
         "this Node that continues it (session and uri, to read it with "
         "session.read) if one does, how many of its messages match, and its "
         "latest mention with the text around it."
+      token_description:
+        "Searches the text of the sessions of every Node the token reaches, "
+        "past ones their agents left included, and answers those that "
+        "mention it, the latest first: each one's agent, the agent's own id "
+        "for it (native), the session that continues it (uri, to read it "
+        "with session.read) if one does, how many of its messages match, "
+        "and its latest mention with the text around it; unreachable names "
+        "the Nodes that did not answer."
     };
   }
 
@@ -2246,6 +2258,58 @@ service Vandra {
       permanent: true
       description:
         "Ends a personal access token at once."
+    };
+  }
+
+  rpc TokenStamps(.vandra.app.v1.ListTokenStamps) returns (.vandra.app.v1.TokenStamps) {
+    option (method) = {
+      name: "token.stamps"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Says which tokens this Node holds, and which it removed."
+    };
+  }
+
+  rpc TokenPull(.vandra.app.v1.PullTokens) returns (.vandra.app.v1.SharedTokens) {
+    option (method) = {
+      name: "token.pull"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands the asking Node the tokens it names, with their hashes."
+    };
+  }
+
+  rpc TokenChanged(.vandra.app.v1.TokensChanged) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "token.changed"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Tells this Node the asking one's tokens changed."
+    };
+  }
+
+  rpc TokenQuery(.vandra.app.v1.ForwardTokenCall) returns (.vandra.app.v1.ForwardedAnswer) {
+    option (method) = {
+      name: "token.query"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Makes here a query a token made at the asking Node, authorized as "
+        "one made here, and answers its answer."
+    };
+  }
+
+  rpc TokenCall(.vandra.app.v1.ForwardTokenCall) returns (.vandra.app.v1.ForwardedAnswer) {
+    option (method) = {
+      name: "token.call"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_NODE
+      description:
+        "Makes here a command a token made at the asking Node, authorized "
+        "as one made here, and answers its result."
     };
   }
 

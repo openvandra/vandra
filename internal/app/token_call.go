@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/api"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -35,29 +39,40 @@ func tokenMethod(name string) (*api.Method, bool) {
 }
 
 // callMethodAsToken makes one call of m for token t, its request body as
-// JSON, under command id id: decoded, authorized for the token's scope and
-// level, made, and its answer encoded as JSON. call is noted with the
-// session the call reached. An error is answered as apiFailure says.
+// JSON, under command id id: decoded, made at the Node it is for (this
+// one or another of the Network), authorized there for the token's scope
+// and level, and its answer encoded as JSON. call is noted with the
+// session the call named and the Node it was made at. An error is
+// answered as apiFailure says.
 func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Method, body []byte, id [16]byte, call *apppb.TokenCall) ([]byte, error) {
 	req := dynamicpb.NewMessage(m.Input)
 	if err := api.Decode(body, req); err != nil {
 		return nil, tokenRefusal("invalid", "the request is not "+string(m.Input.FullName())+" as JSON: "+err.Error())
 	}
-	payload, err := deterministic.Marshal(req)
-	if err != nil {
-		return nil, tokenRefusal("invalid", "the request could not be encoded")
-	}
-	scoped, err := a.authorizeTokenScope(ctx, t, m, payload)
-	call.Session = scoped.session
-	if err != nil {
+	if err := tokenSets(m, req); err != nil {
 		return nil, err
 	}
-	if payload, err = deterministic.Marshal(scoped.req); err != nil {
-		return nil, err
-	}
-	answer, err := a.callAsToken(ctx, t, m, scoped.node, id, payload)
-	if err != nil {
-		return nil, err
+	var answer []byte
+	if fanned[m.Name] {
+		var err error
+		if answer, err = a.fanOutTokenQuery(ctx, t, m, req); err != nil {
+			return nil, err
+		}
+	} else {
+		node, err := a.tokenCallNode(t, m, req, call)
+		if err != nil {
+			return nil, err
+		}
+		payload, err := deterministic.Marshal(req)
+		if err != nil {
+			return nil, tokenRefusal("invalid", "the request could not be encoded")
+		}
+		if !a.isSelf(node) {
+			call.Node = uri.ID(node).String()
+		}
+		if answer, err = a.tokenCallAt(ctx, node, t, m, id, payload); err != nil {
+			return nil, err
+		}
 	}
 	res := dynamicpb.NewMessage(m.Output)
 	if err := proto.Unmarshal(answer, res); err != nil {
@@ -68,4 +83,140 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 		return nil, tokenRefusal("internal", "the answer could not be encoded")
 	}
 	return out, nil
+}
+
+// tokenCallNode is the Node a token's request of m is for: the Node of the
+// session it names, by URI; a session named by id is of the Node the
+// token's scope names, else this one's. A method naming no session is
+// made at the Node its node field names, which it leaves empty, else at
+// the scope's Node, else here.
+func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Message, call *apppb.TokenCall) (keywire.NodeID, error) {
+	if m.Session != nil {
+		named := req.Get(m.Session).String()
+		call.Session = named
+		if p, err := uri.Parse(named); err == nil && p.Kind == uri.KindSession {
+			if _, err := a.parseIn(named, uri.KindSession); err != nil {
+				return keywire.NodeID{}, invalid("not a session's URI")
+			}
+			return keywire.NodeID(p.Node), nil
+		}
+		return a.tokenNode(t.GetScope(), "")
+	}
+	f := m.Input.Fields().ByName("node")
+	if f == nil {
+		_, self := a.self()
+		return self, nil
+	}
+	named := req.Get(f).String()
+	req.Clear(f)
+	return a.tokenNode(t.GetScope(), named)
+}
+
+// tokenCallAt makes a token's call at node: here, or there for this Node.
+func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Token, m *api.Method, id [16]byte, payload []byte) ([]byte, error) {
+	if a.isSelf(node) {
+		return a.makeTokenCall(ctx, t, m, id, payload)
+	}
+	if a.Nodes == nil {
+		return nil, &state.Rejection{Code: "unavailable", Message: "this Node reaches no other"}
+	}
+	args, err := proto.Marshal(&apppb.ForwardTokenCall{Token: t.GetId(), Method: m.Name, Payload: payload, CommandId: id[:]})
+	if err != nil {
+		return nil, err
+	}
+	cl, err := a.Nodes.Client(ctx, node)
+	if err != nil {
+		return nil, &state.Rejection{Code: "unavailable", Message: "the Node " + a.nodeLabel(node) + " cannot be reached"}
+	}
+	var b []byte
+	if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+		b, err = cl.CommandResult(ctx, id, tokenForwardCommand, args)
+	} else {
+		b, err = cl.Query(ctx, tokenForwardQuery, args)
+	}
+	var f *state.Failure
+	var rej *state.Rejection
+	if err != nil && !errors.As(err, &f) && !errors.As(err, &rej) && ctx.Err() == nil {
+		return nil, &state.Rejection{Code: "unavailable", Message: "the Node " + a.nodeLabel(node) + " cannot be reached"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out apppb.ForwardedAnswer
+	if err := proto.Unmarshal(b, &out); err != nil {
+		return nil, tokenRefusal("internal", "the answer could not be read")
+	}
+	return out.GetAnswer(), nil
+}
+
+// nodeLabel is node's name, else its id.
+func (a *App) nodeLabel(node keywire.NodeID) string {
+	if n := a.nodeName(node); n != "" {
+		return n
+	}
+	return uri.ID(node).String()
+}
+
+// makeTokenCall makes a token's call here: scoped (authorizeTokenScope),
+// then made as the token, which checks its level.
+func (a *App) makeTokenCall(ctx context.Context, t *apppb.Token, m *api.Method, id [16]byte, payload []byte) ([]byte, error) {
+	scoped, err := a.authorizeTokenScope(ctx, t, m, payload)
+	if err != nil {
+		return nil, err
+	}
+	if payload, err = deterministic.Marshal(scoped.req); err != nil {
+		return nil, err
+	}
+	return a.callAsToken(ctx, t, m, id, payload)
+}
+
+const (
+	tokenForwardQuery   = "token.query"
+	tokenForwardCommand = "token.call"
+)
+
+// tokenForwarder makes here a call a token made at another Node of the
+// Network, which proved its secret: for the token as this Node holds it,
+// so one revoked or expired here is refused, and within its call slots
+// here, so its revocation ends it.
+type tokenForwarder struct{ a *App }
+
+func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	a := q.a
+	var f apppb.ForwardTokenCall
+	if proto.Unmarshal(args, &f) != nil || len(f.GetCommandId()) != 16 {
+		return nil, invalid("malformed call")
+	}
+	t, live := a.keptToken(ctx, f.GetToken())
+	if !live {
+		return nil, asRejection(errTokenEnded)
+	}
+	m, ok := tokenMethod(f.GetMethod())
+	if !ok {
+		return nil, invalid("no such method for tokens")
+	}
+	ctx, end, ok := a.beginTokenCall(ctx, t)
+	defer end()
+	if !ok {
+		return nil, &state.Rejection{Code: "busy", Message: "the token has as many calls under way as it may"}
+	}
+	answer, err := a.makeTokenCall(ctx, t, m, [16]byte(f.GetCommandId()), f.GetPayload())
+	if err != nil {
+		return nil, asRejection(err)
+	}
+	return proto.Marshal(&apppb.ForwardedAnswer{Answer: answer})
+}
+
+// asRejection is err as the asking Node is told it: a token's refusal, or
+// the call's failure here, keeps its code.
+func asRejection(err error) error {
+	var te *tokenError
+	var f *state.Failure
+	switch {
+	case errors.As(err, &te):
+		return &state.Rejection{Code: te.code, Message: te.msg}
+	case errors.As(err, &f):
+		return &state.Rejection{Code: f.Code, Message: f.Message}
+	}
+	return err
 }

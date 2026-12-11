@@ -82,7 +82,7 @@ func (a *App) archiveCmd(ctx context.Context, c state.Call) error {
 	}
 	var reaches func(*apppb.Session) bool
 	if t, ok := tokenFrom(ctx, c.Peer); ok {
-		reaches = func(s *apppb.Session) bool { return scopeReaches(t.GetScope(), s) }
+		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
 	}
 	return a.archiveWithin(c.Tx, &m, reaches)
 }
