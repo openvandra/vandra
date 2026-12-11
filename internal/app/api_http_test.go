@@ -620,3 +620,35 @@ func TestACallPastItsTokensSlotsIsNotRecorded(t *testing.T) {
 		t.Fatalf("%d calls past the token's slots were recorded", n)
 	}
 }
+
+// A stream ends when its token expires, not at a later heartbeat.
+func TestAStreamEndsWhenItsTokenExpires(t *testing.T) {
+	f := newFixture(t)
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		kept.ExpiresMs = time.Now().Add(700 * time.Millisecond).UnixMilli()
+		return putMessage(tx, tokens, kept.GetId(), kept)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(f.app.APIHandler())
+	defer srv.Close()
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/events", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "text/event-stream")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("stream: %v %v", res, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	ended := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, res.Body)
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(eventHeartbeat / 3):
+		t.Fatal("the stream went on past its token's expiry")
+	}
+}

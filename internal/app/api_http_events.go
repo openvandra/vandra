@@ -100,7 +100,13 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 }
 
 func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.Token, at *state.FeedCursor) {
-	ctx, cancel := context.WithTimeout(ctx, maxEventStream)
+	// A stream ends with its time, or when its token expires, whichever
+	// comes first: none is sent past the token's end.
+	end := time.Now().Add(maxEventStream)
+	if exp := time.UnixMilli(t.GetExpiresMs()); exp.Before(end) {
+		end = exp
+	}
+	ctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
 	sub, err := a.srv.SubscribeFeed(ctx, eventsFeed, at)
 	if err != nil {
@@ -143,8 +149,9 @@ func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.T
 		case <-ctx.Done():
 			return
 		case <-beat.C:
-			// A token revoked ends its streams at once (tokenCalls); one
-			// that expires, by the next beat.
+			// A token revoked ends its streams at once (tokenCalls), one
+			// that expires at its end (the deadline above); one whose
+			// device left the Network, by the next beat.
 			if _, live := a.keptToken(ctx, t.GetId()); !live {
 				return
 			}
