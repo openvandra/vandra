@@ -564,37 +564,48 @@ func TestAStalledRefusalEnds(t *testing.T) {
 	}
 }
 
-// A call whose context ended before its answer was written is answered
-// for why it ended, and recorded so, never as an empty success.
-func TestAnAnswerAfterTheCallEndedSaysWhy(t *testing.T) {
+// A call is recorded as what its caller got. One that ended before its
+// answer was written is answered for why it ended, and recorded so: a
+// revoked token's 401, a timeout's 504, and for a caller that went away
+// nothing, recorded as such. A refusal is recorded as the refusal it was
+// or, if the call ended first, as what was written instead.
+func TestACallIsRecordedAsWhatItsCallerGot(t *testing.T) {
+	ended := func(cause error) context.Context {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cancel(cause)
+		return ctx
+	}
+	late, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	t.Cleanup(cancel)
 	for _, c := range []struct {
-		name   string
-		end    func() context.Context
-		status int
-		code   string
+		name    string
+		ctx     context.Context
+		refuse  bool
+		status  int
+		outcome string
 	}{
-		{"revoked", func() context.Context {
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
-			return ctx
-		}, http.StatusUnauthorized, "unauthenticated"},
-		{"timed out", func() context.Context {
-			ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
-			t.Cleanup(cancel)
-			return ctx
-		}, http.StatusGatewayTimeout, "timeout"},
+		{"answered", t.Context(), false, http.StatusOK, "ok"},
+		{"refused", t.Context(), true, http.StatusBadRequest, "invalid"},
+		{"revoked", ended(errTokenRevoked), false, http.StatusUnauthorized, "unauthenticated"},
+		{"refused after revoked", ended(errTokenRevoked), true, http.StatusUnauthorized, "unauthenticated"},
+		{"timed out", late, false, http.StatusGatewayTimeout, "timeout"},
+		{"caller gone", ended(context.Canceled), false, http.StatusOK, "disconnected"},
 	} {
 		w := httptest.NewRecorder()
-		outcome := writeJSON(c.end(), w, []byte(`{"secret":"answer"}`))
+		var outcome string
+		if c.refuse {
+			outcome = apiError(c.ctx, w, http.StatusBadRequest, "invalid", "no")
+		} else {
+			outcome = writeJSON(c.ctx, w, []byte(`{"secret":"answer"}`))
+		}
 		var got map[string]string
 		_ = json.Unmarshal(w.Body.Bytes(), &got)
-		if w.Code != c.status || got["code"] != c.code || outcome != c.code {
-			t.Errorf("%s: %d %q, recorded %q; want %d %s", c.name, w.Code, w.Body, outcome, c.status, c.code)
+		if w.Code != c.status || outcome != c.outcome || c.status != http.StatusOK && got["code"] != c.outcome {
+			t.Errorf("%s: %d %q, recorded %q; want %d %s", c.name, w.Code, w.Body, outcome, c.status, c.outcome)
 		}
-	}
-	w := httptest.NewRecorder()
-	if outcome := writeJSON(t.Context(), w, []byte(`{}`)); outcome != "ok" || w.Code != http.StatusOK {
-		t.Fatalf("a live call: %d, recorded %q", w.Code, outcome)
+		if c.outcome == "disconnected" && w.Body.Len() != 0 {
+			t.Errorf("%s: wrote %q to a caller that went away", c.name, w.Body)
+		}
 	}
 }
 
@@ -650,5 +661,41 @@ func TestAStreamEndsWhenItsTokenExpires(t *testing.T) {
 	case <-ended:
 	case <-time.After(eventHeartbeat / 3):
 		t.Fatal("the stream went on past its token's expiry")
+	}
+}
+
+// A stream is recorded as how it ended: its token revoked, or its caller
+// gone, which are not the same.
+func TestAStreamIsRecordedAsHowItEnded(t *testing.T) {
+	for _, revoke := range []bool{true, false} {
+		f := newFixture(t)
+		token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+		srv := httptest.NewServer(f.app.APIHandler())
+		ctx, cancel := context.WithCancel(t.Context())
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "text/event-stream")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("stream: %v %v", res, err)
+		}
+		if revoke {
+			f.must("token.revoke", &apppb.RevokeToken{Id: kept.GetId()})
+		} else {
+			cancel()
+		}
+		want := map[bool]string{true: "unauthenticated", false: "disconnected"}[revoke]
+		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			calls := f.tokenCalls()
+			if len(calls) == 1 && calls[0].GetOutcome() == want {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("revoked %v: recorded %v, want %s", revoke, calls, want)
+			}
+		}
+		cancel()
+		_ = res.Body.Close()
+		srv.Close()
 	}
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -44,10 +45,10 @@ var eventWriteTimeout = 10 * time.Second
 // were dropped: what the caller holds may then miss some.
 func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
 	stream := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(r.Context())
+	defer cancel(nil)
 	// As a call does (serveCall): a slot first, then a record.
-	done, ok := a.tokenCalls.begin(t.GetId(), stream, cancel)
+	done, ok := a.tokenCalls.begin(t.GetId(), stream, func() { cancel(errTokenRevoked) })
 	if !ok {
 		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
 		return
@@ -63,8 +64,7 @@ func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token
 	if from != "" {
 		c, ok := parseFeedCursor(from)
 		if !ok {
-			call.Outcome = "invalid"
-			apiError(ctx, w, http.StatusBadRequest, "invalid", "cursor is not one the API gave")
+			call.Outcome = apiError(ctx, w, http.StatusBadRequest, "invalid", "cursor is not one the API gave")
 			return
 		}
 		at = &c
@@ -75,6 +75,13 @@ func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token
 		return
 	}
 	a.eventStream(ctx, w, t, at)
+	// A stream ends with its time, or for one of these.
+	switch {
+	case errors.Is(context.Cause(ctx), errTokenRevoked):
+		call.Outcome = "unauthenticated"
+	case r.Context().Err() != nil:
+		call.Outcome = "disconnected"
+	}
 }
 
 // eventBatch answers a batch of events, and what came of it (writeJSON).
@@ -86,8 +93,7 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 	b, err := a.srv.ReadFeed(ctx, eventsFeed, at, limit)
 	if err != nil {
 		status, code, msg := apiFailure(err)
-		apiError(ctx, w, status, code, msg)
-		return code
+		return apiError(ctx, w, status, code, msg)
 	}
 	var events []string
 	for _, entry := range b.Entries {

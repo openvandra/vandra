@@ -106,14 +106,17 @@ func (a *App) withToken(h tokenHandler) http.HandlerFunc {
 
 // serveCall makes a call of a method for token t.
 func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
-	// The call's context ends with its time or its token's revocation,
-	// and with it the writing of its answer, a refusal's included.
-	ctx, cancel := context.WithTimeout(r.Context(), apiCallLimit)
+	// The call's context ends with its time, its token's revocation (its
+	// cause errTokenRevoked) or its caller going away, and with it the
+	// writing of its answer, a refusal's included.
+	revoked, revoke := context.WithCancelCause(r.Context())
+	defer revoke(nil)
+	ctx, cancel := context.WithTimeout(revoked, apiCallLimit)
 	defer cancel()
 	// A call takes one of its token's slots before anything of it is
 	// done or recorded, so a token writes at most so many records at once.
 	// One past the bound is refused unrecorded.
-	done, ok := a.tokenCalls.begin(t.GetId(), false, cancel)
+	done, ok := a.tokenCalls.begin(t.GetId(), false, func() { revoke(errTokenRevoked) })
 	if !ok {
 		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
 		return
@@ -123,8 +126,7 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 	call := &apppb.TokenCall{Method: name, Address: r.RemoteAddr}
 	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
 	fail := func(status int, code, msg string) {
-		call.Outcome = code
-		apiError(ctx, w, status, code, msg)
+		call.Outcome = apiError(ctx, w, status, code, msg)
 	}
 	m, ok := api.Node.Method(name)
 	if !ok || !m.Callers.Has(api.ByToken) {
@@ -189,25 +191,33 @@ var apiWriteTimeout = 30 * time.Second
 // off a write under way. It answers what came of it, as a call's record
 // says: "ok", or why the answer did not go.
 func writeJSON(ctx context.Context, w http.ResponseWriter, body []byte) string {
-	return writeAnswer(ctx, w, http.StatusOK, body)
+	return writeAnswer(ctx, w, http.StatusOK, body, "ok")
 }
 
-// writeAnswer writes body, JSON, with status, as writeJSON says. A call
-// that ended before its answer was written is answered for why it ended,
-// in a short refusal written in a time of its own, never as status with
-// nothing after it.
-func writeAnswer(ctx context.Context, w http.ResponseWriter, status int, body []byte) string {
+// writeAnswer writes body, JSON, with status, as writeJSON says, and
+// answers what the caller got: outcome if body went, else why it did not.
+// A call that ended before its answer was written is answered for why it
+// ended, in a short refusal written in a time of its own, never as status
+// with nothing after it; one whose caller went away is answered nothing.
+func writeAnswer(ctx context.Context, w http.ResponseWriter, status int, body []byte, outcome string) string {
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "application/json")
-	if err := ctx.Err(); err != nil {
-		code, msg, status := "unauthenticated", "the call ended: its token was revoked", http.StatusUnauthorized
-		if errors.Is(err, context.DeadlineExceeded) {
+	if ctx.Err() != nil {
+		var code, msg string
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, errTokenRevoked):
+			code, msg, status = "unauthenticated", "the call ended: its token was revoked", http.StatusUnauthorized
+		case errors.Is(cause, context.DeadlineExceeded):
 			code, msg, status = "timeout", "the call took too long", http.StatusGatewayTimeout
+		default:
+			return "disconnected"
 		}
 		_ = rc.SetWriteDeadline(time.Now().Add(apiWriteTimeout))
 		refusal, _ := json.Marshal(map[string]string{"code": code, "message": msg})
 		w.WriteHeader(status)
-		_, _ = w.Write(append(refusal, '\n'))
+		if _, err := w.Write(append(refusal, '\n')); err != nil {
+			return "cut_off"
+		}
 		return code
 	}
 	_ = rc.SetWriteDeadline(time.Now().Add(apiWriteTimeout))
@@ -216,11 +226,11 @@ func writeAnswer(ctx context.Context, w http.ResponseWriter, status int, body []
 	if _, err := w.Write(body); err != nil {
 		return "cut_off"
 	}
-	if status != http.StatusOK {
-		return "refused"
-	}
-	return "ok"
+	return outcome
 }
+
+// errTokenRevoked is why a call whose token was revoked ended.
+var errTokenRevoked = errors.New("the token was revoked")
 
 // deterministic marshals a request the same each time, so a command sent
 // again under its key is known for the same.
@@ -312,13 +322,14 @@ const maxErrorMessage = 1024
 
 // apiError answers a refusal, with status and as JSON, written as any
 // answer is (writeJSON): bounded in time and cut off when ctx ends.
-func apiError(ctx context.Context, w http.ResponseWriter, status int, code, msg string) {
-	writeRefusal(ctx, w, status, code, truncate(msg, maxErrorMessage))
+func apiError(ctx context.Context, w http.ResponseWriter, status int, code, msg string) string {
+	return writeRefusal(ctx, w, status, code, truncate(msg, maxErrorMessage))
 }
 
-func writeRefusal(ctx context.Context, w http.ResponseWriter, status int, code, msg string) {
+// writeRefusal writes the refusal, and answers what the caller got (writeAnswer).
+func writeRefusal(ctx context.Context, w http.ResponseWriter, status int, code, msg string) string {
 	body, _ := json.Marshal(map[string]string{"code": code, "message": msg})
-	_ = writeAnswer(ctx, w, status, append(body, '\n'))
+	return writeAnswer(ctx, w, status, append(body, '\n'), code)
 }
 
 // serveOpenAPI answers the API's OpenAPI document as far as token t's
