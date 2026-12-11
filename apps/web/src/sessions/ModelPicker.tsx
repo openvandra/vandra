@@ -67,6 +67,11 @@ const fromPickId = (id: string) => {
 
 export type { ModelChoice } from "./modelChoice.ts";
 
+// The trigger's span after the model's name: its route's provider, else
+// its effort; not its plan's bar.
+const afterNameGivesWay =
+  "[&>[data-slot=composer-select-value]+span:not([data-slot])]:min-w-0 [&>[data-slot=composer-select-value]+span:not([data-slot])]:shrink-1000 [&>[data-slot=composer-select-value]+span:not([data-slot])]:truncate";
+
 // noChoice is the value of an agent the picker is not on.
 export const noChoice: ModelChoice = { provider: AGENT, model: "", effort: "" };
 
@@ -791,7 +796,10 @@ export function ModelPicker({
         // A field takes its row. Otherwise the first to give way on a
         // narrow toolbar, its name before its plan's bar: the send
         // button's group gave way with it, and ran past the composer.
-        className={field ? "min-w-0 flex-1" : "shrink-999"}
+        // What follows the name is cut short before it: agentui keeps it
+        // whole, and a long route's provider ran past the trigger, over
+        // the toolbar's other buttons.
+        className={`${field ? "min-w-0 flex-1" : "shrink-999"} ${afterNameGivesWay}`}
         // Another agent's provider is said by the agent's mark.
         showGroupIcon={label.agent !== undefined}
         // The provider, but for the agent's own sign-in.
