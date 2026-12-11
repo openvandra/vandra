@@ -344,3 +344,23 @@ func stalledStream(t *testing.T, revoke bool) {
 		}
 	}
 }
+
+// A project's token copies a session of its project, which takes the
+// original's directory, and no session of another.
+func TestAProjectTokenCopiesOnlyItsProjectsSessions(t *testing.T) {
+	f := newFixture(t)
+	proj, in := f.tempProject()
+	_, out := f.tempProject()
+	f.recorded(in, out)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: proj}}, time.Hour)
+	code, got := f.api(loopback, token, "session.create", `{"copy":"`+in+`"}`)
+	if code != http.StatusOK {
+		t.Fatalf("copying a session of the project: %d %v", code, got)
+	}
+	if id, _ := got["id"].(string); f.session(id).GetCwd() != proj {
+		t.Fatalf("the copy is in %q", f.session(id).GetCwd())
+	}
+	if code, _ := f.api(loopback, token, "session.create", `{"copy":"`+out+`"}`); code != http.StatusForbidden {
+		t.Fatalf("copying a session of another project: %d", code)
+	}
+}

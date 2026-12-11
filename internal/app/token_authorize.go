@@ -183,18 +183,19 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if err := remarshal(req, &c); err != nil {
 			return err
 		}
-		switch k := scope.GetKind().(type) {
-		case *apppb.TokenScope_Session:
+		if _, ok := scope.GetKind().(*apppb.TokenScope_Session); ok {
 			return errTokenScope
-		case *apppb.TokenScope_Project:
-			// A session continuing a past one takes the past one's
-			// directory: cwd names it, and must match it.
+		}
+		// A copy takes the directory of the session it copies, which
+		// must be in scope; any other session is made in the directory
+		// cwd names, as a past one it continues must match.
+		if c.GetCopy() != "" {
+			return a.sessionInScope(ctx, scope, c.GetCopy())
+		}
+		if k, ok := scope.GetKind().(*apppb.TokenScope_Project); ok {
 			if c.GetCwd() == "" || !within(k.Project, realDir(c.GetCwd())) || c.GetParent() != "" {
 				return errTokenScope
 			}
-		}
-		if c.GetCopy() != "" {
-			return a.sessionInScope(ctx, scope, c.GetCopy())
 		}
 		return nil
 	case "request.answer":

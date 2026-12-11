@@ -251,6 +251,9 @@ func TestTokenScope(t *testing.T) {
 		{"copy one out", func() (string, proto.Message) {
 			return "session.create", &apppb.CreateSession{Copy: out}
 		}, "network node", "forbidden"},
+		{"copy one in", func() (string, proto.Message) {
+			return "session.create", &apppb.CreateSession{Copy: in}
+		}, "network node project", "forbidden"},
 		{"answer a request that is not one", func() (string, proto.Message) {
 			return "request.answer", &apppb.AnswerRequest{RequestId: "review-1", Allow: true}
 		}, "", "forbidden"},
