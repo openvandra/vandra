@@ -1,11 +1,11 @@
 module github.com/Bowl42/vandra
 
-go 1.27
+go 1.27.5
 
 require (
 	github.com/Bowl42/hark v0.0.0-20261123115619-5bd6654a59c6
-	github.com/Bowl42/keywire/go v0.7.9
-	github.com/Bowl42/keywire/go/state/sqlitestore v0.7.7
+	github.com/Bowl42/keywire/go v0.7.11
+	github.com/Bowl42/keywire/go/state/sqlitestore v0.7.11
 	github.com/Bowl42/modelwire v0.4.21
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/charmbracelet/x/ansi v0.11.7
@@ -16,12 +16,12 @@ require (
 	github.com/wailsapp/go-webview2 v1.0.23
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.30.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
