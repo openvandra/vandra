@@ -104,6 +104,8 @@ func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
 		// Its places are of a log a token cannot read: nothing to read them with.
 		{"transcript log", read, "transcript.from", `{"session":"` + in + `","bytes":1}`, 404, "not_found"},
 		{"level too low", read, "session.send", send(in), 403, "forbidden"},
+		// What a token's schema leaves out it may not send over HTTP either.
+		{"field not a token's", message, "session.send", `{"session":"` + in + `","text":"hi","sentId":"bbbbbbbbbbbbbbbbbbbbbbbbba"}`, 400, "invalid"},
 		{"level too low to approve", message, "request.answer", `{"request_id":"r"}`, 403, "forbidden"},
 		{"session out of scope", message, "session.send", send(out), 403, "forbidden"},
 		{"project out of scope", read, "session.read", `{"session":"` + out + `"}`, 403, "forbidden"},

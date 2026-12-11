@@ -1549,8 +1549,9 @@ message CreateSession {
   bool view = 13 [(token_omit) = true];
   bool native_terminal = 14 [(token_omit) = true];
   string terminal_prompt = 15 [(token_omit) = true];
-  // parent is the URI of the session that started this one, if any.
-  string parent = 16 [(token_omit) = true];
+  // parent is the URI of a session of this Node to keep the new one
+  // under, as one it started, if any; it then needs a prompt.
+  string parent = 16;
   // prompt, if set, is sent to the new session as its first message, which
   // starts its first turn; a session's agent must give one.
   string prompt = 17;

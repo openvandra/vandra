@@ -258,7 +258,7 @@ func TestTokenScope(t *testing.T) {
 			return "session.create", &apppb.CreateSession{Copy: in, Parent: f.app.sessionURI(out), Prompt: "go"}
 		}, "network node", "forbidden"},
 		{"answer a request that is not one", func() (string, proto.Message) {
-			return "request.answer", &apppb.AnswerRequest{RequestId: "review-1", Allow: true}
+			return "request.answer", &apppb.AnswerRequest{RequestId: "review-1", OptionId: "allow"}
 		}, "", "forbidden"},
 		{"search", func() (string, proto.Message) { return "session.search", &apppb.Search{Text: "x"} }, "network node project", "forbidden"},
 	} {
@@ -364,7 +364,7 @@ func TestATokenAnswersOnlyItsSessionsAgentsOwnRequests(t *testing.T) {
 		Scope: &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}}
 	m, _ := api.Node.Method("request.answer")
 	for id := range reqs {
-		_, err := f.app.authorizeTokenScope(f.ctx, tok, m, mustMarshal(&apppb.AnswerRequest{RequestId: id, Allow: true}))
+		_, err := f.app.authorizeTokenScope(f.ctx, tok, m, mustMarshal(&apppb.AnswerRequest{RequestId: id, OptionId: "allow"}))
 		if (err == nil) != (id == "agent") {
 			t.Errorf("answering the %s request: %v", id, err)
 		}
@@ -372,7 +372,7 @@ func TestATokenAnswersOnlyItsSessionsAgentsOwnRequests(t *testing.T) {
 	// Nor does it answer with a setting of the Node's, or a start of its
 	// own, even to the agent's own request.
 	for label, a := range map[string]*apppb.AnswerRequest{
-		"remember": {RequestId: "agent", Allow: true, Remember: true},
+		"remember": {RequestId: "agent", OptionId: "allow", Remember: true},
 		"a start":  {RequestId: "agent", Start: &apppb.StartChoice{Node: "elsewhere", Cwd: "/"}},
 	} {
 		if _, err := f.app.authorizeTokenScope(f.ctx, tok, m, mustMarshal(a)); err == nil {

@@ -83,6 +83,14 @@ func (a *App) authorizeTokenScope(ctx context.Context, t *apppb.Token, m *api.Me
 	if f := m.Input.Fields().ByName("attachments"); f != nil && req.Get(f).List().Len() > 0 {
 		return out, tokenRefusal("invalid", "a token's message carries no files")
 	}
+	// What a token's schema leaves out is not a token's to set.
+	fields := m.Input.Fields()
+	for i := range fields.Len() {
+		f := fields.Get(i)
+		if omit, _ := proto.GetExtension(f.Options(), apppb.E_TokenOmit).(bool); omit && req.Has(f) {
+			return out, tokenRefusal("invalid", api.ArgName(f)+" is not a token's to set")
+		}
+	}
 	if m.Session == nil {
 		if !tokenScoped[m.Name] {
 			return out, errTokenScope

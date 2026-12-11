@@ -1060,6 +1060,10 @@
                     "description": "model is the agent's id of the model to run; empty means the agent's default.",
                     "type": "string"
                   },
+                  "parent": {
+                    "description": "parent is the URI of a session of this Node to keep the new one under, as one it started, if any; it then needs a prompt.",
+                    "type": "string"
+                  },
                   "permission": {
                     "description": "permission is the id of one of the agent's permission levels to run at; empty means the agent's default.",
                     "type": "string"

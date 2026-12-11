@@ -9124,7 +9124,8 @@ type CreateSession struct {
 	View           bool   `protobuf:"varint,13,opt,name=view,proto3" json:"view,omitempty"`
 	NativeTerminal bool   `protobuf:"varint,14,opt,name=native_terminal,json=nativeTerminal,proto3" json:"native_terminal,omitempty"`
 	TerminalPrompt string `protobuf:"bytes,15,opt,name=terminal_prompt,json=terminalPrompt,proto3" json:"terminal_prompt,omitempty"`
-	// parent is the URI of the session that started this one, if any.
+	// parent is the URI of a session of this Node to keep the new one
+	// under, as one it started, if any; it then needs a prompt.
 	Parent string `protobuf:"bytes,16,opt,name=parent,proto3" json:"parent,omitempty"`
 	// prompt, if set, is sent to the new session as its first message, which
 	// starts its first turn; a session's agent must give one.
@@ -23894,7 +23895,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x03Via\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1a\n" +
 	"\x05agent\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\x05agent\x12\x1a\n" +
-	"\bprovider\x18\x03 \x01(\tR\bprovider\"\x92\x05\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\"\x8c\x05\n" +
 	"\rCreateSession\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xd0\xf3\x18\x01R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -23913,8 +23914,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\afork_at\x18\f \x01(\tB\x04\xd0\xf3\x18\x01R\x06forkAt\x12\x18\n" +
 	"\x04view\x18\r \x01(\bB\x04\xd0\xf3\x18\x01R\x04view\x12-\n" +
 	"\x0fnative_terminal\x18\x0e \x01(\bB\x04\xd0\xf3\x18\x01R\x0enativeTerminal\x12-\n" +
-	"\x0fterminal_prompt\x18\x0f \x01(\tB\x04\xd0\xf3\x18\x01R\x0eterminalPrompt\x12\x1c\n" +
-	"\x06parent\x18\x10 \x01(\tB\x04\xd0\xf3\x18\x01R\x06parent\x12\x16\n" +
+	"\x0fterminal_prompt\x18\x0f \x01(\tB\x04\xd0\xf3\x18\x01R\x0eterminalPrompt\x12\x16\n" +
+	"\x06parent\x18\x10 \x01(\tR\x06parent\x12\x16\n" +
 	"\x06prompt\x18\x11 \x01(\tR\x06prompt\x12\x18\n" +
 	"\x04node\x18\x12 \x01(\tB\x04\xd0\xf3\x18\x01R\x04node\x12\x1f\n" +
 	"\x05child\x18\x13 \x01(\bB\x04\xd0\xf3\x18\x01H\x00R\x05child\x88\x01\x01\x12*\n" +
