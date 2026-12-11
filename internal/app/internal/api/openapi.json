@@ -1255,7 +1255,7 @@
     },
     "/api/session.search": {
       "post": {
-        "description": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), how many of its messages match, and its latest mention with the text around it.",
+        "description": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), the session of this Node that continues it (session and uri, to read it with session.read) if one does, how many of its messages match, and its latest mention with the text around it.",
         "operationId": "session_search",
         "requestBody": {
           "content": {
@@ -1322,6 +1322,13 @@
                           },
                           "native": {
                             "type": "string"
+                          },
+                          "session": {
+                            "description": "session and uri name the session of this Node that continues the agent's, which session.read opens; empty for one no session here continues.",
+                            "type": "string"
+                          },
+                          "uri": {
+                            "type": "string"
                           }
                         },
                         "type": "object"
@@ -1343,7 +1350,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), how many of its messages match, and its latest mention with the text around it.",
+        "summary": "Searches the text of this Node's sessions, past ones its agents left included, and answers those that mention it, the latest first: each one's agent, the agent's own id for it (native), the session of this Node that continues it (session and uri, to read it with session.read) if one does, how many of its messages match, and its latest mention with the text around it.",
         "x-vandra-level": "read"
       }
     },

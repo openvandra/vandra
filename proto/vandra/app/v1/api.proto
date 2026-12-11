@@ -802,8 +802,10 @@ service Vandra {
       description:
         "Searches the text of this Node's sessions, past ones its agents left "
         "included, and answers those that mention it, the latest first: each "
-        "one's agent, the agent's own id for it (native), how many of its "
-        "messages match, and its latest mention with the text around it."
+        "one's agent, the agent's own id for it (native), the session of "
+        "this Node that continues it (session and uri, to read it with "
+        "session.read) if one does, how many of its messages match, and its "
+        "latest mention with the text around it."
     };
   }
 

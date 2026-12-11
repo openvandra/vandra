@@ -269,6 +269,22 @@ func (s searcher) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byt
 		out.Hits = append(out.Hits, &apppb.SearchHit{Agent: h.Agent, Native: h.Native, Item: h.Item, AtMs: h.At,
 			Before: h.Before, Match: h.Match, After: h.After, Matches: uint32(h.Matches)})
 	}
+	// A hit names the session here that continues it, for its caller to
+	// read with session.read.
+	if err := s.a.srv.Update(ctx, func(tx state.Tx) error {
+		for _, h := range out.Hits {
+			id, ok, err := tx.Get(natives, pastID(h.GetAgent(), h.GetNative()))
+			if err != nil {
+				return err
+			}
+			if ok {
+				h.Session, h.Uri = string(id), s.a.sessionURI(string(id))
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	return proto.Marshal(out)
 }
 

@@ -2155,6 +2155,11 @@ message SearchHit {
   string match = 6;
   string after = 7;
   uint32 matches = 8;
+  // session and uri name the session of this Node that continues the
+  // agent's, which session.read opens; empty for one no session here
+  // continues.
+  string session = 9;
+  string uri = 10;
 }
 
 // Collection "devices" holds the devices paired with this Node, by key.

@@ -283,3 +283,52 @@ func TestSearchTextIsWhatAMessageSays(t *testing.T) {
 		}
 	}
 }
+
+// A hit in an agent's session that a session of the Node continues names
+// that session, which session.read then opens; one no session continues
+// names none.
+func TestASearchHitOpensWithSessionRead(t *testing.T) {
+	f := newSearchFixture(t)
+	f.write("s1", os.O_APPEND, "u1\tdeploy here\n")
+	f.write("s2", os.O_APPEND, "u1\tdeploy elsewhere\n")
+	f.pass()
+	const id = "ccccccccccccccccccccccccca"
+	if err := f.app.srv.Update(context.Background(), func(tx state.Tx) error {
+		s := &apppb.Session{Id: id, Agent: "m", Native: "s1", Cwd: t.TempDir(), State: apppb.SessionState_SESSION_STATE_IDLE}
+		if err := saveSession(tx, s); err != nil {
+			return err
+		}
+		return bindNative(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := proto.Marshal(&apppb.Search{Text: "deploy"})
+	b, err := searcher{f.app}.Query(context.Background(), keywire.Peer{}, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res apppb.SearchResults
+	if err := proto.Unmarshal(b, &res); err != nil {
+		t.Fatal(err)
+	}
+	opened := 0
+	for _, h := range res.GetHits() {
+		switch h.GetNative() {
+		case "s1":
+			read, _ := proto.Marshal(&apppb.ReadSession{Id: h.GetSession()})
+			b, err := sessionReader{f.app}.Query(context.Background(), keywire.Peer{}, read)
+			var got apppb.SessionRead
+			if err != nil || proto.Unmarshal(b, &got) != nil || got.GetSession().GetUri() != h.GetUri() || h.GetUri() == "" {
+				t.Fatalf("hit %v does not open: %v %v", h, &got, err)
+			}
+			opened++
+		case "s2":
+			if h.GetSession() != "" || h.GetUri() != "" {
+				t.Fatalf("a hit no session continues names %s", h.GetSession())
+			}
+		}
+	}
+	if opened != 1 {
+		t.Fatalf("hits %v", res.GetHits())
+	}
+}

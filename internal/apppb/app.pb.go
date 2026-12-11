@@ -12633,12 +12633,17 @@ type SearchHit struct {
 	Agent  string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
 	Native string                 `protobuf:"bytes,2,opt,name=native,proto3" json:"native,omitempty"`
 	// item is the transcript item of the latest mention.
-	Item          string `protobuf:"bytes,3,opt,name=item,proto3" json:"item,omitempty"`
-	AtMs          int64  `protobuf:"varint,4,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
-	Before        string `protobuf:"bytes,5,opt,name=before,proto3" json:"before,omitempty"`
-	Match         string `protobuf:"bytes,6,opt,name=match,proto3" json:"match,omitempty"`
-	After         string `protobuf:"bytes,7,opt,name=after,proto3" json:"after,omitempty"`
-	Matches       uint32 `protobuf:"varint,8,opt,name=matches,proto3" json:"matches,omitempty"`
+	Item    string `protobuf:"bytes,3,opt,name=item,proto3" json:"item,omitempty"`
+	AtMs    int64  `protobuf:"varint,4,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
+	Before  string `protobuf:"bytes,5,opt,name=before,proto3" json:"before,omitempty"`
+	Match   string `protobuf:"bytes,6,opt,name=match,proto3" json:"match,omitempty"`
+	After   string `protobuf:"bytes,7,opt,name=after,proto3" json:"after,omitempty"`
+	Matches uint32 `protobuf:"varint,8,opt,name=matches,proto3" json:"matches,omitempty"`
+	// session and uri name the session of this Node that continues the
+	// agent's, which session.read opens; empty for one no session here
+	// continues.
+	Session       string `protobuf:"bytes,9,opt,name=session,proto3" json:"session,omitempty"`
+	Uri           string `protobuf:"bytes,10,opt,name=uri,proto3" json:"uri,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12727,6 +12732,20 @@ func (x *SearchHit) GetMatches() uint32 {
 		return x.Matches
 	}
 	return 0
+}
+
+func (x *SearchHit) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *SearchHit) GetUri() string {
+	if x != nil {
+		return x.Uri
+	}
+	return ""
 }
 
 // Collection "devices" holds the devices paired with this Node, by key.
@@ -23773,7 +23792,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\apartial\x18\x02 \x01(\bR\apartial\"=\n" +
 	"\tFoundFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1c\n" +
-	"\thighlight\x18\x02 \x03(\rR\thighlight\"\xc0\x01\n" +
+	"\thighlight\x18\x02 \x03(\rR\thighlight\"\xec\x01\n" +
 	"\tSearchHit\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06native\x18\x02 \x01(\tR\x06native\x12\x12\n" +
@@ -23782,7 +23801,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06before\x18\x05 \x01(\tR\x06before\x12\x14\n" +
 	"\x05match\x18\x06 \x01(\tR\x05match\x12\x14\n" +
 	"\x05after\x18\a \x01(\tR\x05after\x12\x18\n" +
-	"\amatches\x18\b \x01(\rR\amatches\"\xad\x02\n" +
+	"\amatches\x18\b \x01(\rR\amatches\x12\x18\n" +
+	"\asession\x18\t \x01(\tR\asession\x12\x10\n" +
+	"\x03uri\x18\n" +
+	" \x01(\tR\x03uri\"\xad\x02\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1b\n" +
 	"\tpaired_ms\x18\x02 \x01(\x03R\bpairedMs\x12 \n" +
