@@ -1583,6 +1583,16 @@ service Vandra {
     };
   }
 
+  rpc NodeSetLanApi(.vandra.app.v1.SetLanApi) returns (.vandra.app.v1.Lan) {
+    option (method) = {
+      name: "node.setLanApi"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets whether this Node's API answers plain HTTP from its local network."
+    };
+  }
+
   rpc NodeCheckUpdate(.vandra.app.v1.CheckUpdate) returns (.vandra.app.v1.Update) {
     option (method) = {
       name: "node.checkUpdate"

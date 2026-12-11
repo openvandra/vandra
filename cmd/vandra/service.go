@@ -157,5 +157,8 @@ func (s *service) configureNode(opts nodeOptions) error {
 	if *opts.lan {
 		s.args = append(s.args, "--lan")
 	}
+	if opts.lanAPI != nil && *opts.lanAPI {
+		s.args = append(s.args, "--lan-api")
+	}
 	return nil
 }

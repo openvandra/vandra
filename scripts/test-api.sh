@@ -327,7 +327,27 @@ plain=$(docker exec "$client" curl -sS -o /io/mcp-plain.body -w '%{http_code}' -
   --data '{"jsonrpc":"2.0","id":6,"method":"tools/list"}' "http://$lan_ip:7985/mcp") || fail "/mcp over plain HTTP: curl failed"
 [ "$plain" = 403 ] && [ "$(code_of mcp-plain)" = insecure ] || fail "/mcp over plain HTTP answered $plain: $(cat "$work/io/mcp-plain.body")"
 
-echo "10. the tokens' call log records each call with what came of it"
+echo "10. with the owner's leave, the API answers plain HTTP from the local network, and refuses it again at once"
+lan_api() { docker exec "$device" pair-dial -state /io/device.json lanapi studio "$1" >/dev/null || fail "lanapi $1 failed"; }
+# plain_mcp posts an MCP message over the local network's plain HTTP.
+plain_mcp() {
+  docker exec "$client" curl -sS -o "/io/$1.body" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $remote" --data "$2" "http://$lan_ip:7985/mcp"
+}
+lan_api on
+got=$(plain_mcp plain-on '{"jsonrpc":"2.0","id":7,"method":"tools/list"}') || fail "plain /mcp: curl failed"
+[ "$got" = 200 ] || fail "plain /mcp, allowed, answered $got: $(cat "$work/io/plain-on.body")"
+jq -e '[.result.tools[].name] | index("session_read") != null' "$work/io/plain-on.body" >/dev/null ||
+  fail "plain /mcp tools/list: $(head -c 1000 "$work/io/plain-on.body")"
+got=$(plain_mcp plain-call "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"session_read\",\"arguments\":{\"session\":\"$session\"}}}") ||
+  fail "plain /mcp call: curl failed"
+[ "$got" = 200 ] && jq -e '.result.isError | not' "$work/io/plain-call.body" >/dev/null ||
+  fail "plain /mcp tools/call answered $got: $(head -c 1000 "$work/io/plain-call.body")"
+lan_api off
+got=$(plain_mcp plain-off '{"jsonrpc":"2.0","id":9,"method":"tools/list"}') || fail "plain /mcp: curl failed"
+[ "$got" = 403 ] && [ "$(code_of plain-off)" = insecure ] || fail "plain /mcp, turned off, answered $got: $(cat "$work/io/plain-off.body")"
+
+echo "11. the tokens' call log records each call with what came of it"
 docker exec "$device" pair-dial -state /io/device.json calls studio >"$work/calls.json" 2>"$work/calls.log" ||
   fail "could not read the call log: $(cat "$work/calls.log")"
 logged() {

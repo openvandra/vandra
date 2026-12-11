@@ -18,6 +18,12 @@ func (m *lanManager) start(fixed bool) error {
 	m.mu.Lock()
 	m.fixed, m.enabled = fixed, enabled
 	m.mu.Unlock()
+	api := m.apiFixed
+	if !api {
+		kept, _ := readLAN(m.dir)
+		api = kept.API
+	}
+	m.api.Store(api)
 	if err == nil && enabled {
 		_, err = m.reconcile(true)
 	}

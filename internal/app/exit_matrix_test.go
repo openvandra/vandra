@@ -65,7 +65,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 	commands := []string{
 		deliverCommand, sendCommand, waitCommand, fileShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
-		"network.rename", lanQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
+		"network.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
 		"agent.discoverModels", "agent.refreshLimits", "file.prepare",

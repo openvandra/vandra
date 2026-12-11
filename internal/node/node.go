@@ -71,6 +71,10 @@ type Config struct {
 	// LANByDefault serves the local network until the owner turns it
 	// off: a phone on the same network is the device most pair first.
 	LANByDefault bool
+	// LANAPI, when true, has the API (/api and /mcp) answer plain HTTP from
+	// private and link-local addresses, and cannot be changed while the
+	// Node runs.
+	LANAPI bool
 	// Agents are the agents sessions can run with.
 	Agents []app.Offered
 	// Holder and BrowserPipe hold the browser while the Node
@@ -526,8 +530,17 @@ func Run(ctx context.Context, cfg Config) error {
 	lanMux := http.NewServeMux()
 	lanMux.Handle("/ws", pairingWebSocket(network, mayKnock, trustedPairing))
 	lanMux.Handle("/vandra", nodeProbe(id, password, mayKnock, trustedPairing, settings))
-	lanMux.Handle("/api/", plainAPIRefused)
-	lanMux.Handle("/mcp", plainAPIRefused)
+	// The API answers here only while the owner lets it, checked on each
+	// request, so turning it off refuses the next at once.
+	lanAPI := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if lan.LANAPI() {
+			apiHandler.ServeHTTP(w, r)
+			return
+		}
+		plainAPIRefused.ServeHTTP(w, r)
+	})
+	lanMux.Handle("/api/", lanAPI)
+	lanMux.Handle("/mcp", lanAPI)
 	lanMux.Handle("/", mux)
 	adv := &advertiser{
 		name: id.name(), network: id.Network, key: id.Keypair.Public, log: cfg.Log,
@@ -553,7 +566,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.hooks != nil && cfg.hooks.lanSetup != nil {
 		cfg.hooks.lanSetup(lan)
 	}
-	lan.byDefault = cfg.LANByDefault
+	lan.byDefault, lan.apiFixed = cfg.LANByDefault, cfg.LANAPI
 	if err := lan.start(cfg.LAN); err != nil {
 		return err
 	}

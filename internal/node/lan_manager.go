@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/keywire/go/nodekit/lan"
@@ -38,6 +39,10 @@ type lanManager struct {
 	enabled          bool
 	fixed            bool
 	byDefault        bool // served before the owner chooses
+	// api is whether the API answers plain HTTP from the local network;
+	// apiFixed, that it was set at startup.
+	api      atomic.Bool
+	apiFixed bool
 
 	closed     bool
 	servers    map[netip.Addr]*lanServer
@@ -91,6 +96,24 @@ func (m *lanManager) SetLAN(enabled bool) (app.LANInfo, error) {
 	return info, err
 }
 
+func (m *lanManager) SetLANAPI(enabled bool) (app.LANInfo, error) {
+	m.opMu.Lock()
+	var err error
+	if m.apiFixed {
+		err = app.ErrLANAPIFixed
+	} else if err = saveLANAPI(m.dir, enabled, m.byDefault); err != nil {
+		err = fmt.Errorf("persist LAN API setting: %w", err)
+	} else {
+		m.api.Store(enabled)
+	}
+	info := m.Info()
+	m.opMu.Unlock()
+	m.changed()
+	return info, err
+}
+
+func (m *lanManager) LANAPI() bool { return m.api.Load() }
+
 func (m *lanManager) disable() {
 	m.mu.Lock()
 	old := m.servers
@@ -104,7 +127,7 @@ func (m *lanManager) disable() {
 func (m *lanManager) Info() app.LANInfo {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	info := app.LANInfo{Enabled: m.enabled, Fixed: m.fixed, Error: m.serveError}
+	info := app.LANInfo{Enabled: m.enabled, Fixed: m.fixed, Error: m.serveError, API: m.api.Load(), APIFixed: m.apiFixed}
 	addrs := make([]netip.Addr, 0, len(m.servers))
 	for addr := range m.servers {
 		addrs = append(addrs, addr)

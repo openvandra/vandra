@@ -13,7 +13,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 )
 
-const usage = "usage: pair-dial [-state FILE] <invite link> | -state FILE dial <owner> | -state FILE reach <owner> | -state FILE key | -state FILE voice <owner> <url>... | -state FILE dictate <owner> | -state FILE token <owner> <name> <level> <scope> <seconds> | -state FILE revoke <owner> <id> | -state FILE calls <owner>"
+const usage = "usage: pair-dial [-state FILE] <invite link> | -state FILE dial <owner> | -state FILE reach <owner> | -state FILE key | -state FILE voice <owner> <url>... | -state FILE dictate <owner> | -state FILE token <owner> <name> <level> <scope> <seconds> | -state FILE revoke <owner> <id> | -state FILE calls <owner> | -state FILE lanapi <owner> on|off"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -33,7 +33,7 @@ func run(args []string) error {
 		return pair(args[0], *path)
 	}
 	voice := len(args) >= 3 && args[0] == "voice" || len(args) == 2 && args[0] == "dictate"
-	tokens := len(args) >= 2 && (args[0] == "token" || args[0] == "revoke" || args[0] == "calls")
+	tokens := len(args) >= 2 && (args[0] == "token" || args[0] == "revoke" || args[0] == "calls" || args[0] == "lanapi")
 	if *path == "" || !voice && !tokens && (len(args) != 1 || args[0] != "key") && (len(args) != 2 || (args[0] != "dial" && args[0] != "reach")) {
 		return errors.New(usage)
 	}
@@ -93,6 +93,11 @@ func run(args []string) error {
 		return revokeToken(ctx, cl, args[2])
 	case "calls":
 		return printCalls(ctx, cl)
+	case "lanapi":
+		if len(args) != 3 || (args[2] != "on" && args[2] != "off") {
+			return errors.New(usage)
+		}
+		return setLANAPI(ctx, cl, args[2] == "on")
 	case "reach":
 		fmt.Println("welcome 1", n.Path(key).Kind)
 	default:

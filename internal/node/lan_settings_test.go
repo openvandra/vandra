@@ -155,3 +155,38 @@ func TestLANStartupBindFailure(t *testing.T) {
 		})
 	}
 }
+
+// The API's plain-HTTP setting is kept across restarts beside serving the
+// network, neither changing the other: set first, it keeps the network
+// served as it is by default. Given at startup, it cannot be changed.
+func TestLANAPISettingKeptApartFromServing(t *testing.T) {
+	dir := t.TempDir()
+	m, _ := testLANManager(t, dir, nil)
+	m.byDefault = true
+	if err := m.start(false); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := m.SetLANAPI(true); err != nil || !info.API || !m.LANAPI() {
+		t.Fatalf("on: %+v, %v", info, err)
+	}
+	if _, err := m.SetLAN(false); err != nil {
+		t.Fatal(err)
+	}
+	m.Close()
+	restarted, _ := testLANManager(t, dir, nil)
+	if err := restarted.start(false); err != nil {
+		t.Fatal(err)
+	}
+	if info := restarted.Info(); info.Enabled || !info.API || !restarted.LANAPI() {
+		t.Fatalf("restarted: %+v", info)
+	}
+	restarted.Close()
+	fixed, _ := testLANManager(t, dir, nil)
+	fixed.apiFixed = true
+	if err := fixed.start(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixed.SetLANAPI(false); !errors.Is(err, app.ErrLANAPIFixed) || !fixed.LANAPI() {
+		t.Fatalf("a fixed setting changed: %v", err)
+	}
+}

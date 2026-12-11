@@ -36,8 +36,9 @@ const (
 //	POST /mcp               the token's methods as MCP tools, over
 //	                        Streamable HTTP
 //
-// It answers only over TLS or from this machine: a bearer token never
-// crosses a network in the clear. It sends no CORS headers, so no web
+// It answers only over TLS or from this machine, so a bearer token never
+// crosses a network in the clear; unless the owner lets it answer plain
+// HTTP from the local network too (privateTransport). It sends no CORS headers, so no web
 // page of another origin reads its answers.
 func (a *App) APIHandler() http.Handler {
 	mux := http.NewServeMux()
@@ -51,7 +52,7 @@ func (a *App) APIHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if !privateTransport(r) {
+		if !a.privateTransport(r) {
 			apiError(r.Context(), w, http.StatusForbidden, "insecure", "the API answers over HTTPS, or from this machine")
 			return
 		}
@@ -60,14 +61,23 @@ func (a *App) APIHandler() http.Handler {
 }
 
 // privateTransport says whether r came over TLS, or over loopback from
-// this machine.
-func privateTransport(r *http.Request) bool {
+// this machine; or, if the owner allowed it (LAN.LANAPI), over plain HTTP
+// from a private or link-local address. It goes by the connection's own
+// peer, never by a header a proxy or the caller wrote.
+func (a *App) privateTransport(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}
 	ip, ok := remoteIP(r)
-	return ok && ip.IsLoopback()
+	if !ok {
+		return false
+	}
+	return ip.IsLoopback() || (localAddress(ip) && a.LAN != nil && a.LAN.LANAPI())
 }
+
+// localAddress says whether ip is of a local network: 10/8, 172.16/12,
+// 192.168/16, 169.254/16, fc00::/7 or fe80::/10.
+func localAddress(ip netip.Addr) bool { return ip.IsPrivate() || ip.IsLinkLocalUnicast() }
 
 func remoteIP(r *http.Request) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

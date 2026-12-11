@@ -2608,6 +2608,14 @@ message Lan {
   repeated string urls = 3;
   // error says why the Node is not serving as set.
   string error = 4;
+  // api says the API (/api and /mcp) also answers plain HTTP from private
+  // and link-local addresses, on any of the Node's listeners: a token then
+  // travels unencrypted on the local network. Off, it answers only over
+  // HTTPS or from this machine.
+  bool api = 5;
+  // api_fixed says api was set when the Node started, so it cannot be
+  // changed here.
+  bool api_fixed = 6;
 }
 
 // Query "lan.set" turns serving on the local network on or off and answers
@@ -2615,6 +2623,13 @@ message Lan {
 // and as "invalid" when no address can be served, leaving things as they
 // were.
 message SetLan {
+  bool enabled = 1;
+}
+
+// Command "node.setLanApi" turns answering the API over plain HTTP from the
+// local network on or off and answers with the new Lan. It fails as
+// "unavailable" when the setting is fixed, leaving it as it was.
+message SetLanApi {
   bool enabled = 1;
 }
 

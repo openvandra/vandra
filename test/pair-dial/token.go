@@ -111,6 +111,15 @@ func revokeToken(ctx context.Context, cl *state.Client, id string) error {
 	return cl.Command(ctx, cmd, "token.revoke", b)
 }
 
+// setLANAPI turns the API's answering plain HTTP from the local network
+// on or off, as Settings does.
+func setLANAPI(ctx context.Context, cl *state.Client, on bool) error {
+	b, _ := proto.Marshal(&apppb.SetLanApi{Enabled: on})
+	var cmd [16]byte
+	_, _ = rand.Read(cmd[:])
+	return cl.Command(ctx, cmd, "node.setLanApi", b)
+}
+
 // printCalls prints the token calls feed, one call as JSON a line.
 func printCalls(ctx context.Context, cl *state.Client) error {
 	var from *state.FeedCursor

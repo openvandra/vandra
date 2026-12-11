@@ -831,6 +831,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(cancelCloudflareQuery, unlockedCommand(cloudflareCanceller{a}.Query))
 	r.Handle("network.rename", resultCommand(networkRename{a}.Query))
 	r.Handle(lanQuery, resultCommand(lanSetter{a}.Query))
+	r.Handle(lanAPIQuery, resultCommand(lanAPISetter{a}.Query))
 	r.Handle(updateCheckQuery, resultCommand(updateChecker{a}.Query))
 	r.Handle(updateInstallQuery, resultCommand(updateInstaller{a}.Query))
 	r.Handle(updateSetQuery, resultCommand(updateSetter{a}.Query))

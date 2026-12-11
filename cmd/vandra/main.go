@@ -155,6 +155,7 @@ type nodeOptions struct {
 	networkName                  *string
 	httpsListen, tlsCert, tlsKey *string
 	lan                          *bool
+	lanAPI                       *bool
 	exit                         *optionalBool
 	relays                       *stringFlags
 }
@@ -194,6 +195,7 @@ func nodeFlags(fl *flag.FlagSet) nodeOptions {
 		tlsCert:     fl.String("tls-cert", "", "PEM certificate chain for HTTPS"),
 		tlsKey:      fl.String("tls-key", "", "PEM private key for HTTPS"),
 		lan:         fl.Bool("lan", false, "serve the local network over plain HTTP"),
+		lanAPI:      fl.Bool("lan-api", false, "let the API and MCP answer plain HTTP from private and link-local addresses: tokens then travel unencrypted (fixed when given)"),
 	}
 }
 
@@ -251,7 +253,7 @@ func runNode(args []string) error {
 		updates.Relaunching = relaunching
 		go func() { stop(tether(os.Stdin, relaunching)) }()
 	}
-	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {
 		cfg.Out = os.Stdout

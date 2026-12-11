@@ -23,6 +23,9 @@ func (h fakeLAN) SetLAN(enabled bool) (LANInfo, error) {
 	return h.set(enabled)
 }
 
+func (fakeLAN) SetLANAPI(bool) (LANInfo, error) { return LANInfo{}, nil }
+func (fakeLAN) LANAPI() bool                    { return false }
+
 func lanInfo() LANInfo {
 	return LANInfo{Enabled: true, Fixed: true, URLs: []string{"http://node.example.invalid:8080", "http://other.example.invalid:8080"}, Error: "address unavailable"}
 }
