@@ -23,6 +23,10 @@ const (
 	maxEventStream = time.Hour
 )
 
+// eventWriteTimeout bounds each write to a stream: a reader that stops
+// reading is cut off; a variable for tests.
+var eventWriteTimeout = 10 * time.Second
+
 // serveEvents answers token t the events its scope reaches, from the
 // cursor it gives (query cursor, or Last-Event-ID), or from the feed's
 // start: as a JSON batch,
@@ -106,9 +110,17 @@ func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.T
 	}
 	defer func() { _ = sub.Close() }()
 	rc := http.NewResponseController(w)
+	// A stream's end, by revocation or its time, cuts off a write it
+	// is blocked in: the deadline moves to now.
+	defer context.AfterFunc(ctx, func() { _ = rc.SetWriteDeadline(time.Now()) })()
+	send := func(write func() error) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
+		return ctx.Err() == nil && write() == nil && rc.Flush() == nil
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.WriteHeader(http.StatusOK)
-	_ = rc.Flush()
+	if !send(func() error { w.WriteHeader(http.StatusOK); return nil }) {
+		return
+	}
 	batches := make(chan state.FeedBatch)
 	go func() {
 		defer close(batches)
@@ -136,14 +148,14 @@ func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.T
 			if _, live := a.keptToken(ctx, t.GetId()); !live {
 				return
 			}
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
+			if !send(func() error { _, err := fmt.Fprint(w, ": ping\n\n"); return err }) {
 				return
 			}
 		case b, ok := <-batches:
 			if !ok {
 				return
 			}
-			if err := a.writeEvents(w, t, b); err != nil || rc.Flush() != nil {
+			if !send(func() error { return a.writeEvents(w, t, b) }) {
 				return
 			}
 		}

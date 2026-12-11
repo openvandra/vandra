@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
+	"github.com/Bowl42/keywire/go/state"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -273,4 +276,71 @@ func (f *fixture) tokenCalls() []*apppb.TokenCall {
 
 func netipAddr(i int) netip.Addr {
 	return netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
+}
+
+// A stream whose reader stops reading does not hold its handler, and the
+// token's slot: a blocked write is cut off when the token is revoked, and
+// when it has waited its time.
+func TestAStalledStreamEnds(t *testing.T) {
+	for _, revoke := range []bool{true, false} {
+		t.Run(map[bool]string{true: "revoked", false: "timed out"}[revoke], func(t *testing.T) {
+			stalledStream(t, revoke)
+		})
+	}
+}
+
+func stalledStream(t *testing.T, revoke bool) {
+	was := eventWriteTimeout
+	eventWriteTimeout = time.Hour
+	if !revoke {
+		eventWriteTimeout = time.Second
+	}
+	t.Cleanup(func() { eventWriteTimeout = was })
+	f := newFixture(t)
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	// More than socket buffers hold, so the server's writes block.
+	big := strings.Repeat("x", 4000)
+	for range 4 {
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			for range 1000 {
+				if _, err := tx.Append(eventsFeed, mustMarshal(&apppb.Event{Subject: big})); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(f.app.APIHandler())
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.(*net.TCPConn).SetReadBuffer(4096)
+	_, _ = fmt.Fprintf(conn, "GET /api/events HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nAccept: text/event-stream\r\n\r\n", token)
+	head := make([]byte, 512)
+	if _, err := conn.Read(head); err != nil || !strings.Contains(string(head), "200 OK") {
+		t.Fatalf("stream did not start: %q %v", head, err)
+	}
+	streaming := func() bool {
+		f.app.tokenCalls.mu.Lock()
+		defer f.app.tokenCalls.mu.Unlock()
+		return f.app.tokenCalls.open[kept.GetId()] != nil
+	}
+	// Reading no more, let the server fill the buffers and block.
+	time.Sleep(500 * time.Millisecond)
+	if !streaming() {
+		t.Fatal("the stream ended before it was revoked")
+	}
+	if revoke {
+		f.must("token.revoke", &apppb.RevokeToken{Id: kept.GetId()})
+	}
+	for deadline := time.Now().Add(4 * time.Second); streaming(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a stalled stream held its handler")
+		}
+	}
 }
