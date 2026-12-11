@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -46,6 +48,7 @@ func transcript(t transcriptOf) []byte {
 	var said []any
 	var user []any
 	var results []*resultEntry
+	var reminders []string
 	var beside []any
 	var calls []string
 	historyHash := sha256.New()
@@ -80,21 +83,37 @@ func transcript(t transcriptOf) []byte {
 			said = nil
 		case len(results) != 0:
 			// Live MCP results follow call order, regardless of the order
-			// the requester returned them in. User text or images sent
-			// beside them stay sibling blocks outside tool_result so the
-			// model does not mistake user steering for untrusted tool output.
+			// the requester returned them in. Reminder-only blocks beside
+			// them fold onto the last call; genuine user steering stays
+			// outside tool_result as a queued_command attachment, matching
+			// what Claude Code records during live runs.
 			order := make(map[string]int, len(calls))
 			for i, id := range calls {
 				order[id] = i
 			}
 			slices.SortStableFunc(results, func(a, b *resultEntry) int { return order[a.res.GetCallId()] - order[b.res.GetCallId()] })
-			content := make([]any, 0, len(results)+len(beside))
-			for _, r := range results {
-				content = append(content, r.block())
+			if len(reminders) != 0 {
+				results[len(results)-1].extra = reminders
+				reminders = nil
 			}
-			content = append(content, beside...)
-			beside = nil
+			content := make([]any, len(results))
+			for i, r := range results {
+				content[i] = r.block()
+			}
 			w.entry("user", map[string]any{}, userMessage{Role: "user", Content: content})
+			if len(beside) != 0 {
+				w.line(map[string]any{
+					"type": "attachment",
+					"attachment": map[string]any{
+						"type":        "queued_command",
+						"prompt":      queuedCommandPrompt(beside),
+						"commandMode": "prompt",
+						"origin":      map[string]any{"kind": "human"},
+						"humanTurn":   true,
+					},
+				})
+				beside = nil
+			}
 			results = nil
 		case len(user) != 0:
 			w.entry("user", map[string]any{}, userMessage{Role: "user", Content: user})
@@ -117,7 +136,11 @@ func transcript(t transcriptOf) []byte {
 		switch k := it.GetKind().(type) {
 		case *apppb.BridgeItem_User:
 			if len(results) != 0 {
-				beside = append(beside, textBlock{Text: k.User, Type: "text"})
+				if isToolResultExtra(k.User) {
+					reminders = append(reminders, k.User)
+				} else {
+					beside = append(beside, textBlock{Text: k.User, Type: "text"})
+				}
 				continue
 			}
 			if len(user) == 0 {
@@ -220,14 +243,43 @@ func imagePart(img *apppb.BridgeImage) imageBlockOf {
 	return imageBlockOf{Type: "image", Source: imageSource{Type: "base64", MediaType: img.GetMediaType(), Data: img.GetData()}}
 }
 
-// resultEntry is a tool's result.
+// queuedCommandPrompt normalizes beside-tool-result blocks to match how live
+// Claude Code trims the joined text of an absorbed mid-turn user message.
+func queuedCommandPrompt(blocks []any) []any {
+	first, last := -1, -1
+	for i, b := range blocks {
+		if _, ok := b.(textBlock); ok {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first >= 0 {
+		tb := blocks[first].(textBlock)
+		tb.Text = strings.TrimLeftFunc(tb.Text, unicode.IsSpace)
+		blocks[first] = tb
+	}
+	if last >= 0 {
+		tb := blocks[last].(textBlock)
+		tb.Text = strings.TrimRightFunc(tb.Text, unicode.IsSpace)
+		blocks[last] = tb
+	}
+	return blocks
+}
+
+// resultEntry is a tool's result, with any system reminders said beside it.
 type resultEntry struct {
-	res *apppb.BridgeToolResult
+	res   *apppb.BridgeToolResult
+	extra []string
 }
 
 // block is the result as Claude Code has its model read an MCP tool's.
 func (r *resultEntry) block() resultBlockOf {
 	text := r.res.GetText()
+	if len(r.extra) != 0 {
+		text += "\n\n" + strings.Join(r.extra, "\n\n")
+	}
 	content := []any{}
 	if text != "" || len(r.res.GetImages()) == 0 {
 		content = append(content, saidText{Type: "text", Text: text})

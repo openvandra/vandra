@@ -94,6 +94,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 			// Waiting on calls a process now ended made: their results
 			// recorded after them, as a live run would have, before Claude
 			// Code resumes and takes the calls for interrupted.
+			foldToolResultExtras(&input, r.conv.Pending())
 			data = appendResults(data, r.claude, r.work, r.conv.Pending(), input.Answers)
 			if len(input.Message) == 0 {
 				input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
@@ -109,6 +110,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if input.Answers != nil && !native {
 		// Results of calls this run did not make: Claude Code takes them
 		// only as recorded, and is asked on from there by a message.
+		foldToolResultExtras(&input, r.conv.Pending())
 		for _, id := range r.conv.Pending() {
 			ans := input.Answers[id]
 			history = append(history, &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: id, Text: ans.Text, Images: ans.Images, Error: ans.Failed}}})

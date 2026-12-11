@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -67,11 +68,60 @@ func imageBlock(img *apppb.BridgeImage) map[string]any {
 	}}
 }
 
-// give hands Claude Code the request's input. When user parts arrive beside
-// tool results (such as mid-turn steering), send them as a user frame before
-// delivering the parked tool answers so Claude Code queues them outside
-// tool_result rather than folding them into untrusted tool output.
+// isToolResultExtra reports whether text arriving beside tool results is not
+// genuine user steering — blank text or only <system-reminder>...</system-reminder>
+// blocks — so it folds onto the last tool result instead of being queued as a
+// mid-turn user message.
+func isToolResultExtra(text string) bool {
+	s := strings.TrimSpace(text)
+	const openTag, closeTag = "<system-reminder>", "</system-reminder>"
+	for s != "" {
+		if !strings.HasPrefix(s, openTag) {
+			return false
+		}
+		end := strings.Index(s[len(openTag):], closeTag)
+		if end < 0 {
+			return false
+		}
+		s = strings.TrimSpace(s[len(openTag)+end+len(closeTag):])
+	}
+	return true
+}
+
+// foldToolResultExtras appends reminder-only or blank text parts arriving
+// beside tool results onto the last pending tool answer, leaving genuine user
+// steering (non-reminder text and images) in in.Message to stay outside
+// tool_result.
+func foldToolResultExtras(in *bridgeconv.Input, pending []string) {
+	if len(in.Answers) == 0 || len(in.Message) == 0 || len(pending) == 0 {
+		return
+	}
+	var extra []string
+	var kept []bridgeconv.Part
+	for _, part := range in.Message {
+		if part.Image == nil && isToolResultExtra(part.Text) {
+			extra = append(extra, part.Text)
+		} else {
+			kept = append(kept, part)
+		}
+	}
+	if len(extra) == 0 {
+		return
+	}
+	last := pending[len(pending)-1]
+	a := in.Answers[last]
+	a.Text += "\n\n" + strings.Join(extra, "\n\n")
+	in.Answers[last] = a
+	in.Message = kept
+}
+
+// give hands Claude Code the request's input. Reminder-only blocks beside tool
+// results fold onto the last pending tool answer; genuine user steering is sent
+// as a user frame before delivering the parked tool answers so Claude Code
+// queues it outside tool_result rather than folding it into untrusted tool
+// output.
 func (r *run) give(in bridgeconv.Input) error {
+	foldToolResultExtras(&in, r.conv.Pending())
 	if len(in.Message) != 0 {
 		content := make([]any, 0, len(in.Message))
 		for _, part := range in.Message {
