@@ -22,7 +22,8 @@ const (
 	// pricesEvery is how often the prices are read again.
 	pricesEvery = 24 * time.Hour
 	// pricesRetry is how soon a read that failed is tried again.
-	pricesRetry = time.Hour
+	pricesRetry      = time.Hour
+	pricesQuickRetry = time.Second
 	// pricesTimeout bounds one read.
 	pricesTimeout = time.Minute
 	// maxPrices bounds what a source sends.
@@ -34,6 +35,8 @@ const (
 // defaultSource is where prices are read until a client chooses: the
 // catalog, then models.dev for the models it does not price.
 const defaultSource = prices.ModelsDev
+
+var errPriceSourceUnavailable = errors.New("price source temporarily unavailable")
 
 func (a *App) setPriceSource(tx state.Tx, m *apppb.SetPriceSource) error {
 	if !slices.Contains(prices.Sources, prices.Source(m.GetSource())) {
@@ -116,7 +119,7 @@ func (a *App) pricesLoop(ctx context.Context) {
 				}
 			}
 			if from != source || time.Since(read) >= pricesEvery {
-				if c, err := a.readPrices(ctx, source); err != nil {
+				if c, err := a.readPricesWithRetry(ctx, source); err != nil {
 					failed = err.Error()
 				} else {
 					from, read = source, time.Now()
@@ -172,6 +175,21 @@ func (a *App) cachedPrices(source prices.Source) (prices.Catalog, time.Time, err
 	return c, st.ModTime(), err
 }
 
+func (a *App) readPricesWithRetry(ctx context.Context, source prices.Source) (prices.Catalog, error) {
+	c, err := a.readPrices(ctx, source)
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, errPriceSourceUnavailable) {
+		return c, err
+	}
+	timer := time.NewTimer(pricesQuickRetry)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-timer.C:
+		return a.readPrices(ctx, source)
+	}
+}
+
 // readPrices reads source's prices from the web, keeping what it sent.
 func (a *App) readPrices(ctx context.Context, source prices.Source) (prices.Catalog, error) {
 	ctx, cancel := context.WithTimeout(ctx, pricesTimeout)
@@ -185,7 +203,11 @@ func (a *App) readPrices(ctx context.Context, source prices.Source) (prices.Cata
 		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
+	switch res.StatusCode {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return nil, fmt.Errorf("%s answered %s: %w", source, res.Status, errPriceSourceUnavailable)
+	case http.StatusOK:
+	default:
 		return nil, fmt.Errorf("%s answered %s", source, res.Status)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxPrices+1))

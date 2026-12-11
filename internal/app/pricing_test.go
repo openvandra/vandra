@@ -18,9 +18,10 @@ import (
 // per million, or fails while failing is set.
 type priceServer struct {
 	*httptest.Server
-	input   atomic.Int64
-	failing atomic.Bool
-	reads   atomic.Int64
+	input    atomic.Int64
+	failing  atomic.Bool
+	failOnce atomic.Bool
+	reads    atomic.Int64
 }
 
 func newPriceServer(t *testing.T) *priceServer {
@@ -28,7 +29,7 @@ func newPriceServer(t *testing.T) *priceServer {
 	s.input.Store(7)
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.reads.Add(1)
-		if s.failing.Load() {
+		if s.failing.Load() || s.failOnce.Swap(false) {
 			http.Error(w, "down", http.StatusBadGateway)
 			return
 		}
@@ -101,6 +102,16 @@ func TestPricesAreReadFromTheSourceAndKeptForTheNextStart(t *testing.T) {
 	g.waitPrices(func(p *apppb.Prices) bool { return p.GetReadMs() > 0 })
 	if g.inputPrice() != 7 || s.reads.Load() != reads {
 		t.Fatalf("input %v after %d reads", g.inputPrice(), s.reads.Load()-reads)
+	}
+}
+
+func TestATransientPriceReadFailureIsRetriedQuietly(t *testing.T) {
+	s := newPriceServer(t)
+	s.failOnce.Store(true)
+	f := newPricedFixture(t, s, t.TempDir())
+	row := f.waitPrices(func(p *apppb.Prices) bool { return p.GetError() != "" || p.GetReadMs() > 0 })
+	if row.GetError() != "" || f.inputPrice() != 7 || s.reads.Load() != 2 {
+		t.Fatalf("row %v, input %v, reads %d", row, f.inputPrice(), s.reads.Load())
 	}
 }
 
