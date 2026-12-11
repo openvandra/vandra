@@ -359,7 +359,30 @@ lan_api off
 got=$(plain_mcp plain-off '{"jsonrpc":"2.0","id":9,"method":"tools/list"}') || fail "plain /mcp: curl failed"
 [ "$got" = 403 ] && [ "$(code_of plain-off)" = insecure ] || fail "plain /mcp, turned off, answered $got: $(cat "$work/io/plain-off.body")"
 
-echo "11. the tokens' call log records each call with what came of it"
+echo "11. a token finds what a session waits for it to answer, reads it whole and answers it"
+call ask "$full" session.send "{\"session\":\"$session\",\"text\":\"questions\"}"
+waiting() {
+  on "$reader" vandra api request.list '{}' >"$work/requests.json" 2>"$work/requests.log" &&
+    jq -e '.requests | length > 0' "$work/requests.json" >/dev/null
+}
+poll 30 "the agent's questions were not listed" waiting
+jq -e --arg s "$session" '.requests[0] as $r | ($r.session | endswith("/sessions/" + $s)) and ($r.node | startswith("vandra://")) and
+  ($r.questions.questions | map(.id) == ["db","extras"]) and
+  ($r.questions.questions[0].choices | map(.label) == ["SQLite","Postgres"]) and
+  $r.questions.questions[0].other and $r.questions.questions[1].multiple' "$work/requests.json" >/dev/null ||
+  fail "request.list: $(cat "$work/requests.json")"
+on "$alpha" vandra api request.list '{}' | jq -e '.requests | length == 1' >/dev/null || fail "a project's token did not list its project's request"
+on "$one" vandra api request.list '{}' | jq -e '(.requests // []) | length == 0' >/dev/null || fail "another session's token listed the request"
+request=$(jq -r '.requests[0].id' "$work/requests.json")
+call answer "$full" request.answer "{\"requestId\":\"$request\",\"answers\":[{\"questionId\":\"db\",\"text\":\"whatever is lighter\"},{\"questionId\":\"extras\",\"choices\":[\"Docs\",\"Tests\"]}]}"
+answered() {
+  on "$full" vandra api session.read "{\"session\":\"$session\"}" >"$work/answered.json" 2>/dev/null &&
+    grep -q 'Answered db=whatever is lighter, extras=Docs Tests' "$work/answered.json"
+}
+poll 30 "the agent was not given the answers" answered
+on "$reader" vandra api request.list '{}' | jq -e '(.requests // []) | length == 0' >/dev/null || fail "an answered request is still listed"
+
+echo "12. the tokens' call log records each call with what came of it"
 docker exec "$device" pair-dial -state /io/device.json calls studio >"$work/calls.json" 2>"$work/calls.log" ||
   fail "could not read the call log: $(cat "$work/calls.log")"
 logged() {

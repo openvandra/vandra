@@ -8,6 +8,7 @@ import (
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -16,7 +17,7 @@ import (
 
 // fanned are the token methods asked of every Node a token's scope
 // reaches, their answers merged.
-var fanned = map[string]bool{"session.list": true, "session.search": true}
+var fanned = map[string]bool{"session.list": true, "session.search": true, "request.list": true}
 
 // The bounds of asking several Nodes: how many at once, and how long each.
 const (
@@ -100,6 +101,8 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 		unreachable = append(unreachable, a.nodeLabel(ans.node))
 	}
 	switch m.Name {
+	case "request.list":
+		return proto.Marshal(mergeRequests(got, unreachable))
 	case "session.list":
 		var q apppb.ListSessions
 		if err := remarshal(req, &q); err != nil {
@@ -144,6 +147,40 @@ func mergeListed(answers [][]byte, limit int, unreachable []string) *apppb.Liste
 		out.Sessions, out.Partial = out.Sessions[:limit], true
 	}
 	return out
+}
+
+// mergeRequests is every Node's requests, oldest first, within the size
+// of an answer.
+func mergeRequests(answers [][]byte, unreachable []string) *apppb.ListedRequests {
+	var all []*apppb.ListedRequest
+	out := &apppb.ListedRequests{Requests: []*apppb.ListedRequest{}, Unreachable: unreachable}
+	for _, b := range answers {
+		var l apppb.ListedRequests
+		if proto.Unmarshal(b, &l) == nil {
+			all = append(all, l.GetRequests()...)
+			out.Partial = out.Partial || l.GetPartial()
+		}
+	}
+	slices.SortStableFunc(all, func(x, y *apppb.ListedRequest) int { return cmp.Compare(x.GetCreatedMs(), y.GetCreatedMs()) })
+	size := 0
+	for _, r := range all {
+		n := proto.Size(r) + 4
+		if size+n > state.DefaultLimits().MaxQueryResult-16-unreachableSize(unreachable) {
+			out.Partial = true
+			break
+		}
+		out.Requests = append(out.Requests, r)
+		size += n
+	}
+	return out
+}
+
+func unreachableSize(names []string) int {
+	n := 0
+	for _, s := range names {
+		n += len(s) + 4
+	}
+	return n
 }
 
 func mergeFound(answers [][]byte, limit int, unreachable []string) *apppb.SearchResults {

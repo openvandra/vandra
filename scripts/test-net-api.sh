@@ -224,6 +224,24 @@ expect_status 200 list-at-studio studio "$full" session.list '{}'
 jq -e --arg a "$at_annex" '([.sessions[].uri] | index($a) != null) and (.unreachable | length == 0)' "$work/io/list-at-studio.body" >/dev/null ||
   fail "studio does not list annex's session: $(body list-at-studio)"
 
+echo "4b. at studio, a token lists what annex's session asks it, and answers it there by the Node it names"
+expect_status 200 ask-over studio "$full" session.send "{\"session\":\"$at_annex\",\"text\":\"questions\"}"
+asked() {
+  status requests studio "$reader" request.list '{}' >/dev/null &&
+    jq -e '.requests | length > 0' "$work/io/requests.body" >/dev/null
+}
+poll 30 "annex's questions were not listed at studio" asked
+annex_node=${at_annex%/sessions/*}
+jq -e --arg s "$at_annex" --arg n "$annex_node" '.requests[0] as $r | $r.session == $s and $r.node == $n and
+  ($r.questions.questions | map(.id) == ["db","extras"]) and (.unreachable // [] | length == 0)' "$work/io/requests.body" >/dev/null ||
+  fail "request.list at studio: $(body requests)"
+status alpha-requests studio "$alpha" request.list '{}' >/dev/null
+jq -e '(.requests // []) | length == 0' "$work/io/alpha-requests.body" >/dev/null || fail "a studio project's token listed annex's request: $(body alpha-requests)"
+request=$(jq -r '.requests[0].id' "$work/io/requests.body")
+expect_status 200 answer-over studio "$full" request.answer \
+  "{\"requestId\":\"$request\",\"node\":\"$annex_node\",\"answers\":[{\"questionId\":\"db\",\"choices\":[\"SQLite\"]},{\"questionId\":\"extras\",\"choices\":[\"Docs\"]}]}"
+poll 30 "annex's agent was not given the answers from studio" replied read-answered studio "$at_annex" "questions Answered db=SQLite, extras=Docs"
+
 echo "5. scope and level hold at the Node a token was not made at"
 expect_status 403 reader-send annex "$reader" session.send "{\"session\":\"$at_studio\",\"text\":\"read only\"}"
 [ "$(code_of reader-send)" = forbidden ] || fail "reader send: $(body reader-send)"

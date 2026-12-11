@@ -1,0 +1,89 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const requestListQuery = "request.list"
+
+// requestLister answers "request.list" for this Node: the requests a
+// token's caller may answer, of its sessions the token's scope reaches,
+// oldest first. The Node the token was presented at asks each its scope
+// reaches (fanOutTokenQuery).
+type requestLister struct{ a *App }
+
+func (l requestLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
+	t, ok := tokenFrom(ctx, peer)
+	if !ok {
+		return nil, forbidden()
+	}
+	node := l.a.nodeURI()
+	var listed []*apppb.ListedRequest
+	reached := map[string]bool{}
+	err := l.a.eachEntity(ctx, requests, func(b []byte) {
+		r := &apppb.Request{}
+		if proto.Unmarshal(b, r) != nil || r.GetAnswer() != nil {
+			return
+		}
+		item := listedRequest(r)
+		if item == nil {
+			return
+		}
+		in, seen := reached[r.GetSessionId()]
+		if !seen {
+			s, ok := l.a.storedSession(ctx, r.GetSessionId())
+			in = ok && l.a.scopeReaches(t.GetScope(), s)
+			reached[r.GetSessionId()] = in
+		}
+		if in {
+			item.Session, item.Node = l.a.sessionURI(r.GetSessionId()), node
+			listed = append(listed, item)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(listed, func(x, y *apppb.ListedRequest) int {
+		return cmp.Or(cmp.Compare(x.GetCreatedMs(), y.GetCreatedMs()), cmp.Compare(x.GetId(), y.GetId()))
+	})
+	out := &apppb.ListedRequests{Requests: []*apppb.ListedRequest{}}
+	size := 0
+	for _, r := range listed {
+		n := proto.Size(r) + 4
+		if size+n > state.DefaultLimits().MaxQueryResult-16 {
+			out.Partial = true
+			break
+		}
+		out.Requests = append(out.Requests, r)
+		size += n
+	}
+	return proto.Marshal(out)
+}
+
+// listedRequest is r as a token's caller sees it, or nil for one only a
+// device answers: a secret, a session to start, or what the Node asks.
+func listedRequest(r *apppb.Request) *apppb.ListedRequest {
+	out := &apppb.ListedRequest{Id: r.GetId(), Session: r.GetSessionId(), CreatedMs: r.GetCreatedMs()}
+	switch k := r.GetKind().(type) {
+	case *apppb.Request_Permission:
+		p := k.Permission
+		if p.GetNode() {
+			return nil
+		}
+		out.Kind = &apppb.ListedRequest_Permission{Permission: &apppb.ListedPermission{
+			Tool: p.GetTool(), Title: p.GetTitle(), Detail: p.GetDetail(), Options: p.GetOptions(),
+		}}
+	case *apppb.Request_Questions:
+		out.Kind = &apppb.ListedRequest_Questions{Questions: k.Questions}
+	default:
+		return nil
+	}
+	return out
+}

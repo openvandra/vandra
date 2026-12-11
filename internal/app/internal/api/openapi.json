@@ -1000,6 +1000,171 @@
         "x-vandra-level": "control"
       }
     },
+    "/api/request.list": {
+      "post": {
+        "description": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session. A request.opened event says when one opens.",
+        "operationId": "request_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "description": "partial says the size of an answer left some out.",
+                      "type": "boolean"
+                    },
+                    "requests": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "createdMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "id is what request.answer takes as request_id.",
+                            "type": "string"
+                          },
+                          "node": {
+                            "description": "node is the vandra: URI of its Node, which request.answer takes as node.",
+                            "type": "string"
+                          },
+                          "permission": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "detail": {
+                                "description": "detail is Markdown the agent gave with it: a plan, or why it asks.",
+                                "type": "string"
+                              },
+                              "options": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "id": {
+                                      "description": "id is the agent's own option id where it has one.",
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "OPTION_KIND_ALLOW_ONCE",
+                                        "OPTION_KIND_REJECT",
+                                        "OPTION_KIND_REJECT_AND_STOP"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "title": {
+                                "description": "title summarizes the use, such as the command to run.",
+                                "type": "string"
+                              },
+                              "tool": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "questions": {
+                            "additionalProperties": false,
+                            "description": "questions are answered with answers, one for each, by question id: a choice by its label, or, where other is set, a typed text.",
+                            "properties": {
+                              "questions": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "choices": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "description": {
+                                            "type": "string"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "header": {
+                                      "description": "header is a short label for the question.",
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "description": "id is unique within the request.",
+                                      "type": "string"
+                                    },
+                                    "multiple": {
+                                      "description": "multiple lets more than one choice be picked.",
+                                      "type": "boolean"
+                                    },
+                                    "other": {
+                                      "description": "other lets the user type an answer instead of picking.",
+                                      "type": "boolean"
+                                    },
+                                    "text": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "session": {
+                            "description": "session is the vandra: URI of the session that asks.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "description": "unreachable names the Nodes the token's scope reaches that did not answer: their requests are not listed.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/session.archive": {
       "post": {
         "description": "Archives an idle session and the sessions it started, taking them out of the session lists while keeping everything they hold; answers nothing.",

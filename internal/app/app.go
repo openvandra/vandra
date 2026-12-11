@@ -824,6 +824,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
 	r.HandleQuery(searchQuery, searcher{a})
 	r.HandleQuery(agentListQuery, agentLister{a})
+	r.HandleQuery(requestListQuery, requestLister{a})
 	r.HandleQuery(filesQuery, filer{a})
 	r.Handle(inviteQuery, resultCommand(inviter{a}.Query))
 	r.Handle(handoffQuery, resultCommand(handoffOpener{a}.Query))

@@ -1985,6 +1985,50 @@ message ListAgents {
   string node = 1;
 }
 
+// Query "request.list" says, for a token's caller, what the sessions its
+// scope reaches, on every Node it reaches, wait for it to answer with
+// request.answer: each request
+// still unanswered of a session's agent, a permission or questions. Not
+// what only a device answers: a secret, or what the Node itself asks.
+message ListRequests {}
+
+message ListedRequests {
+  repeated ListedRequest requests = 1;
+  // partial says the size of an answer left some out.
+  bool partial = 2;
+  // unreachable names the Nodes the token's scope reaches that did not
+  // answer: their requests are not listed.
+  repeated string unreachable = 3;
+}
+
+message ListedRequest {
+  // id is what request.answer takes as request_id.
+  string id = 1;
+  // session is the vandra: URI of the session that asks.
+  string session = 2;
+  // node is the vandra: URI of its Node, which request.answer takes as
+  // node.
+  string node = 6;
+  int64 created_ms = 3;
+  oneof kind {
+    ListedPermission permission = 4;
+    // questions are answered with answers, one for each, by question id:
+    // a choice by its label, or, where other is set, a typed text.
+    Questions questions = 5;
+  }
+}
+
+// ListedPermission asks whether the agent may use a tool; it is answered
+// with one of its options, by id.
+message ListedPermission {
+  string tool = 1;
+  // title summarizes the use, such as the command to run.
+  string title = 2;
+  // detail is Markdown the agent gave with it: a plan, or why it asks.
+  string detail = 3;
+  repeated Option options = 4;
+}
+
 message ListedAgents {
   repeated ListedAgent agents = 1;
   repeated ListedProvider providers = 2;

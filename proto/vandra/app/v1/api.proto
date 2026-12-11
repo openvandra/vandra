@@ -747,6 +747,22 @@ service Vandra {
     };
   }
 
+  rpc RequestList(.vandra.app.v1.ListRequests) returns (.vandra.app.v1.ListedRequests) {
+    option (method) = {
+      name: "request.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists what the sessions you reach wait for you to answer with "
+        "request_answer: each permission (its tool, title, detail and "
+        "options by id) and each set of questions (each question's id, "
+        "header and text, its choices by label and description, and whether "
+        "it takes several choices or a typed answer), with the request's id "
+        "and its session. A request.opened event says when one opens."
+    };
+  }
+
   rpc SessionRead(.vandra.app.v1.ReadSession) returns (.vandra.app.v1.SessionRead) {
     option (method) = {
       name: "session.read"
