@@ -14,8 +14,8 @@ import (
 const (
 	// maxMessageText bounds what one message says.
 	maxMessageText = 64 << 10
-	// maxHops only stops sessions that set each other off without end:
-	// no conversation of sessions reaches it, at most maxSends a minute.
+	// maxHops only stops sessions that set each other off without end;
+	// no conversation of sessions comes near it.
 	maxHops = 10000
 )
 
