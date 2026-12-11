@@ -26,8 +26,13 @@ type Tool struct {
 	method      string
 }
 
+// notTools are methods the token may call that are no tools: the
+// catalogue answers the whole API's descriptors, for writing a client,
+// far more than a model's context holds.
+var notTools = map[string]bool{"api.catalogue": true}
+
 // Tools are the methods the token may call, from the Node's OpenAPI
-// document, which lists only those.
+// document, which lists only those, but for notTools.
 func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
 	doc, err := c.OpenAPI(ctx)
 	if err != nil {
@@ -51,7 +56,7 @@ func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
 	for path, ops := range d.Paths {
 		op, ok := ops["post"]
 		method, isMethod := strings.CutPrefix(path, "/api/")
-		if !ok || !isMethod {
+		if !ok || !isMethod || notTools[method] {
 			continue
 		}
 		tools = append(tools, Tool{Name: op.OperationID, Description: op.Description,

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,9 +27,9 @@ func TestNewRefusesSendingATokenInTheClear(t *testing.T) {
 	}
 }
 
-// The MCP server lists exactly the methods the Node's document gives the
-// token, and calls each as the API, with the token, answering refusals as
-// tool errors.
+// The MCP server lists the methods the Node's document gives the token,
+// but the catalogue, whose answer no model's context holds, and calls
+// each as the API, with the token, answering refusals as tool errors.
 func TestServeMCPListsAndCallsTheTokensMethods(t *testing.T) {
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +43,7 @@ func TestServeMCPListsAndCallsTheTokensMethods(t *testing.T) {
 			_, _ = io.WriteString(w, `{"paths":{
 				"/api/session.read":{"post":{"operationId":"session_read","description":"Reads.","requestBody":{"content":{"application/json":{"schema":{"type":"object"}}}}}},
 				"/api/session.send":{"post":{"operationId":"session_send","description":"Sends.","requestBody":{"content":{"application/json":{"schema":{"type":"object"}}}}}},
+				"/api/api.catalogue":{"post":{"operationId":"api_catalogue","description":"Answers the API.","requestBody":{"content":{"application/json":{"schema":{"type":"object"}}}}}},
 				"/api/events":{"get":{"operationId":"events"}}}}`)
 		case "/api/session.read":
 			b, _ := io.ReadAll(r.Body)
@@ -64,6 +66,7 @@ func TestServeMCPListsAndCallsTheTokensMethods(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"session_read","arguments":{"session":"s1"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"session_send","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"device_revoke","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"api_catalogue","arguments":{}}}`,
 	}, "\n")
 	var out bytes.Buffer
 	if err := cl.ServeMCP(t.Context(), strings.NewReader(in), &out); err != nil {
@@ -77,16 +80,20 @@ func TestServeMCPListsAndCallsTheTokensMethods(t *testing.T) {
 		}
 		answers[string(mustJSON(m["id"]))] = m
 	}
-	if len(answers) != 5 {
-		t.Fatalf("%d answers to 5 requests: %s", len(answers), out.String())
+	if len(answers) != 6 {
+		t.Fatalf("%d answers to 6 requests: %s", len(answers), out.String())
 	}
-	tools := answers["2"]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 2 {
-		t.Fatalf("listed %d tools, want the token's 2 methods", len(tools))
+	var listed []string
+	for _, tool := range answers["2"]["result"].(map[string]any)["tools"].([]any) {
+		listed = append(listed, tool.(map[string]any)["name"].(string))
+	}
+	slices.Sort(listed)
+	if !slices.Equal(listed, []string{"session_read", "session_send"}) {
+		t.Fatalf("listed %q, want the token's methods but the catalogue", listed)
 	}
 	isError := func(id string) bool { return answers[id]["result"].(map[string]any)["isError"].(bool) }
-	if isError("3") || !isError("4") || !isError("5") {
-		t.Fatalf("errors: read %v, refused send %v, unknown %v", isError("3"), isError("4"), isError("5"))
+	if isError("3") || !isError("4") || !isError("5") || !isError("6") {
+		t.Fatalf("errors: read %v, refused send %v, unknown %v, catalogue %v", isError("3"), isError("4"), isError("5"), isError("6"))
 	}
 	if len(calls) != 1 || calls[0] != `{"session":"s1"}` {
 		t.Fatalf("calls made: %q", calls)
