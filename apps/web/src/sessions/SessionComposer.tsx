@@ -362,6 +362,7 @@ function SessionComposerBox({
           {...(onStop ? { onStop } : {})}
           status={status}
           followUp="queue"
+          popups="trigger"
           submitOnEnter={enterSends}
           actionsRef={actions}
           // A command keeps the composer's own look.
