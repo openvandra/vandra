@@ -170,16 +170,34 @@ it("lets a new worktree go unnamed, but not be named with spaces", () => {
   expect(draftReason({ ...draft, branch: "fix login" })).toBe("draft.branchSpaces");
 });
 
-it("keeps a bridge's engine default rather than naming one of the agent's", () => {
+it("keeps a bridge's engine default and effort rather than validating against local models", () => {
   const bridge = create(ProviderSchema, { id: "there", kind: ProviderKind.BRIDGE });
   const choices = draftChoices(agents, [bridge], []);
-  expect(changeDraftChoice(agents, [bridge], [], choices, "provider", "there")).toMatchObject({
+  const onBridge = changeDraftChoice(agents, [bridge], [], choices, "provider", "there");
+  expect(onBridge).toMatchObject({
     provider: "there",
     model: "",
+    effort: "",
+  });
+  // Changing effort on the bridge's default model ("") or a remote-only model
+  // must not be dropped by local modelsWith() filtering out "" or lacking the model.
+  expect(changeDraftChoice(agents, [bridge], [], onBridge, "effort", "xhigh")).toMatchObject({
+    provider: "there",
+    model: "",
+    effort: "xhigh",
   });
   expect(
-    draftChoices(agents, [bridge], [], { agent: "codex", provider: "there", model: "" }),
-  ).toMatchObject({ provider: "there", model: "" });
+    draftChoices(agents, [bridge], [], {
+      agent: "codex",
+      provider: "there",
+      model: "remote-only",
+      effort: "max",
+    }),
+  ).toMatchObject({ provider: "there", model: "remote-only", effort: "max" });
+  // Remembered effort from a recent bridged conversation is preserved too.
+  expect(
+    draftChoices(agents, [bridge], [used("claude", "there", "", "high", "ask")]),
+  ).toMatchObject({ provider: "there", model: "", effort: "high" });
 });
 
 it("uses the level marked default rather than the first level", () => {
