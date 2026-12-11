@@ -4,6 +4,7 @@ export const settingsSubpages = [
   "speech-recognition",
   "agent-sessions",
   "routing",
+  "access-tokens",
   "updates",
 ] as const;
 export type SettingsSubpage = (typeof settingsSubpages)[number];
@@ -16,5 +17,6 @@ export const settingsLabels = {
   "speech-recognition": "settings.speechRecognition",
   "agent-sessions": "settings.agentSessionDefaults",
   routing: "settings.routing",
+  "access-tokens": "tokens.title",
   updates: "update.title",
 } as const;

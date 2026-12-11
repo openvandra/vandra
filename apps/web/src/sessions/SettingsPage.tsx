@@ -25,6 +25,7 @@ import {
   useMicrophoneOpen,
   useMicrophones,
 } from "../shared/useMicrophones.ts";
+import { AccessTokens } from "./AccessTokens.tsx";
 import { AntigravitySettings } from "./AntigravitySettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
@@ -111,6 +112,7 @@ export function SettingsPage({
             <RouterSettings client={entry.client} />
           </div>
         )}
+        {current === "access-tokens" && <AccessTokens nodes={nodes} />}
         {current === "updates" && <UpdatesSettings nodes={nodes} entryKey={entryKey} />}
       </AgentAppPage>
     </>

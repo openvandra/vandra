@@ -1,6 +1,7 @@
 import {
   DashboardSpeed01Icon,
   GlobeIcon,
+  Key01Icon,
   Layers01Icon,
   Mic01Icon,
   PlusSignIcon,
@@ -49,6 +50,7 @@ const settingsIcons = {
   "speech-recognition": Mic01Icon,
   "agent-sessions": Robot01Icon,
   routing: Route01Icon,
+  "access-tokens": Key01Icon,
   updates: RefreshIcon,
 };
 
@@ -133,7 +135,13 @@ export function AreaSidebar({
           {
             id: "network",
             label: t("network.title"),
-            items: [to("exits"), to("speech-recognition"), to("agent-sessions"), to("routing")],
+            items: [
+              to("exits"),
+              to("speech-recognition"),
+              to("agent-sessions"),
+              to("routing"),
+              to("access-tokens"),
+            ],
           },
         ]}
       />

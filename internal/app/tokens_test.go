@@ -41,7 +41,18 @@ func networkScope() *apppb.TokenScope {
 	return &apppb.TokenScope{Kind: &apppb.TokenScope_Network{Network: &apppb.TokenNetwork{}}}
 }
 
+// tokenVector is the token of the bytes 1, 8, 15, ... as both this Node
+// and the web client make it (packages/app/src/tokens.test.ts).
+const tokenVector = "vandra_05NIyzW5TfcRbHNUhiDYIWsH0jOmqaFlj7pEBISdXlmpeVjqLQIbMw0Rp4Y1"
+
 func TestTokenFormatRefusesWhatIsNotAToken(t *testing.T) {
+	var fixed [tokenBytes]byte
+	for i := range fixed {
+		fixed[i] = byte(i*7 + 1)
+	}
+	if got := formatToken(fixed); got != tokenVector {
+		t.Fatalf("token of the vector's bytes = %s", got)
+	}
 	var raw [tokenBytes]byte
 	_, _ = rand.Read(raw[:])
 	tok := formatToken(raw)
