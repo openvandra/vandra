@@ -1,0 +1,97 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+
+	"github.com/Bowl42/vandra/internal/apiclient"
+)
+
+// defaultAPI is where a Node on this machine serves, as vandra node
+// listens by default.
+const defaultAPI = "http://127.0.0.1:7878"
+
+// apiFlags are the flags vandra api and vandra mcp share: which Node, and
+// the token, which is better given in VANDRA_TOKEN than on a command line
+// others may read.
+func apiFlags(fl *flag.FlagSet) (node, token *string) {
+	node = fl.String("node", envOr("VANDRA_NODE", defaultAPI), "the Node's address: https://…, or http:// on this machine (VANDRA_NODE)")
+	token = fl.String("token", "", "a personal access token; default VANDRA_TOKEN")
+	return node, token
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+func apiClient(node, token string) (*apiclient.Client, error) {
+	if token == "" {
+		token = os.Getenv("VANDRA_TOKEN")
+	}
+	if token == "" {
+		return nil, errors.New("no token: set VANDRA_TOKEN to one made in Settings, Access tokens")
+	}
+	return apiclient.New(node, token)
+}
+
+// runAPI is vandra api: one call of the HTTP API, its answer printed.
+//
+//	vandra api <method> ['<json>']
+//	vandra api events [--cursor C] [--limit N]
+func runAPI(args []string, stdout io.Writer) error {
+	fl := flag.NewFlagSet("api", flag.ContinueOnError)
+	node, token := apiFlags(fl)
+	cursor := fl.String("cursor", "", "for events: read after this cursor")
+	limit := fl.Int("limit", 0, "for events: at most this many")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() < 1 || fl.NArg() > 2 {
+		return errors.New("usage: vandra api [--node URL] <method> ['<json>'], or vandra api events")
+	}
+	cl, err := apiClient(*node, *token)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	var answer json.RawMessage
+	switch method := fl.Arg(0); method {
+	case "events":
+		answer, err = cl.Events(ctx, *cursor, *limit)
+	default:
+		answer, err = cl.Call(ctx, method, json.RawMessage(fl.Arg(1)))
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, string(answer))
+	return err
+}
+
+// runMCP is vandra mcp: a Model Context Protocol server on standard input
+// and output, for an agent outside Vandra; its tools are what the token
+// may call.
+func runMCP(args []string, stdin io.Reader, stdout io.Writer) error {
+	fl := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	node, token := apiFlags(fl)
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	cl, err := apiClient(*node, *token)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return cl.ServeMCP(ctx, stdin, stdout)
+}
