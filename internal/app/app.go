@@ -418,6 +418,8 @@ type App struct {
 	follower   *follower
 	tokenCalls *tokenCalls
 	badTokens  *badTokens
+	// apiBodies bounds the request bodies the API holds at once.
+	apiBodies bodyBudget
 	// ManageAgents, set before Register, has the App manage the agents it
 	// runs.
 	ManageAgents *AgentManagement

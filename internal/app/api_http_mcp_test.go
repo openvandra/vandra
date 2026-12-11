@@ -151,3 +151,31 @@ func TestMCPToolSchemasKeepToWhatATokenSets(t *testing.T) {
 		t.Fatalf("recorded: %v", calls)
 	}
 }
+
+// The request bodies the API holds at once are bounded in bytes, whatever
+// the calls under way: past the budget a request is refused as busy, to
+// be tried again, and each call gives its body's bytes back when it ends.
+func TestTheBodiesHeldAtOnceAreBounded(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	if !f.app.apiBodies.take(maxAPIBodies - 8) {
+		t.Fatal("the budget was not free")
+	}
+	if code, out := f.api(loopback, token, "session.list", `{"limit":   1}`); code != http.StatusTooManyRequests || out["code"] != "busy" {
+		t.Fatalf("/api past the budget: %d %v", code, out)
+	}
+	if w := f.mcp(loopback, token, listTools); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("/mcp past the budget: %d %s", w.Code, w.Body)
+	}
+	f.app.apiBodies.give(maxAPIBodies - 8)
+	if code, out := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("/api within the budget: %d %v", code, out)
+	}
+	if w := f.mcp(loopback, token, listTools); w.Code != http.StatusOK {
+		t.Fatalf("/mcp within the budget: %d %s", w.Code, w.Body)
+	}
+	f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"`+strings.Repeat("x", maxAPIBody)+`"}}`)
+	if f.app.apiBodies.used != 0 {
+		t.Fatalf("%d bytes still held after the calls ended", f.app.apiBodies.used)
+	}
+}

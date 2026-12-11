@@ -23,11 +23,12 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
 		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
 		return
 	}
-	body, status, code, msg := readAPIBody(w, r)
+	body, release, status, code, msg := a.readAPIBody(w, r)
 	if status != 0 {
 		apiError(ctx, w, status, code, msg)
 		return
 	}
+	defer release()
 	tools := &tokenTools{a: a, t: t, r: r}
 	status, answer := mcp.HandleHTTP(ctx, tools, r.Header, body)
 	if answer == nil {

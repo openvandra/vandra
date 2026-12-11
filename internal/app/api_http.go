@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -134,11 +135,12 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 		fail(http.StatusNotFound, "not_found", "no such method for tokens")
 		return
 	}
-	body, status, code, msg := readAPIBody(w, r)
+	body, release, status, code, msg := a.readAPIBody(w, r)
 	if status != 0 {
 		fail(status, code, msg)
 		return
 	}
+	defer release()
 	out, err := a.callMethodAsToken(ctx, t, m, body, commandID(r, t), call)
 	if err != nil {
 		fail(apiFailure(err))
@@ -148,18 +150,32 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 }
 
 // readAPIBody reads a request's body, within maxAPIBody and apiReadBody,
-// or answers why it could not, as a refusal's status, code and message.
-func readAPIBody(w http.ResponseWriter, r *http.Request) ([]byte, int, string, string) {
+// holding its bytes in the API's budget (maxAPIBodies) until release; or
+// answers why it could not, as a refusal's status, code and message. A
+// body is held at what its Content-Length says, or the most it may be,
+// while it is read, and at its size after.
+func (a *App) readAPIBody(w http.ResponseWriter, r *http.Request) (body []byte, release func(), status int, code, msg string) {
+	held := int64(maxAPIBody)
+	if r.ContentLength >= 0 && r.ContentLength < held {
+		held = r.ContentLength
+	}
+	if !a.apiBodies.take(held) {
+		w.Header().Set("Retry-After", "1")
+		return nil, nil, http.StatusTooManyRequests, "busy", "the Node is holding as many requests as it may; try again"
+	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(apiReadBody))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIBody))
 	if err != nil {
+		a.apiBodies.give(held)
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			return nil, http.StatusRequestEntityTooLarge, "too_large", "the request is larger than 1 MiB"
+			return nil, nil, http.StatusRequestEntityTooLarge, "too_large", "the request is larger than 1 MiB"
 		}
-		return nil, http.StatusBadRequest, "invalid", "the request could not be read"
+		return nil, nil, http.StatusBadRequest, "invalid", "the request could not be read"
 	}
-	return body, 0, "", ""
+	a.apiBodies.give(held - int64(len(body)))
+	var once sync.Once
+	return body, func() { once.Do(func() { a.apiBodies.give(int64(len(body))) }) }, 0, "", ""
 }
 
 // apiWriteTimeout bounds writing one answer: a reader that stops reading
