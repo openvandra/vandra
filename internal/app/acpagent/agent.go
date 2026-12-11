@@ -88,6 +88,9 @@ type Agent struct {
 	// cur is proc, read without waiting for a program starting.
 	cur  atomic.Pointer[proc]
 	held holdsState
+	// left are the sessions whose turns this plugin left running for the
+	// next, by the agent's id: what they say until it lets go is theirs.
+	left sync.Map
 
 	sinks    sinks
 	loading  loads
@@ -283,10 +286,15 @@ func unasked(kind string) bool {
 // stopUnasked cancels a turn the agent began by itself in a session this
 // program opened: no one asked for it, and it may run tools. A cancel
 // may come before the agent's turn has begun and do nothing, so each
-// tool call is cancelled again; other updates, at most once a second.
+// tool call is cancelled again; other updates, at most once a second. A
+// turn left running for the next plugin is not one: it goes on saying
+// things until this plugin lets go of the agent.
 func (a *Agent) stopUnasked(id, kind string) {
 	p := a.cur.Load()
 	if p == nil {
+		return
+	}
+	if _, left := a.left.Load(id); left {
 		return
 	}
 	tool := kind == acp.UpdateToolCall || kind == acp.UpdateToolCallDelta

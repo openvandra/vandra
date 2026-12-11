@@ -3,6 +3,8 @@
 //
 //	run <command>  asks permission, then runs a pretend command
 //	wait           works until cancelled
+//	gate <file>    answers "Before", then " After" once file exists
+//	think <file>   is gate, thinking aloud all the while it waits
 //	junk           writes a line that is not JSON
 //	huge           writes a message longer than any client takes
 //	exit           ends the program
@@ -415,7 +417,7 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 		<-cancel
 		end("cancelled", "Working")
 		return
-	case "gate":
+	case "gate", "think":
 		a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "Thinking"}})
 		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Before"}})
 		tick := time.NewTicker(10 * time.Millisecond)
@@ -429,6 +431,9 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 				end("cancelled", "Before")
 				return
 			case <-tick.C:
+				if verb == "think" {
+					a.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "."}})
+				}
 			}
 		}
 		a.update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": " After"}})

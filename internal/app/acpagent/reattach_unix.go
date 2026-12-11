@@ -124,6 +124,7 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	res, err := dt.prompt.Wait(ctx)
 	if a.turnDetached(ctx, err) {
+		a.left.Store(dt.kept.Native, struct{}{})
 		a.sinks.drop(dt.kept.Native, dt.rec)
 		// Leave dt.key in a.held.active so Agent.Detach() keeps the holder alive.
 		return app.ErrDetached

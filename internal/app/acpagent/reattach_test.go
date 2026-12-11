@@ -336,3 +336,49 @@ func TestMCPToolCallSurvivesDetachAndReattach(t *testing.T) {
 		t.Fatalf("transcript = %q", got)
 	}
 }
+
+// A turn left to the next Node goes on saying things before this plugin
+// lets go of it: those are its own turn's, not one the agent began by
+// itself, so this plugin does not stop it.
+func TestATurnThinkingWhileDetachingIsNotStopped(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	gate := filepath.Join(t.TempDir(), "go")
+	opts := fakeacp.Options{Dir: t.TempDir()}
+
+	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	out1 := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "think " + gate}, out1) }()
+	waitUntil(t, func() bool { return strings.Contains(summary(liveOf(out1)), "agent:Before") }, "the turn under way")
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("the turn ended with %v, want ErrDetached", err)
+	}
+	// The Node lets go of the plugin only once its turns have all ended;
+	// the agent thinks on meanwhile.
+	time.Sleep(300 * time.Millisecond)
+	a1.Detach()
+	s.Native = out1.bound
+
+	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	defer a2.Close()
+	reattached := make(chan error, 1)
+	go func() { reattached <- a2.Reattach(ctx(t), s, &output{}) }()
+	waitUntil(t, func() bool {
+		a2.mu.Lock()
+		defer a2.mu.Unlock()
+		return a2.proc != nil
+	}, "reattach to adopt the holder")
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reattached; err != nil {
+		t.Fatalf("the turn followed after the restart ended with %v", err)
+	}
+	if got := summary(items(t, a2, s)); !strings.HasSuffix(got, "agent: After | usage") || strings.Contains(got, "interrupt") {
+		t.Fatalf("transcript = %q", got)
+	}
+}

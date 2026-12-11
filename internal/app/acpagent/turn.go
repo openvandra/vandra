@@ -91,6 +91,7 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 			return err
 		}
 		defer a.sinks.drop(s.Native, rec)
+		a.left.Delete(s.Native)
 	}
 	id, err := a.open(ctx, p, s, out, rec)
 	if err != nil {
@@ -155,6 +156,7 @@ func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		a.setTurnPromptID(p, key, reqID)
 	})
 	if a.turnDetached(ctx, err) {
+		a.left.Store(id, struct{}{})
 		a.sinks.drop(id, rec)
 		return app.ErrDetached
 	}

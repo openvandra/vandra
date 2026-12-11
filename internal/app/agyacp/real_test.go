@@ -31,6 +31,9 @@ var goOn string
 // notices counts the requests agy makes on its notice to resume work.
 var notices atomic.Int32
 
+// gated counts the requests that wait on a gate (VANDRA-GATE).
+var gated atomic.Int32
+
 // fakeGemini answers the last user content: "VANDRA-RUN <command>" runs
 // it with run_command, "VANDRA-TOOL" calls the Node's synthetic_echo tool,
 // "VANDRA-HANG" never ends, anything else is answered in words; a tool's
@@ -72,6 +75,16 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 	say := func(s string) { send([]any{map[string]any{"text": s}}) }
+	// think streams a part of a thought, the answer going on.
+	think := func(s string) {
+		b, _ := json.Marshal(map[string]any{
+			"candidates": []any{map[string]any{"content": map[string]any{"role": "model",
+				"parts": []any{map[string]any{"text": s, "thought": true}}}, "index": 0}},
+			"modelVersion": "fake",
+		})
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+		flusher.Flush()
+	}
 	if strings.Contains(r.URL.Path, "lite") {
 		say("A title")
 		return
@@ -108,6 +121,26 @@ func fakeGemini(w http.ResponseWriter, r *http.Request) {
 		say("Synthetic tool missing")
 	case strings.Contains(last, "VANDRA-HANG"):
 		<-r.Context().Done()
+	case strings.Contains(last, "VANDRA-GATE "):
+		// It answers once the file the prompt names exists, thinking
+		// aloud while it waits.
+		gate := strings.TrimSpace(last[strings.Index(last, "VANDRA-GATE ")+len("VANDRA-GATE "):])
+		if i := strings.IndexAny(gate, "\n<"); i >= 0 {
+			gate = gate[:i]
+		}
+		gated.Add(1)
+		for {
+			if _, err := os.Stat(gate); err == nil {
+				break
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+				think("Waiting. ")
+			}
+		}
+		say("Gated reply.")
 	case strings.Contains(last, "VANDRA-RUN "):
 		cmd := strings.TrimSpace(last[strings.Index(last, "VANDRA-RUN ")+len("VANDRA-RUN "):])
 		if i := strings.IndexAny(cmd, "\n<"); i >= 0 {
@@ -365,4 +398,57 @@ func TestRealAgyMCP(t *testing.T) {
 
 func (o *realToolOutput) Ask(context.Context, *apppb.Request) (app.Answer, error) {
 	return app.Answer{}, errors.New("Node tool asked for permission twice")
+}
+
+// A turn under way when the Node restarts goes on under its holder, and
+// the next Node's plugin follows it to its end: agy is not told to stop.
+func TestRealAgyTurnOutlivesARestart(t *testing.T) {
+	cfg := realConfig(t)
+	holds, err := os.MkdirTemp("", "vh-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(holds) })
+	cfg.Holds, cfg.Holder = holds, []string{os.Args[0], "agent-hold"}
+	before, err := New(realCtx(t), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := filepath.Join(t.TempDir(), "go")
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	turnCtx, detach := context.WithCancelCause(realCtx(t))
+	out := &realOutput{}
+	ended := make(chan error, 1)
+	waiting := gated.Load()
+	go func() { ended <- before.Turn(turnCtx, s, app.Prompt{Text: "VANDRA-GATE " + gate}, out) }()
+	for deadline := time.Now().Add(time.Minute); gated.Load() == waiting; {
+		if time.Now().After(deadline) {
+			t.Fatal("agy never asked the model")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	detach(app.ErrDetached)
+	if err := <-ended; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("the turn ended with %v, want it detached", err)
+	}
+	// The Node lets go of the plugin once all its turns have ended; agy
+	// thinks on meanwhile.
+	time.Sleep(time.Second)
+	before.Detach()
+	s.Native = out.bound
+
+	after := realAgy(t, cfg)
+	reattached := make(chan error, 1)
+	go func() { reattached <- after.Reattach(realCtx(t), s, &realOutput{}) }()
+	// Answered only once the next plugin follows it, as after a restart.
+	time.Sleep(3 * time.Second)
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reattached; err != nil {
+		t.Fatalf("the turn followed after the restart ended with %v", err)
+	}
+	if got := lastReply(t, after, s); got != "Gated reply." {
+		t.Fatalf("replied %q", got)
+	}
 }
