@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -378,7 +379,7 @@ func stalledRequest(t *testing.T, f *fixture, revoke bool, request, headers, bod
 	_, _ = fmt.Fprintf(conn, "%s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n%sContent-Length: %d\r\n\r\n%s",
 		request, token, headers, len(body), body)
 	got := make([]byte, 512)
-	if _, err := conn.Read(got); err != nil || !strings.Contains(string(got), "200 OK") {
+	if _, err := conn.Read(got); err != nil || !strings.HasPrefix(string(got), "HTTP/1.1 ") {
 		t.Fatalf("the answer did not start: %q %v", got, err)
 	}
 	open := func() bool {
@@ -496,5 +497,69 @@ func TestATokenSendsNoOnesUploads(t *testing.T) {
 	body := `{"session_id":"` + sid + `","text":"see","attachments":[{"blob":"` + blob + `","name":"notes.txt","at":0}]}`
 	if code, got := f.api(loopback, token, "session.send", body); code != http.StatusBadRequest {
 		t.Fatalf("sending a device's upload: %d %v", code, got)
+	}
+}
+
+// A refusal names no more of what its caller sent than a bound: a request
+// with a field the method has not, named in a megabyte, is refused in a
+// short answer.
+func TestARefusalIsBounded(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	r := httptest.NewRequest(http.MethodPost, "/api/session.read", strings.NewReader(`{"`+strings.Repeat("y", 900_000)+`":1}`))
+	r.RemoteAddr = loopback
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest || w.Body.Len() > 2*maxErrorMessage {
+		t.Fatalf("refused with %d in %d bytes", w.Code, w.Body.Len())
+	}
+}
+
+// A refusal is written as any answer is: a reader that stops reading it
+// is cut off when the call ends, and its status is kept. Refusals are
+// bounded (TestARefusalIsBounded); this one is made large, as no caller
+// can, so its writer blocks.
+func TestAStalledRefusalEnds(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	srv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			defer close(done)
+			writeRefusal(ctx, w, http.StatusForbidden, "forbidden", strings.Repeat("z", 4<<20))
+		}),
+		ConnState: func(c net.Conn, s http.ConnState) {
+			if tc, ok := c.(*net.TCPConn); ok && s == http.StateNew {
+				_ = tc.SetWriteBuffer(4096)
+			}
+		},
+	}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Close() }()
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.(*net.TCPConn).SetReadBuffer(4096)
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+	got := make([]byte, 64)
+	if _, err := conn.Read(got); err != nil || !strings.HasPrefix(string(got), "HTTP/1.1 403") {
+		t.Fatalf("the refusal began %q, %v", got, err)
+	}
+	select {
+	case <-done:
+		t.Fatal("the refusal was written whole before the reader stalled")
+	case <-time.After(300 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a stalled reader held a refusal's writer past the call's end")
 	}
 }

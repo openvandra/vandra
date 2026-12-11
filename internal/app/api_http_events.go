@@ -54,7 +54,7 @@ func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token
 		c, ok := parseFeedCursor(from)
 		if !ok {
 			call.Outcome = "invalid"
-			apiError(w, http.StatusBadRequest, "invalid", "cursor is not one the API gave")
+			apiError(r.Context(), w, http.StatusBadRequest, "invalid", "cursor is not one the API gave")
 			return
 		}
 		at = &c
@@ -65,7 +65,7 @@ func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token
 	done, ok := a.tokenCalls.begin(t.GetId(), stream, cancel)
 	if !ok {
 		call.Outcome = "busy"
-		apiError(w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
+		apiError(ctx, w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
 		return
 	}
 	defer done()
@@ -85,7 +85,7 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 	b, err := a.srv.ReadFeed(ctx, eventsFeed, at, limit)
 	if err != nil {
 		status, code, msg := apiFailure(err)
-		apiError(w, status, code, msg)
+		apiError(ctx, w, status, code, msg)
 		return
 	}
 	var events []string
@@ -104,7 +104,7 @@ func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.T
 	sub, err := a.srv.SubscribeFeed(ctx, eventsFeed, at)
 	if err != nil {
 		status, code, msg := apiFailure(err)
-		apiError(w, status, code, msg)
+		apiError(ctx, w, status, code, msg)
 		return
 	}
 	defer func() { _ = sub.Close() }()

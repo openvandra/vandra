@@ -45,13 +45,13 @@ func (a *App) APIHandler() http.Handler {
 	mux.HandleFunc("GET /api/events", a.withToken(a.serveEvents))
 	mux.HandleFunc("POST /api/{method}", a.withToken(a.serveCall))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		apiError(w, http.StatusNotFound, "not_found", "no such route")
+		apiError(r.Context(), w, http.StatusNotFound, "not_found", "no such route")
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if !privateTransport(r) {
-			apiError(w, http.StatusForbidden, "insecure", "the API answers over HTTPS, or from this machine")
+			apiError(r.Context(), w, http.StatusForbidden, "insecure", "the API answers over HTTPS, or from this machine")
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -92,12 +92,12 @@ func (a *App) withToken(h tokenHandler) http.HandlerFunc {
 		if !ok || !live {
 			if !a.badTokens.allowed(ip, time.Now()) {
 				w.Header().Set("Retry-After", "60")
-				apiError(w, http.StatusTooManyRequests, "busy", "too many bad tokens from this address; try again later")
+				apiError(r.Context(), w, http.StatusTooManyRequests, "busy", "too many bad tokens from this address; try again later")
 				return
 			}
 			a.badTokens.failed(ip, time.Now())
 			w.Header().Set("WWW-Authenticate", `Bearer realm="vandra"`)
-			apiError(w, http.StatusUnauthorized, "unauthenticated", "a valid token is required")
+			apiError(r.Context(), w, http.StatusUnauthorized, "unauthenticated", "a valid token is required")
 			return
 		}
 		h(w, r, t)
@@ -109,17 +109,19 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 	name := r.PathValue("method")
 	call := &apppb.TokenCall{Method: name, Address: r.RemoteAddr}
 	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
+	// The call's context ends with its time or its token's revocation,
+	// and with it the writing of its answer, a refusal's included.
+	ctx, cancel := context.WithTimeout(r.Context(), apiCallLimit)
+	defer cancel()
 	fail := func(status int, code, msg string) {
 		call.Outcome = code
-		apiError(w, status, code, msg)
+		apiError(ctx, w, status, code, msg)
 	}
 	m, ok := api.Node.Method(name)
 	if !ok || !m.Callers.Has(api.ByToken) {
-		fail(http.StatusNotFound, "not_found", "no method "+name+" for tokens")
+		fail(http.StatusNotFound, "not_found", "no such method for tokens")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), apiCallLimit)
-	defer cancel()
 	done, ok := a.tokenCalls.begin(t.GetId(), false, cancel)
 	if !ok {
 		fail(http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
@@ -187,10 +189,16 @@ var apiWriteTimeout = 30 * time.Second
 // slot, and the end of ctx (the token revoked, the call's time up) cuts
 // off a write under way.
 func writeJSON(ctx context.Context, w http.ResponseWriter, body []byte) {
+	writeAnswer(ctx, w, http.StatusOK, body)
+}
+
+// writeAnswer writes body, JSON, with status, as writeJSON says.
+func writeAnswer(ctx context.Context, w http.ResponseWriter, status int, body []byte) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(apiWriteTimeout))
 	defer context.AfterFunc(ctx, func() { _ = rc.SetWriteDeadline(time.Now()) })()
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	if ctx.Err() == nil {
 		_, _ = w.Write(body)
 	}
@@ -280,10 +288,19 @@ var apiStatus = map[string]int{
 	"internal":        http.StatusInternalServerError,
 }
 
-func apiError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
+// maxErrorMessage bounds what a refusal says: it may name what the caller
+// sent.
+const maxErrorMessage = 1024
+
+// apiError answers a refusal, with status and as JSON, written as any
+// answer is (writeJSON): bounded in time and cut off when ctx ends.
+func apiError(ctx context.Context, w http.ResponseWriter, status int, code, msg string) {
+	writeRefusal(ctx, w, status, code, truncate(msg, maxErrorMessage))
+}
+
+func writeRefusal(ctx context.Context, w http.ResponseWriter, status int, code, msg string) {
+	body, _ := json.Marshal(map[string]string{"code": code, "message": msg})
+	writeAnswer(ctx, w, status, append(body, '\n'))
 }
 
 // serveOpenAPI answers the API's OpenAPI document as far as token t's
@@ -291,7 +308,7 @@ func apiError(w http.ResponseWriter, status int, code, msg string) {
 func (a *App) serveOpenAPI(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
 	doc, err := api.OpenAPIFor(t.GetLevel())
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "internal", "the document could not be made")
+		apiError(r.Context(), w, http.StatusInternalServerError, "internal", "the document could not be made")
 		return
 	}
 	writeJSON(r.Context(), w, doc)
