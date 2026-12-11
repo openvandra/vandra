@@ -371,3 +371,28 @@ func TestATokenAnswersOnlyItsSessionsAgentsOwnRequests(t *testing.T) {
 		}
 	}
 }
+
+// A token ends with the device that made it: at once, as the roster no
+// longer has the device, and its record goes when the device leaves the
+// list.
+func TestATokenEndsWithItsDevice(t *testing.T) {
+	f := newFixture(t)
+	devices := newFakeDevices()
+	maker := keywire.Peer{Role: keywire.RoleMember}.Key.String()
+	devices.standings[maker] = "member"
+	f.app.Devices = devices
+	if err := f.app.SetDevices(f.ctx, []DeviceInfo{{Key: maker, Name: "phone"}}); err != nil {
+		t.Fatal(err)
+	}
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	delete(devices.standings, maker)
+	if _, ok := f.app.liveToken(f.ctx, token); ok {
+		t.Fatal("a token outlived the device that made it")
+	}
+	if err := f.app.SetDevices(f.ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.rows(tokens)[kept.GetId()]; ok {
+		t.Fatal("a removed device's token is still listed")
+	}
+}

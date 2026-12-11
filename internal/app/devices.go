@@ -119,6 +119,9 @@ func (a *App) SetDevices(ctx context.Context, list []DeviceInfo) error {
 				if err := a.deviceRevoked(tx, key, actor); err != nil {
 					return err
 				}
+				if err := a.revokeTokensOf(tx, key); err != nil {
+					return err
+				}
 			}
 		}
 		a.mu.Lock()

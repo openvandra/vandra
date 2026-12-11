@@ -171,7 +171,10 @@ func (a *App) liveToken(ctx context.Context, token string) (*apppb.Token, bool) 
 	return a.keptToken(ctx, id)
 }
 
-// keptToken is token id as kept now, if it is kept and unexpired.
+// keptToken is token id as kept now, if it is kept, unexpired, and the
+// device that made it is still the Network's: a token ends with its
+// device, asked of the roster each time, so a Node that was down when
+// the device went ends it too.
 func (a *App) keptToken(ctx context.Context, id string) (*apppb.Token, bool) {
 	row, ok, err := a.srv.Get(ctx, tokens, id)
 	if err != nil || !ok {
@@ -181,7 +184,44 @@ func (a *App) keptToken(ctx context.Context, id string) (*apppb.Token, bool) {
 	if proto.Unmarshal(row.Data, t) != nil || time.Now().UnixMilli() >= t.GetExpiresMs() {
 		return nil, false
 	}
+	if a.Devices != nil {
+		if member, _ := a.Devices.Standing(t.GetCreatedBy()); !member {
+			return nil, false
+		}
+	}
 	return t, true
+}
+
+// revokeTokensOf ends, in tx, the tokens the device with key made: it
+// has left the Network.
+func (a *App) revokeTokensOf(tx state.Tx, key string) error {
+	kept, err := ids(tx, tokens)
+	if err != nil {
+		return err
+	}
+	left := kept[:0:0]
+	for _, id := range kept {
+		b, ok, err := tx.Get(tokens, id)
+		if err != nil {
+			return err
+		}
+		t := &apppb.Token{}
+		if !ok || proto.Unmarshal(b, t) != nil || t.GetCreatedBy() != key {
+			left = append(left, id)
+			continue
+		}
+		if err := tx.Delete(tokens, id); err != nil {
+			return err
+		}
+		if err := tx.Delete(tokenHashes, id); err != nil {
+			return err
+		}
+		a.tokenCalls.end(id)
+	}
+	if len(left) == len(kept) {
+		return nil
+	}
+	return saveIDs(tx, tokens, left)
 }
 
 // tokenPeerKey is the key a token's calls go to the State as: the
