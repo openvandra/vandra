@@ -462,6 +462,8 @@ type App struct {
 	// retryPoke says it changed; guarded by mu.
 	retries     map[string]time.Time
 	retryPoke   chan struct{}
+	watchPoke   chan struct{}
+	watchFirst  sync.Map // watch id to buffered first output channel
 	retryDelays []time.Duration
 	// limitSlack is how long after a plan limit resets a turn stopped at
 	// it resumes.
@@ -513,7 +515,8 @@ type App struct {
 	Worktrees string
 	// Secrets holds the providers' keys and tokens, one file each; without
 	// it there are no providers. Set it before the Node serves.
-	Secrets string
+	Secrets       string
+	secretFilesMu sync.Mutex
 	// BridgesAddr is the file keeping the loopback address agents reach
 	// bridges at; without it this Node's agents use none. Set it before Run.
 	BridgesAddr string
@@ -708,6 +711,7 @@ func New(offered ...Offered) *App {
 		retracks:             map[string]int{},
 		retries:              map[string]time.Time{},
 		retryPoke:            make(chan struct{}, 1),
+		watchPoke:            make(chan struct{}, 1),
 		retryDelays:          defaultRetryDelays,
 		limitSlack:           defaultLimitSlack,
 		relaysChanged:        make(chan struct{}, 1),
@@ -761,6 +765,9 @@ func New(offered ...Offered) *App {
 	a.offerBrowser()
 	a.offerShow()
 	a.offerAsking("request_secret", a.secretTool)
+	a.offerAsking("session_watch", a.watchTool)
+	a.offer("session_unwatch", a.unwatchTool)
+	a.offer("session_watches", a.watchesTool)
 	a.follower = newFollower()
 	a.tokenCalls = newTokenCalls()
 	a.badTokens = newBadTokens()
@@ -797,6 +804,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })})
 	r.HandleQuery(catalogueQuery, catalogue{a})
 	r.HandleQuery(listSessionsQuery, sessionLister{a})
+	r.HandleQuery("session.watches", watchLister{a})
 	r.HandleQuery(readSessionQuery, sessionReader{a})
 	r.HandleUnlocked(followSessionCommand, unlockedCommand(a.followSession), state.WithDeadline(maxFollowWait+30*time.Second))
 	r.HandleQuery(transcriptFromQuery, transcriptFrom{a})
@@ -997,6 +1005,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.devicesLoop(ctx) })
 	a.turns.Go(func() { a.outboxLoop(ctx) })
 	a.turns.Go(func() { a.retryLoop(ctx) })
+	a.turns.Go(func() { a.watchLoop(ctx) })
 	a.turns.Go(func() { a.childArchiveLoop(ctx) })
 	if err := a.failPrepares(ctx); err != nil {
 		return err

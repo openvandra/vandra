@@ -265,8 +265,11 @@ func TestSecretsGoWithTheirSessionOrInADay(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	_ = os.Chtimes(old, now.Add(-secretKeep), now.Add(-secretKeep))
-	if err := a.sweepSecrets(now); err != nil {
+	expired := now.Add(-secretKeep - time.Minute)
+	if err := os.Chtimes(old, expired, expired); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.sweepSecrets(f.ctx, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {

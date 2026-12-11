@@ -632,6 +632,10 @@ export class AppCommands {
     return this.#send(API.pairingAnswer, { id, allow });
   }
 
+  unwatch(sessionId: string, id: string): Promise<CommandOutcome> {
+    return this.#send(API.sessionUnwatch, { sessionId, id });
+  }
+
   // unqueue drops a message queued in a session, or with run sends it
   // now, which needs the session idle.
   unqueue(sessionId: string, id: bigint, run = false): Promise<CommandOutcome> {
@@ -797,6 +801,7 @@ export async function configureAdmission(
 
 export * from "./antigravity.ts";
 export * from "./exits.ts";
+export type { WatchView, WatchWake } from "./gen/vandra/app/v1/watch_pb.ts";
 export * from "./messages.ts";
 export * from "./router.ts";
 export * from "./tokens.ts";

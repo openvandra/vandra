@@ -124,7 +124,7 @@ func (a *App) archiveQuiet(ctx context.Context, id string, now time.Time) (bool,
 func quietChild(s *apppb.Session, now time.Time) bool {
 	if s.GetParent() == "" || s.UserSent == nil || s.GetUserSent() || s.GetUnlisted() || s.GetRemoved() || s.GetElsewhere() != nil ||
 		s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetRetry() != nil ||
-		len(s.GetBackground()) > 0 || anyRunning(s.GetSubagents()) || slices.ContainsFunc(s.GetAsks(), func(k *apppb.Ask) bool { return waiting(k.GetStatus()) }) {
+		len(s.GetBackground()) > 0 || len(s.GetWatches()) > 0 || anyRunning(s.GetSubagents()) || slices.ContainsFunc(s.GetAsks(), func(k *apppb.Ask) bool { return waiting(k.GetStatus()) }) {
 		return false
 	}
 	return now.Sub(time.UnixMilli(max(s.GetCreatedMs(), s.GetActiveMs()))) >= childQuiet

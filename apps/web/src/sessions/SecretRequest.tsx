@@ -158,7 +158,9 @@ export function SecretRequest({
                 </Field>
               );
             })}
-            <FieldDescription>{t("secret.private")}</FieldDescription>
+            <FieldDescription>
+              {t(card.reference ? "secret.reference" : "secret.private")}
+            </FieldDescription>
           </FieldGroup>
         </form>
       </AgentRequestContent>

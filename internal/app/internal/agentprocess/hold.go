@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"slices"
 	"sync"
 	"time"
@@ -69,6 +70,10 @@ type Spec struct {
 	WriteTimeout time.Duration `json:"writeTimeout,omitempty"`
 	// MaxOutput bounds the output kept since the mark. Zero is 64 MiB.
 	MaxOutput int `json:"maxOutput,omitempty"`
+	// CaptureTail merges the command's output and keeps its latest bytes.
+	CaptureTail bool `json:"captureTail,omitempty"`
+	// Deadline is the absolute time a Node-held command must stop.
+	Deadline time.Time `json:"deadline,omitempty"`
 }
 
 type hello struct {
@@ -87,8 +92,10 @@ type hello struct {
 
 // Exit is how a held agent ended.
 type Exit struct {
-	Status string `json:"status,omitempty"`
-	Stderr string `json:"stderr,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Stderr  string `json:"stderr,omitempty"`
+	Code    *int   `json:"code,omitempty"`
+	Expired bool   `json:"expired,omitempty"`
 }
 
 type holder struct {
@@ -108,6 +115,7 @@ type holder struct {
 	// orphanAfter is taken when the holder starts.
 	orphanAfter time.Duration
 	maxOut      int
+	captureTail bool
 
 	mu sync.Mutex
 	// node is the Node attached last, whose frames are carried out until
@@ -127,7 +135,8 @@ type holder struct {
 	exit     *Exit
 	quitOnce sync.Once
 	// failed is why the holder killed the agent, if it did.
-	failed string
+	failed  string
+	expired bool
 }
 
 // pin is output kept for a Node attaching after the log outgrew its bound.
@@ -198,12 +207,28 @@ func Serve(s Spec, ready func(error)) error {
 	defer close(writerDone)
 	go h.write(writerDone)
 	go h.accept(ln)
+	var deadline <-chan time.Time
+	if !s.Deadline.IsZero() {
+		t := time.NewTimer(time.Until(s.Deadline))
+		defer t.Stop()
+		deadline = t.C
+	}
 	tick := time.NewTicker(min(h.orphanAfter/4, time.Minute))
 	defer tick.Stop()
 	for {
 		select {
 		case <-h.quit:
 			return nil
+		case <-deadline:
+			h.mu.Lock()
+			running := h.exit == nil
+			h.expired = running
+			h.mu.Unlock()
+			if running {
+				h.kill()
+			}
+			// Leave the exit available to a Node that reconnects.
+			deadline = nil
 		case <-tick.C:
 			if h.orphaned() {
 				return errors.New("hold: no Node came back")
@@ -225,7 +250,10 @@ func listen(socket string) (net.Listener, error) {
 func startHeld(s Spec) (*holder, io.ReadCloser, error) {
 	stderr := tail.New(maxStderr)
 	h := &holder{stderr: stderr, input: make(chan []byte, inputQueue), writeTimeout: cmp.Or(s.WriteTimeout, sendTimeout),
-		quit: make(chan struct{}), lastSeen: time.Now(), tag: s.Tag, orphanAfter: orphanAfter, maxOut: cmp.Or(s.MaxOutput, maxOutLog)}
+		quit: make(chan struct{}), lastSeen: time.Now(), tag: s.Tag, orphanAfter: orphanAfter, maxOut: cmp.Or(s.MaxOutput, maxOutLog), captureTail: s.CaptureTail}
+	if !s.Deadline.IsZero() {
+		h.orphanAfter = max(orphanAfter, time.Until(s.Deadline))
+	}
 	if s.Terminal {
 		p, err := StartPTY(s.Name, s.Args, s.Dir, s.Env)
 		if err != nil {
@@ -251,6 +279,9 @@ func startHeld(s Spec) (*holder, io.ReadCloser, error) {
 	if err != nil {
 		_, _ = stdin.Close(), in.Close()
 		return nil, nil, err
+	}
+	if s.CaptureTail {
+		cmd.Stderr = cmd.Stdout
 	}
 	tree, err := Start(cmd)
 	_ = stdin.Close()
@@ -344,6 +375,17 @@ func (h *holder) finish(err error) {
 		status = h.failed
 	}
 	exit := &Exit{Status: status, Stderr: h.stderr.Last(maxStderr)}
+	if h.captureTail {
+		code := 0
+		if err != nil {
+			code = -1
+			var processExit *exec.ExitError
+			if errors.As(err, &processExit) {
+				code = processExit.ExitCode()
+			}
+		}
+		exit.Code, exit.Expired = &code, h.expired
+	}
 	b, _ := json.Marshal(exit)
 	h.exit = exit
 	if h.conn != nil && h.terminal != nil && h.terminal.dirty {
@@ -358,6 +400,17 @@ func (h *holder) finish(err error) {
 // keepOut appends b to the output log. One outgrowing its bound starts
 // again from the pinned output. Called with h.mu held.
 func (h *holder) keepOut(b []byte) {
+	if h.captureTail {
+		if len(b) > h.maxOut {
+			b = b[len(b)-h.maxOut:]
+			h.out, h.lost = h.out[:0], true
+		}
+		if over := len(h.out) + len(b) - h.maxOut; over > 0 {
+			h.out, h.lost = h.out[:copy(h.out, h.out[over:])], true
+		}
+		h.out = append(h.out, b...)
+		return
+	}
 	if len(h.out)+len(b) > h.maxOut {
 		h.out = h.out[:0]
 		for _, p := range h.pins {

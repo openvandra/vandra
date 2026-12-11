@@ -7,6 +7,7 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/api_fields.proto";
 import "vandra/app/v1/relay_sync.proto";
+import "vandra/app/v1/watch.proto";
 
 // Collection "sessions" holds one Session per session id.
 message Session {
@@ -142,6 +143,8 @@ message Session {
   // stopped_ms is when its latest turn stopped, however it ended, in Unix
   // milliseconds; 0 before one has. Lists show the latest stopped first.
   int64 stopped_ms = 50;
+  // Compact views of live Node-held watches, oldest first.
+  repeated WatchView watches = 51;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -334,6 +337,8 @@ message QueuedMessage {
   // limit says it is the Node's own message going on, as the user asked,
   // once a plan's usage limit reset; unlike a retry it spends no attempt.
   bool limit = 10;
+  // The Node-held watch that queued this wake, if any.
+  WatchWake watch = 11;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -920,6 +925,8 @@ message Turn {
   // approved are the permission requests of the turn the Node approved
   // itself, the session being at the Dangerous level, the first 64.
   repeated AutoApproval approved = 26;
+  // The watch result the Node delivered as the turn's prompt, if any.
+  WatchWake watch = 27;
 }
 
 // AutoApproval is a permission request the Node approved without asking.
@@ -1371,6 +1378,8 @@ message SecretRequest {
   string url = 3;
   // fields are the values asked for, at least one.
   repeated SecretField fields = 4;
+  // A Node tool consumes the reference without returning the value.
+  bool reference = 5;
 }
 
 message SecretField {
@@ -1893,6 +1902,9 @@ message OpenSecretRequest {
   // timeout_s, for a session's agent, is how many seconds to wait for the
   // user: default 600, at most 3600.
   uint32 timeout_s = 7;
+  // An agent may request "ref" to pass a one-use secret reference to a
+  // Node tool. "file" or empty returns paths.
+  string delivery = 8;
 }
 
 message SecretRequestOpened {

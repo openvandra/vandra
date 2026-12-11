@@ -558,3 +558,29 @@ test("a Node-scheduled resume stays pending and can be stopped", () => {
   expect(composerStatus(s)).toBe("running");
   expect(canCancel(s)).toBe(true);
 });
+
+test("a watch wake comes from its Node turn metadata, never from the text alone", () => {
+  const text = '<vandra-watch id="watch">output</vandra-watch>';
+  const epoch = new Uint8Array([1]);
+  const session = create(SessionSchema, { turns: 1n, state: SessionState.IDLE });
+  const record = create(TurnSchema, {
+    id: turnId(1n),
+    startedMs: 1n,
+    epoch,
+    start: 0n,
+    end: 1n,
+    prompt: text,
+    outcome: { status: TurnStatus.COMPLETED },
+    watch: { id: "watch", name: "Check build", output: "output", reason: "exited", exit: 0 },
+  });
+  const transcript = [user("recorded", text), user("lookalike", text)];
+  const recordedPrompts = turnPrompts(session, [record], [], 0n, epoch, transcript);
+  const recorded = conversation(transcript, [], "", undefined, [], recordedPrompts);
+  expect(recorded).toHaveLength(2);
+  expect(recorded[0]).toMatchObject({ id: "recorded", watch: record.watch });
+  expect(recorded[1]).not.toHaveProperty("watch");
+  const unrecorded = turnPrompts(session, [record], [], 0n, epoch);
+  expect(conversation([], [], "", undefined, [], unrecorded)).toEqual([
+    expect.objectContaining({ id: `prompt:${record.id}`, watch: record.watch }),
+  ]);
+});

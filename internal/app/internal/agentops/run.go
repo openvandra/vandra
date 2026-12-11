@@ -14,16 +14,18 @@ import (
 // Spec is an installer to run: argv run directly, never through a shell,
 // in Dir with Env alone, as the Node's user.
 type Spec struct {
-	Argv []string
-	Env  []string
-	Dir  string
+	Argv      []string
+	Env       []string
+	Dir       string
+	RawOutput bool
 }
 
 // Failure is why an installer did not succeed, by AgentOperationError
 // code.
 type Failure struct {
-	Code    string
-	Message string
+	Code     string
+	Message  string
+	ExitCode *int
 }
 
 func (f *Failure) Error() string { return f.Code + ": " + f.Message }
@@ -35,7 +37,12 @@ func (f *Failure) Error() string { return f.Code + ": " + f.Message }
 // "not_found" (the program is not there) or "unsupported" (a batch file
 // that cannot be run without cmd.exe).
 func Run(ctx context.Context, s Spec, out io.Writer) error {
-	return run(ctx, s, out, Timeout, KillAfter)
+	return RunFor(ctx, s, out, Timeout)
+}
+
+// RunFor is Run with a caller-selected timeout.
+func RunFor(ctx context.Context, s Spec, out io.Writer, timeout time.Duration) error {
+	return run(ctx, s, out, timeout, KillAfter)
 }
 
 func run(ctx context.Context, s Spec, out io.Writer, timeout, killAfter time.Duration) error {
@@ -55,8 +62,10 @@ func run(ctx context.Context, s Spec, out io.Writer, timeout, killAfter time.Dur
 	if cmd.Env == nil {
 		cmd.Env = []string{}
 	}
-	clean := &cleaner{w: out}
-	cmd.Stdout, cmd.Stderr = clean, clean
+	if !s.RawOutput {
+		out = &cleaner{w: out}
+	}
+	cmd.Stdout, cmd.Stderr = out, out
 	group(cmd, killAfter)
 	err = cmd.Run()
 	switch {
@@ -71,7 +80,8 @@ func run(ctx context.Context, s Spec, out io.Writer, timeout, killAfter time.Dur
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		return &Failure{Code: "exited", Message: exit.Error()}
+		code := exit.ExitCode()
+		return &Failure{Code: "exited", Message: exit.Error(), ExitCode: &code}
 	}
 	return &Failure{Code: "exited", Message: err.Error()}
 }

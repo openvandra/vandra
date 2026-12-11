@@ -29,6 +29,9 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 	if q.GetCommand() != nil {
 		return invalid("a queued command has no text")
 	}
+	if q.GetWatch() != nil {
+		return invalid("a watch wake cannot be edited")
+	}
 	if m.GetText() == "" && len(q.GetAttachments()) == 0 {
 		return invalid("a message needs text or files")
 	}

@@ -27,7 +27,7 @@ type Steerer interface {
 func (a *App) steerable(s *apppb.Session, m *apppb.QueuedMessage) bool {
 	_, ok := as[Steerer](a.agent(s.GetAgent()))
 	running := s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING
-	return ok && running && m.GetCommand() == nil && len(m.GetMessages()) == 0
+	return ok && running && m.GetCommand() == nil && m.GetWatch() == nil && len(m.GetMessages()) == 0
 }
 
 // steer takes m from q, where it is queued or new, for s's running turn.

@@ -20,10 +20,11 @@ import { subagentOfRow } from "./subagents.ts";
 export type Project = AppSidebarProject & { conversations: AppConversation[] };
 
 export function sessionStatus(s: Session, waiting: Set<string>): ConversationStatus | undefined {
-  if (waiting.has(s.id)) return "waiting";
+  if (waiting.has(s.id) || s.watches.some((w) => w.attention)) return "waiting";
   // A task its agent left running is work still under way, though no
   // turn runs: the conversation shows it running, and so does its row.
-  if (sessionRunning(s) || s.background.length > 0) return "running";
+  if (sessionRunning(s) || s.background.length > 0 || s.watches.some((w) => w.hold))
+    return "running";
   if (s.lastTurn?.status === TurnStatus.FAILED) return "error";
   return undefined;
 }

@@ -214,7 +214,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
-				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), Unrecorded: true}}
+				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), Watch: q.GetWatch(), Unrecorded: true}}
 			if err := recordSent(tx, id, q.GetSender(), q.GetSentId(), apppb.SentMessage_STATE_STARTED, start.record.GetId()); err != nil {
 				return err
 			}

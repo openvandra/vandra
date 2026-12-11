@@ -44,6 +44,10 @@ func notStartedRefusal(does string) error {
 // asks the user first, as a request of c's turn saying which session does
 // what to which, and runs act again, approved, once they allow it.
 func (a *App) withConsent(ctx context.Context, ask asker, c starter, tool string, target uri.URI, what, after string, args any, act func(starter) (string, error)) (string, error) {
+	return a.withConsentInput(ctx, ask, c, tool, target, what, after, args, maxConsent, act)
+}
+
+func (a *App) withConsentInput(ctx context.Context, ask asker, c starter, tool string, target uri.URI, what, after string, args any, maxInput int, act func(starter) (string, error)) (string, error) {
 	out, err := act(c)
 	var rej *state.Rejection
 	if !errors.As(err, &rej) || rej.Code != notStarted {
@@ -59,7 +63,7 @@ func (a *App) withConsent(ctx context.Context, ask asker, c starter, tool string
 			{Id: consentAllow, Label: "Allow", Kind: apppb.OptionKind_OPTION_KIND_ALLOW_ONCE},
 			{Id: consentDeny, Label: "Deny", Kind: apppb.OptionKind_OPTION_KIND_REJECT},
 		}}
-	if len(input) <= maxConsent {
+	if len(input) <= maxInput {
 		p.Input = string(input)
 	} else {
 		p.InputTruncated = true

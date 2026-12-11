@@ -117,7 +117,7 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	epoch, head := a.transcripts.head(s.GetId())
 	r := &apppb.Turn{Id: turnID(s.GetTurns()), Epoch: epoch, Start: head,
 		Prompt: q.GetText(), Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), q.GetAttachments()),
-		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(), Sender: q.GetSender(),
+		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(), Sender: q.GetSender(), Watch: q.GetWatch(),
 		Compaction: q.GetCommand().GetCompact() != nil, Unrecorded: true}
 	via, err := viaOf(tx, s)
 	if err != nil {

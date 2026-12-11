@@ -42,7 +42,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindQuery, "file.find git.changes", anyDevice + " guest"},
 		// Only a device the Network keeps changes how it is joined, lends
 		// its engines or pairs devices.
-		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save token.create token.revoke", "device"},
+		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save token.create token.revoke session.watch", "device"},
 		{state.KindQuery, "exit.hostEngines", "device"},
 		{state.KindOpenChannel, "terminal.view", "device"},
 		{state.KindQuery, "session.list session.read bridge.engines", anyDevice + " node"},

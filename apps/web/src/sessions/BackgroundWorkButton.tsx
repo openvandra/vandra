@@ -1,11 +1,14 @@
-import { CommandLineIcon, Robot01Icon } from "@hugeicons/core-free-icons";
+import { CommandLineIcon, HourglassIcon, Robot01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { WatchView } from "@vandra/app";
 import { type ReactNode, useEffect, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import {
   Item,
+  ItemActions,
   ItemContent,
+  ItemDescription,
   ItemGroup,
   ItemGroupLabel,
   ItemMedia,
@@ -18,6 +21,7 @@ import type { BackgroundWork as Work, WorkItem } from "./backgroundWork.ts";
 import { workCount } from "./backgroundWork.ts";
 import { SentMention } from "./SentMention.tsx";
 import { duration } from "./turns.ts";
+import { watchResultLabel } from "./watchMessage.ts";
 
 // BackgroundWork is the header's count of what the conversation has going
 // besides its turn, opening to the list of it. A subagent of the agent's
@@ -27,12 +31,16 @@ export function BackgroundWorkButton({
   work,
   onSubagent,
   onCommand,
+  watches,
+  onUnwatch,
 }: {
   work: Work;
+  watches: WatchView[];
+  onUnwatch: (id: string) => Promise<void>;
   onSubagent?: (call: string) => void;
   onCommand?: ((item: WorkItem) => void) | undefined;
 }) {
-  const n = workCount(work);
+  const n = workCount(work) + watches.length;
   const now = useNow(n > 0);
   const [open, setOpen] = useState(false);
   if (n === 0) return null;
@@ -86,9 +94,74 @@ export function BackgroundWorkButton({
                 }
               : {})}
           />
+          {watches.length > 0 && (
+            <>
+              <ItemGroupLabel>{t("watch.title")}</ItemGroupLabel>
+              {watches.map((watch) => (
+                <WatchRow key={watch.id} watch={watch} now={now} onCancel={onUnwatch} />
+              ))}
+            </>
+          )}
         </ItemGroup>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function WatchRow({
+  watch,
+  now,
+  onCancel,
+}: {
+  watch: WatchView;
+  now: number;
+  onCancel: (id: string) => Promise<void>;
+}) {
+  const [pending, setPending] = useState(false);
+  const cancel = async () => {
+    setPending(true);
+    try {
+      await onCancel(watch.id);
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <Item size="compact">
+      <ItemMedia variant="icon" className="text-muted-foreground">
+        <HugeiconsIcon icon={HourglassIcon} strokeWidth={2} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle className="truncate">{watch.name}</ItemTitle>
+        <ItemDescription>
+          {watch.running
+            ? t("watch.running")
+            : watch.nextMs > 0n
+              ? t("watch.next", { time: duration(Math.max(0, Number(watch.nextMs) - now)) })
+              : null}
+          {watch.lastResult && (
+            <>
+              {" · "}
+              {watchResultLabel(watch.lastResult)}
+              {watch.lastExit !== undefined && ` · ${t("watch.exit", { code: watch.lastExit })}`}
+            </>
+          )}
+        </ItemDescription>
+        {watch.attention && <ItemDescription>{watch.attention}</ItemDescription>}
+      </ItemContent>
+      <ItemActions>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={t("watch.cancelName", { name: watch.name })}
+          disabled={pending}
+          onClick={() => void cancel()}
+        >
+          {t("watch.cancel")}
+        </Button>
+      </ItemActions>
+    </Item>
   );
 }
 

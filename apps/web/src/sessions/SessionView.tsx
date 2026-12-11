@@ -449,6 +449,15 @@ export function SessionView({
   const runningCalls = useMemo(() => session.background.map((b) => b.call), [session.background]);
   const taskIndex = useTasks(shown, runningCalls, session.asks);
   const work = useMemo(() => backgroundWork(session), [session]);
+  const unwatch = async (id: string) => {
+    try {
+      const outcome = await commands.unwatch(session.id, id);
+      if (outcome.accepted) return;
+      toast.add({ title: t("command.rejected", { message: outcome.message }) });
+    } catch (err) {
+      toast.add({ title: t("command.rejected", { message: String(err) }) });
+    }
+  };
   const last = shown.at(-1);
   // The user's messages that can be edited, taking the conversation back:
   // at rest, on its agent's own interface, with nothing waiting.
@@ -675,6 +684,8 @@ export function SessionView({
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
               <BackgroundWorkButton
                 work={work}
+                watches={session.watches}
+                onUnwatch={unwatch}
                 onSubagent={openCall}
                 onCommand={
                   show &&

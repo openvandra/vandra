@@ -20,7 +20,7 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 // "session.compacted", "turn.started", "turn.ended", "request.opened",
 // "request.closed", "message.received", "message.settled",
 // "pairing.requested", "pairing.answered", "device.revoked",
-// "device.renamed", "agent.updated", "node.updated".
+// "device.renamed", "agent.updated", "node.updated", "watch.attention".
 message Event {
   // seq and at_ms are the feed entry's, not stored in the event.
   uint64 seq = 1;
@@ -56,6 +56,7 @@ message Event {
     DeviceRenamed device_renamed = 26;
     AgentUpdated agent_updated = 27;
     NodeUpdated node_updated = 28;
+    WatchAttention watch_attention = 29;
   }
 }
 
@@ -95,6 +96,11 @@ message SessionStatus {
   // changed names which of those changed: "running", "quiet", "retry",
   // "elsewhere" or "background".
   repeated string changed = 6;
+}
+
+// WatchAttention says what the session needs someone to do.
+message WatchAttention {
+  string attention = 1;
 }
 
 message SessionRewound {

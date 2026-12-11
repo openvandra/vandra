@@ -20,6 +20,7 @@ import "vandra/app/v1/terminal.proto";
 import "vandra/app/v1/tokens.proto";
 import "vandra/app/v1/update.proto";
 import "vandra/app/v1/voice.proto";
+import "vandra/app/v1/watch.proto";
 
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
@@ -907,6 +908,45 @@ service Vandra {
     };
   }
 
+  rpc SessionWatch(.vandra.app.v1.WatchSession) returns (.vandra.app.v1.WatchCreated) {
+    option (method) = {
+      name: "session.watch"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_SESSION
+      permanent: true
+      description:
+        "Hold a wait in this session on the Node across restarts. Use a timer "
+        "with at_ms, a poll command that exits after checking, or a wait command "
+        "that blocks until done. For CI, bind checks to the exact pushed head SHA; "
+        "use the check's exit code, without a trailing echo. Use wait with "
+        "attention when the user needs to act. Never put secrets into a command: "
+        "use references from request_secret in secret_env. The Node keeps these "
+        "secrets only for the watch, whose lifetime is at most seven days. "
+        "End your turn once the watch is registered so it can wake the session."
+    };
+  }
+
+  rpc SessionUnwatch(.vandra.app.v1.UnwatchSession) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.unwatch"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_SESSION
+      description: "Cancel a watch and stop its command."
+    };
+  }
+
+  rpc SessionWatches(.vandra.app.v1.ListWatches) returns (.vandra.app.v1.WatchList) {
+    option (method) = {
+      name: "session.watches"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_SESSION
+      description: "List the session's live watches without their command output."
+    };
+  }
+
   rpc SessionTakeOver(.vandra.app.v1.TakeOver) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "session.takeOver"
@@ -1122,6 +1162,8 @@ service Vandra {
         "value: a secret the user has already pasted in this conversation, "
         "kept in a file with no card, so that what follows uses the file and "
         "not the value; give it alone.\n"
+        "delivery: ref gives a one-use reference (or refs by field name) to "
+        "pass to a Node tool without seeing the value; file is the default.\n"
         "timeout_s: how long to wait for the user (default 600, at most "
         "3600)."
     };

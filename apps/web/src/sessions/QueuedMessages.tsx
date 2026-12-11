@@ -74,7 +74,9 @@ export function QueuedMessages({
                 icon: <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />,
                 editable: false,
               }
-            : queuedText(q.text)),
+            : q.watch
+              ? { text: q.watch.name, editable: false }
+              : queuedText(q.text)),
           ...(q.guest
             ? { time: `${q.guest.name}${q.guest.anonymous ? ` · ${t("guest.anonymous")}` : ""}` }
             : {}),

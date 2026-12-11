@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto2\x83\xba\x02\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xd8\xc2\x02\n" +
 	"\x06Vandra\x12\xed\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x04\x01\x02\x03\x05 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.@\x01\x12\xb7\x18\n" +
@@ -73,7 +73,13 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\fSessionRetry\x12\x1b.vandra.app.v1.RetrySession\x1a\x16.google.protobuf.Empty\"X\xc2\xf3\x18T\n" +
 	"\rsession.retry\x10\x02\x1a\x01\x012>Runs a session's failed last turn again, now or at a set time.\x12\xba\x01\n" +
 	"\x14SessionResumeAtReset\x12\x1c.vandra.app.v1.ResumeAtReset\x1a\x16.google.protobuf.Empty\"l\xc2\xf3\x18h\n" +
-	"\x15session.resumeAtReset\x10\x02\x1a\x01\x012JHas a session go on by itself once the usage limit that stopped it resets.\x12\xae\x01\n" +
+	"\x15session.resumeAtReset\x10\x02\x1a\x01\x012JHas a session go on by itself once the usage limit that stopped it resets.\x12\x9a\x05\n" +
+	"\fSessionWatch\x12\x1b.vandra.app.v1.WatchSession\x1a\x1b.vandra.app.v1.WatchCreated\"\xcf\x04\xc2\xf3\x18\xca\x04\n" +
+	"\rsession.watch\x10\x02\x1a\x02\x01\x04(\x012\xb0\x04Hold a wait in this session on the Node across restarts. Use a timer with at_ms, a poll command that exits after checking, or a wait command that blocks until done. For CI, bind checks to the exact pushed head SHA; use the check's exit code, without a trailing echo. Use wait with attention when the user needs to act. Never put secrets into a command: use references from request_secret in secret_env. The Node keeps these secrets only for the watch, whose lifetime is at most seven days. End your turn once the watch is registered so it can wake the session.\x12\x8a\x01\n" +
+	"\x0eSessionUnwatch\x12\x1d.vandra.app.v1.UnwatchSession\x1a\x16.google.protobuf.Empty\"A\xc2\xf3\x18=\n" +
+	"\x0fsession.unwatch\x10\x02\x1a\x02\x01\x042$Cancel a watch and stop its command.\x12\xa2\x01\n" +
+	"\x0eSessionWatches\x12\x1a.vandra.app.v1.ListWatches\x1a\x18.vandra.app.v1.WatchList\"Z\xc2\xf3\x18V\n" +
+	"\x0fsession.watches\x10\x01\x1a\x02\x01\x042=List the session's live watches without their command output.\x12\xae\x01\n" +
 	"\x0fSessionTakeOver\x12\x17.vandra.app.v1.TakeOver\x1a\x16.google.protobuf.Empty\"j\xc2\xf3\x18f\n" +
 	"\x10session.takeOver\x10\x02\x1a\x01\x012MTakes over a session its agent is running outside Vandra, so it goes on here.\x12\xd9\x01\n" +
 	"\n" +
@@ -108,16 +114,14 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\fMessageParty\x12\x1e.vandra.app.v1.GetMessageParty\x1a\x1b.vandra.app.v1.MessageParty\"s\xc2\xf3\x18o\n" +
 	"\rmessage.party\x10\x01\x1a\x01\x022YSays what a session of this Node is, as a message shows it: its title, agent and project.\x12\xf3\x01\n" +
 	"\rRequestAnswer\x12\x1c.vandra.app.v1.AnswerRequest\x1a\x16.google.protobuf.Empty\"\xab\x01\xc2\xf3\x18\xa6\x01\n" +
-	"\x0erequest.answer\x10\x02\x1a\x03\x01\x03\x05 \x022\x88\x01Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.@\x03\x12\xb9\v\n" +
-	"\rRequestSecret\x12 .vandra.app.v1.OpenSecretRequest\x1a\".vandra.app.v1.SecretRequestOpened\"\xe1\n" +
-	"\xc2\xf3\x18\xdc\n" +
-	"\n" +
-	"\x0erequest.secret\x10\x02\x1a\x02\x01\x042\xc3\n" +
-	"Ask the user, in a private card on their own devices, for values only they have: a token, an API key, a password, a PIN, a pairing code, a sudo password. Never ask for these in the conversation, and never hand the asking to another session: call this instead, at once, rather than offering to. Not for access you already have.\n" +
+	"\x0erequest.answer\x10\x02\x1a\x03\x01\x03\x05 \x022\x88\x01Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.@\x03\x12\xbf\f\n" +
+	"\rRequestSecret\x12 .vandra.app.v1.OpenSecretRequest\x1a\".vandra.app.v1.SecretRequestOpened\"\xe7\v\xc2\xf3\x18\xe2\v\n" +
+	"\x0erequest.secret\x10\x02\x1a\x02\x01\x042\xc9\vAsk the user, in a private card on their own devices, for values only they have: a token, an API key, a password, a PIN, a pairing code, a sudo password. Never ask for these in the conversation, and never hand the asking to another session: call this instead, at once, rather than offering to. Not for access you already have.\n" +
 	"The values are kept out of the conversation, in files on this Node only this user may read. Returns {status:\"saved\", file} (or files by field name), \"declined\", or \"timed_out\". Read a file only inside the command that uses it, as \"$(cat <file>)\", and never print, echo or copy its contents; for sudo, sudo -S -p '' <cmd> < \"<file>\". The files are removed after 24 hours or when this session is archived.\n" +
 	"label: what is asked for, as \"CI API token\". reason: what it is for and where the user finds it; a page to get it from goes in url (shown as a button).\n" +
 	"fields: for several values in one card, such as a user name and a password, each {name, label}; shown:true shows it as it is typed, as a user name; multiline:true takes several lines, as a private key. Omitted: one value, in file.\n" +
 	"value: a secret the user has already pasted in this conversation, kept in a file with no card, so that what follows uses the file and not the value; give it alone.\n" +
+	"delivery: ref gives a one-use reference (or refs by field name) to pass to a Node tool without seeing the value; file is the default.\n" +
 	"timeout_s: how long to wait for the user (default 600, at most 3600).\x12\xa6\x01\n" +
 	"\x13RequestAnswerSecret\x12\x1b.vandra.app.v1.AnswerSecret\x1a\x16.google.protobuf.Empty\"Z\xc2\xf3\x18V\n" +
 	"\x14request.answerSecret\x10\x02\x1a\x01\x0129Answers a secret request with the secret, or declines it.\x12\xba\x01\n" +
@@ -444,189 +448,194 @@ var file_vandra_app_v1_api_proto_goTypes = []any{
 	(*RewindSession)(nil),                  // 11: vandra.app.v1.RewindSession
 	(*RetrySession)(nil),                   // 12: vandra.app.v1.RetrySession
 	(*ResumeAtReset)(nil),                  // 13: vandra.app.v1.ResumeAtReset
-	(*TakeOver)(nil),                       // 14: vandra.app.v1.TakeOver
-	(*SessionAct)(nil),                     // 15: vandra.app.v1.SessionAct
-	(*CancelTurn)(nil),                     // 16: vandra.app.v1.CancelTurn
-	(*Unqueue)(nil),                        // 17: vandra.app.v1.Unqueue
-	(*EditQueued)(nil),                     // 18: vandra.app.v1.EditQueued
-	(*ReorderQueue)(nil),                   // 19: vandra.app.v1.ReorderQueue
-	(*StartSession)(nil),                   // 20: vandra.app.v1.StartSession
-	(*StopSession)(nil),                    // 21: vandra.app.v1.StopSession
-	(*SendSessionMessage)(nil),             // 22: vandra.app.v1.SendSessionMessage
-	(*WaitMessages)(nil),                   // 23: vandra.app.v1.WaitMessages
-	(*Deliver)(nil),                        // 24: vandra.app.v1.Deliver
-	(*GetMessageParty)(nil),                // 25: vandra.app.v1.GetMessageParty
-	(*AnswerRequest)(nil),                  // 26: vandra.app.v1.AnswerRequest
-	(*OpenSecretRequest)(nil),              // 27: vandra.app.v1.OpenSecretRequest
-	(*AnswerSecret)(nil),                   // 28: vandra.app.v1.AnswerSecret
-	(*TranscriptFrom)(nil),                 // 29: vandra.app.v1.TranscriptFrom
-	(*TranscriptBack)(nil),                 // 30: vandra.app.v1.TranscriptBack
-	(*ShowTurnFiles)(nil),                  // 31: vandra.app.v1.ShowTurnFiles
-	(*PrepareShown)(nil),                   // 32: vandra.app.v1.PrepareShown
-	(*FindFiles)(nil),                      // 33: vandra.app.v1.FindFiles
-	(*ListDirectories)(nil),                // 34: vandra.app.v1.ListDirectories
-	(*ReadBranch)(nil),                     // 35: vandra.app.v1.ReadBranch
-	(*ListChanges)(nil),                    // 36: vandra.app.v1.ListChanges
-	(*ListWorktrees)(nil),                  // 37: vandra.app.v1.ListWorktrees
-	(*AddWorktree)(nil),                    // 38: vandra.app.v1.AddWorktree
-	(*AddProject)(nil),                     // 39: vandra.app.v1.AddProject
-	(*RemoveProject)(nil),                  // 40: vandra.app.v1.RemoveProject
-	(*RefreshHistory)(nil),                 // 41: vandra.app.v1.RefreshHistory
-	(*SetProjectChildDefaults)(nil),        // 42: vandra.app.v1.SetProjectChildDefaults
-	(*SaveChildDefaults)(nil),              // 43: vandra.app.v1.SaveChildDefaults
-	(*OpenInvite)(nil),                     // 44: vandra.app.v1.OpenInvite
-	(*OpenHandoff)(nil),                    // 45: vandra.app.v1.OpenHandoff
-	(*RevokeDevice)(nil),                   // 46: vandra.app.v1.RevokeDevice
-	(*KeepDevice)(nil),                     // 47: vandra.app.v1.KeepDevice
-	(*RenameDevice)(nil),                   // 48: vandra.app.v1.RenameDevice
-	(*AnswerPairing)(nil),                  // 49: vandra.app.v1.AnswerPairing
-	(*RenameNetwork)(nil),                  // 50: vandra.app.v1.RenameNetwork
-	(*ConfigureAdmission)(nil),             // 51: vandra.app.v1.ConfigureAdmission
-	(*SetPassword)(nil),                    // 52: vandra.app.v1.SetPassword
-	(*GetRelays)(nil),                      // 53: vandra.app.v1.GetRelays
-	(*SetRelays)(nil),                      // 54: vandra.app.v1.SetRelays
-	(*ConnectCloudflare)(nil),              // 55: vandra.app.v1.ConnectCloudflare
-	(*DisconnectCloudflare)(nil),           // 56: vandra.app.v1.DisconnectCloudflare
-	(*CancelCloudflare)(nil),               // 57: vandra.app.v1.CancelCloudflare
-	(*SetHttps)(nil),                       // 58: vandra.app.v1.SetHttps
-	(*SetLan)(nil),                         // 59: vandra.app.v1.SetLan
-	(*CheckUpdate)(nil),                    // 60: vandra.app.v1.CheckUpdate
-	(*InstallUpdate)(nil),                  // 61: vandra.app.v1.InstallUpdate
-	(*SetUpdate)(nil),                      // 62: vandra.app.v1.SetUpdate
-	(*SetPriceSource)(nil),                 // 63: vandra.app.v1.SetPriceSource
-	(*SetScratch)(nil),                     // 64: vandra.app.v1.SetScratch
-	(*StartSettings)(nil),                  // 65: vandra.app.v1.StartSettings
-	(*GetNodeBuild)(nil),                   // 66: vandra.app.v1.GetNodeBuild
-	(*BrowserOpen)(nil),                    // 67: vandra.app.v1.BrowserOpen
-	(*BrowserOutlineRequest)(nil),          // 68: vandra.app.v1.BrowserOutlineRequest
-	(*BrowserAct)(nil),                     // 69: vandra.app.v1.BrowserAct
-	(*BrowserScreenshotRequest)(nil),       // 70: vandra.app.v1.BrowserScreenshotRequest
-	(*BrowserEvaluate)(nil),                // 71: vandra.app.v1.BrowserEvaluate
-	(*BrowserConsoleRequest)(nil),          // 72: vandra.app.v1.BrowserConsoleRequest
-	(*BrowserMediaRequest)(nil),            // 73: vandra.app.v1.BrowserMediaRequest
-	(*BrowserSelection)(nil),               // 74: vandra.app.v1.BrowserSelection
-	(*BrowserClipboardRead)(nil),           // 75: vandra.app.v1.BrowserClipboardRead
-	(*BrowserFrameable)(nil),               // 76: vandra.app.v1.BrowserFrameable
-	(*BrowserView)(nil),                    // 77: vandra.app.v1.BrowserView
-	(*TerminalOpen)(nil),                   // 78: vandra.app.v1.TerminalOpen
-	(*CommandOutputOpen)(nil),              // 79: vandra.app.v1.CommandOutputOpen
-	(*AddAgent)(nil),                       // 80: vandra.app.v1.AddAgent
-	(*ConfigureAgent)(nil),                 // 81: vandra.app.v1.ConfigureAgent
-	(*RemoveAgent)(nil),                    // 82: vandra.app.v1.RemoveAgent
-	(*RefreshAgents)(nil),                  // 83: vandra.app.v1.RefreshAgents
-	(*InstallAgent)(nil),                   // 84: vandra.app.v1.InstallAgent
-	(*UpdateAgent)(nil),                    // 85: vandra.app.v1.UpdateAgent
-	(*CancelAgentOperation)(nil),           // 86: vandra.app.v1.CancelAgentOperation
-	(*DiscoverAgentModels)(nil),            // 87: vandra.app.v1.DiscoverAgentModels
-	(*ReadLimits)(nil),                     // 88: vandra.app.v1.ReadLimits
-	(*SetAgentOwn)(nil),                    // 89: vandra.app.v1.SetAgentOwn
-	(*AgentSignIn)(nil),                    // 90: vandra.app.v1.AgentSignIn
-	(*SaveProvider)(nil),                   // 91: vandra.app.v1.SaveProvider
-	(*DeleteProvider)(nil),                 // 92: vandra.app.v1.DeleteProvider
-	(*ListProviderModels)(nil),             // 93: vandra.app.v1.ListProviderModels
-	(*ListProviderCatalog)(nil),            // 94: vandra.app.v1.ListProviderCatalog
-	(*ResolveProvider)(nil),                // 95: vandra.app.v1.ResolveProvider
-	(*SaveRouter)(nil),                     // 96: vandra.app.v1.SaveRouter
-	(*SaveVoice)(nil),                      // 97: vandra.app.v1.SaveVoice
-	(*RemoveVoice)(nil),                    // 98: vandra.app.v1.RemoveVoice
-	(*StartDictation)(nil),                 // 99: vandra.app.v1.StartDictation
-	(*ListEngines)(nil),                    // 100: vandra.app.v1.ListEngines
-	(*OpenBridge)(nil),                     // 101: vandra.app.v1.OpenBridge
-	(*ReleaseBridge)(nil),                  // 102: vandra.app.v1.ReleaseBridge
-	(*EngineOpen)(nil),                     // 103: vandra.app.v1.EngineOpen
-	(*CreateExitOffer)(nil),                // 104: vandra.app.v1.CreateExitOffer
-	(*RevokeExitGrant)(nil),                // 105: vandra.app.v1.RevokeExitGrant
-	(*SetExitGrantExpiry)(nil),             // 106: vandra.app.v1.SetExitGrantExpiry
-	(*SetExitParticipation)(nil),           // 107: vandra.app.v1.SetExitParticipation
-	(*SetExitEngineErrors)(nil),            // 108: vandra.app.v1.SetExitEngineErrors
-	(*RedeemExit)(nil),                     // 109: vandra.app.v1.RedeemExit
-	(*RemoveExit)(nil),                     // 110: vandra.app.v1.RemoveExit
-	(*CreateToken)(nil),                    // 111: vandra.app.v1.CreateToken
-	(*RevokeToken)(nil),                    // 112: vandra.app.v1.RevokeToken
-	(*CreateInvite)(nil),                   // 113: vandra.app.v1.CreateInvite
-	(*RevokeShare)(nil),                    // 114: vandra.app.v1.RevokeShare
-	(*AddShared)(nil),                      // 115: vandra.app.v1.AddShared
-	(*RemoveShared)(nil),                   // 116: vandra.app.v1.RemoveShared
-	(*ListProviderStamps)(nil),             // 117: vandra.app.v1.ListProviderStamps
-	(*PullProviders)(nil),                  // 118: vandra.app.v1.PullProviders
-	(*ProvidersChanged)(nil),               // 119: vandra.app.v1.ProvidersChanged
-	(*GetSharedRelays)(nil),                // 120: vandra.app.v1.GetSharedRelays
-	(*RelaysChanged)(nil),                  // 121: vandra.app.v1.RelaysChanged
-	(*GetSharedCloudflare)(nil),            // 122: vandra.app.v1.GetSharedCloudflare
-	(*CloudflareChanged)(nil),              // 123: vandra.app.v1.CloudflareChanged
-	(*GetSharedVoice)(nil),                 // 124: vandra.app.v1.GetSharedVoice
-	(*VoiceChanged)(nil),                   // 125: vandra.app.v1.VoiceChanged
-	(*GetVoiceReach)(nil),                  // 126: vandra.app.v1.GetVoiceReach
-	(*GetSharedAntigravity)(nil),           // 127: vandra.app.v1.GetSharedAntigravity
-	(*AntigravityChanged)(nil),             // 128: vandra.app.v1.AntigravityChanged
-	(*GetSharedChildDefaults)(nil),         // 129: vandra.app.v1.GetSharedChildDefaults
-	(*ChildDefaultsChanged)(nil),           // 130: vandra.app.v1.ChildDefaultsChanged
-	(*GetSharedRouter)(nil),                // 131: vandra.app.v1.GetSharedRouter
-	(*RouterChanged)(nil),                  // 132: vandra.app.v1.RouterChanged
-	(*descriptorpb.FileDescriptorSet)(nil), // 133: google.protobuf.FileDescriptorSet
-	(*CreatedSession)(nil),                 // 134: vandra.app.v1.CreatedSession
-	(*ListedSessions)(nil),                 // 135: vandra.app.v1.ListedSessions
-	(*SessionRead)(nil),                    // 136: vandra.app.v1.SessionRead
-	(*SessionFollowed)(nil),                // 137: vandra.app.v1.SessionFollowed
-	(*SearchResults)(nil),                  // 138: vandra.app.v1.SearchResults
-	(*SessionActed)(nil),                   // 139: vandra.app.v1.SessionActed
-	(*MessageResult)(nil),                  // 140: vandra.app.v1.MessageResult
-	(*WaitedMessages)(nil),                 // 141: vandra.app.v1.WaitedMessages
-	(*MessageParty)(nil),                   // 142: vandra.app.v1.MessageParty
-	(*SecretRequestOpened)(nil),            // 143: vandra.app.v1.SecretRequestOpened
-	(*TranscriptPlace)(nil),                // 144: vandra.app.v1.TranscriptPlace
-	(*ShownTurnFiles)(nil),                 // 145: vandra.app.v1.ShownTurnFiles
-	(*FoundFiles)(nil),                     // 146: vandra.app.v1.FoundFiles
-	(*Directories)(nil),                    // 147: vandra.app.v1.Directories
-	(*Branch)(nil),                         // 148: vandra.app.v1.Branch
-	(*Changes)(nil),                        // 149: vandra.app.v1.Changes
-	(*Worktrees)(nil),                      // 150: vandra.app.v1.Worktrees
-	(*Checkout)(nil),                       // 151: vandra.app.v1.Checkout
-	(*Invite)(nil),                         // 152: vandra.app.v1.Invite
-	(*Handoff)(nil),                        // 153: vandra.app.v1.Handoff
-	(*AdmissionSettings)(nil),              // 154: vandra.app.v1.AdmissionSettings
-	(*Password)(nil),                       // 155: vandra.app.v1.Password
-	(*Relays)(nil),                         // 156: vandra.app.v1.Relays
-	(*CloudflareConnect)(nil),              // 157: vandra.app.v1.CloudflareConnect
-	(*Https)(nil),                          // 158: vandra.app.v1.Https
-	(*Lan)(nil),                            // 159: vandra.app.v1.Lan
-	(*Update)(nil),                         // 160: vandra.app.v1.Update
-	(*NodeBuild)(nil),                      // 161: vandra.app.v1.NodeBuild
-	(*BrowserTab)(nil),                     // 162: vandra.app.v1.BrowserTab
-	(*BrowserTabs)(nil),                    // 163: vandra.app.v1.BrowserTabs
-	(*BrowserOutline)(nil),                 // 164: vandra.app.v1.BrowserOutline
-	(*BrowserScreenshot)(nil),              // 165: vandra.app.v1.BrowserScreenshot
-	(*BrowserEvaluated)(nil),               // 166: vandra.app.v1.BrowserEvaluated
-	(*BrowserConsoleResult)(nil),           // 167: vandra.app.v1.BrowserConsoleResult
-	(*Browser)(nil),                        // 168: vandra.app.v1.Browser
-	(*BrowserSelected)(nil),                // 169: vandra.app.v1.BrowserSelected
-	(*BrowserClipboardData)(nil),           // 170: vandra.app.v1.BrowserClipboardData
-	(*BrowserFrameability)(nil),            // 171: vandra.app.v1.BrowserFrameability
-	(*BrowserScreen)(nil),                  // 172: vandra.app.v1.BrowserScreen
-	(*TerminalScreen)(nil),                 // 173: vandra.app.v1.TerminalScreen
-	(*CommandOutput)(nil),                  // 174: vandra.app.v1.CommandOutput
-	(*AgentSignInEvent)(nil),               // 175: vandra.app.v1.AgentSignInEvent
-	(*ProviderModelList)(nil),              // 176: vandra.app.v1.ProviderModelList
-	(*ProviderCatalog)(nil),                // 177: vandra.app.v1.ProviderCatalog
-	(*ProviderResolution)(nil),             // 178: vandra.app.v1.ProviderResolution
-	(*Dictation)(nil),                      // 179: vandra.app.v1.Dictation
-	(*Engines)(nil),                        // 180: vandra.app.v1.Engines
-	(*BridgeOpened)(nil),                   // 181: vandra.app.v1.BridgeOpened
-	(*BridgeEvent)(nil),                    // 182: vandra.app.v1.BridgeEvent
-	(*ExitOfferCode)(nil),                  // 183: vandra.app.v1.ExitOfferCode
-	(*ExitStatuses)(nil),                   // 184: vandra.app.v1.ExitStatuses
-	(*SharedExits)(nil),                    // 185: vandra.app.v1.SharedExits
-	(*Token)(nil),                          // 186: vandra.app.v1.Token
-	(*ShareInvitation)(nil),                // 187: vandra.app.v1.ShareInvitation
-	(*ProviderStamps)(nil),                 // 188: vandra.app.v1.ProviderStamps
-	(*SharedProviders)(nil),                // 189: vandra.app.v1.SharedProviders
-	(*SharedRelays)(nil),                   // 190: vandra.app.v1.SharedRelays
-	(*SharedCloudflare)(nil),               // 191: vandra.app.v1.SharedCloudflare
-	(*SharedVoice)(nil),                    // 192: vandra.app.v1.SharedVoice
-	(*VoiceReach)(nil),                     // 193: vandra.app.v1.VoiceReach
-	(*Antigravity)(nil),                    // 194: vandra.app.v1.Antigravity
-	(*ChildDefaults)(nil),                  // 195: vandra.app.v1.ChildDefaults
-	(*RouterSettings)(nil),                 // 196: vandra.app.v1.RouterSettings
+	(*WatchSession)(nil),                   // 14: vandra.app.v1.WatchSession
+	(*UnwatchSession)(nil),                 // 15: vandra.app.v1.UnwatchSession
+	(*ListWatches)(nil),                    // 16: vandra.app.v1.ListWatches
+	(*TakeOver)(nil),                       // 17: vandra.app.v1.TakeOver
+	(*SessionAct)(nil),                     // 18: vandra.app.v1.SessionAct
+	(*CancelTurn)(nil),                     // 19: vandra.app.v1.CancelTurn
+	(*Unqueue)(nil),                        // 20: vandra.app.v1.Unqueue
+	(*EditQueued)(nil),                     // 21: vandra.app.v1.EditQueued
+	(*ReorderQueue)(nil),                   // 22: vandra.app.v1.ReorderQueue
+	(*StartSession)(nil),                   // 23: vandra.app.v1.StartSession
+	(*StopSession)(nil),                    // 24: vandra.app.v1.StopSession
+	(*SendSessionMessage)(nil),             // 25: vandra.app.v1.SendSessionMessage
+	(*WaitMessages)(nil),                   // 26: vandra.app.v1.WaitMessages
+	(*Deliver)(nil),                        // 27: vandra.app.v1.Deliver
+	(*GetMessageParty)(nil),                // 28: vandra.app.v1.GetMessageParty
+	(*AnswerRequest)(nil),                  // 29: vandra.app.v1.AnswerRequest
+	(*OpenSecretRequest)(nil),              // 30: vandra.app.v1.OpenSecretRequest
+	(*AnswerSecret)(nil),                   // 31: vandra.app.v1.AnswerSecret
+	(*TranscriptFrom)(nil),                 // 32: vandra.app.v1.TranscriptFrom
+	(*TranscriptBack)(nil),                 // 33: vandra.app.v1.TranscriptBack
+	(*ShowTurnFiles)(nil),                  // 34: vandra.app.v1.ShowTurnFiles
+	(*PrepareShown)(nil),                   // 35: vandra.app.v1.PrepareShown
+	(*FindFiles)(nil),                      // 36: vandra.app.v1.FindFiles
+	(*ListDirectories)(nil),                // 37: vandra.app.v1.ListDirectories
+	(*ReadBranch)(nil),                     // 38: vandra.app.v1.ReadBranch
+	(*ListChanges)(nil),                    // 39: vandra.app.v1.ListChanges
+	(*ListWorktrees)(nil),                  // 40: vandra.app.v1.ListWorktrees
+	(*AddWorktree)(nil),                    // 41: vandra.app.v1.AddWorktree
+	(*AddProject)(nil),                     // 42: vandra.app.v1.AddProject
+	(*RemoveProject)(nil),                  // 43: vandra.app.v1.RemoveProject
+	(*RefreshHistory)(nil),                 // 44: vandra.app.v1.RefreshHistory
+	(*SetProjectChildDefaults)(nil),        // 45: vandra.app.v1.SetProjectChildDefaults
+	(*SaveChildDefaults)(nil),              // 46: vandra.app.v1.SaveChildDefaults
+	(*OpenInvite)(nil),                     // 47: vandra.app.v1.OpenInvite
+	(*OpenHandoff)(nil),                    // 48: vandra.app.v1.OpenHandoff
+	(*RevokeDevice)(nil),                   // 49: vandra.app.v1.RevokeDevice
+	(*KeepDevice)(nil),                     // 50: vandra.app.v1.KeepDevice
+	(*RenameDevice)(nil),                   // 51: vandra.app.v1.RenameDevice
+	(*AnswerPairing)(nil),                  // 52: vandra.app.v1.AnswerPairing
+	(*RenameNetwork)(nil),                  // 53: vandra.app.v1.RenameNetwork
+	(*ConfigureAdmission)(nil),             // 54: vandra.app.v1.ConfigureAdmission
+	(*SetPassword)(nil),                    // 55: vandra.app.v1.SetPassword
+	(*GetRelays)(nil),                      // 56: vandra.app.v1.GetRelays
+	(*SetRelays)(nil),                      // 57: vandra.app.v1.SetRelays
+	(*ConnectCloudflare)(nil),              // 58: vandra.app.v1.ConnectCloudflare
+	(*DisconnectCloudflare)(nil),           // 59: vandra.app.v1.DisconnectCloudflare
+	(*CancelCloudflare)(nil),               // 60: vandra.app.v1.CancelCloudflare
+	(*SetHttps)(nil),                       // 61: vandra.app.v1.SetHttps
+	(*SetLan)(nil),                         // 62: vandra.app.v1.SetLan
+	(*CheckUpdate)(nil),                    // 63: vandra.app.v1.CheckUpdate
+	(*InstallUpdate)(nil),                  // 64: vandra.app.v1.InstallUpdate
+	(*SetUpdate)(nil),                      // 65: vandra.app.v1.SetUpdate
+	(*SetPriceSource)(nil),                 // 66: vandra.app.v1.SetPriceSource
+	(*SetScratch)(nil),                     // 67: vandra.app.v1.SetScratch
+	(*StartSettings)(nil),                  // 68: vandra.app.v1.StartSettings
+	(*GetNodeBuild)(nil),                   // 69: vandra.app.v1.GetNodeBuild
+	(*BrowserOpen)(nil),                    // 70: vandra.app.v1.BrowserOpen
+	(*BrowserOutlineRequest)(nil),          // 71: vandra.app.v1.BrowserOutlineRequest
+	(*BrowserAct)(nil),                     // 72: vandra.app.v1.BrowserAct
+	(*BrowserScreenshotRequest)(nil),       // 73: vandra.app.v1.BrowserScreenshotRequest
+	(*BrowserEvaluate)(nil),                // 74: vandra.app.v1.BrowserEvaluate
+	(*BrowserConsoleRequest)(nil),          // 75: vandra.app.v1.BrowserConsoleRequest
+	(*BrowserMediaRequest)(nil),            // 76: vandra.app.v1.BrowserMediaRequest
+	(*BrowserSelection)(nil),               // 77: vandra.app.v1.BrowserSelection
+	(*BrowserClipboardRead)(nil),           // 78: vandra.app.v1.BrowserClipboardRead
+	(*BrowserFrameable)(nil),               // 79: vandra.app.v1.BrowserFrameable
+	(*BrowserView)(nil),                    // 80: vandra.app.v1.BrowserView
+	(*TerminalOpen)(nil),                   // 81: vandra.app.v1.TerminalOpen
+	(*CommandOutputOpen)(nil),              // 82: vandra.app.v1.CommandOutputOpen
+	(*AddAgent)(nil),                       // 83: vandra.app.v1.AddAgent
+	(*ConfigureAgent)(nil),                 // 84: vandra.app.v1.ConfigureAgent
+	(*RemoveAgent)(nil),                    // 85: vandra.app.v1.RemoveAgent
+	(*RefreshAgents)(nil),                  // 86: vandra.app.v1.RefreshAgents
+	(*InstallAgent)(nil),                   // 87: vandra.app.v1.InstallAgent
+	(*UpdateAgent)(nil),                    // 88: vandra.app.v1.UpdateAgent
+	(*CancelAgentOperation)(nil),           // 89: vandra.app.v1.CancelAgentOperation
+	(*DiscoverAgentModels)(nil),            // 90: vandra.app.v1.DiscoverAgentModels
+	(*ReadLimits)(nil),                     // 91: vandra.app.v1.ReadLimits
+	(*SetAgentOwn)(nil),                    // 92: vandra.app.v1.SetAgentOwn
+	(*AgentSignIn)(nil),                    // 93: vandra.app.v1.AgentSignIn
+	(*SaveProvider)(nil),                   // 94: vandra.app.v1.SaveProvider
+	(*DeleteProvider)(nil),                 // 95: vandra.app.v1.DeleteProvider
+	(*ListProviderModels)(nil),             // 96: vandra.app.v1.ListProviderModels
+	(*ListProviderCatalog)(nil),            // 97: vandra.app.v1.ListProviderCatalog
+	(*ResolveProvider)(nil),                // 98: vandra.app.v1.ResolveProvider
+	(*SaveRouter)(nil),                     // 99: vandra.app.v1.SaveRouter
+	(*SaveVoice)(nil),                      // 100: vandra.app.v1.SaveVoice
+	(*RemoveVoice)(nil),                    // 101: vandra.app.v1.RemoveVoice
+	(*StartDictation)(nil),                 // 102: vandra.app.v1.StartDictation
+	(*ListEngines)(nil),                    // 103: vandra.app.v1.ListEngines
+	(*OpenBridge)(nil),                     // 104: vandra.app.v1.OpenBridge
+	(*ReleaseBridge)(nil),                  // 105: vandra.app.v1.ReleaseBridge
+	(*EngineOpen)(nil),                     // 106: vandra.app.v1.EngineOpen
+	(*CreateExitOffer)(nil),                // 107: vandra.app.v1.CreateExitOffer
+	(*RevokeExitGrant)(nil),                // 108: vandra.app.v1.RevokeExitGrant
+	(*SetExitGrantExpiry)(nil),             // 109: vandra.app.v1.SetExitGrantExpiry
+	(*SetExitParticipation)(nil),           // 110: vandra.app.v1.SetExitParticipation
+	(*SetExitEngineErrors)(nil),            // 111: vandra.app.v1.SetExitEngineErrors
+	(*RedeemExit)(nil),                     // 112: vandra.app.v1.RedeemExit
+	(*RemoveExit)(nil),                     // 113: vandra.app.v1.RemoveExit
+	(*CreateToken)(nil),                    // 114: vandra.app.v1.CreateToken
+	(*RevokeToken)(nil),                    // 115: vandra.app.v1.RevokeToken
+	(*CreateInvite)(nil),                   // 116: vandra.app.v1.CreateInvite
+	(*RevokeShare)(nil),                    // 117: vandra.app.v1.RevokeShare
+	(*AddShared)(nil),                      // 118: vandra.app.v1.AddShared
+	(*RemoveShared)(nil),                   // 119: vandra.app.v1.RemoveShared
+	(*ListProviderStamps)(nil),             // 120: vandra.app.v1.ListProviderStamps
+	(*PullProviders)(nil),                  // 121: vandra.app.v1.PullProviders
+	(*ProvidersChanged)(nil),               // 122: vandra.app.v1.ProvidersChanged
+	(*GetSharedRelays)(nil),                // 123: vandra.app.v1.GetSharedRelays
+	(*RelaysChanged)(nil),                  // 124: vandra.app.v1.RelaysChanged
+	(*GetSharedCloudflare)(nil),            // 125: vandra.app.v1.GetSharedCloudflare
+	(*CloudflareChanged)(nil),              // 126: vandra.app.v1.CloudflareChanged
+	(*GetSharedVoice)(nil),                 // 127: vandra.app.v1.GetSharedVoice
+	(*VoiceChanged)(nil),                   // 128: vandra.app.v1.VoiceChanged
+	(*GetVoiceReach)(nil),                  // 129: vandra.app.v1.GetVoiceReach
+	(*GetSharedAntigravity)(nil),           // 130: vandra.app.v1.GetSharedAntigravity
+	(*AntigravityChanged)(nil),             // 131: vandra.app.v1.AntigravityChanged
+	(*GetSharedChildDefaults)(nil),         // 132: vandra.app.v1.GetSharedChildDefaults
+	(*ChildDefaultsChanged)(nil),           // 133: vandra.app.v1.ChildDefaultsChanged
+	(*GetSharedRouter)(nil),                // 134: vandra.app.v1.GetSharedRouter
+	(*RouterChanged)(nil),                  // 135: vandra.app.v1.RouterChanged
+	(*descriptorpb.FileDescriptorSet)(nil), // 136: google.protobuf.FileDescriptorSet
+	(*CreatedSession)(nil),                 // 137: vandra.app.v1.CreatedSession
+	(*ListedSessions)(nil),                 // 138: vandra.app.v1.ListedSessions
+	(*SessionRead)(nil),                    // 139: vandra.app.v1.SessionRead
+	(*SessionFollowed)(nil),                // 140: vandra.app.v1.SessionFollowed
+	(*SearchResults)(nil),                  // 141: vandra.app.v1.SearchResults
+	(*WatchCreated)(nil),                   // 142: vandra.app.v1.WatchCreated
+	(*WatchList)(nil),                      // 143: vandra.app.v1.WatchList
+	(*SessionActed)(nil),                   // 144: vandra.app.v1.SessionActed
+	(*MessageResult)(nil),                  // 145: vandra.app.v1.MessageResult
+	(*WaitedMessages)(nil),                 // 146: vandra.app.v1.WaitedMessages
+	(*MessageParty)(nil),                   // 147: vandra.app.v1.MessageParty
+	(*SecretRequestOpened)(nil),            // 148: vandra.app.v1.SecretRequestOpened
+	(*TranscriptPlace)(nil),                // 149: vandra.app.v1.TranscriptPlace
+	(*ShownTurnFiles)(nil),                 // 150: vandra.app.v1.ShownTurnFiles
+	(*FoundFiles)(nil),                     // 151: vandra.app.v1.FoundFiles
+	(*Directories)(nil),                    // 152: vandra.app.v1.Directories
+	(*Branch)(nil),                         // 153: vandra.app.v1.Branch
+	(*Changes)(nil),                        // 154: vandra.app.v1.Changes
+	(*Worktrees)(nil),                      // 155: vandra.app.v1.Worktrees
+	(*Checkout)(nil),                       // 156: vandra.app.v1.Checkout
+	(*Invite)(nil),                         // 157: vandra.app.v1.Invite
+	(*Handoff)(nil),                        // 158: vandra.app.v1.Handoff
+	(*AdmissionSettings)(nil),              // 159: vandra.app.v1.AdmissionSettings
+	(*Password)(nil),                       // 160: vandra.app.v1.Password
+	(*Relays)(nil),                         // 161: vandra.app.v1.Relays
+	(*CloudflareConnect)(nil),              // 162: vandra.app.v1.CloudflareConnect
+	(*Https)(nil),                          // 163: vandra.app.v1.Https
+	(*Lan)(nil),                            // 164: vandra.app.v1.Lan
+	(*Update)(nil),                         // 165: vandra.app.v1.Update
+	(*NodeBuild)(nil),                      // 166: vandra.app.v1.NodeBuild
+	(*BrowserTab)(nil),                     // 167: vandra.app.v1.BrowserTab
+	(*BrowserTabs)(nil),                    // 168: vandra.app.v1.BrowserTabs
+	(*BrowserOutline)(nil),                 // 169: vandra.app.v1.BrowserOutline
+	(*BrowserScreenshot)(nil),              // 170: vandra.app.v1.BrowserScreenshot
+	(*BrowserEvaluated)(nil),               // 171: vandra.app.v1.BrowserEvaluated
+	(*BrowserConsoleResult)(nil),           // 172: vandra.app.v1.BrowserConsoleResult
+	(*Browser)(nil),                        // 173: vandra.app.v1.Browser
+	(*BrowserSelected)(nil),                // 174: vandra.app.v1.BrowserSelected
+	(*BrowserClipboardData)(nil),           // 175: vandra.app.v1.BrowserClipboardData
+	(*BrowserFrameability)(nil),            // 176: vandra.app.v1.BrowserFrameability
+	(*BrowserScreen)(nil),                  // 177: vandra.app.v1.BrowserScreen
+	(*TerminalScreen)(nil),                 // 178: vandra.app.v1.TerminalScreen
+	(*CommandOutput)(nil),                  // 179: vandra.app.v1.CommandOutput
+	(*AgentSignInEvent)(nil),               // 180: vandra.app.v1.AgentSignInEvent
+	(*ProviderModelList)(nil),              // 181: vandra.app.v1.ProviderModelList
+	(*ProviderCatalog)(nil),                // 182: vandra.app.v1.ProviderCatalog
+	(*ProviderResolution)(nil),             // 183: vandra.app.v1.ProviderResolution
+	(*Dictation)(nil),                      // 184: vandra.app.v1.Dictation
+	(*Engines)(nil),                        // 185: vandra.app.v1.Engines
+	(*BridgeOpened)(nil),                   // 186: vandra.app.v1.BridgeOpened
+	(*BridgeEvent)(nil),                    // 187: vandra.app.v1.BridgeEvent
+	(*ExitOfferCode)(nil),                  // 188: vandra.app.v1.ExitOfferCode
+	(*ExitStatuses)(nil),                   // 189: vandra.app.v1.ExitStatuses
+	(*SharedExits)(nil),                    // 190: vandra.app.v1.SharedExits
+	(*Token)(nil),                          // 191: vandra.app.v1.Token
+	(*ShareInvitation)(nil),                // 192: vandra.app.v1.ShareInvitation
+	(*ProviderStamps)(nil),                 // 193: vandra.app.v1.ProviderStamps
+	(*SharedProviders)(nil),                // 194: vandra.app.v1.SharedProviders
+	(*SharedRelays)(nil),                   // 195: vandra.app.v1.SharedRelays
+	(*SharedCloudflare)(nil),               // 196: vandra.app.v1.SharedCloudflare
+	(*SharedVoice)(nil),                    // 197: vandra.app.v1.SharedVoice
+	(*VoiceReach)(nil),                     // 198: vandra.app.v1.VoiceReach
+	(*Antigravity)(nil),                    // 199: vandra.app.v1.Antigravity
+	(*ChildDefaults)(nil),                  // 200: vandra.app.v1.ChildDefaults
+	(*RouterSettings)(nil),                 // 201: vandra.app.v1.RouterSettings
 }
 var file_vandra_app_v1_api_proto_depIdxs = []int32{
 	0,   // 0: vandra.app.v1.Vandra.ApiCatalogue:input_type -> google.protobuf.Empty
@@ -643,276 +652,282 @@ var file_vandra_app_v1_api_proto_depIdxs = []int32{
 	11,  // 11: vandra.app.v1.Vandra.SessionRewind:input_type -> vandra.app.v1.RewindSession
 	12,  // 12: vandra.app.v1.Vandra.SessionRetry:input_type -> vandra.app.v1.RetrySession
 	13,  // 13: vandra.app.v1.Vandra.SessionResumeAtReset:input_type -> vandra.app.v1.ResumeAtReset
-	14,  // 14: vandra.app.v1.Vandra.SessionTakeOver:input_type -> vandra.app.v1.TakeOver
-	15,  // 15: vandra.app.v1.Vandra.SessionAct:input_type -> vandra.app.v1.SessionAct
-	16,  // 16: vandra.app.v1.Vandra.TurnCancel:input_type -> vandra.app.v1.CancelTurn
-	17,  // 17: vandra.app.v1.Vandra.QueueRemove:input_type -> vandra.app.v1.Unqueue
-	18,  // 18: vandra.app.v1.Vandra.QueueEdit:input_type -> vandra.app.v1.EditQueued
-	19,  // 19: vandra.app.v1.Vandra.QueueReorder:input_type -> vandra.app.v1.ReorderQueue
-	20,  // 20: vandra.app.v1.Vandra.ProcessStart:input_type -> vandra.app.v1.StartSession
-	21,  // 21: vandra.app.v1.Vandra.ProcessStop:input_type -> vandra.app.v1.StopSession
-	22,  // 22: vandra.app.v1.Vandra.MessageSend:input_type -> vandra.app.v1.SendSessionMessage
-	23,  // 23: vandra.app.v1.Vandra.MessageWait:input_type -> vandra.app.v1.WaitMessages
-	24,  // 24: vandra.app.v1.Vandra.MessageDeliver:input_type -> vandra.app.v1.Deliver
-	25,  // 25: vandra.app.v1.Vandra.MessageParty:input_type -> vandra.app.v1.GetMessageParty
-	26,  // 26: vandra.app.v1.Vandra.RequestAnswer:input_type -> vandra.app.v1.AnswerRequest
-	27,  // 27: vandra.app.v1.Vandra.RequestSecret:input_type -> vandra.app.v1.OpenSecretRequest
-	28,  // 28: vandra.app.v1.Vandra.RequestAnswerSecret:input_type -> vandra.app.v1.AnswerSecret
-	29,  // 29: vandra.app.v1.Vandra.TranscriptFrom:input_type -> vandra.app.v1.TranscriptFrom
-	30,  // 30: vandra.app.v1.Vandra.TranscriptBack:input_type -> vandra.app.v1.TranscriptBack
-	31,  // 31: vandra.app.v1.Vandra.FileShow:input_type -> vandra.app.v1.ShowTurnFiles
-	32,  // 32: vandra.app.v1.Vandra.FilePrepare:input_type -> vandra.app.v1.PrepareShown
-	33,  // 33: vandra.app.v1.Vandra.FileFind:input_type -> vandra.app.v1.FindFiles
-	34,  // 34: vandra.app.v1.Vandra.FileList:input_type -> vandra.app.v1.ListDirectories
-	35,  // 35: vandra.app.v1.Vandra.GitBranch:input_type -> vandra.app.v1.ReadBranch
-	36,  // 36: vandra.app.v1.Vandra.GitChanges:input_type -> vandra.app.v1.ListChanges
-	37,  // 37: vandra.app.v1.Vandra.WorktreeList:input_type -> vandra.app.v1.ListWorktrees
-	38,  // 38: vandra.app.v1.Vandra.WorktreeAdd:input_type -> vandra.app.v1.AddWorktree
-	39,  // 39: vandra.app.v1.Vandra.ProjectAdd:input_type -> vandra.app.v1.AddProject
-	40,  // 40: vandra.app.v1.Vandra.ProjectRemove:input_type -> vandra.app.v1.RemoveProject
-	41,  // 41: vandra.app.v1.Vandra.ProjectRefreshHistory:input_type -> vandra.app.v1.RefreshHistory
-	42,  // 42: vandra.app.v1.Vandra.ProjectSetChildDefaults:input_type -> vandra.app.v1.SetProjectChildDefaults
-	43,  // 43: vandra.app.v1.Vandra.ChildDefaultsSave:input_type -> vandra.app.v1.SaveChildDefaults
-	44,  // 44: vandra.app.v1.Vandra.DeviceInvite:input_type -> vandra.app.v1.OpenInvite
-	45,  // 45: vandra.app.v1.Vandra.DeviceHandoff:input_type -> vandra.app.v1.OpenHandoff
-	46,  // 46: vandra.app.v1.Vandra.DeviceRevoke:input_type -> vandra.app.v1.RevokeDevice
-	47,  // 47: vandra.app.v1.Vandra.DeviceKeep:input_type -> vandra.app.v1.KeepDevice
-	48,  // 48: vandra.app.v1.Vandra.DeviceRename:input_type -> vandra.app.v1.RenameDevice
-	49,  // 49: vandra.app.v1.Vandra.PairingAnswer:input_type -> vandra.app.v1.AnswerPairing
-	50,  // 50: vandra.app.v1.Vandra.NetworkRename:input_type -> vandra.app.v1.RenameNetwork
-	51,  // 51: vandra.app.v1.Vandra.AdmissionConfigure:input_type -> vandra.app.v1.ConfigureAdmission
-	52,  // 52: vandra.app.v1.Vandra.AdmissionSetPassword:input_type -> vandra.app.v1.SetPassword
-	53,  // 53: vandra.app.v1.Vandra.RelayList:input_type -> vandra.app.v1.GetRelays
-	54,  // 54: vandra.app.v1.Vandra.RelaySet:input_type -> vandra.app.v1.SetRelays
-	55,  // 55: vandra.app.v1.Vandra.RelayConnectCloudflare:input_type -> vandra.app.v1.ConnectCloudflare
-	56,  // 56: vandra.app.v1.Vandra.RelayDisconnectCloudflare:input_type -> vandra.app.v1.DisconnectCloudflare
-	57,  // 57: vandra.app.v1.Vandra.RelayCancelCloudflare:input_type -> vandra.app.v1.CancelCloudflare
-	58,  // 58: vandra.app.v1.Vandra.NodeSetHttps:input_type -> vandra.app.v1.SetHttps
-	59,  // 59: vandra.app.v1.Vandra.NodeSetLan:input_type -> vandra.app.v1.SetLan
-	60,  // 60: vandra.app.v1.Vandra.NodeCheckUpdate:input_type -> vandra.app.v1.CheckUpdate
-	61,  // 61: vandra.app.v1.Vandra.NodeInstallUpdate:input_type -> vandra.app.v1.InstallUpdate
-	62,  // 62: vandra.app.v1.Vandra.NodeSetUpdate:input_type -> vandra.app.v1.SetUpdate
-	63,  // 63: vandra.app.v1.Vandra.NodeSetPriceSource:input_type -> vandra.app.v1.SetPriceSource
-	64,  // 64: vandra.app.v1.Vandra.NodeSetScratch:input_type -> vandra.app.v1.SetScratch
-	65,  // 65: vandra.app.v1.Vandra.NodeSetStart:input_type -> vandra.app.v1.StartSettings
-	66,  // 66: vandra.app.v1.Vandra.NodeBuild:input_type -> vandra.app.v1.GetNodeBuild
-	67,  // 67: vandra.app.v1.Vandra.BrowserOpen:input_type -> vandra.app.v1.BrowserOpen
-	0,   // 68: vandra.app.v1.Vandra.BrowserList:input_type -> google.protobuf.Empty
-	68,  // 69: vandra.app.v1.Vandra.BrowserOutline:input_type -> vandra.app.v1.BrowserOutlineRequest
-	69,  // 70: vandra.app.v1.Vandra.BrowserAct:input_type -> vandra.app.v1.BrowserAct
-	70,  // 71: vandra.app.v1.Vandra.BrowserScreenshot:input_type -> vandra.app.v1.BrowserScreenshotRequest
-	71,  // 72: vandra.app.v1.Vandra.BrowserEvaluate:input_type -> vandra.app.v1.BrowserEvaluate
-	72,  // 73: vandra.app.v1.Vandra.BrowserConsole:input_type -> vandra.app.v1.BrowserConsoleRequest
-	73,  // 74: vandra.app.v1.Vandra.BrowserMedia:input_type -> vandra.app.v1.BrowserMediaRequest
-	0,   // 75: vandra.app.v1.Vandra.BrowserDownload:input_type -> google.protobuf.Empty
-	0,   // 76: vandra.app.v1.Vandra.BrowserCheck:input_type -> google.protobuf.Empty
-	74,  // 77: vandra.app.v1.Vandra.BrowserSelection:input_type -> vandra.app.v1.BrowserSelection
-	75,  // 78: vandra.app.v1.Vandra.BrowserClipboard:input_type -> vandra.app.v1.BrowserClipboardRead
-	76,  // 79: vandra.app.v1.Vandra.BrowserFrameable:input_type -> vandra.app.v1.BrowserFrameable
-	77,  // 80: vandra.app.v1.Vandra.BrowserView:input_type -> vandra.app.v1.BrowserView
-	78,  // 81: vandra.app.v1.Vandra.TerminalView:input_type -> vandra.app.v1.TerminalOpen
-	79,  // 82: vandra.app.v1.Vandra.CommandOutput:input_type -> vandra.app.v1.CommandOutputOpen
-	80,  // 83: vandra.app.v1.Vandra.AgentAdd:input_type -> vandra.app.v1.AddAgent
-	81,  // 84: vandra.app.v1.Vandra.AgentConfigure:input_type -> vandra.app.v1.ConfigureAgent
-	82,  // 85: vandra.app.v1.Vandra.AgentRemove:input_type -> vandra.app.v1.RemoveAgent
-	83,  // 86: vandra.app.v1.Vandra.AgentRefresh:input_type -> vandra.app.v1.RefreshAgents
-	84,  // 87: vandra.app.v1.Vandra.AgentInstall:input_type -> vandra.app.v1.InstallAgent
-	85,  // 88: vandra.app.v1.Vandra.AgentUpdate:input_type -> vandra.app.v1.UpdateAgent
-	86,  // 89: vandra.app.v1.Vandra.AgentCancelOperation:input_type -> vandra.app.v1.CancelAgentOperation
-	87,  // 90: vandra.app.v1.Vandra.AgentDiscoverModels:input_type -> vandra.app.v1.DiscoverAgentModels
-	88,  // 91: vandra.app.v1.Vandra.AgentRefreshLimits:input_type -> vandra.app.v1.ReadLimits
-	89,  // 92: vandra.app.v1.Vandra.AgentSetOwn:input_type -> vandra.app.v1.SetAgentOwn
-	90,  // 93: vandra.app.v1.Vandra.AgentSignIn:input_type -> vandra.app.v1.AgentSignIn
-	91,  // 94: vandra.app.v1.Vandra.ProviderSave:input_type -> vandra.app.v1.SaveProvider
-	92,  // 95: vandra.app.v1.Vandra.ProviderDelete:input_type -> vandra.app.v1.DeleteProvider
-	93,  // 96: vandra.app.v1.Vandra.ProviderModels:input_type -> vandra.app.v1.ListProviderModels
-	94,  // 97: vandra.app.v1.Vandra.ProviderCatalog:input_type -> vandra.app.v1.ListProviderCatalog
-	95,  // 98: vandra.app.v1.Vandra.ProviderResolve:input_type -> vandra.app.v1.ResolveProvider
-	96,  // 99: vandra.app.v1.Vandra.RouterSave:input_type -> vandra.app.v1.SaveRouter
-	97,  // 100: vandra.app.v1.Vandra.VoiceSave:input_type -> vandra.app.v1.SaveVoice
-	98,  // 101: vandra.app.v1.Vandra.VoiceRemove:input_type -> vandra.app.v1.RemoveVoice
-	99,  // 102: vandra.app.v1.Vandra.VoiceDictate:input_type -> vandra.app.v1.StartDictation
-	100, // 103: vandra.app.v1.Vandra.BridgeEngines:input_type -> vandra.app.v1.ListEngines
-	101, // 104: vandra.app.v1.Vandra.BridgeOpen:input_type -> vandra.app.v1.OpenBridge
-	102, // 105: vandra.app.v1.Vandra.BridgeRelease:input_type -> vandra.app.v1.ReleaseBridge
-	103, // 106: vandra.app.v1.Vandra.BridgeTurn:input_type -> vandra.app.v1.EngineOpen
-	103, // 107: vandra.app.v1.Vandra.BridgeResume:input_type -> vandra.app.v1.EngineOpen
-	104, // 108: vandra.app.v1.Vandra.ExitOffer:input_type -> vandra.app.v1.CreateExitOffer
-	105, // 109: vandra.app.v1.Vandra.ExitRevoke:input_type -> vandra.app.v1.RevokeExitGrant
-	106, // 110: vandra.app.v1.Vandra.ExitSetExpiry:input_type -> vandra.app.v1.SetExitGrantExpiry
-	0,   // 111: vandra.app.v1.Vandra.ExitHostEngines:input_type -> google.protobuf.Empty
-	107, // 112: vandra.app.v1.Vandra.ExitSetParticipation:input_type -> vandra.app.v1.SetExitParticipation
-	108, // 113: vandra.app.v1.Vandra.ExitSetErrors:input_type -> vandra.app.v1.SetExitEngineErrors
-	109, // 114: vandra.app.v1.Vandra.ExitAdd:input_type -> vandra.app.v1.RedeemExit
-	110, // 115: vandra.app.v1.Vandra.ExitRemove:input_type -> vandra.app.v1.RemoveExit
-	0,   // 116: vandra.app.v1.Vandra.ExitStatus:input_type -> google.protobuf.Empty
-	0,   // 117: vandra.app.v1.Vandra.ExitShared:input_type -> google.protobuf.Empty
-	111, // 118: vandra.app.v1.Vandra.TokenCreate:input_type -> vandra.app.v1.CreateToken
-	112, // 119: vandra.app.v1.Vandra.TokenRevoke:input_type -> vandra.app.v1.RevokeToken
-	113, // 120: vandra.app.v1.Vandra.ShareInvite:input_type -> vandra.app.v1.CreateInvite
-	114, // 121: vandra.app.v1.Vandra.ShareRevoke:input_type -> vandra.app.v1.RevokeShare
-	115, // 122: vandra.app.v1.Vandra.ShareJoin:input_type -> vandra.app.v1.AddShared
-	116, // 123: vandra.app.v1.Vandra.ShareLeave:input_type -> vandra.app.v1.RemoveShared
-	117, // 124: vandra.app.v1.Vandra.ProviderStamps:input_type -> vandra.app.v1.ListProviderStamps
-	118, // 125: vandra.app.v1.Vandra.ProviderPull:input_type -> vandra.app.v1.PullProviders
-	119, // 126: vandra.app.v1.Vandra.ProviderChanged:input_type -> vandra.app.v1.ProvidersChanged
-	92,  // 127: vandra.app.v1.Vandra.ProviderCleanup:input_type -> vandra.app.v1.DeleteProvider
-	120, // 128: vandra.app.v1.Vandra.RelayShared:input_type -> vandra.app.v1.GetSharedRelays
-	121, // 129: vandra.app.v1.Vandra.RelayChanged:input_type -> vandra.app.v1.RelaysChanged
-	122, // 130: vandra.app.v1.Vandra.CloudflareShared:input_type -> vandra.app.v1.GetSharedCloudflare
-	123, // 131: vandra.app.v1.Vandra.CloudflareChanged:input_type -> vandra.app.v1.CloudflareChanged
-	124, // 132: vandra.app.v1.Vandra.VoiceShared:input_type -> vandra.app.v1.GetSharedVoice
-	125, // 133: vandra.app.v1.Vandra.VoiceChanged:input_type -> vandra.app.v1.VoiceChanged
-	126, // 134: vandra.app.v1.Vandra.VoiceRoute:input_type -> vandra.app.v1.GetVoiceReach
-	127, // 135: vandra.app.v1.Vandra.AntigravityShared:input_type -> vandra.app.v1.GetSharedAntigravity
-	128, // 136: vandra.app.v1.Vandra.AntigravityChanged:input_type -> vandra.app.v1.AntigravityChanged
-	129, // 137: vandra.app.v1.Vandra.ChildDefaultsShared:input_type -> vandra.app.v1.GetSharedChildDefaults
-	130, // 138: vandra.app.v1.Vandra.ChildDefaultsChanged:input_type -> vandra.app.v1.ChildDefaultsChanged
-	131, // 139: vandra.app.v1.Vandra.RouterShared:input_type -> vandra.app.v1.GetSharedRouter
-	132, // 140: vandra.app.v1.Vandra.RouterChanged:input_type -> vandra.app.v1.RouterChanged
-	133, // 141: vandra.app.v1.Vandra.ApiCatalogue:output_type -> google.protobuf.FileDescriptorSet
-	134, // 142: vandra.app.v1.Vandra.SessionCreate:output_type -> vandra.app.v1.CreatedSession
-	135, // 143: vandra.app.v1.Vandra.SessionList:output_type -> vandra.app.v1.ListedSessions
-	136, // 144: vandra.app.v1.Vandra.SessionRead:output_type -> vandra.app.v1.SessionRead
-	137, // 145: vandra.app.v1.Vandra.SessionFollow:output_type -> vandra.app.v1.SessionFollowed
-	138, // 146: vandra.app.v1.Vandra.SessionSearch:output_type -> vandra.app.v1.SearchResults
-	0,   // 147: vandra.app.v1.Vandra.SessionSend:output_type -> google.protobuf.Empty
-	0,   // 148: vandra.app.v1.Vandra.SessionUpdate:output_type -> google.protobuf.Empty
-	0,   // 149: vandra.app.v1.Vandra.SessionCompact:output_type -> google.protobuf.Empty
-	0,   // 150: vandra.app.v1.Vandra.SessionArchive:output_type -> google.protobuf.Empty
-	0,   // 151: vandra.app.v1.Vandra.SessionUnarchive:output_type -> google.protobuf.Empty
-	0,   // 152: vandra.app.v1.Vandra.SessionRewind:output_type -> google.protobuf.Empty
-	0,   // 153: vandra.app.v1.Vandra.SessionRetry:output_type -> google.protobuf.Empty
-	0,   // 154: vandra.app.v1.Vandra.SessionResumeAtReset:output_type -> google.protobuf.Empty
-	0,   // 155: vandra.app.v1.Vandra.SessionTakeOver:output_type -> google.protobuf.Empty
-	139, // 156: vandra.app.v1.Vandra.SessionAct:output_type -> vandra.app.v1.SessionActed
-	0,   // 157: vandra.app.v1.Vandra.TurnCancel:output_type -> google.protobuf.Empty
-	0,   // 158: vandra.app.v1.Vandra.QueueRemove:output_type -> google.protobuf.Empty
-	0,   // 159: vandra.app.v1.Vandra.QueueEdit:output_type -> google.protobuf.Empty
-	0,   // 160: vandra.app.v1.Vandra.QueueReorder:output_type -> google.protobuf.Empty
-	0,   // 161: vandra.app.v1.Vandra.ProcessStart:output_type -> google.protobuf.Empty
-	0,   // 162: vandra.app.v1.Vandra.ProcessStop:output_type -> google.protobuf.Empty
-	140, // 163: vandra.app.v1.Vandra.MessageSend:output_type -> vandra.app.v1.MessageResult
-	141, // 164: vandra.app.v1.Vandra.MessageWait:output_type -> vandra.app.v1.WaitedMessages
-	0,   // 165: vandra.app.v1.Vandra.MessageDeliver:output_type -> google.protobuf.Empty
-	142, // 166: vandra.app.v1.Vandra.MessageParty:output_type -> vandra.app.v1.MessageParty
-	0,   // 167: vandra.app.v1.Vandra.RequestAnswer:output_type -> google.protobuf.Empty
-	143, // 168: vandra.app.v1.Vandra.RequestSecret:output_type -> vandra.app.v1.SecretRequestOpened
-	0,   // 169: vandra.app.v1.Vandra.RequestAnswerSecret:output_type -> google.protobuf.Empty
-	144, // 170: vandra.app.v1.Vandra.TranscriptFrom:output_type -> vandra.app.v1.TranscriptPlace
-	144, // 171: vandra.app.v1.Vandra.TranscriptBack:output_type -> vandra.app.v1.TranscriptPlace
-	145, // 172: vandra.app.v1.Vandra.FileShow:output_type -> vandra.app.v1.ShownTurnFiles
-	0,   // 173: vandra.app.v1.Vandra.FilePrepare:output_type -> google.protobuf.Empty
-	146, // 174: vandra.app.v1.Vandra.FileFind:output_type -> vandra.app.v1.FoundFiles
-	147, // 175: vandra.app.v1.Vandra.FileList:output_type -> vandra.app.v1.Directories
-	148, // 176: vandra.app.v1.Vandra.GitBranch:output_type -> vandra.app.v1.Branch
-	149, // 177: vandra.app.v1.Vandra.GitChanges:output_type -> vandra.app.v1.Changes
-	150, // 178: vandra.app.v1.Vandra.WorktreeList:output_type -> vandra.app.v1.Worktrees
-	151, // 179: vandra.app.v1.Vandra.WorktreeAdd:output_type -> vandra.app.v1.Checkout
-	0,   // 180: vandra.app.v1.Vandra.ProjectAdd:output_type -> google.protobuf.Empty
-	0,   // 181: vandra.app.v1.Vandra.ProjectRemove:output_type -> google.protobuf.Empty
-	0,   // 182: vandra.app.v1.Vandra.ProjectRefreshHistory:output_type -> google.protobuf.Empty
-	0,   // 183: vandra.app.v1.Vandra.ProjectSetChildDefaults:output_type -> google.protobuf.Empty
-	0,   // 184: vandra.app.v1.Vandra.ChildDefaultsSave:output_type -> google.protobuf.Empty
-	152, // 185: vandra.app.v1.Vandra.DeviceInvite:output_type -> vandra.app.v1.Invite
-	153, // 186: vandra.app.v1.Vandra.DeviceHandoff:output_type -> vandra.app.v1.Handoff
-	0,   // 187: vandra.app.v1.Vandra.DeviceRevoke:output_type -> google.protobuf.Empty
-	0,   // 188: vandra.app.v1.Vandra.DeviceKeep:output_type -> google.protobuf.Empty
-	0,   // 189: vandra.app.v1.Vandra.DeviceRename:output_type -> google.protobuf.Empty
-	0,   // 190: vandra.app.v1.Vandra.PairingAnswer:output_type -> google.protobuf.Empty
-	0,   // 191: vandra.app.v1.Vandra.NetworkRename:output_type -> google.protobuf.Empty
-	154, // 192: vandra.app.v1.Vandra.AdmissionConfigure:output_type -> vandra.app.v1.AdmissionSettings
-	155, // 193: vandra.app.v1.Vandra.AdmissionSetPassword:output_type -> vandra.app.v1.Password
-	156, // 194: vandra.app.v1.Vandra.RelayList:output_type -> vandra.app.v1.Relays
-	156, // 195: vandra.app.v1.Vandra.RelaySet:output_type -> vandra.app.v1.Relays
-	157, // 196: vandra.app.v1.Vandra.RelayConnectCloudflare:output_type -> vandra.app.v1.CloudflareConnect
-	156, // 197: vandra.app.v1.Vandra.RelayDisconnectCloudflare:output_type -> vandra.app.v1.Relays
-	156, // 198: vandra.app.v1.Vandra.RelayCancelCloudflare:output_type -> vandra.app.v1.Relays
-	158, // 199: vandra.app.v1.Vandra.NodeSetHttps:output_type -> vandra.app.v1.Https
-	159, // 200: vandra.app.v1.Vandra.NodeSetLan:output_type -> vandra.app.v1.Lan
-	160, // 201: vandra.app.v1.Vandra.NodeCheckUpdate:output_type -> vandra.app.v1.Update
-	160, // 202: vandra.app.v1.Vandra.NodeInstallUpdate:output_type -> vandra.app.v1.Update
-	160, // 203: vandra.app.v1.Vandra.NodeSetUpdate:output_type -> vandra.app.v1.Update
-	0,   // 204: vandra.app.v1.Vandra.NodeSetPriceSource:output_type -> google.protobuf.Empty
-	0,   // 205: vandra.app.v1.Vandra.NodeSetScratch:output_type -> google.protobuf.Empty
-	0,   // 206: vandra.app.v1.Vandra.NodeSetStart:output_type -> google.protobuf.Empty
-	161, // 207: vandra.app.v1.Vandra.NodeBuild:output_type -> vandra.app.v1.NodeBuild
-	162, // 208: vandra.app.v1.Vandra.BrowserOpen:output_type -> vandra.app.v1.BrowserTab
-	163, // 209: vandra.app.v1.Vandra.BrowserList:output_type -> vandra.app.v1.BrowserTabs
-	164, // 210: vandra.app.v1.Vandra.BrowserOutline:output_type -> vandra.app.v1.BrowserOutline
-	164, // 211: vandra.app.v1.Vandra.BrowserAct:output_type -> vandra.app.v1.BrowserOutline
-	165, // 212: vandra.app.v1.Vandra.BrowserScreenshot:output_type -> vandra.app.v1.BrowserScreenshot
-	166, // 213: vandra.app.v1.Vandra.BrowserEvaluate:output_type -> vandra.app.v1.BrowserEvaluated
-	167, // 214: vandra.app.v1.Vandra.BrowserConsole:output_type -> vandra.app.v1.BrowserConsoleResult
-	0,   // 215: vandra.app.v1.Vandra.BrowserMedia:output_type -> google.protobuf.Empty
-	168, // 216: vandra.app.v1.Vandra.BrowserDownload:output_type -> vandra.app.v1.Browser
-	168, // 217: vandra.app.v1.Vandra.BrowserCheck:output_type -> vandra.app.v1.Browser
-	169, // 218: vandra.app.v1.Vandra.BrowserSelection:output_type -> vandra.app.v1.BrowserSelected
-	170, // 219: vandra.app.v1.Vandra.BrowserClipboard:output_type -> vandra.app.v1.BrowserClipboardData
-	171, // 220: vandra.app.v1.Vandra.BrowserFrameable:output_type -> vandra.app.v1.BrowserFrameability
-	172, // 221: vandra.app.v1.Vandra.BrowserView:output_type -> vandra.app.v1.BrowserScreen
-	173, // 222: vandra.app.v1.Vandra.TerminalView:output_type -> vandra.app.v1.TerminalScreen
-	174, // 223: vandra.app.v1.Vandra.CommandOutput:output_type -> vandra.app.v1.CommandOutput
-	0,   // 224: vandra.app.v1.Vandra.AgentAdd:output_type -> google.protobuf.Empty
-	0,   // 225: vandra.app.v1.Vandra.AgentConfigure:output_type -> google.protobuf.Empty
-	0,   // 226: vandra.app.v1.Vandra.AgentRemove:output_type -> google.protobuf.Empty
-	0,   // 227: vandra.app.v1.Vandra.AgentRefresh:output_type -> google.protobuf.Empty
-	0,   // 228: vandra.app.v1.Vandra.AgentInstall:output_type -> google.protobuf.Empty
-	0,   // 229: vandra.app.v1.Vandra.AgentUpdate:output_type -> google.protobuf.Empty
-	0,   // 230: vandra.app.v1.Vandra.AgentCancelOperation:output_type -> google.protobuf.Empty
-	0,   // 231: vandra.app.v1.Vandra.AgentDiscoverModels:output_type -> google.protobuf.Empty
-	0,   // 232: vandra.app.v1.Vandra.AgentRefreshLimits:output_type -> google.protobuf.Empty
-	0,   // 233: vandra.app.v1.Vandra.AgentSetOwn:output_type -> google.protobuf.Empty
-	175, // 234: vandra.app.v1.Vandra.AgentSignIn:output_type -> vandra.app.v1.AgentSignInEvent
-	0,   // 235: vandra.app.v1.Vandra.ProviderSave:output_type -> google.protobuf.Empty
-	0,   // 236: vandra.app.v1.Vandra.ProviderDelete:output_type -> google.protobuf.Empty
-	176, // 237: vandra.app.v1.Vandra.ProviderModels:output_type -> vandra.app.v1.ProviderModelList
-	177, // 238: vandra.app.v1.Vandra.ProviderCatalog:output_type -> vandra.app.v1.ProviderCatalog
-	178, // 239: vandra.app.v1.Vandra.ProviderResolve:output_type -> vandra.app.v1.ProviderResolution
-	0,   // 240: vandra.app.v1.Vandra.RouterSave:output_type -> google.protobuf.Empty
-	0,   // 241: vandra.app.v1.Vandra.VoiceSave:output_type -> google.protobuf.Empty
-	0,   // 242: vandra.app.v1.Vandra.VoiceRemove:output_type -> google.protobuf.Empty
-	179, // 243: vandra.app.v1.Vandra.VoiceDictate:output_type -> vandra.app.v1.Dictation
-	180, // 244: vandra.app.v1.Vandra.BridgeEngines:output_type -> vandra.app.v1.Engines
-	181, // 245: vandra.app.v1.Vandra.BridgeOpen:output_type -> vandra.app.v1.BridgeOpened
-	0,   // 246: vandra.app.v1.Vandra.BridgeRelease:output_type -> google.protobuf.Empty
-	182, // 247: vandra.app.v1.Vandra.BridgeTurn:output_type -> vandra.app.v1.BridgeEvent
-	182, // 248: vandra.app.v1.Vandra.BridgeResume:output_type -> vandra.app.v1.BridgeEvent
-	183, // 249: vandra.app.v1.Vandra.ExitOffer:output_type -> vandra.app.v1.ExitOfferCode
-	0,   // 250: vandra.app.v1.Vandra.ExitRevoke:output_type -> google.protobuf.Empty
-	0,   // 251: vandra.app.v1.Vandra.ExitSetExpiry:output_type -> google.protobuf.Empty
-	180, // 252: vandra.app.v1.Vandra.ExitHostEngines:output_type -> vandra.app.v1.Engines
-	0,   // 253: vandra.app.v1.Vandra.ExitSetParticipation:output_type -> google.protobuf.Empty
-	0,   // 254: vandra.app.v1.Vandra.ExitSetErrors:output_type -> google.protobuf.Empty
-	0,   // 255: vandra.app.v1.Vandra.ExitAdd:output_type -> google.protobuf.Empty
-	0,   // 256: vandra.app.v1.Vandra.ExitRemove:output_type -> google.protobuf.Empty
-	184, // 257: vandra.app.v1.Vandra.ExitStatus:output_type -> vandra.app.v1.ExitStatuses
-	185, // 258: vandra.app.v1.Vandra.ExitShared:output_type -> vandra.app.v1.SharedExits
-	186, // 259: vandra.app.v1.Vandra.TokenCreate:output_type -> vandra.app.v1.Token
-	0,   // 260: vandra.app.v1.Vandra.TokenRevoke:output_type -> google.protobuf.Empty
-	187, // 261: vandra.app.v1.Vandra.ShareInvite:output_type -> vandra.app.v1.ShareInvitation
-	0,   // 262: vandra.app.v1.Vandra.ShareRevoke:output_type -> google.protobuf.Empty
-	0,   // 263: vandra.app.v1.Vandra.ShareJoin:output_type -> google.protobuf.Empty
-	0,   // 264: vandra.app.v1.Vandra.ShareLeave:output_type -> google.protobuf.Empty
-	188, // 265: vandra.app.v1.Vandra.ProviderStamps:output_type -> vandra.app.v1.ProviderStamps
-	189, // 266: vandra.app.v1.Vandra.ProviderPull:output_type -> vandra.app.v1.SharedProviders
-	0,   // 267: vandra.app.v1.Vandra.ProviderChanged:output_type -> google.protobuf.Empty
-	0,   // 268: vandra.app.v1.Vandra.ProviderCleanup:output_type -> google.protobuf.Empty
-	190, // 269: vandra.app.v1.Vandra.RelayShared:output_type -> vandra.app.v1.SharedRelays
-	0,   // 270: vandra.app.v1.Vandra.RelayChanged:output_type -> google.protobuf.Empty
-	191, // 271: vandra.app.v1.Vandra.CloudflareShared:output_type -> vandra.app.v1.SharedCloudflare
-	0,   // 272: vandra.app.v1.Vandra.CloudflareChanged:output_type -> google.protobuf.Empty
-	192, // 273: vandra.app.v1.Vandra.VoiceShared:output_type -> vandra.app.v1.SharedVoice
-	0,   // 274: vandra.app.v1.Vandra.VoiceChanged:output_type -> google.protobuf.Empty
-	193, // 275: vandra.app.v1.Vandra.VoiceRoute:output_type -> vandra.app.v1.VoiceReach
-	194, // 276: vandra.app.v1.Vandra.AntigravityShared:output_type -> vandra.app.v1.Antigravity
-	0,   // 277: vandra.app.v1.Vandra.AntigravityChanged:output_type -> google.protobuf.Empty
-	195, // 278: vandra.app.v1.Vandra.ChildDefaultsShared:output_type -> vandra.app.v1.ChildDefaults
-	0,   // 279: vandra.app.v1.Vandra.ChildDefaultsChanged:output_type -> google.protobuf.Empty
-	196, // 280: vandra.app.v1.Vandra.RouterShared:output_type -> vandra.app.v1.RouterSettings
-	0,   // 281: vandra.app.v1.Vandra.RouterChanged:output_type -> google.protobuf.Empty
-	141, // [141:282] is the sub-list for method output_type
-	0,   // [0:141] is the sub-list for method input_type
+	14,  // 14: vandra.app.v1.Vandra.SessionWatch:input_type -> vandra.app.v1.WatchSession
+	15,  // 15: vandra.app.v1.Vandra.SessionUnwatch:input_type -> vandra.app.v1.UnwatchSession
+	16,  // 16: vandra.app.v1.Vandra.SessionWatches:input_type -> vandra.app.v1.ListWatches
+	17,  // 17: vandra.app.v1.Vandra.SessionTakeOver:input_type -> vandra.app.v1.TakeOver
+	18,  // 18: vandra.app.v1.Vandra.SessionAct:input_type -> vandra.app.v1.SessionAct
+	19,  // 19: vandra.app.v1.Vandra.TurnCancel:input_type -> vandra.app.v1.CancelTurn
+	20,  // 20: vandra.app.v1.Vandra.QueueRemove:input_type -> vandra.app.v1.Unqueue
+	21,  // 21: vandra.app.v1.Vandra.QueueEdit:input_type -> vandra.app.v1.EditQueued
+	22,  // 22: vandra.app.v1.Vandra.QueueReorder:input_type -> vandra.app.v1.ReorderQueue
+	23,  // 23: vandra.app.v1.Vandra.ProcessStart:input_type -> vandra.app.v1.StartSession
+	24,  // 24: vandra.app.v1.Vandra.ProcessStop:input_type -> vandra.app.v1.StopSession
+	25,  // 25: vandra.app.v1.Vandra.MessageSend:input_type -> vandra.app.v1.SendSessionMessage
+	26,  // 26: vandra.app.v1.Vandra.MessageWait:input_type -> vandra.app.v1.WaitMessages
+	27,  // 27: vandra.app.v1.Vandra.MessageDeliver:input_type -> vandra.app.v1.Deliver
+	28,  // 28: vandra.app.v1.Vandra.MessageParty:input_type -> vandra.app.v1.GetMessageParty
+	29,  // 29: vandra.app.v1.Vandra.RequestAnswer:input_type -> vandra.app.v1.AnswerRequest
+	30,  // 30: vandra.app.v1.Vandra.RequestSecret:input_type -> vandra.app.v1.OpenSecretRequest
+	31,  // 31: vandra.app.v1.Vandra.RequestAnswerSecret:input_type -> vandra.app.v1.AnswerSecret
+	32,  // 32: vandra.app.v1.Vandra.TranscriptFrom:input_type -> vandra.app.v1.TranscriptFrom
+	33,  // 33: vandra.app.v1.Vandra.TranscriptBack:input_type -> vandra.app.v1.TranscriptBack
+	34,  // 34: vandra.app.v1.Vandra.FileShow:input_type -> vandra.app.v1.ShowTurnFiles
+	35,  // 35: vandra.app.v1.Vandra.FilePrepare:input_type -> vandra.app.v1.PrepareShown
+	36,  // 36: vandra.app.v1.Vandra.FileFind:input_type -> vandra.app.v1.FindFiles
+	37,  // 37: vandra.app.v1.Vandra.FileList:input_type -> vandra.app.v1.ListDirectories
+	38,  // 38: vandra.app.v1.Vandra.GitBranch:input_type -> vandra.app.v1.ReadBranch
+	39,  // 39: vandra.app.v1.Vandra.GitChanges:input_type -> vandra.app.v1.ListChanges
+	40,  // 40: vandra.app.v1.Vandra.WorktreeList:input_type -> vandra.app.v1.ListWorktrees
+	41,  // 41: vandra.app.v1.Vandra.WorktreeAdd:input_type -> vandra.app.v1.AddWorktree
+	42,  // 42: vandra.app.v1.Vandra.ProjectAdd:input_type -> vandra.app.v1.AddProject
+	43,  // 43: vandra.app.v1.Vandra.ProjectRemove:input_type -> vandra.app.v1.RemoveProject
+	44,  // 44: vandra.app.v1.Vandra.ProjectRefreshHistory:input_type -> vandra.app.v1.RefreshHistory
+	45,  // 45: vandra.app.v1.Vandra.ProjectSetChildDefaults:input_type -> vandra.app.v1.SetProjectChildDefaults
+	46,  // 46: vandra.app.v1.Vandra.ChildDefaultsSave:input_type -> vandra.app.v1.SaveChildDefaults
+	47,  // 47: vandra.app.v1.Vandra.DeviceInvite:input_type -> vandra.app.v1.OpenInvite
+	48,  // 48: vandra.app.v1.Vandra.DeviceHandoff:input_type -> vandra.app.v1.OpenHandoff
+	49,  // 49: vandra.app.v1.Vandra.DeviceRevoke:input_type -> vandra.app.v1.RevokeDevice
+	50,  // 50: vandra.app.v1.Vandra.DeviceKeep:input_type -> vandra.app.v1.KeepDevice
+	51,  // 51: vandra.app.v1.Vandra.DeviceRename:input_type -> vandra.app.v1.RenameDevice
+	52,  // 52: vandra.app.v1.Vandra.PairingAnswer:input_type -> vandra.app.v1.AnswerPairing
+	53,  // 53: vandra.app.v1.Vandra.NetworkRename:input_type -> vandra.app.v1.RenameNetwork
+	54,  // 54: vandra.app.v1.Vandra.AdmissionConfigure:input_type -> vandra.app.v1.ConfigureAdmission
+	55,  // 55: vandra.app.v1.Vandra.AdmissionSetPassword:input_type -> vandra.app.v1.SetPassword
+	56,  // 56: vandra.app.v1.Vandra.RelayList:input_type -> vandra.app.v1.GetRelays
+	57,  // 57: vandra.app.v1.Vandra.RelaySet:input_type -> vandra.app.v1.SetRelays
+	58,  // 58: vandra.app.v1.Vandra.RelayConnectCloudflare:input_type -> vandra.app.v1.ConnectCloudflare
+	59,  // 59: vandra.app.v1.Vandra.RelayDisconnectCloudflare:input_type -> vandra.app.v1.DisconnectCloudflare
+	60,  // 60: vandra.app.v1.Vandra.RelayCancelCloudflare:input_type -> vandra.app.v1.CancelCloudflare
+	61,  // 61: vandra.app.v1.Vandra.NodeSetHttps:input_type -> vandra.app.v1.SetHttps
+	62,  // 62: vandra.app.v1.Vandra.NodeSetLan:input_type -> vandra.app.v1.SetLan
+	63,  // 63: vandra.app.v1.Vandra.NodeCheckUpdate:input_type -> vandra.app.v1.CheckUpdate
+	64,  // 64: vandra.app.v1.Vandra.NodeInstallUpdate:input_type -> vandra.app.v1.InstallUpdate
+	65,  // 65: vandra.app.v1.Vandra.NodeSetUpdate:input_type -> vandra.app.v1.SetUpdate
+	66,  // 66: vandra.app.v1.Vandra.NodeSetPriceSource:input_type -> vandra.app.v1.SetPriceSource
+	67,  // 67: vandra.app.v1.Vandra.NodeSetScratch:input_type -> vandra.app.v1.SetScratch
+	68,  // 68: vandra.app.v1.Vandra.NodeSetStart:input_type -> vandra.app.v1.StartSettings
+	69,  // 69: vandra.app.v1.Vandra.NodeBuild:input_type -> vandra.app.v1.GetNodeBuild
+	70,  // 70: vandra.app.v1.Vandra.BrowserOpen:input_type -> vandra.app.v1.BrowserOpen
+	0,   // 71: vandra.app.v1.Vandra.BrowserList:input_type -> google.protobuf.Empty
+	71,  // 72: vandra.app.v1.Vandra.BrowserOutline:input_type -> vandra.app.v1.BrowserOutlineRequest
+	72,  // 73: vandra.app.v1.Vandra.BrowserAct:input_type -> vandra.app.v1.BrowserAct
+	73,  // 74: vandra.app.v1.Vandra.BrowserScreenshot:input_type -> vandra.app.v1.BrowserScreenshotRequest
+	74,  // 75: vandra.app.v1.Vandra.BrowserEvaluate:input_type -> vandra.app.v1.BrowserEvaluate
+	75,  // 76: vandra.app.v1.Vandra.BrowserConsole:input_type -> vandra.app.v1.BrowserConsoleRequest
+	76,  // 77: vandra.app.v1.Vandra.BrowserMedia:input_type -> vandra.app.v1.BrowserMediaRequest
+	0,   // 78: vandra.app.v1.Vandra.BrowserDownload:input_type -> google.protobuf.Empty
+	0,   // 79: vandra.app.v1.Vandra.BrowserCheck:input_type -> google.protobuf.Empty
+	77,  // 80: vandra.app.v1.Vandra.BrowserSelection:input_type -> vandra.app.v1.BrowserSelection
+	78,  // 81: vandra.app.v1.Vandra.BrowserClipboard:input_type -> vandra.app.v1.BrowserClipboardRead
+	79,  // 82: vandra.app.v1.Vandra.BrowserFrameable:input_type -> vandra.app.v1.BrowserFrameable
+	80,  // 83: vandra.app.v1.Vandra.BrowserView:input_type -> vandra.app.v1.BrowserView
+	81,  // 84: vandra.app.v1.Vandra.TerminalView:input_type -> vandra.app.v1.TerminalOpen
+	82,  // 85: vandra.app.v1.Vandra.CommandOutput:input_type -> vandra.app.v1.CommandOutputOpen
+	83,  // 86: vandra.app.v1.Vandra.AgentAdd:input_type -> vandra.app.v1.AddAgent
+	84,  // 87: vandra.app.v1.Vandra.AgentConfigure:input_type -> vandra.app.v1.ConfigureAgent
+	85,  // 88: vandra.app.v1.Vandra.AgentRemove:input_type -> vandra.app.v1.RemoveAgent
+	86,  // 89: vandra.app.v1.Vandra.AgentRefresh:input_type -> vandra.app.v1.RefreshAgents
+	87,  // 90: vandra.app.v1.Vandra.AgentInstall:input_type -> vandra.app.v1.InstallAgent
+	88,  // 91: vandra.app.v1.Vandra.AgentUpdate:input_type -> vandra.app.v1.UpdateAgent
+	89,  // 92: vandra.app.v1.Vandra.AgentCancelOperation:input_type -> vandra.app.v1.CancelAgentOperation
+	90,  // 93: vandra.app.v1.Vandra.AgentDiscoverModels:input_type -> vandra.app.v1.DiscoverAgentModels
+	91,  // 94: vandra.app.v1.Vandra.AgentRefreshLimits:input_type -> vandra.app.v1.ReadLimits
+	92,  // 95: vandra.app.v1.Vandra.AgentSetOwn:input_type -> vandra.app.v1.SetAgentOwn
+	93,  // 96: vandra.app.v1.Vandra.AgentSignIn:input_type -> vandra.app.v1.AgentSignIn
+	94,  // 97: vandra.app.v1.Vandra.ProviderSave:input_type -> vandra.app.v1.SaveProvider
+	95,  // 98: vandra.app.v1.Vandra.ProviderDelete:input_type -> vandra.app.v1.DeleteProvider
+	96,  // 99: vandra.app.v1.Vandra.ProviderModels:input_type -> vandra.app.v1.ListProviderModels
+	97,  // 100: vandra.app.v1.Vandra.ProviderCatalog:input_type -> vandra.app.v1.ListProviderCatalog
+	98,  // 101: vandra.app.v1.Vandra.ProviderResolve:input_type -> vandra.app.v1.ResolveProvider
+	99,  // 102: vandra.app.v1.Vandra.RouterSave:input_type -> vandra.app.v1.SaveRouter
+	100, // 103: vandra.app.v1.Vandra.VoiceSave:input_type -> vandra.app.v1.SaveVoice
+	101, // 104: vandra.app.v1.Vandra.VoiceRemove:input_type -> vandra.app.v1.RemoveVoice
+	102, // 105: vandra.app.v1.Vandra.VoiceDictate:input_type -> vandra.app.v1.StartDictation
+	103, // 106: vandra.app.v1.Vandra.BridgeEngines:input_type -> vandra.app.v1.ListEngines
+	104, // 107: vandra.app.v1.Vandra.BridgeOpen:input_type -> vandra.app.v1.OpenBridge
+	105, // 108: vandra.app.v1.Vandra.BridgeRelease:input_type -> vandra.app.v1.ReleaseBridge
+	106, // 109: vandra.app.v1.Vandra.BridgeTurn:input_type -> vandra.app.v1.EngineOpen
+	106, // 110: vandra.app.v1.Vandra.BridgeResume:input_type -> vandra.app.v1.EngineOpen
+	107, // 111: vandra.app.v1.Vandra.ExitOffer:input_type -> vandra.app.v1.CreateExitOffer
+	108, // 112: vandra.app.v1.Vandra.ExitRevoke:input_type -> vandra.app.v1.RevokeExitGrant
+	109, // 113: vandra.app.v1.Vandra.ExitSetExpiry:input_type -> vandra.app.v1.SetExitGrantExpiry
+	0,   // 114: vandra.app.v1.Vandra.ExitHostEngines:input_type -> google.protobuf.Empty
+	110, // 115: vandra.app.v1.Vandra.ExitSetParticipation:input_type -> vandra.app.v1.SetExitParticipation
+	111, // 116: vandra.app.v1.Vandra.ExitSetErrors:input_type -> vandra.app.v1.SetExitEngineErrors
+	112, // 117: vandra.app.v1.Vandra.ExitAdd:input_type -> vandra.app.v1.RedeemExit
+	113, // 118: vandra.app.v1.Vandra.ExitRemove:input_type -> vandra.app.v1.RemoveExit
+	0,   // 119: vandra.app.v1.Vandra.ExitStatus:input_type -> google.protobuf.Empty
+	0,   // 120: vandra.app.v1.Vandra.ExitShared:input_type -> google.protobuf.Empty
+	114, // 121: vandra.app.v1.Vandra.TokenCreate:input_type -> vandra.app.v1.CreateToken
+	115, // 122: vandra.app.v1.Vandra.TokenRevoke:input_type -> vandra.app.v1.RevokeToken
+	116, // 123: vandra.app.v1.Vandra.ShareInvite:input_type -> vandra.app.v1.CreateInvite
+	117, // 124: vandra.app.v1.Vandra.ShareRevoke:input_type -> vandra.app.v1.RevokeShare
+	118, // 125: vandra.app.v1.Vandra.ShareJoin:input_type -> vandra.app.v1.AddShared
+	119, // 126: vandra.app.v1.Vandra.ShareLeave:input_type -> vandra.app.v1.RemoveShared
+	120, // 127: vandra.app.v1.Vandra.ProviderStamps:input_type -> vandra.app.v1.ListProviderStamps
+	121, // 128: vandra.app.v1.Vandra.ProviderPull:input_type -> vandra.app.v1.PullProviders
+	122, // 129: vandra.app.v1.Vandra.ProviderChanged:input_type -> vandra.app.v1.ProvidersChanged
+	95,  // 130: vandra.app.v1.Vandra.ProviderCleanup:input_type -> vandra.app.v1.DeleteProvider
+	123, // 131: vandra.app.v1.Vandra.RelayShared:input_type -> vandra.app.v1.GetSharedRelays
+	124, // 132: vandra.app.v1.Vandra.RelayChanged:input_type -> vandra.app.v1.RelaysChanged
+	125, // 133: vandra.app.v1.Vandra.CloudflareShared:input_type -> vandra.app.v1.GetSharedCloudflare
+	126, // 134: vandra.app.v1.Vandra.CloudflareChanged:input_type -> vandra.app.v1.CloudflareChanged
+	127, // 135: vandra.app.v1.Vandra.VoiceShared:input_type -> vandra.app.v1.GetSharedVoice
+	128, // 136: vandra.app.v1.Vandra.VoiceChanged:input_type -> vandra.app.v1.VoiceChanged
+	129, // 137: vandra.app.v1.Vandra.VoiceRoute:input_type -> vandra.app.v1.GetVoiceReach
+	130, // 138: vandra.app.v1.Vandra.AntigravityShared:input_type -> vandra.app.v1.GetSharedAntigravity
+	131, // 139: vandra.app.v1.Vandra.AntigravityChanged:input_type -> vandra.app.v1.AntigravityChanged
+	132, // 140: vandra.app.v1.Vandra.ChildDefaultsShared:input_type -> vandra.app.v1.GetSharedChildDefaults
+	133, // 141: vandra.app.v1.Vandra.ChildDefaultsChanged:input_type -> vandra.app.v1.ChildDefaultsChanged
+	134, // 142: vandra.app.v1.Vandra.RouterShared:input_type -> vandra.app.v1.GetSharedRouter
+	135, // 143: vandra.app.v1.Vandra.RouterChanged:input_type -> vandra.app.v1.RouterChanged
+	136, // 144: vandra.app.v1.Vandra.ApiCatalogue:output_type -> google.protobuf.FileDescriptorSet
+	137, // 145: vandra.app.v1.Vandra.SessionCreate:output_type -> vandra.app.v1.CreatedSession
+	138, // 146: vandra.app.v1.Vandra.SessionList:output_type -> vandra.app.v1.ListedSessions
+	139, // 147: vandra.app.v1.Vandra.SessionRead:output_type -> vandra.app.v1.SessionRead
+	140, // 148: vandra.app.v1.Vandra.SessionFollow:output_type -> vandra.app.v1.SessionFollowed
+	141, // 149: vandra.app.v1.Vandra.SessionSearch:output_type -> vandra.app.v1.SearchResults
+	0,   // 150: vandra.app.v1.Vandra.SessionSend:output_type -> google.protobuf.Empty
+	0,   // 151: vandra.app.v1.Vandra.SessionUpdate:output_type -> google.protobuf.Empty
+	0,   // 152: vandra.app.v1.Vandra.SessionCompact:output_type -> google.protobuf.Empty
+	0,   // 153: vandra.app.v1.Vandra.SessionArchive:output_type -> google.protobuf.Empty
+	0,   // 154: vandra.app.v1.Vandra.SessionUnarchive:output_type -> google.protobuf.Empty
+	0,   // 155: vandra.app.v1.Vandra.SessionRewind:output_type -> google.protobuf.Empty
+	0,   // 156: vandra.app.v1.Vandra.SessionRetry:output_type -> google.protobuf.Empty
+	0,   // 157: vandra.app.v1.Vandra.SessionResumeAtReset:output_type -> google.protobuf.Empty
+	142, // 158: vandra.app.v1.Vandra.SessionWatch:output_type -> vandra.app.v1.WatchCreated
+	0,   // 159: vandra.app.v1.Vandra.SessionUnwatch:output_type -> google.protobuf.Empty
+	143, // 160: vandra.app.v1.Vandra.SessionWatches:output_type -> vandra.app.v1.WatchList
+	0,   // 161: vandra.app.v1.Vandra.SessionTakeOver:output_type -> google.protobuf.Empty
+	144, // 162: vandra.app.v1.Vandra.SessionAct:output_type -> vandra.app.v1.SessionActed
+	0,   // 163: vandra.app.v1.Vandra.TurnCancel:output_type -> google.protobuf.Empty
+	0,   // 164: vandra.app.v1.Vandra.QueueRemove:output_type -> google.protobuf.Empty
+	0,   // 165: vandra.app.v1.Vandra.QueueEdit:output_type -> google.protobuf.Empty
+	0,   // 166: vandra.app.v1.Vandra.QueueReorder:output_type -> google.protobuf.Empty
+	0,   // 167: vandra.app.v1.Vandra.ProcessStart:output_type -> google.protobuf.Empty
+	0,   // 168: vandra.app.v1.Vandra.ProcessStop:output_type -> google.protobuf.Empty
+	145, // 169: vandra.app.v1.Vandra.MessageSend:output_type -> vandra.app.v1.MessageResult
+	146, // 170: vandra.app.v1.Vandra.MessageWait:output_type -> vandra.app.v1.WaitedMessages
+	0,   // 171: vandra.app.v1.Vandra.MessageDeliver:output_type -> google.protobuf.Empty
+	147, // 172: vandra.app.v1.Vandra.MessageParty:output_type -> vandra.app.v1.MessageParty
+	0,   // 173: vandra.app.v1.Vandra.RequestAnswer:output_type -> google.protobuf.Empty
+	148, // 174: vandra.app.v1.Vandra.RequestSecret:output_type -> vandra.app.v1.SecretRequestOpened
+	0,   // 175: vandra.app.v1.Vandra.RequestAnswerSecret:output_type -> google.protobuf.Empty
+	149, // 176: vandra.app.v1.Vandra.TranscriptFrom:output_type -> vandra.app.v1.TranscriptPlace
+	149, // 177: vandra.app.v1.Vandra.TranscriptBack:output_type -> vandra.app.v1.TranscriptPlace
+	150, // 178: vandra.app.v1.Vandra.FileShow:output_type -> vandra.app.v1.ShownTurnFiles
+	0,   // 179: vandra.app.v1.Vandra.FilePrepare:output_type -> google.protobuf.Empty
+	151, // 180: vandra.app.v1.Vandra.FileFind:output_type -> vandra.app.v1.FoundFiles
+	152, // 181: vandra.app.v1.Vandra.FileList:output_type -> vandra.app.v1.Directories
+	153, // 182: vandra.app.v1.Vandra.GitBranch:output_type -> vandra.app.v1.Branch
+	154, // 183: vandra.app.v1.Vandra.GitChanges:output_type -> vandra.app.v1.Changes
+	155, // 184: vandra.app.v1.Vandra.WorktreeList:output_type -> vandra.app.v1.Worktrees
+	156, // 185: vandra.app.v1.Vandra.WorktreeAdd:output_type -> vandra.app.v1.Checkout
+	0,   // 186: vandra.app.v1.Vandra.ProjectAdd:output_type -> google.protobuf.Empty
+	0,   // 187: vandra.app.v1.Vandra.ProjectRemove:output_type -> google.protobuf.Empty
+	0,   // 188: vandra.app.v1.Vandra.ProjectRefreshHistory:output_type -> google.protobuf.Empty
+	0,   // 189: vandra.app.v1.Vandra.ProjectSetChildDefaults:output_type -> google.protobuf.Empty
+	0,   // 190: vandra.app.v1.Vandra.ChildDefaultsSave:output_type -> google.protobuf.Empty
+	157, // 191: vandra.app.v1.Vandra.DeviceInvite:output_type -> vandra.app.v1.Invite
+	158, // 192: vandra.app.v1.Vandra.DeviceHandoff:output_type -> vandra.app.v1.Handoff
+	0,   // 193: vandra.app.v1.Vandra.DeviceRevoke:output_type -> google.protobuf.Empty
+	0,   // 194: vandra.app.v1.Vandra.DeviceKeep:output_type -> google.protobuf.Empty
+	0,   // 195: vandra.app.v1.Vandra.DeviceRename:output_type -> google.protobuf.Empty
+	0,   // 196: vandra.app.v1.Vandra.PairingAnswer:output_type -> google.protobuf.Empty
+	0,   // 197: vandra.app.v1.Vandra.NetworkRename:output_type -> google.protobuf.Empty
+	159, // 198: vandra.app.v1.Vandra.AdmissionConfigure:output_type -> vandra.app.v1.AdmissionSettings
+	160, // 199: vandra.app.v1.Vandra.AdmissionSetPassword:output_type -> vandra.app.v1.Password
+	161, // 200: vandra.app.v1.Vandra.RelayList:output_type -> vandra.app.v1.Relays
+	161, // 201: vandra.app.v1.Vandra.RelaySet:output_type -> vandra.app.v1.Relays
+	162, // 202: vandra.app.v1.Vandra.RelayConnectCloudflare:output_type -> vandra.app.v1.CloudflareConnect
+	161, // 203: vandra.app.v1.Vandra.RelayDisconnectCloudflare:output_type -> vandra.app.v1.Relays
+	161, // 204: vandra.app.v1.Vandra.RelayCancelCloudflare:output_type -> vandra.app.v1.Relays
+	163, // 205: vandra.app.v1.Vandra.NodeSetHttps:output_type -> vandra.app.v1.Https
+	164, // 206: vandra.app.v1.Vandra.NodeSetLan:output_type -> vandra.app.v1.Lan
+	165, // 207: vandra.app.v1.Vandra.NodeCheckUpdate:output_type -> vandra.app.v1.Update
+	165, // 208: vandra.app.v1.Vandra.NodeInstallUpdate:output_type -> vandra.app.v1.Update
+	165, // 209: vandra.app.v1.Vandra.NodeSetUpdate:output_type -> vandra.app.v1.Update
+	0,   // 210: vandra.app.v1.Vandra.NodeSetPriceSource:output_type -> google.protobuf.Empty
+	0,   // 211: vandra.app.v1.Vandra.NodeSetScratch:output_type -> google.protobuf.Empty
+	0,   // 212: vandra.app.v1.Vandra.NodeSetStart:output_type -> google.protobuf.Empty
+	166, // 213: vandra.app.v1.Vandra.NodeBuild:output_type -> vandra.app.v1.NodeBuild
+	167, // 214: vandra.app.v1.Vandra.BrowserOpen:output_type -> vandra.app.v1.BrowserTab
+	168, // 215: vandra.app.v1.Vandra.BrowserList:output_type -> vandra.app.v1.BrowserTabs
+	169, // 216: vandra.app.v1.Vandra.BrowserOutline:output_type -> vandra.app.v1.BrowserOutline
+	169, // 217: vandra.app.v1.Vandra.BrowserAct:output_type -> vandra.app.v1.BrowserOutline
+	170, // 218: vandra.app.v1.Vandra.BrowserScreenshot:output_type -> vandra.app.v1.BrowserScreenshot
+	171, // 219: vandra.app.v1.Vandra.BrowserEvaluate:output_type -> vandra.app.v1.BrowserEvaluated
+	172, // 220: vandra.app.v1.Vandra.BrowserConsole:output_type -> vandra.app.v1.BrowserConsoleResult
+	0,   // 221: vandra.app.v1.Vandra.BrowserMedia:output_type -> google.protobuf.Empty
+	173, // 222: vandra.app.v1.Vandra.BrowserDownload:output_type -> vandra.app.v1.Browser
+	173, // 223: vandra.app.v1.Vandra.BrowserCheck:output_type -> vandra.app.v1.Browser
+	174, // 224: vandra.app.v1.Vandra.BrowserSelection:output_type -> vandra.app.v1.BrowserSelected
+	175, // 225: vandra.app.v1.Vandra.BrowserClipboard:output_type -> vandra.app.v1.BrowserClipboardData
+	176, // 226: vandra.app.v1.Vandra.BrowserFrameable:output_type -> vandra.app.v1.BrowserFrameability
+	177, // 227: vandra.app.v1.Vandra.BrowserView:output_type -> vandra.app.v1.BrowserScreen
+	178, // 228: vandra.app.v1.Vandra.TerminalView:output_type -> vandra.app.v1.TerminalScreen
+	179, // 229: vandra.app.v1.Vandra.CommandOutput:output_type -> vandra.app.v1.CommandOutput
+	0,   // 230: vandra.app.v1.Vandra.AgentAdd:output_type -> google.protobuf.Empty
+	0,   // 231: vandra.app.v1.Vandra.AgentConfigure:output_type -> google.protobuf.Empty
+	0,   // 232: vandra.app.v1.Vandra.AgentRemove:output_type -> google.protobuf.Empty
+	0,   // 233: vandra.app.v1.Vandra.AgentRefresh:output_type -> google.protobuf.Empty
+	0,   // 234: vandra.app.v1.Vandra.AgentInstall:output_type -> google.protobuf.Empty
+	0,   // 235: vandra.app.v1.Vandra.AgentUpdate:output_type -> google.protobuf.Empty
+	0,   // 236: vandra.app.v1.Vandra.AgentCancelOperation:output_type -> google.protobuf.Empty
+	0,   // 237: vandra.app.v1.Vandra.AgentDiscoverModels:output_type -> google.protobuf.Empty
+	0,   // 238: vandra.app.v1.Vandra.AgentRefreshLimits:output_type -> google.protobuf.Empty
+	0,   // 239: vandra.app.v1.Vandra.AgentSetOwn:output_type -> google.protobuf.Empty
+	180, // 240: vandra.app.v1.Vandra.AgentSignIn:output_type -> vandra.app.v1.AgentSignInEvent
+	0,   // 241: vandra.app.v1.Vandra.ProviderSave:output_type -> google.protobuf.Empty
+	0,   // 242: vandra.app.v1.Vandra.ProviderDelete:output_type -> google.protobuf.Empty
+	181, // 243: vandra.app.v1.Vandra.ProviderModels:output_type -> vandra.app.v1.ProviderModelList
+	182, // 244: vandra.app.v1.Vandra.ProviderCatalog:output_type -> vandra.app.v1.ProviderCatalog
+	183, // 245: vandra.app.v1.Vandra.ProviderResolve:output_type -> vandra.app.v1.ProviderResolution
+	0,   // 246: vandra.app.v1.Vandra.RouterSave:output_type -> google.protobuf.Empty
+	0,   // 247: vandra.app.v1.Vandra.VoiceSave:output_type -> google.protobuf.Empty
+	0,   // 248: vandra.app.v1.Vandra.VoiceRemove:output_type -> google.protobuf.Empty
+	184, // 249: vandra.app.v1.Vandra.VoiceDictate:output_type -> vandra.app.v1.Dictation
+	185, // 250: vandra.app.v1.Vandra.BridgeEngines:output_type -> vandra.app.v1.Engines
+	186, // 251: vandra.app.v1.Vandra.BridgeOpen:output_type -> vandra.app.v1.BridgeOpened
+	0,   // 252: vandra.app.v1.Vandra.BridgeRelease:output_type -> google.protobuf.Empty
+	187, // 253: vandra.app.v1.Vandra.BridgeTurn:output_type -> vandra.app.v1.BridgeEvent
+	187, // 254: vandra.app.v1.Vandra.BridgeResume:output_type -> vandra.app.v1.BridgeEvent
+	188, // 255: vandra.app.v1.Vandra.ExitOffer:output_type -> vandra.app.v1.ExitOfferCode
+	0,   // 256: vandra.app.v1.Vandra.ExitRevoke:output_type -> google.protobuf.Empty
+	0,   // 257: vandra.app.v1.Vandra.ExitSetExpiry:output_type -> google.protobuf.Empty
+	185, // 258: vandra.app.v1.Vandra.ExitHostEngines:output_type -> vandra.app.v1.Engines
+	0,   // 259: vandra.app.v1.Vandra.ExitSetParticipation:output_type -> google.protobuf.Empty
+	0,   // 260: vandra.app.v1.Vandra.ExitSetErrors:output_type -> google.protobuf.Empty
+	0,   // 261: vandra.app.v1.Vandra.ExitAdd:output_type -> google.protobuf.Empty
+	0,   // 262: vandra.app.v1.Vandra.ExitRemove:output_type -> google.protobuf.Empty
+	189, // 263: vandra.app.v1.Vandra.ExitStatus:output_type -> vandra.app.v1.ExitStatuses
+	190, // 264: vandra.app.v1.Vandra.ExitShared:output_type -> vandra.app.v1.SharedExits
+	191, // 265: vandra.app.v1.Vandra.TokenCreate:output_type -> vandra.app.v1.Token
+	0,   // 266: vandra.app.v1.Vandra.TokenRevoke:output_type -> google.protobuf.Empty
+	192, // 267: vandra.app.v1.Vandra.ShareInvite:output_type -> vandra.app.v1.ShareInvitation
+	0,   // 268: vandra.app.v1.Vandra.ShareRevoke:output_type -> google.protobuf.Empty
+	0,   // 269: vandra.app.v1.Vandra.ShareJoin:output_type -> google.protobuf.Empty
+	0,   // 270: vandra.app.v1.Vandra.ShareLeave:output_type -> google.protobuf.Empty
+	193, // 271: vandra.app.v1.Vandra.ProviderStamps:output_type -> vandra.app.v1.ProviderStamps
+	194, // 272: vandra.app.v1.Vandra.ProviderPull:output_type -> vandra.app.v1.SharedProviders
+	0,   // 273: vandra.app.v1.Vandra.ProviderChanged:output_type -> google.protobuf.Empty
+	0,   // 274: vandra.app.v1.Vandra.ProviderCleanup:output_type -> google.protobuf.Empty
+	195, // 275: vandra.app.v1.Vandra.RelayShared:output_type -> vandra.app.v1.SharedRelays
+	0,   // 276: vandra.app.v1.Vandra.RelayChanged:output_type -> google.protobuf.Empty
+	196, // 277: vandra.app.v1.Vandra.CloudflareShared:output_type -> vandra.app.v1.SharedCloudflare
+	0,   // 278: vandra.app.v1.Vandra.CloudflareChanged:output_type -> google.protobuf.Empty
+	197, // 279: vandra.app.v1.Vandra.VoiceShared:output_type -> vandra.app.v1.SharedVoice
+	0,   // 280: vandra.app.v1.Vandra.VoiceChanged:output_type -> google.protobuf.Empty
+	198, // 281: vandra.app.v1.Vandra.VoiceRoute:output_type -> vandra.app.v1.VoiceReach
+	199, // 282: vandra.app.v1.Vandra.AntigravityShared:output_type -> vandra.app.v1.Antigravity
+	0,   // 283: vandra.app.v1.Vandra.AntigravityChanged:output_type -> google.protobuf.Empty
+	200, // 284: vandra.app.v1.Vandra.ChildDefaultsShared:output_type -> vandra.app.v1.ChildDefaults
+	0,   // 285: vandra.app.v1.Vandra.ChildDefaultsChanged:output_type -> google.protobuf.Empty
+	201, // 286: vandra.app.v1.Vandra.RouterShared:output_type -> vandra.app.v1.RouterSettings
+	0,   // 287: vandra.app.v1.Vandra.RouterChanged:output_type -> google.protobuf.Empty
+	144, // [144:288] is the sub-list for method output_type
+	0,   // [0:144] is the sub-list for method input_type
 	0,   // [0:0] is the sub-list for extension type_name
 	0,   // [0:0] is the sub-list for extension extendee
 	0,   // [0:0] is the sub-list for field type_name
@@ -939,6 +954,7 @@ func file_vandra_app_v1_api_proto_init() {
 	file_vandra_app_v1_tokens_proto_init()
 	file_vandra_app_v1_update_proto_init()
 	file_vandra_app_v1_voice_proto_init()
+	file_vandra_app_v1_watch_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

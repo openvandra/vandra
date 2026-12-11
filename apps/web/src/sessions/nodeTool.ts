@@ -10,6 +10,9 @@ const nodeTools = {
   turn_cancel: "stop",
   session_archive: "archive",
   session_update: "update",
+  session_watch: "watch",
+  session_unwatch: "unwatch",
+  session_watches: "watches",
 } as const;
 type NodeTool = (typeof nodeTools)[keyof typeof nodeTools] | "ask";
 export type MessageStatus =
@@ -33,6 +36,8 @@ export interface NodeToolView {
   text: string;
   status?: MessageStatus | "stopped" | "archived";
   reply: string;
+  watchNames?: string[];
+  watchOutput?: string;
   reason: string;
   results: MessageResult[];
   sessions: MessageParty[];
@@ -124,6 +129,22 @@ export function nodeToolView(
     result = JSON.parse(output);
   } catch {
     return;
+  }
+  if (tool === "watch") {
+    if (!object(result) || result.status !== "watching" || !object(result.watch)) return;
+    return {
+      ...view,
+      watchNames: [string(result.watch.name)],
+      watchOutput: string(result.first_output),
+    };
+  }
+  if (tool === "unwatch") {
+    if (!object(result) || result.status !== "cancelled") return;
+    return view;
+  }
+  if (tool === "watches") {
+    if (!object(result) || !Array.isArray(result.watches) || !result.watches.every(object)) return;
+    return { ...view, watchNames: result.watches.map((watch) => string(watch.name)) };
   }
   if (tool === "sessions") {
     if (!Array.isArray(result)) return;

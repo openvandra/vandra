@@ -1,0 +1,94 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+import "vandra/app/v1/api_fields.proto";
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+message WatchSession {
+  // Agents omit session_id to watch their own conversation.
+  string session_id = 1 [(session) = true];
+  // Short name shown in the session and its wake.
+  string name = 2 [(required) = true];
+  oneof source {
+    WatchCommand command = 3;
+    WatchTimer timer = 4;
+  }
+  // Seconds from creation, default 86400, up to 604800.
+  uint32 expires_s = 5;
+  // Command watches fire once unless repeat is true. At most 20 fires.
+  bool repeat = 6;
+  uint32 max_fires = 7;
+  // Show this session as running while the watch is live.
+  bool hold = 8;
+  // Say what the user needs to do and notify their devices.
+  string attention = 9;
+}
+
+message WatchCommand {
+  // Pass argv for direct execution, or shell for a shell command.
+  repeated string argv = 1;
+  string shell = 2;
+  // "poll" (default), or "wait" for a single command held across Node restarts.
+  string mode = 3;
+  // For poll, "success" (default), "change" or "exit".
+  string until = 4;
+  // Seconds between polls, default 60, at least 15.
+  uint32 every_s = 5;
+  // Poll run timeout, default 60 seconds.
+  uint32 run_timeout_s = 6;
+  // One-use references returned by request_secret with delivery "ref".
+  map<string, string> secret_env = 7;
+  // For wait, how long to wait for the first output in the tool result, up to 30 seconds.
+  uint32 first_output_s = 8;
+}
+
+message WatchTimer {
+  // When to wake, in Unix milliseconds.
+  int64 at_ms = 1 [(required) = true];
+}
+
+message WatchView {
+  string id = 1;
+  string name = 2;
+  int64 created_ms = 3;
+  int64 next_ms = 4;
+  int64 last_ms = 5;
+  optional int32 last_exit = 6;
+  string last_result = 7;
+  bool hold = 8;
+  string attention = 9;
+  bool running = 10;
+}
+
+message WatchCreated {
+  WatchView watch = 1;
+  string status = 2;
+  string first_output = 3;
+  string next = 4;
+}
+
+message UnwatchSession {
+  // Agents omit session_id to cancel a watch in their own conversation.
+  string session_id = 1 [(session) = true];
+  string id = 2 [(required) = true];
+}
+
+message ListWatches {
+  // Agents omit session_id to list only their own watches.
+  string session_id = 1 [(session) = true];
+}
+
+message WatchList {
+  repeated WatchView watches = 1;
+}
+
+// WatchWake is the Node's structured description of a watch result.
+message WatchWake {
+  string id = 1;
+  string name = 2;
+  string reason = 3;
+  optional int32 exit = 4;
+  string output = 5;
+}

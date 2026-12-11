@@ -122,6 +122,11 @@ func (a *App) publishElsewhere(ctx context.Context, now map[string]*apppb.Elsewh
 				return nil
 			}
 			s.Elsewhere = want
+			if want != nil {
+				if err := a.endSessionWatches(tx, s); err != nil {
+					return err
+				}
+			}
 			return saveSession(tx, s)
 		}
 		for key := range now {

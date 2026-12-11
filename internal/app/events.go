@@ -85,6 +85,8 @@ func eventType(e *apppb.Event) string {
 		return "session.updated"
 	case *apppb.Event_SessionStatus:
 		return "session.status"
+	case *apppb.Event_WatchAttention:
+		return "watch.attention"
 	case *apppb.Event_SessionRewound:
 		return "session.rewound"
 	case *apppb.Event_SessionCompacted:

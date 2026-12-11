@@ -67,7 +67,7 @@ Go on from where you left off; what you did before it stopped is kept.</vandra-r
 // reports whether s changed.
 func (a *App) takeRetry(s *apppb.Session, m *apppb.QueuedMessage) bool {
 	r := s.GetRetry()
-	if r == nil || m.GetCommand() != nil || m.GetRetry() != 0 || m.GetLimit() {
+	if r == nil || m.GetCommand() != nil || m.GetRetry() != 0 || m.GetLimit() || m.GetWatch() != nil {
 		return false
 	}
 	m.Messages = append(r.GetMessages(), m.GetMessages()...)

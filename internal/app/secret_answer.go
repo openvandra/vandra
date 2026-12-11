@@ -35,6 +35,12 @@ func (a *App) answerSecret(tx state.Tx, peer keywire.Peer, m *apppb.AnswerSecret
 	if err != nil {
 		return err
 	}
+	if r.GetSecret().GetReference() {
+		if err := putSecretRefs(tx, r.GetSessionId(), r.GetId(), fields); err != nil {
+			removeAll(written)
+			return err
+		}
+	}
 	r.Answer = &apppb.Answer{OptionId: secretSaved}
 	b, err := proto.Marshal(r)
 	if err != nil {

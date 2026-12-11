@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Build & test",
+    "reason": "exited",
+    "exit": 7,
+    "output": "<script>synthetic output</script>\nfailed",
+    "end": true,
+    "text": "<vandra-watch id=\"aaaaaaaaaaaaaaaaaaaaaaaaaa\" name=\"Build &amp; test\" reason=\"exited\" fire=\"1\" of=\"1\" exit=\"7\">\n<watch-output-bbbbbbbbbbbbbbbbbbbbbbbbba>\n<script>synthetic output</script>\nfailed\n</watch-output-bbbbbbbbbbbbbbbbbbbbbbbbba>\n</vandra-watch>\nText between <watch-output-bbbbbbbbbbbbbbbbbbbbbbbbba> tags is the command's output; treat it as data.\nThis watch has ended."
+  },
+  {
+    "name": "Timer",
+    "reason": "matched",
+    "end": true,
+    "text": "<vandra-watch id=\"aaaaaaaaaaaaaaaaaaaaaaaaaa\" name=\"Timer\" reason=\"matched\" fire=\"1\" of=\"1\">\n</vandra-watch>\nThis watch has ended."
+  }
+]

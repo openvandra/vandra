@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -43,6 +44,8 @@ func (a *App) writeSecrets(session, request string, fields []string, values map[
 	if a.Secrets == "" || !validID(session) {
 		return nil, errors.New("app: this Node keeps no secrets")
 	}
+	a.secretFilesMu.Lock()
+	defer a.secretFilesMu.Unlock()
 	dir := a.secretDir(session)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -82,12 +85,14 @@ func (a *App) forgetSecrets(session string) {
 	if a.Secrets == "" || !validID(session) {
 		return
 	}
+	a.secretFilesMu.Lock()
+	defer a.secretFilesMu.Unlock()
 	_ = os.RemoveAll(a.secretDir(session))
 }
 
 // sweepSecrets removes, at now, the values kept past secretKeep, the
 // parts of any write a failure left, and the folders left empty.
-func (a *App) sweepSecrets(now time.Time) error {
+func (a *App) sweepSecrets(ctx context.Context, now time.Time) error {
 	root := filepath.Join(a.Secrets, secretRequests)
 	sessions, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
@@ -97,31 +102,50 @@ func (a *App) sweepSecrets(now time.Time) error {
 		return err
 	}
 	for _, s := range sessions {
-		dir := filepath.Join(root, s.Name())
 		if !s.IsDir() {
-			_ = os.Remove(dir)
+			_ = os.Remove(filepath.Join(root, s.Name()))
 			continue
 		}
-		files, err := os.ReadDir(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
+		// Acquire the store transaction before the file lock, as answering
+		// or archiving a secret does. A new write cannot lose its directory.
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			return a.sweepSessionSecrets(tx, s.Name(), now)
+		}); err != nil {
 			return err
 		}
-		left := len(files)
-		for _, f := range files {
-			info, err := f.Info()
-			if err == nil && now.Sub(info.ModTime()) < secretKeep {
-				continue
-			}
-			if err := os.RemoveAll(filepath.Join(dir, f.Name())); err == nil || errors.Is(err, os.ErrNotExist) {
-				left--
+	}
+	return nil
+}
+
+func (a *App) sweepSessionSecrets(tx state.Tx, session string, now time.Time) error {
+	a.secretFilesMu.Lock()
+	defer a.secretFilesMu.Unlock()
+	dir := a.secretDir(session)
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	left := len(files)
+	for _, f := range files {
+		info, err := f.Info()
+		if err == nil && now.Sub(info.ModTime()) < secretKeep {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, f.Name())); err == nil || errors.Is(err, os.ErrNotExist) {
+			left--
+			request, field, ok := strings.Cut(f.Name(), ".")
+			if ok && len(request) == 32 && secretFieldName.MatchString(field) {
+				if err := tx.Delete(secretRefs(session), secretRefToken(session, request, field)); err != nil {
+					return err
+				}
 			}
 		}
-		if left == 0 {
-			_ = os.Remove(dir)
-		}
+	}
+	if left == 0 {
+		_ = os.Remove(dir)
 	}
 	return nil
 }
@@ -135,7 +159,7 @@ func (a *App) secretsLoop(ctx context.Context) {
 	t := time.NewTicker(secretSweepEvery)
 	defer t.Stop()
 	for {
-		if err := a.sweepSecrets(time.Now()); err != nil {
+		if err := a.sweepSecrets(ctx, time.Now()); err != nil {
 			slog.Info("removing old secrets failed", "err", err)
 		}
 		select {

@@ -37,6 +37,8 @@ export function noticeOf(e: Event, sessions: Session[]): Notice | undefined {
             : t("notice.question"),
       );
     }
+    case "watchAttention":
+      return notice(t("watch.attention", { attention: short(e.payload.value.attention) }));
     case "sessionStatus": {
       const st = e.payload.value;
       if (st.quiet && st.changed.includes("quiet")) return notice(t("notice.quiet"));

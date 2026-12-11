@@ -192,6 +192,9 @@ func (a *App) unlistAll(tx state.Tx, s *apppb.Session, started []*apppb.Session)
 func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 	listed := !s.GetUnlisted()
 	s.Unlisted = true
+	if err := a.endSessionWatches(tx, s); err != nil {
+		return err
+	}
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}
@@ -210,6 +213,9 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 	}
 	a.terminals.stop(s.GetId())
 	a.releaseBridges(s.GetId(), true)
+	if err := tx.Drop(secretRefs(s.GetId())); err != nil {
+		return err
+	}
 	a.forgetSecrets(s.GetId())
 	return nil
 }

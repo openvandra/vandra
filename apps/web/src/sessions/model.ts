@@ -14,6 +14,7 @@ import {
   type Turn,
   TurnStatus,
   turnId,
+  type WatchWake,
 } from "@vandra/app";
 import type { MessageKey } from "../shared/messages.ts";
 import type { ComposerStatus } from "./SessionComposer.tsx";
@@ -28,6 +29,7 @@ export type Entry = { guest?: Guest; id: string; live: boolean; at?: number; tim
       kind: "message";
       role: "user" | "agent";
       steer?: true;
+      watch?: WatchWake;
       text: string;
       // images and files are those the user sent with it: files by name.
       images?: ToolImage[];
@@ -267,10 +269,10 @@ const taskStatus: Record<TaskStatus, TaskNews["status"]> = {
   [TaskStatus.STOPPED]: "stopped",
 };
 
-type TurnPrompt = Entry & { kind: "message"; role: "user"; at: number };
+type TurnPrompt = Entry & { kind: "message"; role: "user"; at: number; recorded?: true };
 
-// turnPrompts fills in each Node turn's prompt until its user item is
-// present in the mirrored transcript or live items.
+// turnPrompts fills in a Node turn's prompt before it is recorded, or
+// associates its watch metadata with the real item once it is available.
 export function turnPrompts(
   s: Session,
   records: Turn[],
@@ -320,24 +322,30 @@ export function turnPrompts(
     }
     // A turn row can arrive before the transcript it says was recorded.
     // Use its prompt until the corresponding user item is here, then show it once.
-    if (
-      begun &&
-      transcript.some(
-        (it, i) =>
-          it.kind.case === "user" &&
-          !it.kind.value.attachedTo &&
-          base + BigInt(i) >= t.start &&
-          (end === undefined || base + BigInt(i) < end),
-      )
-    )
-      continue;
-    if (running && live.some((it) => it.kind.case === "user")) continue;
+    const recorded =
+      (begun &&
+        transcript.find(
+          (it, i) =>
+            it.kind.case === "user" &&
+            !it.kind.value.attachedTo &&
+            base + BigInt(i) >= t.start &&
+            (end === undefined || base + BigInt(i) < end),
+        )) ||
+      (running &&
+        live.find(
+          (it) =>
+            it.kind.case === "user" &&
+            (!t.watch || (!it.kind.value.attachedTo && it.kind.value.text === t.prompt)),
+        ));
+    if (recorded && !t.watch) continue;
     const images = t.attachments.flatMap((a) => (a.image ? [toolImage(a.image)] : []));
     const files = t.attachments.filter((a) => !a.image).map((a) => a.name);
     prompts.push({
       kind: "message",
-      id: `prompt:${t.id}`,
+      id: recorded ? recorded.id : `prompt:${t.id}`,
       role: "user",
+      ...(recorded ? { recorded: true } : {}),
+      ...(t.watch ? { watch: t.watch } : {}),
       ...(t.guest ? { guest: t.guest } : {}),
       text: t.prompt,
       live: running,
@@ -382,6 +390,10 @@ export function conversation(
   approved: ReadonlyMap<string, string> = new Map(),
 ): Entry[] {
   const byId = new Map<string, Projected>();
+  const watches = new Map<string, WatchWake>();
+  for (const p of prompts) {
+    if (p.recorded && p.watch) watches.set(p.id, p.watch);
+  }
   // joined maps the parts of a message the agent read afterwards to it.
   const joined = new Map<string, string>();
   for (const [i, it] of transcript.entries()) {
@@ -398,11 +410,12 @@ export function conversation(
     const e = entry(it, false);
     if (!e) continue;
     e.at = i;
+    attachWatch(e, watches);
     if (e.kind === "tool") e.ended = turnStart !== undefined && i < turnStart;
     byId.set(e.id, e);
   }
   const all: Projected[] = [];
-  const waiting = prompts.values();
+  const waiting = prompts.filter((p) => !p.recorded).values();
   let prompt = waiting.next().value;
   for (const e of byId.values()) {
     while (prompt && e.at !== undefined && prompt.at <= e.at) {
@@ -414,7 +427,10 @@ export function conversation(
   if (prompt) all.push(prompt, ...waiting);
   for (const it of live) {
     const e = byId.has(it.id) ? undefined : entry(it, true);
-    if (e) all.push(e);
+    if (e) {
+      attachWatch(e, watches);
+      all.push(e);
+    }
   }
   const results = new Map<string, Projected & { kind: "result" }>();
   for (const e of all) {
@@ -471,6 +487,12 @@ export function conversation(
       ...(pendingFiles.length > 0 ? { files: pendingFiles } : {}),
     });
   return out;
+}
+
+function attachWatch(entry: Projected, watches: ReadonlyMap<string, WatchWake>) {
+  if (entry.kind !== "message" || entry.role !== "user") return;
+  const watch = watches.get(entry.id);
+  if (watch) entry.watch = watch;
 }
 
 type PlanNow = (PlanStepNow & { id: string })[];

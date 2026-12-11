@@ -23,6 +23,7 @@ import {
   nodeToolView,
 } from "./nodeTool.ts";
 import { duration } from "./turns.ts";
+import { WatchOutput } from "./WatchOutput.tsx";
 
 const icons = {
   send: BubbleChatIcon,
@@ -33,6 +34,9 @@ const icons = {
   sessions: Task01Icon,
   wait: HourglassIcon,
   update: Settings02Icon,
+  watch: HourglassIcon,
+  unwatch: StopCircleIcon,
+  watches: Task01Icon,
 };
 const tone = (status: NodeToolView["status"]): StatusTone =>
   status === "replied"
@@ -83,6 +87,12 @@ function Result({ result }: { result: MessageResult }) {
 function Details({ view }: { view: NodeToolView }) {
   return (
     <div className="grid min-w-0 gap-3">
+      {view.watchNames?.length ? (
+        <div className="text-sm">{view.watchNames.join(" · ")}</div>
+      ) : view.tool === "watches" ? (
+        <div className="text-sm text-muted-foreground">{t("watch.none")}</div>
+      ) : null}
+      {view.watchOutput && <WatchOutput output={view.watchOutput} />}
       {view.text && (
         <AgentTurnResult lines={false} label={t("messages.sent")}>
           <Markdown text={view.text} streaming={false} />
@@ -180,6 +190,9 @@ export function nodeToolStep(
     view.reply ||
     view.reason ||
     view.results.length > 1 ||
+    view.watchNames?.length ||
+    view.watchOutput ||
+    view.tool === "watches" ||
     view.tool === "sessions"
       ? { details: <Details view={view} /> }
       : {}),

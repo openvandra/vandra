@@ -45,12 +45,13 @@ const (
 var secretFieldName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,31}$`)
 
 type secretArgs struct {
-	Label    string           `json:"label"`
-	Reason   string           `json:"reason"`
-	URL      string           `json:"url"`
-	Fields   []secretFieldArg `json:"fields"`
-	Value    *string          `json:"value"`
-	TimeoutS int              `json:"timeout_s"`
+	Label     string           `json:"label"`
+	Reason    string           `json:"reason"`
+	URL       string           `json:"url"`
+	Fields    []secretFieldArg `json:"fields"`
+	Value     *string          `json:"value"`
+	TimeoutS  int              `json:"timeout_s"`
+	Reference bool
 }
 
 type secretFieldArg struct {
@@ -65,6 +66,8 @@ type secretResult struct {
 	Status string            `json:"status"`
 	File   string            `json:"file,omitempty"`
 	Files  map[string]string `json:"files,omitempty"`
+	Ref    string            `json:"ref,omitempty"`
+	Refs   map[string]string `json:"refs,omitempty"`
 	Note   string            `json:"note,omitempty"`
 }
 
@@ -72,7 +75,7 @@ const (
 	secretDeclinedNote = "The user declined. Do not ask for it in the conversation or any other way; go on without it, or stop and say what you needed it for."
 	secretTimedOutNote = "No one answered in time. Ask again only if you still need it."
 	secretSavedNote    = "Read it only inside the command that uses it, as \"$(cat <file>)\"; never print, echo or copy it. It is removed after 24 hours or when this session is archived."
-	secretPastedNote   = "This value is already in the conversation, which you and every device of the user's Network can read. From now on use only the file, never the value itself; if it is a lasting credential, suggest the user replace it. " + secretSavedNote
+	secretPastedNote   = "This value is already in the conversation, which you and every device of the user's Network can read. Never repeat the value itself; if it is a lasting credential, suggest the user replace it. "
 )
 
 // secretTool asks the user, in a private card, for values only they
@@ -85,7 +88,10 @@ func (a *App) secretTool(ctx context.Context, session string, ask asker, args js
 	if named := q.GetSessionId(); named != "" && named != session && named != a.sessionURI(session) {
 		return "", errors.New("an agent asks for secrets in its own session: omit session_id")
 	}
-	in := secretArgs{Label: q.GetLabel(), Reason: q.GetReason(), URL: q.GetUrl(), Value: q.Value, TimeoutS: int(q.GetTimeoutS())}
+	if q.GetDelivery() != "" && q.GetDelivery() != "file" && q.GetDelivery() != "ref" {
+		return "", invalid("delivery must be file or ref")
+	}
+	in := secretArgs{Label: q.GetLabel(), Reason: q.GetReason(), URL: q.GetUrl(), Value: q.Value, TimeoutS: int(q.GetTimeoutS()), Reference: q.GetDelivery() == "ref"}
 	for _, f := range q.GetFields() {
 		secret := !f.GetShown()
 		in.Fields = append(in.Fields, secretFieldArg{Name: f.GetName(), Label: f.GetLabel(), Secret: &secret, Multiline: f.GetMultiline()})
@@ -94,7 +100,7 @@ func (a *App) secretTool(ctx context.Context, session string, ask asker, args js
 		return "", refused("unavailable", "this Node keeps no secrets")
 	}
 	if in.Value != nil {
-		return a.pastedSecret(session, in)
+		return a.pastedSecret(ctx, session, in)
 	}
 	r, wait, err := secretCard(in)
 	if err != nil {
@@ -113,21 +119,44 @@ func (a *App) secretTool(ctx context.Context, session string, ask asker, args js
 		return result(secretResult{Status: "declined", Note: secretDeclinedNote})
 	}
 	request := requestID(session, id)
-	out := secretResult{Status: "saved", Note: secretSavedNote}
-	if len(in.Fields) == 0 {
-		out.File = a.secretPath(session, request, secretValueField)
-	} else {
-		out.Files = map[string]string{}
+	keys := []string{secretValueField}
+	if len(in.Fields) > 0 {
+		keys = keys[:0]
 		for _, f := range r.GetFields() {
-			out.Files[f.GetName()] = a.secretPath(session, request, f.GetName())
+			keys = append(keys, f.GetName())
 		}
 	}
-	return result(out)
+	return result(a.savedSecret(session, request, keys, len(in.Fields) > 0, in.Reference))
+}
+
+func (a *App) savedSecret(session, request string, fields []string, named, reference bool) secretResult {
+	out := secretResult{Status: "saved", Note: secretSavedNote}
+	if reference {
+		out.Note = "Pass the reference to a Node tool that takes one, such as session_watch. It can be used once before it expires in 24 hours."
+		if !named {
+			out.Ref = secretRefToken(session, request, fields[0])
+			return out
+		}
+		out.Refs = make(map[string]string, len(fields))
+		for _, field := range fields {
+			out.Refs[field] = secretRefToken(session, request, field)
+		}
+		return out
+	}
+	if !named {
+		out.File = a.secretPath(session, request, fields[0])
+		return out
+	}
+	out.Files = make(map[string]string, len(fields))
+	for _, field := range fields {
+		out.Files[field] = a.secretPath(session, request, field)
+	}
+	return out
 }
 
 // pastedSecret keeps a value the user gave in the conversation in a file,
 // with no card, so that what follows uses the file and not the value.
-func (a *App) pastedSecret(session string, in secretArgs) (string, error) {
+func (a *App) pastedSecret(ctx context.Context, session string, in secretArgs) (string, error) {
 	if len(in.Fields) > 0 || in.Label != "" || in.Reason != "" || in.URL != "" || in.TimeoutS != 0 {
 		return "", errors.New("invalid: value goes alone")
 	}
@@ -136,11 +165,23 @@ func (a *App) pastedSecret(session string, in secretArgs) (string, error) {
 		return "", errors.New("invalid: value must be text of 1 to 65536 bytes")
 	}
 	request := newRequestID()
-	paths, err := a.writeSecrets(session, request, []string{secretValueField}, map[string]string{secretValueField: v})
+	fields := []string{secretValueField}
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		written, err := a.writeSecrets(session, request, fields, map[string]string{secretValueField: v})
+		if err == nil && in.Reference {
+			err = putSecretRefs(tx, session, request, fields)
+			if err != nil {
+				removeAll(written)
+			}
+		}
+		return err
+	})
 	if err != nil {
-		return "", asRefusal(err)
+		return "", err
 	}
-	return result(secretResult{Status: "saved", File: paths[secretValueField], Note: secretPastedNote})
+	out := a.savedSecret(session, request, fields, false, in.Reference)
+	out.Note = secretPastedNote + out.Note
+	return result(out)
 }
 
 // secretCard is the card in asks for, and how long it waits.
@@ -161,7 +202,7 @@ func secretCard(in secretArgs) (*apppb.SecretRequest, time.Duration, error) {
 	case len(in.Fields) > maxSecretFields:
 		return bad("at most 8 fields")
 	}
-	r := &apppb.SecretRequest{Label: label, Reason: reason, Url: in.URL}
+	r := &apppb.SecretRequest{Label: label, Reason: reason, Url: in.URL, Reference: in.Reference}
 	fields := in.Fields
 	if len(fields) == 0 {
 		fields = []secretFieldArg{{Name: secretValueField, Label: label}}
@@ -195,8 +236,8 @@ func (a *App) openSecretRequestCmd(_ context.Context, c state.Call) error {
 	if err := proto.Unmarshal(c.Payload, &m); err != nil {
 		return invalid("malformed payload")
 	}
-	if m.Value != nil || m.GetTimeoutS() != 0 {
-		return invalid("value and timeout_s are for sessions' agents")
+	if m.Value != nil || m.GetTimeoutS() != 0 || m.GetDelivery() != "" {
+		return invalid("value, timeout_s and delivery are for sessions' agents")
 	}
 	if a.Secrets == "" {
 		return &state.Rejection{Code: "unavailable", Message: "this Node keeps no secrets"}

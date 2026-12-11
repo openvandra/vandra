@@ -87,7 +87,10 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"session_follow",
 		"session_list",
 		"session_read",
+		"session_unwatch",
 		"session_update",
+		"session_watch",
+		"session_watches",
 		"turn_cancel",
 	}
 	var got []string

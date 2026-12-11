@@ -538,6 +538,15 @@
                           },
                           "type": {
                             "type": "string"
+                          },
+                          "watchAttention": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "attention": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
                           }
                         },
                         "type": "object"

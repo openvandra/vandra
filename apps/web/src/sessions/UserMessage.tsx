@@ -2,6 +2,7 @@ import {
   ArrowDownDoubleIcon,
   CheckListIcon,
   File01Icon,
+  HourglassIcon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
   RepeatIcon,
@@ -47,6 +48,8 @@ import { retryMessage } from "./retryMessage.ts";
 import { SentMention } from "./SentMention.tsx";
 import { SelectionMessage, ShareSelectionContext } from "./ShareSelection.tsx";
 import { textIndex } from "./said.ts";
+import { WatchOutput } from "./WatchOutput.tsx";
+import { watchResultLabel } from "./watchMessage.ts";
 
 export const UserMessage = memo(function UserMessage({
   entry: e,
@@ -79,6 +82,24 @@ export const UserMessage = memo(function UserMessage({
           </MarkerIcon>
           <MarkerContent>{t("retry.label", { n: retry.attempt, of: retry.of })}</MarkerContent>
         </Marker>
+      </SelectionMessage>
+    );
+  const watch = e.watch;
+  if (watch)
+    return (
+      <SelectionMessage id={e.id} user>
+        <div className="grid min-w-0 gap-2">
+          <Marker>
+            <MarkerIcon>
+              <HugeiconsIcon icon={HourglassIcon} strokeWidth={2} />
+            </MarkerIcon>
+            <MarkerContent>
+              {watch.name} · {watchResultLabel(watch.reason)}
+              {watch.exit !== undefined && ` · ${t("watch.exit", { code: watch.exit })}`}
+            </MarkerContent>
+          </Marker>
+          {watch.output && <WatchOutput output={watch.output} />}
+        </div>
       </SelectionMessage>
     );
   // Images placed in the text show there; the rest above it.
