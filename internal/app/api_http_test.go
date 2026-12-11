@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bufio"
 	"crypto/tls"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -176,6 +178,59 @@ func TestATokenCommandRunsOncePerIdempotencyKey(t *testing.T) {
 	}
 	if created != 1 {
 		t.Fatalf("%d sessions made", created)
+	}
+}
+
+func TestTheEventsATokenReadsKeepToItsScope(t *testing.T) {
+	f := newFixture(t)
+	_, in := f.tempProject()
+	f.tempProject()
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}, time.Hour)
+	r := httptest.NewRequest(http.MethodGet, "/api/events?limit=500", nil)
+	r.RemoteAddr = loopback
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	var batch struct {
+		Events []map[string]any
+		Cursor string
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &batch); err != nil || w.Code != 200 {
+		t.Fatalf("events: %d %s", w.Code, w.Body)
+	}
+	seen := false
+	for _, e := range batch.Events {
+		switch e["session"] {
+		case in:
+			seen = true
+		default:
+			t.Errorf("an event out of scope: %v", e)
+		}
+	}
+	if !seen || batch.Cursor == "" {
+		t.Fatalf("the session's own events were not read: %v", batch)
+	}
+	// A stream ends when its token is revoked.
+	srv := httptest.NewServer(f.app.APIHandler())
+	defer srv.Close()
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/events?cursor="+batch.Cursor, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "text/event-stream")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("stream: %v %v", res, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	ended := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, bufio.NewReader(res.Body))
+		close(ended)
+	}()
+	f.must("token.revoke", &apppb.RevokeToken{Id: kept.GetId()})
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a revoked token's stream went on")
 	}
 }
 

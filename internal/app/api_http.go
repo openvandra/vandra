@@ -33,12 +33,14 @@ const (
 // the Network, each with a personal access token:
 //
 //	POST /api/<method>      the method's request as JSON, its response as JSON
+//	GET  /api/events        the events feed, as JSON or text/event-stream
 //
 // It answers only over TLS or from this machine: a bearer token never
 // crosses a network in the clear. It sends no CORS headers, so no web
 // page of another origin reads its answers.
 func (a *App) APIHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/events", a.withToken(a.serveEvents))
 	mux.HandleFunc("POST /api/{method}", a.withToken(a.serveCall))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "not_found", "no such route")

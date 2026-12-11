@@ -1,0 +1,220 @@
+package app
+
+import (
+	"context"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+const (
+	defaultEventBatch = 100
+	maxEventBatch     = 500
+	eventHeartbeat    = 15 * time.Second
+	// maxEventStream is how long one stream lasts; its reader resumes with
+	// Last-Event-ID.
+	maxEventStream = time.Hour
+)
+
+// serveEvents answers token t the events its scope reaches, from the
+// cursor it gives (query cursor, or Last-Event-ID), or from the feed's
+// start: as a JSON batch,
+//
+//	{"events": [...], "cursor": "...", "reset": false, "missed": 0}
+//
+// or, to a caller that accepts text/event-stream, as a stream of
+//
+//	id: <cursor>
+//	event: <type>
+//	data: <the event as JSON>
+//
+// with a comment line each 15 seconds while nothing happens, and an
+// event "reset" when the cursor named another feed or entries past it
+// were dropped: what the caller holds may then miss some.
+func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
+	call := &apppb.TokenCall{Method: eventsFeed, Address: r.RemoteAddr}
+	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
+	from := r.URL.Query().Get("cursor")
+	if id := r.Header.Get("Last-Event-ID"); id != "" {
+		from = id
+	}
+	var at *state.FeedCursor
+	if from != "" {
+		c, ok := parseFeedCursor(from)
+		if !ok {
+			call.Outcome = "invalid"
+			apiError(w, http.StatusBadRequest, "invalid", "cursor is not one the API gave")
+			return
+		}
+		at = &c
+	}
+	stream := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	done, ok := a.tokenCalls.begin(t.GetId(), stream, cancel)
+	if !ok {
+		call.Outcome = "busy"
+		apiError(w, http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
+		return
+	}
+	defer done()
+	call.Outcome = "ok"
+	if !stream {
+		a.eventBatch(ctx, w, r, t, at)
+		return
+	}
+	a.eventStream(ctx, w, t, at)
+}
+
+func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Request, t *apppb.Token, at *state.FeedCursor) {
+	limit := defaultEventBatch
+	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 {
+		limit = min(l, maxEventBatch)
+	}
+	b, err := a.srv.ReadFeed(ctx, eventsFeed, at, limit)
+	if err != nil {
+		status, code, msg := apiFailure(err)
+		apiError(w, status, code, msg)
+		return
+	}
+	var events []string
+	for _, entry := range b.Entries {
+		if e, ok := a.eventFor(t, entry); ok {
+			events = append(events, e.json)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprintf(w, `{"events":[%s],"cursor":%q,"reset":%t,"missed":%d}`,
+		strings.Join(events, ","), feedCursorString(b.Cursor), b.Reset, b.Missed)
+}
+
+func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.Token, at *state.FeedCursor) {
+	ctx, cancel := context.WithTimeout(ctx, maxEventStream)
+	defer cancel()
+	sub, err := a.srv.SubscribeFeed(ctx, eventsFeed, at)
+	if err != nil {
+		status, code, msg := apiFailure(err)
+		apiError(w, status, code, msg)
+		return
+	}
+	defer func() { _ = sub.Close() }()
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	_ = rc.Flush()
+	batches := make(chan state.FeedBatch)
+	go func() {
+		defer close(batches)
+		for {
+			b, err := sub.Next(ctx)
+			if err != nil {
+				return
+			}
+			select {
+			case batches <- b:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	beat := time.NewTicker(eventHeartbeat)
+	defer beat.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-beat.C:
+			// A token revoked ends its streams at once (tokenCalls); one
+			// that expires, by the next beat.
+			if _, live := a.keptToken(ctx, t.GetId()); !live {
+				return
+			}
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
+				return
+			}
+		case b, ok := <-batches:
+			if !ok {
+				return
+			}
+			if err := a.writeEvents(w, t, b); err != nil || rc.Flush() != nil {
+				return
+			}
+		}
+	}
+}
+
+func (a *App) writeEvents(w http.ResponseWriter, t *apppb.Token, b state.FeedBatch) error {
+	if b.Reset || b.Missed > 0 {
+		if _, err := fmt.Fprintf(w, "event: reset\ndata: {\"missed\":%d}\n\n", b.Missed); err != nil {
+			return err
+		}
+	}
+	for _, entry := range b.Entries {
+		e, ok := a.eventFor(t, entry)
+		if !ok {
+			continue
+		}
+		// Each event's id is the place just past it, so a reader cut off
+		// mid-batch resumes from there.
+		cursor := feedCursorString(state.FeedCursor{Epoch: b.Cursor.Epoch, Seq: entry.Seq})
+		if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", cursor, e.typ, e.json); err != nil {
+			return err
+		}
+	}
+	// Entries the scope withheld move the place on too.
+	_, err := fmt.Fprintf(w, "id: %s\n\n", feedCursorString(b.Cursor))
+	return err
+}
+
+// eventFor is entry as JSON for token t, if t's scope reaches it: an
+// event of a session in it, or, for a token of the Node or the Network,
+// of its agents and the Node; never of its devices and pairings.
+func (a *App) eventFor(t *apppb.Token, entry state.FeedEntry) (tokenEvent, bool) {
+	e, err := eventOf(entry)
+	if err != nil || !eventInScope(t.GetScope(), e) {
+		return tokenEvent{}, false
+	}
+	b, err := protojson.Marshal(e)
+	if err != nil {
+		return tokenEvent{}, false
+	}
+	return tokenEvent{typ: e.GetType(), json: string(b)}, true
+}
+
+type tokenEvent struct{ typ, json string }
+
+func eventInScope(scope *apppb.TokenScope, e *apppb.Event) bool {
+	if strings.HasPrefix(e.GetType(), "device.") || strings.HasPrefix(e.GetType(), "pairing.") {
+		return false
+	}
+	switch k := scope.GetKind().(type) {
+	case *apppb.TokenScope_Session:
+		return e.GetSession() == k.Session
+	case *apppb.TokenScope_Project:
+		return e.GetSession() != "" && e.GetProject() != "" && within(k.Project, e.GetProject())
+	}
+	return true
+}
+
+// feedCursorString is c as the API gives it: the feed's epoch and a
+// place in it.
+func feedCursorString(c state.FeedCursor) string {
+	return hex.EncodeToString(c.Epoch[:]) + "." + strconv.FormatUint(c.Seq, 10)
+}
+
+func parseFeedCursor(s string) (state.FeedCursor, bool) {
+	epoch, seq, ok := strings.Cut(s, ".")
+	e, err := hex.DecodeString(epoch)
+	n, err2 := strconv.ParseUint(seq, 10, 64)
+	if !ok || err != nil || err2 != nil || len(e) != 16 {
+		return state.FeedCursor{}, false
+	}
+	return state.FeedCursor{Epoch: [16]byte(e), Seq: n}, true
+}
