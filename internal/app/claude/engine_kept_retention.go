@@ -40,6 +40,7 @@ func (a *Agent) loadKept() error {
 	}
 	a.keptRoot = root
 	a.kept = map[string]*keptRun{}
+	a.keptRefs = map[string]int{}
 	_ = os.RemoveAll(filepath.Join(a.keptRoot, "retry-replay"))
 	entries, _ := os.ReadDir(filepath.Join(a.keptRoot, "kept"))
 	for _, e := range entries {
@@ -65,7 +66,10 @@ func (a *Agent) scheduleKept() {
 		a.bridgeRuns().Drop("expired", func(r *run) bool {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			return r.kept != nil && time.Since(r.kept.Used) > keptTTL
+			if r.kept != nil {
+				return time.Since(r.kept.Used) > keptTTL
+			}
+			return r.forked && !r.used.IsZero() && time.Since(r.used) > keptTTL
 		})
 		a.trimKept()
 		a.mu.Lock()
@@ -76,7 +80,29 @@ func (a *Agent) scheduleKept() {
 	})
 }
 
-func (a *Agent) removeKept(k *keptRun) { a.keptStore().remove(k.ID); delete(a.kept, k.ID) }
+func (a *Agent) removeKept(k *keptRun) {
+	delete(a.kept, k.ID)
+	if a.keptRefs[k.ID] == 0 {
+		a.keptStore().remove(k.ID)
+	}
+}
+
+func (a *Agent) releaseKeptRef(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.releaseKeptRefLocked(id)
+}
+
+func (a *Agent) releaseKeptRefLocked(id string) {
+	if a.keptRefs[id] > 1 {
+		a.keptRefs[id]--
+		return
+	}
+	delete(a.keptRefs, id)
+	if a.kept[id] == nil {
+		a.keptStore().remove(id)
+	}
+}
 
 func (a *Agent) sweepKept(now time.Time) {
 	a.trimRetries(now)
@@ -84,7 +110,7 @@ func (a *Agent) sweepKept(now time.Time) {
 	var bytes int64
 	for _, k := range a.kept {
 		bytes += a.keptStore().size(k.ID)
-		if k.active {
+		if k.active || a.keptRefs[k.ID] > 0 {
 			continue
 		}
 		if now.Sub(k.Used) > keptTTL {

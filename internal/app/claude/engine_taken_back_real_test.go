@@ -3,8 +3,11 @@
 package claude
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -62,4 +65,132 @@ func TestRealEngineTakesARunBackToBeforeAnAnswerNotKept(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A forked side query (such as an auto-mode classifier check or /btw) arriving
+// while the main run is parked waiting on a tool call or actively answering
+// must fork non-destructively in the same working folder: the side query gets
+// the warm cached prefix AND the live main run stays intact for its tool
+// result instead of being killed and rebuilt from history.
+func TestRealEngineSideForkPreservesLiveToolWaitAndCache(t *testing.T) {
+	busyStarted, busyRelease := make(chan struct{}), make(chan struct{})
+	model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
+		last := r.LastUserText()
+		if strings.Contains(last, "busy main turn") {
+			close(busyStarted)
+			<-busyRelease
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("main done")}}
+		}
+		if strings.Contains(last, "side check") {
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("approve")}}
+		}
+		if len(r.ToolResults()) == 0 && strings.Contains(last, "run the tool") {
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{
+				fakemodel.Thinking("plan"),
+				fakemodel.Text("calling"),
+				fakemodel.ToolUse("toolu_01", "echo", map[string]any{"say": "hi"}),
+			}}
+		}
+		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Thinking("thought"), fakemodel.Text("ok")}}
+	})
+	a := nativeRealEngine(t, model.URL())
+	turn := &apppb.BridgeTurn{
+		Conversation: "side-fork",
+		System:       "BRIDGE_SYSTEM",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        []*apppb.BridgeItem{user("SIDE_FORK first\n" + strings.Repeat("synthetic history content. ", 400))},
+	}
+	nativeServe(t, a, callerA, turn)
+	session := func() string {
+		var b nativeBinding
+		if turn.Native == nil || json.Unmarshal(turn.Native.Binding, &b) != nil {
+			t.Fatal("no checkpoint")
+		}
+		return b.ID
+	}
+	first := session()
+
+	// Turn 2 parks the live run waiting on toolu_01.
+	prefixBeforeTool := append([]*apppb.BridgeItem{}, turn.Items...)
+	prefixBeforeTool = append(prefixBeforeTool, thinking("thought", "sig"), assistant("ok"))
+	turn.Items = append(append([]*apppb.BridgeItem{}, prefixBeforeTool...), user("run the tool"))
+	called := nativeServe(t, a, callerA, turn)
+	if len(called.calls) != 1 {
+		t.Fatalf("expected 1 tool call, got %v", called.calls)
+	}
+	readsBeforeFork := modelReads(t, model, "SIDE_FORK")
+	beforeFork := readsBeforeFork[len(readsBeforeFork)-1]
+
+	// Side query (e.g. auto-mode classifier) forks from before the tool call
+	// while the live run is parked waiting on toolu_01.
+	sideTurn := &apppb.BridgeTurn{
+		Conversation: "side-fork",
+		System:       "BRIDGE_SYSTEM",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        append(append([]*apppb.BridgeItem{}, prefixBeforeTool...), user("side check: safe?")),
+	}
+	if got := serveAs(t, a, callerA, sideTurn); got.text != "approve" {
+		t.Fatalf("side fork answer: %+v", got)
+	}
+	readsAfterSide := modelReads(t, model, "SIDE_FORK")
+	sideRead := readsAfterSide[len(readsAfterSide)-1]
+	assertCachedPrefix(t, beforeFork, sideRead, len(beforeFork.messages)-1)
+
+	// Main run must still be alive on its original kept session for the tool result.
+	turn.Items = append(turn.Items, thinking("plan", "sig"), assistant("calling"), call(called.calls[0]), result(called.calls[0].Id, "echoed"))
+	if got := nativeServe(t, a, callerA, turn); got.text != "ok" {
+		t.Fatalf("main tool continuation: %+v", got)
+	}
+	if session() != first {
+		t.Fatalf("live tool-waiting run was killed by side fork (session changed from %s to %s)", first, session())
+	}
+	readsAfterTool := modelReads(t, model, "SIDE_FORK")
+	afterTool := readsAfterTool[len(readsAfterTool)-1]
+	assertCachedPrefix(t, beforeFork, afterTool, len(beforeFork.messages))
+
+	// Now start a busy main turn and send a concurrent side fork while it is answering.
+	prefixBeforeBusy := append(append([]*apppb.BridgeItem{}, turn.Items...), thinking("thought", "sig"), assistant("ok"))
+	busyTurn := &apppb.BridgeTurn{
+		Conversation: "side-fork",
+		System:       "BRIDGE_SYSTEM",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Native:       turn.Native,
+		Items:        append(append([]*apppb.BridgeItem{}, prefixBeforeBusy...), user("busy main turn")),
+	}
+	busyDone := make(chan error, 1)
+	go func() {
+		busyDone <- a.Serve(context.Background(), callerA, nil, busyTurn, func(*apppb.BridgeEvent) error { return nil })
+	}()
+	select {
+	case <-busyStarted:
+	case <-time.After(5 * time.Second):
+		close(busyRelease)
+		t.Fatal("busy turn did not reach model")
+	}
+
+	concurrentSide := &apppb.BridgeTurn{
+		Conversation: "side-fork",
+		System:       "BRIDGE_SYSTEM",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        append(append([]*apppb.BridgeItem{}, prefixBeforeBusy...), user("side check while busy")),
+	}
+	if got := serveAs(t, a, callerA, concurrentSide); got.text != "approve" {
+		close(busyRelease)
+		t.Fatalf("concurrent side fork answer: %+v", got)
+	}
+	close(busyRelease)
+	if err := <-busyDone; err != nil {
+		t.Fatalf("busy turn failed: %v", err)
+	}
+	readsAfterBusy := modelReads(t, model, "SIDE_FORK")
+	concurrentSideRead := readsAfterBusy[len(readsAfterBusy)-1]
+	// Both busyTurn and concurrentSide share the full prefix through afterTool.
+	assertCachedPrefix(t, afterTool, concurrentSideRead, len(afterTool.messages))
+
+	a.Close()
+	assertNoNativeFiles(t, a)
 }

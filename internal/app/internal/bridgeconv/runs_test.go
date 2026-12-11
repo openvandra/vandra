@@ -165,3 +165,54 @@ func TestFollowReasonKeepsUserSteeringSeparateFromToolAnswers(t *testing.T) {
 		t.Fatalf("folded images = %d, want 1", len(in.Answers["call_1"].Images))
 	}
 }
+
+type rankedRun struct {
+	Conversation
+	evictFirst bool
+	closed     bool
+}
+
+func (r *rankedRun) Conv() *Conversation { return &r.Conversation }
+func (r *rankedRun) Alive() bool         { return !r.closed }
+func (r *rankedRun) Close()              { r.closed = true }
+func (r *rankedRun) EvictFirst() bool    { return r.evictFirst }
+
+func TestEvictionPrefersOneShotAndSideForksOverMultiTurnAndToolWaits(t *testing.T) {
+	ctx := context.Background()
+	runs := &Runs[*rankedRun]{Max: 3}
+	fits := func(*rankedRun) bool { return true }
+	u := func(s string) *apppb.BridgeItem { return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}} }
+	said := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: "ok"}}
+
+	claim := func(group string, items []*apppb.BridgeItem, emitted []string, stop apppb.BridgeStopReason, ef bool) *rankedRun {
+		turn := &apppb.BridgeTurn{Items: items}
+		r, _, err := runs.Claim(ctx, group, "s", turn, fits, func(context.Context) (*rankedRun, Input, error) {
+			r := &rankedRun{evictFirst: ef}
+			r.Resume(turn)
+			return r, Input{}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Served(turn, emitted, stop)
+		runs.Release(r, true)
+		return r
+	}
+
+	// Fill pool with: oldest multi-turn idle, older tool-waiting, newest one-shot single-turn.
+	multi := claim("g-multi", []*apppb.BridgeItem{u("t1"), said, u("t2")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	waiting := claim("g-wait", []*apppb.BridgeItem{u("w1")}, []string{"call_1"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL, false)
+	oneShot := claim("g-oneshot", []*apppb.BridgeItem{u("check")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+
+	// A new run must evict the newer one-shot run, leaving multi-turn and tool-waiting intact.
+	sideFork := claim("g-fork", []*apppb.BridgeItem{u("t1"), said, u("fork")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, true)
+	if !oneShot.closed || multi.closed || waiting.closed {
+		t.Fatalf("eviction picked wrong run: oneShot=%v multi=%v waiting=%v", oneShot.closed, multi.closed, waiting.closed)
+	}
+
+	// Next new run must evict the EvictFirst side fork before the older multi-turn or tool-waiting run.
+	claim("g-another", []*apppb.BridgeItem{u("other")}, nil, apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, false)
+	if !sideFork.closed || multi.closed || waiting.closed {
+		t.Fatalf("side fork not evicted first: sideFork=%v multi=%v waiting=%v", sideFork.closed, multi.closed, waiting.closed)
+	}
+}

@@ -114,6 +114,7 @@ type Agent struct {
 	// engineSwept says what runs of an earlier process left is gone.
 	engineSwept   bool
 	kept          map[string]*keptRun
+	keptRefs      map[string]int
 	keptTimer     *time.Timer
 	keptRoot      string
 	nativeKey     []byte

@@ -95,6 +95,8 @@ type Conversation struct {
 	// seen are the prefixes of the requester's own items it was given
 	// last: a turn that does not follow says where it diverged.
 	seen []uint64
+	// singleTurn marks a run whose last served turn had no prior history.
+	singleTurn bool
 }
 
 // State is a Conversation as an engine keeps it beside the session it
@@ -116,6 +118,10 @@ func Restore(s State) Conversation {
 
 // Pending are the calls of the last answer still to be answered.
 func (c *Conversation) Pending() []string { return c.pending }
+
+// SingleTurn reports whether c has only answered an opening turn with no
+// prior history and no pending tool calls, such as a one-shot helper query.
+func (c *Conversation) SingleTurn() bool { return c.singleTurn && len(c.pending) == 0 }
 
 func said(it *apppb.BridgeItem) bool {
 	switch it.GetKind().(type) {
@@ -446,8 +452,10 @@ func Digest(items []*apppb.BridgeItem) string { return ownDigest(items) }
 
 // Served records turn as answered, with the calls emitted, up to stop.
 func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop apppb.BridgeStopReason) {
+	history, _ := split(turn.GetItems())
 	c.digest = ownDigest(turn.GetItems())
 	c.seen = prefixes(turn.GetItems())
+	c.singleTurn = len(history) == 0
 	c.failed, c.given = "", 0
 	c.calls = append(c.calls, emitted...)
 	c.pending = nil

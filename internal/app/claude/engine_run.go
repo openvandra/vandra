@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
@@ -58,6 +59,13 @@ type run struct {
 	// origin is where it started from, as its start is logged.
 	points []point
 	origin string
+	// forked marks a non-destructive side fork sharing a kept run's folder;
+	// served counts completed turns on this run so one-shot forks yield
+	// their pool slot first unless continued as a real conversation.
+	// used tracks last activity for idle side-fork expiry under Agent.mu.
+	forked bool
+	served int
+	used   time.Time
 	// failure is why its last request failed, as the log says.
 	failure bridge.Cause
 }
@@ -154,6 +162,7 @@ func (r *run) Conv() *bridgeconv.Conversation { return &r.conv }
 func (r *run) Origin() string                 { return r.origin }
 func (r *run) Alive() bool                    { return r.p != nil && r.p.alive() }
 func (r *run) Close()                         { r.close() }
+func (r *run) EvictFirst() bool               { return r.forked && r.served <= 1 && len(r.conv.Pending()) == 0 }
 
 func (r *run) close() {
 	r.closeOnce.Do(func() {

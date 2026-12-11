@@ -61,6 +61,12 @@ type Run interface {
 	Close()
 }
 
+// evictFirst may be implemented by a run whose idle process should yield its
+// pool slot before multi-turn conversations (such as a one-shot side fork).
+type evictFirst interface {
+	EvictFirst() bool
+}
+
 // Runs keeps an engine's runs, at most Max of them: past that, the least
 // recently used makes room. A run is not ended for being idle; one ended
 // is the engine's to resume where it can.
@@ -227,17 +233,29 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 		}
 	}
 	if len(t.runs) >= t.Max {
-		// The least recently used makes room; one between turns first, as
-		// it ends without losing its place, where one waiting on calls
-		// does not.
+		// Evict least recently used in three tiers so one-shot utility calls
+		// and side forks never displace multi-turn conversations or live tool
+		// waits: (0) idle one-shot/side-fork runs, (1) idle multi-turn runs
+		// between turns, (2) runs waiting on tool calls.
 		oldest := -1
-		waits := func(h *held[R]) bool { return len(h.run.Conv().Pending()) != 0 }
+		rank := func(h *held[R]) int {
+			if len(h.run.Conv().Pending()) != 0 {
+				return 2
+			}
+			if ef, ok := any(h.run).(evictFirst); ok && ef.EvictFirst() {
+				return 0
+			}
+			if h.run.Conv().SingleTurn() {
+				return 0
+			}
+			return 1
+		}
 		for i, h := range t.runs {
 			if !h.started || h.busy {
 				continue
 			}
-			if oldest < 0 || waits(t.runs[oldest]) && !waits(h) ||
-				waits(t.runs[oldest]) == waits(h) && h.used.Before(t.runs[oldest].used) {
+			if oldest < 0 || rank(h) < rank(t.runs[oldest]) ||
+				rank(h) == rank(t.runs[oldest]) && h.used.Before(t.runs[oldest].used) {
 				oldest = i
 			}
 		}
@@ -379,6 +397,19 @@ func (t *Runs[R]) Take(group, reason string, pick func(r R, id string) bool) (ok
 	t.mu.Unlock()
 	t.end(drop, true)
 	return len(drop) != 0
+}
+
+// Peek visits every started run of group (including busy ones) without ending
+// any, stopping once visit returns true. visit runs with the runs held.
+func (t *Runs[R]) Peek(group string, visit func(r R, id string, busy bool) bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, h := range t.runs {
+		if h.group == group && h.started && visit(h.run, h.id, h.busy) {
+			return true
+		}
+	}
+	return false
 }
 
 // Retry lets r go after a request whose answer failed with r intact, its

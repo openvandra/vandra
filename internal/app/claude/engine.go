@@ -187,6 +187,7 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
+	r.served++
 	if err := a.exportNative(r, turn.GetNative(), stop, send); err != nil {
 		return err
 	}

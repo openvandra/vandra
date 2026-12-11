@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -24,27 +25,30 @@ const goOn = "Continue from the tool results above."
 // conversation so far, in the key's folder, as the key's session or, beside
 // a run alive in it, a session of its own.
 func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string) (*run, bridgeconv.Input, error) {
-	return a.launchRun(ctx, p, turn, model, key, settings, nil)
+	return a.launchRun(ctx, p, turn, model, key, settings, nil, nil)
 }
 
-func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun) (*run, bridgeconv.Input, error) {
-	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept}
+func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun, fork *sideFork) (*run, bridgeconv.Input, error) {
+	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept, forked: fork != nil}
 	r.retryOwner = a
 	r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
+	if fork != nil {
+		r.cleanup = func() { a.releaseKeptRef(fork.keptID) }
+	}
 	fail := func(err error) (*run, bridgeconv.Input, error) {
 		r.close()
 		return nil, bridgeconv.Input{}, err
 	}
 	history, input, ok := r.conv.Resume(turn)
 	if !ok {
-		return nil, input, &bridgeconv.Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, Msg: "the conversation does not end on a message or on the results of its last calls"}
+		return fail(&bridgeconv.Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, Msg: "the conversation does not end on a message or on the results of its last calls"})
 	}
 	if err := bridgeconv.Fits(bridgeconv.EstimateItems(turn.GetItems()), a.windows.Of(model)); err != nil {
-		return nil, input, err
+		return fail(err)
 	}
 	root, err := engineRoot(a.Engine)
 	if err != nil {
-		return nil, input, err
+		return fail(err)
 	}
 	a.mu.Lock()
 	a.sweepEngine(root)
@@ -61,33 +65,45 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	r.work = filepath.Join(workRoot, key)
 	r.project = filepath.Join(a.Projects, projectFolder(r.work))
 	var holdErr error
-	if kept != nil {
+	switch {
+	case fork != nil:
+		a.holdFork(r, fork)
+	case kept != nil:
 		holdErr = a.holdKept(r)
-	} else {
+	default:
 		holdErr = a.holdWork(r, root, key, bridgeconv.Digest(history))
 	}
 	if holdErr != nil {
 		return fail(holdErr)
 	}
 	resumed := len(history) != 0
-	native := kept != nil && kept.Ready
+	native := (kept != nil && kept.Ready) || fork != nil
 	r.origin = "new"
 	if resumed {
 		r.origin = "history"
 	}
 	if native {
-		r.origin = "checkpoint"
-		if kept.data != nil {
-			r.origin = "taken_back"
+		var state bridgeconv.State
+		var data []byte
+		if fork != nil {
+			r.origin = "forked"
+			state = fork.state
+			data = bytes.ReplaceAll(fork.data, []byte(`"sessionId":"`+fork.keptID+`"`), []byte(`"sessionId":"`+r.claude+`"`))
+		} else {
+			r.origin = "checkpoint"
+			if kept.data != nil {
+				r.origin = "taken_back"
+			}
+			state = kept.State
+			data = turn.GetNative().GetData()
+			if kept.data != nil {
+				data = kept.data
+			}
 		}
-		r.conv = bridgeconv.Restore(kept.State)
+		r.conv = bridgeconv.Restore(state)
 		input, ok = r.conv.Follows(turn)
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
-		}
-		data := turn.GetNative().GetData()
-		if kept.data != nil {
-			data = kept.data
 		}
 		if input.Answers != nil {
 			// Waiting on calls a process now ended made: their results

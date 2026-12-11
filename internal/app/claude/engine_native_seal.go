@@ -211,10 +211,13 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 	}
 	a.mu.Lock()
 	k := r.kept
-	k.State, k.Settings, k.Used = r.conv.State(), r.settings, time.Now()
-	k.Ready = checkpointStop(stop, k.State.Pending)
+	state := r.conv.State()
+	settings := r.settings
+	k.State, k.Settings, k.Used = state, settings, time.Now()
+	k.Ready = checkpointStop(stop, state.Pending)
+	ready, account := k.Ready, k.Account
 	a.mu.Unlock()
-	if !k.Ready || k.Account == "" || len(k.State.Pending) == 0 && r.assistantUUID == "" {
+	if !ready || account == "" || len(state.Pending) == 0 && r.assistantUUID == "" {
 		return nil
 	}
 	path := filepath.Join(r.project, r.claude+".jsonl")
@@ -233,11 +236,13 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 		} else if !os.IsNotExist(err) {
 			return nil
 		}
-		if err == nil && r.recorded(data, k.State.Pending) {
+		if err == nil && r.recorded(data, state.Pending) {
+			a.mu.Lock()
 			if len(r.points) == maxPoints {
 				r.points = slices.Delete(r.points, 0, 1)
 			}
-			r.points = append(r.points, point{state: k.State, size: len(data)})
+			r.points = append(r.points, point{state: state, settings: settings, size: len(data)})
+			a.mu.Unlock()
 			break
 		}
 		if time.Now().After(deadline) {
