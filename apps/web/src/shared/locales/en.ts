@@ -1168,6 +1168,8 @@ export const en = {
   "lan.addresses": "Local network addresses",
   "lan.failed": "Not done: {error}",
   "lan.fixed": "Set when the Node started; it cannot be changed here.",
+  "lan.api": "Answer the API over plain HTTP",
+  "lan.apiWarning": "Tokens then travel unencrypted on the local network.",
   "pairing.device": "A device asks to pair",
   "pairing.deviceNamed": "A device asks to pair: {name}",
   "pairing.node": "A Node asks to join",

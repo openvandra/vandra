@@ -1169,6 +1169,8 @@ export const ko = {
   "lan.addresses": "로컬 네트워크 주소",
   "lan.failed": "처리하지 못했습니다: {error}",
   "lan.fixed": "Node 를 시작할 때 지정된 설정이라 여기서 변경할 수 없습니다.",
+  "lan.api": "평문 HTTP로 API 응답",
+  "lan.apiWarning": "토큰이 로컬 네트워크에서 암호화되지 않은 채 전송됩니다.",
   "pairing.device": "기기가 페어링을 요청합니다",
   "pairing.deviceNamed": "기기가 페어링을 요청합니다: {name}",
   "pairing.node": "Node 가 참여를 요청합니다",

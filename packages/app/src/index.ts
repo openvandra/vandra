@@ -385,6 +385,12 @@ export async function setLan(client: Pick<Remote, "command">, enabled: boolean):
   return command(client, API.nodeSetLan, { enabled });
 }
 
+// setLanApi lets the API answer plain HTTP from the local network, or
+// stops it.
+export async function setLanApi(client: Pick<Remote, "command">, enabled: boolean): Promise<Lan> {
+  return command(client, API.nodeSetLanApi, { enabled });
+}
+
 // setPassword sets the Node's password, which lets a browser on its network
 // in at once, or with "" takes it away.
 export async function setPassword(

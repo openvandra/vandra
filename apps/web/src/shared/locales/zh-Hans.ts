@@ -1146,6 +1146,8 @@ export const zhHans = {
   "lan.addresses": "本地网络地址",
   "lan.failed": "未成功：{error}",
   "lan.fixed": "在 Node 启动时设置，此处无法更改。",
+  "lan.api": "通过明文 HTTP 提供 API",
+  "lan.apiWarning": "令牌将在本地网络上以未加密方式传输。",
   "pairing.device": "有设备请求配对",
   "pairing.deviceNamed": "有设备请求配对：{name}",
   "pairing.node": "有 Node 请求加入",

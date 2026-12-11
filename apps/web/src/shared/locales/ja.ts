@@ -1183,6 +1183,8 @@ export const ja = {
   "lan.addresses": "ローカルネットワークのアドレス",
   "lan.failed": "完了できませんでした：{error}",
   "lan.fixed": "Node の起動時に設定されました。ここでは変更できません。",
+  "lan.api": "API を平文 HTTP で応答",
+  "lan.apiWarning": "トークンはローカルネットワーク上を暗号化されずに流れます。",
   "pairing.device": "デバイスのペアリングリクエストがあります",
   "pairing.deviceNamed": "デバイスのペアリングリクエストがあります：{name}",
   "pairing.node": "Node のネットワーク参加リクエストがあります",

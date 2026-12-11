@@ -1,10 +1,17 @@
 import type { Remote } from "@bowl42/keywire/state";
-import { decodeLan, LAN, setLan } from "@vandra/app";
+import { decodeLan, LAN, setLan, setLanApi } from "@vandra/app";
 import { useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { CopyButton } from "@/components/copy-button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Item, ItemActions, ItemContent, ItemGroup, ItemLink } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -28,28 +35,48 @@ export function LanPage({
   const lan = row && decodeLan(row.data);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const fixed = lan?.fixed ?? false;
-  const change = async (enabled: boolean) => {
-    if (busy || fixed) return;
+  const change = async (set: typeof setLan, enabled: boolean) => {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await setLan(client, enabled);
+      await set(client, enabled);
     } catch (e) {
       setError(t("lan.failed", { error: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(false);
     }
   };
+  // toggle is a setting's switch; one fixed when the Node started says so.
   const toggle = (
-    <Switch
-      id="lan-enabled"
-      aria-label={t("lan.title")}
-      checked={lan?.enabled ?? false}
-      disabled={busy || fixed}
-      onCheckedChange={(checked) => void change(checked)}
-    />
-  );
+    id: string,
+    label: string,
+    checked: boolean,
+    fixed: boolean,
+    set: typeof setLan,
+  ) => {
+    const control = (
+      <Switch
+        id={id}
+        aria-label={label}
+        checked={checked}
+        disabled={busy || fixed}
+        onCheckedChange={(on) => void change(set, on)}
+      />
+    );
+    return (
+      <div className="flex">
+        {fixed ? (
+          <Tooltip>
+            <TooltipTrigger render={<span className="inline-flex" />}>{control}</TooltipTrigger>
+            <TooltipContent>{t("lan.fixed")}</TooltipContent>
+          </Tooltip>
+        ) : (
+          control
+        )}
+      </div>
+    );
+  };
   return (
     <>
       <AgentAppHeader />
@@ -61,18 +88,26 @@ export function LanPage({
             <FieldGroup>
               <Field orientation="responsive">
                 <FieldLabel htmlFor="lan-enabled">{t("lan.title")}</FieldLabel>
-                <div className="flex">
-                  {fixed ? (
-                    <Tooltip>
-                      <TooltipTrigger render={<span className="inline-flex" />}>
-                        {toggle}
-                      </TooltipTrigger>
-                      <TooltipContent>{t("lan.fixed")}</TooltipContent>
-                    </Tooltip>
-                  ) : (
-                    toggle
-                  )}
-                </div>
+                {toggle(
+                  "lan-enabled",
+                  t("lan.title"),
+                  lan?.enabled ?? false,
+                  lan?.fixed ?? false,
+                  setLan,
+                )}
+              </Field>
+              <Field orientation="responsive">
+                <FieldContent>
+                  <FieldLabel htmlFor="lan-api">{t("lan.api")}</FieldLabel>
+                  <FieldDescription>{t("lan.apiWarning")}</FieldDescription>
+                </FieldContent>
+                {toggle(
+                  "lan-api",
+                  t("lan.api"),
+                  lan?.api ?? false,
+                  lan?.apiFixed ?? false,
+                  setLanApi,
+                )}
               </Field>
             </FieldGroup>
             <ItemGroup id="lan-urls" aria-label={t("lan.addresses")}>
