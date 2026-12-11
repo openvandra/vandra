@@ -17,8 +17,16 @@ import (
 var maxKept = int64(protocolMaxBlob)
 
 // Limits are the State's bounds the App needs past their defaults: blobs
-// as large as the protocol carries, for the files agents show.
-func Limits() state.Limits { return state.Limits{MaxBlob: uint64(maxKept)} }
+// as large as the protocol carries, for the files agents show; and
+// unlocked commands enough for the calls tokens make at other Nodes,
+// which are made here as such (token.call), a follow among them held up
+// to a minute, beside this Node's own.
+func Limits() state.Limits {
+	return state.Limits{MaxBlob: uint64(maxKept), UnlockedCommanding: maxUnlockedCommands}
+}
+
+// maxUnlockedCommands bounds the unlocked commands in flight at once.
+const maxUnlockedCommands = 128
 
 // show keeps the file at path for clients to read, returning the blob
 // name the upload is kept under and its size: a copy, if it takes no more
