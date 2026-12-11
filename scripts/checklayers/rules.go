@@ -40,6 +40,14 @@ func goImportAllowed(from, to string) bool {
 	if f == "app" && (t == "exit" || t == "bridge" || t == "router" || t == "apppb") {
 		return to == facade(t)
 	}
+	// mcp is a leaf, of the standard library alone: what serves tools
+	// over MCP, for the app's /mcp and apiclient's vandra mcp.
+	if f == "mcp" {
+		return false
+	}
+	if t == "mcp" && (f == "app" || f == "apiclient") {
+		return to == facade(t)
+	}
 	switch f {
 	case "cmd", "scripts", "test":
 		return true
