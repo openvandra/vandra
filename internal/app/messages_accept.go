@@ -14,8 +14,9 @@ import (
 const (
 	// maxMessageText bounds what one message says.
 	maxMessageText = 64 << 10
-	// maxHops bounds a chain of asks, each asking the next.
-	maxHops = 8
+	// maxHops only stops sessions that set each other off without end:
+	// no conversation of sessions reaches it, at most maxSends a minute.
+	maxHops = 10000
 )
 
 // accept takes d, which node sent, for a session of this Node: a reply

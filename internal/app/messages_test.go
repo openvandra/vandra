@@ -253,25 +253,31 @@ func TestGoingBackAndForthIsNoLongerAChain(t *testing.T) {
 	// Each late reply starts a turn of A that asks B again.
 	c.again.Store(&ask)
 	f.send(sidA, ask)
-	asks := func() int {
-		n := 0
+	asks := func() []*apppb.Message {
+		var out []*apppb.Message
 		for _, m := range f.messages() {
 			if m.GetKind() == apppb.MessageKind_MESSAGE_KIND_ASK {
-				n++
+				out = append(out, m)
 			}
 		}
-		return n
+		return out
 	}
-	for round := 1; round <= 2*maxHops; round++ {
+	const rounds = 4
+	for round := 1; round <= rounds; round++ {
 		// A has stopped waiting before B answers, so the reply starts a turn.
 		f.waitIdle(sidA)
 		c.hold <- struct{}{}
 		deadline := time.Now().Add(3 * time.Second)
-		for asks() <= round {
+		for len(asks()) <= round {
 			if time.Now().After(deadline) {
 				t.Fatalf("round %d: A said %q", round, f.said(sidA))
 			}
 			time.Sleep(time.Millisecond)
+		}
+	}
+	for _, m := range asks() {
+		if m.GetHops() != 1 {
+			t.Fatalf("an ask after %d rounds is %d hops along", rounds, m.GetHops())
 		}
 	}
 }
