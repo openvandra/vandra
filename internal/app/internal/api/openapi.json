@@ -1,0 +1,1808 @@
+{
+  "components": {
+    "responses": {
+      "Error": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Refused or failed."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "properties": {
+          "code": {
+            "description": "What went wrong, for a program: unauthenticated, forbidden, not_local, invalid, not_found, conflict, busy, too_large, timeout, unavailable, insecure, internal, or a method's own refusal.",
+            "type": "string"
+          },
+          "message": {
+            "description": "What went wrong, for a person.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "description": "A personal access token: vandra_ and 60 letters and digits.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "The API a Vandra Node serves to callers outside its Network, each with a personal access token a device of the Network made. A token reaches the methods its level reaches, on the sessions its scope reaches; /api/openapi.json lists those of the token that asks.",
+    "title": "Vandra Node API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/api.catalogue": {
+      "post": {
+        "description": "Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.",
+        "operationId": "api_catalogue",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A google.protobuf.FileDescriptorSet, in its JSON form.",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/events": {
+      "get": {
+        "description": "What happened on the Node: sessions, turns, requests and messages. Only the events of the sessions the token's scope reaches. With Accept: text/event-stream, a stream of them, each event's id the cursor past it.",
+        "operationId": "events",
+        "parameters": [
+          {
+            "description": "Where to read from: a cursor an earlier answer gave; the feed's start if none.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most this many events; 100 if none.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "As cursor, for a stream resumed.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cursor": {
+                      "description": "Where to read from next.",
+                      "type": "string"
+                    },
+                    "events": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actor": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "device": {
+                                "type": "string"
+                              },
+                              "node": {
+                                "type": "boolean"
+                              },
+                              "session": {
+                                "type": "string"
+                              },
+                              "token": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "agentUpdated": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "agent": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "AGENT_UPDATE_KIND_OPERATION",
+                                  "AGENT_UPDATE_KIND_VERSION",
+                                  "AGENT_UPDATE_KIND_SIGN_IN"
+                                ],
+                                "type": "string"
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "phase": {
+                                "enum": [
+                                  "AGENT_PHASE_WAITING",
+                                  "AGENT_PHASE_RUNNING",
+                                  "AGENT_PHASE_VERIFYING",
+                                  "AGENT_PHASE_SUCCEEDED",
+                                  "AGENT_PHASE_FAILED",
+                                  "AGENT_PHASE_CANCELED",
+                                  "AGENT_PHASE_INTERRUPTED"
+                                ],
+                                "type": "string"
+                              },
+                              "state": {
+                                "enum": [
+                                  "AGENT_STATE_READY",
+                                  "AGENT_STATE_SIGNED_OUT",
+                                  "AGENT_STATE_FAILED"
+                                ],
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "atMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "cause": {
+                            "type": "string"
+                          },
+                          "deviceRenamed": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "device": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "deviceRevoked": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "device": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "messageReceived": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "from": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "MESSAGE_KIND_MESSAGE",
+                                  "MESSAGE_KIND_ASK",
+                                  "MESSAGE_KIND_REPLY",
+                                  "MESSAGE_KIND_NOTICE"
+                                ],
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "steered": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "messageSettled": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "MESSAGE_KIND_MESSAGE",
+                                  "MESSAGE_KIND_ASK",
+                                  "MESSAGE_KIND_REPLY",
+                                  "MESSAGE_KIND_NOTICE"
+                                ],
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "MESSAGE_STATUS_QUEUED",
+                                  "MESSAGE_STATUS_DELIVERED",
+                                  "MESSAGE_STATUS_REPLIED",
+                                  "MESSAGE_STATUS_FAILED",
+                                  "MESSAGE_STATUS_REFUSED"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "nodeUpdated": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "NODE_UPDATE_KIND_UPDATE_AVAILABLE"
+                                ],
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "pairingAnswered": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "allow": {
+                                "type": "boolean"
+                              },
+                              "id": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "pairingRequested": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "node": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "project": {
+                            "type": "string"
+                          },
+                          "requestClosed": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "outcome": {
+                                "enum": [
+                                  "REQUEST_OUTCOME_ANSWERED",
+                                  "REQUEST_OUTCOME_WITHDRAWN"
+                                ],
+                                "type": "string"
+                              },
+                              "request": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "requestOpened": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "REQUEST_KIND_PERMISSION",
+                                  "REQUEST_KIND_QUESTIONS",
+                                  "REQUEST_KIND_START",
+                                  "REQUEST_KIND_SECRET"
+                                ],
+                                "type": "string"
+                              },
+                              "request": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "seq": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "session": {
+                            "type": "string"
+                          },
+                          "sessionArchived": {
+                            "additionalProperties": false,
+                            "properties": {},
+                            "type": "object"
+                          },
+                          "sessionCompacted": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "turn": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sessionCreated": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "agent": {
+                                "type": "string"
+                              },
+                              "parent": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sessionRewound": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rewinds": {
+                                "type": "integer"
+                              },
+                              "turn": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sessionStatus": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "background": {
+                                "type": "integer"
+                              },
+                              "changed": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "elsewhere": {
+                                "type": "boolean"
+                              },
+                              "quiet": {
+                                "type": "boolean"
+                              },
+                              "retry": {
+                                "type": "boolean"
+                              },
+                              "running": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sessionUnarchived": {
+                            "additionalProperties": false,
+                            "properties": {},
+                            "type": "object"
+                          },
+                          "sessionUpdated": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fields": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "turnEnded": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "continues": {
+                                "type": "boolean"
+                              },
+                              "error": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "TURN_END_COMPLETED",
+                                  "TURN_END_FAILED",
+                                  "TURN_END_CANCELLED",
+                                  "TURN_END_INTERRUPTED",
+                                  "TURN_END_LIMIT_REACHED"
+                                ],
+                                "type": "string"
+                              },
+                              "resetsAtMs": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "retryAtMs": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "turn": {
+                                "type": "string"
+                              },
+                              "usage": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cacheRead": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "cacheWrite": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "cost": {
+                                    "type": "number"
+                                  },
+                                  "input": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "models": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "output": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "requests": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "unpriced": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "turnStarted": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "messages": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "turn": {
+                                "type": "string"
+                              },
+                              "woken": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "missed": {
+                      "description": "Events dropped before they were read.",
+                      "type": "integer"
+                    },
+                    "reset": {
+                      "description": "The cursor named another life of the feed: events follow from its start.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The events."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads what happened on the Node.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/queue.edit": {
+      "post": {
+        "description": "Changes the text of a message waiting in a session's queue.",
+        "operationId": "queue_edit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "text may be empty if the message has attachments. The same text and queue size limits apply as when sending.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Changes the text of a message waiting in a session's queue.",
+        "x-vandra-level": "message"
+      }
+    },
+    "/api/queue.remove": {
+      "post": {
+        "description": "Takes a message back out of a session's queue, or with run sends it into the running turn now.",
+        "operationId": "queue_remove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "run": {
+                    "type": "boolean"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Takes a message back out of a session's queue, or with run sends it into the running turn now.",
+        "x-vandra-level": "message"
+      }
+    },
+    "/api/queue.reorder": {
+      "post": {
+        "description": "Sets the order of the messages waiting in a session's queue.",
+        "operationId": "queue_reorder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "ids": {
+                    "description": "ids is the full new order, at most 16 messages.",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Sets the order of the messages waiting in a session's queue.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/request.answer": {
+      "post": {
+        "description": "Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.",
+        "operationId": "request_answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "allow": {
+                    "type": "boolean"
+                  },
+                  "answers": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "choices": {
+                          "description": "choices are the labels picked.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "questionId": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "description": "text is an answer typed instead.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "optionId": {
+                    "type": "string"
+                  },
+                  "remember": {
+                    "type": "boolean"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agent": {
+                        "type": "string"
+                      },
+                      "child": {
+                        "description": "child keeps it under the session that asked for it.",
+                        "type": "boolean"
+                      },
+                      "cwd": {
+                        "type": "string"
+                      },
+                      "effort": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "node": {
+                        "description": "node is the Node it starts on, by id.",
+                        "type": "string"
+                      },
+                      "permission": {
+                        "type": "string"
+                      },
+                      "prompt": {
+                        "description": "prompt, in an answer, is what the new session is sent first as the user changed it; empty sends the agent's. It is never kept.",
+                        "type": "string"
+                      },
+                      "provider": {
+                        "description": "provider is the id of the provider it runs through, empty for the agent's own sign-in.",
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Answers a request a session's agent made: a permission, a question or a choice of how to start; or a guest's message waiting for review.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/session.archive": {
+      "post": {
+        "description": "Archive a session: take it, and the sessions it started, out of the user's lists, keeping it whole, to be found and reopened. Archive a child you started once you need nothing more of it, so it does not stay in the user's lists. One you started (or one it started) is archived at once; any other only once the user allows it when asked, so archive one only when the user asked you to. A session that is working is not archived: stop it first with turn_cancel if you mean to.",
+        "operationId": "session_archive",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "description": "session is the id or uri of the session.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Archive a session: take it, and the sessions it started, out of the user's lists, keeping it whole, to be found and reopened.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/session.create": {
+      "post": {
+        "description": "Start a new session and send it prompt: like message_send with reply, it waits up to wait_seconds (default 120) for the answer, which is what the new session says last in its first turn.\nUse it when the user wants another agent or model's view, or a separate piece of work done; do not borrow a session someone else is working in for that.\nWhen the user asks for another kind of agent, another model or provider, or a session on another machine, use this, not a subagent tool of your own nor that agent's command line run in a shell: a session started here is one the user sees, follows and can take over.\nA \u003cvandra-start uri=\"…\" …/\u003e tag in the user's message names a session to start: pass its uri as agent, and its provider, model, effort and cwd as they are, and omit node; the other attributes only describe it. Write the prompt yourself from what the user asked of it. The result's ref is how to mention the new session to the user.\nnode: the machine to start it on, by its name in session_list; default this one. On another machine, agent, provider, cwd and copy are that machine's, and cwd is best taken from a session of it in session_list.\nagent: the kind of agent (those of this machine are listed at the end; default the user's choice for started sessions, else your own). provider: the name of one of the user's providers to run it on, or \"own\" for the agent's own sign-in; omitted, it runs on the user's choice for that agent, else a session of your agent here runs as yours does, on your model unless model is given. via: instead of provider, to have the model answered by an agent of a machine of the Network (via.node, default this one), with its own sign-in or via.provider, one of that machine's; model is then that agent's. model and effort: only if the user named them, else omit; through a provider, an omitted model is the one last used through it.\ncopy: a session uri on that machine to continue from, as a copy: your own to fork your conversation; its agent and directory are used. Without it, the session starts fresh in cwd (default your own directory here, or that machine's directory for sessions outside projects).\npermission: one of that agent's level ids, as listed with it above, only if the user named one, else omit: it then runs at the level nearest yours, its riskiest that is not riskier than yours. Do not pass a lower one to be careful: what a lower level cannot do on its own it asks the user for, and the user follows the work in that session anyway. Never riskier than yours.\nchild: true (default) keeps it under your session, where the user sees it and you can stop and change it; false makes it a session of its own, which you can stop or change only as the user allows.\nA session you started can start one more, no deeper. To ask a child more of the same work, such as a review again after changes, send it with message_send rather than starting another. Once a child has done what you started it for and you need nothing more of it, archive it with session_archive.",
+        "operationId": "session_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "agent": {
+                    "description": "agent is the id of one of the Node's agents.",
+                    "type": "string"
+                  },
+                  "child": {
+                    "description": "child, for a session's agent, keeps the new session under its own (default true), where it can stop and change it.",
+                    "type": "boolean"
+                  },
+                  "copy": {
+                    "description": "copy is the id of a session on this Node the session is a copy of, with its agent and cwd, as a fork of a past one is. Its agent must have made its transcript; agent, cwd and from must be empty. A session's agent passes a session's uri, on node, its own to fork its conversation.",
+                    "type": "string"
+                  },
+                  "cwd": {
+                    "description": "cwd must be an absolute, clean path to an existing directory, or empty for a session in no project, which the Node gives a directory of its own.",
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "fork": {
+                    "type": "boolean"
+                  },
+                  "forkAt": {
+                    "description": "fork_at, with fork or copy, is the item of the original's transcript the copy keeps through, as in Session.",
+                    "type": "string"
+                  },
+                  "from": {
+                    "description": "from is the id of a \"history\" entry the session continues: in place, or as a copy when fork is set. The entry's agent and cwd are used; agent and cwd must be empty or match them. Only one session continues an entry in place.",
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "description": "model and effort are as in Session; empty means the agent's default.",
+                    "type": "string"
+                  },
+                  "nativeTerminal": {
+                    "type": "boolean"
+                  },
+                  "node": {
+                    "description": "node, for a session's agent, is the machine to start it on, by its name in session.list; default this one.",
+                    "type": "string"
+                  },
+                  "parent": {
+                    "description": "parent is the URI of the session that started this one, if any.",
+                    "type": "string"
+                  },
+                  "permission": {
+                    "description": "permission is the level to run at; empty means the agent's default.",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "prompt, if set, queues an initial message on the created session; a session's agent must give one.",
+                    "type": "string"
+                  },
+                  "provider": {
+                    "description": "provider is as in Session.",
+                    "type": "string"
+                  },
+                  "terminalPrompt": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "via, for a session's agent and instead of provider, has the model answered by an agent of a machine of the Network.",
+                    "properties": {
+                      "agent": {
+                        "type": "string"
+                      },
+                      "node": {
+                        "description": "node is the machine, by its name; default this one.",
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agent"
+                    ],
+                    "type": "object"
+                  },
+                  "view": {
+                    "description": "view, with from and not fork, opens the entry to read: the session is unlisted until a turn is asked of it.",
+                    "type": "boolean"
+                  },
+                  "waitSeconds": {
+                    "description": "wait_seconds, for a session's agent, is how long to wait for the new session's first answer (default 120, at most 3600).",
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "uri": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Start a new session and send it prompt: like message_send with reply, it waits up to wait_seconds (default 120) for the answer, which is what the new session says last in its first turn.\nUse it when the user wants another agent or model's view, or a separate piece of work done; do not borrow a session someone else is working in for that.\nWhen the user asks for another kind of agent, another model or provider, or a session on another machine, use this, not a subagent tool of your own nor that agent's command line run in a shell: a session started here is one the user sees, follows and can take over.\nA \u003cvandra-start uri=\"…\" …/\u003e tag in the user's message names a session to start: pass its uri as agent, and its provider, model, effort and cwd as they are, and omit node; the other attributes only describe it.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/session.follow": {
+      "post": {
+        "description": "Follow another session as it works, given its uri (as for session_read): what it wrote since your last follow, and what it is writing now. Use it to watch a session you started or were pointed to, to see its progress or react to what it does, not only that its turn ended.\nReturns its title, agent and node, turns: the transcript items written since cursor (user, assistant, tool calls and results, long ones cut), live: what it is writing now and has not finished (a reply being streamed, a running command's latest output, a retry of its model), running: whether a turn runs, and cursor: pass it to the next follow. Without cursor it starts from now: use session_read for what came before. With wait (seconds, at most 60) it waits until there is something new, then answers. If more is true, follow again at once for the rest. started_over says the session's conversation was rewritten since your cursor: turns start from its beginning.",
+        "operationId": "session_follow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cursor": {
+                    "description": "cursor is where a follow answered it left off; empty starts now.",
+                    "type": "string"
+                  },
+                  "session": {
+                    "description": "session is the id of the session to follow; a session's agent may pass its uri, of a session of any Node of the Network.",
+                    "type": "string"
+                  },
+                  "wait": {
+                    "description": "wait, at most 60, is how many seconds to wait when nothing is new since cursor, until something is. 0 answers at once.",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cursor": {
+                      "description": "cursor is where to follow on from.",
+                      "type": "string"
+                    },
+                    "live": {
+                      "description": "live are the items being written now. live_full says the Node follows too much live to keep this turn's, which the transcript then brings once written.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "role": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "liveFull": {
+                      "type": "boolean"
+                    },
+                    "more": {
+                      "type": "boolean"
+                    },
+                    "running": {
+                      "description": "running says a turn runs now.",
+                      "type": "boolean"
+                    },
+                    "session": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agent": {
+                          "type": "string"
+                        },
+                        "node": {
+                          "description": "node is the name of the Node it is on.",
+                          "type": "string"
+                        },
+                        "project": {
+                          "description": "project is the base name of its directory.",
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "uri": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "startedOver": {
+                      "description": "started_over says the cursor was of a transcript since rewritten, or no longer kept: turns start at its earliest kept item.",
+                      "type": "boolean"
+                    },
+                    "turns": {
+                      "description": "turns are the transcript's items past the cursor, in order, at most 200; more says the transcript goes on past them.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "role": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Follow another session as it works, given its uri (as for session_read): what it wrote since your last follow, and what it is writing now.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/session.list": {
+      "post": {
+        "description": "List the other agent sessions you can message: on this machine and on the user's other machines (Nodes).\nEach row has the session's uri (use it as \"to\"), title, project and its directory (cwd), agent, model, node and state (idle or working), the most recently changed first; \"self\" marks your own session. Its ref is how to mention it in what you write for the user: paste the ref unchanged where you name that session, as text and not in backticks or a code block, and the user sees it as a link to it.\nscope: \"project\" (default) lists sessions in a project with the same name as yours, \"node\" this machine's, \"network\" every machine's. query filters by title or project.\nIf no session clearly matches what you need, do not message the closest-looking one: tell the user, or ask them which one.",
+        "operationId": "session_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "description": "limit is at most 500; 0 means 500.",
+                    "type": "integer"
+                  },
+                  "query": {
+                    "description": "query keeps, for a session's agent, the sessions whose title or project holds it.",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "scope, for a session's agent: \"project\" (default) lists sessions in a project of the same name as its own, \"node\" this machine's, \"network\" every machine's.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "description": "partial says the limit, or the size of an answer, left some out.",
+                      "type": "boolean"
+                    },
+                    "sessions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "createdMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "cwd": {
+                            "type": "string"
+                          },
+                          "effort": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "enum": [
+                              "SESSION_STATE_IDLE",
+                              "SESSION_STATE_RUNNING",
+                              "SESSION_STATE_CANCELLING"
+                            ],
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List the other agent sessions you can message: on this machine and on the user's other machines (Nodes).\nEach row has the session's uri (use it as \"to\"), title, project and its directory (cwd), agent, model, node and state (idle or working), the most recently changed first; \"self\" marks your own session.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/session.read": {
+      "post": {
+        "description": "Read another session's conversation, given its uri: the uri of a \u003cvandra-ref uri=\"…\" …/\u003e tag or vandra:// link the user gives you, or a uri from session_list. A tag's other attributes are what the session was called when it was written, not what it holds now. Use it when the user links a session or asks about another conversation. It only reads: the other session is not told; use message_send to message it.\nReturns its title, project, agent and node, its ref (paste it unchanged to mention the session to the user), and its latest turns (user, assistant, tool calls and results, long ones cut) in order. If there is more, pass the returned before to read the turns just earlier. limit: transcript items read per call (default 40, at most 200).",
+        "operationId": "session_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "before": {
+                    "description": "before is the cursor a read answered, to read the turns just earlier; empty reads the newest.",
+                    "type": "string"
+                  },
+                  "limit": {
+                    "description": "limit is the transcript items read, at most 200; 0 means 40.",
+                    "type": "integer"
+                  },
+                  "session": {
+                    "description": "session is the id of the session to read; a session's agent may pass its uri, of a session of any Node of the Network.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "before": {
+                      "description": "before is the cursor to read the turns just earlier with; empty when there are none.",
+                      "type": "string"
+                    },
+                    "session": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agent": {
+                          "type": "string"
+                        },
+                        "node": {
+                          "description": "node is the name of the Node it is on.",
+                          "type": "string"
+                        },
+                        "project": {
+                          "description": "project is the base name of its directory.",
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "uri": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "turns": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "role": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read another session's conversation, given its uri: the uri of a \u003cvandra-ref uri=\"…\" …/\u003e tag or vandra:// link the user gives you, or a uri from session_list.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/session.search": {
+      "post": {
+        "description": "Searches the text of this Node's sessions, past ones its agents left included.",
+        "operationId": "session_search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "description": "limit bounds the sessions found; 0 or more than 50 means 50.",
+                    "type": "integer"
+                  },
+                  "project": {
+                    "description": "project, if set, keeps to the sessions of that project: those whose checkout, or else the cwd their transcript first names, it is. It is an absolute, clean path of at most 4096 bytes, else \"invalid\".",
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hits": {
+                      "description": "hits are the latest first.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "after": {
+                            "type": "string"
+                          },
+                          "agent": {
+                            "type": "string"
+                          },
+                          "atMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "before": {
+                            "type": "string"
+                          },
+                          "item": {
+                            "description": "item is the transcript item of the latest mention.",
+                            "type": "string"
+                          },
+                          "match": {
+                            "type": "string"
+                          },
+                          "matches": {
+                            "type": "integer"
+                          },
+                          "native": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "partial": {
+                      "description": "partial says the Node has not yet read everything to search.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Searches the text of this Node's sessions, past ones its agents left included.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/session.send": {
+      "post": {
+        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn.",
+        "operationId": "session_send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "attachments": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "at": {
+                          "description": "at is where the file sits in its message's text, as a byte offset into it, at the start of a character; 0, before the text. Only an agent with inline_files is given files where they sit.",
+                          "type": "integer"
+                        },
+                        "blob": {
+                          "description": "blob names its bytes, as the Node named them when a client wrote them under \"upload/\".",
+                          "type": "string"
+                        },
+                        "image": {
+                          "additionalProperties": false,
+                          "description": "image, on a turn's attachment that is a picture, shows it while the Node still has the file; the Node sets it.",
+                          "properties": {
+                            "at": {
+                              "description": "at is, on a user's message, where the image sits in its text, as a byte offset into it; 0, before the text.",
+                              "type": "integer"
+                            },
+                            "blob": {
+                              "description": "blob names the bytes; empty where the Node does not keep them, as for an image too large.",
+                              "type": "string"
+                            },
+                            "data": {
+                              "contentEncoding": "base64",
+                              "description": "data holds the bytes only within the Node, from the agent's adapter until the blob is named; clients never get it. An agent's plugin leaves it out of what it reads, describing the image instead.",
+                              "type": "string"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "mediaType": {
+                              "description": "media_type is image/png, image/jpeg, image/gif or image/webp, as the Node found the bytes to be.",
+                              "type": "string"
+                            },
+                            "size": {
+                              "type": "integer"
+                            },
+                            "width": {
+                              "description": "width and height are in pixels; 0 if unknown.",
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "mediaType": {
+                          "description": "media_type and size are as the Node found the bytes to be; the Node sets them.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "name is the file's own, without a directory.",
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "sentId": {
+                    "description": "sent_id, if set, is the device's id for the message, 26 lowercase base32 characters: kept on its queue entry and its turn, so the device shows the message as sent until the Node shows it.",
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "steer": {
+                    "description": "steer, while a turn runs, gives this message to the turn, which takes it between its steps, if its agent can; otherwise it goes first in the queue.",
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "description": "text may be empty if attachments are not.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn.",
+        "x-vandra-level": "message"
+      }
+    },
+    "/api/session.unarchive": {
+      "post": {
+        "description": "Brings an archived session back to the session lists.",
+        "operationId": "session_unarchive",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Brings an archived session back to the session lists.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/session.update": {
+      "post": {
+        "description": "Change a session: its title, provider, model, effort or permission. Only what you pass changes.\nYour own session and those you started (or they started) change at once; any other only once the user allows it when asked, so change one only when the user asked you to. If they do not, it is refused (declined).\nprovider: the name of one of the user's providers; \"\" for the agent's own. model and effort: \"\" for the agent's default. A change of provider, model or effort takes effect from the session's next turn, not the one running.\npermission: a level id of that session's agent, never riskier than your own level.\nChange only what the user asked for. Returns where the session now stands.",
+        "operationId": "session_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "effort": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "permission": {
+                    "type": "string"
+                  },
+                  "permissionRevision": {
+                    "type": "integer"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "router": {
+                    "type": "string"
+                  },
+                  "session": {
+                    "description": "session is the id or uri of the session; a session's agent may omit it for its own.",
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Change a session: its title, provider, model, effort or permission.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/transcript.back": {
+      "post": {
+        "description": "Finds where in a session's transcript log to read the bytes before a place.",
+        "operationId": "transcript_back",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "before": {
+                    "type": "integer"
+                  },
+                  "bytes": {
+                    "type": "integer"
+                  },
+                  "epoch": {
+                    "contentEncoding": "base64",
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "epoch": {
+                      "contentEncoding": "base64",
+                      "type": "string"
+                    },
+                    "offset": {
+                      "format": "int64",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Finds where in a session's transcript log to read the bytes before a place.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/transcript.from": {
+      "post": {
+        "description": "Finds where in a session's transcript log to start reading its last bytes.",
+        "operationId": "transcript_from",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "bytes": {
+                    "type": "integer"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "epoch": {
+                      "contentEncoding": "base64",
+                      "type": "string"
+                    },
+                    "offset": {
+                      "format": "int64",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Finds where in a session's transcript log to start reading its last bytes.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/turn.cancel": {
+      "post": {
+        "description": "Stop the running turn of a session. One you started (or one it started) stops at once; any other only once the user allows it when asked, so stop one only when the user asked you to. Returns its previous status.",
+        "operationId": "turn_cancel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "description": "session is the id or uri of the session.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Stop the running turn of a session.",
+        "x-vandra-level": "message"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ]
+}

@@ -234,6 +234,26 @@ func TestTheEventsATokenReadsKeepToItsScope(t *testing.T) {
 	}
 }
 
+func TestTheOpenAPIDocumentKeepsToTheTokensLevel(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope(), time.Hour)
+	r := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
+	r.RemoteAddr = loopback
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	var doc struct{ Paths map[string]any }
+	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Paths["/api/session.send"] == nil || doc.Paths["/api/session.read"] == nil {
+		t.Fatal("the document leaves out what the token may call")
+	}
+	if doc.Paths["/api/session.create"] != nil || doc.Paths["/api/request.answer"] != nil {
+		t.Fatal("the document lists what the token may not call")
+	}
+}
+
 func (f *fixture) tokenCalls() []*apppb.TokenCall {
 	f.t.Helper()
 	b, err := f.srv.ReadFeed(f.ctx, tokenCallsFeed, nil, 1000)

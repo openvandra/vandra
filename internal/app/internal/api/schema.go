@@ -51,17 +51,23 @@ func ArgName(f protoreflect.FieldDescriptor) string {
 // Schema is the JSON Schema of the JSON form of md, as a tool takes its
 // arguments: every field with its comment, nested messages as objects.
 func Schema(md protoreflect.MessageDescriptor) json.RawMessage {
-	b, err := json.Marshal(object(md, 0))
+	b, err := json.Marshal(object(md, 0, false))
 	if err != nil {
 		panic(err)
 	}
 	return b
 }
 
+// AnswerSchema is the JSON Schema of the JSON form a method's answer md
+// takes over HTTP: protobuf's canonical one, its fields by JSON name and
+// 64-bit integers as strings.
+func AnswerSchema(md protoreflect.MessageDescriptor) map[string]any { return object(md, 0, true) }
+
 // maxDepth bounds how deep nested messages are described.
 const maxDepth = 4
 
-func object(md protoreflect.MessageDescriptor, depth int) map[string]any {
+// object describes md; answer describes it as an answer, not a request.
+func object(md protoreflect.MessageDescriptor, depth int, answer bool) map[string]any {
 	out := map[string]any{"type": "object"}
 	if depth > maxDepth {
 		return out
@@ -71,13 +77,16 @@ func object(md protoreflect.MessageDescriptor, depth int) map[string]any {
 	fields := md.Fields()
 	for i := range fields.Len() {
 		f := fields.Get(i)
-		s := field(f, depth)
+		s := field(f, depth, answer)
 		if doc := Doc(f.FullName()); doc != "" {
 			s["description"] = doc
 		}
 		name := ArgName(f)
+		if answer {
+			name = f.JSONName()
+		}
 		props[name] = s
-		if on, _ := proto.GetExtension(f.Options(), apppb.E_Required).(bool); on {
+		if on, _ := proto.GetExtension(f.Options(), apppb.E_Required).(bool); on && !answer {
 			required = append(required, name)
 		}
 	}
@@ -89,18 +98,23 @@ func object(md protoreflect.MessageDescriptor, depth int) map[string]any {
 	return out
 }
 
-func field(f protoreflect.FieldDescriptor, depth int) map[string]any {
+func field(f protoreflect.FieldDescriptor, depth int, answer bool) map[string]any {
 	switch {
 	case f.IsMap():
-		return map[string]any{"type": "object", "additionalProperties": kind(f.MapValue(), depth)}
+		return map[string]any{"type": "object", "additionalProperties": kind(f.MapValue(), depth, answer)}
 	case f.IsList():
-		return map[string]any{"type": "array", "items": kind(f, depth)}
+		return map[string]any{"type": "array", "items": kind(f, depth, answer)}
 	}
-	return kind(f, depth)
+	return kind(f, depth, answer)
 }
 
-func kind(f protoreflect.FieldDescriptor, depth int) map[string]any {
+func kind(f protoreflect.FieldDescriptor, depth int, answer bool) map[string]any {
 	switch f.Kind() {
+	case protoreflect.Int64Kind, protoreflect.Uint64Kind, protoreflect.Sint64Kind,
+		protoreflect.Fixed64Kind, protoreflect.Sfixed64Kind:
+		if answer {
+			return map[string]any{"type": "string", "format": "int64"}
+		}
 	case protoreflect.BoolKind:
 		return map[string]any{"type": "boolean"}
 	case protoreflect.StringKind:
@@ -119,7 +133,7 @@ func kind(f protoreflect.FieldDescriptor, depth int) map[string]any {
 		}
 		return map[string]any{"type": "string", "enum": names}
 	case protoreflect.MessageKind, protoreflect.GroupKind:
-		return object(f.Message(), depth+1)
+		return object(f.Message(), depth+1, answer)
 	}
 	return map[string]any{"type": "integer"}
 }

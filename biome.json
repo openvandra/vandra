@@ -9,6 +9,7 @@
     "includes": [
       "**",
       "!**/src/gen",
+      "!internal/app/internal/api/openapi.json",
       "!testdata",
       "!apps/web/src/components",
       "!apps/web/src/hooks",

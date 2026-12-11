@@ -34,12 +34,14 @@ const (
 //
 //	POST /api/<method>      the method's request as JSON, its response as JSON
 //	GET  /api/events        the events feed, as JSON or text/event-stream
+//	GET  /api/openapi.json  the API as far as the caller's token reaches
 //
 // It answers only over TLS or from this machine: a bearer token never
 // crosses a network in the clear. It sends no CORS headers, so no web
 // page of another origin reads its answers.
 func (a *App) APIHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/openapi.json", a.withToken(a.serveOpenAPI))
 	mux.HandleFunc("GET /api/events", a.withToken(a.serveEvents))
 	mux.HandleFunc("POST /api/{method}", a.withToken(a.serveCall))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -262,4 +264,16 @@ func apiError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
+}
+
+// serveOpenAPI answers the API's OpenAPI document as far as token t's
+// level reaches.
+func (a *App) serveOpenAPI(w http.ResponseWriter, _ *http.Request, t *apppb.Token) {
+	doc, err := api.OpenAPIFor(t.GetLevel())
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "internal", "the document could not be made")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(doc)
 }
