@@ -90,7 +90,7 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 	}
 	var events []string
 	for _, entry := range b.Entries {
-		if e, ok := a.eventFor(t, entry); ok {
+		if e, ok := a.eventFor(ctx, t, entry); ok {
 			events = append(events, e.json)
 		}
 	}
@@ -155,21 +155,21 @@ func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.T
 			if !ok {
 				return
 			}
-			if !send(func() error { return a.writeEvents(w, t, b) }) {
+			if !send(func() error { return a.writeEvents(ctx, w, t, b) }) {
 				return
 			}
 		}
 	}
 }
 
-func (a *App) writeEvents(w http.ResponseWriter, t *apppb.Token, b state.FeedBatch) error {
+func (a *App) writeEvents(ctx context.Context, w http.ResponseWriter, t *apppb.Token, b state.FeedBatch) error {
 	if b.Reset || b.Missed > 0 {
 		if _, err := fmt.Fprintf(w, "event: reset\ndata: {\"missed\":%d}\n\n", b.Missed); err != nil {
 			return err
 		}
 	}
 	for _, entry := range b.Entries {
-		e, ok := a.eventFor(t, entry)
+		e, ok := a.eventFor(ctx, t, entry)
 		if !ok {
 			continue
 		}
@@ -188,9 +188,9 @@ func (a *App) writeEvents(w http.ResponseWriter, t *apppb.Token, b state.FeedBat
 // eventFor is entry as JSON for token t, if t's scope reaches it: an
 // event of a session in it, or, for a token of the Node or the Network,
 // of its agents and the Node; never of its devices and pairings.
-func (a *App) eventFor(t *apppb.Token, entry state.FeedEntry) (tokenEvent, bool) {
+func (a *App) eventFor(ctx context.Context, t *apppb.Token, entry state.FeedEntry) (tokenEvent, bool) {
 	e, err := eventOf(entry)
-	if err != nil || !eventInScope(t.GetScope(), e) {
+	if err != nil || !a.eventInScope(ctx, t.GetScope(), e) {
 		return tokenEvent{}, false
 	}
 	b, err := protojson.Marshal(e)
@@ -202,17 +202,23 @@ func (a *App) eventFor(t *apppb.Token, entry state.FeedEntry) (tokenEvent, bool)
 
 type tokenEvent struct{ typ, json string }
 
-func eventInScope(scope *apppb.TokenScope, e *apppb.Event) bool {
+// eventInScope says whether scope reaches e: an event of a session the
+// scope reaches, judged as a read of that session is (scopeReaches), or,
+// for a scope of the Node or the Network, of its agents and the Node;
+// never of its devices and pairings.
+func (a *App) eventInScope(ctx context.Context, scope *apppb.TokenScope, e *apppb.Event) bool {
 	if strings.HasPrefix(e.GetType(), "device.") || strings.HasPrefix(e.GetType(), "pairing.") {
 		return false
 	}
-	switch k := scope.GetKind().(type) {
-	case *apppb.TokenScope_Session:
-		return e.GetSession() == k.Session
-	case *apppb.TokenScope_Project:
-		return e.GetSession() != "" && e.GetProject() != "" && within(k.Project, e.GetProject())
+	switch scope.GetKind().(type) {
+	case *apppb.TokenScope_Network, *apppb.TokenScope_Node:
+		return true
 	}
-	return true
+	if e.GetSession() == "" {
+		return false
+	}
+	s, ok := a.storedSession(ctx, e.GetSession())
+	return ok && scopeReaches(scope, s)
 }
 
 // feedCursorString is c as the API gives it: the feed's epoch and a

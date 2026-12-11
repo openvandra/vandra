@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -387,4 +389,47 @@ func TestATokenCallIsRecordedWithinBounds(t *testing.T) {
 			t.Errorf("a call of %s was recorded in %d bytes", c.GetMethod(), n)
 		}
 	}
+}
+
+// A token reads the events of every session it may read: a project's
+// token gets those of a session in it whose checkout lies above it.
+func TestATokenReadsTheEventsOfWhatItMayRead(t *testing.T) {
+	f := newFixture(t)
+	repo := realDir(t.TempDir())
+	sub := filepath.Join(repo, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: id, Cwd: sub, Agent: "gate"})
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		s.Checkout = repo
+		return saveSession(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.must("session.update", &apppb.UpdateSession{SessionId: id, Title: proto.String("renamed")})
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: sub}}, time.Hour)
+	if code, _ := f.api(loopback, token, "session.read", `{"session":"`+id+`"}`); code != http.StatusOK {
+		t.Fatalf("the token may not read the session: %d", code)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/events?limit=500", nil)
+	r.RemoteAddr = loopback
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	var batch struct{ Events []map[string]any }
+	if err := json.Unmarshal(w.Body.Bytes(), &batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range batch.Events {
+		if e["type"] == "session.updated" && e["session"] == id {
+			return
+		}
+	}
+	t.Fatalf("the session's update was not among the token's %d events", len(batch.Events))
 }
