@@ -175,8 +175,25 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 		return
 	}
 	call.Outcome = "ok"
+	writeJSON(ctx, w, out)
+}
+
+// apiWriteTimeout bounds writing one answer: a reader that stops reading
+// is cut off; a variable for tests.
+var apiWriteTimeout = 30 * time.Second
+
+// writeJSON writes body, JSON, as the answer, within apiWriteTimeout: a
+// reader that stops reading does not hold the handler, nor its token's
+// slot, and the end of ctx (the token revoked, the call's time up) cuts
+// off a write under way.
+func writeJSON(ctx context.Context, w http.ResponseWriter, body []byte) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(apiWriteTimeout))
+	defer context.AfterFunc(ctx, func() { _ = rc.SetWriteDeadline(time.Now()) })()
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(out)
+	if ctx.Err() == nil {
+		_, _ = w.Write(body)
+	}
 }
 
 // deterministic marshals a request the same each time, so a command sent
@@ -271,12 +288,11 @@ func apiError(w http.ResponseWriter, status int, code, msg string) {
 
 // serveOpenAPI answers the API's OpenAPI document as far as token t's
 // level reaches.
-func (a *App) serveOpenAPI(w http.ResponseWriter, _ *http.Request, t *apppb.Token) {
+func (a *App) serveOpenAPI(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
 	doc, err := api.OpenAPIFor(t.GetLevel())
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "internal", "the document could not be made")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(doc)
+	writeJSON(r.Context(), w, doc)
 }

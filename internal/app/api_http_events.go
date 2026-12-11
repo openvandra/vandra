@@ -94,9 +94,8 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 			events = append(events, e.json)
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = fmt.Fprintf(w, `{"events":[%s],"cursor":%q,"reset":%t,"missed":%d}`,
-		strings.Join(events, ","), feedCursorString(b.Cursor), b.Reset, b.Missed)
+	writeJSON(ctx, w, fmt.Appendf(nil, `{"events":[%s],"cursor":%q,"reset":%t,"missed":%d}`,
+		strings.Join(events, ","), feedCursorString(b.Cursor), b.Reset, b.Missed))
 }
 
 func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.Token, at *state.FeedCursor) {

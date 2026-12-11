@@ -301,22 +301,73 @@ func stalledStream(t *testing.T, revoke bool) {
 	}
 	t.Cleanup(func() { eventWriteTimeout = was })
 	f := newFixture(t)
-	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
-	// More than socket buffers hold, so the server's writes block.
-	big := strings.Repeat("x", 4000)
-	for range 4 {
+	f.manyEvents(4000, 4000)
+	stalledRequest(t, f, revoke, "GET /api/events", "Accept: text/event-stream\r\n", "")
+}
+
+// A JSON answer whose reader stops reading does not hold its handler and
+// the token's slot either: not the answer of a method, nor a batch of
+// events.
+func TestAStalledAnswerEnds(t *testing.T) {
+	for _, c := range []struct {
+		name, request, body string
+		events              int
+	}{
+		{"method", "POST /api/api.catalogue", "{}", 0},
+		{"events", "GET /api/events?limit=500", "", 100},
+	} {
+		for _, revoke := range []bool{true, false} {
+			t.Run(c.name+map[bool]string{true: " revoked", false: " timed out"}[revoke], func(t *testing.T) {
+				was := apiWriteTimeout
+				apiWriteTimeout = time.Hour
+				if !revoke {
+					apiWriteTimeout = time.Second
+				}
+				t.Cleanup(func() { apiWriteTimeout = was })
+				f := newFixture(t)
+				f.manyEvents(c.events, 30_000)
+				stalledRequest(t, f, revoke, c.request, "", c.body)
+			})
+		}
+	}
+}
+
+// manyEvents appends n events of about size bytes each, each six times
+// as large as JSON: a batch, bounded in bytes, still makes a large answer.
+func (f *fixture) manyEvents(n, size int) {
+	f.t.Helper()
+	big := strings.Repeat("\x01", size)
+	for n > 0 {
+		batch := min(n, 1000)
+		n -= batch
 		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-			for range 1000 {
+			for range batch {
 				if _, err := tx.Append(eventsFeed, mustMarshal(&apppb.Event{Subject: big})); err != nil {
 					return err
 				}
 			}
 			return nil
 		}); err != nil {
-			t.Fatal(err)
+			f.t.Fatal(err)
 		}
 	}
-	srv := httptest.NewServer(f.app.APIHandler())
+}
+
+// stalledRequest makes request, a method and target, with headers and
+// body, with a READ token from a reader that reads its answer's start and
+// no more, and waits for the handler to let the token's slot go: once
+// the token is revoked, or else by the write timeout the test set.
+func stalledRequest(t *testing.T, f *fixture, revoke bool, request, headers, body string) {
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	srv := httptest.NewUnstartedServer(f.app.APIHandler())
+	// A small send buffer, so an answer of some hundred kilobytes blocks
+	// its writer once the reader stops.
+	srv.Config.ConnState = func(c net.Conn, s http.ConnState) {
+		if tc, ok := c.(*net.TCPConn); ok && s == http.StateNew {
+			_ = tc.SetWriteBuffer(4096)
+		}
+	}
+	srv.Start()
 	defer srv.Close()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
 	if err != nil {
@@ -324,27 +375,28 @@ func stalledStream(t *testing.T, revoke bool) {
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.(*net.TCPConn).SetReadBuffer(4096)
-	_, _ = fmt.Fprintf(conn, "GET /api/events HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nAccept: text/event-stream\r\n\r\n", token)
-	head := make([]byte, 512)
-	if _, err := conn.Read(head); err != nil || !strings.Contains(string(head), "200 OK") {
-		t.Fatalf("stream did not start: %q %v", head, err)
+	_, _ = fmt.Fprintf(conn, "%s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n%sContent-Length: %d\r\n\r\n%s",
+		request, token, headers, len(body), body)
+	got := make([]byte, 512)
+	if _, err := conn.Read(got); err != nil || !strings.Contains(string(got), "200 OK") {
+		t.Fatalf("the answer did not start: %q %v", got, err)
 	}
-	streaming := func() bool {
+	open := func() bool {
 		f.app.tokenCalls.mu.Lock()
 		defer f.app.tokenCalls.mu.Unlock()
 		return f.app.tokenCalls.open[kept.GetId()] != nil
 	}
 	// Reading no more, let the server fill the buffers and block.
 	time.Sleep(500 * time.Millisecond)
-	if !streaming() {
-		t.Fatal("the stream ended before it was revoked")
+	if !open() {
+		t.Fatal("the answer was written whole before the reader stalled: make it larger")
 	}
 	if revoke {
 		f.must("token.revoke", &apppb.RevokeToken{Id: kept.GetId()})
 	}
-	for deadline := time.Now().Add(4 * time.Second); streaming(); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(4 * time.Second); open(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("a stalled stream held its handler")
+			t.Fatal("a stalled reader held its handler")
 		}
 	}
 }
