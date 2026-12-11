@@ -261,7 +261,11 @@ function workerStatus(relays: Relays | undefined) {
   const failed = cf?.state === CloudflareState.FAILED;
   // A failure, or what to know of a Worker deployed, as one this machine
   // does not reach.
-  const text = deploying ? t("cloudflare.deploying") : cf?.problem ? t(problemKey(cf.problem)) : "";
+  const text = deploying
+    ? t("cloudflare.deploying")
+    : cf?.problem
+      ? t(problemKey(cf.problem, cf.stage))
+      : "";
   // The stage under way, as the connect dialog lists it.
   const now = deploySteps(cf?.stage ?? CloudflareStage.UNSPECIFIED).find((s) => s.at === "now");
   const step = now ? t(now.key) : t("cloudflare.deployingNote");

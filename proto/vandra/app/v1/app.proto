@@ -2335,7 +2335,7 @@ message CloudflareRelay {
   // sources do; empty unless connected.
   string account = 7;
   string script = 8;
-  // stage is how far a deploy has got, while state is DEPLOYING.
+  // stage is how far a deploy got, while it is running or after a failure.
   CloudflareStage stage = 9;
   // host is where the Worker answers besides workers.dev, deployed or
   // being deployed; empty for workers.dev alone.
@@ -2387,6 +2387,10 @@ enum CloudflareProblem {
   // certificate, or something on this Node's machine, as a proxy, keeps it
   // from the host. The list shows whether each Node reaches it.
   CLOUDFLARE_PROBLEM_UNREACHED = 9;
+  // The health endpoint returned an unexpected status or body.
+  CLOUDFLARE_PROBLEM_HEALTH_RESPONSE = 10;
+  // The health endpoint is still serving a different deployment.
+  CLOUDFLARE_PROBLEM_HEALTH_DEPLOYMENT = 11;
 }
 
 // Query "relay.connectCloudflare" deploys the relay Worker into a

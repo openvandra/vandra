@@ -117,6 +117,12 @@ it("asks for an account before following the deploy", () => {
     kind: "failed",
     problem: "cloudflare.problem.permission",
   });
+  failed.cloudflare!.stage = CloudflareStage.ROUTING;
+  failed.cloudflare!.problem = CloudflareProblem.FAILED;
+  expect(connectStep(started, failed)).toEqual({
+    kind: "failed",
+    problem: "cloudflare.problem.routing",
+  });
 });
 
 it("asks where the Worker answers before deploying, at a host of one label", () => {

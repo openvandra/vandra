@@ -1093,7 +1093,17 @@ export const ja = {
     "トークンの権限が不足しています：上記のリンクから変更せずにトークンを生成してください。",
   "cloudflare.problem.noAccount": "トークンに関連するアカウントが見つかりません。",
   "cloudflare.problem.unhealthy":
-    "Worker が応答しませんでした：Cloudflare のダッシュボードで確認した後に再試行してください。",
+    "Worker は設定済みですが、この Node はヘルスチェックのエンドポイントに到達できませんでした。Node のネットワークとプロキシ設定を確認してから再試行してください。",
+  "cloudflare.problem.healthResponse":
+    "Worker のアドレスから予期しないヘルスチェック応答が返りました。Cloudflare で Worker のドメインとルートを確認してください。",
+  "cloudflare.problem.healthDeployment":
+    "Worker のアドレスはまだ別のデプロイを参照しています。ルートが指す Worker を確認してから再試行してください。",
+  "cloudflare.problem.checking":
+    "Cloudflare アカウントまたはその workers.dev サブドメインを確認できませんでした。",
+  "cloudflare.problem.uploading":
+    "Cloudflare で Worker のアップロードを確認できませんでした。Worker の状態を確認してから再試行してください。",
+  "cloudflare.problem.routing":
+    "Worker のアドレスを有効にできませんでした。Cloudflare でルートまたはカスタムドメインを確認してください。",
   "relay.workersDevBlocked":
     "このネットワークは workers.dev をブロックしています：この Worker を削除してから、ご自身のドメインを使用して Cloudflare を再度接続してください。",
   "cloudflare.problem.unreached":

@@ -88,12 +88,14 @@ func cloudflareError(err error) error {
 		{cloudflare.ErrBadToken, app.ErrCloudflareToken},
 		{cloudflare.ErrPermission, app.ErrCloudflarePermission},
 		{cloudflare.ErrNoAccount, app.ErrCloudflareNoAccount},
+		{cloudflare.ErrHealthDeployment, app.ErrCloudflareHealthDeployment},
+		{cloudflare.ErrHealthResponse, app.ErrCloudflareHealthResponse},
 		{cloudflare.ErrUnhealthy, app.ErrCloudflareUnhealthy},
 		{cloudflare.ErrHostname, app.ErrCloudflareHost},
 	} {
 		if errors.Is(err, kind.from) {
 			// A health check's failure keeps what it says: where and why.
-			if kind.from == cloudflare.ErrUnhealthy {
+			if errors.Is(kind.to, app.ErrCloudflareUnhealthy) {
 				return fmt.Errorf("%w: %w", kind.to, err)
 			}
 			return kind.to

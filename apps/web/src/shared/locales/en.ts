@@ -1078,7 +1078,17 @@ export const en = {
     "The token lacks permissions: create it from the link above without changing them",
   "cloudflare.problem.noAccount": "The token reaches no account",
   "cloudflare.problem.unhealthy":
-    "The Worker did not answer: check it in Cloudflare's dashboard, then try again",
+    "The Worker is configured, but this Node could not reach its health endpoint. Check the Node’s network and proxy settings, then retry.",
+  "cloudflare.problem.healthResponse":
+    "The Worker’s address returned an unexpected health response. Check the Worker’s domain and route in Cloudflare.",
+  "cloudflare.problem.healthDeployment":
+    "The Worker’s address is still serving a different deployment. Check which Worker the route points to, then retry.",
+  "cloudflare.problem.checking":
+    "Could not check the Cloudflare account or its workers.dev subdomain.",
+  "cloudflare.problem.uploading":
+    "Cloudflare did not confirm the Worker upload. Check the Worker in Cloudflare before retrying.",
+  "cloudflare.problem.routing":
+    "Could not enable the Worker’s address. Check its route or custom domain in Cloudflare.",
   "relay.workersDevBlocked":
     "This network blocks workers.dev: remove this Worker, then connect Cloudflare again with a domain of yours",
   "cloudflare.problem.unreached":

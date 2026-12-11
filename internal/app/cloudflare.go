@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -76,13 +77,15 @@ type CloudflareWorker struct {
 }
 
 var (
-	ErrCloudflareToken      = errors.New("app: Cloudflare does not accept the token")
-	ErrCloudflarePermission = errors.New("app: the Cloudflare token lacks a permission")
-	ErrCloudflareNoAccount  = errors.New("app: the Cloudflare token reaches no account")
-	ErrCloudflareUnhealthy  = errors.New("app: the relay Worker does not answer")
-	ErrCloudflareHost       = errors.New("app: Cloudflare would not put the relay Worker at the host")
-	errCloudflareNewer      = errors.New("app: a newer build deployed the relay Worker")
-	errRelayListFull        = errors.New("app: the relay list is full")
+	ErrCloudflareToken            = errors.New("app: Cloudflare does not accept the token")
+	ErrCloudflarePermission       = errors.New("app: the Cloudflare token lacks a permission")
+	ErrCloudflareNoAccount        = errors.New("app: the Cloudflare token reaches no account")
+	ErrCloudflareUnhealthy        = errors.New("app: the relay Worker does not answer")
+	ErrCloudflareHealthResponse   = fmt.Errorf("%w: unexpected response", ErrCloudflareUnhealthy)
+	ErrCloudflareHealthDeployment = fmt.Errorf("%w: different deployment", ErrCloudflareUnhealthy)
+	ErrCloudflareHost             = errors.New("app: Cloudflare would not put the relay Worker at the host")
+	errCloudflareNewer            = errors.New("app: a newer build deployed the relay Worker")
+	errRelayListFull              = errors.New("app: the relay list is full")
 )
 
 const (
@@ -143,7 +146,10 @@ func (r *cloudflareRun) claim() bool {
 func (r *cloudflareRun) settle(state apppb.CloudflareState, problem apppb.CloudflareProblem) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.busy, r.state, r.problem, r.stage = false, state, problem, 0
+	if state != apppb.CloudflareState_CLOUDFLARE_STATE_FAILED || r.state != apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING {
+		r.stage = 0
+	}
+	r.busy, r.state, r.problem = false, state, problem
 }
 
 // cancel stops the deploy under way, which then settles as idle, or
@@ -157,7 +163,7 @@ func (r *cloudflareRun) cancel() {
 	case r.state == apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING:
 		r.cancelled = true
 	case r.state == apppb.CloudflareState_CLOUDFLARE_STATE_FAILED || r.problem != 0:
-		r.state, r.problem = apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0
+		r.state, r.problem, r.stage = apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0, 0
 	}
 }
 
@@ -192,7 +198,7 @@ func (r *cloudflareRun) fine() {
 	defer r.mu.Unlock()
 	r.busy = false
 	if r.state == apppb.CloudflareState_CLOUDFLARE_STATE_FAILED {
-		r.state, r.problem = apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0
+		r.state, r.problem, r.stage = apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0, 0
 	}
 }
 
@@ -442,6 +448,10 @@ func cloudflareProblem(err error) apppb.CloudflareProblem {
 		return apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_PERMISSION
 	case errors.Is(err, ErrCloudflareNoAccount):
 		return apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_NO_ACCOUNT
+	case errors.Is(err, ErrCloudflareHealthDeployment):
+		return apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_HEALTH_DEPLOYMENT
+	case errors.Is(err, ErrCloudflareHealthResponse):
+		return apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_HEALTH_RESPONSE
 	case errors.Is(err, ErrCloudflareUnhealthy):
 		return apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_UNHEALTHY
 	case errors.Is(err, errCloudflareNewer):

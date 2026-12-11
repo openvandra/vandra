@@ -36,16 +36,16 @@ func TestADeviceStopsADeployOrClearsItsFailure(t *testing.T) {
 
 	// A failure stays until cleared; then another deploy may start.
 	fake.mu.Lock()
-	fake.hang, fake.fail = false, ErrCloudflareUnhealthy
+	fake.hang, fake.routeFail = false, errors.New("synthetic routing error")
 	fake.mu.Unlock()
 	if _, err := connect(a, device1, testToken, testAccount); err != nil {
 		t.Fatal(err)
 	}
-	if row := settled(t, a, apppb.CloudflareState_CLOUDFLARE_STATE_FAILED); row.Problem != apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_UNHEALTHY {
-		t.Fatalf("problem %v", row.Problem)
+	if row := settled(t, a, apppb.CloudflareState_CLOUDFLARE_STATE_FAILED); row.Problem != apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_FAILED || row.Stage != apppb.CloudflareStage_CLOUDFLARE_STAGE_ROUTING {
+		t.Fatalf("failed at %v with problem %v", row.Stage, row.Problem)
 	}
 	cancelDeploy(t, a)
-	if row := settled(t, a, apppb.CloudflareState_CLOUDFLARE_STATE_IDLE); row.Problem != 0 {
-		t.Fatalf("cleared, problem %v", row.Problem)
+	if row := settled(t, a, apppb.CloudflareState_CLOUDFLARE_STATE_IDLE); row.Problem != 0 || row.Stage != 0 {
+		t.Fatalf("cleared, stage %v and problem %v", row.Stage, row.Problem)
 	}
 }

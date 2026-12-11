@@ -1059,7 +1059,16 @@ export const zhHans = {
   "cloudflare.problem.token": "令牌被拒绝：请复制整个令牌并重试。",
   "cloudflare.problem.permission": "该令牌缺少权限：请点击上方链接创建新令牌，且不要修改权限设置。",
   "cloudflare.problem.noAccount": "该令牌未关联任何账户。",
-  "cloudflare.problem.unhealthy": "Worker 未响应：请在 Cloudflare 仪表盘中检查，然后重试。",
+  "cloudflare.problem.unhealthy":
+    "Worker 已配置，但此 Node 无法访问其健康检查端点。请检查此 Node 的网络和代理设置，再重试。",
+  "cloudflare.problem.healthResponse":
+    "Worker 地址返回了异常的健康检查响应。请在 Cloudflare 中检查 Worker 的域名和路由。",
+  "cloudflare.problem.healthDeployment":
+    "Worker 地址仍指向另一个部署。请检查该路由指向的 Worker，再重试。",
+  "cloudflare.problem.checking": "无法检查 Cloudflare 账户或该账户的 workers.dev 子域名。",
+  "cloudflare.problem.uploading":
+    "Cloudflare 未确认 Worker 上传成功。请在 Cloudflare 中检查该 Worker 后重试。",
+  "cloudflare.problem.routing": "无法启用 Worker 的地址。请在 Cloudflare 中检查路由或自定义域名。",
   "relay.workersDevBlocked":
     "此网络阻止了 workers.dev：请移除该 Worker，随后使用您自己的域名再次连接 Cloudflare。",
   "cloudflare.problem.unreached":

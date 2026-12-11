@@ -1079,7 +1079,17 @@ export const ko = {
     "토큰에 권한이 부족합니다: 권한을 바꾸지 말고 위 링크에서 다시 만드세요",
   "cloudflare.problem.noAccount": "이 토큰으로 접근할 수 있는 계정이 없습니다.",
   "cloudflare.problem.unhealthy":
-    "Worker가 응답하지 않았습니다: Cloudflare 대시보드에서 확인한 뒤 다시 시도하세요",
+    "Worker가 구성되었지만 이 Node가 상태 확인 엔드포인트에 연결하지 못했습니다. Node의 네트워크와 프록시 설정을 확인한 뒤 다시 시도하세요.",
+  "cloudflare.problem.healthResponse":
+    "Worker 주소가 예상과 다른 상태 확인 응답을 반환했습니다. Cloudflare에서 Worker의 도메인과 경로를 확인하세요.",
+  "cloudflare.problem.healthDeployment":
+    "Worker 주소가 계속 다른 배포를 가리킵니다. 경로가 가리키는 Worker를 확인한 뒤 다시 시도하세요.",
+  "cloudflare.problem.checking":
+    "Cloudflare 계정 또는 해당 계정의 workers.dev 하위 도메인을 확인하지 못했습니다.",
+  "cloudflare.problem.uploading":
+    "Cloudflare에서 Worker 업로드를 확인하지 못했습니다. Worker를 확인한 뒤 다시 시도하세요.",
+  "cloudflare.problem.routing":
+    "Worker 주소를 활성화하지 못했습니다. Cloudflare에서 경로나 사용자 지정 도메인을 확인하세요.",
   "relay.workersDevBlocked":
     "이 네트워크는 workers.dev를 차단합니다: 이 Worker를 제거한 뒤 내 도메인으로 Cloudflare를 다시 연결하세요",
   "cloudflare.problem.unreached":

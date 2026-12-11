@@ -50,7 +50,10 @@ export function cloudflareOffer(relays: Relays | undefined): CloudflareOffer {
   };
 }
 
-export function problemKey(problem: CloudflareProblem): MessageKey {
+export function problemKey(
+  problem: CloudflareProblem,
+  stage = CloudflareStage.UNSPECIFIED,
+): MessageKey {
   switch (problem) {
     case CloudflareProblem.TOKEN:
       return "cloudflare.problem.token";
@@ -60,6 +63,10 @@ export function problemKey(problem: CloudflareProblem): MessageKey {
       return "cloudflare.problem.noAccount";
     case CloudflareProblem.UNHEALTHY:
       return "cloudflare.problem.unhealthy";
+    case CloudflareProblem.HEALTH_RESPONSE:
+      return "cloudflare.problem.healthResponse";
+    case CloudflareProblem.HEALTH_DEPLOYMENT:
+      return "cloudflare.problem.healthDeployment";
     case CloudflareProblem.LIST_FULL:
       return "cloudflare.problem.listFull";
     case CloudflareProblem.NEWER:
@@ -69,7 +76,16 @@ export function problemKey(problem: CloudflareProblem): MessageKey {
     case CloudflareProblem.UNREACHED:
       return "cloudflare.problem.unreached";
     default:
-      return "cloudflare.problem.failed";
+      switch (stage) {
+        case CloudflareStage.CHECKING:
+          return "cloudflare.problem.checking";
+        case CloudflareStage.UPLOADING:
+          return "cloudflare.problem.uploading";
+        case CloudflareStage.ROUTING:
+          return "cloudflare.problem.routing";
+        default:
+          return "cloudflare.problem.failed";
+      }
   }
 }
 
@@ -151,7 +167,7 @@ export function connectStep(
     case CloudflareState.DONE:
       return cf.problem ? { kind: "done", note: problemKey(cf.problem) } : { kind: "done" };
     case CloudflareState.FAILED:
-      return { kind: "failed", problem: problemKey(cf.problem) };
+      return { kind: "failed", problem: problemKey(cf.problem, cf.stage) };
     default:
       return { kind: "deploying" };
   }

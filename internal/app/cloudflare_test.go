@@ -43,6 +43,7 @@ type fakeDeployer struct {
 	// its host.
 	unreached bool
 	fail      error
+	routeFail error
 	worker    CloudflareWorker
 	// served are the Networks the Worker serves; nil for any asked.
 	served  []string
@@ -90,6 +91,10 @@ func (f *fakeDeployer) Deploy(ctx context.Context, token string, at CloudflareTa
 	defer f.mu.Unlock()
 	if err := f.echo(token); err != nil {
 		return CloudflareDeployment{}, err
+	}
+	progress(CloudflareRouting)
+	if f.routeFail != nil {
+		return CloudflareDeployment{}, f.routeFail
 	}
 	f.deploys = append(f.deploys, fmt.Sprintf("%s %s %d", at.Account, strings.Join(networks, ","), built))
 	f.worker = CloudflareWorker{Exists: true, Current: true, Healthy: true, Built: built}

@@ -148,7 +148,7 @@ func TestDeployHealthNeverComesUp(t *testing.T) {
 	f, c := newFake(t)
 	f.setHealthy(false)
 	c.healthWait = 50 * time.Millisecond
-	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork}); !errors.Is(err, ErrUnhealthy) {
+	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork}); !errors.Is(err, ErrUnhealthy) || !errors.Is(err, ErrHealthResponse) {
 		t.Fatalf("error %v", err)
 	}
 

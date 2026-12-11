@@ -70,7 +70,7 @@ func TestAnotherDeploymentAnsweringAtTheHostFailsTheDeploy(t *testing.T) {
 	f.workersDevCut = true
 	f.hostAnswers = "0123456789abcdef-0123456789abcdef"
 	c.healthWait = 50 * time.Millisecond
-	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork, Zone: fakeZone, Host: "relay.example.test"}); !errors.Is(err, ErrUnhealthy) {
+	if _, err := c.deploy(context.Background(), Options{Network: fakeNetwork, Zone: fakeZone, Host: "relay.example.test"}); !errors.Is(err, ErrUnhealthy) || !errors.Is(err, ErrHealthDeployment) {
 		t.Fatalf("deploy: %v", err)
 	}
 }

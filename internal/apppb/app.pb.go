@@ -896,33 +896,41 @@ const (
 	// certificate, or something on this Node's machine, as a proxy, keeps it
 	// from the host. The list shows whether each Node reaches it.
 	CloudflareProblem_CLOUDFLARE_PROBLEM_UNREACHED CloudflareProblem = 9
+	// The health endpoint returned an unexpected status or body.
+	CloudflareProblem_CLOUDFLARE_PROBLEM_HEALTH_RESPONSE CloudflareProblem = 10
+	// The health endpoint is still serving a different deployment.
+	CloudflareProblem_CLOUDFLARE_PROBLEM_HEALTH_DEPLOYMENT CloudflareProblem = 11
 )
 
 // Enum value maps for CloudflareProblem.
 var (
 	CloudflareProblem_name = map[int32]string{
-		0: "CLOUDFLARE_PROBLEM_UNSPECIFIED",
-		1: "CLOUDFLARE_PROBLEM_TOKEN",
-		2: "CLOUDFLARE_PROBLEM_PERMISSION",
-		3: "CLOUDFLARE_PROBLEM_NO_ACCOUNT",
-		4: "CLOUDFLARE_PROBLEM_UNHEALTHY",
-		5: "CLOUDFLARE_PROBLEM_LIST_FULL",
-		6: "CLOUDFLARE_PROBLEM_FAILED",
-		7: "CLOUDFLARE_PROBLEM_NEWER",
-		8: "CLOUDFLARE_PROBLEM_HOST",
-		9: "CLOUDFLARE_PROBLEM_UNREACHED",
+		0:  "CLOUDFLARE_PROBLEM_UNSPECIFIED",
+		1:  "CLOUDFLARE_PROBLEM_TOKEN",
+		2:  "CLOUDFLARE_PROBLEM_PERMISSION",
+		3:  "CLOUDFLARE_PROBLEM_NO_ACCOUNT",
+		4:  "CLOUDFLARE_PROBLEM_UNHEALTHY",
+		5:  "CLOUDFLARE_PROBLEM_LIST_FULL",
+		6:  "CLOUDFLARE_PROBLEM_FAILED",
+		7:  "CLOUDFLARE_PROBLEM_NEWER",
+		8:  "CLOUDFLARE_PROBLEM_HOST",
+		9:  "CLOUDFLARE_PROBLEM_UNREACHED",
+		10: "CLOUDFLARE_PROBLEM_HEALTH_RESPONSE",
+		11: "CLOUDFLARE_PROBLEM_HEALTH_DEPLOYMENT",
 	}
 	CloudflareProblem_value = map[string]int32{
-		"CLOUDFLARE_PROBLEM_UNSPECIFIED": 0,
-		"CLOUDFLARE_PROBLEM_TOKEN":       1,
-		"CLOUDFLARE_PROBLEM_PERMISSION":  2,
-		"CLOUDFLARE_PROBLEM_NO_ACCOUNT":  3,
-		"CLOUDFLARE_PROBLEM_UNHEALTHY":   4,
-		"CLOUDFLARE_PROBLEM_LIST_FULL":   5,
-		"CLOUDFLARE_PROBLEM_FAILED":      6,
-		"CLOUDFLARE_PROBLEM_NEWER":       7,
-		"CLOUDFLARE_PROBLEM_HOST":        8,
-		"CLOUDFLARE_PROBLEM_UNREACHED":   9,
+		"CLOUDFLARE_PROBLEM_UNSPECIFIED":       0,
+		"CLOUDFLARE_PROBLEM_TOKEN":             1,
+		"CLOUDFLARE_PROBLEM_PERMISSION":        2,
+		"CLOUDFLARE_PROBLEM_NO_ACCOUNT":        3,
+		"CLOUDFLARE_PROBLEM_UNHEALTHY":         4,
+		"CLOUDFLARE_PROBLEM_LIST_FULL":         5,
+		"CLOUDFLARE_PROBLEM_FAILED":            6,
+		"CLOUDFLARE_PROBLEM_NEWER":             7,
+		"CLOUDFLARE_PROBLEM_HOST":              8,
+		"CLOUDFLARE_PROBLEM_UNREACHED":         9,
+		"CLOUDFLARE_PROBLEM_HEALTH_RESPONSE":   10,
+		"CLOUDFLARE_PROBLEM_HEALTH_DEPLOYMENT": 11,
 	}
 )
 
@@ -13752,7 +13760,7 @@ type CloudflareRelay struct {
 	// sources do; empty unless connected.
 	Account string `protobuf:"bytes,7,opt,name=account,proto3" json:"account,omitempty"`
 	Script  string `protobuf:"bytes,8,opt,name=script,proto3" json:"script,omitempty"`
-	// stage is how far a deploy has got, while state is DEPLOYING.
+	// stage is how far a deploy got, while it is running or after a failure.
 	Stage CloudflareStage `protobuf:"varint,9,opt,name=stage,proto3,enum=vandra.app.v1.CloudflareStage" json:"stage,omitempty"`
 	// host is where the Worker answers besides workers.dev, deployed or
 	// being deployed; empty for workers.dev alone.
@@ -24500,7 +24508,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x15CLOUDFLARE_STATE_IDLE\x10\x01\x12\x1e\n" +
 	"\x1aCLOUDFLARE_STATE_DEPLOYING\x10\x02\x12\x1b\n" +
 	"\x17CLOUDFLARE_STATE_FAILED\x10\x03\x12\x19\n" +
-	"\x15CLOUDFLARE_STATE_DONE\x10\x04*\xdb\x02\n" +
+	"\x15CLOUDFLARE_STATE_DONE\x10\x04*\xad\x03\n" +
 	"\x11CloudflareProblem\x12\"\n" +
 	"\x1eCLOUDFLARE_PROBLEM_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18CLOUDFLARE_PROBLEM_TOKEN\x10\x01\x12!\n" +
@@ -24511,7 +24519,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x19CLOUDFLARE_PROBLEM_FAILED\x10\x06\x12\x1c\n" +
 	"\x18CLOUDFLARE_PROBLEM_NEWER\x10\a\x12\x1b\n" +
 	"\x17CLOUDFLARE_PROBLEM_HOST\x10\b\x12 \n" +
-	"\x1cCLOUDFLARE_PROBLEM_UNREACHED\x10\t*b\n" +
+	"\x1cCLOUDFLARE_PROBLEM_UNREACHED\x10\t\x12&\n" +
+	"\"CLOUDFLARE_PROBLEM_HEALTH_RESPONSE\x10\n" +
+	"\x12(\n" +
+	"$CLOUDFLARE_PROBLEM_HEALTH_DEPLOYMENT\x10\v*b\n" +
 	"\vChangeScope\x12\x1c\n" +
 	"\x18CHANGE_SCOPE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18CHANGE_SCOPE_UNCOMMITTED\x10\x01\x12\x17\n" +

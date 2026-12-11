@@ -94,6 +94,11 @@ function ConnectForm({
   const [answer, setAnswer] = useState<CloudflareConnect>();
   const [sending, setSending] = useState(false);
   const step = connectStep(answer, relays);
+  const tokenFailed =
+    step.kind === "failed" &&
+    (step.problem === "cloudflare.problem.token" ||
+      step.problem === "cloudflare.problem.permission" ||
+      step.problem === "cloudflare.problem.noAccount");
   const tokenURL = relays?.cloudflare?.tokenUrl;
   const clean = token.trim();
   // A domain of the account's by default: workers.dev is blocked on some
@@ -213,7 +218,7 @@ function ConnectForm({
             n={3}
             title={<label htmlFor="cloudflare-token">{t("cloudflare.step.paste")}</label>}
           >
-            <Field data-invalid={step.kind === "failed" || undefined}>
+            <Field data-invalid={tokenFailed || undefined}>
               <Input
                 id="cloudflare-token"
                 type="password"
@@ -222,14 +227,14 @@ function ConnectForm({
                 value={token}
                 autoComplete="off"
                 spellCheck={false}
-                aria-invalid={step.kind === "failed" || undefined}
+                aria-invalid={tokenFailed || undefined}
                 onChange={(event) => setToken(event.target.value)}
               />
-              {step.kind === "failed" && <FieldError>{t(step.problem)}</FieldError>}
             </Field>
           </SetupStep>
         </SetupSteps>
       )}
+      {step.kind === "failed" && <FieldError>{t(step.problem)}</FieldError>}
       {asking && error && <FieldError>{error}</FieldError>}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>
