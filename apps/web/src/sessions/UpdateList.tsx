@@ -89,7 +89,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
     <ItemGroup>
       {pending && app && state.appListed && (
         <Item size="sm">
-          <ItemContent className="min-w-0">
+          <ItemContent className="min-w-0 cursor-default">
             <ItemTitle>{t("updates.thisApp")}</ItemTitle>
             <ItemDescription>
               {t("updates.from", {
@@ -114,7 +114,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
         const working = u.state === UpdateState.CHECKING || installing(u);
         return (
           <Item key={n.entry.key} size="sm" variant={pending ? "default" : "outline"}>
-            <ItemContent className="min-w-0">
+            <ItemContent className="min-w-0 cursor-default">
               <ItemTitle>{n.entry.name}</ItemTitle>
               {!pending && (
                 <ItemDescription className="tabular-nums">

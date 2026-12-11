@@ -64,7 +64,7 @@ export function AppUpdateItem({ app, update }: ReturnType<typeof useAppUpdate>) 
   const installed = update?.installed ?? app.installed;
   return (
     <Item variant="outline" size="sm" className="w-full">
-      <ItemContent className="min-w-0">
+      <ItemContent className="min-w-0 cursor-default">
         <ItemTitle>{t("appUpdate.version", { version: installed })}</ItemTitle>
         <ItemDescription className="flex items-center gap-2">
           <StatusMark tone={s.tone} busy={s.busy} label={s.text} />
@@ -77,7 +77,12 @@ export function AppUpdateItem({ app, update }: ReturnType<typeof useAppUpdate>) 
         </ItemDescription>
         {offered && update?.notes && (
           <ItemDescription>
-            <ItemLink href={update.notes} target="_blank" rel="noopener noreferrer">
+            <ItemLink
+              className="cursor-pointer"
+              href={update.notes}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {t("appUpdate.notes")}
             </ItemLink>
           </ItemDescription>
