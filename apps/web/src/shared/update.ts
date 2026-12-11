@@ -69,5 +69,9 @@ export function followUpdates(): void {
   });
   setInterval(() => void check(), checkEvery);
   addEventListener("online", () => void check());
-  document.addEventListener("visibilitychange", () => void check());
+  // Only as the page comes into view: as it goes, as when it unloads, a
+  // check would be cut off.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void check();
+  });
 }

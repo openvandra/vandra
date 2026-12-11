@@ -178,7 +178,11 @@ try {
   const context = await browser.newContext(device);
   context.setDefaultTimeout(15_000);
   page = await context.newPage();
-  page.on("pageerror", (error) => console.error(`${name}: page error: ${error.message}`));
+  const pageErrors = [];
+  page.on("pageerror", (error) => {
+    console.error(`${name}: page error: ${error.message}`);
+    pageErrors.push(error.message);
+  });
   await page.goto(link);
   assert.deepEqual(
     await page.evaluate(() => [window.isSecureContext, typeof crypto.subtle]),
@@ -241,6 +245,8 @@ try {
       await page.getByText("This device was removed.", { exact: true }).waitFor();
     }
   }
+  // Nothing the page does fails unhandled, a reload included.
+  assert.deepEqual(pageErrors, [], "the page must raise no errors");
   console.log(`${name}: LAN pairing ${name === "deny" ? "denied" : "and reload passed"}`);
 } catch (error) {
   console.error(`${name}: ${error.stack ?? error}`);
