@@ -42,6 +42,27 @@ enum CallerKind {
   // An agent of a session of this Node, during one of its turns, acting
   // as that session: these operations are its tools.
   CALLER_KIND_SESSION = 4;
+  // A personal access token a device of the Network made, presented by a
+  // caller outside it (a script, an agent on another machine) over the
+  // Node's HTTP API, within the token's scope and level.
+  CALLER_KIND_TOKEN = 5;
+}
+
+// TokenLevel is how much a personal access token may do, each level
+// everything the one below it may.
+enum TokenLevel {
+  TOKEN_LEVEL_UNSPECIFIED = 0;
+  // READ reads sessions, their transcripts and events; it changes nothing.
+  TOKEN_LEVEL_READ = 1;
+  // MESSAGE talks into sessions that exist: sends, edits what waits in a
+  // queue, stops a turn.
+  TOKEN_LEVEL_MESSAGE = 2;
+  // CONTROL starts, changes and archives sessions, and answers what their
+  // agents ask, approving what they run.
+  TOKEN_LEVEL_CONTROL = 3;
+  // MANAGE is above CONTROL, for what changes the Node itself; no method
+  // needs it yet.
+  TOKEN_LEVEL_MANAGE = 4;
 }
 
 // Method declares one operation of the API.
@@ -65,6 +86,9 @@ message Method {
   // caller sends is; empty when it sends none, or raw bytes the
   // description names.
   string frames = 7;
+  // token_level is the least a token's level must be for a token to call
+  // it; a method open to tokens declares one.
+  TokenLevel token_level = 8;
 }
 
 // SurfaceKind is a kind of state the Node serves besides operations.

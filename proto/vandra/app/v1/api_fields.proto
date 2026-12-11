@@ -11,7 +11,7 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 extend google.protobuf.FieldOptions {
   // session marks the request field naming the session an operation acts
   // on, by id: a guest may name only the session its share covers, or
-  // none, for that one.
+  // none, for that one; a token only a session within its scope.
   bool session = 51000;
   // required marks a field a request must set, as its tool's schema says.
   bool required = 51001;

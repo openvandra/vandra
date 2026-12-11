@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/api_options.proto.
  */
 export const file_vandra_app_v1_api_options: GenFile = /*@__PURE__*/
-  fileDesc("Ch92YW5kcmEvYXBwL3YxL2FwaV9vcHRpb25zLnByb3RvEg12YW5kcmEuYXBwLnYxIs0BCgZNZXRob2QSDAoEbmFtZRgBIAEoCRInCgRraW5kGAIgASgOMhkudmFuZHJhLmFwcC52MS5NZXRob2RLaW5kEioKB2NhbGxlcnMYAyADKA4yGS52YW5kcmEuYXBwLnYxLkNhbGxlcktpbmQSKAoFbGV2ZWwYBCABKA4yGS52YW5kcmEuYXBwLnYxLlNoYXJlTGV2ZWwSEQoJcGVybWFuZW50GAUgASgIEhMKC2Rlc2NyaXB0aW9uGAYgASgJEg4KBmZyYW1lcxgHIAEoCSKfAQoHU3VyZmFjZRIMCgRuYW1lGAEgASgJEg4KBnByZWZpeBgCIAEoCBIoCgRraW5kGAMgASgOMhoudmFuZHJhLmFwcC52MS5TdXJmYWNlS2luZBILCgNyb3cYBCABKAkSKgoHY2FsbGVycxgFIAMoDjIZLnZhbmRyYS5hcHAudjEuQ2FsbGVyS2luZBITCgtkZXNjcmlwdGlvbhgGIAEoCSqJAQoKTWV0aG9kS2luZBIbChdNRVRIT0RfS0lORF9VTlNQRUNJRklFRBAAEhUKEU1FVEhPRF9LSU5EX1FVRVJZEAESFwoTTUVUSE9EX0tJTkRfQ09NTUFORBACEhcKE01FVEhPRF9LSU5EX0NIQU5ORUwQAxIVChFNRVRIT0RfS0lORF9XQVRDSBAEKocBCgpDYWxsZXJLaW5kEhsKF0NBTExFUl9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSQ0FMTEVSX0tJTkRfREVWSUNFEAESFAoQQ0FMTEVSX0tJTkRfTk9ERRACEhUKEUNBTExFUl9LSU5EX0dVRVNUEAMSFwoTQ0FMTEVSX0tJTkRfU0VTU0lPThAEKqkBCgtTdXJmYWNlS2luZBIcChhTVVJGQUNFX0tJTkRfVU5TUEVDSUZJRUQQABIbChdTVVJGQUNFX0tJTkRfQ09MTEVDVElPThABEhQKEFNVUkZBQ0VfS0lORF9MT0cQAhIVChFTVVJGQUNFX0tJTkRfQkxPQhADEhsKF1NVUkZBQ0VfS0lORF9CTE9CX1dSSVRFEAQSFQoRU1VSRkFDRV9LSU5EX0ZFRUQQBTpPCgZtZXRob2QSHi5nb29nbGUucHJvdG9idWYuTWV0aG9kT3B0aW9ucxi4jgMgASgLMhUudmFuZHJhLmFwcC52MS5NZXRob2RSBm1ldGhvZDpTCgdzdXJmYWNlEh8uZ29vZ2xlLnByb3RvYnVmLlNlcnZpY2VPcHRpb25zGLiOAyADKAsyFi52YW5kcmEuYXBwLnYxLlN1cmZhY2VSB3N1cmZhY2VCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_google_protobuf_descriptor, file_vandra_app_v1_app]);
+  fileDesc("Ch92YW5kcmEvYXBwL3YxL2FwaV9vcHRpb25zLnByb3RvEg12YW5kcmEuYXBwLnYxIv0BCgZNZXRob2QSDAoEbmFtZRgBIAEoCRInCgRraW5kGAIgASgOMhkudmFuZHJhLmFwcC52MS5NZXRob2RLaW5kEioKB2NhbGxlcnMYAyADKA4yGS52YW5kcmEuYXBwLnYxLkNhbGxlcktpbmQSKAoFbGV2ZWwYBCABKA4yGS52YW5kcmEuYXBwLnYxLlNoYXJlTGV2ZWwSEQoJcGVybWFuZW50GAUgASgIEhMKC2Rlc2NyaXB0aW9uGAYgASgJEg4KBmZyYW1lcxgHIAEoCRIuCgt0b2tlbl9sZXZlbBgIIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbCKfAQoHU3VyZmFjZRIMCgRuYW1lGAEgASgJEg4KBnByZWZpeBgCIAEoCBIoCgRraW5kGAMgASgOMhoudmFuZHJhLmFwcC52MS5TdXJmYWNlS2luZBILCgNyb3cYBCABKAkSKgoHY2FsbGVycxgFIAMoDjIZLnZhbmRyYS5hcHAudjEuQ2FsbGVyS2luZBITCgtkZXNjcmlwdGlvbhgGIAEoCSqJAQoKTWV0aG9kS2luZBIbChdNRVRIT0RfS0lORF9VTlNQRUNJRklFRBAAEhUKEU1FVEhPRF9LSU5EX1FVRVJZEAESFwoTTUVUSE9EX0tJTkRfQ09NTUFORBACEhcKE01FVEhPRF9LSU5EX0NIQU5ORUwQAxIVChFNRVRIT0RfS0lORF9XQVRDSBAEKp4BCgpDYWxsZXJLaW5kEhsKF0NBTExFUl9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSQ0FMTEVSX0tJTkRfREVWSUNFEAESFAoQQ0FMTEVSX0tJTkRfTk9ERRACEhUKEUNBTExFUl9LSU5EX0dVRVNUEAMSFwoTQ0FMTEVSX0tJTkRfU0VTU0lPThAEEhUKEUNBTExFUl9LSU5EX1RPS0VOEAUqiQEKClRva2VuTGV2ZWwSGwoXVE9LRU5fTEVWRUxfVU5TUEVDSUZJRUQQABIUChBUT0tFTl9MRVZFTF9SRUFEEAESFwoTVE9LRU5fTEVWRUxfTUVTU0FHRRACEhcKE1RPS0VOX0xFVkVMX0NPTlRST0wQAxIWChJUT0tFTl9MRVZFTF9NQU5BR0UQBCqpAQoLU3VyZmFjZUtpbmQSHAoYU1VSRkFDRV9LSU5EX1VOU1BFQ0lGSUVEEAASGwoXU1VSRkFDRV9LSU5EX0NPTExFQ1RJT04QARIUChBTVVJGQUNFX0tJTkRfTE9HEAISFQoRU1VSRkFDRV9LSU5EX0JMT0IQAxIbChdTVVJGQUNFX0tJTkRfQkxPQl9XUklURRAEEhUKEVNVUkZBQ0VfS0lORF9GRUVEEAU6TwoGbWV0aG9kEh4uZ29vZ2xlLnByb3RvYnVmLk1ldGhvZE9wdGlvbnMYuI4DIAEoCzIVLnZhbmRyYS5hcHAudjEuTWV0aG9kUgZtZXRob2Q6UwoHc3VyZmFjZRIfLmdvb2dsZS5wcm90b2J1Zi5TZXJ2aWNlT3B0aW9ucxi4jgMgAygLMhYudmFuZHJhLmFwcC52MS5TdXJmYWNlUgdzdXJmYWNlQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_google_protobuf_descriptor, file_vandra_app_v1_app]);
 
 /**
  * Method declares one operation of the API.
@@ -74,6 +74,14 @@ export type Method = Message<"vandra.app.v1.Method"> & {
    * @generated from field: string frames = 7;
    */
   frames: string;
+
+  /**
+   * token_level is the least a token's level must be for a token to call
+   * it; a method open to tokens declares one.
+   *
+   * @generated from field: vandra.app.v1.TokenLevel token_level = 8;
+   */
+  tokenLevel: TokenLevel;
 };
 
 /**
@@ -221,6 +229,15 @@ export enum CallerKind {
    * @generated from enum value: CALLER_KIND_SESSION = 4;
    */
   SESSION = 4,
+
+  /**
+   * A personal access token a device of the Network made, presented by a
+   * caller outside it (a script, an agent on another machine) over the
+   * Node's HTTP API, within the token's scope and level.
+   *
+   * @generated from enum value: CALLER_KIND_TOKEN = 5;
+   */
+  TOKEN = 5,
 }
 
 /**
@@ -228,6 +245,56 @@ export enum CallerKind {
  */
 export const CallerKindSchema: GenEnum<CallerKind> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_api_options, 1);
+
+/**
+ * TokenLevel is how much a personal access token may do, each level
+ * everything the one below it may.
+ *
+ * @generated from enum vandra.app.v1.TokenLevel
+ */
+export enum TokenLevel {
+  /**
+   * @generated from enum value: TOKEN_LEVEL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * READ reads sessions, their transcripts and events; it changes nothing.
+   *
+   * @generated from enum value: TOKEN_LEVEL_READ = 1;
+   */
+  READ = 1,
+
+  /**
+   * MESSAGE talks into sessions that exist: sends, edits what waits in a
+   * queue, stops a turn.
+   *
+   * @generated from enum value: TOKEN_LEVEL_MESSAGE = 2;
+   */
+  MESSAGE = 2,
+
+  /**
+   * CONTROL starts, changes and archives sessions, and answers what their
+   * agents ask, approving what they run.
+   *
+   * @generated from enum value: TOKEN_LEVEL_CONTROL = 3;
+   */
+  CONTROL = 3,
+
+  /**
+   * MANAGE is above CONTROL, for what changes the Node itself; no method
+   * needs it yet.
+   *
+   * @generated from enum value: TOKEN_LEVEL_MANAGE = 4;
+   */
+  MANAGE = 4,
+}
+
+/**
+ * Describes the enum vandra.app.v1.TokenLevel.
+ */
+export const TokenLevelSchema: GenEnum<TokenLevel> = /*@__PURE__*/
+  enumDesc(file_vandra_app_v1_api_options, 2);
 
 /**
  * SurfaceKind is a kind of state the Node serves besides operations.
@@ -280,7 +347,7 @@ export enum SurfaceKind {
  * Describes the enum vandra.app.v1.SurfaceKind.
  */
 export const SurfaceKindSchema: GenEnum<SurfaceKind> = /*@__PURE__*/
-  enumDesc(file_vandra_app_v1_api_options, 2);
+  enumDesc(file_vandra_app_v1_api_options, 3);
 
 /**
  * @generated from extension: vandra.app.v1.Method method = 51000;

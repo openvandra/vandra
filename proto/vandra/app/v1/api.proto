@@ -17,6 +17,7 @@ import "vandra/app/v1/relay_sync.proto";
 import "vandra/app/v1/router.proto";
 import "vandra/app/v1/shown.proto";
 import "vandra/app/v1/terminal.proto";
+import "vandra/app/v1/tokens.proto";
 import "vandra/app/v1/update.proto";
 import "vandra/app/v1/voice.proto";
 
@@ -313,6 +314,24 @@ service Vandra {
   };
 
   option (surface) = {
+    name: "tokens"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Token"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The personal access tokens of this Node, by id: never their secrets."
+  };
+
+  option (surface) = {
+    name: "token-calls"
+    kind: SURFACE_KIND_FEED
+    row: "vandra.app.v1.TokenCall"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The calls tokens made, allowed and refused."
+  };
+
+  option (surface) = {
     name: "devices"
     kind: SURFACE_KIND_COLLECTION
     row: "vandra.app.v1.Device"
@@ -589,6 +608,7 @@ service Vandra {
     kind: SURFACE_KIND_FEED
     row: "vandra.app.v1.Event"
     callers: CALLER_KIND_DEVICE
+    callers: CALLER_KIND_TOKEN
     description:
       "What happened on the Node: sessions, turns, requests and messages."
   };
@@ -600,6 +620,8 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_NODE
       callers: CALLER_KIND_GUEST
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       level: SHARE_LEVEL_VIEW
       description:
         "Answers these declarations, and the messages they name, with their "
@@ -613,6 +635,8 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_SESSION
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
         "Start a new session and send it prompt: like message_send with "
         "reply, it waits up to wait_seconds (default 120) for the answer, "
@@ -674,6 +698,8 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_NODE
       callers: CALLER_KIND_SESSION
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "List the other agent sessions you can message: on this machine and "
         "on the user's other machines (Nodes).\n"
@@ -698,6 +724,8 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_NODE
       callers: CALLER_KIND_SESSION
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "Read another session's conversation, given its uri: the uri of a "
         "<vandra-ref uri=\"…\" …/> tag or vandra:// link the user gives you, or "
@@ -722,6 +750,8 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_NODE
       callers: CALLER_KIND_SESSION
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "Follow another session as it works, given its uri (as for "
         "session_read): what it wrote since your last follow, and what it is "
@@ -746,6 +776,8 @@ service Vandra {
       name: "session.search"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "Searches the text of this Node's sessions, past ones its agents left "
         "included."
@@ -758,6 +790,8 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MESSAGE
       level: SHARE_LEVEL_MESSAGE
       description:
         "Sends a message to a session: it runs as the session's next turn, "
@@ -773,6 +807,8 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
       callers: CALLER_KIND_SESSION
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
         "Change a session: its title, provider, model, effort or permission. "
@@ -812,6 +848,8 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
       callers: CALLER_KIND_SESSION
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
         "Archive a session: take it, and the sessions it started, out of the "
@@ -830,6 +868,8 @@ service Vandra {
       name: "session.unarchive"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
         "Brings an archived session back to the session lists."
     };
@@ -896,6 +936,8 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
       callers: CALLER_KIND_SESSION
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MESSAGE
       level: SHARE_LEVEL_MESSAGE
       description:
         "Stop the running turn of a session. One you started (or one it "
@@ -911,6 +953,8 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MESSAGE
       level: SHARE_LEVEL_MESSAGE
       description:
         "Takes a message back out of a session's queue, or with run sends it "
@@ -924,6 +968,8 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MESSAGE
       level: SHARE_LEVEL_MESSAGE
       description:
         "Changes the text of a message waiting in a session's queue."
@@ -936,6 +982,8 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
         "Sets the order of the messages waiting in a session's queue."
@@ -1036,6 +1084,8 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MESSAGE
       description:
         "Answers a request a session's agent made: a permission, a question "
@@ -1092,6 +1142,8 @@ service Vandra {
       name: "transcript.from"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "Finds where in a session's transcript log to start reading its last "
         "bytes."
@@ -1103,6 +1155,8 @@ service Vandra {
       name: "transcript.back"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
       description:
         "Finds where in a session's transcript log to read the bytes before a "
         "place."
@@ -2059,6 +2113,29 @@ service Vandra {
       callers: CALLER_KIND_NODE
       description:
         "Hands the asking Node the Exits this one borrows from."
+    };
+  }
+
+  rpc TokenCreate(.vandra.app.v1.CreateToken) returns (.vandra.app.v1.Token) {
+    option (method) = {
+      name: "token.create"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Keeps a personal access token the device made, by the hash of its "
+        "secret, and answers what is kept of it."
+    };
+  }
+
+  rpc TokenRevoke(.vandra.app.v1.RevokeToken) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "token.revoke"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Ends a personal access token at once."
     };
   }
 

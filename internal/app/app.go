@@ -413,8 +413,9 @@ type App struct {
 	// uploadUse is what of the uploads is in use.
 	uploadUse storeUse
 	// prep hashes the files shown by reference clients ask for.
-	prep     preparer
-	follower *follower
+	prep       preparer
+	follower   *follower
+	tokenCalls *tokenCalls
 	// ManageAgents, set before Register, has the App manage the agents it
 	// runs.
 	ManageAgents *AgentManagement
@@ -760,6 +761,7 @@ func New(offered ...Offered) *App {
 	a.offerShow()
 	a.offerAsking("request_secret", a.secretTool)
 	a.follower = newFollower()
+	a.tokenCalls = newTokenCalls()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)
 	a.liveLogs = newLiveLogs()

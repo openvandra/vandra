@@ -16,7 +16,7 @@ export const file_vandra_app_v1_api_fields: GenFile = /*@__PURE__*/
 /**
  * session marks the request field naming the session an operation acts
  * on, by id: a guest may name only the session its share covers, or
- * none, for that one.
+ * none, for that one; a token only a session within its scope.
  *
  * @generated from extension: bool session = 51000;
  */

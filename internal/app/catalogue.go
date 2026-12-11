@@ -13,8 +13,11 @@ const catalogueQuery = "api.catalogue"
 // it, for a client to be written from.
 type catalogue struct{ a *App }
 
-func (q catalogue) Query(_ context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
-	caller, err := q.a.callerKind(peer)
+func (q catalogue) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
+	if t, ok := tokenFrom(ctx, peer); ok {
+		return api.TokenDescriptors(t.GetLevel())
+	}
+	caller, err := q.a.callerKind(ctx, peer)
 	if err != nil {
 		return nil, forbidden()
 	}

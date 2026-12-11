@@ -25,13 +25,19 @@ var eventRetention = struct {
 // Feeds declares the Node's feeds.
 func (a *App) Feeds() []state.Feed {
 	s, _ := api.Node.Surface(apppb.SurfaceKind_SURFACE_KIND_FEED, eventsFeed)
-	return []state.Feed{{Name: eventsFeed, Access: peers(s.Callers), Filter: eventVisible,
-		MaxAge: eventRetention.age, MaxEntries: eventRetention.entries}}
+	c, _ := api.Node.Surface(apppb.SurfaceKind_SURFACE_KIND_FEED, tokenCallsFeed)
+	return []state.Feed{
+		{Name: eventsFeed, Access: peers(s.Callers), Filter: eventVisible,
+			MaxAge: eventRetention.age, MaxEntries: eventRetention.entries},
+		{Name: tokenCallsFeed, Access: peers(c.Callers), Filter: eventVisible,
+			MaxAge: tokenCallRetention.age, MaxEntries: tokenCallRetention.entries},
+	}
 }
 
 // eventVisible says whether peer may see e: the one place events are
 // filtered for their reader. A member device reads every event, as it
-// reads every session; a session of the Node reads them all locally.
+// reads every session, and every token call; a session of the Node reads
+// them all locally, a token through the HTTP API, which filters them.
 func eventVisible(peer keywire.Peer, _ string, _ state.FeedEntry) bool {
 	return peer.Role == keywire.RoleMember
 }

@@ -42,7 +42,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindQuery, "file.find git.changes", anyDevice + " guest"},
 		// Only a device the Network keeps changes how it is joined, lends
 		// its engines or pairs devices.
-		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save", "device"},
+		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save token.create token.revoke", "device"},
 		{state.KindQuery, "exit.hostEngines", "device"},
 		{state.KindOpenChannel, "terminal.view", "device"},
 		{state.KindQuery, "session.list session.read bridge.engines", anyDevice + " node"},
@@ -52,7 +52,8 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindOpenChannel, "bridge.turn bridge.resume", "node"},
 		{state.KindOpenChannel, "voice.dictate", anyDevice + " node"},
 		{state.KindQuery, "no.such session.create", ""},
-		{state.KindSubscribe, "sessions turns/abc requests", anyDevice},
+		{state.KindSubscribe, "sessions turns/abc requests tokens", anyDevice},
+		{state.KindSubscribe, "token-hashes", ""},
 		{state.KindSubscribe, "messages share-state inbox", ""},
 		{state.KindSubscribe, "share/0011", "guest"},
 		{state.KindSubscribeLog, "transcript/abc", anyDevice + " node"},
@@ -62,7 +63,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindReadBlob, "image/abc favicon/x", anyDevice},
 		{state.KindWriteBlob, "upload/abc", anyDevice},
 		{state.KindWriteBlob, "share/0011/upload", "guest"},
-		{state.KindSubscribeFeed, "events", anyDevice},
+		{state.KindSubscribeFeed, "events token-calls", anyDevice},
 	} {
 		for _, name := range strings.Fields(c.names) {
 			for who, peer := range peers {

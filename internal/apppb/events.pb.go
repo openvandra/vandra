@@ -722,6 +722,7 @@ type EventActor struct {
 	//	*EventActor_Device
 	//	*EventActor_Session
 	//	*EventActor_Node
+	//	*EventActor_Token
 	Who           isEventActor_Who `protobuf_oneof:"who"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -791,6 +792,15 @@ func (x *EventActor) GetNode() bool {
 	return false
 }
 
+func (x *EventActor) GetToken() string {
+	if x != nil {
+		if x, ok := x.Who.(*EventActor_Token); ok {
+			return x.Token
+		}
+	}
+	return ""
+}
+
 type isEventActor_Who interface {
 	isEventActor_Who()
 }
@@ -810,11 +820,18 @@ type EventActor_Node struct {
 	Node bool `protobuf:"varint,3,opt,name=node,proto3,oneof"`
 }
 
+type EventActor_Token struct {
+	// token is the id of the personal access token a caller presented.
+	Token string `protobuf:"bytes,4,opt,name=token,proto3,oneof"`
+}
+
 func (*EventActor_Device) isEventActor_Who() {}
 
 func (*EventActor_Session) isEventActor_Who() {}
 
 func (*EventActor_Node) isEventActor_Who() {}
+
+func (*EventActor_Token) isEventActor_Who() {}
 
 type SessionCreated struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1979,12 +1996,13 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\x0edevice_renamed\x18\x1a \x01(\v2\x1c.vandra.app.v1.DeviceRenamedH\x00R\rdeviceRenamed\x12B\n" +
 	"\ragent_updated\x18\x1b \x01(\v2\x1b.vandra.app.v1.AgentUpdatedH\x00R\fagentUpdated\x12?\n" +
 	"\fnode_updated\x18\x1c \x01(\v2\x1a.vandra.app.v1.NodeUpdatedH\x00R\vnodeUpdatedB\t\n" +
-	"\apayload\"_\n" +
+	"\apayload\"w\n" +
 	"\n" +
 	"EventActor\x12\x18\n" +
 	"\x06device\x18\x01 \x01(\tH\x00R\x06device\x12\x1a\n" +
 	"\asession\x18\x02 \x01(\tH\x00R\asession\x12\x14\n" +
-	"\x04node\x18\x03 \x01(\bH\x00R\x04nodeB\x05\n" +
+	"\x04node\x18\x03 \x01(\bH\x00R\x04node\x12\x16\n" +
+	"\x05token\x18\x04 \x01(\tH\x00R\x05tokenB\x05\n" +
 	"\x03who\"T\n" +
 	"\x0eSessionCreated\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x14\n" +
@@ -2203,6 +2221,7 @@ func file_vandra_app_v1_events_proto_init() {
 		(*EventActor_Device)(nil),
 		(*EventActor_Session)(nil),
 		(*EventActor_Node)(nil),
+		(*EventActor_Token)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

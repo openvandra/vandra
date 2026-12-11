@@ -31,6 +31,9 @@ func nodeActor() *apppb.EventActor {
 }
 
 func deviceActor(p keywire.Peer) *apppb.EventActor {
+	if id, ok := tokenOfKey(p.Key); ok && p.Role == 0 {
+		return &apppb.EventActor{Who: &apppb.EventActor_Token{Token: id}}
+	}
 	if p.Role == keywire.RoleOwner {
 		// Another Node: what it delivers names its own actor.
 		return nodeActor()

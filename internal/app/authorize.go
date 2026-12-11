@@ -19,12 +19,13 @@ import (
 // good. It is the State's Authorize, asked before any handler runs and
 // again for open subscriptions when the roster changes; what a request
 // says is checked once it is read, by authorizeGuest.
-func (a *App) Authorize(_ context.Context, r state.AuthRequest) error {
-	caller, err := a.callerKind(r.Peer)
+func (a *App) Authorize(ctx context.Context, r state.AuthRequest) error {
+	caller, err := a.callerKind(ctx, r.Peer)
 	if err != nil {
 		return err
 	}
 	var callers api.Callers
+	var method *api.Method
 	permanent := false
 	switch r.Kind {
 	case state.KindCommand, state.KindQuery, state.KindOpenChannel, state.KindReadOutcome:
@@ -37,7 +38,7 @@ func (a *App) Authorize(_ context.Context, r state.AuthRequest) error {
 		if !ok || m.Kind != methodKinds[r.Kind] {
 			return fmt.Errorf("%s is not declared a %s", r.Name, methodKinds[r.Kind])
 		}
-		callers, permanent = m.Callers, m.Permanent
+		callers, permanent, method = m.Callers, m.Permanent, m
 	default:
 		kind, ok := surfaceKinds[r.Kind]
 		if !ok {
@@ -54,6 +55,15 @@ func (a *App) Authorize(_ context.Context, r state.AuthRequest) error {
 	}
 	if permanent && !a.pairedForGood(r.Peer) {
 		return fmt.Errorf("%s is not open to a device paired for a while", r.Name)
+	}
+	if caller == api.ByToken {
+		// A token's request is a call of the Node's own HTTP API, which
+		// checked what it says (authorizeTokenScope) before making it.
+		t, _ := tokenFrom(ctx, r.Peer)
+		if method == nil {
+			return fmt.Errorf("%s is not a method", r.Name)
+		}
+		return a.authorizeTokenLevel(ctx, t, method)
 	}
 	return nil
 }
@@ -76,8 +86,12 @@ var surfaceKinds = map[state.Kind]apppb.SurfaceKind{
 }
 
 // callerKind is the kind of caller a peer is: another owner counts as a
-// Node only while the roster has it as one of this Network's.
-func (a *App) callerKind(peer keywire.Peer) (api.Callers, error) {
+// Node only while the roster has it as one of this Network's; a token is
+// known from ctx alone.
+func (a *App) callerKind(ctx context.Context, peer keywire.Peer) (api.Callers, error) {
+	if _, ok := tokenFrom(ctx, peer); ok {
+		return api.ByToken, nil
+	}
 	switch peer.Role {
 	case keywire.RoleMember:
 		return api.ByDevice, nil

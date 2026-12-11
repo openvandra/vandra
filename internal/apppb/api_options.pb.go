@@ -101,6 +101,10 @@ const (
 	// An agent of a session of this Node, during one of its turns, acting
 	// as that session: these operations are its tools.
 	CallerKind_CALLER_KIND_SESSION CallerKind = 4
+	// A personal access token a device of the Network made, presented by a
+	// caller outside it (a script, an agent on another machine) over the
+	// Node's HTTP API, within the token's scope and level.
+	CallerKind_CALLER_KIND_TOKEN CallerKind = 5
 )
 
 // Enum value maps for CallerKind.
@@ -111,6 +115,7 @@ var (
 		2: "CALLER_KIND_NODE",
 		3: "CALLER_KIND_GUEST",
 		4: "CALLER_KIND_SESSION",
+		5: "CALLER_KIND_TOKEN",
 	}
 	CallerKind_value = map[string]int32{
 		"CALLER_KIND_UNSPECIFIED": 0,
@@ -118,6 +123,7 @@ var (
 		"CALLER_KIND_NODE":        2,
 		"CALLER_KIND_GUEST":       3,
 		"CALLER_KIND_SESSION":     4,
+		"CALLER_KIND_TOKEN":       5,
 	}
 )
 
@@ -146,6 +152,70 @@ func (x CallerKind) Number() protoreflect.EnumNumber {
 // Deprecated: Use CallerKind.Descriptor instead.
 func (CallerKind) EnumDescriptor() ([]byte, []int) {
 	return file_vandra_app_v1_api_options_proto_rawDescGZIP(), []int{1}
+}
+
+// TokenLevel is how much a personal access token may do, each level
+// everything the one below it may.
+type TokenLevel int32
+
+const (
+	TokenLevel_TOKEN_LEVEL_UNSPECIFIED TokenLevel = 0
+	// READ reads sessions, their transcripts and events; it changes nothing.
+	TokenLevel_TOKEN_LEVEL_READ TokenLevel = 1
+	// MESSAGE talks into sessions that exist: sends, edits what waits in a
+	// queue, stops a turn.
+	TokenLevel_TOKEN_LEVEL_MESSAGE TokenLevel = 2
+	// CONTROL starts, changes and archives sessions, and answers what their
+	// agents ask, approving what they run.
+	TokenLevel_TOKEN_LEVEL_CONTROL TokenLevel = 3
+	// MANAGE is above CONTROL, for what changes the Node itself; no method
+	// needs it yet.
+	TokenLevel_TOKEN_LEVEL_MANAGE TokenLevel = 4
+)
+
+// Enum value maps for TokenLevel.
+var (
+	TokenLevel_name = map[int32]string{
+		0: "TOKEN_LEVEL_UNSPECIFIED",
+		1: "TOKEN_LEVEL_READ",
+		2: "TOKEN_LEVEL_MESSAGE",
+		3: "TOKEN_LEVEL_CONTROL",
+		4: "TOKEN_LEVEL_MANAGE",
+	}
+	TokenLevel_value = map[string]int32{
+		"TOKEN_LEVEL_UNSPECIFIED": 0,
+		"TOKEN_LEVEL_READ":        1,
+		"TOKEN_LEVEL_MESSAGE":     2,
+		"TOKEN_LEVEL_CONTROL":     3,
+		"TOKEN_LEVEL_MANAGE":      4,
+	}
+)
+
+func (x TokenLevel) Enum() *TokenLevel {
+	p := new(TokenLevel)
+	*p = x
+	return p
+}
+
+func (x TokenLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TokenLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_vandra_app_v1_api_options_proto_enumTypes[2].Descriptor()
+}
+
+func (TokenLevel) Type() protoreflect.EnumType {
+	return &file_vandra_app_v1_api_options_proto_enumTypes[2]
+}
+
+func (x TokenLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TokenLevel.Descriptor instead.
+func (TokenLevel) EnumDescriptor() ([]byte, []int) {
+	return file_vandra_app_v1_api_options_proto_rawDescGZIP(), []int{2}
 }
 
 // SurfaceKind is a kind of state the Node serves besides operations.
@@ -196,11 +266,11 @@ func (x SurfaceKind) String() string {
 }
 
 func (SurfaceKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_vandra_app_v1_api_options_proto_enumTypes[2].Descriptor()
+	return file_vandra_app_v1_api_options_proto_enumTypes[3].Descriptor()
 }
 
 func (SurfaceKind) Type() protoreflect.EnumType {
-	return &file_vandra_app_v1_api_options_proto_enumTypes[2]
+	return &file_vandra_app_v1_api_options_proto_enumTypes[3]
 }
 
 func (x SurfaceKind) Number() protoreflect.EnumNumber {
@@ -209,7 +279,7 @@ func (x SurfaceKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SurfaceKind.Descriptor instead.
 func (SurfaceKind) EnumDescriptor() ([]byte, []int) {
-	return file_vandra_app_v1_api_options_proto_rawDescGZIP(), []int{2}
+	return file_vandra_app_v1_api_options_proto_rawDescGZIP(), []int{3}
 }
 
 // Method declares one operation of the API.
@@ -233,7 +303,10 @@ type Method struct {
 	// frames is, for a channel, the full name of the message each frame the
 	// caller sends is; empty when it sends none, or raw bytes the
 	// description names.
-	Frames        string `protobuf:"bytes,7,opt,name=frames,proto3" json:"frames,omitempty"`
+	Frames string `protobuf:"bytes,7,opt,name=frames,proto3" json:"frames,omitempty"`
+	// token_level is the least a token's level must be for a token to call
+	// it; a method open to tokens declares one.
+	TokenLevel    TokenLevel `protobuf:"varint,8,opt,name=token_level,json=tokenLevel,proto3,enum=vandra.app.v1.TokenLevel" json:"token_level,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -315,6 +388,13 @@ func (x *Method) GetFrames() string {
 		return x.Frames
 	}
 	return ""
+}
+
+func (x *Method) GetTokenLevel() TokenLevel {
+	if x != nil {
+		return x.TokenLevel
+	}
+	return TokenLevel_TOKEN_LEVEL_UNSPECIFIED
 }
 
 // Surface declares a collection, log, blob prefix or feed.
@@ -439,7 +519,7 @@ var File_vandra_app_v1_api_options_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_options_proto_rawDesc = "" +
 	"\n" +
-	"\x1fvandra/app/v1/api_options.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x17vandra/app/v1/app.proto\"\x89\x02\n" +
+	"\x1fvandra/app/v1/api_options.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x17vandra/app/v1/app.proto\"\xc5\x02\n" +
 	"\x06Method\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x19.vandra.app.v1.MethodKindR\x04kind\x123\n" +
@@ -447,7 +527,9 @@ const file_vandra_app_v1_api_options_proto_rawDesc = "" +
 	"\x05level\x18\x04 \x01(\x0e2\x19.vandra.app.v1.ShareLevelR\x05level\x12\x1c\n" +
 	"\tpermanent\x18\x05 \x01(\bR\tpermanent\x12 \n" +
 	"\vdescription\x18\x06 \x01(\tR\vdescription\x12\x16\n" +
-	"\x06frames\x18\a \x01(\tR\x06frames\"\xce\x01\n" +
+	"\x06frames\x18\a \x01(\tR\x06frames\x12:\n" +
+	"\vtoken_level\x18\b \x01(\x0e2\x19.vandra.app.v1.TokenLevelR\n" +
+	"tokenLevel\"\xce\x01\n" +
 	"\aSurface\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06prefix\x18\x02 \x01(\bR\x06prefix\x12.\n" +
@@ -461,14 +543,22 @@ const file_vandra_app_v1_api_options_proto_rawDesc = "" +
 	"\x11METHOD_KIND_QUERY\x10\x01\x12\x17\n" +
 	"\x13METHOD_KIND_COMMAND\x10\x02\x12\x17\n" +
 	"\x13METHOD_KIND_CHANNEL\x10\x03\x12\x15\n" +
-	"\x11METHOD_KIND_WATCH\x10\x04*\x87\x01\n" +
+	"\x11METHOD_KIND_WATCH\x10\x04*\x9e\x01\n" +
 	"\n" +
 	"CallerKind\x12\x1b\n" +
 	"\x17CALLER_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CALLER_KIND_DEVICE\x10\x01\x12\x14\n" +
 	"\x10CALLER_KIND_NODE\x10\x02\x12\x15\n" +
 	"\x11CALLER_KIND_GUEST\x10\x03\x12\x17\n" +
-	"\x13CALLER_KIND_SESSION\x10\x04*\xa9\x01\n" +
+	"\x13CALLER_KIND_SESSION\x10\x04\x12\x15\n" +
+	"\x11CALLER_KIND_TOKEN\x10\x05*\x89\x01\n" +
+	"\n" +
+	"TokenLevel\x12\x1b\n" +
+	"\x17TOKEN_LEVEL_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10TOKEN_LEVEL_READ\x10\x01\x12\x17\n" +
+	"\x13TOKEN_LEVEL_MESSAGE\x10\x02\x12\x17\n" +
+	"\x13TOKEN_LEVEL_CONTROL\x10\x03\x12\x16\n" +
+	"\x12TOKEN_LEVEL_MANAGE\x10\x04*\xa9\x01\n" +
 	"\vSurfaceKind\x12\x1c\n" +
 	"\x18SURFACE_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SURFACE_KIND_COLLECTION\x10\x01\x12\x14\n" +
@@ -491,33 +581,35 @@ func file_vandra_app_v1_api_options_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_api_options_proto_rawDescData
 }
 
-var file_vandra_app_v1_api_options_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_vandra_app_v1_api_options_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_vandra_app_v1_api_options_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_vandra_app_v1_api_options_proto_goTypes = []any{
 	(MethodKind)(0),                     // 0: vandra.app.v1.MethodKind
 	(CallerKind)(0),                     // 1: vandra.app.v1.CallerKind
-	(SurfaceKind)(0),                    // 2: vandra.app.v1.SurfaceKind
-	(*Method)(nil),                      // 3: vandra.app.v1.Method
-	(*Surface)(nil),                     // 4: vandra.app.v1.Surface
-	(ShareLevel)(0),                     // 5: vandra.app.v1.ShareLevel
-	(*descriptorpb.MethodOptions)(nil),  // 6: google.protobuf.MethodOptions
-	(*descriptorpb.ServiceOptions)(nil), // 7: google.protobuf.ServiceOptions
+	(TokenLevel)(0),                     // 2: vandra.app.v1.TokenLevel
+	(SurfaceKind)(0),                    // 3: vandra.app.v1.SurfaceKind
+	(*Method)(nil),                      // 4: vandra.app.v1.Method
+	(*Surface)(nil),                     // 5: vandra.app.v1.Surface
+	(ShareLevel)(0),                     // 6: vandra.app.v1.ShareLevel
+	(*descriptorpb.MethodOptions)(nil),  // 7: google.protobuf.MethodOptions
+	(*descriptorpb.ServiceOptions)(nil), // 8: google.protobuf.ServiceOptions
 }
 var file_vandra_app_v1_api_options_proto_depIdxs = []int32{
-	0, // 0: vandra.app.v1.Method.kind:type_name -> vandra.app.v1.MethodKind
-	1, // 1: vandra.app.v1.Method.callers:type_name -> vandra.app.v1.CallerKind
-	5, // 2: vandra.app.v1.Method.level:type_name -> vandra.app.v1.ShareLevel
-	2, // 3: vandra.app.v1.Surface.kind:type_name -> vandra.app.v1.SurfaceKind
-	1, // 4: vandra.app.v1.Surface.callers:type_name -> vandra.app.v1.CallerKind
-	6, // 5: vandra.app.v1.method:extendee -> google.protobuf.MethodOptions
-	7, // 6: vandra.app.v1.surface:extendee -> google.protobuf.ServiceOptions
-	3, // 7: vandra.app.v1.method:type_name -> vandra.app.v1.Method
-	4, // 8: vandra.app.v1.surface:type_name -> vandra.app.v1.Surface
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	7, // [7:9] is the sub-list for extension type_name
-	5, // [5:7] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	0,  // 0: vandra.app.v1.Method.kind:type_name -> vandra.app.v1.MethodKind
+	1,  // 1: vandra.app.v1.Method.callers:type_name -> vandra.app.v1.CallerKind
+	6,  // 2: vandra.app.v1.Method.level:type_name -> vandra.app.v1.ShareLevel
+	2,  // 3: vandra.app.v1.Method.token_level:type_name -> vandra.app.v1.TokenLevel
+	3,  // 4: vandra.app.v1.Surface.kind:type_name -> vandra.app.v1.SurfaceKind
+	1,  // 5: vandra.app.v1.Surface.callers:type_name -> vandra.app.v1.CallerKind
+	7,  // 6: vandra.app.v1.method:extendee -> google.protobuf.MethodOptions
+	8,  // 7: vandra.app.v1.surface:extendee -> google.protobuf.ServiceOptions
+	4,  // 8: vandra.app.v1.method:type_name -> vandra.app.v1.Method
+	5,  // 9: vandra.app.v1.surface:type_name -> vandra.app.v1.Surface
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	8,  // [8:10] is the sub-list for extension type_name
+	6,  // [6:8] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_api_options_proto_init() }
@@ -531,7 +623,7 @@ func file_vandra_app_v1_api_options_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_api_options_proto_rawDesc), len(file_vandra_app_v1_api_options_proto_rawDesc)),
-			NumEnums:      3,
+			NumEnums:      4,
 			NumMessages:   2,
 			NumExtensions: 2,
 			NumServices:   0,

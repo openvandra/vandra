@@ -68,6 +68,8 @@ message EventActor {
     string session = 2;
     // node: the Node itself, as a turn ending.
     bool node = 3;
+    // token is the id of the personal access token a caller presented.
+    string token = 4;
   }
 }
 

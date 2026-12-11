@@ -63,6 +63,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"node.setStart":            handler(a.setStartSettings),
 		"childDefaults.save":       peerHandler(a.saveChildDefaults),
 		"project.setChildDefaults": peerHandler(a.setProjectDefaults),
+		"token.create":             a.createToken,
+		"token.revoke":             a.revokeToken,
 	}
 	maps.Copy(all, a.manageCommands())
 	return all

@@ -26,6 +26,7 @@ const (
 	ByNode
 	ByGuest
 	BySession
+	ByToken
 )
 
 func (c Callers) Has(k Callers) bool { return c&k != 0 }
@@ -42,6 +43,8 @@ func callersOf(kinds []apppb.CallerKind) Callers {
 			c |= ByGuest
 		case apppb.CallerKind_CALLER_KIND_SESSION:
 			c |= BySession
+		case apppb.CallerKind_CALLER_KIND_TOKEN:
+			c |= ByToken
 		}
 	}
 	return c
@@ -49,10 +52,12 @@ func callersOf(kinds []apppb.CallerKind) Callers {
 
 // Method is one declared operation.
 type Method struct {
-	Name          string
-	Kind          apppb.MethodKind
-	Callers       Callers
-	Level         apppb.ShareLevel
+	Name    string
+	Kind    apppb.MethodKind
+	Callers Callers
+	Level   apppb.ShareLevel
+	// TokenLevel is the least a token's level must be to call it.
+	TokenLevel    apppb.TokenLevel
 	Permanent     bool
 	Description   string
 	Input, Output protoreflect.MessageDescriptor
@@ -129,7 +134,7 @@ func load(sd protoreflect.ServiceDescriptor) (*Catalogue, error) {
 		}
 		m := &Method{
 			Name: o.GetName(), Kind: o.GetKind(), Callers: callersOf(o.GetCallers()), Level: o.GetLevel(),
-			Permanent: o.GetPermanent(), Description: o.GetDescription(),
+			TokenLevel: o.GetTokenLevel(), Permanent: o.GetPermanent(), Description: o.GetDescription(),
 			Input: md.Input(), Output: md.Output(),
 		}
 		if f := o.GetFrames(); f != "" {
@@ -153,6 +158,12 @@ func load(sd protoreflect.ServiceDescriptor) (*Catalogue, error) {
 		}
 		if m.Callers.Has(ByGuest) && m.Level == apppb.ShareLevel_SHARE_LEVEL_UNSPECIFIED {
 			return nil, fmt.Errorf("api: %s admits guests without a level", m.Name)
+		}
+		if m.Callers.Has(ByToken) != (m.TokenLevel != apppb.TokenLevel_TOKEN_LEVEL_UNSPECIFIED) {
+			return nil, fmt.Errorf("api: %s: a token level goes with token callers, and only with them", m.Name)
+		}
+		if m.Callers.Has(ByToken) && m.Kind != apppb.MethodKind_METHOD_KIND_QUERY && m.Kind != apppb.MethodKind_METHOD_KIND_COMMAND {
+			return nil, fmt.Errorf("api: %s: tokens call queries and commands only", m.Name)
 		}
 		fields := m.Input.Fields()
 		for j := range fields.Len() {
@@ -228,6 +239,16 @@ func (c *Catalogue) Surfaces() []*Surface { return c.surfaces }
 // name, with their comments, as a FileDescriptorSet: only the methods and
 // surfaces callers may use.
 func Descriptors(callers Callers) ([]byte, error) {
+	return descriptorsFor(callers, apppb.TokenLevel_TOKEN_LEVEL_MANAGE)
+}
+
+// TokenDescriptors are Descriptors for a token of level: the methods and
+// surfaces tokens may use, of the methods only those level reaches.
+func TokenDescriptors(level apppb.TokenLevel) ([]byte, error) {
+	return descriptorsFor(ByToken, level)
+}
+
+func descriptorsFor(callers Callers, level apppb.TokenLevel) ([]byte, error) {
 	var set descriptorpb.FileDescriptorSet
 	if err := proto.Unmarshal(descriptors, &set); err != nil {
 		return nil, err
@@ -236,7 +257,8 @@ func Descriptors(callers Callers) ([]byte, error) {
 		for _, s := range f.GetService() {
 			s.Method = slices.DeleteFunc(s.Method, func(m *descriptorpb.MethodDescriptorProto) bool {
 				o, _ := proto.GetExtension(m.GetOptions(), apppb.E_Method).(*apppb.Method)
-				return o == nil || callersOf(o.GetCallers())&callers == 0
+				return o == nil || callersOf(o.GetCallers())&callers == 0 ||
+					callers == ByToken && o.GetTokenLevel() > level
 			})
 			if s.GetOptions() == nil {
 				continue

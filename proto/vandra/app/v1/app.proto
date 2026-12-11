@@ -1584,7 +1584,7 @@ message ArchiveSession {
 
 // Command "session.unarchive" restores an archived session to the lists.
 message UnarchiveSession {
-  string session_id = 1;
+  string session_id = 1 [(session) = true];
 }
 
 // Command "provider.save" adds a provider or changes one. An empty secret
@@ -1938,7 +1938,7 @@ message ListedSessions {
 // session's transcript to be sent about bytes of its latest items: the
 // offset of the earliest of them, at least the last one.
 message TranscriptFrom {
-  string session = 1;
+  string session = 1 [(.vandra.app.v1.session) = true];
   uint64 bytes = 2;
 }
 
@@ -1947,7 +1947,7 @@ message TranscriptFrom {
 // the offset of the earliest of them, at least the one just before. It
 // fails "stale" once the transcript has moved to another epoch.
 message TranscriptBack {
-  string session = 1;
+  string session = 1 [(.vandra.app.v1.session) = true];
   bytes epoch = 2;
   uint64 before = 3;
   uint64 bytes = 4;
@@ -1963,7 +1963,7 @@ message TranscriptPlace {
 message ReadSession {
   // session is the id of the session to read; a session's agent may pass
   // its uri, of a session of any Node of the Network.
-  string id = 1 [json_name = "session", (required) = true];
+  string id = 1 [json_name = "session", (session) = true, (required) = true];
   // before is the cursor a read answered, to read the turns just earlier;
   // empty reads the newest.
   string before = 5;
@@ -1992,7 +1992,7 @@ message SessionRead {
 message FollowSession {
   // session is the id of the session to follow; a session's agent may
   // pass its uri, of a session of any Node of the Network.
-  string id = 1 [json_name = "session", (required) = true];
+  string id = 1 [json_name = "session", (session) = true, (required) = true];
   // cursor is where a follow answered it left off; empty starts now.
   string cursor = 7;
   // wait, at most 60, is how many seconds to wait when nothing is new

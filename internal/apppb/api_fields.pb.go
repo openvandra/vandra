@@ -44,7 +44,7 @@ var file_vandra_app_v1_api_fields_proto_extTypes = []protoimpl.ExtensionInfo{
 var (
 	// session marks the request field naming the session an operation acts
 	// on, by id: a guest may name only the session its share covers, or
-	// none, for that one.
+	// none, for that one; a token only a session within its scope.
 	//
 	// optional bool session = 51000;
 	E_Session = &file_vandra_app_v1_api_fields_proto_extTypes[0]

@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+import "vandra/app/v1/api_options.proto";
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// Personal access tokens let a caller outside the Network, a script or an
+// agent on another machine, use the Node's HTTP API. A device kept for
+// good makes one: it draws the secret itself and sends the Node only the
+// secret's hash, so the Node never holds the secret. A token reads
+//
+//   vandra_<54 base62 characters><6 base62 characters>
+//
+// the first 54 the base62 form of 40 random bytes, of which the first 8
+// are the token's id; the last 6 the base62 form of the CRC-32 (IEEE) of
+// everything before them, so a secret scanner can tell a token from
+// noise. A call presents it as "Authorization: Bearer <token>".
+
+// Token is what the Node keeps of a token, in collection "tokens" by id:
+// never its secret or hash.
+message Token {
+  // id is the 16 hex digits of the token's id.
+  string id = 1;
+  string name = 2;
+  TokenScope scope = 3;
+  TokenLevel level = 4;
+  int64 created_ms = 5;
+  // expires_ms is when it stops working; a token always expires.
+  int64 expires_ms = 6;
+  // last_used_ms is when a call last presented it, to the minute; 0 never.
+  int64 last_used_ms = 7;
+  // created_by is the key of the device that made it.
+  string created_by = 8;
+}
+
+// TokenScope is what a token reaches. Whatever its scope, a token changes
+// only this Node's sessions: one acting on another Node's is refused as
+// "not_local".
+message TokenScope {
+  oneof kind {
+    // network reads every Node's sessions of the Network, through this
+    // Node, and acts on this Node's.
+    TokenNetwork network = 1;
+    // node is this Node's sessions.
+    TokenNode node = 2;
+    // project is the sessions of the project in this directory on this
+    // Node: those whose directory it is or holds.
+    string project = 3;
+    // session is the one session of this Node with this id.
+    string session = 4;
+  }
+}
+
+message TokenNetwork {}
+
+message TokenNode {}
+
+// Command "token.create" keeps a token a device made. id is new, hash the
+// SHA-256 of the whole token as the caller presents it, expires_ms after
+// now and at most a year from it; else it fails as "invalid". A Node keeps
+// at most 100 tokens; one more fails as "full".
+message CreateToken {
+  string id = 1;
+  bytes hash = 2;
+  string name = 3;
+  TokenScope scope = 4;
+  TokenLevel level = 5;
+  int64 expires_ms = 6;
+}
+
+// Command "token.revoke" ends a token at once: its next call is refused.
+message RevokeToken {
+  string id = 1;
+}
+
+// TokenCall is an entry of feed "token-calls": one call a token made,
+// allowed or refused, newest kept for 90 days and at most 10000.
+message TokenCall {
+  // seq and at_ms are the feed entry's.
+  uint64 seq = 1;
+  int64 at_ms = 2;
+  string token = 3;
+  // method is the method called, or the surface read, as "events".
+  string method = 4;
+  // session is the session the call named, if it named one.
+  string session = 5;
+  // outcome is "ok", or the code it was refused or failed with.
+  string outcome = 6;
+  // address is where the call came from.
+  string address = 7;
+}
