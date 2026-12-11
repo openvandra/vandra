@@ -11989,7 +11989,13 @@ type FollowSession struct {
 	Cursor string `protobuf:"bytes,7,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	// wait, at most 60, is how many seconds to wait when nothing is new
 	// since cursor, until something is. 0 answers at once.
-	Wait          uint32 `protobuf:"varint,8,opt,name=wait,proto3" json:"wait,omitempty"`
+	Wait uint32 `protobuf:"varint,8,opt,name=wait,proto3" json:"wait,omitempty"`
+	// until "idle" waits instead until no turn runs, up to wait seconds (60
+	// if 0), then answers every item written since cursor or, without one,
+	// since the latest turn began: after session_send, it waits for the
+	// turn the message started and answers it whole. If running is still
+	// true, follow again with the cursor answered.
+	Until         string `protobuf:"bytes,9,opt,name=until,proto3" json:"until,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12043,6 +12049,13 @@ func (x *FollowSession) GetWait() uint32 {
 		return x.Wait
 	}
 	return 0
+}
+
+func (x *FollowSession) GetUntil() string {
+	if x != nil {
+		return x.Until
+	}
+	return ""
 }
 
 // SessionFollowed answers FollowSession.
@@ -23709,11 +23722,12 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\vSessionRead\x125\n" +
 	"\asession\x18\x01 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\asession\x12-\n" +
 	"\x05turns\x18\x02 \x03(\v2\x17.vandra.app.v1.ReadTurnR\x05turns\x12\x16\n" +
-	"\x06before\x18\x05 \x01(\tR\x06beforeJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x05epochR\x05start\"\xa6\x01\n" +
+	"\x06before\x18\x05 \x01(\tR\x06beforeJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x05epochR\x05start\"\xbc\x01\n" +
 	"\rFollowSession\x12\x1d\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x16\n" +
 	"\x06cursor\x18\a \x01(\tR\x06cursor\x12\x12\n" +
-	"\x04wait\x18\b \x01(\rR\x04waitJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aR\x05epochR\x05afterR\n" +
+	"\x04wait\x18\b \x01(\rR\x04wait\x12\x14\n" +
+	"\x05until\x18\t \x01(\tR\x05untilJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aR\x05epochR\x05afterR\n" +
 	"live_epochR\tlive_headR\await_ms\"\xe7\x02\n" +
 	"\x0fSessionFollowed\x125\n" +
 	"\asession\x18\x01 \x01(\v2\x1b.vandra.app.v1.MessagePartyR\asession\x12-\n" +

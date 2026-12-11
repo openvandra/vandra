@@ -49,10 +49,10 @@ func TestFollowWaitsForWhatTheSessionWrites(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(f.said(sidA), "agent:")), &next); err != nil {
 		t.Fatalf("follow said %q", f.said(sidA))
 	}
-	// Woken by the user's message or the reply's first live item,
-	// whichever comes first.
+	// Woken by the turn starting, the user's message or the reply's first
+	// live item, whichever comes first.
 	news := followedTexts(next["turns"]) + followedTexts(next["live"])
-	if !strings.Contains(news, "after") && len(next["live"].([]any)) == 0 || time.Since(start) > 30*time.Second {
+	if !strings.Contains(news, "after") && len(next["live"].([]any)) == 0 && next["running"] != true || time.Since(start) > 30*time.Second {
 		t.Fatalf("waited %v for %v", time.Since(start), next)
 	}
 	f.waitIdle(sidB)
@@ -110,5 +110,48 @@ func TestFollowOtherNode(t *testing.T) {
 	got := one.call(sidA, "session_follow", map[string]any{"session": two.app.sessionURI(sidB), "cursor": "AQ.1.AA.0"})
 	if got["node"] != "two" || !strings.HasPrefix(followedTexts(got["turns"]), "user:across") {
 		t.Fatalf("follow: %v", got)
+	}
+}
+
+// A follow until idle, made as a message was sent, waits through the turn
+// that message started, not waking at the first thing it writes, and
+// answers as the turn ends with all the turn wrote: what was written
+// before the follow came included.
+func TestAFollowUntilIdleAnswersAsTheTurnEnds(t *testing.T) {
+	f, c := newMessagingFixture(t)
+	f.send(sidB, "earlier")
+	f.waitIdle(sidB)
+	f.send(sidB, "hold")
+	b, _ := proto.Marshal(&apppb.FollowSession{Id: sidB, Until: "idle", Wait: 60})
+	type answer struct {
+		got *apppb.SessionFollowed
+		err error
+	}
+	answered := make(chan answer, 1)
+	start := time.Now()
+	go func() {
+		out, err := f.app.followSession(f.ctx, keywire.Peer{}, b)
+		got := &apppb.SessionFollowed{}
+		if err == nil {
+			err = proto.Unmarshal(out, got)
+		}
+		answered <- answer{got, err}
+	}()
+	select {
+	case a := <-answered:
+		t.Fatalf("answered while the turn ran: %v %v", a.got, a.err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(c.hold)
+	a := <-answered
+	if a.err != nil {
+		t.Fatal(a.err)
+	}
+	var said []string
+	for _, turn := range a.got.GetTurns() {
+		said = append(said, turn.GetRole()+":"+turn.GetText())
+	}
+	if a.got.GetRunning() || strings.Join(said, "|") != "user:hold|assistant:You said: hold" || time.Since(start) > 30*time.Second {
+		t.Fatalf("after %v: running %v, %q", time.Since(start), a.got.GetRunning(), said)
 	}
 }

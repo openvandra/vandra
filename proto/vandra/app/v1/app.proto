@@ -2043,6 +2043,12 @@ message FollowSession {
   // wait, at most 60, is how many seconds to wait when nothing is new
   // since cursor, until something is. 0 answers at once.
   uint32 wait = 8;
+  // until "idle" waits instead until no turn runs, up to wait seconds (60
+  // if 0), then answers every item written since cursor or, without one,
+  // since the latest turn began: after session_send, it waits for the
+  // turn the message started and answers it whole. If running is still
+  // true, follow again with the cursor answered.
+  string until = 9;
   reserved 2, 3, 4, 5, 6;
   reserved "epoch", "after", "live_epoch", "live_head", "wait_ms";
 }

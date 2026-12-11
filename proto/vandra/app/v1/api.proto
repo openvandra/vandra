@@ -692,8 +692,8 @@ service Vandra {
       token_description:
         "Starts a new session of one of the Node's agents in a directory and "
         "sends it prompt, if given, as its first message; answers the new "
-        "session's id and uri at once, so follow it with session_follow to "
-        "see what it answers."
+        "session's id and uri at once: call session_follow with until "
+        "\"idle\" to wait for its answer."
     };
   }
 
@@ -786,9 +786,9 @@ service Vandra {
       token_description:
         "Answers what a session wrote since cursor (turns), what it is "
         "writing now (live), whether a turn is running, and the cursor to "
-        "follow on from; with wait, it first waits up to that many seconds "
-        "for something new, so call it in a loop to watch a turn until "
-        "running is false."
+        "follow on from; after session_send or session_create, call it with "
+        "until \"idle\" to wait for that turn to end and get all it wrote, "
+        "following again with the cursor while running is still true."
     };
   }
 
@@ -820,7 +820,7 @@ service Vandra {
         "Sends a message to a session: it runs as the session's next turn, "
         "waits in its queue while a turn runs, or with steer is given to the "
         "running turn. It answers nothing: what the session says is read "
-        "with session.follow."
+        "with session.follow, until \"idle\" waiting for the turn to end."
     };
   }
 

@@ -861,7 +861,7 @@
     },
     "/api/session.create": {
       "post": {
-        "description": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once, so follow it with session_follow to see what it answers.",
+        "description": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer.",
         "operationId": "session_create",
         "requestBody": {
           "content": {
@@ -936,13 +936,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once, so follow it with session_follow to see what it answers.",
+        "summary": "Starts a new session of one of the Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer.",
         "x-vandra-level": "control"
       }
     },
     "/api/session.follow": {
       "post": {
-        "description": "Answers what a session wrote since cursor (turns), what it is writing now (live), whether a turn is running, and the cursor to follow on from; with wait, it first waits up to that many seconds for something new, so call it in a loop to watch a turn until running is false.",
+        "description": "Answers what a session wrote since cursor (turns), what it is writing now (live), whether a turn is running, and the cursor to follow on from; after session_send or session_create, call it with until \"idle\" to wait for that turn to end and get all it wrote, following again with the cursor while running is still true.",
         "operationId": "session_follow",
         "requestBody": {
           "content": {
@@ -956,6 +956,10 @@
                   },
                   "session": {
                     "description": "session is the id of the session to follow; a token's caller or a session's agent may pass its uri instead, which may name a session of another Node of the Network.",
+                    "type": "string"
+                  },
+                  "until": {
+                    "description": "until \"idle\" waits instead until no turn runs, up to wait seconds (60 if 0), then answers every item written since cursor or, without one, since the latest turn began: after session_send, it waits for the turn the message started and answers it whole. If running is still true, follow again with the cursor answered.",
                     "type": "string"
                   },
                   "wait": {
@@ -1063,7 +1067,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Answers what a session wrote since cursor (turns), what it is writing now (live), whether a turn is running, and the cursor to follow on from; with wait, it first waits up to that many seconds for something new, so call it in a loop to watch a turn until running is false.",
+        "summary": "Answers what a session wrote since cursor (turns), what it is writing now (live), whether a turn is running, and the cursor to follow on from; after session_send or session_create, call it with until \"idle\" to wait for that turn to end and get all it wrote, following again with the cursor while running is still true.",
         "x-vandra-level": "read"
       }
     },
@@ -1345,7 +1349,7 @@
     },
     "/api/session.send": {
       "post": {
-        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. It answers nothing: what the session says is read with session.follow.",
+        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. It answers nothing: what the session says is read with session.follow, until \"idle\" waiting for the turn to end.",
         "operationId": "session_send",
         "requestBody": {
           "content": {

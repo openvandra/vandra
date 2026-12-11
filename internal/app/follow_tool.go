@@ -33,7 +33,10 @@ func (a *App) followTool(ctx context.Context, session string, args json.RawMessa
 	if in.Wait > 60 {
 		return "", refused("invalid", "wait must be between 0 and 60")
 	}
-	req := &apppb.FollowSession{Id: p.Session.String(), Cursor: in.Cursor, Wait: uint32(in.Wait)}
+	req := &apppb.FollowSession{Id: p.Session.String(), Cursor: in.Cursor, Wait: uint32(in.Wait), Until: q.GetUntil()}
+	if q.GetUntil() != "" && in.Wait == 0 {
+		in.Wait = int(maxFollowWait / time.Second)
+	}
 	b, err := proto.Marshal(req)
 	if err != nil {
 		return "", err

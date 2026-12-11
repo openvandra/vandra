@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,7 +27,8 @@ const (
 )
 
 // followWaits wakes the follows waiting on a session when its transcript
-// or live log changes.
+// or live log changes, and bounds the follows waiting, those waiting for a
+// turn to end included.
 type followWaits struct {
 	mu    sync.Mutex
 	waits map[string]map[chan struct{}]struct{}
@@ -63,6 +65,22 @@ func (w *followWaits) watch(session string) (<-chan struct{}, func(), bool) {
 	}, true
 }
 
+// hold takes a waiting follow's place for one that wakes on nothing
+// here, and what gives it back; false when too many follows wait already.
+func (w *followWaits) hold() (func(), bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.n >= maxFollowWaiters {
+		return nil, false
+	}
+	w.n++
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.n--
+	}, true
+}
+
 // changed wakes the follows waiting on session.
 func (w *followWaits) changed(session string) {
 	w.mu.Lock()
@@ -95,10 +113,17 @@ func (a *App) followSession(ctx context.Context, _ keywire.Peer, args []byte) ([
 			return nil, invalid("cursor is not one from follow")
 		}
 	}
+	untilIdle := req.GetUntil() == "idle"
+	if req.GetUntil() != "" && !untilIdle {
+		return nil, invalid(`until is "idle" or empty`)
+	}
 	wait := min(time.Duration(req.GetWait())*time.Second, maxFollowWait)
+	if untilIdle && wait == 0 {
+		wait = maxFollowWait
+	}
 	deadline := time.Now().Add(wait)
 	for {
-		out, done, err := a.followOnce(ctx, req.GetId(), from, deadline)
+		out, done, err := a.followOnce(ctx, req.GetId(), from, deadline, untilIdle)
 		if err != nil || done {
 			if err != nil {
 				return nil, err
@@ -108,63 +133,142 @@ func (a *App) followSession(ctx context.Context, _ keywire.Peer, args []byte) ([
 	}
 }
 
-// followOnce answers req if there is news or its wait is over, and waits
-// for a change otherwise, done false then.
-func (a *App) followOnce(ctx context.Context, id string, from followPlace, deadline time.Time) (*apppb.SessionFollowed, bool, error) {
+// followOnce answers req if there is news, or with untilIdle once no turn
+// runs, or when its wait is over; and waits for a change otherwise, done
+// false then. A turn starting or ending is news.
+func (a *App) followOnce(ctx context.Context, id string, from followPlace, deadline time.Time, untilIdle bool) (*apppb.SessionFollowed, bool, error) {
 	// Watched before reading, so that no change between the two is
-	// missed.
+	// missed. A follow until idle wakes only as a turn starts or ends:
+	// reading again at every word a turn writes would be for nothing.
 	var changed <-chan struct{}
 	if time.Until(deadline) > 0 {
-		ch, stop, ok := a.followWaits.watch(id)
+		var stop func()
+		var ok bool
+		if untilIdle {
+			stop, ok = a.followWaits.hold()
+		} else {
+			changed, stop, ok = a.followWaits.watch(id)
+		}
 		if !ok {
 			return nil, false, busyFollowing()
 		}
 		defer stop()
-		changed = ch
 	}
-	out, at, err := a.followed(ctx, id, from)
+	out, at, events, err := a.followed(ctx, id, from, untilIdle)
 	if err != nil {
 		return nil, false, err
 	}
 	news := len(out.GetTurns()) > 0 || out.GetStartedOver() || !bytes.Equal(at.liveEpoch, from.liveEpoch) || at.liveHead != from.liveHead
-	left := time.Until(deadline)
-	if news || left <= 0 {
+	if untilIdle {
+		// Past what one answer holds, the caller reads the rest first.
+		news = !out.GetRunning() || out.GetMore()
+	}
+	if news || time.Until(deadline) <= 0 {
 		return out, true, nil
 	}
-	timer := time.NewTimer(left)
-	defer timer.Stop()
+	waiting, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	turned := a.turnChanges(waiting, id, events)
 	select {
 	case <-changed:
 		return nil, false, nil
-	case <-timer.C:
+	case <-turned:
+		if untilIdle {
+			return nil, false, nil
+		}
+		// That a turn started or ended is news, with what it wrote.
+		out, _, _, err := a.followed(ctx, id, from, false)
+		return out, err == nil, err
+	case <-waiting.Done():
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
 		return out, true, nil
-	case <-ctx.Done():
-		return nil, false, ctx.Err()
 	}
 }
 
+// turnChanges is closed once a turn of session id starts or ends after
+// at, the events feed's head, until ctx ends.
+func (a *App) turnChanges(ctx context.Context, id string, at state.FeedCursor) <-chan struct{} {
+	ch := make(chan struct{})
+	sub, err := a.srv.SubscribeFeed(ctx, eventsFeed, &at)
+	if err != nil {
+		// The wait still ends with news of the transcript, or in time.
+		return ch
+	}
+	go func() {
+		defer func() { _ = sub.Close() }()
+		for {
+			b, err := sub.Next(ctx)
+			if err != nil {
+				return
+			}
+			if runningChangedIn(b, id) {
+				close(ch)
+				return
+			}
+		}
+	}()
+	return ch
+}
+
+// runningChangedIn says whether b may hold a turn of session id starting
+// or ending: an event saying so, or a reset or loss that leaves it unknown.
+func runningChangedIn(b state.FeedBatch, id string) bool {
+	if b.Reset || b.Missed > 0 {
+		return true
+	}
+	for _, entry := range b.Entries {
+		e, err := eventOf(entry)
+		if err != nil {
+			return true
+		}
+		if e.GetSession() == id && slices.Contains(e.GetSessionStatus().GetChanged(), "running") {
+			return true
+		}
+	}
+	return false
+}
+
 // followed is what session id did past from, now, and where that leaves
-// off.
-func (a *App) followed(ctx context.Context, id string, from followPlace) (*apppb.SessionFollowed, followPlace, error) {
+// off; and the events feed's head as it read whether a turn runs. Without
+// a cursor it starts now or, for a follow until idle, where the latest
+// turn began.
+func (a *App) followed(ctx context.Context, id string, from followPlace, untilIdle bool) (*apppb.SessionFollowed, followPlace, state.FeedCursor, error) {
 	out := &apppb.SessionFollowed{Turns: []*apppb.ReadTurn{}, Live: []*apppb.ReadTurn{}}
+	var events state.FeedCursor
+	var began *turnStart
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
 		}
 		out.Running = s.GetState() != apppb.SessionState_SESSION_STATE_IDLE
+		if untilIdle && len(from.epoch) == 0 {
+			if began, err = latestTurnStart(tx, s); err != nil {
+				return err
+			}
+		}
+		if events, err = tx.FeedHead(eventsFeed); err != nil {
+			return err
+		}
 		out.Session, err = a.party(tx, id)
 		return err
 	}); err != nil {
-		return nil, followPlace{}, err
+		return nil, followPlace{}, events, err
 	}
 	log := transcript(id)
 	head, err := a.transcripts.readLog(ctx, log, math.MaxUint64, 0, 0)
 	if err != nil {
-		return nil, followPlace{}, err
+		return nil, followPlace{}, events, err
 	}
 	after := from.after
 	switch {
+	case len(from.epoch) == 0 && untilIdle:
+		after = head.Start
+		if began != nil && bytes.Equal(began.epoch, head.Epoch[:]) && began.at >= head.Start && began.at <= head.Head {
+			after = began.at
+		}
 	case len(from.epoch) == 0:
 		after = head.Head
 	case !bytes.Equal(from.epoch, head.Epoch[:]) || after > head.Head || after < head.Start:
@@ -174,7 +278,7 @@ func (a *App) followed(ctx context.Context, id string, from followPlace) (*apppb
 	for after < head.Head && len(out.Turns) < maxReadLimit && size < maxReadBytes {
 		page, err := a.transcripts.readLog(ctx, log, after, maxReadLimit-len(out.Turns), 256<<10)
 		if err != nil {
-			return nil, followPlace{}, err
+			return nil, followPlace{}, events, err
 		}
 		if page.Epoch != head.Epoch || len(page.Entries) == 0 {
 			break
@@ -182,7 +286,7 @@ func (a *App) followed(ctx context.Context, id string, from followPlace) (*apppb
 		for _, b := range page.Entries {
 			var it apppb.Item
 			if err := proto.Unmarshal(b, &it); err != nil {
-				return nil, followPlace{}, err
+				return nil, followPlace{}, events, err
 			}
 			after++
 			if turn, ok := readTurn(&it); ok {
@@ -204,7 +308,36 @@ func (a *App) followed(ctx context.Context, id string, from followPlace) (*apppb
 			out.Live = append(out.Live, turn)
 		}
 	}
-	return out, at, nil
+	return out, at, events, nil
+}
+
+// turnStart is where in the transcript a turn began.
+type turnStart struct {
+	epoch []byte
+	at    uint64
+}
+
+// latestTurnStart is where s's latest turn began: the one running, or the
+// last ended; or, while a turn is asked of s but not yet begun, where the
+// one before it ended. Nil before any turn this Node ran.
+func latestTurnStart(tx state.Tx, s *apppb.Session) (*turnStart, error) {
+	running := s.GetState() != apppb.SessionState_SESSION_STATE_IDLE
+	// A turn is counted as it is taken from the queue, and recorded once
+	// it begins: until then, the one before it is the latest recorded.
+	for n := s.GetTurns(); n > 0 && n+1 >= s.GetTurns(); n-- {
+		r, ok, err := loadTurn(tx, s.GetId(), turnID(n))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if r.End != nil && (running || n < s.GetTurns()) {
+			return &turnStart{r.GetEpoch(), r.GetEnd()}, nil
+		}
+		return &turnStart{r.GetEpoch(), r.GetStart()}, nil
+	}
+	return nil, nil
 }
 
 // followPlace is where a follow left off: the transcript's epoch and
