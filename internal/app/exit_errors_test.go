@@ -15,8 +15,8 @@ func TestExitEngineErrorsChoiceIsKept(t *testing.T) {
 	devices := newFakeDevices()
 	f.app.Devices = devices
 	permanent, temporary := peerOf(1, keywire.RoleMember), peerOf(2, keywire.RoleMember)
-	devices.standings[permanent.Key.String()] = "member"
-	devices.standings[temporary.Key.String()] = "temporary"
+	devices.stand(permanent.Key.String(), "member")
+	devices.stand(temporary.Key.String(), "temporary")
 	b, _ := proto.Marshal(&apppb.SetExitEngineErrors{Hide: true})
 	q := exitErrorsSetter{f.app}
 	if f.app.ExitHidesEngineErrors() {

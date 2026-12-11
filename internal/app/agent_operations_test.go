@@ -47,7 +47,7 @@ func newInstalling(t *testing.T, script string) (*fixture, *fakeMachine, *instal
 	in := &installer{script: script, planned: make(chan *apppb.AgentOperation, 8)}
 	f.app.mgr.plan = in.plan
 	devices := newFakeDevices()
-	devices.standings["0100000000000000000000000000000000000000000000000000000000000000"] = "member"
+	devices.stand("0100000000000000000000000000000000000000000000000000000000000000", "member")
 	f.app.Devices = devices
 	return f, machine, in
 }
@@ -244,7 +244,7 @@ func TestAnUpdateWaitsForBackgroundTasksThenStopsTheIdleAgent(t *testing.T) {
 		machine.wrap = func(g *gate) Agent { return closingGate{g, closed} }
 	})
 	devices := newFakeDevices()
-	devices.standings["0100000000000000000000000000000000000000000000000000000000000000"] = "member"
+	devices.stand("0100000000000000000000000000000000000000000000000000000000000000", "member")
 	f.app.Devices = devices
 	machine.install("alpha", alphaInst, "1")
 	machine.mu.Lock()
@@ -300,7 +300,7 @@ func TestAnUpdateStopsWhatTheAgentKeepsBetweenTurnsAndTheNextTurnRunsTheNewProgr
 		machine.wrap = func(g *gate) Agent { resting.Store(true); return restingGate{g, resting} }
 	})
 	devices := newFakeDevices()
-	devices.standings["0100000000000000000000000000000000000000000000000000000000000000"] = "member"
+	devices.stand("0100000000000000000000000000000000000000000000000000000000000000", "member")
 	f.app.Devices = devices
 	npm := func(fingerprint, version string) {
 		machine.install("alpha", alphaInst, fingerprint)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,7 +23,9 @@ type answered struct {
 // fakeDevices reports calls through channels; its configuration is set
 // before commands are sent.
 type fakeDevices struct {
-	// standings holds "temporary" or "member" by key.
+	// standings holds "temporary" or "member" by key; the App reads it
+	// from its own goroutines, so it is read and written under mu.
+	mu        sync.Mutex
 	standings map[string]string
 	kept      chan string
 	renamed   chan [2]string
@@ -65,8 +68,29 @@ func (d *fakeDevices) Handoff(string) (string, []string, time.Time, error) {
 
 // Standing reads standings: absent keys are no members.
 func (d *fakeDevices) Standing(key string) (bool, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	s, ok := d.standings[key]
 	return ok, s == "temporary"
+}
+
+// stand gives the device with key standing, "member" or "temporary", or
+// none when standing is "".
+func (d *fakeDevices) stand(key, standing string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if standing == "" {
+		delete(d.standings, key)
+		return
+	}
+	d.standings[key] = standing
+}
+
+// leaveAll takes every device's standing away.
+func (d *fakeDevices) leaveAll() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	clear(d.standings)
 }
 
 func (d *fakeDevices) Keep(key string) (bool, error) {

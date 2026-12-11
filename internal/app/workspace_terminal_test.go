@@ -20,8 +20,8 @@ func TestSessionTerminal(t *testing.T) {
 	devices := newFakeDevices()
 	member := peerOf(1, keywire.RoleMember)
 	temporary := peerOf(2, keywire.RoleMember)
-	devices.standings[member.Key.String()] = "member"
-	devices.standings[temporary.Key.String()] = "temporary"
+	devices.stand(member.Key.String(), "member")
+	devices.stand(temporary.Key.String(), "temporary")
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Devices = devices })
 	dir := t.TempDir()
 	if runtime.GOOS != "windows" {

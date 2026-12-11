@@ -27,8 +27,8 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		"guest":    {Role: keywire.RoleGuest, Key: keywire.Key{6}, Guest: &keywire.GuestPeer{}},
 		"stranger": {Key: keywire.Key{7}},
 	}
-	devices.standings[peers["device"].Key.String()] = "member"
-	devices.standings[peers["temporary"].Key.String()] = "temporary"
+	devices.stand(peers["device"].Key.String(), "member")
+	devices.stand(peers["temporary"].Key.String(), "temporary")
 	const anyDevice = "device temporary unkept"
 	for _, c := range []struct {
 		kind    state.Kind

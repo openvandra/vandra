@@ -45,7 +45,7 @@ func newRealUpdates(t *testing.T) *realUpdates {
 			return p, err
 		}
 		devices := newFakeDevices()
-		devices.standings["0100000000000000000000000000000000000000000000000000000000000000"] = "member"
+		devices.stand("0100000000000000000000000000000000000000000000000000000000000000", "member")
 		a.Devices = devices
 	})
 	u.app.mgr.reconcile(u.ctx)

@@ -51,10 +51,10 @@ func TestKeepTemporaryDevice(t *testing.T) {
 	f.app.Devices = d
 	full, phone, other, lapsed := peerOf(1, keywire.RoleMember), peerOf(2, keywire.RoleMember), peerOf(3, keywire.RoleMember), peerOf(4, keywire.RoleMember)
 	kept := peerOf(5, keywire.RoleMember)
-	d.standings[full.Key.String()] = "member"
-	d.standings[kept.Key.String()] = "member"
-	d.standings[phone.Key.String()] = "temporary"
-	d.standings[other.Key.String()] = "temporary"
+	d.stand(full.Key.String(), "member")
+	d.stand(kept.Key.String(), "member")
+	d.stand(phone.Key.String(), "temporary")
+	d.stand(other.Key.String(), "temporary")
 	guest := peerOf(6, keywire.RoleGuest)
 	cases := []struct {
 		name string
@@ -98,8 +98,8 @@ func TestTemporaryDeviceManagesOnlyItself(t *testing.T) {
 	d := newFakeDevices()
 	f.app.Devices = d
 	phone, full := peerOf(2, keywire.RoleMember), peerOf(1, keywire.RoleMember)
-	d.standings[phone.Key.String()] = "temporary"
-	d.standings[full.Key.String()] = "member"
+	d.stand(phone.Key.String(), "temporary")
+	d.stand(full.Key.String(), "member")
 	if err := f.app.SetDevices(f.ctx, []DeviceInfo{{Key: full.Key.String()}, {Key: phone.Key.String()}}); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestHandoffNamesAnExistingSession(t *testing.T) {
 	d.links = []string{"http://node.test/#/networks/x/invites/y?open=" + sid}
 	f.app.Devices = d
 	full := peerOf(1, keywire.RoleMember)
-	d.standings[full.Key.String()] = "member"
+	d.stand(full.Key.String(), "member")
 	args, _ := proto.Marshal(&apppb.OpenHandoff{Session: sid})
 	if _, err := (handoffOpener{f.app}).Query(f.ctx, full, args); rejected(err) != "not_found" {
 		t.Fatalf("handoff to no session: %v", err)
@@ -152,8 +152,8 @@ func TestRenameDevice(t *testing.T) {
 	d := newFakeDevices()
 	f.app.Devices = d
 	full, phone, laptop, app := peerOf(1, keywire.RoleMember), peerOf(2, keywire.RoleMember), peerOf(3, keywire.RoleMember), peerOf(4, keywire.RoleMember)
-	d.standings[full.Key.String()] = "member"
-	d.standings[phone.Key.String()] = "temporary"
+	d.stand(full.Key.String(), "member")
+	d.stand(phone.Key.String(), "temporary")
 	guest := peerOf(5, keywire.RoleGuest)
 	if err := f.app.SetDevices(f.ctx, []DeviceInfo{{Key: full.Key.String()}, {Key: phone.Key.String(), Temporary: true}, {Key: laptop.Key.String()}, {Key: app.Key.String(), App: true}}); err != nil {
 		t.Fatal(err)

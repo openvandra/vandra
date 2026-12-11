@@ -40,8 +40,8 @@ func TestAdmissionAndPasswordRequirePermanentNetworkDevice(t *testing.T) {
 	f.app.Devices = d
 	permanent := peerOf(1, keywire.RoleMember)
 	temporary := peerOf(2, keywire.RoleMember)
-	d.standings[permanent.Key.String()] = "member"
-	d.standings[temporary.Key.String()] = "temporary"
+	d.stand(permanent.Key.String(), "member")
+	d.stand(temporary.Key.String(), "temporary")
 	backend := &fakeAdmission{}
 	f.app.Admission = backend
 	passwordCalls := 0
@@ -93,8 +93,8 @@ func TestAdmissionViewRejectsTemporaryReaders(t *testing.T) {
 	devices := newFakeDevices()
 	f.app.Devices = devices
 	permanent, temporary := peerOf(1, keywire.RoleMember), peerOf(2, keywire.RoleMember)
-	devices.standings[permanent.Key.String()] = "member"
-	devices.standings[temporary.Key.String()] = "temporary"
+	devices.stand(permanent.Key.String(), "member")
+	devices.stand(temporary.Key.String(), "temporary")
 	if err := f.app.SetAdmissionInfo(f.ctx, AdmissionInfo{ID: "example", Enabled: true, Values: []byte(`{"subjects":"synthetic-member"}`), Secrets: map[string]bool{"/secret": true}}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestAdmissionViewRejectsTemporaryReaders(t *testing.T) {
 		t.Fatalf("permanent reader: %+v %v", page, err)
 	}
 	// Standing is checked on subsequent subscription batches as well.
-	devices.standings[permanent.Key.String()] = "temporary"
+	devices.stand(permanent.Key.String(), "temporary")
 	if _, err := view.ViewRows(f.ctx, permanent, admissionName, 0, 16, 8192); rejected(err) != "forbidden" {
 		t.Fatalf("demoted subscriber: %v", err)
 	}

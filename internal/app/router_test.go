@@ -155,8 +155,8 @@ func TestNetworkRouterRequiresPermanentDevice(t *testing.T) {
 	f.app.Devices = d
 	permanent := peerOf(1, keywire.RoleMember)
 	temporary := peerOf(2, keywire.RoleMember)
-	d.standings[permanent.Key.String()] = "member"
-	d.standings[temporary.Key.String()] = "temporary"
+	d.stand(permanent.Key.String(), "member")
+	d.stand(temporary.Key.String(), "temporary")
 	if err := f.doAs(permanent, "router.save", &apppb.SaveRouter{Router: "manual"}); err != nil {
 		t.Fatal(err)
 	}

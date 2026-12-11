@@ -79,7 +79,7 @@ func TestTerminalCapacity(t *testing.T) {
 func TestTerminalViewerCapacity(t *testing.T) {
 	devices := newFakeDevices()
 	member := peerOf(1, keywire.RoleMember)
-	devices.standings[member.Key.String()] = "member"
+	devices.stand(member.Key.String(), "member")
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Devices = devices })
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Cwd: t.TempDir()})
 	payload, err := proto.Marshal(&apppb.TerminalOpen{Session: sid})

@@ -48,7 +48,7 @@ func TestResultCommandReplaysRecordedOutcome(t *testing.T) {
 	if err := p.roster.Grant(p.s1, keywire.Grant{Kind: keywire.GrantMember, Noise: mk.Public, Name: "phone", Expires: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	devs.standings[mk.Public.String()] = "member"
+	devs.stand(mk.Public.String(), "member")
 	devState, err := state.Open(t.Context(), state.Options{Store: memStore()})
 	if err != nil {
 		t.Fatal(err)

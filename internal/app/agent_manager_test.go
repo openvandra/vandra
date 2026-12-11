@@ -221,7 +221,7 @@ func TestOperationsNeedTheirRequesterStillAMember(t *testing.T) {
 	devices := newFakeDevices()
 	key := make([]byte, 32)
 	key[0] = 1
-	devices.standings["0100000000000000000000000000000000000000000000000000000000000000"] = "member"
+	devices.stand("0100000000000000000000000000000000000000000000000000000000000000", "member")
 	f.app.Devices = devices
 	if !f.app.stillMember(key) {
 		t.Fatal("a member was refused")

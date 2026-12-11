@@ -699,13 +699,13 @@ func TestAStreamIsRecordedAsHowItEnded(t *testing.T) {
 		{"time up", "timeout", func(*fixture, *apppb.Token) { maxEventStream = 300 * time.Millisecond }, nil},
 		{"device gone", "unauthenticated", func(f *fixture, _ *apppb.Token) {
 			eventHeartbeat = 100 * time.Millisecond
-		}, func(f *fixture, _ *apppb.Token, _ func()) { clear(f.app.Devices.(*fakeDevices).standings) }},
+		}, func(f *fixture, _ *apppb.Token, _ func()) { f.app.Devices.(*fakeDevices).leaveAll() }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			maxEventStream, eventHeartbeat = was, wasBeat
 			f := newFixture(t)
 			devices := newFakeDevices()
-			devices.standings[keywire.Peer{}.Key.String()] = "member"
+			devices.stand(keywire.Peer{}.Key.String(), "member")
 			f.app.Devices = devices
 			token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 			if c.setup != nil {

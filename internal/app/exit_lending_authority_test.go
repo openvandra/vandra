@@ -37,8 +37,8 @@ func TestExitLendingRequiresCurrentPermanentStanding(t *testing.T) {
 	host := &authorityExitHost{}
 	f.app.ExitHost = host
 	permanent, temporary := peerOf(1, keywire.RoleMember), peerOf(2, keywire.RoleMember)
-	devices.standings[permanent.Key.String()] = "member"
-	devices.standings[temporary.Key.String()] = "temporary"
+	devices.stand(permanent.Key.String(), "member")
+	devices.stand(temporary.Key.String(), "temporary")
 	revoke, _ := proto.Marshal(&apppb.RevokeExitGrant{Id: make([]byte, 16)})
 	expiry, _ := proto.Marshal(&apppb.SetExitGrantExpiry{Id: make([]byte, 16), NoExpiry: true})
 	for _, q := range []struct {

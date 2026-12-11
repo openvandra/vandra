@@ -59,8 +59,8 @@ func TestNativeTerminalDeviceStanding(t *testing.T) {
 	}
 	devices := newFakeDevices()
 	member, temporary := peerOf(1, keywire.RoleMember), peerOf(2, keywire.RoleMember)
-	devices.standings[member.Key.String()] = "member"
-	devices.standings[temporary.Key.String()] = "temporary"
+	devices.stand(member.Key.String(), "member")
+	devices.stand(temporary.Key.String(), "temporary")
 	bin := t.TempDir()
 	program := filepath.Join(t.TempDir(), "agent")
 	if err := os.WriteFile(filepath.Join(bin, "vandra-test-runtime"), []byte("#!/bin/sh\necho runtime-ready-$(basename \"$PWD\")\nprintf '%s\\n' \"$@\"\nexec /bin/cat\n"), 0o700); err != nil {
