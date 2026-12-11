@@ -1244,7 +1244,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, model, effort, state (idle or working) and directory (cwd).",
+        "description": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd).",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -1297,6 +1297,18 @@
                           "model": {
                             "type": "string"
                           },
+                          "permission": {
+                            "description": "permission is the id of its permission level, and permission_revision counts its changes, as session.update takes it.",
+                            "type": "string"
+                          },
+                          "permissionRevision": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "provider": {
+                            "description": "provider is the id of the provider it runs through, empty for its agent's own sign-in.",
+                            "type": "string"
+                          },
                           "state": {
                             "enum": [
                               "SESSION_STATE_IDLE",
@@ -1324,7 +1336,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, model, effort, state (idle or working) and directory (cwd).",
+        "summary": "Lists the sessions of this Node the token reaches, the most recently changed first, each with its id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd).",
         "x-vandra-level": "read"
       }
     },
@@ -1625,7 +1637,7 @@
     },
     "/api/session.update": {
       "post": {
-        "description": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; answers nothing.",
+        "description": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
         "operationId": "session_update",
         "requestBody": {
           "content": {
@@ -1644,6 +1656,10 @@
                   "permission": {
                     "description": "permission is the id of one of the agent's permission levels.",
                     "type": "string"
+                  },
+                  "permissionRevision": {
+                    "description": "permission_revision, required with permission, is the session's permission_revision as session.list answered it: a permission changed since is not overwritten, but refused as \"stale\".",
+                    "type": "integer"
                   },
                   "provider": {
                     "description": "provider is the id of one of the Node's providers to run through; \"\" for the agent's own sign-in. A session's agent names it instead.",
@@ -1681,7 +1697,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; answers nothing.",
+        "summary": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers.",
         "x-vandra-level": "control"
       }
     },

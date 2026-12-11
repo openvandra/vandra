@@ -9392,7 +9392,10 @@ type UpdateSession struct {
 	// effort is the model's id of how hard to think; "" for its default.
 	Effort *string `protobuf:"bytes,5,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
 	// permission is the id of one of the agent's permission levels.
-	Permission         *string `protobuf:"bytes,6,opt,name=permission,proto3,oneof" json:"permission,omitempty"`
+	Permission *string `protobuf:"bytes,6,opt,name=permission,proto3,oneof" json:"permission,omitempty"`
+	// permission_revision, required with permission, is the session's
+	// permission_revision as session.list answered it: a permission changed
+	// since is not overwritten, but refused as "stale".
 	PermissionRevision *int64  `protobuf:"varint,7,opt,name=permission_revision,json=permissionRevision,proto3,oneof" json:"permission_revision,omitempty"`
 	Router             *string `protobuf:"bytes,8,opt,name=router,proto3,oneof" json:"router,omitempty"`
 	unknownFields      protoimpl.UnknownFields
@@ -12580,17 +12583,24 @@ func (x *ReadTurn) GetText() string {
 }
 
 type ListedSession struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Agent         string                 `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
-	Model         string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
-	Effort        string                 `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
-	State         SessionState           `protobuf:"varint,6,opt,name=state,proto3,enum=vandra.app.v1.SessionState" json:"state,omitempty"`
-	Cwd           string                 `protobuf:"bytes,7,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	CreatedMs     int64                  `protobuf:"varint,8,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title     string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Agent     string                 `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	Model     string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	Effort    string                 `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
+	State     SessionState           `protobuf:"varint,6,opt,name=state,proto3,enum=vandra.app.v1.SessionState" json:"state,omitempty"`
+	Cwd       string                 `protobuf:"bytes,7,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	CreatedMs int64                  `protobuf:"varint,8,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
+	// provider is the id of the provider it runs through, empty for its
+	// agent's own sign-in.
+	Provider string `protobuf:"bytes,9,opt,name=provider,proto3" json:"provider,omitempty"`
+	// permission is the id of its permission level, and permission_revision
+	// counts its changes, as session.update takes it.
+	Permission         string `protobuf:"bytes,10,opt,name=permission,proto3" json:"permission,omitempty"`
+	PermissionRevision int64  `protobuf:"varint,11,opt,name=permission_revision,json=permissionRevision,proto3" json:"permission_revision,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ListedSession) Reset() {
@@ -12675,6 +12685,27 @@ func (x *ListedSession) GetCwd() string {
 func (x *ListedSession) GetCreatedMs() int64 {
 	if x != nil {
 		return x.CreatedMs
+	}
+	return 0
+}
+
+func (x *ListedSession) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ListedSession) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
+func (x *ListedSession) GetPermissionRevision() int64 {
+	if x != nil {
+		return x.PermissionRevision
 	}
 	return 0
 }
@@ -23893,7 +23924,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\r_wait_seconds\"2\n" +
 	"\x0eCreatedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03uri\x18\x02 \x01(\tR\x03uri\"\x88\x03\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\"\x82\x03\n" +
 	"\rUpdateSession\x12!\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x19\n" +
@@ -23903,8 +23934,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06effort\x18\x05 \x01(\tH\x03R\x06effort\x88\x01\x01\x12#\n" +
 	"\n" +
 	"permission\x18\x06 \x01(\tH\x04R\n" +
-	"permission\x88\x01\x01\x12:\n" +
-	"\x13permission_revision\x18\a \x01(\x03B\x04\xd0\xf3\x18\x01H\x05R\x12permissionRevision\x88\x01\x01\x12!\n" +
+	"permission\x88\x01\x01\x124\n" +
+	"\x13permission_revision\x18\a \x01(\x03H\x05R\x12permissionRevision\x88\x01\x01\x12!\n" +
 	"\x06router\x18\b \x01(\tB\x04\xd0\xf3\x18\x01H\x06R\x06router\x88\x01\x01B\b\n" +
 	"\x06_titleB\v\n" +
 	"\t_providerB\b\n" +
@@ -24143,7 +24174,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"live_epochR\tlive_head\"2\n" +
 	"\bReadTurn\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xdd\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xca\x02\n" +
 	"\rListedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -24153,7 +24184,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\x0e2\x1b.vandra.app.v1.SessionStateR\x05state\x12\x10\n" +
 	"\x03cwd\x18\a \x01(\tR\x03cwd\x12\x1d\n" +
 	"\n" +
-	"created_ms\x18\b \x01(\x03R\tcreatedMs\"R\n" +
+	"created_ms\x18\b \x01(\x03R\tcreatedMs\x12\x1a\n" +
+	"\bprovider\x18\t \x01(\tR\bprovider\x12\x1e\n" +
+	"\n" +
+	"permission\x18\n" +
+	" \x01(\tR\n" +
+	"permission\x12/\n" +
+	"\x13permission_revision\x18\v \x01(\x03R\x12permissionRevision\"R\n" +
 	"\x06Search\x12\x18\n" +
 	"\x04text\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\x04text\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x18\n" +

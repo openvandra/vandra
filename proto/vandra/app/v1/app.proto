@@ -1591,7 +1591,10 @@ message UpdateSession {
   optional string effort = 5;
   // permission is the id of one of the agent's permission levels.
   optional string permission = 6;
-  optional int64 permission_revision = 7 [(token_omit) = true];
+  // permission_revision, required with permission, is the session's
+  // permission_revision as session.list answered it: a permission changed
+  // since is not overwritten, but refused as "stale".
+  optional int64 permission_revision = 7;
   optional string router = 8 [(token_omit) = true];
 }
 
@@ -2139,6 +2142,13 @@ message ListedSession {
   SessionState state = 6;
   string cwd = 7;
   int64 created_ms = 8;
+  // provider is the id of the provider it runs through, empty for its
+  // agent's own sign-in.
+  string provider = 9;
+  // permission is the id of its permission level, and permission_revision
+  // counts its changes, as session.update takes it.
+  string permission = 10;
+  int64 permission_revision = 11;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the

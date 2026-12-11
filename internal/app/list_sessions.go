@@ -56,6 +56,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			all = append(all, changed{e.Version, &apppb.ListedSession{
 				Id: s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(),
 				State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
+				Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
 			}})
 		}
 		// Kept to the latest as the pages go by, one more than the limit to

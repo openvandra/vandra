@@ -82,6 +82,11 @@ func TestATokensSchemaLeavesOutWhatTokensCannotSet(t *testing.T) {
 	if _, ok := session["node"]; !ok {
 		t.Error("sessions' agents lost session.create's node")
 	}
+	// A permission is changed at its revision: without it, refused stale.
+	update, _ := Node.Method("session.update")
+	if p := props(TokenSchema(update.Input)); p["permission"] == nil || p["permissionRevision"] == nil {
+		t.Errorf("a token is offered session.update's permission without its revision: %v", p)
+	}
 	list, _ := Node.Method("session.list")
 	if p := props(TokenSchema(list.Input)); p["scope"] != nil || p["query"] != nil {
 		t.Errorf("a token is offered session.list's scope or query: %v", p)

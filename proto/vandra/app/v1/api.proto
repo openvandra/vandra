@@ -722,8 +722,9 @@ service Vandra {
         "closest-looking one: tell the user, or ask them which one."
       token_description:
         "Lists the sessions of this Node the token reaches, the most "
-        "recently changed first, each with its id, title, agent, model, "
-        "effort, state (idle or working) and directory (cwd)."
+        "recently changed first, each with its id, title, agent, provider, "
+        "model, effort, permission and permission_revision, state (idle or "
+        "working) and directory (cwd)."
     };
   }
 
@@ -869,7 +870,8 @@ service Vandra {
       token_description:
         "Changes a session's title, provider, model, effort or permission, "
         "only those given, a change of provider, model or effort from its "
-        "next turn on; answers nothing."
+        "next turn on; a permission goes with the permission_revision "
+        "session_list answers. It answers nothing."
     };
   }
 

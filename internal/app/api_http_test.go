@@ -799,3 +799,43 @@ func TestAStreamThatCannotStartIsRecordedSo(t *testing.T) {
 		t.Fatalf("answered %d, outcome %q; want 401, unauthenticated", w.Code, got)
 	}
 }
+
+// A token changes a session's permission with the revision session.list
+// answers it at, as a device does; one taken before another change is
+// refused as stale, not let overwrite it.
+func TestATokenChangesAPermissionAtTheRevisionItRead(t *testing.T) {
+	f := newFixture(t)
+	_, id := f.tempProject()
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	listed := func() map[string]any {
+		t.Helper()
+		code, got := f.api(loopback, token, "session.list", "{}")
+		if code != http.StatusOK {
+			t.Fatalf("session.list: %d %v", code, got)
+		}
+		for _, s := range got["sessions"].([]any) {
+			if row := s.(map[string]any); row["id"] == id {
+				return row
+			}
+		}
+		t.Fatalf("session %s not listed: %v", id, got)
+		return nil
+	}
+	update := func(level string, revision any) (int, map[string]any) {
+		b, _ := json.Marshal(map[string]any{"session": id, "permission": level, "permissionRevision": revision})
+		return f.api(loopback, token, "session.update", string(b))
+	}
+	read := listed()["permissionRevision"]
+	if code, got := update("full", read); code != http.StatusOK {
+		t.Fatalf("at the revision read: %d %v", code, got)
+	}
+	if row := listed(); row["permission"] != "full" || row["permissionRevision"] == read {
+		t.Fatalf("after the change: %v", row)
+	}
+	if code, got := update("ask", read); code != http.StatusUnprocessableEntity || got["code"] != "stale" {
+		t.Fatalf("at a revision since changed: %d %v", code, got)
+	}
+	if listed()["permission"] != "full" {
+		t.Fatal("a stale change overwrote the permission")
+	}
+}
