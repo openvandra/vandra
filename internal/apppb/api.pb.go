@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xcb\xd1\x02\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xc5\xd1\x02\n" +
 	"\x06Vandra\x12\xed\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x04\x01\x02\x03\x05 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.@\x01\x12\x95\x1a\n" +
@@ -125,11 +125,11 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"delivery: ref gives a one-use reference (or refs by field name) to pass to a Node tool without seeing the value; file is the default.\n" +
 	"timeout_s: how long to wait for the user (default 600, at most 3600).\x12\xa6\x01\n" +
 	"\x13RequestAnswerSecret\x12\x1b.vandra.app.v1.AnswerSecret\x1a\x16.google.protobuf.Empty\"Z\xc2\xf3\x18V\n" +
-	"\x14request.answerSecret\x10\x02\x1a\x01\x0129Answers a secret request with the secret, or declines it.\x12\xe1\x01\n" +
-	"\x0eTranscriptFrom\x12\x1d.vandra.app.v1.TranscriptFrom\x1a\x1e.vandra.app.v1.TranscriptPlace\"\x8f\x01\xc2\xf3\x18\x8a\x01\n" +
-	"\x0ftranscript.from\x10\x01\x1a\x02\x01\x052oAnswers the place in a session's transcript log, its epoch and an offset, to start reading its last bytes from.@\x01\x12\xe2\x01\n" +
-	"\x0eTranscriptBack\x12\x1d.vandra.app.v1.TranscriptBack\x1a\x1e.vandra.app.v1.TranscriptPlace\"\x90\x01\xc2\xf3\x18\x8b\x01\n" +
-	"\x0ftranscript.back\x10\x01\x1a\x02\x01\x052pAnswers the place in a session's transcript log, its epoch and an offset, to read the bytes before another from.@\x01\x12\x99\x06\n" +
+	"\x14request.answerSecret\x10\x02\x1a\x01\x0129Answers a secret request with the secret, or declines it.\x12\xde\x01\n" +
+	"\x0eTranscriptFrom\x12\x1d.vandra.app.v1.TranscriptFrom\x1a\x1e.vandra.app.v1.TranscriptPlace\"\x8c\x01\xc2\xf3\x18\x87\x01\n" +
+	"\x0ftranscript.from\x10\x01\x1a\x01\x012oAnswers the place in a session's transcript log, its epoch and an offset, to start reading its last bytes from.\x12\xdf\x01\n" +
+	"\x0eTranscriptBack\x12\x1d.vandra.app.v1.TranscriptBack\x1a\x1e.vandra.app.v1.TranscriptPlace\"\x8d\x01\xc2\xf3\x18\x88\x01\n" +
+	"\x0ftranscript.back\x10\x01\x1a\x01\x012pAnswers the place in a session's transcript log, its epoch and an offset, to read the bytes before another from.\x12\x99\x06\n" +
 	"\bFileShow\x12\x1c.vandra.app.v1.ShowTurnFiles\x1a\x1d.vandra.app.v1.ShownTurnFiles\"\xcf\x05\xc2\xf3\x18\xca\x05\n" +
 	"\tfile.show\x10\x02\x1a\x02\x01\x042\xb6\x05Send or show the user files of this machine in the conversation, the way to give them a file: any file, of any size. Pictures (PNG, JPEG, GIF, WebP) and videos (MP4, WebM) show in the conversation; any other file (a document, a spreadsheet, an archive) shows as one the user can download or open. A large file (over 256 MB) is not copied, nor read when shown: it is read only when the user downloads it, from where it is, so leave it in place, unchanged; moved or changed, it can no longer be downloaded. Use it to give the user what you made, e.g. a report, a screen recording or a screenshot: reading a file does not show it to the user. Paths are absolute or in the conversation's directory.\x12\xab\x01\n" +
 	"\vFilePrepare\x12\x1b.vandra.app.v1.PrepareShown\x1a\x16.google.protobuf.Empty\"g\xc2\xf3\x18c\n" +

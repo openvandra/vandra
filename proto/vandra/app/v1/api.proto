@@ -1226,8 +1226,6 @@ service Vandra {
       name: "transcript.from"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
-      callers: CALLER_KIND_TOKEN
-      token_level: TOKEN_LEVEL_READ
       description:
         "Answers the place in a session's transcript log, its epoch and an "
         "offset, to start reading its last bytes from."
@@ -1239,8 +1237,6 @@ service Vandra {
       name: "transcript.back"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
-      callers: CALLER_KIND_TOKEN
-      token_level: TOKEN_LEVEL_READ
       description:
         "Answers the place in a session's transcript log, its epoch and an "
         "offset, to read the bytes before another from."

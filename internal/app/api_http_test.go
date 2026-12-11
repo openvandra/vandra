@@ -101,6 +101,8 @@ func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
 		{"forged token", forged, "session.list", "{}", 401, "unauthenticated"},
 		{"method not for tokens", message, "message.send", `{"to":"x","text":"y"}`, 404, "not_found"},
 		{"method of devices only", message, "device.revoke", "{}", 404, "not_found"},
+		// Its places are of a log a token cannot read: nothing to read them with.
+		{"transcript log", read, "transcript.from", `{"session":"` + in + `","bytes":1}`, 404, "not_found"},
 		{"level too low", read, "session.send", send(in), 403, "forbidden"},
 		{"level too low to approve", message, "request.answer", `{"request_id":"r"}`, 403, "forbidden"},
 		{"session out of scope", message, "session.send", send(out), 403, "forbidden"},
