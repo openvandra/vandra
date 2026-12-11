@@ -484,6 +484,7 @@ func Run(ctx context.Context, cfg Config) error {
 	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
 	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing, settings))
 	registerAdmissionHTTP(mux, id, hub.admission)
+	mux.Handle("/api/", application.APIHandler())
 	web := webui.Handler(cfg.Web)
 	mux.HandleFunc("GET /join-node", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -523,6 +524,7 @@ func Run(ctx context.Context, cfg Config) error {
 	lanMux := http.NewServeMux()
 	lanMux.Handle("/ws", pairingWebSocket(network, mayKnock, trustedPairing))
 	lanMux.Handle("/vandra", nodeProbe(id, password, mayKnock, trustedPairing, settings))
+	lanMux.Handle("/api/", plainAPIRefused)
 	lanMux.Handle("/", mux)
 	adv := &advertiser{
 		name: id.name(), network: id.Network, key: id.Keypair.Public, log: cfg.Log,

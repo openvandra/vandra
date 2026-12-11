@@ -1,0 +1,263 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/dynamicpb"
+)
+
+// The HTTP API's bounds.
+const (
+	maxAPIBody   = 1 << 20
+	apiReadBody  = 30 * time.Second
+	apiCallLimit = 90 * time.Second
+)
+
+// APIHandler serves the Node's HTTP API under /api/ to callers outside
+// the Network, each with a personal access token:
+//
+//	POST /api/<method>      the method's request as JSON, its response as JSON
+//
+// It answers only over TLS or from this machine: a bearer token never
+// crosses a network in the clear. It sends no CORS headers, so no web
+// page of another origin reads its answers.
+func (a *App) APIHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/{method}", a.withToken(a.serveCall))
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		apiError(w, http.StatusNotFound, "not_found", "no such route")
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if !privateTransport(r) {
+			apiError(w, http.StatusForbidden, "insecure", "the API answers over HTTPS, or from this machine")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// privateTransport says whether r came over TLS, or over loopback from
+// this machine.
+func privateTransport(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	ip, ok := remoteIP(r)
+	return ok && ip.IsLoopback()
+}
+
+func remoteIP(r *http.Request) (netip.Addr, bool) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	ip, err := netip.ParseAddr(host)
+	return ip.Unmap(), err == nil
+}
+
+type tokenHandler func(w http.ResponseWriter, r *http.Request, t *apppb.Token)
+
+// withToken runs h for the token r presents, once it is proved: an
+// address that presents too many bad ones waits before it may try again.
+func (a *App) withToken(h tokenHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ip, _ := remoteIP(r)
+		if !a.badTokens.allowed(ip, time.Now()) {
+			w.Header().Set("Retry-After", "60")
+			apiError(w, http.StatusTooManyRequests, "busy", "too many bad tokens from this address; try again later")
+			return
+		}
+		bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		t, live := a.liveToken(r.Context(), strings.TrimSpace(bearer))
+		if !ok || !live {
+			a.badTokens.failed(ip, time.Now())
+			w.Header().Set("WWW-Authenticate", `Bearer realm="vandra"`)
+			apiError(w, http.StatusUnauthorized, "unauthenticated", "a valid token is required")
+			return
+		}
+		h(w, r, t)
+	}
+}
+
+// serveCall makes a call of a method for token t.
+func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) {
+	name := r.PathValue("method")
+	call := &apppb.TokenCall{Method: name, Address: r.RemoteAddr}
+	defer func() { a.recordTokenCall(context.WithoutCancel(r.Context()), t, call) }()
+	fail := func(status int, code, msg string) {
+		call.Outcome = code
+		apiError(w, status, code, msg)
+	}
+	m, ok := api.Node.Method(name)
+	if !ok || !m.Callers.Has(api.ByToken) {
+		fail(http.StatusNotFound, "not_found", "no method "+name+" for tokens")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), apiCallLimit)
+	defer cancel()
+	done, ok := a.tokenCalls.begin(t.GetId(), false, cancel)
+	if !ok {
+		fail(http.StatusTooManyRequests, "busy", "the token has as many calls under way as it may")
+		return
+	}
+	defer done()
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(apiReadBody))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIBody))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			fail(http.StatusRequestEntityTooLarge, "too_large", "the request is larger than 1 MiB")
+			return
+		}
+		fail(http.StatusBadRequest, "invalid", "the request could not be read")
+		return
+	}
+	req := dynamicpb.NewMessage(m.Input)
+	if err := api.Decode(body, req); err != nil {
+		fail(http.StatusBadRequest, "invalid", "the request is not "+string(m.Input.FullName())+" as JSON: "+err.Error())
+		return
+	}
+	payload, err := deterministic.Marshal(req)
+	if err != nil {
+		fail(http.StatusBadRequest, "invalid", "the request could not be encoded")
+		return
+	}
+	scoped, err := a.authorizeTokenScope(ctx, t, m, payload)
+	call.Session = scoped.session
+	if err == nil {
+		payload, err = deterministic.Marshal(scoped.req)
+	}
+	var answer []byte
+	if err == nil {
+		answer, err = a.callAsToken(ctx, t, m, scoped.node, commandID(r, t), payload)
+	}
+	if err == nil {
+		answer, err = a.scopeAnswer(ctx, t, m, answer)
+	}
+	if err != nil {
+		status, code, msg := apiFailure(err)
+		fail(status, code, msg)
+		return
+	}
+	res := dynamicpb.NewMessage(m.Output)
+	if err := proto.Unmarshal(answer, res); err != nil {
+		fail(http.StatusInternalServerError, "internal", "the answer could not be read")
+		return
+	}
+	out, err := protojson.Marshal(res)
+	if err != nil {
+		fail(http.StatusInternalServerError, "internal", "the answer could not be encoded")
+		return
+	}
+	call.Outcome = "ok"
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(out)
+}
+
+// deterministic marshals a request the same each time, so a command sent
+// again under its key is known for the same.
+var deterministic = proto.MarshalOptions{Deterministic: true}
+
+// callAsToken makes m's request, payload, for t: on node, which may only
+// be read through this Node, as this Node; else on this Node as the
+// token, authorized again, its commands kept by id.
+func (a *App) callAsToken(ctx context.Context, t *apppb.Token, m *api.Method, node keywire.NodeID, id [16]byte, payload []byte) ([]byte, error) {
+	if node != (keywire.NodeID{}) {
+		if err := a.authorizeTokenLevel(ctx, t, m); err != nil {
+			return nil, err
+		}
+		if a.Nodes == nil {
+			return nil, &state.Rejection{Code: "unavailable", Message: "this Node reaches no other"}
+		}
+		cl, err := a.Nodes.Client(ctx, node)
+		if err != nil {
+			return nil, &state.Rejection{Code: "unavailable", Message: "the session's Node cannot be reached"}
+		}
+		if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+			return cl.CommandResult(ctx, id, m.Name, payload)
+		}
+		return cl.Query(ctx, m.Name, payload)
+	}
+	kind := state.KindQuery
+	if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+		kind = state.KindCommand
+	}
+	return a.srv.Call(withToken(ctx, t), keywire.Peer{Key: tokenPeerKey(t.GetId())}, kind, id, m.Name, payload)
+}
+
+// commandID is the id a command goes by: from the caller's
+// Idempotency-Key, so a retry runs it once, else a new one.
+func commandID(r *http.Request, t *apppb.Token) [16]byte {
+	var id [16]byte
+	if k := r.Header.Get("Idempotency-Key"); k != "" {
+		h := sha256.Sum256([]byte(t.GetId() + "\x00" + k))
+		copy(id[:], h[:])
+		return id
+	}
+	_, _ = rand.Read(id[:])
+	return id
+}
+
+// apiFailure is how err is answered: an HTTP status, a code a client
+// acts on, and what it says.
+func apiFailure(err error) (int, string, string) {
+	var te *tokenError
+	var rej *state.Rejection
+	var f *state.Failure
+	code, msg := "internal", "the call failed"
+	switch {
+	case errors.As(err, &te):
+		code, msg = te.code, te.msg
+	case errors.As(err, &rej):
+		code, msg = rej.Code, rej.Message
+	case errors.As(err, &f):
+		code, msg = f.Code, f.Message
+	case errors.Is(err, context.DeadlineExceeded):
+		code, msg = "timeout", "the call took too long"
+	}
+	status, ok := apiStatus[code]
+	if !ok {
+		// A method's own refusal: the request was understood and
+		// declined.
+		status = http.StatusUnprocessableEntity
+	}
+	return status, code, msg
+}
+
+var apiStatus = map[string]int{
+	"unauthenticated": http.StatusUnauthorized,
+	"forbidden":       http.StatusForbidden,
+	"not_local":       http.StatusForbidden,
+	"invalid":         http.StatusBadRequest,
+	"not_found":       http.StatusNotFound,
+	"conflict":        http.StatusConflict,
+	"busy":            http.StatusTooManyRequests,
+	"too_large":       http.StatusRequestEntityTooLarge,
+	"timeout":         http.StatusGatewayTimeout,
+	"unavailable":     http.StatusServiceUnavailable,
+	"internal":        http.StatusInternalServerError,
+}
+
+func apiError(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
+}

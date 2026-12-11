@@ -24,7 +24,7 @@ func newCatalogued(srv *state.State) *catalogued {
 }
 
 // peers is the keywire access of callers: sessions call in process, not
-// through keywire.
+// through keywire, and tokens through the Node's HTTP API (methodPeers).
 func peers(c api.Callers) state.Access {
 	var a state.Access
 	if c.Has(api.ByDevice) {
@@ -35,6 +35,16 @@ func peers(c api.Callers) state.Access {
 	}
 	if c.Has(api.ByGuest) {
 		a |= state.Guests
+	}
+	return a
+}
+
+// methodPeers is peers for a method's callers: a method tokens may call is
+// open to the State's Local calls, which the HTTP API makes.
+func methodPeers(c api.Callers) state.Access {
+	a := peers(c)
+	if c.Has(api.ByToken) {
+		a |= state.Local
 	}
 	return a
 }
@@ -52,7 +62,7 @@ func (r *catalogued) method(name string, kinds ...apppb.MethodKind) (state.Acces
 				return 0, false
 			}
 			r.served[name] = true
-			return peers(m.Callers), true
+			return methodPeers(m.Callers), true
 		}
 	}
 	r.errs = append(r.errs, fmt.Errorf("app: %s is declared a %s but served otherwise", name, m.Kind))

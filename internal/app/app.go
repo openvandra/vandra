@@ -416,6 +416,7 @@ type App struct {
 	prep       preparer
 	follower   *follower
 	tokenCalls *tokenCalls
+	badTokens  *badTokens
 	// ManageAgents, set before Register, has the App manage the agents it
 	// runs.
 	ManageAgents *AgentManagement
@@ -762,6 +763,7 @@ func New(offered ...Offered) *App {
 	a.offerAsking("request_secret", a.secretTool)
 	a.follower = newFollower()
 	a.tokenCalls = newTokenCalls()
+	a.badTokens = newBadTokens()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)
 	a.liveLogs = newLiveLogs()

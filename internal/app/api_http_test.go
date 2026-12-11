@@ -1,0 +1,201 @@
+package app
+
+import (
+	"crypto/tls"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const loopback = "127.0.0.1:50000"
+
+// call makes a request of the API as a caller at addr, with token.
+func (f *fixture) api(addr, token, method, body string, header ...string) (int, map[string]any) {
+	f.t.Helper()
+	r := httptest.NewRequest(http.MethodPost, "/api/"+method, strings.NewReader(body))
+	r.RemoteAddr = addr
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		r.Header.Set(header[i], header[i+1])
+	}
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return w.Code, out
+}
+
+func (f *fixture) tempProject() (string, string) {
+	f.t.Helper()
+	dir := realDir(f.t.TempDir())
+	id := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: id, Cwd: dir, Agent: "gate"})
+	return dir, id
+}
+
+// A bearer token is never taken over plain HTTP from another machine, as
+// the local network's listener serves: only over TLS, or from this one.
+func TestTheAPIRefusesPlainHTTPFromAnotherMachine(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	for _, addr := range []string{"192.168.1.20:5000", "[fd00::5]:5000", "10.0.0.2:1"} {
+		if code, out := f.api(addr, token, "session.list", "{}"); code != http.StatusForbidden || out["code"] != "insecure" {
+			t.Errorf("plain HTTP from %s: %d %v", addr, code, out)
+		}
+	}
+	if n := len(f.tokenCalls()); n != 0 {
+		t.Fatalf("a refused transport's call was made: %d recorded", n)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/session.list", strings.NewReader("{}"))
+	r.RemoteAddr, r.TLS = "192.168.1.20:5000", &tls.ConnectionState{}
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.app.APIHandler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("over TLS: %d %s", w.Code, w.Body)
+	}
+	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("from this machine: %d", code)
+	}
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("the API sent CORS headers")
+	}
+}
+
+func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
+	f := newFixture(t)
+	proj, in := f.tempProject()
+	_, out := f.tempProject()
+	read, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: proj}}, time.Hour)
+	message, msgTok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}, time.Hour)
+	forged := message[:len(tokenPrefix)] + strings.Repeat("A", tokenBodyLen)
+	forged += toBase62(crc(forged), tokenCheckLen)
+	send := func(s string) string { return `{"session_id":"` + s + `","text":"hi"}` }
+	for _, c := range []struct {
+		label, token, method, body string
+		status                     int
+		code                       string
+	}{
+		{"no token", "", "session.list", "{}", 401, "unauthenticated"},
+		{"malformed token", "vandra_nope", "session.list", "{}", 401, "unauthenticated"},
+		{"forged token", forged, "session.list", "{}", 401, "unauthenticated"},
+		{"method not for tokens", message, "message.send", `{"to":"x","text":"y"}`, 404, "not_found"},
+		{"method of devices only", message, "device.revoke", "{}", 404, "not_found"},
+		{"level too low", read, "session.send", send(in), 403, "forbidden"},
+		{"level too low to approve", message, "request.answer", `{"request_id":"r"}`, 403, "forbidden"},
+		{"session out of scope", message, "session.send", send(out), 403, "forbidden"},
+		{"project out of scope", read, "session.read", `{"session":"` + out + `"}`, 403, "forbidden"},
+		{"bad JSON", read, "session.read", `{"session":`, 400, "invalid"},
+		{"unknown field", read, "session.read", `{"nope":1}`, 400, "invalid"},
+		{"too large", message, "session.send", `{"text":"` + strings.Repeat("x", maxAPIBody) + `"}`, 413, "too_large"},
+	} {
+		code, got := f.api(loopback, c.token, c.method, c.body)
+		if code != c.status || got["code"] != c.code {
+			t.Errorf("%s: %d %v, want %d %s", c.label, code, got, c.status, c.code)
+		}
+	}
+	// Allowed, it is the token's: recorded as such, refusals and all.
+	if code, got := f.api(loopback, message, "session.send", send(in)); code != http.StatusOK {
+		t.Fatalf("send in scope: %d %v", code, got)
+	}
+	var sent, refused int
+	for _, c := range f.tokenCalls() {
+		if c.GetToken() == msgTok.GetId() && c.GetMethod() == "session.send" {
+			if c.GetOutcome() == "ok" {
+				sent++
+			} else {
+				refused++
+			}
+		}
+	}
+	if sent != 1 || refused < 2 {
+		t.Fatalf("recorded %d sent, %d refused", sent, refused)
+	}
+	f.must("token.revoke", &apppb.RevokeToken{Id: msgTok.GetId()})
+	if code, _ := f.api(loopback, message, "session.send", send(in)); code != http.StatusUnauthorized {
+		t.Fatalf("a revoked token: %d", code)
+	}
+}
+
+func TestTheAPISlowsAnAddressThatGuessesTokens(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	for range maxBadTokens {
+		f.api(loopback, "vandra_guess", "session.list", "{}")
+	}
+	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusTooManyRequests {
+		t.Fatalf("after %d bad tokens: %d", maxBadTokens, code)
+	}
+	if code, _ := f.api("[::1]:1", token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("another address was slowed: %d", code)
+	}
+	b := newBadTokens()
+	now := time.Now()
+	for i := range maxBadAddrs + 10 {
+		b.failed(netipAddr(i), now)
+	}
+	if len(b.addrs) > maxBadAddrs {
+		t.Fatalf("remembers %d addresses", len(b.addrs))
+	}
+}
+
+func TestATokenCommandRunsOncePerIdempotencyKey(t *testing.T) {
+	f := newFixture(t)
+	dir := realDir(t.TempDir())
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: dir}}, time.Hour)
+	body := `{"cwd":"` + dir + `","agent":"gate","title":"once"}`
+	var ids []any
+	for range 2 {
+		code, got := f.api(loopback, token, "session.create", body, "Idempotency-Key", "k1")
+		if code != http.StatusOK {
+			t.Fatalf("create: %d %v", code, got)
+		}
+		ids = append(ids, got["id"])
+	}
+	if ids[0] != ids[1] || ids[0] == nil {
+		t.Fatalf("a retried create made %v", ids)
+	}
+	if code, _ := f.api(loopback, token, "session.create", `{"cwd":"`+dir+`","agent":"gate","title":"other"}`, "Idempotency-Key", "k1"); code != http.StatusConflict {
+		t.Fatalf("another command under the same key: %d", code)
+	}
+	created := 0
+	for _, row := range f.rows(sessions) {
+		if strings.Contains(string(row), "once") {
+			created++
+		}
+	}
+	if created != 1 {
+		t.Fatalf("%d sessions made", created)
+	}
+}
+
+func (f *fixture) tokenCalls() []*apppb.TokenCall {
+	f.t.Helper()
+	b, err := f.srv.ReadFeed(f.ctx, tokenCallsFeed, nil, 1000)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var out []*apppb.TokenCall
+	for _, e := range b.Entries {
+		c := &apppb.TokenCall{}
+		if err := proto.Unmarshal(e.Data, c); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func netipAddr(i int) netip.Addr {
+	return netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
+}
