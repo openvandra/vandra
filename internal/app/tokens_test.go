@@ -254,6 +254,9 @@ func TestTokenScope(t *testing.T) {
 		{"copy one in", func() (string, proto.Message) {
 			return "session.create", &apppb.CreateSession{Copy: in}
 		}, "network node project", "forbidden"},
+		{"copy one in under a parent", func() (string, proto.Message) {
+			return "session.create", &apppb.CreateSession{Copy: in, Parent: f.app.sessionURI(out), Prompt: "go"}
+		}, "network node", "forbidden"},
 		{"answer a request that is not one", func() (string, proto.Message) {
 			return "request.answer", &apppb.AnswerRequest{RequestId: "review-1", Allow: true}
 		}, "", "forbidden"},

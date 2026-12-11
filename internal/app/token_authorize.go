@@ -188,7 +188,14 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if err := remarshal(req, &c); err != nil {
 			return err
 		}
-		if _, ok := scope.GetKind().(*apppb.TokenScope_Session); ok {
+		k := scope.GetKind()
+		if _, ok := k.(*apppb.TokenScope_Session); ok {
+			return errTokenScope
+		}
+		project, inProject := k.(*apppb.TokenScope_Project)
+		// A session made with a parent is recorded as that session's,
+		// which a project's token does not name.
+		if inProject && c.GetParent() != "" {
 			return errTokenScope
 		}
 		// A copy takes the directory of the session it copies, which
@@ -197,10 +204,8 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if c.GetCopy() != "" {
 			return a.sessionInScope(ctx, scope, c.GetCopy())
 		}
-		if k, ok := scope.GetKind().(*apppb.TokenScope_Project); ok {
-			if c.GetCwd() == "" || !within(k.Project, realDir(c.GetCwd())) || c.GetParent() != "" {
-				return errTokenScope
-			}
+		if inProject && (c.GetCwd() == "" || !within(project.Project, realDir(c.GetCwd()))) {
+			return errTokenScope
 		}
 		return nil
 	case "request.answer":
