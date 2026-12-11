@@ -18,9 +18,13 @@ import (
 const (
 	defaultEventBatch = 100
 	maxEventBatch     = 500
-	eventHeartbeat    = 15 * time.Second
-	// maxEventStream is how long one stream lasts; its reader resumes with
-	// Last-Event-ID.
+)
+
+// eventHeartbeat is how often a quiet stream is sent a comment, and its
+// token looked at; maxEventStream is how long one stream lasts, its
+// reader resuming with Last-Event-ID. Both are variables for tests.
+var (
+	eventHeartbeat = 15 * time.Second
 	maxEventStream = time.Hour
 )
 
@@ -74,14 +78,22 @@ func (a *App) serveEvents(w http.ResponseWriter, r *http.Request, t *apppb.Token
 		call.Outcome = a.eventBatch(ctx, w, r, t, at)
 		return
 	}
-	a.eventStream(ctx, w, t, at)
-	// A stream ends with its time, or for one of these.
-	switch {
-	case errors.Is(context.Cause(ctx), errTokenRevoked):
-		call.Outcome = "unauthenticated"
-	case r.Context().Err() != nil:
-		call.Outcome = "disconnected"
+	call.Outcome = a.eventStream(ctx, w, t, at)
+}
+
+// streamEnd is how a stream whose context ended, ctx, ended: its token
+// revoked, its caller gone, its token expired at the stream's end, or its
+// time up.
+func streamEnd(ctx context.Context, expired bool) string {
+	switch cause := context.Cause(ctx); {
+	case errors.Is(cause, errTokenRevoked):
+		return "unauthenticated"
+	case errors.Is(cause, context.DeadlineExceeded) && expired:
+		return "expired"
+	case errors.Is(cause, context.DeadlineExceeded):
+		return "timeout"
 	}
+	return "disconnected"
 }
 
 // eventBatch answers a batch of events, and what came of it (writeJSON).
@@ -105,11 +117,15 @@ func (a *App) eventBatch(ctx context.Context, w http.ResponseWriter, r *http.Req
 		strings.Join(events, ","), feedCursorString(b.Cursor), b.Reset, b.Missed))
 }
 
-func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.Token, at *state.FeedCursor) {
+// eventStream streams events to token t from at until the stream ends,
+// and answers how it ended, as a call's record says it.
+func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.Token, at *state.FeedCursor) string {
 	// A stream ends with its time, or when its token expires, whichever
 	// comes first: none is sent past the token's end.
 	end := time.Now().Add(maxEventStream)
-	if exp := time.UnixMilli(t.GetExpiresMs()); exp.Before(end) {
+	exp := time.UnixMilli(t.GetExpiresMs())
+	expires := exp.Before(end)
+	if expires {
 		end = exp
 	}
 	ctx, cancel := context.WithDeadline(ctx, end)
@@ -117,21 +133,41 @@ func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.T
 	sub, err := a.srv.SubscribeFeed(ctx, eventsFeed, at)
 	if err != nil {
 		status, code, msg := apiFailure(err)
-		apiError(ctx, w, status, code, msg)
-		return
+		return apiError(ctx, w, status, code, msg)
 	}
 	defer func() { _ = sub.Close() }()
 	rc := http.NewResponseController(w)
 	// A stream's end, by revocation or its time, cuts off a write it
 	// is blocked in: the deadline moves to now.
 	defer context.AfterFunc(ctx, func() { _ = rc.SetWriteDeadline(time.Now()) })()
+	// cutOff says a write failed but for the stream's own end (its token
+	// revoked, its time up): net/http then ends the request's context
+	// too, which must not pass for the caller going away. A caller that
+	// goes away in the middle of a write is so recorded as cut off.
+	cutOff := false
+	// ended is how the stream ended once a write did not go: the write
+	// was cut off, or else its context ended.
+	ended := func() string {
+		if cutOff || ctx.Err() == nil {
+			return "cut_off"
+		}
+		return streamEnd(ctx, expires)
+	}
 	send := func(write func() error) bool {
 		_ = rc.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
-		return ctx.Err() == nil && write() == nil && rc.Flush() == nil
+		if ctx.Err() != nil {
+			return false
+		}
+		if write() != nil || rc.Flush() != nil {
+			cause := context.Cause(ctx)
+			cutOff = !errors.Is(cause, errTokenRevoked) && !errors.Is(cause, context.DeadlineExceeded)
+			return false
+		}
+		return true
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	if !send(func() error { w.WriteHeader(http.StatusOK); return nil }) {
-		return
+		return ended()
 	}
 	batches := make(chan state.FeedBatch)
 	go func() {
@@ -153,23 +189,29 @@ func (a *App) eventStream(ctx context.Context, w http.ResponseWriter, t *apppb.T
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return streamEnd(ctx, expires)
 		case <-beat.C:
 			// A token revoked ends its streams at once (tokenCalls), one
 			// that expires at its end (the deadline above); one whose
 			// device left the Network, by the next beat.
 			if _, live := a.keptToken(ctx, t.GetId()); !live {
-				return
+				if ctx.Err() != nil {
+					return streamEnd(ctx, expires)
+				}
+				return "unauthenticated"
 			}
 			if !send(func() error { _, err := fmt.Fprint(w, ": ping\n\n"); return err }) {
-				return
+				return ended()
 			}
 		case b, ok := <-batches:
 			if !ok {
-				return
+				if ctx.Err() != nil {
+					return streamEnd(ctx, expires)
+				}
+				return "internal"
 			}
 			if !send(func() error { return a.writeEvents(ctx, w, t, b) }) {
-				return
+				return ended()
 			}
 		}
 	}

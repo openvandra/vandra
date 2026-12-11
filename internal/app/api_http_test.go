@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"io"
 	"net"
@@ -304,6 +306,23 @@ func stalledStream(t *testing.T, revoke bool) {
 	f := newFixture(t)
 	f.manyEvents(4000, 4000)
 	stalledRequest(t, f, revoke, "GET /api/events", "Accept: text/event-stream\r\n", "")
+	// It is recorded as how it ended: revoked, or a write cut off.
+	want := map[bool]string{true: "unauthenticated", false: "cut_off"}[revoke]
+	f.waitRecorded(want)
+}
+
+// waitRecorded waits for the one call recorded, as outcome.
+func (f *fixture) waitRecorded(outcome string) {
+	f.t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		calls := f.tokenCalls()
+		if len(calls) == 1 && calls[0].GetOutcome() == outcome {
+			return
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatalf("recorded %v, want one call, %s", calls, outcome)
+		}
+	}
 }
 
 // A JSON answer whose reader stops reading does not hold its handler and
@@ -636,12 +655,7 @@ func TestACallPastItsTokensSlotsIsNotRecorded(t *testing.T) {
 func TestAStreamEndsWhenItsTokenExpires(t *testing.T) {
 	f := newFixture(t)
 	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		kept.ExpiresMs = time.Now().Add(700 * time.Millisecond).UnixMilli()
-		return putMessage(tx, tokens, kept.GetId(), kept)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.expireAt(kept, time.Now().Add(700*time.Millisecond))
 	srv := httptest.NewServer(f.app.APIHandler())
 	defer srv.Close()
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/events", nil)
@@ -664,38 +678,109 @@ func TestAStreamEndsWhenItsTokenExpires(t *testing.T) {
 	}
 }
 
-// A stream is recorded as how it ended: its token revoked, or its caller
-// gone, which are not the same.
+// A stream is recorded as how it ended: its token revoked, its caller
+// gone, its token expired, its time up, or its token found no longer
+// good at a heartbeat (its device gone). These are not the same.
 func TestAStreamIsRecordedAsHowItEnded(t *testing.T) {
-	for _, revoke := range []bool{true, false} {
-		f := newFixture(t)
-		token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
-		srv := httptest.NewServer(f.app.APIHandler())
-		ctx, cancel := context.WithCancel(t.Context())
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Accept", "text/event-stream")
-		res, err := http.DefaultClient.Do(req)
-		if err != nil || res.StatusCode != http.StatusOK {
-			t.Fatalf("stream: %v %v", res, err)
-		}
-		if revoke {
+	was, wasBeat := maxEventStream, eventHeartbeat
+	t.Cleanup(func() { maxEventStream, eventHeartbeat = was, wasBeat })
+	for _, c := range []struct {
+		name, outcome string
+		setup         func(f *fixture, kept *apppb.Token)
+		end           func(f *fixture, kept *apppb.Token, cancel func())
+	}{
+		{"revoked", "unauthenticated", nil, func(f *fixture, kept *apppb.Token, _ func()) {
 			f.must("token.revoke", &apppb.RevokeToken{Id: kept.GetId()})
-		} else {
-			cancel()
-		}
-		want := map[bool]string{true: "unauthenticated", false: "disconnected"}[revoke]
-		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			calls := f.tokenCalls()
-			if len(calls) == 1 && calls[0].GetOutcome() == want {
-				break
+		}},
+		{"caller gone", "disconnected", nil, func(_ *fixture, _ *apppb.Token, cancel func()) { cancel() }},
+		{"token expired", "expired", func(f *fixture, kept *apppb.Token) {
+			f.expireAt(kept, time.Now().Add(300*time.Millisecond))
+		}, nil},
+		{"time up", "timeout", func(*fixture, *apppb.Token) { maxEventStream = 300 * time.Millisecond }, nil},
+		{"device gone", "unauthenticated", func(f *fixture, _ *apppb.Token) {
+			eventHeartbeat = 100 * time.Millisecond
+		}, func(f *fixture, _ *apppb.Token, _ func()) { clear(f.app.Devices.(*fakeDevices).standings) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			maxEventStream, eventHeartbeat = was, wasBeat
+			f := newFixture(t)
+			devices := newFakeDevices()
+			devices.standings[keywire.Peer{}.Key.String()] = "member"
+			f.app.Devices = devices
+			token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+			if c.setup != nil {
+				c.setup(f, kept)
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("revoked %v: recorded %v, want %s", revoke, calls, want)
+			srv := httptest.NewServer(f.app.APIHandler())
+			defer srv.Close()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Accept", "text/event-stream")
+			res, err := http.DefaultClient.Do(req)
+			if err != nil || res.StatusCode != http.StatusOK {
+				t.Fatalf("stream: %v %v", res, err)
 			}
+			defer func() { _ = res.Body.Close() }()
+			go func() { _, _ = io.Copy(io.Discard, res.Body) }()
+			if c.end != nil {
+				c.end(f, kept, cancel)
+			}
+			f.waitRecorded(c.outcome)
+		})
+	}
+}
+
+// expireAt has token kept expire at when.
+func (f *fixture) expireAt(kept *apppb.Token, when time.Time) {
+	f.t.Helper()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		kept.ExpiresMs = when.UnixMilli()
+		return putMessage(tx, tokens, kept.GetId(), kept)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// A refusal is recorded as what its caller got: a call refused for a
+// body that could not be read, after its token was revoked, was answered
+// for the revocation, and is recorded so, not as the refusal it meant.
+func TestARefusedCallIsRecordedAsWhatItsCallerGot(t *testing.T) {
+	f := newFixture(t)
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	body, sending := io.Pipe()
+	r := httptest.NewRequest(http.MethodPost, "/api/session.list", body)
+	r.RemoteAddr = loopback
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	open := func() bool {
+		f.app.tokenCalls.mu.Lock()
+		defer f.app.tokenCalls.mu.Unlock()
+		return f.app.tokenCalls.open[kept.GetId()] != nil
+	}
+	go func() {
+		for !open() {
+			time.Sleep(5 * time.Millisecond)
 		}
-		cancel()
-		_ = res.Body.Close()
-		srv.Close()
+		f.must("token.revoke", &apppb.RevokeToken{Id: kept.GetId()})
+		_ = sending.CloseWithError(errors.New("the caller stopped sending"))
+	}()
+	f.app.APIHandler().ServeHTTP(w, r)
+	calls := f.tokenCalls()
+	if w.Code != http.StatusUnauthorized || len(calls) != 1 || calls[0].GetOutcome() != "unauthenticated" {
+		t.Fatalf("answered %d, recorded %v; want 401, unauthenticated", w.Code, calls)
+	}
+}
+
+// A stream whose subscription fails is recorded as the refusal it got.
+func TestAStreamThatCannotStartIsRecordedSo(t *testing.T) {
+	f := newFixture(t)
+	_, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(errTokenRevoked)
+	w := httptest.NewRecorder()
+	if got := f.app.eventStream(ctx, w, kept, nil); got != "unauthenticated" || w.Code != http.StatusUnauthorized {
+		t.Fatalf("answered %d, outcome %q; want 401, unauthenticated", w.Code, got)
 	}
 }
