@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\x93\xd8\x02\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\x95\xd8\x02\n" +
 	"\x06Vandra\x12\xed\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x04\x01\x02\x03\x05 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.@\x01\x12\x9a\x1a\n" +
@@ -198,9 +198,9 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\rnode.setHttps\x10\x02\x1a\x01\x012+Sets how this Node serves HTTPS to devices.\x12\x8c\x01\n" +
 	"\n" +
 	"NodeSetLan\x12\x15.vandra.app.v1.SetLan\x1a\x12.vandra.app.v1.Lan\"S\xc2\xf3\x18O\n" +
-	"\vnode.setLan\x10\x02\x1a\x01\x012;Sets whether this Node serves devices on its local network.\x12\xa1\x01\n" +
-	"\rNodeSetLanApi\x12\x18.vandra.app.v1.SetLanApi\x1a\x12.vandra.app.v1.Lan\"b\xc2\xf3\x18^\n" +
-	"\x0enode.setLanApi\x10\x02\x1a\x01\x012GSets whether this Node's API answers plain HTTP from its local network.\x12\x89\x01\n" +
+	"\vnode.setLan\x10\x02\x1a\x01\x012;Sets whether this Node serves devices on its local network.\x12\xa3\x01\n" +
+	"\rNodeSetLanApi\x12\x18.vandra.app.v1.SetLanApi\x1a\x12.vandra.app.v1.Lan\"d\xc2\xf3\x18`\n" +
+	"\x0enode.setLanApi\x10\x02\x1a\x01\x01(\x012GSets whether this Node's API answers plain HTTP from its local network.\x12\x89\x01\n" +
 	"\x0fNodeCheckUpdate\x12\x1a.vandra.app.v1.CheckUpdate\x1a\x15.vandra.app.v1.Update\"C\xc2\xf3\x18?\n" +
 	"\x10node.checkUpdate\x10\x02\x1a\x01\x012&Checks for a newer Vandra release now.\x12\x9f\x01\n" +
 	"\x11NodeInstallUpdate\x12\x1c.vandra.app.v1.InstallUpdate\x1a\x15.vandra.app.v1.Update\"U\xc2\xf3\x18Q\n" +

@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -118,6 +119,18 @@ func TestTemporaryDeviceManagesOnlyItself(t *testing.T) {
 	args, _ := proto.Marshal(&apppb.OpenHandoff{Session: sid})
 	if err := asKeywire(f.app, phone, state.KindCommand, handoffQuery, func() error { _, err := (handoffOpener{f.app}).Query(f.ctx, phone, args); return err }); rejected(err) != "forbidden" {
 		t.Errorf("open a handoff: %v", err)
+	}
+	// Letting tokens cross the local network in the clear is the owner's.
+	f.app.LAN = switchedLAN{&atomic.Bool{}}
+	on, _ := proto.Marshal(&apppb.SetLanApi{Enabled: true})
+	setLanAPI := func(peer keywire.Peer) error {
+		return asKeywire(f.app, peer, state.KindCommand, lanAPIQuery, func() error { _, err := (lanAPISetter{f.app}).Query(f.ctx, peer, on); return err })
+	}
+	if err := setLanAPI(phone); rejected(err) != "forbidden" || f.app.LAN.LANAPI() {
+		t.Errorf("turn on the plain-HTTP API: %v", err)
+	}
+	if err := setLanAPI(full); err != nil || !f.app.LAN.LANAPI() {
+		t.Errorf("a device paired for good turns it on: %v", err)
 	}
 	if err := f.doAs(phone, "device.revoke", &apppb.RevokeDevice{Key: phone.Key.String()}); err != nil {
 		t.Errorf("revoke itself: %v", err)
