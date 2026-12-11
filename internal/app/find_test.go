@@ -331,4 +331,26 @@ func TestASearchHitOpensWithSessionRead(t *testing.T) {
 	if opened != 1 {
 		t.Fatalf("hits %v", res.GetHits())
 	}
+
+	// A token is told only of the sessions its scope reaches.
+	for scope, names := range map[string]bool{"network": true, "project": false} {
+		tok := &apppb.Token{Id: "0011223344556677", Scope: networkScope()}
+		if scope == "project" {
+			tok.Scope = &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: osPath("/elsewhere")}}
+		}
+		ctx := withToken(context.Background(), tok)
+		b, err := searcher{f.app}.Query(ctx, keywire.Peer{Key: tokenPeerKey(tok.GetId())}, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res apppb.SearchResults
+		if err := proto.Unmarshal(b, &res); err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range res.GetHits() {
+			if h.GetNative() == "s1" && (h.GetSession() != "") != names {
+				t.Errorf("a %s token's hit names %q", scope, h.GetSession())
+			}
+		}
+	}
 }

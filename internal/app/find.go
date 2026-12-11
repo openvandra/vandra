@@ -239,7 +239,7 @@ func said(items []*apppb.Item, mod int64) []Said {
 // searcher answers the "search" query.
 type searcher struct{ a *App }
 
-func (s searcher) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (s searcher) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.Search
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed search")
@@ -270,16 +270,27 @@ func (s searcher) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byt
 			Before: h.Before, Match: h.Match, After: h.After, Matches: uint32(h.Matches)})
 	}
 	// A hit names the session here that continues it, for its caller to
-	// read with session.read.
+	// read with session.read: for a token, only one its scope reaches.
+	t, isToken := tokenFrom(ctx, peer)
 	if err := s.a.srv.Update(ctx, func(tx state.Tx) error {
 		for _, h := range out.Hits {
 			id, ok, err := tx.Get(natives, pastID(h.GetAgent(), h.GetNative()))
-			if err != nil {
-				return err
+			if err != nil || !ok {
+				if err != nil {
+					return err
+				}
+				continue
 			}
-			if ok {
-				h.Session, h.Uri = string(id), s.a.sessionURI(string(id))
+			if isToken {
+				found, err := loadSession(tx, string(id))
+				if err != nil && !isNotFound(err) {
+					return err
+				}
+				if err != nil || !scopeReaches(t.GetScope(), found) {
+					continue
+				}
 			}
+			h.Session, h.Uri = string(id), s.a.sessionURI(string(id))
 		}
 		return nil
 	}); err != nil {
