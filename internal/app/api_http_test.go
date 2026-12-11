@@ -364,3 +364,25 @@ func TestAProjectTokenCopiesOnlyItsProjectsSessions(t *testing.T) {
 		t.Fatalf("copying a session of another project: %d", code)
 	}
 }
+
+// What a token's call is recorded as is bounded, whatever it sent: a
+// method the catalogue does not declare is recorded as unknown.
+func TestATokenCallIsRecordedWithinBounds(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	long := strings.Repeat("x", 100_000)
+	f.api(loopback, token, long, "{}")
+	f.api(loopback, token, "session.read", `{"session":"`+long+`"}`)
+	calls := f.tokenCalls()
+	if len(calls) != 2 {
+		t.Fatalf("%d calls recorded", len(calls))
+	}
+	if calls[0].GetMethod() != "unknown" {
+		t.Errorf("an undeclared method was recorded as %d bytes", len(calls[0].GetMethod()))
+	}
+	for _, c := range calls {
+		if n := proto.Size(c); n > 1024 {
+			t.Errorf("a call of %s was recorded in %d bytes", c.GetMethod(), n)
+		}
+	}
+}

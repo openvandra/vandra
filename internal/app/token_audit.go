@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -16,6 +17,7 @@ const lastUsedEvery = time.Minute
 // now, to the minute.
 func (a *App) recordTokenCall(ctx context.Context, t *apppb.Token, call *apppb.TokenCall) {
 	call.Token = t.GetId()
+	boundTokenCall(call)
 	b, err := proto.Marshal(call)
 	if err != nil {
 		return
@@ -36,4 +38,24 @@ func (a *App) recordTokenCall(ctx context.Context, t *apppb.Token, call *apppb.T
 		kept.LastUsedMs = now.UnixMilli()
 		return putMessage(tx, tokens, kept.GetId(), kept)
 	})
+}
+
+// The bounds of what a token call's record keeps, whatever the caller
+// sent: a record is kept for 90 days and goes to every device.
+const (
+	maxCalledSession = 128
+	maxCalledOutcome = 64
+	maxCalledAddress = 64
+)
+
+// boundTokenCall keeps call within those bounds. Its method is one the
+// catalogue declares, or "unknown": a caller names it, so a name not
+// declared is not kept.
+func boundTokenCall(call *apppb.TokenCall) {
+	if _, ok := api.Node.Method(call.GetMethod()); !ok && call.GetMethod() != eventsFeed {
+		call.Method = "unknown"
+	}
+	call.Session = truncate(call.GetSession(), maxCalledSession)
+	call.Outcome = truncate(call.GetOutcome(), maxCalledOutcome)
+	call.Address = truncate(call.GetAddress(), maxCalledAddress)
 }
