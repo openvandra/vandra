@@ -35,6 +35,8 @@ type caller struct {
 	// to end.
 	relMu    sync.Mutex
 	released []string
+	// again, when set, is a line run first in every turn a reply starts.
+	again atomic.Pointer[string]
 }
 
 func (c *caller) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
@@ -48,7 +50,11 @@ func (c *caller) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) e
 		return err
 	}
 	said := "You said: " + prompt
-	for _, l := range strings.Split(prompt, "\n") {
+	lines := strings.Split(prompt, "\n")
+	if again := c.again.Load(); again != nil && strings.Contains(prompt, `kind="reply"`) {
+		lines = append([]string{*again}, lines...)
+	}
+	for _, l := range lines {
 		if l == "hold" {
 			select {
 			case <-c.hold:
@@ -238,6 +244,35 @@ func TestWaitingOnEachOtherIsRefused(t *testing.T) {
 	got := f.call(sidA, "message_send", map[string]any{"reply": true, "to": b, "text": back, "wait_seconds": 4})
 	if got["status"] != "replied" || !strings.Contains(got["reply"].(string), "refused (cycle)") {
 		t.Fatalf("ask: %v", got)
+	}
+}
+
+func TestGoingBackAndForthIsNoLongerAChain(t *testing.T) {
+	f, c := newMessagingFixture(t)
+	ask := fmt.Sprintf(`call message_send {"to":%q,"text":"hold","reply":true,"wait_seconds":0.05}`, f.app.sessionURI(sidB))
+	// Each late reply starts a turn of A that asks B again.
+	c.again.Store(&ask)
+	f.send(sidA, ask)
+	asks := func() int {
+		n := 0
+		for _, m := range f.messages() {
+			if m.GetKind() == apppb.MessageKind_MESSAGE_KIND_ASK {
+				n++
+			}
+		}
+		return n
+	}
+	for round := 1; round <= 2*maxHops; round++ {
+		// A has stopped waiting before B answers, so the reply starts a turn.
+		f.waitIdle(sidA)
+		c.hold <- struct{}{}
+		deadline := time.Now().Add(3 * time.Second)
+		for asks() <= round {
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: A said %q", round, f.said(sidA))
+			}
+			time.Sleep(time.Millisecond)
+		}
 	}
 }
 

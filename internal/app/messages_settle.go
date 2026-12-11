@@ -51,7 +51,10 @@ func (a *App) settle(tx state.Tx, in *apppb.Inbound) error {
 	if m.GetTaken() || ask.Device != (uri.ID{}) {
 		return nil
 	}
-	in.Session = m.GetSession()
+	// A reply ends the ask it answers, so the turn it starts is as deep in
+	// a chain of asks as the turn that asked: going back and forth with
+	// one session never adds up to a long chain.
+	in.Session, in.Hops = m.GetSession(), max(m.GetHops(), 1)-1
 	reply, err := a.parseIn(in.GetUri(), uri.KindMessage)
 	if err != nil {
 		return err
