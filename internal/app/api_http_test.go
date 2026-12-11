@@ -723,7 +723,20 @@ func TestAStreamIsRecordedAsHowItEnded(t *testing.T) {
 				t.Fatalf("stream: %v %v", res, err)
 			}
 			defer func() { _ = res.Body.Close() }()
-			go func() { _, _ = io.Copy(io.Discard, res.Body) }()
+			// The stream's first batch, its first id line, is read before
+			// the stream is ended: a caller gone while that write is under
+			// way would be recorded as a cut-off write.
+			lines := bufio.NewReader(res.Body)
+			for {
+				line, err := lines.ReadString('\n')
+				if err != nil {
+					t.Fatalf("the stream ended before its first batch: %v", err)
+				}
+				if strings.HasPrefix(line, "id:") {
+					break
+				}
+			}
+			go func() { _, _ = io.Copy(io.Discard, lines) }()
 			if c.end != nil {
 				c.end(f, kept, cancel)
 			}
