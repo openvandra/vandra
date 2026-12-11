@@ -50,6 +50,10 @@ func (q agentLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]byt
 				Permissions: levelsOf(o.Agent), Models: listedModels(own)})
 		}
 		for _, p := range providerRows {
+			// An Exit's runs nothing while this Node takes no Exits.
+			if p.GetExitId() != "" && a.exitOff.Load() {
+				continue
+			}
 			lp := &apppb.ListedProvider{Id: p.GetId(), Name: p.GetName()}
 			for _, o := range offered {
 				d, ok := a.dialectFor(o.ID, p)

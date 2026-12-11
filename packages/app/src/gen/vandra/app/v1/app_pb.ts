@@ -5876,7 +5876,9 @@ export type ListedProvider = Message$1<"vandra.app.v1.ListedProvider"> & {
 
   /**
    * agents are those that run through it, each with the models it offers
-   * them; none listed means any model the agent takes, named.
+   * them. None listed means any model the agent takes, named; through a
+   * bridge whose answering Node has not yet said what it offers, any model
+   * or none.
    *
    * @generated from field: repeated vandra.app.v1.ProviderAgent agents = 3;
    */

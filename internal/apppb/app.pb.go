@@ -11860,7 +11860,9 @@ type ListedProvider struct {
 	Id   string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// agents are those that run through it, each with the models it offers
-	// them; none listed means any model the agent takes, named.
+	// them. None listed means any model the agent takes, named; through a
+	// bridge whose answering Node has not yet said what it offers, any model
+	// or none.
 	Agents        []*ProviderAgent `protobuf:"bytes,3,rep,name=agents,proto3" json:"agents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
