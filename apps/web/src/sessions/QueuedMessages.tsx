@@ -79,7 +79,9 @@ export function QueuedMessages({
               : queuedText(q.text)),
           ...(q.guest
             ? { time: `${q.guest.name}${q.guest.anonymous ? ` · ${t("guest.anonymous")}` : ""}` }
-            : {}),
+            : q.viaToken
+              ? { time: t("message.viaToken", { name: q.viaToken.name }) }
+              : {}),
           attachments: queueThumbs(q.attachments, srcs),
         }))}
         paused={idle}

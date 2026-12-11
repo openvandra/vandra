@@ -584,3 +584,80 @@ test("a watch wake comes from its Node turn metadata, never from the text alone"
     expect.objectContaining({ id: `prompt:${record.id}`, watch: record.watch }),
   ]);
 });
+
+const viaCI = { id: "0011223344556677", name: "ci" };
+
+test("a message sent with a token is marked for the reader where the transcript holds it", () => {
+  const records = [
+    promptTurn({
+      unrecorded: false,
+      viaToken: viaCI,
+      tokenSteers: [
+        { text: "go on", viaToken: viaCI },
+        { text: "go on", viaToken: viaCI },
+      ],
+    }),
+  ];
+  // u2 is the turn's prompt; u3 and u5 were given to it with the token,
+  // u4, of the same words, from a device between them; u0 is of a turn
+  // before.
+  const transcript = [
+    user("u0", "go on"),
+    user("u2", "look"),
+    user("u3", "go on"),
+    agent("a", "working"),
+    user("u4", "stop"),
+    user("u5", "go on"),
+    user("u6", "go on"),
+  ];
+  const prompts = turnPrompts(running, records, [], 10n, epoch, transcript);
+  const marks = Object.fromEntries(
+    conversation(transcript, [], "", undefined, [], prompts).flatMap((e) =>
+      e.kind === "message" && e.role === "user" ? [[e.id, e.viaToken]] : [],
+    ),
+  );
+  expect(marks).toEqual({
+    u0: undefined,
+    u2: "ci",
+    u3: "ci",
+    u4: undefined,
+    u5: "ci",
+    u6: undefined,
+  });
+});
+
+test("a token's message is marked before it is recorded, and while the turn streams it", () => {
+  const unrecorded = turnPrompts(running, [promptTurn({ viaToken: viaCI })], [], 10n, epoch);
+  expect(unrecorded).toMatchObject([{ id: `prompt:${turnId(2n)}`, viaToken: "ci", text: "look" }]);
+  const live = [user("l1", "look"), user("l2", "faster")];
+  const records = [
+    promptTurn({ viaToken: viaCI, tokenSteers: [{ text: "faster", viaToken: viaCI }] }),
+  ];
+  const got = conversation(
+    [],
+    live,
+    "",
+    undefined,
+    [],
+    turnPrompts(running, records, live, 10n, epoch),
+  );
+  expect(got.map((e) => (e.kind === "message" ? [e.id, e.viaToken] : [e.id]))).toEqual([
+    ["l1", "ci"],
+    ["l2", "ci"],
+  ]);
+});
+
+test("a message sent before tokens were marked, or from a device, carries no mark", () => {
+  const transcript = [user("u1", "earlier"), user("u2", "look")];
+  for (const records of [
+    [promptTurn({ unrecorded: false })],
+    [promptTurn({ unrecorded: false, tokenSteers: [] })],
+  ]) {
+    const prompts = turnPrompts(running, records, [], 10n, epoch, transcript);
+    expect(
+      conversation(transcript, [], "", undefined, [], prompts).some(
+        (e) => e.kind === "message" && e.viaToken !== undefined,
+      ),
+    ).toBe(false);
+  }
+});

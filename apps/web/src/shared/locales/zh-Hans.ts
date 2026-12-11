@@ -532,6 +532,7 @@ export const zhHans = {
   "messages.replyCount": "{n} 条回复",
   "messages.noSessions": "暂无会话",
   "message.author": "您",
+  "message.viaToken": "经 token〈{name}〉",
   "message.yours": "您的消息",
   "message.edit": "从这里编辑",
   "message.editing": "正在编辑你的消息",

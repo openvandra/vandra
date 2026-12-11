@@ -543,6 +543,7 @@ export const ja = {
   "messages.replyCount": "{n} 件の返信",
   "messages.noSessions": "セッションなし",
   "message.author": "あなた",
+  "message.viaToken": "トークン〈{name}〉経由",
   "message.yours": "あなたのメッセージ",
   "message.edit": "ここから編集",
   "message.editing": "メッセージを編集中",

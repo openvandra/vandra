@@ -539,6 +539,7 @@ export const ko = {
   "messages.replyCount": "답변 {n}건",
   "messages.noSessions": "세션 없음",
   "message.author": "당신",
+  "message.viaToken": "토큰〈{name}〉 경유",
   "message.yours": "귀하의 메시지",
   "message.edit": "여기부터 편집",
   "message.editing": "메시지 편집 중",

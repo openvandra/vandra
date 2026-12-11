@@ -174,6 +174,11 @@ export const UserMessage = memo(function UserMessage({
             </UserMessageText>
           )
         )}
+        {e.viaToken !== undefined && (
+          <UserMessageFooter className="opacity-100">
+            <span>{t("message.viaToken", { name: e.viaToken })}</span>
+          </UserMessageFooter>
+        )}
         {(footer || onEdit) && (
           <UserMessageFooter {...(footerShown && { className: "opacity-100" })}>
             {footer}

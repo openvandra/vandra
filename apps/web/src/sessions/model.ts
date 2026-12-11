@@ -30,6 +30,9 @@ export type Entry = { guest?: Guest; id: string; live: boolean; at?: number; tim
       role: "user" | "agent";
       steer?: true;
       watch?: WatchWake;
+      // viaToken is the name of the token it was sent with, for the reader
+      // alone: the agent was given it as any message of its user's.
+      viaToken?: string;
       text: string;
       // images and files are those the user sent with it: files by name.
       images?: ToolImage[];
@@ -271,6 +274,30 @@ const taskStatus: Record<TaskStatus, TaskNews["status"]> = {
 
 type TurnPrompt = Entry & { kind: "message"; role: "user"; at: number; recorded?: true };
 
+// steerOf is the text of a user's item as a steer gives it.
+const steerOf = (it: Item) => (it.kind.case === "user" ? attached(it.kind.value.text).text : "");
+
+// tokenSteers marks, among items (the user's in a turn, in order), each
+// one its record says was given to it with a token: in the order given,
+// the next with its text. recorded, the item of the turn's prompt, is none.
+export function tokenSteers(
+  t: Pick<Turn, "tokenSteers">,
+  items: Item[],
+  recorded: Item | undefined,
+): Map<string, string> {
+  const marks = new Map<string, string>();
+  let from = 0;
+  for (const s of t.tokenSteers) {
+    const k = items.findIndex(
+      (it, j) => j >= from && it !== recorded && !marks.has(it.id) && steerOf(it) === s.text,
+    );
+    if (k < 0) continue;
+    marks.set(items[k]!.id, s.viaToken?.name ?? "");
+    from = k + 1;
+  }
+  return marks;
+}
+
 // turnPrompts fills in a Node turn's prompt before it is recorded, or
 // associates its watch metadata with the real item once it is available.
 export function turnPrompts(
@@ -337,7 +364,31 @@ export function turnPrompts(
             it.kind.case === "user" &&
             (!t.watch || (!it.kind.value.attachedTo && it.kind.value.text === t.prompt)),
         ));
-    if (recorded && !t.watch) continue;
+    const users = [
+      ...(begun
+        ? transcript.filter(
+            (it, i) =>
+              it.kind.case === "user" &&
+              !it.kind.value.attachedTo &&
+              base + BigInt(i) >= t.start &&
+              (end === undefined || base + BigInt(i) < end),
+          )
+        : []),
+      ...(running ? live.filter((it) => it.kind.case === "user") : []),
+    ];
+    for (const [id, viaToken] of tokenSteers(t, users, recorded || undefined)) {
+      prompts.push({
+        kind: "message",
+        id,
+        role: "user",
+        recorded: true,
+        viaToken,
+        text: "",
+        live: running,
+        at: 0,
+      });
+    }
+    if (recorded && !t.watch && !t.viaToken) continue;
     const images = t.attachments.flatMap((a) => (a.image ? [toolImage(a.image)] : []));
     const files = t.attachments.filter((a) => !a.image).map((a) => a.name);
     prompts.push({
@@ -347,6 +398,7 @@ export function turnPrompts(
       ...(recorded ? { recorded: true } : {}),
       ...(t.watch ? { watch: t.watch } : {}),
       ...(t.guest ? { guest: t.guest } : {}),
+      ...(t.viaToken ? { viaToken: t.viaToken.name } : {}),
       text: t.prompt,
       live: running,
       at,
@@ -391,8 +443,10 @@ export function conversation(
 ): Entry[] {
   const byId = new Map<string, Projected>();
   const watches = new Map<string, WatchWake>();
+  const tokens = new Map<string, string>();
   for (const p of prompts) {
     if (p.recorded && p.watch) watches.set(p.id, p.watch);
+    if (p.recorded && p.viaToken !== undefined) tokens.set(p.id, p.viaToken);
   }
   // joined maps the parts of a message the agent read afterwards to it.
   const joined = new Map<string, string>();
@@ -410,7 +464,7 @@ export function conversation(
     const e = entry(it, false);
     if (!e) continue;
     e.at = i;
-    attachWatch(e, watches);
+    attachWatch(e, watches, tokens);
     if (e.kind === "tool") e.ended = turnStart !== undefined && i < turnStart;
     byId.set(e.id, e);
   }
@@ -428,7 +482,7 @@ export function conversation(
   for (const it of live) {
     const e = byId.has(it.id) ? undefined : entry(it, true);
     if (e) {
-      attachWatch(e, watches);
+      attachWatch(e, watches, tokens);
       all.push(e);
     }
   }
@@ -489,10 +543,18 @@ export function conversation(
   return out;
 }
 
-function attachWatch(entry: Projected, watches: ReadonlyMap<string, WatchWake>) {
+// attachWatch gives a user's item what its turn's record says of it: the
+// watch it delivered, the token it was sent with.
+function attachWatch(
+  entry: Projected,
+  watches: ReadonlyMap<string, WatchWake>,
+  tokens: ReadonlyMap<string, string>,
+) {
   if (entry.kind !== "message" || entry.role !== "user") return;
   const watch = watches.get(entry.id);
   if (watch) entry.watch = watch;
+  const viaToken = tokens.get(entry.id);
+  if (viaToken !== undefined) entry.viaToken = viaToken;
 }
 
 type PlanNow = (PlanStepNow & { id: string })[];

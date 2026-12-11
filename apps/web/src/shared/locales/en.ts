@@ -540,6 +540,7 @@ export const en = {
   "messages.replyCount": "{n} replies",
   "messages.noSessions": "No sessions",
   "message.author": "You",
+  "message.viaToken": "via token {name}",
   "message.yours": "Your message",
   "message.edit": "Edit from here",
   "message.editing": "Editing your message",

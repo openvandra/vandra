@@ -318,6 +318,11 @@ export function parts(
                     </Attachment>
                   ))}
                   <span className="whitespace-pre-wrap">{e.text}</span>
+                  {e.viaToken !== undefined && (
+                    <span className="block text-muted-foreground text-xs">
+                      {t("message.viaToken", { name: e.viaToken })}
+                    </span>
+                  )}
                 </>
               ) : (
                 <Answer text={e.text} live={e.live} />
