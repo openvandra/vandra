@@ -453,8 +453,8 @@ func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
 		if err != nil {
 			return err
 		}
-		if !c.approved && !a.startedBy(tx, s, c.uri) {
-			return &state.Rejection{Code: notStarted, Message: "a session archives only those it started, and theirs, unless the user lets it"}
+		if !a.mayActOn(tx, c, s) {
+			return notStartedRefusal("archives only those it started")
 		}
 		return a.archive(tx, &apppb.ArchiveSession{SessionId: id})
 	})
@@ -469,8 +469,8 @@ func (a *App) stopSession(ctx context.Context, c starter, id string) (string, er
 		if err != nil {
 			return err
 		}
-		if !c.approved && !a.startedBy(tx, s, c.uri) {
-			return &state.Rejection{Code: notStarted, Message: "a session stops only those it started, and theirs, unless the user lets it"}
+		if !a.mayActOn(tx, c, s) {
+			return notStartedRefusal("stops only those it started")
 		}
 		was = "idle"
 		if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {

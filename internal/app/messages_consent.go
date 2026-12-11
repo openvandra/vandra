@@ -24,6 +24,22 @@ const (
 	maxConsent   = 512
 )
 
+// mayActOn decides, in tx, whether c's agent may stop, change or archive
+// session s without asking the user: s is one it started, or one started
+// by those it started, or the user already let it. It is the one place
+// this is decided; withConsent asks the user when it says no. It stays
+// out of Authorize: it needs the target's row, read in the handler's
+// transaction, and the asking goes through the calling turn.
+func (a *App) mayActOn(tx state.Tx, c starter, s *apppb.Session) bool {
+	return c.approved || a.startedBy(tx, s, c.uri)
+}
+
+// notStartedRefusal refuses an act on a session c's agent did not start:
+// "a session <does> ..., and theirs, unless the user lets it".
+func notStartedRefusal(does string) error {
+	return &state.Rejection{Code: notStarted, Message: "a session " + does + ", and theirs, unless the user lets it"}
+}
+
 // withConsent runs act for c. If it reaches a session c did not start, it
 // asks the user first, as a request of c's turn saying which session does
 // what to which, and runs act again, approved, once they allow it.

@@ -86,8 +86,8 @@ func (a *App) updateFor(tx state.Tx, c starter, id string, in updateArgs) (*appp
 	if err != nil {
 		return nil, err
 	}
-	if c.uri != a.sessionURI(id) && !c.approved && !a.startedBy(tx, s, c.uri) {
-		return nil, &state.Rejection{Code: notStarted, Message: "a session changes only itself and those it started, and theirs, unless the user lets it"}
+	if c.uri != a.sessionURI(id) && !a.mayActOn(tx, c, s) {
+		return nil, notStartedRefusal("changes only itself and those it started")
 	}
 	agent := a.agent(s.GetAgent())
 	if agent == nil {
