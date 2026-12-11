@@ -138,11 +138,13 @@ func TestTheAPISlowsAnAddressThatGuessesTokens(t *testing.T) {
 	for range maxBadTokens {
 		f.api(loopback, "vandra_guess", "session.list", "{}")
 	}
-	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusTooManyRequests {
-		t.Fatalf("after %d bad tokens: %d", maxBadTokens, code)
+	if code, _ := f.api(loopback, "vandra_guess", "session.list", "{}"); code != http.StatusTooManyRequests {
+		t.Fatalf("a bad token after %d bad tokens: %d", maxBadTokens, code)
 	}
-	if code, _ := f.api("[::1]:1", token, "session.list", "{}"); code != http.StatusOK {
-		t.Fatalf("another address was slowed: %d", code)
+	// Another's guesses from the same address do not lock a valid token
+	// out.
+	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("a valid token from a slowed address: %d", code)
 	}
 	b := newBadTokens()
 	now := time.Now()

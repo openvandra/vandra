@@ -79,19 +79,22 @@ func remoteIP(r *http.Request) (netip.Addr, bool) {
 
 type tokenHandler func(w http.ResponseWriter, r *http.Request, t *apppb.Token)
 
-// withToken runs h for the token r presents, once it is proved: an
-// address that presents too many bad ones waits before it may try again.
+// withToken runs h for the token r presents, once it is proved. An
+// address that presented too many bad ones is told to wait, but a valid
+// token it presents still goes: another's guesses from the same address
+// (behind one NAT, or a process of this machine) do not lock it out, and
+// a token's 256 random bits leave guessing nothing to gain.
 func (a *App) withToken(h tokenHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ip, _ := remoteIP(r)
-		if !a.badTokens.allowed(ip, time.Now()) {
-			w.Header().Set("Retry-After", "60")
-			apiError(w, http.StatusTooManyRequests, "busy", "too many bad tokens from this address; try again later")
-			return
-		}
 		bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		t, live := a.liveToken(r.Context(), strings.TrimSpace(bearer))
 		if !ok || !live {
+			if !a.badTokens.allowed(ip, time.Now()) {
+				w.Header().Set("Retry-After", "60")
+				apiError(w, http.StatusTooManyRequests, "busy", "too many bad tokens from this address; try again later")
+				return
+			}
 			a.badTokens.failed(ip, time.Now())
 			w.Header().Set("WWW-Authenticate", `Bearer realm="vandra"`)
 			apiError(w, http.StatusUnauthorized, "unauthenticated", "a valid token is required")
