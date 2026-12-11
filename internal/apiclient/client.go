@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // maxAnswer bounds an answer read from the Node.
@@ -62,7 +64,25 @@ type Error struct {
 	Message string `json:"message"`
 }
 
-func (e *Error) Error() string { return e.Code + ": " + e.Message }
+// Error is the refusal as it may be printed: the Node's words, which a
+// terminal would otherwise take its escape sequences from, without
+// control characters, and bounded.
+func (e *Error) Error() string { return printable(e.Code, 64) + ": " + printable(e.Message, 1024) }
+
+// printable is s without control characters, at most n bytes of it.
+func printable(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == utf8.RuneError || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, s)
+	for len(s) > n {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
+}
 
 // Call calls method with request, a JSON object, and answers its answer.
 // A command is sent with an idempotency key of its own: a retry of the

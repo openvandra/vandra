@@ -101,3 +101,13 @@ func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
 }
+
+// What the Node says of a refusal is printed without its control
+// characters, so it cannot drive the terminal it is printed to.
+func TestARefusalPrintsNoControlCharacters(t *testing.T) {
+	e := &Error{Code: "forbidden\x1b[2J", Message: "no\x1b]0;owned\x07 \u202eway\r\n" + strings.Repeat("x", 5000)}
+	got := e.Error()
+	if strings.ContainsAny(got, "\x1b\x07\r\n\u202e") || len(got) > 1100 {
+		t.Fatalf("printed %q", got[:min(len(got), 80)])
+	}
+}
