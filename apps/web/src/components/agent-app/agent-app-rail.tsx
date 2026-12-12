@@ -58,16 +58,9 @@ const ModeContext = React.createContext<"rail" | "menu">("rail")
 const railItem = cn(
   "touch-target relative size-8 justify-center overflow-visible p-0",
   "group-data-rail-labels/sidebar-wrapper:w-full group-data-rail-labels/sidebar-wrapper:justify-start group-data-rail-labels/sidebar-wrapper:px-2",
+  "[&>span]:hidden group-data-rail-labels/sidebar-wrapper:[&>span]:block",
   sidebarRow
 )
-
-function RailLabel({ children }: { children: string }) {
-  return (
-    <span className="hidden truncate group-data-rail-labels/sidebar-wrapper:block">
-      {children}
-    </span>
-  )
-}
 
 /** A button of the rail's column, named by its tooltip. */
 function RailButton({
@@ -92,7 +85,7 @@ function RailButton({
         }
       >
         <HugeiconsIcon icon={icon} strokeWidth={2} />
-        <RailLabel>{label}</RailLabel>
+        <span>{label}</span>
       </TooltipTrigger>
       <TooltipContent side="inline-end">{label}</TooltipContent>
     </Tooltip>
@@ -361,7 +354,7 @@ function AgentAppRailBrand({
       >
         {children}
       </div>
-      <RailLabel>{label}</RailLabel>
+      <span className="hidden truncate group-data-rail-labels/sidebar-wrapper:block">{label}</span>
     </div>
   )
 }
@@ -487,7 +480,7 @@ function AgentAppRailItem({
         }
       >
         {icon}
-        <RailLabel>{label}</RailLabel>
+        <span>{label}</span>
       </TooltipTrigger>
       <TooltipContent side="inline-end">{label}</TooltipContent>
     </Tooltip>
@@ -514,7 +507,6 @@ export {
   AgentAppRailItem,
   AgentAppRailMenu,
   RailContext,
-  RailLabel,
   railItem,
   sidebarRow,
 }

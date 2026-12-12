@@ -1,7 +1,7 @@
 import { Download04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type ReactNode, useEffect } from "react";
-import { AgentAppRailItem, RailLabel, railItem } from "@/components/agent-app/agent-app-rail";
+import { AgentAppRailItem, railItem } from "@/components/agent-app/agent-app-rail";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -103,7 +103,7 @@ export function RailUpdates({
           {bar ? undefined : (
             <>
               {icon}
-              <RailLabel>{label}</RailLabel>
+              <span>{label}</span>
             </>
           )}
         </PopoverTrigger>
