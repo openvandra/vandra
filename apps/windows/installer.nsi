@@ -37,9 +37,31 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
 
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vandra"
 
+!include "Win\WinError.nsh"
+Var appMutex
+
 Section
-  ; A running app keeps its files; they are moved aside, and the app,
-  ; finding itself replaced, starts the new one. The next start removes them.
+  ; Hold the app's single-instance mutex until both executables and the
+  ; web client are in place. Otherwise the background app can relaunch
+  ; as soon as Vandra.exe is copied, before its Node exists.
+  retry:
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Vandra.App") p .r0 ?e'
+    Pop $1
+    StrCmp $0 0 unavailable
+    StrCmp $1 ${ERROR_ALREADY_EXISTS} 0 acquired
+    System::Call 'kernel32::CloseHandle(p r0)'
+    Goto blocked
+  unavailable:
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not check whether Vandra is running (Windows error $1)." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  blocked:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Choose $\"Quit Vandra$\" in the system tray and close any other Vandra installer, then retry." /SD IDCANCEL IDRETRY retry
+    SetErrorLevel 1
+    Abort
+  acquired:
+    StrCpy $appMutex $0
+
   Delete "$INSTDIR\Vandra.exe.old"
   Delete "$INSTDIR\bin\vandra.exe.old"
   IfFileExists "$INSTDIR\Vandra.exe" 0 +2
@@ -74,6 +96,9 @@ Section
   WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
+
+  StrCpy $0 $appMutex
+  System::Call 'kernel32::CloseHandle(p r0)'
 SectionEnd
 
 Section "Uninstall"
