@@ -169,7 +169,10 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		last = next
 		return next.client, next.release, nil
 	}
+	var sentAt time.Time
+	var downstream time.Duration
 	sentTurn := func() {
+		sentAt = time.Now()
 		firstEvent = true
 		slog.Info("exit request sent", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
 	}
@@ -178,10 +181,20 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 			firstEvent = false
 			slog.Info("exit first event received", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
 		}
+		processing := ev.ExitProcessingUs
+		ev.ExitProcessingUs = 0
 		if bridgeEnded(ev) {
-			slog.Info("exit answer received", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
+			// A resumed answer includes work on the previous link.
+			transit := time.Duration(0)
+			if last == lease {
+				transit = lease.recordTransit(time.Since(sentAt)-downstream, processing)
+			}
+			slog.Info("exit answer received", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds(), "transit_ms", transit.Milliseconds())
 		}
-		return counted(ev)
+		before := time.Now()
+		err := counted(ev)
+		downstream += time.Since(before)
+		return err
 	}
 	err = exchangeBridgeChannel(ctx, ch, redial, open, body, began, received, onFail, sentTurn)
 	return again && err == nil, err

@@ -774,9 +774,12 @@ type BridgeEvent struct {
 	//	*BridgeEvent_Model
 	//	*BridgeEvent_Native
 	//	*BridgeEvent_NativeNeeded
-	Kind          isBridgeEvent_Kind `protobuf_oneof:"kind"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Kind isBridgeEvent_Kind `protobuf_oneof:"kind"`
+	// On a terminal guest event, time from receiving the turn to producing
+	// this event. Subtract locally to estimate transit without clock sync.
+	ExitProcessingUs int64 `protobuf:"varint,10,opt,name=exit_processing_us,json=exitProcessingUs,proto3" json:"exit_processing_us,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *BridgeEvent) Reset() {
@@ -895,6 +898,13 @@ func (x *BridgeEvent) GetNativeNeeded() *BridgeNativeNeeded {
 		}
 	}
 	return nil
+}
+
+func (x *BridgeEvent) GetExitProcessingUs() int64 {
+	if x != nil {
+		return x.ExitProcessingUs
+	}
+	return 0
 }
 
 type isBridgeEvent_Kind interface {
@@ -2005,7 +2015,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"BridgeTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x16\n" +
-	"\x06schema\x18\x03 \x01(\tR\x06schema\"\xd4\x03\n" +
+	"\x06schema\x18\x03 \x01(\tR\x06schema\"\x82\x04\n" +
 	"\vBridgeEvent\x12\x14\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12;\n" +
 	"\bthinking\x18\x02 \x01(\v2\x1d.vandra.app.v1.BridgeThinkingH\x00R\bthinking\x123\n" +
@@ -2015,7 +2025,9 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x05error\x18\x06 \x01(\v2\x1a.vandra.app.v1.BridgeErrorH\x00R\x05error\x12\x16\n" +
 	"\x05model\x18\a \x01(\tH\x00R\x05model\x12:\n" +
 	"\x06native\x18\b \x01(\v2 .vandra.app.v1.BridgeNativeDeltaH\x00R\x06native\x12H\n" +
-	"\rnative_needed\x18\t \x01(\v2!.vandra.app.v1.BridgeNativeNeededH\x00R\fnativeNeededB\x06\n" +
+	"\rnative_needed\x18\t \x01(\v2!.vandra.app.v1.BridgeNativeNeededH\x00R\fnativeNeeded\x12,\n" +
+	"\x12exit_processing_us\x18\n" +
+	" \x01(\x03R\x10exitProcessingUsB\x06\n" +
 	"\x04kind\"\xd3\x01\n" +
 	"\vBridgeUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x16\n" +

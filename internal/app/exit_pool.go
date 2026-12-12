@@ -33,6 +33,7 @@ type exitPool struct {
 }
 
 type exitPoolEntry struct {
+	quality     *exitQuality
 	id          string
 	via         string
 	public      keywire.Key
@@ -66,6 +67,7 @@ type exitDial struct {
 }
 
 type exitLease struct {
+	quality *exitQuality
 	via     string
 	public  keywire.Key
 	client  *state.Client
@@ -366,6 +368,7 @@ func (a *App) runExitDial(dialCtx context.Context, id string, d *exitDial, e *ap
 	refreshCtx, stopRefresh := context.WithCancel(context.Background())
 	// Transfer one reference directly to each waiting caller before waking them.
 	entry := &exitPoolEntry{
+		quality:     quality,
 		id:          id,
 		via:         via,
 		public:      kp.Public,
@@ -410,13 +413,13 @@ func (a *App) runExitDial(dialCtx context.Context, id string, d *exitDial, e *ap
 	p.mu.Unlock()
 
 	closeEntries(toClose)
-	a.watchExit(refreshCtx, entry, e, quality)
+	a.watchExit(refreshCtx, entry, e)
 }
 
-func (a *App) watchExit(refreshCtx context.Context, entry *exitPoolEntry, e *apppb.Exit, q *exitQuality) {
+func (a *App) watchExit(refreshCtx context.Context, entry *exitPoolEntry, e *apppb.Exit) {
 	go a.exitAddressesLoop(refreshCtx, entry.client, e)
-	if q != nil && entry.via != "" {
-		go a.monitorExit(refreshCtx, entry, e.Host.Relays, q)
+	if entry.quality != nil && entry.via != "" {
+		go a.monitorExit(refreshCtx, entry, e.Host.Relays, entry.quality)
 	}
 	go func() {
 		<-entry.conn.Done()
@@ -443,10 +446,11 @@ func (a *App) finishExitDialErr(id string, d *exitDial, err error) {
 func (a *App) newExitLease(entry *exitPoolEntry, reused bool, finish func()) *exitLease {
 	var once sync.Once
 	return &exitLease{
-		client: entry.client,
-		via:    entry.via,
-		public: entry.public,
-		reused: reused,
+		quality: entry.quality,
+		client:  entry.client,
+		via:     entry.via,
+		public:  entry.public,
+		reused:  reused,
 		release: func() {
 			once.Do(func() {
 				a.exitPool.releaseEntry(entry)

@@ -243,3 +243,20 @@ func TestExitSwapRechecksIdle(t *testing.T) {
 		t.Fatal("revived a removed connection")
 	}
 }
+
+func TestExitTransitDiscountsGeneration(t *testing.T) {
+	q := new(exitPool).qualityFor([32]byte{})
+	lease := exitLease{quality: q, via: "one"}
+	relays := []string{"one", "two"}
+	for range 20 {
+		q.record("two", time.Now(), 100*time.Millisecond)
+		lease.recordTransit(30*time.Second+20*time.Millisecond, (30 * time.Second).Microseconds())
+	}
+	if q.preferred(relays, time.Now()) != "one" {
+		t.Fatal("charged generation time to the relay")
+	}
+	lease.recordTransit(35*time.Second, (5 * time.Second).Microseconds())
+	if q.preferred(relays, time.Now()) != "two" {
+		t.Fatal("missed a stalled answer on an otherwise fast path")
+	}
+}

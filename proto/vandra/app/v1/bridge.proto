@@ -98,6 +98,9 @@ message BridgeEvent {
     // native_needed ends this exchange before answering, requesting one resend.
     BridgeNativeNeeded native_needed = 9;
   }
+  // On a terminal guest event, time from receiving the turn to producing
+  // this event. Subtract locally to estimate transit without clock sync.
+  int64 exit_processing_us = 10;
 }
 
 message BridgeUsage {

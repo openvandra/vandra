@@ -145,3 +145,16 @@ func (q *exitQuality) better(relays []string, current, candidate string, now tim
 	q.challenger = candidate
 	return won
 }
+
+// A real turn catches stalls that small heartbeats miss. Subtract the
+// lender's processing time, never wall-clock timestamps from another Node.
+func (l *exitLease) recordTransit(elapsed time.Duration, processingUs int64) time.Duration {
+	if processingUs <= 0 || processingUs >= elapsed.Microseconds() {
+		return 0
+	}
+	transit := elapsed - time.Duration(processingUs)*time.Microsecond
+	if l.quality != nil && l.via != "" {
+		l.quality.record(l.via, time.Now(), min(transit, exitProbeLimit))
+	}
+	return transit
+}

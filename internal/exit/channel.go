@@ -67,6 +67,7 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if err != nil {
 		return err
 	}
+	receivedAt := time.Now()
 	turn := &apppb.BridgeTurn{}
 	if err := proto.Unmarshal(b, turn); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed turn"}
@@ -123,7 +124,7 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 			answers.leave(a, false, true)
 			return err
 		}
-		go h.run(runCtx, finish, answers, a, peer, open, e, engine, turn, record, began)
+		go h.run(runCtx, finish, answers, a, peer, open, e, engine, turn, record, began, receivedAt)
 	} else {
 		slog.Info("exit answer followed again", "from", from, "resume", resume)
 	}
@@ -138,7 +139,7 @@ var errFollowed = errors.New("exit: followed")
 // run answers turn into a, on ctx, which the requester's link dropping
 // does not end: its asking to stop, a grant's end or KeepAnswersFor do.
 func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answers *Answers, a *answer, peer keywire.Peer,
-	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began time.Time) {
+	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began, receivedAt time.Time) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	answers.mu.Lock()
@@ -164,8 +165,13 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		if n := reportedWindow(ev); n > 0 {
 			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
 		}
+		terminal := ev.GetStop() != nil || ev.GetError() != nil || ev.GetNativeNeeded() != nil
 		if peer.Role == keywire.RoleGuest {
 			ev = guestEngineEvent(ev, h.hides())
+			ev.ExitProcessingUs = 0
+			if terminal {
+				ev.ExitProcessingUs = time.Since(receivedAt).Microseconds()
+			}
 		}
 		if ev.GetUsage() != nil {
 			usage = proto.CloneOf(ev.GetUsage())
@@ -177,7 +183,6 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		if err != nil {
 			return err
 		}
-		terminal := ev.GetStop() != nil || ev.GetError() != nil || ev.GetNativeNeeded() != nil
 		if err := answers.add(a, b, terminal); err != nil {
 			return err
 		}

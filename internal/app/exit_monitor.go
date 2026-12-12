@@ -158,7 +158,8 @@ func (a *App) checkExitRoute(ctx context.Context, entry *exitPoolEntry, q *exitQ
 		return true
 	}
 	replacement := &exitPoolEntry{
-		id: entry.id, fp: entry.fp, policyFP: entry.policyFP,
+		quality: q,
+		id:      entry.id, fp: entry.fp, policyFP: entry.policyFP,
 		public: kp.Public, via: candidate, conn: c, client: cl, expires: entry.expires,
 	}
 	refresh, stop := context.WithCancel(context.Background())
@@ -169,7 +170,7 @@ func (a *App) checkExitRoute(ctx context.Context, entry *exitPoolEntry, q *exitQ
 	}
 	entry.closeNow()
 	slog.Info("exit relay changed", "exit", entry.id, "from", exitRoute(entry.via), "to", exitRoute(candidate))
-	a.watchExit(refresh, replacement, e, q)
+	a.watchExit(refresh, replacement, e)
 	return false
 }
 
