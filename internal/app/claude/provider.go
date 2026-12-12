@@ -96,18 +96,34 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 	return env, nil
 }
 
-// providerArgs are the settings that point a process at p, above the
+func memoryEnv(env []string, memory string) []string {
+	if memory == "" {
+		return env
+	}
+	const key = "CLAUDE_CODE_DISABLE_AUTO_MEMORY="
+	env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, key) })
+	if memory == "off" {
+		env = append(env, key+"1")
+	}
+	return env
+}
+
+// sessionSettings are the settings that point a process at p, above the
 // user's own: an endpoint's URL, and its key read by a command on its file
 // so that the key is in neither arguments nor environment.
-func providerArgs(p *app.Provider) []string {
-	if p == nil {
+func sessionSettings(p *app.Provider, memory string) []string {
+	if p == nil && memory == "" {
 		return nil
 	}
-	b, _ := json.Marshal(providerSettings(p))
+	settings := providerSettings(p)
+	if memory != "" {
+		settings["autoMemoryEnabled"] = memory == "on"
+	}
+	b, _ := json.Marshal(settings)
 	return []string{"--settings", string(b)}
 }
 
-// providerSettings are the settings providerArgs gives, none for nil.
+// providerSettings are the settings sessionSettings gives, none for nil.
 func providerSettings(p *app.Provider) map[string]any {
 	if p == nil {
 		return map[string]any{}

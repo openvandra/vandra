@@ -2236,6 +2236,10 @@
                     "description": "agent is the id of one of the Node's agents, as \"claude\" or \"codex\"; agent.list lists them, with the ids the fields below take.",
                     "type": "string"
                   },
+                  "claude_auto_memory": {
+                    "description": "claude_auto_memory controls automatic reading and writing of Claude Code memory from the next turn. Only claude accepts \"default\" (inherit), \"on\" or \"off\".",
+                    "type": "string"
+                  },
                   "copy": {
                     "description": "copy is the id of a session of this Node to continue from, as a copy, with its agent and directory: agent and cwd are then left empty. Its agent must have made its transcript. A session's agent passes a session's uri, on node, its own to fork its conversation.",
                     "type": "string"
@@ -2444,7 +2448,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -2484,6 +2488,10 @@
                             "type": "string"
                           },
                           "agent": {
+                            "type": "string"
+                          },
+                          "claude_auto_memory": {
+                            "description": "claude_auto_memory controls automatic reading and writing of Claude Code memory from the next turn. Only claude accepts \"default\" (inherit), \"on\" or \"off\".",
                             "type": "string"
                           },
                           "compactions": {
@@ -2605,7 +2613,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent.",
+        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent.",
         "x-vandra-level": "read"
       }
     },
@@ -2913,7 +2921,7 @@
     },
     "/api/session.update": {
       "post": {
-        "description": "Changes compactPriority (inherit/on/off), title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
+        "description": "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
         "operationId": "session_update",
         "requestBody": {
           "content": {
@@ -2921,6 +2929,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "claude_auto_memory": {
+                    "description": "claude_auto_memory controls automatic reading and writing of Claude Code memory from the next turn. Only claude accepts \"default\" (inherit), \"on\" or \"off\".",
+                    "type": "string"
+                  },
                   "compactPriority": {
                     "description": "inherit (default), on or off. Controls urgent promotion only.",
                     "type": "string"
@@ -2977,7 +2989,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Changes compactPriority (inherit/on/off), title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers.",
+        "summary": "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers.",
         "x-vandra-level": "control"
       }
     },

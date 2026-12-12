@@ -475,7 +475,7 @@ export const SessionCompactedSchema: GenMessage<SessionCompacted> = /*@__PURE__*
 
 /**
  * SessionUpdated names the fields that changed: "title", "permission",
- * "model", "effort", "provider" or "router".
+ * "model", "effort", "provider", "claude_auto_memory" or "router".
  *
  * @generated from message vandra.app.v1.SessionUpdated
  */

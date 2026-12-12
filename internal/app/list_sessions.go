@@ -16,6 +16,13 @@ const (
 	maxListed         = 500
 )
 
+func listedMemory(s *apppb.Session) string {
+	if s.GetAgent() != "claude" || s.GetNativeTerminal() {
+		return ""
+	}
+	return cmp.Or(s.GetClaudeAutoMemory(), "default")
+}
+
 type sessionLister struct{ a *App }
 
 func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
@@ -74,7 +81,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			effective := mode == "on" || mode == "inherit" && enabled
 			all = append(all, changed{e.Version, s.GetNative(), s.GetCompactedMs(), &apppb.ListedSession{
 				Compactions: &apppb.CompactStatus{Mode: mode, Enabled: proto.Bool(effective), CompactedBefore: proto.Bool(s.CompactedBefore), Count: proto.Uint32(0)},
-				Id:          s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(),
+				Id:          s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: listedMemory(&s),
 				State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
 				Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
 				Uri: l.a.sessionURI(s.GetId()), ActiveMs: max(s.GetCreatedMs(), s.GetActiveMs(), s.GetStoppedMs()),

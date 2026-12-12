@@ -329,6 +329,9 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 		s.NativeTerminal = true
 	}
+	if err := a.chooseClaudeMemory(s, m.ClaudeAutoMemory); err != nil {
+		return err
+	}
 	if _, ok := as[Forking](agent); !ok && s.GetForkFrom() != "" {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot copy a conversation"}
 	}

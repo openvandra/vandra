@@ -223,6 +223,7 @@ message PluginSessionRef {
   uint32 rewinds = 12;
   // The agent's own turn id, if bound before reattachment.
   string native_turn = 13;
+  string claude_auto_memory = 14;
 }
 
 // PluginProvider is where a turn's model runs, other than where the

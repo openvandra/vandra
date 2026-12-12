@@ -74,6 +74,7 @@ import { BackgroundWorkButton } from "./BackgroundWorkButton.tsx";
 import { TasksContext, useTasks } from "./backgroundTasks.ts";
 import { backgroundWork } from "./backgroundWork.ts";
 import { CatchingUp } from "./CatchingUp.tsx";
+import { ClaudeMemoryMenu } from "./ClaudeMemoryMenu.tsx";
 import { CommandFollowers, commandPage } from "./CommandPages.tsx";
 import { CommandSuggestions } from "./CommandSuggestions.tsx";
 import { Compaction } from "./Compaction.tsx";
@@ -250,6 +251,10 @@ export function SessionView({
     )
       toast.add({ title: t("permission.nextMessage") });
   };
+  const setMemory = async (claudeAutoMemory: string) => {
+    const out = await commands.updateSession(session.id, { claudeAutoMemory });
+    if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
+  };
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
   const setModel = useCallback(
@@ -269,6 +274,7 @@ export function SessionView({
       provider: session.provider,
       model: session.model,
       effort: session.effort,
+      ...(session.claudeAutoMemory && { claudeAutoMemory: session.claudeAutoMemory }),
     });
     if (!out.accepted) {
       setForkError(out.message);
@@ -707,6 +713,9 @@ export function SessionView({
                   <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" sheetTitle={sessionTitle(session)}>
+                  {session.agent === "claude" && !session.nativeTerminal && (
+                    <ClaudeMemoryMenu value={session.claudeAutoMemory} onChange={setMemory} />
+                  )}
                   <SessionMenuItems
                     session={session}
                     agent={agent}

@@ -150,6 +150,9 @@ message Session {
   string compact_priority = 53;
   bool compacted_before = 54;
   bool last_compacted = 55;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  string claude_auto_memory = 56;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -1626,6 +1629,9 @@ message CreateSession {
   // wait_seconds, for a session's agent, is how long to wait for the new
   // session's first answer (default 120, at most 3600).
   optional double wait_seconds = 21 [(token_omit) = true];
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  optional string claude_auto_memory = 22 [json_name = "claude_auto_memory"];
 }
 
 // Result of command "session.create".
@@ -1658,6 +1664,9 @@ message UpdateSession {
   optional string router = 8 [(token_omit) = true];
   // inherit (default), on or off. Controls urgent promotion only.
   optional string compact_priority = 9;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  optional string claude_auto_memory = 10 [json_name = "claude_auto_memory"];
 }
 
 // Command "session.archive" unlists a session, and those it started at
@@ -2316,6 +2325,9 @@ message ListedSession {
   optional int64 context_window = 15;
   optional double context_percent = 16;
   CompactStatus compactions = 17;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  string claude_auto_memory = 18 [json_name = "claude_auto_memory"];
 }
 
 // Query "search" finds the sessions whose messages, the user's or the

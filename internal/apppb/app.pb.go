@@ -1950,8 +1950,11 @@ type Session struct {
 	CompactPriority string `protobuf:"bytes,53,opt,name=compact_priority,json=compactPriority,proto3" json:"compact_priority,omitempty"`
 	CompactedBefore bool   `protobuf:"varint,54,opt,name=compacted_before,json=compactedBefore,proto3" json:"compacted_before,omitempty"`
 	LastCompacted   bool   `protobuf:"varint,55,opt,name=last_compacted,json=lastCompacted,proto3" json:"last_compacted,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// claude_auto_memory controls automatic reading and writing of Claude Code
+	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+	ClaudeAutoMemory string `protobuf:"bytes,56,opt,name=claude_auto_memory,json=claudeAutoMemory,proto3" json:"claude_auto_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -2297,6 +2300,13 @@ func (x *Session) GetLastCompacted() bool {
 		return x.LastCompacted
 	}
 	return false
+}
+
+func (x *Session) GetClaudeAutoMemory() string {
+	if x != nil {
+		return x.ClaudeAutoMemory
+	}
+	return ""
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -9607,9 +9617,12 @@ type CreateSession struct {
 	Via *Via `protobuf:"bytes,20,opt,name=via,proto3" json:"via,omitempty"`
 	// wait_seconds, for a session's agent, is how long to wait for the new
 	// session's first answer (default 120, at most 3600).
-	WaitSeconds   *float64 `protobuf:"fixed64,21,opt,name=wait_seconds,json=waitSeconds,proto3,oneof" json:"wait_seconds,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	WaitSeconds *float64 `protobuf:"fixed64,21,opt,name=wait_seconds,json=waitSeconds,proto3,oneof" json:"wait_seconds,omitempty"`
+	// claude_auto_memory controls automatic reading and writing of Claude Code
+	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+	ClaudeAutoMemory *string `protobuf:"bytes,22,opt,name=claude_auto_memory,proto3,oneof" json:"claude_auto_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CreateSession) Reset() {
@@ -9789,6 +9802,13 @@ func (x *CreateSession) GetWaitSeconds() float64 {
 	return 0
 }
 
+func (x *CreateSession) GetClaudeAutoMemory() string {
+	if x != nil && x.ClaudeAutoMemory != nil {
+		return *x.ClaudeAutoMemory
+	}
+	return ""
+}
+
 // Result of command "session.create".
 type CreatedSession struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -9867,8 +9887,11 @@ type UpdateSession struct {
 	Router             *string `protobuf:"bytes,8,opt,name=router,proto3,oneof" json:"router,omitempty"`
 	// inherit (default), on or off. Controls urgent promotion only.
 	CompactPriority *string `protobuf:"bytes,9,opt,name=compact_priority,json=compactPriority,proto3,oneof" json:"compact_priority,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// claude_auto_memory controls automatic reading and writing of Claude Code
+	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+	ClaudeAutoMemory *string `protobuf:"bytes,10,opt,name=claude_auto_memory,proto3,oneof" json:"claude_auto_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UpdateSession) Reset() {
@@ -9960,6 +9983,13 @@ func (x *UpdateSession) GetRouter() string {
 func (x *UpdateSession) GetCompactPriority() string {
 	if x != nil && x.CompactPriority != nil {
 		return *x.CompactPriority
+	}
+	return ""
+}
+
+func (x *UpdateSession) GetClaudeAutoMemory() string {
+	if x != nil && x.ClaudeAutoMemory != nil {
+		return *x.ClaudeAutoMemory
 	}
 	return ""
 }
@@ -13678,8 +13708,11 @@ type ListedSession struct {
 	ContextWindow  *int64         `protobuf:"varint,15,opt,name=context_window,json=contextWindow,proto3,oneof" json:"context_window,omitempty"`
 	ContextPercent *float64       `protobuf:"fixed64,16,opt,name=context_percent,json=contextPercent,proto3,oneof" json:"context_percent,omitempty"`
 	Compactions    *CompactStatus `protobuf:"bytes,17,opt,name=compactions,proto3" json:"compactions,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// claude_auto_memory controls automatic reading and writing of Claude Code
+	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+	ClaudeAutoMemory string `protobuf:"bytes,18,opt,name=claude_auto_memory,proto3" json:"claude_auto_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ListedSession) Reset() {
@@ -13829,6 +13862,13 @@ func (x *ListedSession) GetCompactions() *CompactStatus {
 		return x.Compactions
 	}
 	return nil
+}
+
+func (x *ListedSession) GetClaudeAutoMemory() string {
+	if x != nil {
+		return x.ClaudeAutoMemory
+	}
+	return ""
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -24845,7 +24885,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\x8f\f\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\xbd\f\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -24899,7 +24939,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\fcompacted_ms\x184 \x01(\x03R\vcompactedMs\x12)\n" +
 	"\x10compact_priority\x185 \x01(\tR\x0fcompactPriority\x12)\n" +
 	"\x10compacted_before\x186 \x01(\bR\x0fcompactedBefore\x12%\n" +
-	"\x0elast_compacted\x187 \x01(\bR\rlastCompactedB\f\n" +
+	"\x0elast_compacted\x187 \x01(\bR\rlastCompacted\x12,\n" +
+	"\x12claude_auto_memory\x188 \x01(\tR\x10claudeAutoMemoryB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1cJ\x04\b,\x10-J\x04\b-\x10.\"\x99\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -25528,7 +25569,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x03Via\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1a\n" +
 	"\x05agent\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\x05agent\x12\x1a\n" +
-	"\bprovider\x18\x03 \x01(\tR\bprovider\"\x86\x05\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\"\xd2\x05\n" +
 	"\rCreateSession\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xd0\xf3\x18\x01R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -25553,12 +25594,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04node\x18\x12 \x01(\tR\x04node\x12\x1f\n" +
 	"\x05child\x18\x13 \x01(\bB\x04\xd0\xf3\x18\x01H\x00R\x05child\x88\x01\x01\x12*\n" +
 	"\x03via\x18\x14 \x01(\v2\x12.vandra.app.v1.ViaB\x04\xd0\xf3\x18\x01R\x03via\x12,\n" +
-	"\fwait_seconds\x18\x15 \x01(\x01B\x04\xd0\xf3\x18\x01H\x01R\vwaitSeconds\x88\x01\x01B\b\n" +
+	"\fwait_seconds\x18\x15 \x01(\x01B\x04\xd0\xf3\x18\x01H\x01R\vwaitSeconds\x88\x01\x01\x123\n" +
+	"\x12claude_auto_memory\x18\x16 \x01(\tH\x02R\x12claude_auto_memory\x88\x01\x01B\b\n" +
 	"\x06_childB\x0f\n" +
-	"\r_wait_seconds\"2\n" +
+	"\r_wait_secondsB\x15\n" +
+	"\x13_claude_auto_memory\"2\n" +
 	"\x0eCreatedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xc7\x03\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\"\x93\x04\n" +
 	"\rUpdateSession\x12!\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x19\n" +
@@ -25571,7 +25614,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"permission\x88\x01\x01\x124\n" +
 	"\x13permission_revision\x18\a \x01(\x03H\x05R\x12permissionRevision\x88\x01\x01\x12!\n" +
 	"\x06router\x18\b \x01(\tB\x04\xd0\xf3\x18\x01H\x06R\x06router\x88\x01\x01\x12.\n" +
-	"\x10compact_priority\x18\t \x01(\tH\aR\x0fcompactPriority\x88\x01\x01B\b\n" +
+	"\x10compact_priority\x18\t \x01(\tH\aR\x0fcompactPriority\x88\x01\x01\x123\n" +
+	"\x12claude_auto_memory\x18\n" +
+	" \x01(\tH\bR\x12claude_auto_memory\x88\x01\x01B\b\n" +
 	"\x06_titleB\v\n" +
 	"\t_providerB\b\n" +
 	"\x06_modelB\t\n" +
@@ -25579,7 +25624,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\v_permissionB\x16\n" +
 	"\x14_permission_revisionB\t\n" +
 	"\a_routerB\x13\n" +
-	"\x11_compact_priority\"7\n" +
+	"\x11_compact_priorityB\x15\n" +
+	"\x13_claude_auto_memory\"7\n" +
 	"\x0eArchiveSession\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\"9\n" +
@@ -25867,7 +25913,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"live_epochR\tlive_head\"2\n" +
 	"\bReadTurn\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xf9\x04\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xa9\x05\n" +
 	"\rListedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -25889,7 +25935,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0econtext_tokens\x18\x0e \x01(\x03H\x00R\rcontextTokens\x88\x01\x01\x12*\n" +
 	"\x0econtext_window\x18\x0f \x01(\x03H\x01R\rcontextWindow\x88\x01\x01\x12,\n" +
 	"\x0fcontext_percent\x18\x10 \x01(\x01H\x02R\x0econtextPercent\x88\x01\x01\x12>\n" +
-	"\vcompactions\x18\x11 \x01(\v2\x1c.vandra.app.v1.CompactStatusR\vcompactionsB\x11\n" +
+	"\vcompactions\x18\x11 \x01(\v2\x1c.vandra.app.v1.CompactStatusR\vcompactions\x12.\n" +
+	"\x12claude_auto_memory\x18\x12 \x01(\tR\x12claude_auto_memoryB\x11\n" +
 	"\x0f_context_tokensB\x11\n" +
 	"\x0f_context_windowB\x12\n" +
 	"\x10_context_percent\"R\n" +

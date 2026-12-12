@@ -1284,7 +1284,7 @@ func (x *SessionCompacted) GetReattached() bool {
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",
-// "model", "effort", "provider" or "router".
+// "model", "effort", "provider", "claude_auto_memory" or "router".
 type SessionUpdated struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Fields        []string               `protobuf:"bytes,1,rep,name=fields,proto3" json:"fields,omitempty"`

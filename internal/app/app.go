@@ -69,6 +69,8 @@ type SessionRef struct {
 	// Model and Effort are the ids of the model and effort the session's
 	// turn is to use; empty means the agent's default.
 	Model, Effort string
+	// ClaudeAutoMemory is empty to inherit, or "on" or "off".
+	ClaudeAutoMemory string
 	// Provider is where the turn's model is to run; nil means where the
 	// agent's own configuration says. Set for turns only.
 	Provider *Provider

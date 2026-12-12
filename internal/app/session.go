@@ -70,7 +70,7 @@ func transcriptRef(s *apppb.Session) SessionRef {
 
 func ref(s *apppb.Session) SessionRef {
 	return SessionRef{ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Rewinds: s.GetRewinds(),
-		Permission: s.GetPermission(), Model: s.GetModel(), Effort: s.GetEffort()}
+		Permission: s.GetPermission(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: s.GetClaudeAutoMemory()}
 }
 
 // lookup reads session id outside any command, for readers without a Tx,

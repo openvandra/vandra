@@ -22,16 +22,17 @@ const listTimeout = 5 * time.Second
 
 // listed is a row of session_list.
 type listed struct {
-	Compactions json.RawMessage `json:"compactions,omitempty"`
-	URI         string          `json:"uri"`
-	Title       string          `json:"title"`
-	Project     string          `json:"project,omitempty"`
-	Cwd         string          `json:"cwd,omitempty"`
-	Agent       string          `json:"agent"`
-	Model       string          `json:"model,omitempty"`
-	Node        string          `json:"node"`
-	State       string          `json:"state"`
-	Self        bool            `json:"self,omitempty"`
+	ClaudeAutoMemory string          `json:"claude_auto_memory,omitempty"`
+	Compactions      json.RawMessage `json:"compactions,omitempty"`
+	URI              string          `json:"uri"`
+	Title            string          `json:"title"`
+	Project          string          `json:"project,omitempty"`
+	Cwd              string          `json:"cwd,omitempty"`
+	Agent            string          `json:"agent"`
+	Model            string          `json:"model,omitempty"`
+	Node             string          `json:"node"`
+	State            string          `json:"state"`
+	Self             bool            `json:"self,omitempty"`
 	// Ref is how to refer to it in what an agent writes.
 	Ref string `json:"ref"`
 }
@@ -127,7 +128,7 @@ func (a *App) listOn(ctx context.Context, node keywire.NodeID, name string, quer
 			continue
 		}
 		r := listed{URI: uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: id}.String(),
-			Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Node: name, State: "idle"}
+			Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), ClaudeAutoMemory: s.GetClaudeAutoMemory(), Node: name, State: "idle"}
 		if s.Compactions != nil {
 			r.Compactions, err = protojson.Marshal(s.Compactions)
 			if err != nil {
