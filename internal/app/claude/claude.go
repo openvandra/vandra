@@ -387,7 +387,10 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 
 	err := launch.err
-	env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
+	var settings []string
+	if err == nil {
+		settings, err = sessionSettings(s.Provider, s.ClaudeAutoMemory)
+	}
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
 	}
@@ -421,7 +424,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		}
 	}
 	if err == nil {
-		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s), env, s.Cwd, s.Tools, false)
+		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
+		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s, settings), env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -525,7 +529,7 @@ func (a *Agent) idlest() string {
 	return id
 }
 
-func (a *Agent) args(s app.SessionRef) []string {
+func (a *Agent) args(s app.SessionRef, settings []string) []string {
 	args := []string{
 		"--print", "--verbose",
 		"--input-format", "stream-json", "--output-format", "stream-json",
@@ -536,7 +540,7 @@ func (a *Agent) args(s app.SessionRef) []string {
 		"--permission-mode", mode(s), "--allow-dangerously-skip-permissions",
 	}
 	args = append(args, settingsArgs(s)...)
-	args = append(args, sessionSettings(s.Provider, s.ClaudeAutoMemory)...)
+	args = append(args, settings...)
 	if a.Files != "" {
 		args = append(args, "--add-dir", a.Files)
 	}

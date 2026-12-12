@@ -2,17 +2,20 @@ package claude
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestMemorySettingsKeepProvider(t *testing.T) {
 	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, "synthetic")
 	for _, memory := range []string{"on", "off"} {
-		args := sessionSettings(p, memory)
+		args := mustSettings(t, p, memory)
 		var settings struct {
 			AutoMemoryEnabled *bool
 			Env               map[string]string
@@ -51,5 +54,51 @@ func TestMemoryChangesResumeTheConversation(t *testing.T) {
 		if !strings.Contains(line, "--resume="+native(h.ref)) {
 			t.Fatalf("lost session: %s", line)
 		}
+	}
+}
+
+func mustSettings(t *testing.T, p *app.Provider, mode string) []string {
+	t.Helper()
+	args, err := sessionSettings(p, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return args
+}
+
+func TestMemoryRejectsUnknownMode(t *testing.T) {
+	if mustSettings(t, nil, "default") != nil {
+		t.Fatal("default injected settings")
+	}
+	h := newHarness(t)
+	h.ref.ClaudeAutoMemory = "invalid"
+	if _, err := h.turn(ctx(t), "hello"); err == nil || !strings.Contains(err.Error(), "claude_auto_memory") {
+		t.Fatalf("invalid mode: %v", err)
+	}
+}
+
+func TestCarriedMemorySurvivesNodeRestart(t *testing.T) {
+	retireAt(t, time.Hour, time.Hour)
+	h := heldHarness(t)
+	h.ref.ClaudeAutoMemory = "off"
+	h.agent.PruneAround(known(true))
+	if _, err := h.turn(ctx(t), "before"); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.Detach()
+	next := h.nextNode()
+	next.PruneAround(func(string) (bool, bool) { return false, false })
+	next.Woken(func(string) {})
+	h.agent = next
+	if _, err := h.turn(ctx(t), "same"); err != nil {
+		t.Fatal(err)
+	}
+	h.ref.ClaudeAutoMemory = "on"
+	if _, err := h.turn(ctx(t), "changed"); !errors.Is(err, errCarriesWork) {
+		t.Fatalf("changed memory while carrying work: %v", err)
+	}
+	h.ref.ClaudeAutoMemory = "off"
+	if _, err := h.turn(ctx(t), "again"); err != nil || h.launches() != 1 {
+		t.Fatalf("lost carried process: %v, launches %d", err, h.launches())
 	}
 }
