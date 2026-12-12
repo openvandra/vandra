@@ -22,6 +22,17 @@ func init() { runtime.LockOSThread() }
 // instance names the mutex one running app holds.
 const instance = `Local\Vandra.App`
 
+func claimInstance(name string) (windows.Handle, error) {
+	m, err := windows.CreateMutex(nil, true, utf16(name))
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		// SendMessage can wait for the old window through a relaunch.
+		// Our handle alone would keep the old mutex alive until then.
+		_ = windows.CloseHandle(m)
+		return 0, err
+	}
+	return m, err
+}
+
 func main() {
 	link, background := "", false
 	for _, a := range os.Args[1:] {
@@ -35,10 +46,14 @@ func main() {
 			link = a
 		}
 	}
-	mutex, err := windows.CreateMutex(nil, true, utf16(instance))
+	mutex, err := claimInstance(instance)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		handOver(link)
 		return
+	}
+	if err != nil {
+		messageBox(0, "Vandra could not check for another instance: "+err.Error(), "Vandra", mbOK|mbIconError)
+		os.Exit(1)
 	}
 	_, _, _ = procSetProcessDpiAwarenessContext.Call(dpiPerMonitorV2)
 	_, _, _ = procSetAppUserModelID.Call(ptr(utf16("Vandra.App")))
