@@ -194,7 +194,7 @@ func (a *App) scanWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now time
 		keep, err := a.deliverWatch(tx, s, w, now)
 		return keep, nil, err
 	case w.Mode == "timer" && !now.Before(w.Next):
-		keep, err := a.recordWatchResult(tx, s, w, now, watchResult{reason: "matched"})
+		keep, err := a.recordWatchResult(tx, s, w, now, watchResult{reason: "matched", text: w.Prompt})
 		return keep, nil, err
 	case !now.Before(w.Expires) && (w.Mode != "wait" || w.Started.IsZero()):
 		keep, err := a.recordWatchResult(tx, s, w, now, watchResult{reason: "expired"})
@@ -293,6 +293,20 @@ func (a *App) deliverWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now t
 	if err != nil {
 		return false, err
 	}
+	next := now.Add(w.Every)
+	if w.Mode == "timer" && w.Every > 0 {
+		// Keep the original cadence through restarts and queue backpressure.
+		// Never replay missed intervals as a burst of turns.
+		next = now.Add(w.Every - now.Sub(w.TimerAt)%w.Every)
+		if now.After(w.Expires) {
+			// A delayed delivery must not revive an expired reminder.
+			w.LastResult, delivery.Wake.Reason, delivery.Wake.Output = "expired", "expired", ""
+		}
+		if next.After(w.Expires) {
+			w.End = true
+			delivery.Text = watchText(w, delivery.Wake.Output, now, time.Time{})
+		}
+	}
 	id, err := a.queueWatch(tx, s, w, delivery)
 	var rejected *state.Rejection
 	if errors.As(err, &rejected) && rejected.Code == "busy" {
@@ -316,7 +330,7 @@ func (a *App) deliverWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now t
 		}
 		return false, saveSession(tx, s)
 	}
-	w.Pending, w.Deliver, w.Next = id, false, now.Add(w.Every)
+	w.Pending, w.Deliver, w.Next = id, false, next
 	if err := tx.Delete(watchRows, "wake/"+w.ID); err != nil {
 		return false, err
 	}

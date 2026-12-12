@@ -39,11 +39,23 @@ func watchSpec(q *apppb.WatchSession, now time.Time) (*sessionWatch, error) {
 	}
 	switch source := q.GetSource().(type) {
 	case *apppb.WatchSession_Timer:
-		w.Next = time.UnixMilli(source.Timer.GetAtMs())
-		if w.Next.Before(now) || w.Next.After(w.Expires) || q.GetRepeat() {
-			return nil, invalid("a timer must be in the future, at or before expiry, and cannot repeat")
+		timer := source.Timer
+		w.Mode, w.Next = "timer", time.UnixMilli(timer.GetAtMs())
+		w.Prompt = timer.GetPrompt()
+		switch {
+		case !w.Next.After(now) || w.Next.After(w.Expires):
+			return nil, invalid("a timer must be in the future, at or before expiry")
+		case len(w.Prompt) > watchOutputBytes || strings.ContainsRune(w.Prompt, 0):
+			return nil, invalid("timer prompt must fit in 4096 bytes with no NUL")
+		case !q.GetRepeat() && timer.GetEveryS() != 0:
+			return nil, invalid("timer every_s requires repeat")
+		case q.GetRepeat():
+			if timer.GetEveryS() < 15 || timer.GetEveryS() > 86400 {
+				return nil, invalid("a repeating timer needs every_s from 15 to 86400 seconds")
+			}
+			w.TimerAt, w.Every = w.Next, time.Duration(timer.GetEveryS())*time.Second
+			w.MaxFires = min(int(cmp.Or(q.GetMaxFires(), 20)), 1+int(w.Expires.Sub(w.Next)/w.Every))
 		}
-		w.Mode = "timer"
 	case *apppb.WatchSession_Command:
 		if err := w.setCommand(source.Command, q.GetRepeat(), q.GetMaxFires()); err != nil {
 			return nil, err

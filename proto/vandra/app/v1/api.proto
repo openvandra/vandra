@@ -1085,8 +1085,11 @@ service Vandra {
       permanent: true
       description:
         "Hold a wait in this session on the Node across restarts. Use a timer "
-        "with at_ms, a poll command that exits after checking, or a wait command "
-        "that blocks until done. For CI, bind checks to the exact pushed head SHA; "
+        "with at_ms (first wake in Unix milliseconds) and optional prompt. "
+        "For recurring reminders set repeat:true, timer.every_s (15 to 86400) "
+        "and max_fires (default and maximum 20). Missed intervals merge into "
+        "one wake. For commands use poll to check or wait to block until done. "
+        "For CI, bind checks to the exact pushed head SHA; "
         "use the check's exit code, without a trailing echo. Use wait with "
         "attention when the user needs to act. Never put secrets into a command: "
         "use references from request_secret in secret_env. The Node keeps these "

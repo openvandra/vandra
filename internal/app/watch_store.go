@@ -31,6 +31,8 @@ type sessionWatch struct {
 	Mode       string
 	Until      string
 	Every      time.Duration
+	TimerAt    time.Time
+	Prompt     string
 	Timeout    time.Duration
 	MaxFires   int
 	Hold       bool
