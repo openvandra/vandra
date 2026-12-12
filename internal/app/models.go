@@ -29,14 +29,16 @@ const (
 	// configuration offers its every provider's, which run past a few dozen.
 	MaxOfferedModels = 256
 	maxEfforts       = 16
-	maxModelText     = 256
-	maxOwnProviders  = 256
+	// MaxOfferedModelID is the byte limit for a model selection sent back to an agent.
+	MaxOfferedModelID = 256
+	maxModelText      = MaxOfferedModelID
+	maxOwnProviders   = 256
 )
 
 func bounded(list []*apppb.Model) []*apppb.Model {
 	list = list[:min(len(list), MaxOfferedModels)]
 	for _, m := range list {
-		m.Id, m.Name, m.Description = truncate(m.GetId(), maxModelText), truncate(m.GetName(), maxModelText), truncate(m.GetDescription(), maxModelText)
+		m.Id, m.Name, m.Description = truncate(m.GetId(), MaxOfferedModelID), truncate(m.GetName(), maxModelText), truncate(m.GetDescription(), maxModelText)
 		m.StandsFor, m.Price = truncate(m.GetStandsFor(), maxModelText), truncate(m.GetPrice(), maxModelText)
 		m.Resolved = truncate(m.GetResolved(), maxModelText)
 		m.Efforts = m.Efforts[:min(len(m.Efforts), maxEfforts)]
@@ -65,7 +67,7 @@ func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) 
 		ids := make([]string, 0, min(len(provider.GetModels()), MaxOfferedModels))
 		modelSeen := map[string]bool{}
 		for _, model := range provider.GetModels() {
-			model = truncate(model, maxModelText)
+			model = truncate(model, MaxOfferedModelID)
 			if known[model] && !modelSeen[model] && len(ids) < MaxOfferedModels {
 				ids = append(ids, model)
 				modelSeen[model] = true

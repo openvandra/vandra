@@ -32,49 +32,59 @@ func (a *Agent) Models(ctx context.Context) ([]*apppb.Model, error) {
 
 // ModelCatalog lists Pi's models and their structured provider associations.
 func (a *Agent) ModelCatalog(ctx context.Context) (*apppb.PluginModels, error) {
-	var availableModels []availableModel
-	err := a.ask(ctx, probeArgs, func(p *process) error {
-		var err error
-		availableModels, err = available(ctx, p)
-		return err
-	})
+	base, err := a.probe(ctx, probeArgs)
 	if err != nil {
 		return nil, err
 	}
-	return a.catalog(availableModels), nil
+	return a.catalog(append(base, withoutModels(a.extensionModels(), base)...)), nil
 }
 
-func (a *Agent) catalog(availableModels []availableModel) *apppb.PluginModels {
-	catalog := &apppb.PluginModels{}
-	providers := map[string]*apppb.AgentOwnProvider{}
+// A truncated id could name a different model when Pi receives the selection.
+func (m availableModel) selectable() bool {
+	return m.ID != "" && m.Provider != "" && len(m.Provider)+1+len(m.ID) <= app.MaxOfferedModelID
+}
+
+func offeredModels(availableModels []availableModel) []availableModel {
+	providers := map[string]bool{}
 	// Reserve one slot per provider before filling the remaining slots in
 	// Pi's order. Otherwise one large provider can exhaust the Node's list.
 	for _, m := range availableModels {
-		if m.ID == "" || m.Provider == "" {
+		if !m.selectable() {
 			continue
 		}
-		providers[m.Provider] = nil
+		providers[m.Provider] = false
 		if len(providers) == app.MaxOfferedModels {
 			break
 		}
 	}
 	extra := app.MaxOfferedModels - len(providers)
+	var picked []availableModel
 	for _, m := range availableModels {
-		if len(catalog.Models) == app.MaxOfferedModels {
+		if len(picked) == app.MaxOfferedModels {
 			break
 		}
-		if m.ID == "" || m.Provider == "" {
+		if !m.selectable() {
 			continue
 		}
-		provider := providers[m.Provider]
-		if provider != nil {
+		if providers[m.Provider] {
 			if extra == 0 {
 				continue
 			}
 			extra--
 		}
+		providers[m.Provider] = true
+		picked = append(picked, m)
+	}
+	return picked
+}
+
+func (a *Agent) catalog(availableModels []availableModel) *apppb.PluginModels {
+	catalog := &apppb.PluginModels{}
+	providers := map[string]*apppb.AgentOwnProvider{}
+	for _, m := range offeredModels(availableModels) {
+		provider := providers[m.Provider]
 		a.learnWindow(m.Provider, m.ID, m.ContextWindow)
-		id := truncate(m.Provider+"/"+m.ID, maxTitle)
+		id := m.Provider + "/" + m.ID
 		model := &apppb.Model{Id: id, Name: truncate(cmp.Or(m.Name, m.ID), maxTitle), Description: truncate(m.Provider, maxTitle)}
 		if m.Reasoning {
 			model.Efforts = efforts
@@ -97,7 +107,7 @@ func (a *Agent) catalog(availableModels []availableModel) *apppb.PluginModels {
 // commands, prompt templates and skills.
 func (a *Agent) Commands(ctx context.Context) ([]*apppb.Command, error) {
 	var list []*apppb.Command
-	err := a.ask(ctx, askArgs, func(p *process) error {
+	err := a.ask(ctx, askArgs, func(ctx context.Context, p *process) error {
 		var err error
 		list, err = commands(ctx, p)
 		return err
@@ -107,12 +117,12 @@ func (a *Agent) Commands(ctx context.Context) ([]*apppb.Command, error) {
 
 // ask runs a pi without a session in the user's home, started with args,
 // for f.
-func (a *Agent) ask(ctx context.Context, args []string, f func(*process) error) error {
+func (a *Agent) ask(ctx context.Context, args []string, f func(context.Context, *process) error) error {
 	ctx, cancel := context.WithTimeout(ctx, askWait)
 	defer cancel()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	return a.oneShot(ctx, home, args, f)
+	return a.oneShot(ctx, home, args, func(p *process) error { return f(ctx, p) })
 }
