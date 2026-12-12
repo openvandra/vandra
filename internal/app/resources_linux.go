@@ -17,6 +17,7 @@ func readHost(r *apppb.MachineResources) {
 		readMeminfo(f, r)
 		f.Close()
 	}
+	readCgroup(r)
 	if f, err := os.Open("/proc/loadavg"); err == nil {
 		defer f.Close()
 		var load float64

@@ -4552,6 +4552,13 @@ message MachineResources {
   uint32 cores = 7;
   optional uint64 disk_free_bytes = 8;
   repeated MemorySample history = 9;
+  // On Linux, the least hard limit and headroom across visible cgroup v2
+  // ancestors. Headroom includes inactive file cache.
+  optional uint64 cgroup_limit_bytes = 10;
+  optional uint64 cgroup_available_bytes = 11;
+  // A shared ancestor can be closer to its limit even if more bytes
+  // remain there than in the Node's own group.
+  optional double cgroup_available_fraction = 12;
 }
 
 // The least available memory observed in one minute of the last hour.
@@ -4561,7 +4568,8 @@ message MemorySample {
 }
 
 // Collection "memory-policy", row "machine". When enabled, the Node
-// holds new turns below 5% available memory. Missing readings allow starts.
+// holds new turns below 5% available host or cgroup memory. Missing
+// readings alone never prevent a start.
 message MemoryPolicy {
   bool hold_turns = 1;
 }

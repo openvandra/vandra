@@ -49,13 +49,17 @@ func recordMemory(history []*apppb.MemorySample, r *apppb.MachineResources) []*a
 	for len(history) > 0 && minute-history[0].MinuteMs >= time.Hour.Milliseconds() {
 		history = history[1:]
 	}
-	if r.AvailableBytes == nil {
+	available := r.AvailableBytes
+	if r.CgroupAvailableBytes != nil && (available == nil || *r.CgroupAvailableBytes < *available) {
+		available = r.CgroupAvailableBytes
+	}
+	if available == nil {
 		return history
 	}
 	if n := len(history); n > 0 && history[n-1].MinuteMs == minute {
 		last := history[n-1]
-		last.AvailableBytes = min(last.AvailableBytes, *r.AvailableBytes)
+		last.AvailableBytes = min(last.AvailableBytes, *available)
 		return history
 	}
-	return append(history, &apppb.MemorySample{MinuteMs: minute, AvailableBytes: *r.AvailableBytes})
+	return append(history, &apppb.MemorySample{MinuteMs: minute, AvailableBytes: *available})
 }

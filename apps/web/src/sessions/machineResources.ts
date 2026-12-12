@@ -1,12 +1,22 @@
 import type { MachineResources } from "@vandra/app";
 
-// These bands describe available memory, independently of OS pressure flags.
+// Use the lowest available fraction for pressure and the smallest
+// headroom in bytes for capacity. These can come from different limits.
 export function headroom(r: MachineResources) {
-  if (r.availableBytes === undefined || !r.totalBytes) return;
-  const percent = (100 * Number(r.availableBytes)) / Number(r.totalBytes);
-  if (percent < 5) return "resources.critical";
-  if (percent < 15) return "resources.warning";
-  return "resources.normal";
+  let available = r.cgroupAvailableBytes;
+  let fraction = r.cgroupAvailableFraction;
+  if (r.totalBytes && r.availableBytes !== undefined) {
+    fraction = Math.min(fraction ?? 1, Number(r.availableBytes) / Number(r.totalBytes));
+    if (available === undefined || r.availableBytes < available) available = r.availableBytes;
+  }
+  if (available === undefined || fraction === undefined) return;
+  const level =
+    fraction < 0.05
+      ? "resources.critical"
+      : fraction < 0.15
+        ? "resources.warning"
+        : "resources.normal";
+  return { level, available } as const;
 }
 
 // Group the last hour into six ten-minute intervals ending at the current

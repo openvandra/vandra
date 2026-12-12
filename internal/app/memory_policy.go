@@ -26,6 +26,9 @@ func (a *App) setMemoryPolicy(tx state.Tx, m *apppb.MemoryPolicy) error {
 }
 
 func criticalMemory(r *apppb.MachineResources) bool {
+	if r.CgroupAvailableFraction != nil && *r.CgroupAvailableFraction < .05 {
+		return true
+	}
 	return r.AvailableBytes != nil && r.GetTotalBytes() > 0 && float64(r.GetAvailableBytes()) < .05*float64(r.GetTotalBytes())
 }
 

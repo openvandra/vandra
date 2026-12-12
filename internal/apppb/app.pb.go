@@ -26384,8 +26384,15 @@ type MachineResources struct {
 	Cores           uint32                 `protobuf:"varint,7,opt,name=cores,proto3" json:"cores,omitempty"`
 	DiskFreeBytes   *uint64                `protobuf:"varint,8,opt,name=disk_free_bytes,json=diskFreeBytes,proto3,oneof" json:"disk_free_bytes,omitempty"`
 	History         []*MemorySample        `protobuf:"bytes,9,rep,name=history,proto3" json:"history,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// On Linux, the least hard limit and headroom across visible cgroup v2
+	// ancestors. Headroom includes inactive file cache.
+	CgroupLimitBytes     *uint64 `protobuf:"varint,10,opt,name=cgroup_limit_bytes,json=cgroupLimitBytes,proto3,oneof" json:"cgroup_limit_bytes,omitempty"`
+	CgroupAvailableBytes *uint64 `protobuf:"varint,11,opt,name=cgroup_available_bytes,json=cgroupAvailableBytes,proto3,oneof" json:"cgroup_available_bytes,omitempty"`
+	// A shared ancestor can be closer to its limit even if more bytes
+	// remain there than in the Node's own group.
+	CgroupAvailableFraction *float64 `protobuf:"fixed64,12,opt,name=cgroup_available_fraction,json=cgroupAvailableFraction,proto3,oneof" json:"cgroup_available_fraction,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *MachineResources) Reset() {
@@ -26481,6 +26488,27 @@ func (x *MachineResources) GetHistory() []*MemorySample {
 	return nil
 }
 
+func (x *MachineResources) GetCgroupLimitBytes() uint64 {
+	if x != nil && x.CgroupLimitBytes != nil {
+		return *x.CgroupLimitBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetCgroupAvailableBytes() uint64 {
+	if x != nil && x.CgroupAvailableBytes != nil {
+		return *x.CgroupAvailableBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetCgroupAvailableFraction() float64 {
+	if x != nil && x.CgroupAvailableFraction != nil {
+		return *x.CgroupAvailableFraction
+	}
+	return 0
+}
+
 // The least available memory observed in one minute of the last hour.
 type MemorySample struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -26535,7 +26563,8 @@ func (x *MemorySample) GetAvailableBytes() uint64 {
 }
 
 // Collection "memory-policy", row "machine". When enabled, the Node
-// holds new turns below 5% available memory. Missing readings allow starts.
+// holds new turns below 5% available host or cgroup memory. Missing
+// readings alone never prevent a start.
 type MemoryPolicy struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HoldTurns     bool                   `protobuf:"varint,1,opt,name=hold_turns,json=holdTurns,proto3" json:"hold_turns,omitempty"`
@@ -28592,7 +28621,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"occurrence\x18\x05 \x01(\rR\n" +
 	"occurrence\x12\x14\n" +
-	"\x05index\x18\x06 \x01(\x04R\x05index\"\xfe\x03\n" +
+	"\x05index\x18\x06 \x01(\x04R\x05index\"\xfd\x05\n" +
 	"\x10MachineResources\x12\x1d\n" +
 	"\n" +
 	"sampled_ms\x18\x01 \x01(\x03R\tsampledMs\x12$\n" +
@@ -28604,13 +28633,20 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0fload_one_minute\x18\x06 \x01(\x01H\x04R\rloadOneMinute\x88\x01\x01\x12\x14\n" +
 	"\x05cores\x18\a \x01(\rR\x05cores\x12+\n" +
 	"\x0fdisk_free_bytes\x18\b \x01(\x04H\x05R\rdiskFreeBytes\x88\x01\x01\x125\n" +
-	"\ahistory\x18\t \x03(\v2\x1b.vandra.app.v1.MemorySampleR\ahistoryB\x0e\n" +
+	"\ahistory\x18\t \x03(\v2\x1b.vandra.app.v1.MemorySampleR\ahistory\x121\n" +
+	"\x12cgroup_limit_bytes\x18\n" +
+	" \x01(\x04H\x06R\x10cgroupLimitBytes\x88\x01\x01\x129\n" +
+	"\x16cgroup_available_bytes\x18\v \x01(\x04H\aR\x14cgroupAvailableBytes\x88\x01\x01\x12?\n" +
+	"\x19cgroup_available_fraction\x18\f \x01(\x01H\bR\x17cgroupAvailableFraction\x88\x01\x01B\x0e\n" +
 	"\f_total_bytesB\x12\n" +
 	"\x10_available_bytesB\x13\n" +
 	"\x11_compressed_bytesB\x12\n" +
 	"\x10_swap_used_bytesB\x12\n" +
 	"\x10_load_one_minuteB\x12\n" +
-	"\x10_disk_free_bytes\"T\n" +
+	"\x10_disk_free_bytesB\x15\n" +
+	"\x13_cgroup_limit_bytesB\x19\n" +
+	"\x17_cgroup_available_bytesB\x1c\n" +
+	"\x1a_cgroup_available_fraction\"T\n" +
 	"\fMemorySample\x12\x1b\n" +
 	"\tminute_ms\x18\x01 \x01(\x03R\bminuteMs\x12'\n" +
 	"\x0favailable_bytes\x18\x02 \x01(\x04R\x0eavailableBytes\"-\n" +

@@ -18,9 +18,8 @@ const clock = dateTimeFormat({ hour: "2-digit", minute: "2-digit" });
 export function memoryIndicator(row: Row | undefined) {
   if (!row) return;
   const r = decodeMachineResources(row.data);
-  const level = headroom(r);
-  if (level && r.availableBytes !== undefined)
-    return t(level, { memory: memoryText(r.availableBytes) });
+  const memory = headroom(r);
+  if (memory) return t(memory.level, { memory: memoryText(memory.available) });
 }
 
 export function ResourceSummary({
@@ -48,6 +47,17 @@ export function ResourceSummary({
         <FactList>
           {r.totalBytes !== undefined && (
             <Fact label={t("resources.total")}>{memoryText(r.totalBytes)}</Fact>
+          )}
+          {r.cgroupLimitBytes !== undefined && r.cgroupAvailableBytes !== undefined && (
+            <>
+              {r.availableBytes !== undefined && (
+                <Fact label={t("resources.hostAvailable")}>{memoryText(r.availableBytes)}</Fact>
+              )}
+              <Fact label={t("resources.groupLimit")}>{memoryText(r.cgroupLimitBytes)}</Fact>
+              <Fact label={t("resources.groupAvailable")}>
+                {memoryText(r.cgroupAvailableBytes)}
+              </Fact>
+            </>
           )}
           {r.compressedBytes !== undefined && (
             <Fact label={t("resources.compressed")}>{memoryText(r.compressedBytes)}</Fact>
