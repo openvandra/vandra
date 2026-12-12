@@ -229,7 +229,9 @@ func (a *app) openLink(link string) {
 // chose on the page: the Node stops, agents carry on with their turns, and
 // the first launch's page joins, dropping the Network it was in.
 func (a *app) rejoin(link string) {
-	a.node.detach()
+	if !a.stopForRestart() {
+		return
+	}
 	a.key, a.readyKey, a.v.origin = nil, nil, ""
 	a.setup = &setup{binary: a.node.binary, dir: a.node.dir, force: true}
 	a.setup.onReady = func(network string) { a.node.start(network) }
@@ -263,6 +265,16 @@ func (a *app) quit() {
 	a.w.destroy()
 }
 
+func (a *app) stopForRestart() bool {
+	if a.node.detach() {
+		return true
+	}
+	a.quitting = true
+	messageBox(a.w.hwnd, "The Node is still shutting down. Reopen Vandra after it stops.", "Vandra", mbOK|mbIconError)
+	a.w.destroy()
+	return false
+}
+
 // relaunch starts the version installed in place of this one, leaving the
 // agents' turns running for its Node to follow.
 func (a *app) relaunch() {
@@ -271,7 +283,9 @@ func (a *app) relaunch() {
 	}
 	a.quitting = true
 	shown := a.w.visible()
-	a.node.detach()
+	if !a.stopForRestart() {
+		return
+	}
 	// The next one holds the instance's mutex once this one has let go.
 	_ = windows.ReleaseMutex(a.mutex)
 	_ = windows.CloseHandle(a.mutex)

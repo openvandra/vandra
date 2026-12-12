@@ -27,6 +27,7 @@ type node struct {
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
+	done     chan struct{}
 	tether   io.WriteCloser
 	stopping bool
 	linked   bool
@@ -95,7 +96,8 @@ func (n *node) spawn() {
 		go n.onFailure(err.Error())
 		return
 	}
-	n.cmd, n.tether = cmd, tether
+	done := make(chan struct{})
+	n.cmd, n.tether, n.done = cmd, tether, done
 	started := time.Now()
 	go func() {
 		_ = cmd.Wait()
@@ -103,6 +105,7 @@ func (n *node) spawn() {
 			_ = f.Close()
 		}
 		n.ended(cmd, time.Since(started))
+		close(done)
 	}()
 	if !n.linked {
 		go n.waitForLink(cmd)
@@ -159,35 +162,18 @@ func (n *node) appKey() (appKey, bool) {
 	return parseAppKey(out)
 }
 
-// detach ends the Node this app started, as for an update or a quit, its
-// agents carrying on for the next Node; it returns once it has ended.
-func (n *node) detach() {
+// detach reports whether the Node this app started has exited. Its
+// agents carry on for the next Node.
+func (n *node) detach() bool {
 	n.mu.Lock()
 	n.stopping = true
-	cmd, tether := n.cmd, n.tether
+	cmd, tether, done := n.cmd, n.tether, n.done
 	n.mu.Unlock()
 	if cmd == nil {
-		return
+		return true
 	}
 	_ = tether.Close()
-	done := make(chan struct{})
-	go func() {
-		for {
-			n.mu.Lock()
-			gone := n.cmd != cmd
-			n.mu.Unlock()
-			if gone {
-				close(done)
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(8 * time.Second):
-		_ = cmd.Process.Kill()
-	}
+	return waitForNodeExit(done, cmd.Process.Kill)
 }
 
 // crashLog is where the Node's stderr goes: only what escapes its own log,
