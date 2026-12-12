@@ -231,7 +231,7 @@ func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, 
 	go func() { asked <- requesterLeft(ctx, ch) }()
 	sent := from
 	for {
-		events, done, more, err := answers.next(a, sent)
+		events, terminal, done, more, err := answers.next(a, sent)
 		for _, b := range events {
 			if werr := bridge.WriteChunked(ctx, ch, b); werr != nil {
 				return h.left(answers, a, sent, <-asked)
@@ -240,11 +240,11 @@ func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, 
 				slog.Info("exit first event sent", "request", hex.EncodeToString(a.key[:12]), "from", from)
 			}
 			sent++
-		}
-		if done {
-			if guest {
+			if guest && sent == terminal {
 				slog.Info("exit answer sent", "request", hex.EncodeToString(a.key[:12]), "events", sent)
 			}
+		}
+		if done {
 			given := err != nil
 			if !given {
 				select {

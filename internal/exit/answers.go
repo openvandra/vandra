@@ -156,13 +156,13 @@ func (s *Answers) end(a *answer, err error, whole bool) {
 
 // next is a's events from from on, whether it ended and with what, and
 // what closes once that changes.
-func (s *Answers) next(a *answer, from int) (events [][]byte, done bool, more <-chan struct{}, err error) {
+func (s *Answers) next(a *answer, from int) (events [][]byte, terminal int, done bool, more <-chan struct{}, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if from < len(a.events) {
 		events = a.events[from:]
 	}
-	return events, a.done, a.more, a.err
+	return events, a.terminal, a.done, a.more, a.err
 }
 
 // leave stops following a: stop ends it, as its requester asked;
