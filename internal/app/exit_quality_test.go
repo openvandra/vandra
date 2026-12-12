@@ -392,3 +392,24 @@ func TestExitCancelBeforeSwitch(t *testing.T) {
 		t.Fatal("failed to switch after cancellation drained")
 	}
 }
+
+// Address refresh is best effort when no alternative can win a race.
+func TestExitSingleRelaySurvivesBusyAddressQuery(t *testing.T) {
+	f := exitHost(t)
+	f.offer.Endpoints = nil
+	f.offer.Relays = []string{f.relayURL}
+	f.host.current.Load().Reach = func() (*apppb.ExitOffer, error) { return nil, &state.Rejection{Code: "busy"} }
+	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+	asking.stop()
+	t.Cleanup(asking.app.closeExitConns)
+	provider := addRouterExit(t, f, asking)
+	for range 2 {
+		var got exitAnswer
+		if err := asking.app.answerBridge(asking.ctx, provider, "", exitTurn("single"), got.send); err != nil {
+			t.Fatal(err)
+		}
+		if text, failed := got.text(); failed || !strings.Contains(text, "single") {
+			t.Fatalf("single relay answer %q, failed %v", text, failed)
+		}
+	}
+}
