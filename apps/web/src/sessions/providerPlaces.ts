@@ -1,6 +1,13 @@
+import type { Remote } from "@bowl42/keywire/state";
 import { ApiIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
-import { type Agent, type Provider, ProviderKind } from "@vandra/app";
+import {
+  type Agent,
+  discoverAgentModels,
+  type Provider,
+  ProviderKind,
+  refreshAgents,
+} from "@vandra/app";
 import { t } from "../shared/messages.ts";
 import { type ProviderPreset, presetOf } from "./providerCatalog.ts";
 import { byName, usesProviders } from "./providers.ts";
@@ -90,6 +97,15 @@ export const placeRoute = (place: ProviderPlace, at?: string): Route => {
   const node = place.node ? place.node.route : at;
   return { kind: "providers", selection: place.selection, ...(node ? { node } : {}) };
 };
+
+// Refresh the normal catalog first so it can update even when starting an
+// extension takes time. Only agents with their own provider list need the
+// picker request here.
+export async function refreshOwnConfiguration(client: Pick<Remote, "command">, agent: Agent) {
+  const out = await refreshAgents(client, agent.id);
+  if (out.accepted && agent.ownProvidersSupported) await discoverAgentModels(client, agent.id);
+  return out;
+}
 
 // A touch picker keeps its machine and agent choices private until Done.
 // Offer the host Node's own settings, where the reader chooses which

@@ -6,9 +6,14 @@ import {
   ProviderSchema,
   ProviderTargetSchema,
 } from "@vandra/app";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { catalogPresets } from "./providerCatalog.ts";
-import { modelRefreshRoute, ownOffLabel, providerPlaces } from "./providerPlaces.ts";
+import {
+  modelRefreshRoute,
+  ownOffLabel,
+  providerPlaces,
+  refreshOwnConfiguration,
+} from "./providerPlaces.ts";
 import { parseRoute, resolveNode, routeHref } from "./route.ts";
 
 const claude = create(AgentSchema, {
@@ -89,4 +94,25 @@ it("reaches the host Node's own configuration even before its first model arrive
   expect(modelRefreshRoute(undefined, [pi])).toBeUndefined();
   expect(modelRefreshRoute(host, [claude])).toBeUndefined();
   expect(modelRefreshRoute(host, [{ ...pi, providerDialects: [] }])).toBeUndefined();
+});
+
+it("asks the selected agent for extension models only after its own refresh is accepted", async () => {
+  const pi = create(AgentSchema, { id: "pi", ownProvidersSupported: true });
+  const command = vi.fn().mockResolvedValue({ accepted: true });
+  await refreshOwnConfiguration({ command }, claude);
+  expect(command.mock.calls.map(([name]) => name)).toEqual(["agent.refresh"]);
+
+  command.mockClear().mockResolvedValueOnce({ accepted: false, message: "missing" });
+  expect((await refreshOwnConfiguration({ command }, pi)).accepted).toBe(false);
+  expect(command).toHaveBeenCalledTimes(1);
+
+  command
+    .mockClear()
+    .mockResolvedValueOnce({ accepted: true })
+    .mockRejectedValueOnce(new Error("offline"));
+  await expect(refreshOwnConfiguration({ command }, pi)).rejects.toThrow("offline");
+  expect(command.mock.calls.map(([name]) => name)).toEqual([
+    "agent.refresh",
+    "agent.discoverModels",
+  ]);
 });
