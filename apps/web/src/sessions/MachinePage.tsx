@@ -57,6 +57,8 @@ import {
   withArchived,
 } from "./projects.ts";
 import { type ProjectRow, projectsList, visibleProjects } from "./projectsList.ts";
+import { RunningCommandRows } from "./RunningCommandRows.tsx";
+import { type RunningCommand, runningCommands } from "./runningCommands.ts";
 import { ScratchPlace } from "./ScratchPlace.tsx";
 import { useSteadyOrder } from "./steadyOrder.ts";
 import { money } from "./usage.ts";
@@ -79,6 +81,7 @@ export function MachinePage({
   models,
   nodeKey,
   node: routeNode,
+  onCommand,
   href,
   projectMenu,
   onPick,
@@ -90,6 +93,7 @@ export function MachinePage({
   nodeKey: string;
   // node is the route's, where it is not the entry Node.
   node?: string;
+  onCommand: (command: RunningCommand) => void;
   href: (target: { project: string } | { conversation: string }) => string;
   projectMenu: (project: { id: string; path: string }) => ReactNode;
   onPick: (node: string) => void;
@@ -183,6 +187,7 @@ export function MachinePage({
       return session ? [{ ...r, title: sessionTitle(session) }] : [];
     });
   }, [processRows, model?.sessions]);
+  const background = online && model?.synced ? runningCommands(model.sessions, text) : [];
   const foundRunning = byTitle(running, text, (r) => r.title);
   const projectRow = (project: ProjectRow) => {
     const status = pressing
@@ -271,6 +276,7 @@ export function MachinePage({
           />
         </AgentAppProjectSection>
       )}
+      <RunningCommandRows rows={background} onOpen={onCommand} />
       {(!searching || foundListed.length > 0) && (
         <AgentAppProjectSection
           title={t("projects.title")}
@@ -441,6 +447,7 @@ export function MachinePage({
             foundUnlisted.length +
             foundLoose.length +
             foundHomePast.length +
+            background.length +
             foundRunning.length
           }
           client={node.client}

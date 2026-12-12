@@ -637,6 +637,7 @@ export const zhHans = {
   "work.busy": "工作中",
   "work.subagents": "子 Agent",
   "work.waiting": "等待中",
+  "work.backgroundCommands": "后台命令",
   "work.commands": "命令",
   "command.running": "运行中",
   "command.exited": "已退出",

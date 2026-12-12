@@ -647,6 +647,7 @@ export const ko = {
   "work.busy": "작업 중",
   "work.subagents": "서브 에이전트",
   "work.waiting": "대기 중",
+  "work.backgroundCommands": "백그라운드 명령어",
   "work.commands": "명령어",
   "command.running": "실행 중",
   "command.exited": "종료됨",

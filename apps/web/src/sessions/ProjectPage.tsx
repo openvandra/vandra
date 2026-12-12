@@ -24,6 +24,8 @@ import { NodeName } from "./NodeLabel.tsx";
 import { PageSearch } from "./PageSearch.tsx";
 import { PastSessions } from "./PastSessions.tsx";
 import { inLists, type Project, projectDir, sessionTitle } from "./projects.ts";
+import { RunningCommandRows } from "./RunningCommandRows.tsx";
+import { type RunningCommand, runningCommands } from "./runningCommands.ts";
 import { compact, money, type Spent, tokens } from "./usage.ts";
 
 // ProjectPage is what a project holds, over the composer that starts a
@@ -39,6 +41,7 @@ export function ProjectPage({
   branch,
   startDefaults,
   machine,
+  onCommand,
   href,
   past,
   agents,
@@ -58,6 +61,7 @@ export function ProjectPage({
   startDefaults: React.ReactNode;
   // machine names the project's Node where there is more than one.
   machine: NodeIdentity | undefined;
+  onCommand: (command: RunningCommand) => void;
   href: (session: string) => string;
   past: PastSession[];
   agents: Agent[];
@@ -71,11 +75,11 @@ export function ProjectPage({
   }, [commands]);
   const [now] = useState(() => Date.now());
   const [text, setText] = useState("");
-  const rows = conversationRows(
-    sessions.filter((s) => inLists(s) && !s.home && !s.scratch && projectDir(s) === project.path),
-    requests,
-    usage,
+  const listed = sessions.filter(
+    (s) => inLists(s) && !s.home && !s.scratch && projectDir(s) === project.path,
   );
+  const rows = conversationRows(listed, requests, usage);
+  const background = synced && client.state === "connected" ? runningCommands(listed, text) : [];
   // What is shown of them, and of the history, while a search is typed.
   const shownRows = byTitle(rows, text, (r) => sessionTitle(r.session));
   const shownPast = byTitle(past, text, (p) => p.title || t("session.untitled"));
@@ -140,7 +144,7 @@ export function ProjectPage({
       <PageSearch
         text={text}
         onText={setText}
-        titles={shownRows.length + shownPast.length}
+        titles={shownRows.length + shownPast.length + background.length}
         client={client}
         project={project.path}
         sessions={sessions}
@@ -160,6 +164,7 @@ export function ProjectPage({
             <ConversationLines rows={pressing} href={href} now={now} />
           </AgentAppProjectSection>
         )}
+        <RunningCommandRows rows={background} onOpen={onCommand} />
         {days.map((day) => (
           <AgentAppProjectSection key={day.title} title={day.title}>
             <ConversationLines rows={day.rows} href={href} now={now} />
