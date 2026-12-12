@@ -4,16 +4,19 @@ package pi
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,7 +141,12 @@ func TestMain(m *testing.M) {
 
 func realAgent(t *testing.T) realPi {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(fakeModel))
+	return realAgentWithModel(t, http.HandlerFunc(fakeModel))
+}
+
+func realAgentWithModel(t *testing.T, model http.Handler) realPi {
+	t.Helper()
+	srv := httptest.NewServer(model)
 	t.Cleanup(srv.Close)
 	home := t.TempDir()
 	t.Setenv("PI_CODING_AGENT_DIR", home)
@@ -415,7 +423,20 @@ func TestRealFork(t *testing.T) {
 }
 
 func TestRealCompact(t *testing.T) {
-	a := realAgent(t)
+	const guidance = "Retain project decisions"
+	var seen atomic.Bool
+	a := realAgentWithModel(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if bytes.Contains(body, []byte(guidance)) {
+			seen.Store(true)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		fakeModel(w, r)
+	}))
 	s := turnOn(t, a, realSession(t, levelAsk), &recorder{}, "hello")
 	// pi keeps this much of the latest unsummarized: none here.
 	settings := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "settings.json")
@@ -423,8 +444,11 @@ func TestRealCompact(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recorder{}
-	if err := a.CompactWithInstructions(ctxFor(t), s, rec, "Retain project decisions"); err != nil {
+	if err := a.CompactWithInstructions(ctxFor(t), s, rec, guidance); err != nil {
 		t.Fatal(err)
+	}
+	if !seen.Load() {
+		t.Fatal("compaction guidance did not reach the model")
 	}
 	if got := transcript(t, a, s); !slices.Contains(got, "compaction") {
 		t.Errorf("transcript %v", got)

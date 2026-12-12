@@ -217,6 +217,10 @@ expect_status 200 compact-over studio "$full" session.compact "{\"session\":\"$a
 jq -e '.state == "started" and (has("position") | not)' "$work/io/compact-over.body" >/dev/null ||
   fail "studio did not receive the compaction result: $(body compact-over)"
 poll 30 "annex did not finish compacting" annex_state SESSION_STATE_IDLE
+docker exec "$client" curl -sS -o /io/compacted.body -H "Authorization: Bearer $full" \
+  "https://studio.test:8443/api/events?cursor=$cursor&limit=500" || fail "compaction events: curl failed"
+jq -e --arg a "$at_annex" '[.events[] | select(.type == "session.compacted" and (.node + "/sessions/" + .session) == $a and .sessionCompacted.turn)] | length == 1' \
+  "$work/io/compacted.body" >/dev/null || fail "expected one successful compaction at annex: $(body compacted)"
 # The same over MCP, as a controlling agent's tools call it.
 mcp_send=$(docker exec "$client" curl -sS -o /io/mcp-send.body -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' -H "Authorization: Bearer $full" \
