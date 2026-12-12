@@ -33,7 +33,10 @@ func (a *App) compactCall(c state.Call, m *apppb.CompactSession, entry *apppb.Qu
 	return setCallResult(c, b)
 }
 
-func compactCapability(agent Agent, instructions string) error {
+func compactCapability(s *apppb.Session, agent Agent, instructions string) error {
+	if s.GetElsewhere() != nil {
+		return &state.Rejection{Code: "elsewhere", Message: "the session runs outside this Node; take it over first"}
+	}
 	if agent == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent is unavailable on this Node"}
 	}
@@ -57,7 +60,7 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 		return nil, invalid("instructions must be at most 65536 bytes")
 	}
 	m.Instructions = strings.TrimSpace(m.GetInstructions())
-	if err := compactCapability(a.agent(s.GetAgent()), m.GetInstructions()); err != nil {
+	if err := compactCapability(s, a.agent(s.GetAgent()), m.GetInstructions()); err != nil {
 		return nil, err
 	}
 	if s.GetNative() == "" && s.GetForkFrom() == "" {
@@ -72,6 +75,20 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 			return nil, err
 		}
 		order := q.index.GetOrder()
+		// A queued message between two requests gives the second one
+		// new context to summarize. Otherwise join the open compaction.
+		if len(order) == 0 && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+			current, err := openCompaction(tx, s, q)
+			if err != nil {
+				return nil, err
+			}
+			if current != nil {
+				if entry.GetSentId() != "" || current.GetInstructions() != m.GetInstructions() {
+					return nil, &state.Rejection{Code: "busy", Message: "another compaction is running"}
+				}
+				return result, saveIf(tx, s, dirty)
+			}
+		}
 		result.State = "queued"
 		result.Position = proto.Uint32(uint32(len(order) + 1))
 		if len(order) > 0 {
@@ -94,4 +111,18 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 		return nil, err
 	}
 	return result, saveIf(tx, s, dirty || changed)
+}
+
+func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*apppb.CompactSession, error) {
+	if starting := q.starting(); starting != nil {
+		return starting.GetCommand().GetCompact(), nil
+	}
+	if s.GetTurns() == 0 {
+		return nil, nil
+	}
+	r, ok, err := loadTurn(tx, s.GetId(), turnID(s.GetTurns()))
+	if err != nil || !ok || !r.GetCompaction() || r.GetOutcome() != nil {
+		return nil, err
+	}
+	return &apppb.CompactSession{SessionId: s.GetId(), Instructions: r.GetCompactInstructions()}, nil
 }

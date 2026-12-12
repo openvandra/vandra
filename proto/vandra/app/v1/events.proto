@@ -119,8 +119,7 @@ message SessionCompacted {
   // turn is the compaction turn's id in turns/<session>.
   string turn = 1;
   optional int64 before_tokens = 2;
-  optional int64 after_tokens = 3;
-  int64 duration_ms = 4;
+  int64 duration_ms = 3;
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",

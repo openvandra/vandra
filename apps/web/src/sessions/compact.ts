@@ -4,7 +4,7 @@ import type { Agent, Session } from "@vandra/app";
 // agent can, and there is a context to compact. While a turn runs it
 // queues.
 export function compactAction(session: Session, agent: Agent | undefined) {
-  const visible = agent?.compact === true && session.native !== "";
+  const visible = agent?.compact === true && session.native !== "" && !session.elsewhere;
   return { visible, enabled: visible };
 }
 

@@ -4928,9 +4928,11 @@ type SessionUsage struct {
 	Model     string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
 	UpdatedMs int64  `protobuf:"varint,8,opt,name=updated_ms,json=updatedMs,proto3" json:"updated_ms,omitempty"`
 	// Time of the main request, excluding later subagent usage.
-	ContextMs     int64 `protobuf:"varint,9,opt,name=context_ms,json=contextMs,proto3" json:"context_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ContextMs int64 `protobuf:"varint,9,opt,name=context_ms,json=contextMs,proto3" json:"context_ms,omitempty"`
+	// The window came from the pricing catalogue instead of the agent.
+	EstimatedWindow bool `protobuf:"varint,10,opt,name=estimated_window,json=estimatedWindow,proto3" json:"estimated_window,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SessionUsage) Reset() {
@@ -5024,6 +5026,13 @@ func (x *SessionUsage) GetContextMs() int64 {
 		return x.ContextMs
 	}
 	return 0
+}
+
+func (x *SessionUsage) GetEstimatedWindow() bool {
+	if x != nil {
+		return x.EstimatedWindow
+	}
+	return false
 }
 
 // ModelUsage is what one model's requests used, and their cost at the
@@ -5591,9 +5600,14 @@ type Turn struct {
 	// token_steers are the messages given to the turn while it ran that
 	// were sent with a token, in the order given, each by its text, for a
 	// client to mark the one the transcript holds: none of the rest.
-	TokenSteers   []*TokenSteer `protobuf:"bytes,29,rep,name=token_steers,json=tokenSteers,proto3" json:"token_steers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TokenSteers []*TokenSteer `protobuf:"bytes,29,rep,name=token_steers,json=tokenSteers,proto3" json:"token_steers,omitempty"`
+	// A compaction may outlive this Node. Keep its starting measurement
+	// and the agent's turn id, and its instructions while it is open.
+	BeforeTokens        *int64 `protobuf:"varint,31,opt,name=before_tokens,json=beforeTokens,proto3,oneof" json:"before_tokens,omitempty"`
+	NativeTurn          string `protobuf:"bytes,32,opt,name=native_turn,json=nativeTurn,proto3" json:"native_turn,omitempty"`
+	CompactInstructions string `protobuf:"bytes,33,opt,name=compact_instructions,json=compactInstructions,proto3" json:"compact_instructions,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Turn) Reset() {
@@ -5831,6 +5845,27 @@ func (x *Turn) GetTokenSteers() []*TokenSteer {
 		return x.TokenSteers
 	}
 	return nil
+}
+
+func (x *Turn) GetBeforeTokens() int64 {
+	if x != nil && x.BeforeTokens != nil {
+		return *x.BeforeTokens
+	}
+	return 0
+}
+
+func (x *Turn) GetNativeTurn() string {
+	if x != nil {
+		return x.NativeTurn
+	}
+	return ""
+}
+
+func (x *Turn) GetCompactInstructions() string {
+	if x != nil {
+		return x.CompactInstructions
+	}
+	return ""
 }
 
 type isTurn_Priced interface {
@@ -6212,17 +6247,15 @@ func (x *TurnScan) GetSeen() []string {
 // in the order first asked; what the priced requests cost, in US dollars,
 // and how many were not priced.
 type TurnUsage struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Requests   int64                  `protobuf:"varint,1,opt,name=requests,proto3" json:"requests,omitempty"`
-	Input      int64                  `protobuf:"varint,2,opt,name=input,proto3" json:"input,omitempty"`
-	CacheRead  int64                  `protobuf:"varint,3,opt,name=cache_read,json=cacheRead,proto3" json:"cache_read,omitempty"`
-	CacheWrite int64                  `protobuf:"varint,4,opt,name=cache_write,json=cacheWrite,proto3" json:"cache_write,omitempty"`
-	Output     int64                  `protobuf:"varint,5,opt,name=output,proto3" json:"output,omitempty"`
-	Models     []string               `protobuf:"bytes,6,rep,name=models,proto3" json:"models,omitempty"`
-	Cost       float64                `protobuf:"fixed64,7,opt,name=cost,proto3" json:"cost,omitempty"`
-	Unpriced   int64                  `protobuf:"varint,8,opt,name=unpriced,proto3" json:"unpriced,omitempty"`
-	// Prompt tokens of a request recorded after the compaction marker.
-	AfterTokens   *int64 `protobuf:"varint,9,opt,name=after_tokens,json=afterTokens,proto3,oneof" json:"after_tokens,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Requests      int64                  `protobuf:"varint,1,opt,name=requests,proto3" json:"requests,omitempty"`
+	Input         int64                  `protobuf:"varint,2,opt,name=input,proto3" json:"input,omitempty"`
+	CacheRead     int64                  `protobuf:"varint,3,opt,name=cache_read,json=cacheRead,proto3" json:"cache_read,omitempty"`
+	CacheWrite    int64                  `protobuf:"varint,4,opt,name=cache_write,json=cacheWrite,proto3" json:"cache_write,omitempty"`
+	Output        int64                  `protobuf:"varint,5,opt,name=output,proto3" json:"output,omitempty"`
+	Models        []string               `protobuf:"bytes,6,rep,name=models,proto3" json:"models,omitempty"`
+	Cost          float64                `protobuf:"fixed64,7,opt,name=cost,proto3" json:"cost,omitempty"`
+	Unpriced      int64                  `protobuf:"varint,8,opt,name=unpriced,proto3" json:"unpriced,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6309,13 +6342,6 @@ func (x *TurnUsage) GetCost() float64 {
 func (x *TurnUsage) GetUnpriced() int64 {
 	if x != nil {
 		return x.Unpriced
-	}
-	return 0
-}
-
-func (x *TurnUsage) GetAfterTokens() int64 {
-	if x != nil && x.AfterTokens != nil {
-		return *x.AfterTokens
 	}
 	return 0
 }
@@ -24239,7 +24265,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x121\n" +
 	"\x04risk\x18\x04 \x01(\x0e2\x1d.vandra.app.v1.PermissionRiskR\x04risk\x12\x18\n" +
-	"\adefault\x18\x05 \x01(\bR\adefault\"\x87\x02\n" +
+	"\adefault\x18\x05 \x01(\bR\adefault\"\xb2\x02\n" +
 	"\fSessionUsage\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06native\x18\x02 \x01(\tR\x06native\x12\x10\n" +
@@ -24251,7 +24277,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"updated_ms\x18\b \x01(\x03R\tupdatedMs\x12\x1d\n" +
 	"\n" +
-	"context_ms\x18\t \x01(\x03R\tcontextMs\"\x9d\x01\n" +
+	"context_ms\x18\t \x01(\x03R\tcontextMs\x12)\n" +
+	"\x10estimated_window\x18\n" +
+	" \x01(\bR\x0festimatedWindow\"\x9d\x01\n" +
 	"\n" +
 	"ModelUsage\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1a\n" +
@@ -24294,7 +24322,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
 	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\x12\x1c\n" +
 	"\tcontinued\x18\x05 \x01(\bR\tcontinued\x12$\n" +
-	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\x88\b\n" +
+	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\x98\t\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -24329,9 +24357,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bapproved\x18\x1a \x03(\v2\x1b.vandra.app.v1.AutoApprovalR\bapproved\x12.\n" +
 	"\x05watch\x18\x1b \x01(\v2\x18.vandra.app.v1.WatchWakeR\x05watch\x127\n" +
 	"\tvia_token\x18\x1c \x01(\v2\x1a.vandra.app.v1.TokenSenderR\bviaToken\x12<\n" +
-	"\ftoken_steers\x18\x1d \x03(\v2\x19.vandra.app.v1.TokenSteerR\vtokenSteersB\b\n" +
+	"\ftoken_steers\x18\x1d \x03(\v2\x19.vandra.app.v1.TokenSteerR\vtokenSteers\x12(\n" +
+	"\rbefore_tokens\x18\x1f \x01(\x03H\x02R\fbeforeTokens\x88\x01\x01\x12\x1f\n" +
+	"\vnative_turn\x18  \x01(\tR\n" +
+	"nativeTurn\x121\n" +
+	"\x14compact_instructions\x18! \x01(\tR\x13compactInstructionsB\b\n" +
 	"\x06pricedB\x06\n" +
-	"\x04_endJ\x04\b\x0e\x10\x0f\"1\n" +
+	"\x04_endB\x10\n" +
+	"\x0e_before_tokensJ\x04\b\x0e\x10\x0f\"1\n" +
 	"\vTokenSender\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"Y\n" +
@@ -24356,7 +24389,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x18\n" +
 	"\ascanned\x18\x02 \x01(\x04R\ascanned\x12\x14\n" +
 	"\x05owner\x18\x03 \x01(\tR\x05owner\x12\x12\n" +
-	"\x04seen\x18\x04 \x03(\tR\x04seen\"\x96\x02\n" +
+	"\x04seen\x18\x04 \x03(\tR\x04seen\"\xdd\x01\n" +
 	"\tTurnUsage\x12\x1a\n" +
 	"\brequests\x18\x01 \x01(\x03R\brequests\x12\x14\n" +
 	"\x05input\x18\x02 \x01(\x03R\x05input\x12\x1d\n" +
@@ -24367,9 +24400,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06output\x18\x05 \x01(\x03R\x06output\x12\x16\n" +
 	"\x06models\x18\x06 \x03(\tR\x06models\x12\x12\n" +
 	"\x04cost\x18\a \x01(\x01R\x04cost\x12\x1a\n" +
-	"\bunpriced\x18\b \x01(\x03R\bunpriced\x12&\n" +
-	"\fafter_tokens\x18\t \x01(\x03H\x00R\vafterTokens\x88\x01\x01B\x0f\n" +
-	"\r_after_tokens\"R\n" +
+	"\bunpriced\x18\b \x01(\x03R\bunpriced\"R\n" +
 	"\n" +
 	"ModelCalls\x12.\n" +
 	"\x05usage\x18\x01 \x01(\v2\x18.vandra.app.v1.TurnUsageR\x05usage\x12\x14\n" +
@@ -26499,7 +26530,6 @@ func file_vandra_app_v1_app_proto_init() {
 		(*Turn_PricedAt)(nil),
 		(*Turn_Unpriced)(nil),
 	}
-	file_vandra_app_v1_app_proto_msgTypes[44].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[47].OneofWrappers = []any{
 		(*Item_User)(nil),
 		(*Item_Agent)(nil),

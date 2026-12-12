@@ -111,6 +111,7 @@ func TestCompactionRejections(t *testing.T) {
 		{"empty while running", "invalid", "nothing to compact", func(s *apppb.Session) {
 			s.Native, s.State = "", apppb.SessionState_SESSION_STATE_RUNNING
 		}},
+		{"external session", "elsewhere", "", func(s *apppb.Session) { s.Elsewhere = &apppb.Elsewhere{} }},
 		{"missing agent", "unavailable", "", func(s *apppb.Session) { s.Agent = "gone" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

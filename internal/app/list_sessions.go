@@ -100,7 +100,7 @@ func addContext(s *apppb.ListedSession, data []byte, compacted int64) {
 		return
 	}
 	s.ContextTokens = proto.Int64(u.GetContext())
-	if u.GetWindow() > 0 {
+	if u.GetWindow() > 0 && !u.GetEstimatedWindow() {
 		s.ContextWindow = proto.Int64(u.GetWindow())
 		s.ContextPercent = proto.Float64(100 * float64(u.GetContext()) / float64(u.GetWindow()))
 	}

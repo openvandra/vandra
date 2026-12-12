@@ -154,3 +154,51 @@ func TestReattachKeepsATurnRunningOnItsEarlierProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type compactOutput struct {
+	*recorder
+	boundTurn chan string
+}
+
+func (o compactOutput) BindTurn(id string) error {
+	o.boundTurn <- id
+	return nil
+}
+
+func TestDetachedCompactionUsesItsNativeTurn(t *testing.T) {
+	a, s := newServer(t)
+	ref := session
+	ref.Native, ref.Turn = "thr-1", "synthetic-session/1"
+	s.compact = func(m message) {
+		s.reply(m, map[string]any{})
+		s.notify("turn/started", map[string]any{"turn": map[string]any{"id": "summary"}})
+	}
+	out := compactOutput{&recorder{}, make(chan string, 1)}
+	c, stop := context.WithCancelCause(ctx(t))
+	done := make(chan error, 1)
+	go func() { done <- a.Compact(c, ref, out) }()
+	select {
+	case ref.NativeTurn = <-out.boundTurn:
+	case err := <-done:
+		t.Fatalf("compact ended early: %v", err)
+	case <-c.Done():
+		t.Fatal("no turn id")
+	}
+	stop(app.ErrDetached)
+	if err := <-done; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach: %v", err)
+	}
+	if slices.Contains(methodsAfter(s, 0), "turn/interrupt") {
+		t.Fatal("compaction interrupted on detach")
+	}
+	s.done("summary", "completed", "")
+	a.Close()
+	n := nextNode(t, a)
+	if err := n.Reattach(ctx(t), ref, &recorder{}); err != nil {
+		t.Fatal(err)
+	}
+	ref.NativeTurn = "another"
+	if err := n.Reattach(ctx(t), ref, &recorder{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("wrong turn: %v", err)
+	}
+}

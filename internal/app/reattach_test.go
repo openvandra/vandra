@@ -272,3 +272,53 @@ func TestATurnFollowedAgainLetsGoOfTheLiveLogItTookOver(t *testing.T) {
 		t.Fatalf("the session holds a log %v, refused %v", ls.logs[sid] != nil, ls.refused[sid] != nil)
 	}
 }
+
+type resumableCompact struct{ *compactGate }
+
+func (g resumableCompact) Compact(ctx context.Context, s SessionRef, out Output) error {
+	if err := out.(NativeTurnBinder).BindTurn("summary-turn"); err != nil {
+		return err
+	}
+	return g.compactGate.Compact(ctx, s, out)
+}
+
+func (g resumableCompact) Reattach(ctx context.Context, s SessionRef, out Output) error {
+	g.started <- s.NativeTurn
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-g.release:
+		return err
+	}
+}
+
+func TestCompactionSurvivesNodeRestart(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return resumableCompact{&compactGate{gate: g}} })
+	create(f)
+	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putMessage(tx, usage, pastID("gate", "native"), &apppb.SessionUsage{Context: 732, ContextMs: time.Now().UnixMilli()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.must("session.compact", compactNow())
+	f.started("compact")
+	f.stopWith(ErrDetached)
+	f.restart()
+	f.started("summary-turn")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	events, _ := f.feed(nil)
+	count := 0
+	for _, e := range events {
+		if c := e.GetSessionCompacted(); c != nil {
+			count++
+			if c.GetTurn() != turnID(1) || c.GetBeforeTokens() != 732 {
+				t.Fatalf("event: %v", c)
+			}
+		}
+	}
+	if count != 1 || f.session(sid).GetCompactedMs() == 0 || listSessions(t, f.app, 1).GetSessions()[0].ContextTokens != nil {
+		t.Fatalf("events %d, session %v", count, f.session(sid))
+	}
+}

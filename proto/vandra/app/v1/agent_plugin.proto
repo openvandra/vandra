@@ -105,6 +105,7 @@ import "vandra/app/v1/bridge.proto";
 //   output/live      PluginLive, PluginEmpty
 //   output/ask       PluginAsk, PluginAnswer
 //   output/bind      PluginBind, PluginEmpty
+//   output/bind-turn PluginBind, PluginEmpty
 //   output/applied   PluginOut, PluginEmpty
 //   output/alive     PluginOut, a notification
 //   output/moved     PluginMoved, PluginEmpty
@@ -219,6 +220,8 @@ message PluginSessionRef {
   // rewinds counts how often the session was taken back: an agent that
   // names a new session after id names the one it starts then anew.
   uint32 rewinds = 12;
+  // The agent's own turn id, if bound before reattachment.
+  string native_turn = 13;
 }
 
 // PluginProvider is where a turn's model runs, other than where the

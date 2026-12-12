@@ -383,13 +383,15 @@ function GuestContent({
                       <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
                       {t("session.rename")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={!view.agent?.compact}
-                      onClick={() => void act(commands.compact(session.id))}
-                    >
-                      <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />
-                      {t("usage.compact")}
-                    </DropdownMenuItem>
+                    {!session.elsewhere && (
+                      <DropdownMenuItem
+                        disabled={!view.agent?.compact}
+                        onClick={() => void act(commands.compact(session.id))}
+                      >
+                        <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />
+                        {t("usage.compact")}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onClick={() => void archive()}>
                       <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
                       {t("session.archive")}

@@ -749,6 +749,8 @@ message SessionUsage {
   int64 updated_ms = 8;
   // Time of the main request, excluding later subagent usage.
   int64 context_ms = 9;
+  // The window came from the pricing catalogue instead of the agent.
+  bool estimated_window = 10;
 }
 
 // ModelUsage is what one model's requests used, and their cost at the
@@ -940,6 +942,11 @@ message Turn {
   // were sent with a token, in the order given, each by its text, for a
   // client to mark the one the transcript holds: none of the rest.
   repeated TokenSteer token_steers = 29;
+  // A compaction may outlive this Node. Keep its starting measurement
+  // and the agent's turn id, and its instructions while it is open.
+  optional int64 before_tokens = 31;
+  string native_turn = 32;
+  string compact_instructions = 33;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -1011,8 +1018,6 @@ message TurnUsage {
   repeated string models = 6;
   double cost = 7;
   int64 unpriced = 8;
-  // Prompt tokens of a request recorded after the compaction marker.
-  optional int64 after_tokens = 9;
 }
 
 // Collection "model-calls/<session id>" holds the requests to the model

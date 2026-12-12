@@ -75,6 +75,8 @@ type SessionRef struct {
 	// Turn names the turn being run, unique among the Node's turns, for the
 	// agent to know it by when following it again. Set for turns only.
 	Turn string
+	// NativeTurn is the agent turn id bound before reattachment.
+	NativeTurn string
 	// Tools are what the Node offers the model, called through
 	// Output.Call. Set for turns only.
 	Tools []Tool

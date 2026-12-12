@@ -176,6 +176,15 @@ func TestLedgerSumsSessionsAndFollowsTheirGrowth(t *testing.T) {
 	if s.GetCwd() != "/p" || s.GetModel() != priced || s.GetContext() != 5000 || s.GetWindow() == 0 {
 		t.Fatalf("session: %v", s)
 	}
+	var listed apppb.ListedSession
+	data, err := proto.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addContext(&listed, data, 0)
+	if listed.GetContextTokens() != 5000 || listed.ContextWindow != nil || listed.ContextPercent != nil {
+		t.Fatalf("estimated window exposed: %v", &listed)
+	}
 	// The subagent's request counts, but not as the session's context.
 	got := showModels(s)
 	if !strings.HasPrefix(got, priced+":1:1000/4000/0/100:") || !strings.HasSuffix(got, "unknown-model:1:1048576/0/0/0:0.000000:1") {

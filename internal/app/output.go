@@ -23,6 +23,32 @@ type output struct {
 	t  *turn
 }
 
+// NativeTurnBinder records a turn that cannot be found by a client
+// message id, as when the agent started it without a user message.
+type NativeTurnBinder interface {
+	BindTurn(native string) error
+}
+
+func (o *output) BindTurn(native string) error {
+	if native == "" || len(native) > maxNative {
+		return errors.New("app: invalid native turn id")
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(o.t.ctx), endTimeout)
+	defer cancel()
+	return o.a.srv.Update(ctx, func(tx state.Tx) error {
+		r, ok, err := loadTurn(tx, o.id, o.t.record.GetId())
+		if err != nil {
+			return err
+		}
+		if !ok || !r.GetCompaction() || r.GetOutcome() != nil || r.GetNativeTurn() != "" {
+			return errors.New("app: unexpected native turn id")
+		}
+		r.NativeTurn = native
+		o.t.record.NativeTurn = native
+		return saveTurn(tx, o.id, r)
+	})
+}
+
 func (o *output) Live(l Live) error {
 	o.Alive()
 	a, id, t := o.a, o.id, o.t

@@ -82,7 +82,7 @@ func TestTokenCompactionWaitsForTurnAndEmitsOnce(t *testing.T) {
 	for _, e := range events {
 		if c := e.GetSessionCompacted(); c != nil {
 			count++
-			if c.GetTurn() != r.GetId() || c.GetBeforeTokens() != 300 || c.AfterTokens != nil || c.GetDurationMs() != r.GetEndedMs()-r.GetStartedMs() {
+			if c.GetTurn() != r.GetId() || c.GetBeforeTokens() != 300 || c.GetDurationMs() != r.GetEndedMs()-r.GetStartedMs() {
 				t.Fatalf("compact event: %v", c)
 			}
 		}
@@ -97,5 +97,31 @@ func TestTokenCompactionWaitsForTurnAndEmitsOnce(t *testing.T) {
 	writeUsage(r.GetEndedMs() + 1)
 	if s := listSessions(t, f.app, 1).GetSessions()[0]; s.GetContextTokens() != 300 {
 		t.Fatalf("missing fresh context: %v", s)
+	}
+}
+
+func TestRepeatedCompactWhileStartingAndRunning(t *testing.T) {
+	f, g := newCompactFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	compact := func() {
+		t.Helper()
+		code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
+		if _, ok := out["position"]; code != 200 || out["state"] != "started" || ok {
+			t.Fatalf("response: %d %v", code, out)
+		}
+	}
+	f.stop()
+	f.must("session.compact", compactNow())
+	f.must("session.compact", compactNow())
+	if len(f.queue(sid)) != 0 {
+		t.Fatal("second compaction queued during startup")
+	}
+	f.restart()
+	f.started("compact")
+	compact()
+	g.release <- nil
+	f.waitIdle(sid)
+	if g.calls.Load() != 1 || f.session(sid).GetTurns() != 1 {
+		t.Fatal("duplicate compaction")
 	}
 }

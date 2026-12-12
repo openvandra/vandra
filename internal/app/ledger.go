@@ -356,7 +356,8 @@ func (l *ledger) add(f *ledgerFile, u Usage, now time.Time) {
 		if u.Context != 0 {
 			s.Context = max(u.Context, 0)
 		}
-		if s.Window == 0 && model != nil {
+		s.EstimatedWindow = s.Window == 0 && model != nil
+		if s.EstimatedWindow {
 			s.Window = model.Window
 		}
 	}

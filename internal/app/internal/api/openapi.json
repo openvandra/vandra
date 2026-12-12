@@ -542,10 +542,6 @@
                           "sessionCompacted": {
                             "additionalProperties": false,
                             "properties": {
-                              "afterTokens": {
-                                "format": "int64",
-                                "type": "string"
-                              },
                               "beforeTokens": {
                                 "format": "int64",
                                 "type": "string"
@@ -673,11 +669,6 @@
                               "usage": {
                                 "additionalProperties": false,
                                 "properties": {
-                                  "afterTokens": {
-                                    "description": "Prompt tokens of a request recorded after the compaction marker.",
-                                    "format": "int64",
-                                    "type": "string"
-                                  },
                                   "cacheRead": {
                                     "format": "int64",
                                     "type": "string"

@@ -75,6 +75,7 @@ func wokenStart(tx state.Tx, id string, epoch []byte, head uint64) (uint64, erro
 // epoch; if the epoch changed since the turn started, start no longer
 // locates anything, unless the transcript was empty then.
 func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
+	r.CompactInstructions = ""
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
 	if bytes.Equal(r.GetEpoch(), epoch) || r.GetStart() == 0 {
 		r.Epoch, r.End = epoch, &head
@@ -91,6 +92,7 @@ func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error
 	if err != nil || !ok || r.GetOutcome() != nil {
 		return err
 	}
+	r.CompactInstructions = ""
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err

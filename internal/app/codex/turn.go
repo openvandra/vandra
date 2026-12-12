@@ -97,8 +97,8 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 // follow runs the turn to its end. Leaving early, it interrupts Codex,
 // unless the Node is stopping for a while: then Codex carries on and the
 // next Node follows the turn.
-func (t *turn) follow(msgs <-chan message) error {
-	ended, err := t.run(msgs)
+func (t *turn) follow(msgs <-chan message, pending ...message) error {
+	ended, err := t.run(msgs, pending...)
 	if !ended && !errors.Is(context.Cause(t.ctx), app.ErrDetached) {
 		interrupt(t.r, t.thread, t.id)
 	}

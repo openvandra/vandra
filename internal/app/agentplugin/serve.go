@@ -559,6 +559,10 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (app.Answer, error) 
 	return app.Answer{Option: got.GetOption(), Message: got.GetMessage(), Answers: got.GetAnswers()}, nil
 }
 
+func (o *output) BindTurn(native string) error {
+	return o.c.call(context.Background(), "output/bind-turn", &apppb.PluginBind{Out: o.out, Native: native}, nil)
+}
+
 func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
 }

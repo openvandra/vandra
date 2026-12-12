@@ -35,7 +35,7 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	// The thread's latest turn is another when the earlier Node stopped
 	// before starting this one.
-	if last == nil || !last.started(s.Turn) {
+	if last == nil || !last.started(s) {
 		return app.ErrNoTurn
 	}
 	t := &turn{ctx: ctx, r: r, out: out, thread: thread, id: last.ID, cwd: s.Cwd, spawned: a.noteChild,
@@ -64,10 +64,13 @@ type listedTurn struct {
 	raw json.RawMessage
 }
 
-// started says whether the turn took a prompt sent under clientID.
-func (t *listedTurn) started(clientID string) bool {
+// Compaction has no user message. Only the bound native id identifies it.
+func (t *listedTurn) started(s app.SessionRef) bool {
+	if s.NativeTurn != "" {
+		return t.ID == s.NativeTurn
+	}
 	for _, it := range t.Items {
-		if it.Type == "userMessage" && it.ClientID == clientID {
+		if it.Type == "userMessage" && it.ClientID == s.Turn {
 			return true
 		}
 	}

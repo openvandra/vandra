@@ -710,10 +710,16 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		got, err := out.Ask(ctx, in.GetRequest())
 		return &apppb.PluginAnswer{Option: got.Option, Message: got.Message, Answers: got.Answers}, err
-	case "output/bind":
+	case "output/bind", "output/bind-turn":
 		var in apppb.PluginBind
 		if err := decode(params, &in); err != nil {
 			return nil, err
+		}
+		if method == "output/bind-turn" {
+			if binder, ok := out.(app.NativeTurnBinder); ok {
+				return nil, binder.BindTurn(in.GetNative())
+			}
+			return nil, nil
 		}
 		return nil, out.Bind(in.GetNative())
 	case "output/applied":

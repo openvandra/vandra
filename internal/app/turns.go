@@ -35,11 +35,8 @@ type turn struct {
 	ref   SessionRef
 	// level is the session's level the turn started at, which ref names
 	// as the agent runs it.
-	level        string
-	prompt       Prompt
-	compact      bool
-	instructions string
-	beforeTokens *int64
+	level  string
+	prompt Prompt
 	// removed says the session's directory must be rebuilt first.
 	removed bool
 	// reattach follows a turn the last Node started, and woken one the
@@ -152,7 +149,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			cmd := q.GetCommand().GetCompact()
 			compact := cmd != nil
 			if compact {
-				if err := compactCapability(agent, cmd.GetInstructions()); err != nil {
+				if err := compactCapability(s, agent, cmd.GetInstructions()); err != nil {
 					return a.failStarting(tx, s, q, err.Error())
 				}
 			}
@@ -220,10 +217,10 @@ func (a *App) step(ctx context.Context, id string) error {
 				r.Tools = nil
 			}
 			level := runAt(agent, &r)
-			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, compact: compact, instructions: cmd.GetInstructions(), removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
-				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
+				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
 			if compact {
 				data, ok, err := tx.Get(usage, pastID(s.GetAgent(), s.GetNative()))
 				if err != nil {
@@ -231,7 +228,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				}
 				if ok {
 					if u := currentContext(data, s.GetCompactedMs()); u != nil {
-						start.beforeTokens = proto.Int64(u.GetContext())
+						start.record.BeforeTokens = proto.Int64(u.GetContext())
 					}
 				}
 			}
@@ -420,7 +417,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
-		if t.compact && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
 			if err := recordSent(tx, id, t.record.GetSender(), t.record.GetSentId(), apppb.SentMessage_STATE_COMPACTED, t.record.GetId()); err != nil {
 				return err
 			}
@@ -464,9 +461,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if err := a.turnEnded(tx, s, t.record); err != nil {
 			return err
 		}
-		if t.compact && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
 			s.CompactedMs = t.record.GetEndedMs()
-			if err := a.sessionCompacted(tx, s, t); err != nil {
+			if err := a.sessionCompacted(tx, s, t.record); err != nil {
 				return err
 			}
 		}

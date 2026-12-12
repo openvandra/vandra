@@ -228,14 +228,10 @@ func sessionRewound(tx state.Tx, s *apppb.Session, turn string) error {
 	return err
 }
 
-func (a *App) sessionCompacted(tx state.Tx, s *apppb.Session, t *turn) error {
-	r := t.record
+func (a *App) sessionCompacted(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 	e := sessionEvent(s)
 	e.Cause = a.eventURI(r.GetStartedEvent())
-	e.Payload = &apppb.Event_SessionCompacted{SessionCompacted: &apppb.SessionCompacted{Turn: r.GetId(), BeforeTokens: t.beforeTokens, DurationMs: max(0, r.GetEndedMs()-r.GetStartedMs())}}
-	if n := r.GetUsage().GetAfterTokens(); n > 0 {
-		e.GetSessionCompacted().AfterTokens = &n
-	}
+	e.Payload = &apppb.Event_SessionCompacted{SessionCompacted: &apppb.SessionCompacted{Turn: r.GetId(), BeforeTokens: r.BeforeTokens, DurationMs: max(0, r.GetEndedMs()-r.GetStartedMs())}}
 	_, err := emit(tx, e)
 	return err
 }

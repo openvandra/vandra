@@ -33,6 +33,7 @@ func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) e
 	// interrupted, and only turn/started supplies it.
 	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeout)
 	defer cancel()
+	out.Submitted()
 	if err := r.call(startCtx, "thread/compact/start", map[string]any{"threadId": thread}, nil); err != nil {
 		return err
 	}
@@ -40,16 +41,19 @@ func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) e
 	if err != nil {
 		return err
 	}
+	if binder, ok := out.(app.NativeTurnBinder); ok {
+		if err := binder.BindTurn(id); err != nil {
+			if !errors.Is(context.Cause(ctx), app.ErrDetached) {
+				interrupt(r, thread, id)
+			}
+			return err
+		}
+	}
 	// No Applied: compaction does not take the session's permission level.
 	t := &turn{ctx: ctx, r: r, out: out, thread: thread, id: id,
 		text: map[string]*partial{}, changes: map[string]json.RawMessage{}, asks: map[string]context.CancelFunc{}}
 	defer t.stopAsks()
-	ended, err := t.run(msgs, pending...)
-	if !ended {
-		// Leaving early: do not let Codex carry on unwatched.
-		interrupt(r, thread, t.id)
-	}
-	return err
+	return t.follow(msgs, pending...)
 }
 
 // compactionStarted reads the id from the stream: the active turn may

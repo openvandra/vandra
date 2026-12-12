@@ -126,6 +126,7 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 		}
 	}
 	r.Turn = turnName(s.GetId(), record.GetId())
+	r.NativeTurn = record.GetNativeTurn()
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
 	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, startRevision: rev, revision: rev, record: record}, true, nil

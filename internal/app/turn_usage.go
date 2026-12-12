@@ -18,7 +18,6 @@ func (a *App) turnUsage(ctx context.Context, session string, r *apppb.Turn, epoc
 		return nil
 	}
 	sum := &apppb.TurnUsage{}
-	afterCompact := false
 	seen := map[string]struct{}{}
 	for from := r.GetStart(); from < head; {
 		page, err := a.transcripts.readLog(ctx, transcript(session), from, 256, 4<<20)
@@ -31,27 +30,13 @@ func (a *App) turnUsage(ctx context.Context, session string, r *apppb.Turn, epoc
 		}
 		for _, b := range page.Entries {
 			var it apppb.Item
-			if proto.Unmarshal(b, &it) != nil {
-				continue
-			}
-			if r.GetCompaction() && it.GetCompaction() != nil {
-				afterCompact = true
-				sum.AfterTokens = nil
-				continue
-			}
-			if it.GetUsage() == nil {
+			if proto.Unmarshal(b, &it) != nil || it.GetUsage() == nil {
 				continue
 			}
 			if _, ok := seen[it.GetId()]; ok {
 				continue
 			}
 			seen[it.GetId()] = struct{}{}
-			if afterCompact {
-				u := it.GetUsage()
-				if n := u.GetInput() + u.GetCacheRead() + u.GetCacheWrite(); n > 0 {
-					sum.AfterTokens = &n
-				}
-			}
 			// Priced as the turn says, when the transcript was read.
 			countUsage(sum, it.GetUsage(), it.GetUsage().GetPriced())
 		}

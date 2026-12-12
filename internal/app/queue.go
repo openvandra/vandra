@@ -103,8 +103,10 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 	}
-	if _, ok := as[Compactor](a.agent(s.GetAgent())); e.GetCommand().GetCompact() != nil && !ok {
-		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot compact on this Node"}
+	if c := e.GetCommand().GetCompact(); c != nil {
+		if err := compactCapability(s, a.agent(s.GetAgent()), c.GetInstructions()); err != nil {
+			return err
+		}
 	}
 	if err := q.start(e); err != nil {
 		return err
