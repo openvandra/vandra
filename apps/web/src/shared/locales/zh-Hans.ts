@@ -949,6 +949,7 @@ export const zhHans = {
   "model.purposeEmpty": "目前尚无模型。",
   "model.purposesNote": "Agent 生成图像、视频或音频时使用的模型。设置对所有对话生效。",
   "model.conversation": "本对话",
+  "model.discoveryFailed": "无法刷新会话所在节点的 模型。",
   "model.loading": "正在刷新模型…",
   "model.unavailableValue": "{name}，不可用",
   "model.unknownProvider": "未知提供商",

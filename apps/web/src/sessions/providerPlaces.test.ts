@@ -1,3 +1,4 @@
+import type { CommandOutcome } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
 import {
   AgentSchema,
@@ -9,6 +10,7 @@ import {
 import { expect, it, vi } from "vitest";
 import { catalogPresets } from "./providerCatalog.ts";
 import {
+  discoverForPicker,
   modelRefreshRoute,
   ownOffLabel,
   providerPlaces,
@@ -115,4 +117,32 @@ it("asks the selected agent for extension models only after its own refresh is a
     "agent.refresh",
     "agent.discoverModels",
   ]);
+});
+
+it("reports a rejected discovery and lets the picker try again", async () => {
+  const command = vi
+    .fn()
+    .mockResolvedValueOnce({ accepted: false, code: "unavailable" })
+    .mockResolvedValueOnce({ accepted: true });
+  const ask = () =>
+    new Promise<string>((finish) => {
+      discoverForPicker({ command }, "pi", finish);
+    });
+  expect(await ask()).toBe("failed");
+  expect(await ask()).toBe("ready");
+  expect(command).toHaveBeenCalledTimes(2);
+});
+
+it("ignores a late failure from the previous picker opening", async () => {
+  const previous = Promise.withResolvers<CommandOutcome>();
+  const current = Promise.withResolvers<CommandOutcome>();
+  const finished = Promise.withResolvers<void>();
+  const finish = vi.fn(() => finished.resolve());
+  const stop = discoverForPicker({ command: () => previous.promise }, "pi", finish);
+  stop();
+  discoverForPicker({ command: () => current.promise }, "pi", finish);
+  previous.reject(new Error("offline"));
+  current.resolve({ accepted: true });
+  await finished.promise;
+  expect(finish).toHaveBeenCalledExactlyOnceWith("ready");
 });

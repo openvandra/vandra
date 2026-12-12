@@ -98,6 +98,23 @@ export const placeRoute = (place: ProviderPlace, at?: string): Route => {
   return { kind: "providers", selection: place.selection, ...(node ? { node } : {}) };
 };
 
+// A picker can close or switch agents before discovery finishes. The
+// Node may still publish models, but its reply belongs to the old view.
+export function discoverForPicker(
+  client: Pick<Remote, "command">,
+  agent: string,
+  finish: (status: "ready" | "failed") => void,
+) {
+  let live = true;
+  void discoverAgentModels(client, agent).then(
+    () => live && finish("ready"),
+    () => live && finish("failed"),
+  );
+  return () => {
+    live = false;
+  };
+}
+
 // Refresh the normal catalog first so it can update even when starting an
 // extension takes time. Only agents with their own provider list need the
 // picker request here.

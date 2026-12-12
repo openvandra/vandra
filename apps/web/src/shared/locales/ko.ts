@@ -964,6 +964,7 @@ export const ko = {
   "model.purposesNote":
     "에이전트가 이미지, 동영상 또는 오디오를 만들 때 사용하는 모델입니다. 모든 대화에 적용됩니다.",
   "model.conversation": "이 대화",
+  "model.discoveryFailed": "호스트 노드에서 모델을 새로 고치지 못했습니다.",
   "model.loading": "모델 새로고침 중…",
   "model.unavailableValue": "{name}, 사용할 수 없음",
   "model.unknownProvider": "알 수 없는 제공업체",

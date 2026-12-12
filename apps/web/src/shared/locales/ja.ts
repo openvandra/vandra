@@ -976,6 +976,7 @@ export const ja = {
   "model.purposesNote":
     "エージェントが画像、動画、または音声を作成する際に使用するモデルです。すべての会話に適用されます。",
   "model.conversation": "この会話",
+  "model.discoveryFailed": "ホストノードの モデルを更新できませんでした。",
   "model.loading": "モデルを更新中…",
   "model.unavailableValue": "{name} は利用できません",
   "model.unknownProvider": "不明なプロバイダー",

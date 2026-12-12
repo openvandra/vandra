@@ -3,7 +3,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
   AgentState,
-  discoverAgentModels,
   type Model,
   openBridge,
   type Provider,
@@ -62,6 +61,7 @@ import {
 } from "./providers.ts";
 import { navigate } from "./route.ts";
 import { type BridgeMachine, exitProtection, useBridging } from "./useBridging.ts";
+import { useModelDiscovery } from "./useModelDiscovery.ts";
 import { useScopePreview } from "./useScopePreview.tsx";
 
 // A model's id in the picker says its provider too, and in the picker its
@@ -534,14 +534,9 @@ export function ModelPicker({
   const bridgeTold = useRef<{ bridge: Bridge; model: string; runner: string } | undefined>(
     undefined,
   );
-  const discoverClient = bridging?.client;
   const selectedAgent = scopeShown && scopeShown.over === agent?.id ? scopeShown.id : agent?.id;
   const discoveryAgent = preview.agent ?? selectedAgent;
-  useEffect(() => {
-    if (isOpen && discoverClient && discoveryAgent) {
-      void discoverAgentModels(discoverClient, discoveryAgent).catch(() => undefined);
-    }
-  }, [isOpen, discoverClient, discoveryAgent]);
+  const discovery = useModelDiscovery(isOpen ? bridging?.client : undefined, discoveryAgent);
   if (!agent) return null;
   const tell = (part: Told) => {
     const first = Object.keys(told.current).length === 0;
@@ -672,6 +667,9 @@ export function ModelPicker({
   if (groups.length === 0 && !canProvide && !bridging && !agent.ownOff) return null;
 
   const refresh = modelRefreshRoute(bridging ? node : undefined, choosing);
+  const probing = choosing.find(
+    (a) => a.id === discoveryAgent && a.ownProvidersSupported && !a.ownOff,
+  );
   const viaNode = current?.node ?? here;
   const place = placeShown ?? viaNode;
   const inScope = (g: ModelGroup) => !scopes || g.scope === scope.id;
@@ -684,6 +682,13 @@ export function ModelPicker({
       ? { loading: true }
       : {}),
   }));
+  const multi = (places?.length ?? 0) > 1;
+  const onHost = multi ? (preview.host ?? place === here) : true;
+  const host = places?.find((m) => m.id === here);
+  if (host && probing) {
+    if (multi) host.icon = preview.hostIcon(host.icon);
+    if (discovery.loading) host.loading = true;
+  }
   const sectionOpen = sectionsOpen(
     groups.filter((g) => inScope(g) && (!places || g.place === place)),
     agentOf,
@@ -904,6 +909,12 @@ export function ModelPicker({
         {...(canProvide ? { onManage: () => navigate({ kind: "providers" }) } : {})}
         open={isOpen}
         onOpenChange={setOpen}
+        {...(probing && discovery.failed && onHost
+          ? {
+              error: t("model.discoveryFailed"),
+              onRetry: discovery.retry,
+            }
+          : {})}
         labels={
           {
             title: t("model.label"),

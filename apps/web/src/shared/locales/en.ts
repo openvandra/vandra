@@ -963,6 +963,7 @@ export const en = {
   "model.purposesNote":
     "What the agent uses when it makes an image, a video or audio. Set for every conversation.",
   "model.conversation": "This conversation",
+  "model.discoveryFailed": "Could not refresh models on the host Node.",
   "model.loading": "Refreshing models…",
   "model.unavailableValue": "{name}, not available",
   "model.unknownProvider": "Unknown provider",
