@@ -129,7 +129,7 @@ func dialExitRanked(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair,
 			}
 			c, err := keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
 			if err != nil {
-				if quality != nil && ctx.Err() == nil {
+				if quality != nil && ctx.Err() != context.Canceled {
 					quality.record(at, time.Now(), 0)
 				}
 				return nil, err
@@ -141,10 +141,10 @@ func dialExitRanked(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair,
 					_ = c.Close()
 					return nil, err
 				}
-				// Race through a full round trip. Address refresh remains best
-				// effort even if every relay misses the heartbeat deadline.
+				// A handshake alone cannot qualify a path that misses its reply.
 				path.reach, err = quality.probe(ctx, at, cl)
-				if err != nil && connDone(c) {
+				if err != nil {
+					_ = c.Close()
 					return nil, err
 				}
 			}

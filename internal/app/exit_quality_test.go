@@ -16,7 +16,7 @@ func TestExitQuality(t *testing.T) {
 	now := time.Now()
 	for _, spike := range []time.Duration{0, 900 * time.Millisecond} {
 		q := new(exitPool).qualityFor([32]byte{})
-		for i := range 10 {
+		for i := range 20 {
 			rtt := 20 * time.Millisecond
 			if i == 4 {
 				rtt = spike
@@ -94,13 +94,14 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 	}
 	q := pool.qualityFor(old.fp)
 	check := func() bool { return a.checkExitRoute(asking.ctx, old, q, candidate) }
+	drainExitConnections(f)
 	if impair != nil {
 		impair(old.via)
 		// Exercise the production ticker and allow three complete rounds.
 		select {
 		case <-old.conn.Done():
 			t.Fatal("closed while the turn was active")
-		case <-time.After(3*exitHeartbeat + 5*time.Second):
+		case <-time.After(exitHeartbeat + 5*time.Second):
 		}
 	} else {
 		for range 4 {
@@ -112,6 +113,9 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 			}
 		}
 	}
+	if len(drainExitConnections(f)) != 0 {
+		t.Fatal("monitor used a guest slot during an active turn")
+	}
 	close(f.app.agent("gate").(*caller).hold)
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -119,44 +123,123 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 	if text, failed := got.text(); failed || strings.Count(text, "hold") != 1 {
 		t.Fatalf("in-flight answer %q, failed %v", text, failed)
 	}
+	if !check() || len(drainExitConnections(f)) != 0 {
+		t.Fatal("did not allow delivery confirmation to drain")
+	}
 	if impair != nil {
 		select {
 		case <-old.conn.Done():
-		case <-time.After(3 * exitHeartbeat):
+		case <-time.After(5 * exitHeartbeat):
 			t.Fatal("monitor did not replace the impaired route")
 		}
-	} else if check() || !connDone(old.conn) {
-		t.Fatal("did not move the idle connection")
+	} else {
+		pool.mu.Lock()
+		old.idleSince = time.Now().Add(-time.Minute)
+		pool.mu.Unlock()
+		for range 3 {
+			if !check() {
+				break
+			}
+		}
+		if !connDone(old.conn) {
+			t.Fatal("did not move the idle connection")
+		}
+	}
+	// A truncated acknowledgement leaves the old answer cached on the
+	// lender. An identical request would then bypass the engine.
+	var second exitAnswer
+	if err := a.answerBridge(asking.ctx, provider, "", exitTurn("hold"), second.send); err != nil {
+		t.Fatal(err)
+	}
+	if f.app.agent("gate").(*caller).served.Load() != 2 {
+		t.Fatal("lender kept the delivered answer across a switch")
 	}
 	lease, err := a.acquireExit(asking.ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lease.release()
+
 	if !lease.reused || lease.via != candidate {
 		t.Fatal("new lease did not reuse the healthier path")
 	}
 	if _, err := lease.client.Query(asking.ctx, enginesQuery, nil); err != nil {
 		t.Fatal(err)
 	}
+	lease.release()
 	a.closeExitConn(id)
 	fresh, err := a.acquireExit(asking.ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fresh.release()
+	fresh.release()
 	if fresh.via != candidate {
 		t.Fatal("redial forgot recent path quality")
 	}
 	pool.mu.Lock()
 	current := pool.conns[id]
+	current.idleSince = time.Now().Add(-time.Minute)
 	pool.mu.Unlock()
 	if err := asking.srv.Update(asking.ctx, func(tx state.Tx) error { return saveExitDialAddresses(tx, id, nil) }); err != nil {
 		t.Fatal(err)
 	}
+	q = new(exitPool).qualityFor(current.fp)
+	q.record(current.via, time.Now(), time.Second)
 	if a.checkExitRoute(asking.ctx, current, q, old.via) {
 		t.Fatal("monitor continued after dial policy changed")
 	}
 }
 
 func TestExitRelaySwitch(t *testing.T) { testExitRelaySwitch(t, nil) }
+
+func TestExitRelayCompetition(t *testing.T) {
+	relays := []string{"one", "two"}
+	q := new(exitPool).qualityFor([32]byte{})
+	now := time.Now()
+	for _, via := range relays {
+		for range 20 {
+			q.record(via, now, 0)
+		}
+	}
+	if q.preferred(relays, now) != "" {
+		t.Fatal("all paths failed but one received a head start")
+	}
+	for i := range 6 {
+		for range 20 {
+			q.record("one", now, 100*time.Millisecond)
+			q.record("two", now, time.Duration(49+i%2*2)*time.Millisecond)
+		}
+		if q.better(relays, "one", "two", now) {
+			t.Fatal("switched while improvement oscillated around threshold")
+		}
+	}
+}
+
+func TestExitSwapRechecksIdle(t *testing.T) {
+	a := &App{}
+	p := &a.exitPool
+	now := time.Now()
+	old := &exitPoolEntry{id: "a", idleSince: now.Add(-time.Minute), idleUntil: now.Add(time.Minute)}
+	p.conns = map[string]*exitPoolEntry{"a": old}
+	if !p.beginProbe(old) {
+		t.Fatal("could not start idle probe")
+	}
+	defer p.endProbe()
+	if p.beginProbe(old) {
+		t.Fatal("admitted a second background dial")
+	}
+	q := p.qualityFor(old.fp)
+	// A lease arriving while a candidate handshakes takes priority.
+	p.mu.Lock()
+	old.refs++
+	p.mu.Unlock()
+	if a.swapIdleExit(old, nil, q) {
+		t.Fatal("swapped a newly borrowed connection")
+	}
+	p.mu.Lock()
+	delete(p.conns, old.id)
+	old.refs--
+	p.mu.Unlock()
+	if a.swapIdleExit(old, nil, q) {
+		t.Fatal("revived a removed connection")
+	}
+}

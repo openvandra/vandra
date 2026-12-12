@@ -24,6 +24,7 @@ var exitConnIdle = 2 * time.Minute
 // the Exit's per-network guest connection limit.
 type exitPool struct {
 	mu      sync.Mutex
+	probing bool
 	quality map[[32]byte]*exitQuality
 	conns   map[string]*exitPoolEntry
 	dialing map[string]*exitDial
@@ -36,6 +37,7 @@ type exitPoolEntry struct {
 	via         string
 	public      keywire.Key
 	idleUntil   time.Time
+	idleSince   time.Time
 	fp          [32]byte
 	policyFP    [32]byte
 	conn        *keywire.Conn
@@ -480,7 +482,8 @@ func (p *exitPool) releaseEntryLocked(entry *exitPoolEntry) *exitPoolEntry {
 		entry.retired = true
 		return p.markClosedLocked(entry)
 	}
-	entry.idleUntil = time.Now().Add(exitConnIdle)
+	entry.idleSince = time.Now()
+	entry.idleUntil = entry.idleSince.Add(exitConnIdle)
 	p.armIdleLocked(entry)
 	return nil
 }

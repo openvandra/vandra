@@ -24,6 +24,7 @@ type exitQuality struct {
 	samples    map[string][]exitSample
 	challenger string
 	switched   time.Time
+	compared   time.Time
 }
 
 func (p *exitPool) qualityFor(fp [32]byte) *exitQuality {
@@ -81,7 +82,9 @@ func (q *exitQuality) score(via string, now time.Time) (time.Duration, bool) {
 	}
 	slices.Sort(rtts)
 	tail := rtts[(len(rtts)*95-1)/100]
-	return tail + (tail-rtts[(len(rtts)-1)/2])/2 + exitProbeLimit*time.Duration(lost)/time.Duration(n), true
+	// Keep an isolated stall visible even when it falls above p95.
+	jitter := (tail-rtts[(len(rtts)-1)/2])/2 + (rtts[len(rtts)-1]-tail)/4
+	return tail + jitter + exitProbeLimit*time.Duration(lost)/time.Duration(n), true
 }
 
 func (q *exitQuality) best(relays []string, now time.Time) (string, time.Duration) {
@@ -100,6 +103,25 @@ func (q *exitQuality) preferred(relays []string, now time.Time) string {
 	defer q.mu.Unlock()
 	best, _ := q.best(relays, now)
 	return best
+}
+
+// With less latency than the minimum switching margin, no alternate
+// can win. Keep measuring the active link without reserving a guest slot.
+func (q *exitQuality) worthComparing(via string, now time.Time) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	cost, ok := q.score(via, now)
+	if !ok || cost < 50*time.Millisecond || now.Sub(q.switched) < time.Minute {
+		q.challenger = ""
+		return false
+	}
+	// Sample a healthy path's alternatives sparingly. A stalled reply
+	// or an outstanding challenge brings the next check forward.
+	if cost < 150*time.Millisecond && q.challenger == "" && now.Sub(q.compared) < 2*time.Minute {
+		return false
+	}
+	q.compared = now
+	return true
 }
 
 func (q *exitQuality) resetChallenge() {

@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"log/slog"
+	"math/rand/v2"
 	"net/url"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/exit"
 )
 
 func exitRoute(via string) string {
@@ -26,7 +28,7 @@ func (q *exitQuality) probe(ctx context.Context, via string, cl *state.Client) (
 	defer cancel()
 	start := time.Now()
 	b, err := cl.Query(probe, "exit.addresses", nil)
-	if ctx.Err() != nil {
+	if ctx.Err() == context.Canceled {
 		return nil, ctx.Err()
 	}
 	rtt := time.Since(start)
@@ -40,7 +42,8 @@ func (q *exitQuality) probe(ctx context.Context, via string, cl *state.Client) (
 // Probe one alternate at a time so even a long list costs at most one
 // temporary guest slot. Confirm a likely winner on the very next tick.
 func (a *App) monitorExit(ctx context.Context, entry *exitPoolEntry, relays []string, q *exitQuality) {
-	tick := time.NewTicker(exitHeartbeat)
+	// Spread out callers sharing the same lending Node.
+	tick := time.NewTicker(exitHeartbeat + rand.N(2*time.Second))
 	defer tick.Stop()
 
 	next := 0
@@ -68,6 +71,28 @@ func (a *App) monitorExit(ctx context.Context, entry *exitPoolEntry, relays []st
 	}
 }
 
+// A released stream can still have a half-close or stop in flight.
+func (entry *exitPoolEntry) readyToSwitch(now time.Time) bool {
+	return entry.refs == 0 && now.Sub(entry.idleSince) >= exit.GivenWait+time.Second && now.Before(entry.idleUntil)
+}
+
+// Never let multiple Exits on this Node compete for background guest slots.
+func (p *exitPool) beginProbe(entry *exitPoolEntry) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.probing || len(p.dials) > 0 || p.conns[entry.id] != entry || !entry.readyToSwitch(time.Now()) {
+		return false
+	}
+	p.probing = true
+	return true
+}
+
+func (p *exitPool) endProbe() {
+	p.mu.Lock()
+	p.probing = false
+	p.mu.Unlock()
+}
+
 func (a *App) checkExitRoute(ctx context.Context, entry *exitPoolEntry, q *exitQuality, candidate string) bool {
 	p := &a.exitPool
 	p.mu.Lock()
@@ -77,6 +102,13 @@ func (a *App) checkExitRoute(ctx context.Context, entry *exitPoolEntry, q *exitQ
 		return false
 	}
 	_, _ = q.probe(ctx, entry.via, entry.client)
+	if !p.beginProbe(entry) {
+		return true
+	}
+	defer p.endProbe()
+	if !q.worthComparing(entry.via, time.Now()) {
+		return true
+	}
 	// Never reuse a dial exception after a grant, key or policy change.
 	e, addresses, err := a.exitDestination(ctx, entry.id)
 	if err != nil {
@@ -146,10 +178,10 @@ func (a *App) swapIdleExit(old, next *exitPoolEntry, q *exitQuality) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now()
-	if p.conns[old.id] != old || old.closed || old.refs != 0 || a.exitOff.Load() {
+	if p.conns[old.id] != old || old.closed || !old.readyToSwitch(now) || a.exitOff.Load() {
 		return false
 	}
-	if !now.Before(old.idleUntil) || (!old.expires.IsZero() && !now.Before(old.expires)) || connDone(next.conn) {
+	if (!old.expires.IsZero() && !now.Before(old.expires)) || connDone(next.conn) {
 		return false
 	}
 	q.mu.Lock()
@@ -158,6 +190,7 @@ func (a *App) swapIdleExit(old, next *exitPoolEntry, q *exitQuality) bool {
 	q.mu.Unlock()
 	old.retired = true
 	p.markClosedLocked(old)
+	next.idleSince = old.idleSince
 	next.idleUntil = old.idleUntil
 	p.armIdleLocked(next)
 	p.live[next] = struct{}{}
