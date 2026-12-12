@@ -1,0 +1,159 @@
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import type { Session } from "@vandra/app";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import { t } from "../shared/messages.ts";
+import { FlowRunList } from "./FlowRunList.tsx";
+import { type FlowTemplate, loadFlow, maxSteps, saveFlow, validFlow } from "./flow.ts";
+
+export function FlowDialog({
+  client,
+  sessions,
+  openRun,
+  target,
+  reason,
+  start,
+  close,
+}: {
+  client: Remote;
+  sessions: readonly Session[];
+  openRun: (id: string) => void;
+  target: string;
+  reason: string;
+  start: (prompts: string[], pauseBefore: number[]) => Promise<CommandOutcome>;
+  close: () => void;
+}) {
+  const [saved, setSaved] = useState(loadFlow);
+  const [steps, setSteps] = useState(saved?.prompts ?? ["", "", ""]);
+  const [pauseBefore, setPauseBefore] = useState<number[]>(saved?.pauseBefore ?? []);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const valid = validFlow(steps);
+  const unchanged =
+    saved?.prompts.length === steps.length &&
+    steps.every((text, i) => text === saved.prompts[i]) &&
+    saved.pauseBefore.length === pauseBefore.length &&
+    pauseBefore.every((n) => saved.pauseBefore.includes(n));
+  function save(template: FlowTemplate | null) {
+    if (!saveFlow(template)) {
+      setError(t("flow.storage"));
+      return;
+    }
+    setSaved(template);
+    setError("");
+  }
+  async function run() {
+    setPending(true);
+    setError("");
+    try {
+      const outcome = await start(steps, pauseBefore);
+      if (outcome.accepted) close();
+      else setError(outcome.message || outcome.code);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !pending) close();
+      }}
+    >
+      <DialogContent showCloseButton={!pending}>
+        <DialogHeader>
+          <DialogTitle>{t("flow.title")}</DialogTitle>
+          <DialogDescription className="break-words">
+            {t("flow.description", { target })}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-3">
+          <FlowRunList client={client} sessions={sessions} disabled={pending} openRun={openRun} />
+          {steps.map((text, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Only the last step can be added or removed.
+            <Field key={i}>
+              <FieldLabel htmlFor={`flow-${i}`}>{t("flow.step", { n: i + 1 })}</FieldLabel>
+              <Textarea
+                id={`flow-${i}`}
+                disabled={pending}
+                maxLength={65536}
+                value={text}
+                onChange={(e) => setSteps(steps.map((s, j) => (i === j ? e.target.value : s)))}
+              />
+              {i > 0 && (
+                <FieldLabel>
+                  <Checkbox
+                    disabled={pending}
+                    checked={pauseBefore.includes(i + 1)}
+                    onCheckedChange={(checked) =>
+                      setPauseBefore(
+                        checked ? [...pauseBefore, i + 1] : pauseBefore.filter((n) => n !== i + 1),
+                      )
+                    }
+                  />
+                  {t("flow.pause")}
+                </FieldLabel>
+              )}
+            </Field>
+          ))}
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending || steps.length === maxSteps}
+              onClick={() => setSteps([...steps, ""])}
+            >
+              {t("flow.add")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={pending || steps.length === 2}
+              onClick={() => {
+                setSteps(steps.slice(0, -1));
+                setPauseBefore(pauseBefore.filter((n) => n < steps.length));
+              }}
+            >
+              {t("flow.remove")}
+            </Button>
+          </div>
+          {steps.every((text) => text.trim()) && !valid && (
+            <FieldError>{t("flow.limit")}</FieldError>
+          )}
+          {(error || reason) && <FieldError>{error || reason}</FieldError>}
+        </DialogBody>
+        <DialogFooter>
+          {saved && (
+            <Button variant="ghost" disabled={pending} onClick={() => save(null)}>
+              {t("flow.forget")}
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            disabled={pending || !valid || unchanged}
+            onClick={() => save({ prompts: steps, pauseBefore })}
+          >
+            {unchanged ? t("flow.saved") : t("dialog.save")}
+          </Button>
+          <Button disabled={pending || !valid || !!reason} onClick={run}>
+            {t("flow.run")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

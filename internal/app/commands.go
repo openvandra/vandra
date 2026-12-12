@@ -28,6 +28,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
 		"session.createWithFiles":  a.createSessionWithFilesCmd,
+		"session.startFlow":        peerHandler(a.startFlow),
 		"session.send":             a.sendCmd,
 		"node.compactPolicy":       a.compactPolicyCmd,
 		"session.compactPolicy":    a.readCompactPolicy,
@@ -49,7 +50,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.update":           a.updateCmd,
 		"router.save":              peerHandler(a.saveRouter),
 		"queue.remove":             a.unqueueCmd,
-		"queue.edit":               handler(a.editQueued),
+		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
 		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
@@ -700,7 +701,7 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 			return err
 		}
 		q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
-		if err := q.clearStarting(); err != nil {
+		if err := q.clearStarting(""); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")

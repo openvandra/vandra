@@ -32,11 +32,15 @@ func (q *sessionQueue) choose(s *apppb.Session, target *apppb.QueuedMessage) (qu
 	}
 	// Only an owner override can leave a decision on a waiting row.
 	// An urgent promotion records its decision as it removes the row.
-	pinned := len(entries) > 0 && entries[0].DecisionId != ""
+	// A checkpoint blocks the rest of its flow, but unrelated work
+	// and compactions keep their normal priority.
+	paused := nextFlowStep(q.index.Flow).GetPauseBefore()
+	pinned := false
 	before := true
 	for i, m := range entries {
-		if i == 0 {
+		if c.next == nil && !(paused && m.FlowStep) {
 			c.next = m
+			pinned = m.DecisionId != ""
 		}
 		if target != nil && m.Id == target.Id {
 			before = false
@@ -51,7 +55,7 @@ func (q *sessionQueue) choose(s *apppb.Session, target *apppb.QueuedMessage) (qu
 		if before {
 			c.crosses = true
 		}
-		if enabled && (!pinned || i == 0) && priorityOf(m) == "urgent" && !c.urgent {
+		if enabled && (!pinned || m == c.next) && priorityOf(m) == "urgent" && !c.urgent {
 			c.next = m
 			c.urgent = true
 		}

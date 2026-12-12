@@ -28,7 +28,8 @@ type Steerer interface {
 func (a *App) steerable(s *apppb.Session, m *apppb.QueuedMessage) bool {
 	_, ok := as[Steerer](a.agent(s.GetAgent()))
 	running := s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING
-	return ok && running && m.GetCommand() == nil && m.GetWatch() == nil && len(m.GetMessages()) == 0
+	// A scheduled flow prompt must get its own turn and account check.
+	return ok && running && !m.GetFlowStep() && m.GetCommand() == nil && m.GetWatch() == nil && len(m.GetMessages()) == 0
 }
 
 // steer takes m from q, where it is queued or new, for s's running turn.

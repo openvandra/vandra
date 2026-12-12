@@ -1964,6 +1964,21 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "decision": {
+                    "additionalProperties": false,
+                    "description": "When running a paused flow step, include a decision in its prompt.",
+                    "properties": {
+                      "prompt": {
+                        "description": "The queued prompt the person saw. Reject the decision after an edit.",
+                        "type": "string"
+                      },
+                      "text": {
+                        "description": "The person's answer for this run only.",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "id": {
                     "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"

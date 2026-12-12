@@ -5,11 +5,12 @@ import (
 	"google.golang.org/protobuf/proto"
 	"slices"
 
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
+func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) error {
 	if len(m.GetText()) > maxPrompt {
 		return invalid("text must be at most 65536 bytes")
 	}
@@ -27,6 +28,9 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 	}
 	if q == nil {
 		return &state.Rejection{Code: "not_found", Message: "no such queued message"}
+	}
+	if queue.flowEntry(q.Id) && !device(peer) {
+		return forbidden()
 	}
 	if q.GetCommand() != nil {
 		return invalid("a queued command has no text")
@@ -84,6 +88,9 @@ func (a *App) reorderQueue(c state.Call, m *apppb.ReorderQueue) error {
 			return invalid("ids must name every queued message exactly once")
 		}
 		delete(left, id)
+	}
+	if !q.orderedFlow(m.Ids) {
+		return invalid("keep the flow steps in order")
 	}
 	entries, err := q.entries()
 	if err != nil {

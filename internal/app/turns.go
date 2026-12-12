@@ -196,7 +196,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				}
 				return err
 			}
-			if err := queue.clearStarting(); err != nil {
+			if err := queue.clearStarting(turnID(s.GetTurns() + 1)); err != nil {
 				return err
 			}
 			prompt := Prompt{Text: q.GetText()}
@@ -530,7 +530,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		if err := a.turnEnded(tx, s, t.record); err != nil {
+		if err := a.finishTurn(tx, s, t.record); err != nil {
 			return err
 		}
 		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {

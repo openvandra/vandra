@@ -158,6 +158,8 @@ message Session {
   bool exit_swap_warning = 58;
   // prompt_count counts its pending prompts, in the prompts collection.
   uint32 prompt_count = 59;
+  // A prompt flow started this session. Its queue holds the step references.
+  bool prompt_flow = 60;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -321,6 +323,8 @@ message QueueIndex {
   // carries: its turn would run with other settings than that process's.
   // It starts once the work has ended, or the process is stopped.
   bool waiting_for_earlier_work = 10;
+  // Original flow order, kept when its queue entries leave. At most 16.
+  repeated FlowStep flow = 11;
 }
 
 message SentMessage {
@@ -372,6 +376,8 @@ message QueuedMessage {
   TriggerSource trigger_source = 16;
   string decision_id = 17;
   repeated int64 steer_after = 18;
+  // A follow-up prompt that the Node runs automatically in a flow.
+  bool flow_step = 19;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -1910,6 +1916,8 @@ message Unqueue {
   int64 id = 2;
   // run sends it now instead of dropping it.
   bool run = 3;
+  // When running a paused flow step, include a decision in its prompt.
+  FlowDecision decision = 4;
 }
 
 // Command "queue.edit" changes a queued message's text, keeping
@@ -4396,4 +4404,38 @@ message GetCompactPolicy {
 // SessionCapabilities are session settings supported by this Node and plugin.
 message SessionCapabilities {
   bool claude_auto_memory = 1;
+}
+
+// StartFlow runs a person's ordered prompts in one new session.
+message StartFlow {
+  string id = 1;
+  string title = 2;
+  string cwd = 3;
+  string agent = 4;
+  string permission = 5;
+  string provider = 6;
+  string model = 7;
+  string effort = 8;
+  repeated string prompts = 9;
+  // One-based step numbers, starting at 2. Wait for a device to run
+  // the queued prompt instead of starting it automatically.
+  repeated uint32 pause_before = 10;
+}
+
+message FlowDecision {
+  // The queued prompt the person saw. Reject the decision after an edit.
+  string prompt = 1;
+  // The person's answer for this run only.
+  string text = 2;
+}
+
+// A step follows its queue entry to the actual turn, independently of
+// later edits, reordering or other turns. The prompt and reply stay in
+// their original records.
+message FlowStep {
+  int64 entry = 1;
+  string turn = 2;
+  // removed means the entry was dropped before it got a turn.
+  bool removed = 3;
+  bool pause_before = 4;
 }
