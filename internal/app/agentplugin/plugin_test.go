@@ -40,6 +40,8 @@ func TestMain(m *testing.M) {
 				return catalogAgent{testAgent{dir: dir}}, nil
 			case "planning":
 				return planAgent{testAgent{dir: dir}, init.Version}, nil
+			case "compacting":
+				return compactingAgent{readingAgent{testAgent{dir: dir}}}, nil
 			case "reading":
 				return readingAgent{testAgent{dir: dir}}, nil
 			case "linewise":
@@ -101,8 +103,6 @@ func (catalogAgent) ModelCatalog(context.Context) (*apppb.PluginModels, error) {
 
 func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out app.Output) error {
 	switch p.Text {
-	case "bind-turn":
-		return out.(app.NativeTurnBinder).BindTurn("native-summary")
 	case "bridged":
 		if s.Provider == nil || !s.Provider.Bridged {
 			return errors.New("plugin would send telemetry for a bridged turn")
@@ -421,36 +421,6 @@ func TestPlanLimitsRunThroughAPluginThatDeclaresThem(t *testing.T) {
 	got, err := p.PlanLimits(t.Context(), true)
 	if err != nil || len(got) != 1 || got[0].GetLabel() != "1.5.25" || got[0].GetGroup() != "true" {
 		t.Fatalf("plan %v, %v", got, err)
-	}
-}
-
-type turnRecorder struct {
-	recorded
-	turn chan string
-}
-
-func (o *turnRecorder) BindTurn(id string) error {
-	o.turn <- id
-	return nil
-}
-
-func TestTurnBindingSurvivesPluginRoundTrip(t *testing.T) {
-	p := start(t)
-	out := &turnRecorder{turn: make(chan string, 1)}
-	s := app.SessionRef{ID: "s", Native: "thread"}
-	if err := p.Turn(t.Context(), s, app.Prompt{Text: "bind-turn"}, out); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case s.NativeTurn = <-out.turn:
-	default:
-		t.Fatal("no native turn binding")
-	}
-	if err := p.Reattach(t.Context(), s, out); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(out.live, ",") != "again-threadnative-summary" {
-		t.Fatalf("reattach reported %v", out.live)
 	}
 }
 

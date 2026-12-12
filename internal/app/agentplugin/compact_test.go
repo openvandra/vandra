@@ -1,0 +1,105 @@
+package agentplugin
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+type compactingAgent struct{ readingAgent }
+
+func (a compactingAgent) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
+	return a.CompactWithInstructions(ctx, s, out, "")
+}
+
+// The agent accepts the command but learns the native id only after
+// the Node tells it to detach.
+func (compactingAgent) CompactWithInstructions(ctx context.Context, _ app.SessionRef, out app.Output, instructions string) error {
+	if err := out.Live(app.Live{Item: &apppb.Item{Id: instructions}}); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	if !errors.Is(context.Cause(ctx), app.ErrDetached) {
+		return ctx.Err()
+	}
+	if err := out.(app.NativeTurnBinder).BindTurn("native-summary"); err != nil {
+		return err
+	}
+	return context.Cause(ctx)
+}
+
+type turnRecorder struct {
+	recorded
+	started chan string
+	turn    chan string
+}
+
+func (o *turnRecorder) Live(l app.Live) error {
+	o.started <- l.Item.GetId()
+	return nil
+}
+
+func (o *turnRecorder) BindTurn(id string) error {
+	o.turn <- id
+	return nil
+}
+
+func TestDetachBeforeCompactionBindsItsNativeTurn(t *testing.T) {
+	p := startAs(t, "compacting")
+	if !p.Declares(reflect.TypeFor[app.InstructedCompactor]()) {
+		t.Fatal("missing compaction guidance capability")
+	}
+	out := &turnRecorder{started: make(chan string, 1), turn: make(chan string, 1)}
+	s := app.SessionRef{ID: "s", Native: "thread"}
+	ctx, detach := context.WithCancelCause(t.Context())
+	defer detach(nil)
+	done := make(chan error, 1)
+	go func() { done <- p.CompactWithInstructions(ctx, s, out, "keep decisions") }()
+	select {
+	case guidance := <-out.started:
+		if guidance != "keep decisions" {
+			t.Fatalf("guidance: %q", guidance)
+		}
+	case err := <-done:
+		t.Fatalf("ended before detach: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("compaction did not start")
+	}
+	detach(app.ErrDetached)
+	if err := <-done; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach: %v", err)
+	}
+	select {
+	case s.NativeTurn = <-out.turn:
+	default:
+		t.Fatal("detached before binding the native turn")
+	}
+	p.Detach()
+	next := startAs(t, "compacting")
+	replay := &recorded{}
+	if err := next.Reattach(t.Context(), s, replay); err != nil {
+		t.Fatal(err)
+	}
+	if len(replay.live) != 1 || replay.live[0] != "again-threadnative-summary" {
+		t.Fatalf("reattach reported %v", replay.live)
+	}
+}
+
+type compactMeter struct{ lineMeter }
+
+func (compactMeter) Line([]byte) []app.Usage {
+	return []app.Usage{{Compacted: true, At: time.UnixMilli(1234)}}
+}
+func (compactingAgent) Meter() app.Meter { return compactMeter{} }
+
+func TestPluginMeterPreservesCompactionBoundary(t *testing.T) {
+	got := startAs(t, "compacting").Meter().Line([]byte("boundary"))
+	if len(got) != 1 || !got[0].Compacted || got[0].At.UnixMilli() != 1234 {
+		t.Fatalf("usage: %v", got)
+	}
+}

@@ -273,13 +273,15 @@ func TestATurnFollowedAgainLetsGoOfTheLiveLogItTookOver(t *testing.T) {
 	}
 }
 
-type resumableCompact struct{ *compactGate }
+type resumableCompact struct{ *gate }
 
-func (g resumableCompact) Compact(ctx context.Context, s SessionRef, out Output) error {
+func (g resumableCompact) Compact(ctx context.Context, _ SessionRef, out Output) error {
+	g.started <- "compact"
+	<-ctx.Done()
 	if err := out.(NativeTurnBinder).BindTurn("summary-turn"); err != nil {
 		return err
 	}
-	return g.compactGate.Compact(ctx, s, out)
+	return context.Cause(ctx)
 }
 
 func (g resumableCompact) Reattach(ctx context.Context, s SessionRef, out Output) error {
@@ -293,7 +295,7 @@ func (g resumableCompact) Reattach(ctx context.Context, s SessionRef, out Output
 }
 
 func TestCompactionSurvivesNodeRestart(t *testing.T) {
-	f := newFixtureWith(t, func(g *gate) Agent { return resumableCompact{&compactGate{gate: g}} })
+	f := newFixtureWith(t, func(g *gate) Agent { return resumableCompact{g} })
 	create(f)
 	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {

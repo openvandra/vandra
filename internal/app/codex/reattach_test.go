@@ -166,25 +166,35 @@ func (o compactOutput) BindTurn(id string) error {
 }
 
 func TestDetachedCompactionUsesItsNativeTurn(t *testing.T) {
+	t.Run("before turn id", func(t *testing.T) { detachedCompaction(t, true) })
+	t.Run("after turn id", func(t *testing.T) { detachedCompaction(t, false) })
+}
+
+func detachedCompaction(t *testing.T, early bool) {
 	a, s := newServer(t)
 	ref := session
 	ref.Native, ref.Turn = "thr-1", "synthetic-session/1"
+	parent := ctx(t)
+	c, stop := context.WithCancelCause(parent)
+	defer stop(nil)
 	s.compact = func(m message) {
 		s.reply(m, map[string]any{})
+		if early {
+			stop(app.ErrDetached)
+		}
 		s.notify("turn/started", map[string]any{"turn": map[string]any{"id": "summary"}})
 	}
 	out := compactOutput{&recorder{}, make(chan string, 1)}
-	c, stop := context.WithCancelCause(ctx(t))
 	done := make(chan error, 1)
 	go func() { done <- a.Compact(c, ref, out) }()
 	select {
 	case ref.NativeTurn = <-out.boundTurn:
-	case err := <-done:
-		t.Fatalf("compact ended early: %v", err)
-	case <-c.Done():
+	case <-parent.Done():
 		t.Fatal("no turn id")
 	}
-	stop(app.ErrDetached)
+	if !early {
+		stop(app.ErrDetached)
+	}
 	if err := <-done; !errors.Is(err, app.ErrDetached) {
 		t.Fatalf("detach: %v", err)
 	}

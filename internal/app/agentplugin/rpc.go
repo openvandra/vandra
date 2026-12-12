@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -316,7 +317,8 @@ func (m *message) encode() ([]byte, error) {
 
 // call calls method with in, filling out with its result. Cancelling ctx
 // tells the other side to give the call up; the call still waits for its
-// answer, unless ctx ended as the Node detaches.
+// answer, unless ctx ended as the Node detaches. A compaction can still
+// bind its native turn id on the way out, before its reply releases out.
 func (c *conn) call(ctx context.Context, method string, in, out proto.Message) error {
 	params, err := protojson.Marshal(in)
 	if err != nil {
@@ -343,7 +345,17 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 		detached := errors.Is(context.Cause(ctx), app.ErrDetached)
 		c.notify(cancelMethod, &apppb.PluginCancel{Id: id, Detached: detached})
 		if detached {
-			c.forget(id)
+			if method == "compact" {
+				// Allow the agent's bounded start (30s) and durable bind (5s)
+				// to finish. A broken plugin must not hold up shutdown forever.
+				select {
+				case <-ch:
+				case <-time.After(40 * time.Second):
+					c.forget(id)
+				}
+			} else {
+				c.forget(id)
+			}
 			return context.Cause(ctx)
 		}
 		m = <-ch
