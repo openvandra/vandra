@@ -464,6 +464,7 @@ export class AppCommands {
     settings: {
       nativeTerminal?: boolean;
       terminalPrompt?: string;
+      claudeAutoMemory?: string;
       permission?: string;
       provider?: string;
       model?: string;

@@ -40,6 +40,18 @@ func (a *App) actOn(ctx context.Context, node keywire.NodeID, c starter, tool st
 	cl, err := a.Nodes.Client(ctx, node)
 	var got []byte
 	if err == nil {
+		var memory *string
+		switch in := args.(type) {
+		case startArgs:
+			memory = in.ClaudeAutoMemory
+		case updateArgs:
+			memory = in.ClaudeAutoMemory
+		}
+		if memory != nil {
+			if err := requireClaudeMemory(ctx, cl); err != nil {
+				return "", err
+			}
+		}
 		got, err = cl.Query(ctx, actQuery, payload)
 	}
 	var failure *state.Failure

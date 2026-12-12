@@ -2241,7 +2241,7 @@
                     "type": "string"
                   },
                   "copy": {
-                    "description": "copy is the id of a session of this Node to continue from, as a copy, with its agent and directory: agent and cwd are then left empty. Its agent must have made its transcript. A session's agent passes a session's uri, on node, its own to fork its conversation.",
+                    "description": "copy is the id of a session of this Node to continue from, as a copy, with its agent and directory: agent and cwd are then left empty. Its agent must have made its transcript. Copies inherit claude_auto_memory unless explicitly overridden. A session's agent passes a session's uri, on node, its own to fork its conversation.",
                     "type": "string"
                   },
                   "cwd": {

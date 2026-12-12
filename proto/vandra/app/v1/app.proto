@@ -500,6 +500,7 @@ message Agent {
   bool terminal = 28;
   // Retained for existing conversations, unavailable for new work.
   bool new_work_disabled = 29;
+  SessionCapabilities session_capabilities = 30;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with
@@ -1599,7 +1600,8 @@ message CreateSession {
   string provider = 10;
   // copy is the id of a session of this Node to continue from, as a copy,
   // with its agent and directory: agent and cwd are then left empty. Its
-  // agent must have made its transcript. A session's agent passes a
+  // agent must have made its transcript. Copies inherit claude_auto_memory
+  // unless explicitly overridden. A session's agent passes a
   // session's uri, on node, its own to fork its conversation.
   string copy = 11;
   // fork_at, with fork or copy, is the item of the original's transcript
@@ -3544,8 +3546,8 @@ message Shared {
 // Commands, for the levels above: "session.send" (SendMessage, its session
 // forced to the share's), "queue.remove" and "queue.edit" (its own queued
 // messages only, below MANAGE), "turn.cancel" and "request.answer" as the
-// level allows; for MANAGE also "session.update" (without router or
-// dangerous permission), "session.compact", "session.archive" and
+// level allows; for MANAGE also "session.update" (without router,
+// claude_auto_memory or dangerous permission), "session.compact", "session.archive" and
 // "queue.reorder". Guests send the same payloads as Members, authorized
 // via the authenticated peer's share.
 // Queries for MANAGE: "file.find" and "git.changes", confined to the
@@ -4281,4 +4283,9 @@ message CompactPolicy {
 
 message GetCompactPolicy {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+}
+
+// SessionCapabilities are session settings supported by this Node and plugin.
+message SessionCapabilities {
+  bool claude_auto_memory = 1;
 }

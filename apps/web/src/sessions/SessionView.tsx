@@ -274,7 +274,6 @@ export function SessionView({
       provider: session.provider,
       model: session.model,
       effort: session.effort,
-      ...(session.claudeAutoMemory && { claudeAutoMemory: session.claudeAutoMemory }),
     });
     if (!out.accepted) {
       setForkError(out.message);
@@ -713,9 +712,11 @@ export function SessionView({
                   <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" sheetTitle={sessionTitle(session)}>
-                  {session.agent === "claude" && !session.nativeTerminal && (
-                    <ClaudeMemoryMenu value={session.claudeAutoMemory} onChange={setMemory} />
-                  )}
+                  {session.agent === "claude" &&
+                    agent?.sessionCapabilities?.claudeAutoMemory &&
+                    !session.nativeTerminal && (
+                      <ClaudeMemoryMenu value={session.claudeAutoMemory} onChange={setMemory} />
+                    )}
                   <SessionMenuItems
                     session={session}
                     agent={agent}

@@ -36,7 +36,7 @@ func (a *App) chooseClaudeMemory(s *apppb.Session, value *string) error {
 	if value == nil {
 		return nil
 	}
-	if _, ok := as[ClaudeMemory](a.agent(s.GetAgent())); !ok || s.GetAgent() != "claude" || s.GetNativeTerminal() {
+	if !capabilitiesFor(s.GetAgent(), a.agent(s.GetAgent())).GetClaudeAutoMemory() || s.GetNativeTerminal() {
 		return invalid("claude_auto_memory is supported only by Claude Code (claude) chat sessions")
 	}
 	switch *value {

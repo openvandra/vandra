@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 type memoryGate struct{ *gate }
@@ -77,4 +78,67 @@ func TestMCPMemoryChangeLeavesRunningTurnAlone(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	equal(t, f.items(sid), "user:hello", "agent:hi")
+}
+
+func TestClaudeMemoryCopyInheritsUnlessOverridden(t *testing.T) {
+	f := newFixture(t)
+	f.agent.bind = true
+	f.app.offerAgent(f.ctx, Offered{ID: "claude", Name: "Claude", Agent: memoryGate{f.agent}}, "", false)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	f.must("session.create", &apppb.CreateSession{Agent: "claude", Id: sid, Cwd: t.TempDir(), ClaudeAutoMemory: proto.String("off")})
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	f.must("session.create", &apppb.CreateSession{Id: otherSid, Copy: sid})
+	if got := f.session(otherSid).GetClaudeAutoMemory(); got != "off" {
+		t.Fatalf("fork: %q", got)
+	}
+	for fields, want := range map[string]string{"": "off", `,"claude_auto_memory":"default"`: "", `,"claude_auto_memory":"on"`: "on"} {
+		code, out := f.api(loopback, token, "session.create", `{"copy":"`+sid+`"`+fields+`}`)
+		if code != 200 || f.session(out["id"].(string)).GetClaudeAutoMemory() != want {
+			t.Fatalf("copy %s: %d %v", fields, code, out)
+		}
+	}
+}
+
+func TestRemoteClaudeMemoryRequiresPositiveCapability(t *testing.T) {
+	one, two, nodes, _ := newNodeFixtures(t)
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope())
+	c, err := one.app.callerOf(one.ctx, sidA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.approved = true
+	target := two.app.sessionURI(sidB)
+	off := proto.String("off")
+	for tool, in := range map[string]any{
+		"session_create": startArgs{Agent: "claude", ClaudeAutoMemory: off, Cwd: t.TempDir()},
+		"session_update": updateArgs{Session: target, ClaudeAutoMemory: off, Title: proto.String("changed")},
+	} {
+		if _, err := one.app.actOn(one.ctx, nodes.other.ID, c, tool, in); err == nil || !strings.Contains(err.Error(), "did not confirm") {
+			t.Fatalf("%s: %v", tool, err)
+		}
+	}
+	create := `{"node":"two","agent":"claude","cwd":"` + jsonPath(realDir(t.TempDir())) + `","claude_auto_memory":"off"}`
+	for method, body := range map[string]string{"session.create": create, "session.update": `{"session":"` + target + `","title":"changed","claude_auto_memory":"on"}`} {
+		if code, out := one.api(loopback, token, method, body); code == 200 || out["code"] != "unsupported" {
+			t.Fatalf("%s: %d %v", method, code, out)
+		}
+	}
+	if two.session(sidB).GetTitle() != "title b" || len(two.rows(sessions)) != 2 {
+		t.Fatal("unsupported request changed remote sessions")
+	}
+	two.app.offerAgent(two.ctx, Offered{ID: "claude", Name: "Claude", Agent: memoryGate{two.agent}}, "", false)
+	code, out := one.api(loopback, token, "session.create", create)
+	if code != 200 {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	id := out["id"].(string)
+	if two.session(id).GetClaudeAutoMemory() != "off" {
+		t.Fatal("remote create lost off")
+	}
+	if _, err := one.app.actOn(one.ctx, nodes.other.ID, c, "session_update", updateArgs{Session: two.app.sessionURI(id), ClaudeAutoMemory: proto.String("on")}); err != nil || two.session(id).GetClaudeAutoMemory() != "on" {
+		t.Fatalf("remote update: %v", err)
+	}
 }

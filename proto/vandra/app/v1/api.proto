@@ -2687,4 +2687,13 @@ service Vandra {
         "same authorization and wait limit as a local follow."
     };
   }
+
+  rpc SessionCapabilities(.google.protobuf.Empty) returns (.vandra.app.v1.SessionCapabilities) {
+    option (method) = {
+      name: "session.capabilities"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description: "Reports which session settings this Node can apply."
+    };
+  }
 }

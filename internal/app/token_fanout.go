@@ -66,7 +66,7 @@ func (a *App) fanOut(ctx context.Context, t *apppb.Token, m *api.Method, nodes [
 			defer func() { <-slots }()
 			ctx, cancel := context.WithTimeout(ctx, fanOutWait)
 			defer cancel()
-			b, err := a.tokenCallAt(ctx, n, t, m, [16]byte{}, payload)
+			b, err := a.tokenCallAt(ctx, n, t, m, [16]byte{}, payload, false)
 			out[i] = fanAnswer{node: n, answer: b, err: err}
 		})
 	}

@@ -161,7 +161,7 @@ func TestRequestListKeepsInputOnTheReceivingNode(t *testing.T) {
 	// Check the forwarded reply before the receiving Node filters it.
 	_, remote := two.app.self()
 	m, _ := tokenMethod(requestListQuery)
-	wire, err := one.app.tokenCallAt(one.ctx, remote, kept, m, [16]byte{}, nil)
+	wire, err := one.app.tokenCallAt(one.ctx, remote, kept, m, [16]byte{}, nil, false)
 	var list apppb.ListedRequests
 	if err != nil || proto.Unmarshal(wire, &list) != nil || len(list.Requests) != 1 {
 		t.Fatalf("forwarded request.list: %v, %v", err, &list)
