@@ -39,6 +39,10 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 			// Only this Network's own devices approve for the session.
 			return forbidden()
 		}
+		if u.ClaudeAutoMemory != nil {
+			// Auto memory is shared with other sessions in the host project.
+			return forbidden()
+		}
 		if u.Router != nil || u.CompactPriority != nil {
 			// Only this Network's own devices choose routers.
 			return forbidden()
