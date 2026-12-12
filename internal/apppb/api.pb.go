@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xda\xc4\x03\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xbd\xc5\x03\n" +
 	"\x06Vandra\x12\xed\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x04\x01\x02\x03\x05 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.@\x01\x12\x80\x1c\n" +
@@ -444,7 +444,7 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\x10NodeReleaseNotes\x12\x1f.vandra.app.v1.ReadReleaseNotes\x1a\x1b.vandra.app.v1.ReleaseNotes\"J\xc2\xf3\x18F\n" +
 	"\x11node.releaseNotes\x10\x01\x1a\x01\x012,Reads the Markdown for a Vandra release tag.\x12\xa8\x01\n" +
 	"\x0eTranscriptFind\x12\x1d.vandra.app.v1.TranscriptFind\x1a\x1e.vandra.app.v1.TranscriptMatch\"W\xc2\xf3\x18S\n" +
-	"\x0ftranscript.find\x10\x01\x1a\x01\x012;Counts mentions in a conversation and locates one by index.\x1a\xcd/\xc2\xf3\x18C\n" +
+	"\x0ftranscript.find\x10\x01\x1a\x01\x012;Counts mentions in a conversation and locates one by index.\x1a\xb00\xc2\xf3\x18C\n" +
 	"\bsessions\x18\x01\"\x15vandra.app.v1.Session*\x01\x012\x1bThe Node's sessions, by id.\xc2\xf3\x18\xf1\x01\n" +
 	"\x06turns/\x10\x01\x18\x01\"\x12vandra.app.v1.Turn*\x01\x012\xcb\x01A session's turns, in collection turns/<session>, by turn number as 16 hex digits. start_reason identifies the scheduling decision, independent of the sender. Older turns default to START_REASON_UNKNOWN.\xc2\xf3\x18\x89\x01\n" +
 	"\x06queue/\x10\x01\x18\x01\"\x1bvandra.app.v1.QueuedMessage*\x01\x012[The messages waiting in a session's queue, in queue/<session>: row index is its QueueIndex.\xc2\xf3\x18b\n" +
@@ -493,7 +493,8 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\vusage-hours\x18\x01\"\x17vandra.app.v1.HourUsage*\x01\x0121What was used, by hour, agent, project and model.\xc2\xf3\x18c\n" +
 	"\fmodel-calls/\x10\x01\x18\x01\"\x18vandra.app.v1.ModelCalls*\x01\x0122A session's model calls, in model-calls/<session>.\xc2\xf3\x18X\n" +
 	"\aloading\x18\x01\"\x1cvandra.app.v1.TranscriptLoad*\x01\x012*Sessions whose transcripts are being read.\xc2\xf3\x18H\n" +
-	"\tprocesses\x18\x01\"\x1avandra.app.v1.AgentProcess*\x01\x012\x1aSessions' agent processes.\xc2\xf3\x18F\n" +
+	"\tprocesses\x18\x01\"\x1avandra.app.v1.AgentProcess*\x01\x012\x1aSessions' agent processes.\xc2\xf3\x18_\n" +
+	"\tresources\x18\x01\"\x1evandra.app.v1.MachineResources*\x01\x012-Memory, load and free disk space on the Node.\xc2\xf3\x18F\n" +
 	"\abrowser\x18\x01\"\x15vandra.app.v1.Browser*\x01\x012\x1fWhether the Node has a browser.\xc2\xf3\x18T\n" +
 	"\fbrowser-tabs\x18\x01\"\x18vandra.app.v1.BrowserTab*\x01\x012%The pages open in the Node's browser.\xc2\xf3\x18M\n" +
 	"\bprepares\x18\x01\"\x1avandra.app.v1.ShownPrepare*\x01\x012 Shown files the Node is hashing.\xc2\xf3\x18\x90\x01\n" +

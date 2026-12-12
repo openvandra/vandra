@@ -83,7 +83,7 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 	out := map[string]*apppb.AgentProcess{}
 	for s, p := range roots {
 		if u, ok := usage[p.Pid]; ok {
-			row := &apppb.AgentProcess{RssBytes: u.RSS, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes),
+			row := &apppb.AgentProcess{RssBytes: u.RSS, FootprintBytes: u.Footprint, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes),
 				Carries: p.Carries}
 			if p.ProviderKnown {
 				row.Provider = proto.String(p.Provider)
@@ -173,7 +173,9 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
 			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
-			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) || moved(old.GetRssBytes(), p.GetRssBytes()) {
+			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) ||
+			moved(old.GetRssBytes(), p.GetRssBytes()) || (old.FootprintBytes == nil) != (p.FootprintBytes == nil) ||
+			moved(old.GetFootprintBytes(), p.GetFootprintBytes()) {
 			set[s] = p
 		}
 	}

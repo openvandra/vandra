@@ -2920,6 +2920,9 @@ message AgentProcess {
   // still be going on: turns run on it, with its provider, until it is
   // done, when the session's settings apply.
   bool carries = 5;
+  reserved 6; // Formerly waiting.
+  // Present when physical footprint is available for the entire tree.
+  optional uint64 footprint_bytes = 7;
   // TCP listeners the agent attributed to live background commands.
   repeated CommandPort command_ports = 8;
 }
@@ -4533,4 +4536,24 @@ message TranscriptMatch {
   uint32 occurrence = 5;
   // The zero-based position across the conversation.
   uint64 index = 6;
+}
+
+// Collection "resources", row "machine", holds the latest host sample.
+// Missing counters are unavailable on this host.
+message MachineResources {
+  int64 sampled_ms = 1;
+  optional uint64 total_bytes = 2;
+  optional uint64 available_bytes = 3;
+  optional uint64 compressed_bytes = 4;
+  optional uint64 swap_used_bytes = 5;
+  optional double load_one_minute = 6;
+  uint32 cores = 7;
+  optional uint64 disk_free_bytes = 8;
+  repeated MemorySample history = 9;
+}
+
+// The least available memory observed in one minute of the last hour.
+message MemorySample {
+  int64 minute_ms = 1;
+  uint64 available_bytes = 2;
 }

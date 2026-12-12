@@ -26,6 +26,7 @@ import { relative } from "./PastSessions.tsx";
 import { RelayServing } from "./RelayServing.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
+import { ResourceSummary } from "./ResourceSummary.tsx";
 import { updateOffered, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
@@ -70,6 +71,7 @@ export function NodesPage({
         }
         description={<MachineFacts node={node} entry={entry} entryKey={entryKey} ownKey={ownKey} />}
       >
+        {online && <ResourceSummary client={node.client} expanded />}
         {online && <MachineAgents client={node.client} />}
         {online && <LendingSettings client={node.client} />}
         {online && (

@@ -484,6 +484,15 @@ service Vandra {
   };
 
   option (surface) = {
+    name: "resources"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.MachineResources"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Memory, load and free disk space on the Node."
+  };
+
+  option (surface) = {
     name: "browser"
     kind: SURFACE_KIND_COLLECTION
     row: "vandra.app.v1.Browser"

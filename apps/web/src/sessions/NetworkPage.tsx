@@ -11,6 +11,7 @@ import {
   EXITS,
   ExitGrantSchema,
   ExitSchema,
+  RESOURCES,
 } from "@vandra/app";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
@@ -35,6 +36,7 @@ import {
 } from "./network.ts";
 import { RenameDeviceDialog } from "./RenameDeviceDialog.tsx";
 import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
+import { memoryIndicator } from "./ResourceSummary.tsx";
 import { RevokeDeviceDialog } from "./RevokeDeviceDialog.tsx";
 import { type Route, routeHref } from "./route.ts";
 import { ownTemporary } from "./temporary.ts";
@@ -102,6 +104,7 @@ export function NetworkPage({
     CONNECTIONS,
   );
   const clients = useMemo(() => nodes.map((n) => n.client), [nodes]);
+  const resourceRows = useCollections(clients, RESOURCES);
   const exitRows = useCollections(clients, EXITS);
   const grantRows = useCollections(clients, EXIT_GRANTS);
   const statuses = useExitStatuses(clients);
@@ -241,7 +244,16 @@ export function NetworkPage({
                 graph={graph}
                 latency={nodes[0]?.latency}
                 machine={machineName}
-                appName={(key) => appName(key) ?? t("network.noApp")}
+                appName={(key) => {
+                  const index = nodes.findIndex((n) => n.entry.key === key);
+                  const indicator =
+                    nodes[index]?.entry.state === "connected"
+                      ? memoryIndicator(resourceRows[index]?.[0])
+                      : undefined;
+                  return [indicator, appName(key) ?? t("network.noApp")]
+                    .filter(Boolean)
+                    .join(" · ");
+                }}
                 open={(key) => routeHref(machineRoute(key))}
               />
             </AgentAppProjectSection>
