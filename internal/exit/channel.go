@@ -177,7 +177,8 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		if err != nil {
 			return err
 		}
-		if err := answers.add(a, b); err != nil {
+		terminal := ev.GetStop() != nil || ev.GetError() != nil || ev.GetNativeNeeded() != nil
+		if err := answers.add(a, b, terminal); err != nil {
 			return err
 		}
 		whole = ev.GetStop() != nil
@@ -213,9 +214,9 @@ type followedError struct{ error }
 
 func (f followedError) Unwrap() []error { return []error{f.error, errFollowed} }
 
-// givenWait bounds the wait, once all of an answer is sent, for its
+// GivenWait bounds the wait, once all of an answer is sent, for its
 // requester to end its side, which tells it has it all.
-const givenWait = 10 * time.Second
+const GivenWait = 10 * time.Second
 
 // follow sends a's events from from on to ch until a ends, and ends with
 // what a did. The requester sending a message asks it to stop; its link
@@ -244,7 +245,7 @@ func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, 
 				select {
 				case r := <-asked:
 					given = r == nil || errors.Is(r, io.EOF)
-				case <-time.After(givenWait):
+				case <-time.After(GivenWait):
 				}
 			}
 			if !given {
@@ -295,6 +296,17 @@ func (Server) left(answers *Answers, a *answer, sent int, asked error) error {
 		slog.Info("exit answer stopped", "events", sent)
 		answers.leave(a, true, false)
 		return nil
+	}
+	// The borrower closes its write side on the terminal event. That EOF
+	// can beat engine accounting and answers.end, even on a healthy link.
+	if errors.Is(asked, io.EOF) {
+		answers.mu.Lock()
+		delivered := a.terminal != 0 && sent >= a.terminal
+		answers.mu.Unlock()
+		if delivered {
+			answers.leave(a, false, true)
+			return nil
+		}
 	}
 	slog.Info("exit answer kept", "reason", "link_lost", "events", sent)
 	answers.leave(a, false, false)

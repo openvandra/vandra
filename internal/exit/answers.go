@@ -45,11 +45,12 @@ type Answers struct {
 // answer is one answer's events, as its requester is sent them. All its
 // fields but key are guarded by Answers.mu.
 type answer struct {
-	key    [32]byte
-	cancel context.CancelFunc
-	events [][]byte
-	size   int
-	done   bool
+	key      [32]byte
+	cancel   context.CancelFunc
+	events   [][]byte
+	terminal int // one-based position of the event ending the client read
+	size     int
+	done     bool
 	// err is what the turn ended with, as its requester is told it.
 	err error
 	// whole says the answer ended with a stop: it answers the same turn
@@ -117,7 +118,7 @@ func (s *Answers) join(key [32]byte, from int, resume bool) (a *answer, start bo
 }
 
 // add appends an event to a.
-func (s *Answers) add(a *answer, b []byte) error {
+func (s *Answers) add(a *answer, b []byte, terminal bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if a.size+len(b) > maxAnswerBytes {
@@ -129,6 +130,9 @@ func (s *Answers) add(a *answer, b []byte) error {
 		}
 	}
 	a.events = append(a.events, b)
+	if terminal {
+		a.terminal = len(a.events)
+	}
 	a.size += len(b)
 	if !a.gone {
 		s.bytes += len(b)

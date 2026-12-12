@@ -2,6 +2,7 @@ package exit
 
 import (
 	"errors"
+	"io"
 	"testing"
 	"time"
 )
@@ -19,10 +20,10 @@ func TestAnAnswerNoOneFollowsIsStoppedAndForgotten(t *testing.T) {
 	}
 	stopped := make(chan struct{})
 	a.cancel = func() { close(stopped) }
-	if err := s.add(a, []byte("synthetic")); err != nil {
+	if err := s.add(a, []byte("synthetic"), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.add(a, make([]byte, maxAnswerBytes)); !errors.Is(err, errAnswerTooLarge) {
+	if err := s.add(a, make([]byte, maxAnswerBytes), false); !errors.Is(err, errAnswerTooLarge) {
 		t.Fatalf("an answer past its bound: %v", err)
 	}
 	s.leave(a, false, false)
@@ -38,5 +39,31 @@ func TestAnAnswerNoOneFollowsIsStoppedAndForgotten(t *testing.T) {
 	defer s.mu.Unlock()
 	if s.bytes != 0 || len(s.byKey) != 0 {
 		t.Fatalf("kept %d bytes of %d answers", s.bytes, len(s.byKey))
+	}
+}
+
+// The client can finish reading while the engine still accounts for usage.
+func TestExitEarlyHalfClose(t *testing.T) {
+	for _, sent := range []int{1, 2} {
+		var s Answers
+		key := [32]byte{1}
+		a, _, err := s.join(key, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, terminal := range []bool{false, true} {
+			if err := s.add(a, []byte("event"), terminal); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := (Server{}).left(&s, a, sent, io.EOF); err != nil {
+			t.Fatal(err)
+		}
+		s.end(a, nil, true)
+		next, start, err := s.join(key, 0, false)
+		if err != nil || start != (sent == 2) {
+			t.Fatalf("sent %d events, restarted %v: %v", sent, start, err)
+		}
+		s.leave(next, false, true)
 	}
 }
