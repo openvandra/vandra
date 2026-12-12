@@ -102,6 +102,8 @@ export const ko = {
   "scheme.option.system": "시스템",
   "scheme.option.light": "라이트",
   "scheme.option.dark": "다크",
+  "rail.hideLabels": "레이블 숨기기",
+  "rail.showLabels": "레이블 표시",
   "rail.more": "더 보기",
   "enter.sends": "Enter 키로 보내기",
   "quality.title": "화질",

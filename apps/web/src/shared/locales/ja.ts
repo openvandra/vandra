@@ -103,6 +103,8 @@ export const ja = {
   "scheme.option.system": "システム",
   "scheme.option.light": "ライト",
   "scheme.option.dark": "ダーク",
+  "rail.hideLabels": "ラベルを非表示",
+  "rail.showLabels": "ラベルを表示",
   "rail.more": "その他",
   "enter.sends": "Enter キーで送信",
   "quality.title": "画質",

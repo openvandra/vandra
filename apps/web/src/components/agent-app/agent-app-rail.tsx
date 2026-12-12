@@ -57,8 +57,17 @@ const ModeContext = React.createContext<"rail" | "menu">("rail")
  */
 const railItem = cn(
   "touch-target relative size-8 justify-center overflow-visible p-0",
+  "group-data-rail-labels/sidebar-wrapper:w-full group-data-rail-labels/sidebar-wrapper:justify-start group-data-rail-labels/sidebar-wrapper:px-2",
   sidebarRow
 )
+
+function RailLabel({ children }: { children: string }) {
+  return (
+    <span className="hidden truncate group-data-rail-labels/sidebar-wrapper:block">
+      {children}
+    </span>
+  )
+}
 
 /** A button of the rail's column, named by its tooltip. */
 function RailButton({
@@ -83,6 +92,7 @@ function RailButton({
         }
       >
         <HugeiconsIcon icon={icon} strokeWidth={2} />
+        <RailLabel>{label}</RailLabel>
       </TooltipTrigger>
       <TooltipContent side="inline-end">{label}</TooltipContent>
     </Tooltip>
@@ -212,7 +222,7 @@ function AgentAppRail({
     <RailColumn className={className} header={header}>
       <nav
         aria-label={label}
-        className="flex min-h-0 flex-1 flex-col items-center gap-1"
+        className="flex min-h-0 w-full flex-1 flex-col items-center gap-1"
         {...props}
       >
         {children}
@@ -337,7 +347,7 @@ function AgentAppRailBrand({
     <div
       data-slot="agent-app-rail-brand"
       className={cn(
-        "mb-2 flex size-8 shrink-0 items-center justify-center",
+        "mb-2 flex size-8 shrink-0 items-center justify-center group-data-rail-labels/sidebar-wrapper:w-full group-data-rail-labels/sidebar-wrapper:justify-start group-data-rail-labels/sidebar-wrapper:gap-2 group-data-rail-labels/sidebar-wrapper:px-1 group-data-rail-labels/sidebar-wrapper:text-sm group-data-rail-labels/sidebar-wrapper:font-medium",
         className
       )}
       {...props}
@@ -351,6 +361,7 @@ function AgentAppRailBrand({
       >
         {children}
       </div>
+      <RailLabel>{label}</RailLabel>
     </div>
   )
 }
@@ -380,7 +391,7 @@ function AgentAppRailFooter({
   return (
     <div
       data-slot="agent-app-rail-footer"
-      className={cn("mt-auto flex flex-col items-center gap-1", className)}
+      className={cn("mt-auto flex w-full flex-col items-center gap-1", className)}
       {...props}
     >
       {children}
@@ -389,8 +400,8 @@ function AgentAppRailFooter({
 }
 
 /**
- * An area: its icon, its name in a tooltip (under it in a phone's bar,
- * and in the column on a touch screen). A link with `href`, where ⌘, Ctrl or Shift and a click are the
+ * An area: its icon, its name in a tooltip and optionally beside it
+ * (under it in a phone's bar). A link with `href`, where ⌘, Ctrl or Shift and a click are the
  * browser's, e.g. a new tab; `onClick` is for the rest, e.g. to route.
  */
 function AgentAppRailItem({
@@ -476,6 +487,7 @@ function AgentAppRailItem({
         }
       >
         {icon}
+        <RailLabel>{label}</RailLabel>
       </TooltipTrigger>
       <TooltipContent side="inline-end">{label}</TooltipContent>
     </Tooltip>
@@ -502,6 +514,7 @@ export {
   AgentAppRailItem,
   AgentAppRailMenu,
   RailContext,
+  RailLabel,
   railItem,
   sidebarRow,
 }

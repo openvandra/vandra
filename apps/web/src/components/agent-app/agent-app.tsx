@@ -99,6 +99,7 @@ const TABLETOP = "(vertical-viewport-segments: 2)"
  * screen too (its 32px items' targets 44px, unseen).
  */
 const RAIL_WIDTH = 48
+const LABELED_RAIL_WIDTH = 192
 /** The sidebar's width at first; on a touch screen 28px more: rows are larger. */
 const SIDEBAR_WIDTH = 240
 const TOUCH_SIDEBAR_WIDTH = SIDEBAR_WIDTH + 28
@@ -526,6 +527,7 @@ function AgentApp({
   minTouchMainWidth = 432,
   foldForPanel = true,
   railPlacement = "column",
+  railLabels = false,
   shellBar = false,
   onPanelTrigger,
   titlebar: titlebarProp,
@@ -541,6 +543,8 @@ function AgentApp({
   sidebar: React.ReactNode
   /** An `AgentAppRail`: the app's areas, e.g. chat and files. */
   rail?: React.ReactNode
+  /** Show names beside icons in the rail column. */
+  railLabels?: boolean
   /** The sidebar's width at first, in pixels: e.g. the one kept. Default 240, 268 on a touch screen. */
   defaultSidebarWidth?: number
   minSidebarWidth?: number
@@ -638,10 +642,11 @@ function AgentApp({
   const book = useMedia(BOOK) && !phone
   const tabletop = useSegments(useMedia(TABLETOP), "y")
   const rtl = useDirection() === "rtl"
-  const railWidth = RAIL_WIDTH
   // Its width: none known before it is on the page.
   const [area, setArea] = React.useState<number | null>(null)
   const railInSidebar = railPlacement === "sidebar"
+  const labeled = railLabels && !phone && !book && !railInSidebar && !!rail
+  const railWidth = labeled ? LABELED_RAIL_WIDTH : RAIL_WIDTH
   const columnWidth = !railInSidebar && rail ? railWidth : 0
   // On a touch screen with no room for the main area's narrowest beside
   // the sidebar and the rail: a list and its page, the rail kept a
@@ -816,6 +821,7 @@ function AgentApp({
             ref={observed}
             data-slot="agent-app"
             data-phone={phone ? "" : undefined}
+            data-rail-labels={labeled ? "" : undefined}
             data-inset={card ? "" : undefined}
             data-resizing={dragging ? "" : undefined}
             data-titlebar={titlebar ? "" : undefined}
@@ -830,6 +836,7 @@ function AgentApp({
             sheet={sheet}
             style={
               {
+                ...(labeled ? { "--sidebar-width-icon": `${railWidth}px` } : {}),
                 "--sidebar-width": `${pinnedWidth ?? shown.width}px`,
                 ...(pinned && screens
                   ? {

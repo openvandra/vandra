@@ -102,6 +102,8 @@ export const en = {
   "scheme.option.system": "System",
   "scheme.option.light": "Light",
   "scheme.option.dark": "Dark",
+  "rail.hideLabels": "Hide labels",
+  "rail.showLabels": "Show labels",
   "rail.more": "More",
   "enter.sends": "Enter sends",
   "quality.title": "Picture quality",
