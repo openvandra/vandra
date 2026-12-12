@@ -89,15 +89,19 @@ func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app strin
 	if err != nil {
 		return err
 	}
-	aside, err := replace(nextApp, app)
+	// The desktop app watches Vandra.exe as the signal to relaunch.
+	// Publish it only once the new Node is ready to start.
+	aside, err := replaceWindows(nextNode, u.Exe)
 	if err != nil {
 		resume()
 		return err
 	}
-	if _, err := replace(nextNode, u.Exe); err != nil {
-		_ = os.Remove(app)
-		_ = os.Rename(aside, app)
+	if _, err := replaceWindows(nextApp, app); err != nil {
+		back := whenShared(func() error { return os.Rename(aside, u.Exe) })
 		resume()
+		if back != nil {
+			return fmt.Errorf("%w; restoring the Node failed: %w", err, back)
+		}
 		return err
 	}
 	return nil
@@ -111,6 +115,10 @@ func replace(next, exe string) (aside string, err error) {
 	if runtime.GOOS != "windows" {
 		return "", os.Rename(next, exe)
 	}
+	return replaceWindows(next, exe)
+}
+
+func replaceWindows(next, exe string) (aside string, err error) {
 	f, err := os.CreateTemp(filepath.Dir(exe), filepath.Base(exe)+asideMark+"*")
 	if err != nil {
 		return "", err

@@ -3,6 +3,7 @@ package selfupdate
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -125,4 +126,30 @@ func TestInstallWindowsAppRelease(t *testing.T) {
 	}
 	assertFile(t, exe, "new bin/vandra.exe")
 	assertFile(t, app, "new Vandra.exe")
+}
+
+func TestWindowsAppKeepsBothExecutablesOnFailure(t *testing.T) {
+	for _, missing := range []string{"node", "app"} {
+		t.Run(missing, func(t *testing.T) {
+			dir, stage := t.TempDir(), t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			node := writeFile(t, filepath.Join(dir, "bin", "vandra.exe"), "old node")
+			app := writeFile(t, filepath.Join(dir, "Vandra.exe"), "old app")
+			archive := writeFile(t, filepath.Join(stage, "release"), string(zipped(t, windowsApp, windowsAppNode)))
+			resumed := false
+			u := Updater{Exe: node, Ready: func(context.Context) (func(), error) {
+				if err := os.Remove(filepath.Join(stage, missing)); err != nil {
+					t.Fatal(err)
+				}
+				return func() { resumed = true }, nil
+			}}
+			if err := u.installWindowsApp(t.Context(), archive, stage, app); err == nil || !resumed {
+				t.Fatalf("failed update did not resume the running Node: %v", err)
+			}
+			assertFile(t, node, "old node")
+			assertFile(t, app, "old app")
+		})
+	}
 }
