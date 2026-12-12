@@ -72,6 +72,50 @@ result. To confirm interruption after a refusal, retry the affected Node
 with a new ID and `"force":true`. Force can cancel agent installations
 and interrupt turns on every selected Node.
 
+## Claude Code auto memory
+
+Claude Code sessions in the same project share a memory directory. To keep
+one session from automatically using that directory, open **More → Advanced**
+in the conversation and choose **Off**. Other sessions keep their settings.
+
+For Claude Code chat sessions, pass `claude_auto_memory` to `session_create`
+or `session_update` and read it back with `session_list`. A token needs
+control access to change it. Omitting it on update keeps the current value.
+
+| Value     | Effect from the next turn                                          |
+| --------- | ------------------------------------------------------------------ |
+| `default` | Inherit Claude Code settings and environment.                      |
+| `on`      | Enable auto memory and clear the inherited disable flag.           |
+| `off`     | Disable automatic reads and writes, including loading `MEMORY.md`. |
+
+A change leaves the current turn running. On the next turn Vandra resumes
+the conversation with the new setting. Earlier messages remain in context.
+
+### Reading shared instructions with auto memory off
+
+Claude Code has one switch for automatic reads and writes. To keep shared
+instructions available, explicitly import the file in the project's
+`CLAUDE.md`. For example, `@memory/MEMORY.md` works if that file is inside
+the project. For Claude Code's usual directory outside the project, use
+the actual path, such as `@~/.claude/projects/<project>/memory/MEMORY.md`.
+First approve [external imports](https://code.claude.com/docs/en/memory)
+in an interactive Claude Code terminal in that project. Noninteractive
+sessions silently skip unapproved external imports. Project instructions
+apply to all sessions that load them. Vandra leaves these files alone.
+
+**Off still allows explicit file operations.** A permitted tool can write
+to the memory directory. Use filesystem permissions if writes must be blocked.
+
+### Verified behavior
+
+With Claude Code 2.1.327 and a local fake model, a unique marker from
+`MEMORY.md` appeared in the initial request with default settings and with
+`on`. It was absent with `autoMemoryEnabled: false`, with
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, and with both together. Vandra sets
+both for `off`. Run `scripts/test-claude.sh` for the isolated Docker test
+with Claude Code 2.1.318. It checks the model requests, directory contents,
+project imports and an explicit write using a temporary home.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at

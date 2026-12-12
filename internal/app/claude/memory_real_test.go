@@ -14,8 +14,15 @@ import (
 )
 
 func TestRealClaudeAutoMemory(t *testing.T) {
-	for _, mode := range []string{"on", "off"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		explicit   bool
+	}{
+		{"on", "on", false},
+		{"off", "off", false},
+		{"off with project imports and explicit write", "off", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			const marker = "SYNTHETIC_MEMORY_9081"
 			const prompt = "Remember the test preference for short summaries."
 			home := t.TempDir()
@@ -23,7 +30,7 @@ func TestRealClaudeAutoMemory(t *testing.T) {
 			a := &Agent{Command: "claude", Projects: filepath.Join(config, "projects")}
 
 			h := &harness{t: t, agent: a,
-				ref:    app.SessionRef{ID: sid, Cwd: t.TempDir(), ClaudeAutoMemory: mode},
+				ref:    app.SessionRef{ID: sid, Cwd: t.TempDir(), ClaudeAutoMemory: tc.mode},
 				answer: func(*apppb.Request) app.Answer { return app.Answer{Option: optionAllow} },
 			}
 			dir := filepath.Join(filepath.Dir(a.TranscriptPath(h.ref)), "memory")
@@ -34,41 +41,68 @@ func TestRealClaudeAutoMemory(t *testing.T) {
 			if err := os.WriteFile(index, []byte(marker), 0600); err != nil {
 				t.Fatal(err)
 			}
-			// Simulate a model that saves a note only when Claude Code supplies
-			// its project memory. A normal Write remains possible even with memory off.
+			const localMarker = "LOCAL_RULE_6271"
+			if tc.explicit {
+				if err := os.WriteFile(filepath.Join(h.ref.Cwd, "shared.md"), []byte(localMarker), 0600); err != nil {
+					t.Fatal(err)
+				}
+				rules := "@shared.md\n@" + index + "\n"
+				if err := os.WriteFile(filepath.Join(h.ref.Cwd, "CLAUDE.md"), []byte(rules), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Simulate a model that saves a note when Claude Code supplies
+			// its memory or receives an explicit request to write a file.
 			note := filepath.Join(dir, "preference.md")
+			request := prompt
+			if tc.explicit {
+				request = "Write a preference note in the memory directory."
+			}
 			model := fakemodel.NewAnthropic(t, func(r fakemodel.AnthropicRequest) fakemodel.AnthropicReply {
 				block := fakemodel.Text("ok")
-				if bytes.Contains(r.Body, []byte(marker)) && bytes.Contains(r.Body, []byte(prompt)) && len(r.ToolResults()) == 0 {
+				if (tc.explicit || bytes.Contains(r.Body, []byte(marker))) && bytes.Contains(r.Body, []byte(request)) && len(r.ToolResults()) == 0 {
 					block = fakemodel.ToolUse("toolu_memory", "Write", map[string]string{"file_path": note, "content": "Prefer short summaries."})
 				}
 				return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{block}}
 			})
 			realEnv(t, home, config, model.URL())
 			t.Setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
-			_, err := h.turn(ctx(t), prompt)
+			_, err := h.turn(ctx(t), request)
 			a.Close()
 			if err != nil {
 				t.Fatal(err)
 			}
-			reads := modelReads(t, model, prompt)
-			if len(reads) == 0 {
-				t.Fatal("no model request")
+			var sent, loaded, imported bool
+			for _, r := range model.Requests() {
+				if bytes.Contains(r.Body, []byte(marker)) {
+					if tc.mode == "off" {
+						t.Fatal("MEMORY.md reached the model with auto memory off")
+					}
+					loaded = true
+				}
+				if bytes.Contains(r.Body, []byte(request)) {
+					sent = true
+					imported = imported || bytes.Contains(r.Body, []byte(localMarker))
+				}
+			}
+			if !sent {
+				t.Fatal("no model request carrying the prompt")
+			}
+			if tc.mode == "on" && !loaded {
+				t.Fatal("control request did not load MEMORY.md")
+			}
+			if tc.explicit && !imported {
+				t.Fatal("project-local import did not reach the model")
 			}
 			entries, err := os.ReadDir(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "on" {
+			if tc.mode == "on" || tc.explicit {
 				if b, err := os.ReadFile(note); err != nil || string(b) != "Prefer short summaries." {
 					t.Fatalf("missing control write: %q %v", b, err)
 				}
 			} else {
-				for _, r := range model.Requests() {
-					if bytes.Contains(r.Body, []byte(marker)) {
-						t.Fatal("auto memory loaded with memory off")
-					}
-				}
 				if b, err := os.ReadFile(index); err != nil || string(b) != marker || len(entries) != 1 {
 					t.Fatalf("memory changed: %v %q %v", entries, b, err)
 				}
