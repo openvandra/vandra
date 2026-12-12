@@ -4,13 +4,17 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // createNoWindow keeps a console program the app starts from opening a
@@ -96,6 +100,9 @@ func (n *node) spawn() {
 		go n.onFailure(err.Error())
 		return
 	}
+	if err := guardSetup(cmd.Process, `Local\Vandra.BundledNode`); err != nil {
+		slog.Warn("could not mark the bundled Node as running for Setup", "error", err)
+	}
 	done := make(chan struct{})
 	n.cmd, n.tether, n.done = cmd, tether, done
 	started := time.Now()
@@ -110,6 +117,24 @@ func (n *node) spawn() {
 	if !n.linked {
 		go n.waitForLink(cmd)
 	}
+}
+
+// Setup checks this mutex after the tray app has quit. Give only the
+// bundled Node a non-inheritable handle: its agents may outlive it.
+func guardSetup(child *os.Process, name string) error {
+	guard, err := windows.CreateMutex(nil, false, utf16(name))
+	if err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return err
+	}
+	defer windows.CloseHandle(guard)
+	var copied windows.Handle
+	var copyErr error
+	if err := child.WithHandle(func(h uintptr) {
+		copyErr = windows.DuplicateHandle(windows.CurrentProcess(), guard, windows.Handle(h), &copied, windows.SYNCHRONIZE, false, 0)
+	}); err != nil {
+		return err
+	}
+	return copyErr
 }
 
 func (n *node) ended(cmd *exec.Cmd, ran time.Duration) {

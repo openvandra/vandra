@@ -62,6 +62,24 @@ Section
   acquired:
     StrCpy $appMutex $0
 
+  ; The tray app can leave before its Node finishes shutting down.
+  ; Probe the child while the app mutex prevents another launch.
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Vandra.BundledNode") p .r0 ?e'
+  Pop $1
+  StrCmp $0 0 checkNodeError
+  System::Call 'kernel32::CloseHandle(p r0)'
+  StrCpy $0 $appMutex
+  System::Call 'kernel32::CloseHandle(p r0)'
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Vandra's Node is still shutting down. Retry after it stops." /SD IDCANCEL IDRETRY retry
+  SetErrorLevel 1
+  Abort
+  checkNodeError:
+    StrCmp $1 ${ERROR_FILE_NOT_FOUND} installing
+    StrCpy $0 $appMutex
+    System::Call 'kernel32::CloseHandle(p r0)'
+    Goto unavailable
+  installing:
+
   Delete "$INSTDIR\Vandra.exe.old"
   Delete "$INSTDIR\bin\vandra.exe.old"
   IfFileExists "$INSTDIR\Vandra.exe" 0 +2
