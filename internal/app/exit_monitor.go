@@ -1,0 +1,167 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+	"net/url"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+)
+
+func exitRoute(via string) string {
+	if via == "" {
+		return "direct"
+	}
+	u, err := url.Parse(via)
+	if err != nil {
+		return "relay"
+	}
+	return u.Host
+}
+
+func (q *exitQuality) probe(ctx context.Context, via string, cl *state.Client) ([]byte, error) {
+	probe, cancel := context.WithTimeout(ctx, exitProbeLimit)
+	defer cancel()
+	start := time.Now()
+	b, err := cl.Query(probe, "exit.addresses", nil)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	rtt := time.Since(start)
+	if err != nil {
+		rtt = 0
+	}
+	q.record(via, time.Now(), rtt)
+	return b, err
+}
+
+// Probe one alternate at a time so even a long list costs at most one
+// temporary guest slot. Confirm a likely winner on the very next tick.
+func (a *App) monitorExit(ctx context.Context, entry *exitPoolEntry, relays []string, q *exitQuality) {
+	tick := time.NewTicker(exitHeartbeat)
+	defer tick.Stop()
+
+	next := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		q.mu.Lock()
+		candidate := q.challenger
+		q.mu.Unlock()
+		if candidate == "" || candidate == entry.via {
+			for {
+				candidate = relays[next]
+				next = (next + 1) % len(relays)
+				if candidate != entry.via {
+					break
+				}
+			}
+		}
+		if !a.checkExitRoute(ctx, entry, q, candidate) {
+			return
+		}
+	}
+}
+
+func (a *App) checkExitRoute(ctx context.Context, entry *exitPoolEntry, q *exitQuality, candidate string) bool {
+	p := &a.exitPool
+	p.mu.Lock()
+	current := p.conns[entry.id] == entry && !entry.closed && !a.exitOff.Load()
+	p.mu.Unlock()
+	if !current || (!entry.expires.IsZero() && !time.Now().Before(entry.expires)) {
+		return false
+	}
+	_, _ = q.probe(ctx, entry.via, entry.client)
+	// Never reuse a dial exception after a grant, key or policy change.
+	e, addresses, err := a.exitDestination(ctx, entry.id)
+	if err != nil {
+		return true
+	}
+	if e.Removed || e.Host == nil {
+		return false
+	}
+	kp, err := a.exitKey(entry.id)
+	if err != nil {
+		return false
+	}
+	allowed, err := parseExitDialAddresses(addresses)
+	if err != nil {
+		return false
+	}
+	fp, _ := exitDialFingerprints(e, kp, allowed)
+	if fp != entry.fp {
+		return false
+	}
+	public, err := exitDialContext(ctx, addresses)
+	if err != nil {
+		return false
+	}
+	dial, cancel := context.WithTimeout(public, 10*time.Second)
+	c, err := keywire.DialAnonymousRelay(dial, "vandra", candidate, keywire.NetworkID(e.Host.Network), keywire.Key(e.Host.HostKey), kp, e.Share, nil, Domain)
+	cancel()
+	if err != nil {
+		if ctx.Err() == nil {
+			q.record(candidate, time.Now(), 0)
+		}
+		q.resetChallenge()
+		return true
+	}
+	go refuseExitQueries(c)
+	cl, err := state.NewClient(c, state.ClientOptions{})
+	if err == nil {
+		_, err = q.probe(ctx, candidate, cl)
+	}
+	if err != nil {
+		_ = c.Close()
+		q.resetChallenge()
+		return true
+	}
+	if !q.better(e.Host.Relays, entry.via, candidate, time.Now()) {
+		_ = c.Close()
+		return true
+	}
+	replacement := &exitPoolEntry{
+		id: entry.id, fp: entry.fp, policyFP: entry.policyFP,
+		public: kp.Public, via: candidate, conn: c, client: cl, expires: entry.expires,
+	}
+	refresh, stop := context.WithCancel(context.Background())
+	replacement.stopRefresh = stop
+	if !a.swapIdleExit(entry, replacement, q) {
+		replacement.closeNow()
+		return true
+	}
+	entry.closeNow()
+	slog.Info("exit relay changed", "exit", entry.id, "from", exitRoute(entry.via), "to", exitRoute(candidate))
+	a.watchExit(refresh, replacement, e, q)
+	return false
+}
+
+func (a *App) swapIdleExit(old, next *exitPoolEntry, q *exitQuality) bool {
+	p := &a.exitPool
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now()
+	if p.conns[old.id] != old || old.closed || old.refs != 0 || a.exitOff.Load() {
+		return false
+	}
+	if !now.Before(old.idleUntil) || (!old.expires.IsZero() && !now.Before(old.expires)) || connDone(next.conn) {
+		return false
+	}
+	q.mu.Lock()
+	q.switched = now
+	q.challenger = ""
+	q.mu.Unlock()
+	old.retired = true
+	p.markClosedLocked(old)
+	next.idleUntil = old.idleUntil
+	p.armIdleLocked(next)
+	p.live[next] = struct{}{}
+	p.conns[next.id] = next
+	a.noteExitVia(next.id, next.via)
+	return true
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,11 +56,21 @@ func dialExit(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token
 // dialExitVia dials as dialExit does, and says which relay the connection
 // goes through; empty when it goes direct.
 func dialExitVia(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey, addresses []string) (*keywire.Conn, string, error) {
+	c, path, err := dialExitRanked(ctx, o, kp, token, inviteKey, addresses, nil)
+	return c, path.via, err
+}
+
+type exitPath struct {
+	via   string
+	reach []byte
+}
+
+func dialExitRanked(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, token []byte, inviteKey ed25519.PrivateKey, addresses []string, quality *exitQuality) (*keywire.Conn, exitPath, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	public, err := exitDialContext(ctx, addresses)
 	if err != nil {
-		return nil, "", err
+		return nil, exitPath{}, err
 	}
 	// A proved LAN path races the advertised paths without inheriting their
 	// public-destination restriction; its own proof and caller policy still apply.
@@ -97,23 +108,58 @@ func dialExitVia(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair, to
 	}
 	// through is the relay each connection made through one went through.
 	var through sync.Map
-	for _, at := range o.Relays {
+	relaysByRank := slices.Clone(o.Relays)
+	preferred := ""
+	if quality != nil {
+		preferred = quality.preferred(o.Relays, time.Now())
+		if i := slices.Index(relaysByRank, preferred); i > 0 {
+			relaysByRank[0], relaysByRank[i] = relaysByRank[i], relaysByRank[0]
+		}
+	}
+	for _, at := range relaysByRank {
 		relays = append(relays, func(ctx context.Context) (*keywire.Conn, error) {
-			c, err := keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
-			if err == nil {
-				through.Store(c, at)
+			// Give recent measurements a bounded head start. Direct paths
+			// still race immediately and a stale preference cannot block fallback.
+			if preferred != "" && at != preferred {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(750 * time.Millisecond):
+				}
 			}
-			return c, err
+			c, err := keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
+			if err != nil {
+				if quality != nil && ctx.Err() == nil {
+					quality.record(at, time.Now(), 0)
+				}
+				return nil, err
+			}
+			path := exitPath{via: at}
+			if quality != nil {
+				cl, err := state.NewClient(c, state.ClientOptions{})
+				if err != nil {
+					_ = c.Close()
+					return nil, err
+				}
+				// Race through a full round trip. Address refresh remains best
+				// effort even if every relay misses the heartbeat deadline.
+				path.reach, err = quality.probe(ctx, at, cl)
+				if err != nil && connDone(c) {
+					return nil, err
+				}
+			}
+			through.Store(c, path)
+			return c, nil
 		})
 	}
 	c, err := raceExit(public, endpoints, relays)
 	if err != nil {
-		return c, "", err
+		return c, exitPath{}, err
 	}
 	go refuseExitQueries(c)
 	via, _ := through.Load(c)
-	relay, _ := via.(string)
-	return c, relay, nil
+	path, _ := via.(exitPath)
+	return c, path, nil
 }
 
 func (a *App) exitKeyPath(id string) string { return filepath.Join(a.Secrets, "exits", id) }

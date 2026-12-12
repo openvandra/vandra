@@ -17,7 +17,13 @@ func (a *App) refreshExitAddresses(ctx context.Context, cl *state.Client, connec
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	b, err := cl.Query(ctx, "exit.addresses", nil)
-	if err != nil || len(b) > 64<<10 {
+	if err == nil {
+		a.applyExitAddresses(ctx, connected, b)
+	}
+}
+
+func (a *App) applyExitAddresses(ctx context.Context, connected *apppb.Exit, b []byte) {
+	if len(b) > 64<<10 {
 		return
 	}
 	var reach exit.Addresses

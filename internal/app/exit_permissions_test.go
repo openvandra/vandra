@@ -47,6 +47,11 @@ type exitFixture struct {
 
 func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	t.Helper()
+	return exitHostWithRelays(t, nil, entries...)
+}
+
+func exitHostWithRelays(t *testing.T, extra []string, entries ...*apppb.ExitEntry) *exitFixture {
+	t.Helper()
 	f, _ := newMessagingFixture(t, withBridges(t))
 	f.app.mu.Lock()
 	f.app.models["gate"] = []*apppb.Model{{Id: "synthetic-model", Name: "Synthetic Model"}, {Id: "claude-x", Name: "Synthetic Messages Model"}}
@@ -120,7 +125,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	relayServer := httptest.NewServer(r)
 	relayURL := "ws" + strings.TrimPrefix(relayServer.URL, "http")
 	t.Cleanup(func() { _ = r.Close(); relayServer.Close() })
-	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: pair.network, Keypair: pair.k1, Signer: pair.s1, Roster: pair.roster, Relays: func() []string { return []string{relayURL} }, Guests: host, AnonymousGuestsOnly: true, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{ext}})
+	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: pair.network, Keypair: pair.k1, Signer: pair.s1, Roster: pair.roster, Relays: func() []string { return append([]string{relayURL}, extra...) }, Guests: host, AnonymousGuestsOnly: true, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{ext}})
 	if err != nil {
 		t.Fatal(err)
 	}
