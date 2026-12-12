@@ -62,6 +62,7 @@ import {
 } from "./providers.ts";
 import { navigate } from "./route.ts";
 import { type BridgeMachine, exitProtection, useBridging } from "./useBridging.ts";
+import { useScopePreview } from "./useScopePreview.tsx";
 
 // A model's id in the picker says its provider too, and in the picker its
 // agent.
@@ -493,6 +494,7 @@ export function ModelPicker({
   const [opened, setOpened] = useState(false);
   const isOpen = open ?? opened;
   const protectionNow = useNow(isOpen);
+  const preview = useScopePreview(isOpen);
   // The machine shown and the sections folded or opened by hand, while
   // the picker stays open.
   const [placeShown, setPlaceShown] = useState<string>();
@@ -533,7 +535,8 @@ export function ModelPicker({
     undefined,
   );
   const discoverClient = bridging?.client;
-  const discoveryAgent = scopeShown && scopeShown.over === agent?.id ? scopeShown.id : agent?.id;
+  const selectedAgent = scopeShown && scopeShown.over === agent?.id ? scopeShown.id : agent?.id;
+  const discoveryAgent = preview.agent ?? selectedAgent;
   useEffect(() => {
     if (isOpen && discoverClient && discoveryAgent) {
       void discoverAgentModels(discoverClient, discoveryAgent).catch(() => undefined);
@@ -835,7 +838,7 @@ export function ModelPicker({
               scopes: choosing.map((a) => ({
                 id: a.id,
                 label: a.name || a.id,
-                icon: agentIcon(a.id),
+                icon: preview.icon(a.id),
               })),
               scope: scope.id,
               ...(machineOf(here)
