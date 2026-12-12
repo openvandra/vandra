@@ -56,6 +56,10 @@ func exchangeBridge(ctx context.Context, c *state.Client, redial func(context.Co
 	if err != nil {
 		return err
 	}
+	b, err := proto.Marshal(turn)
+	if err != nil {
+		return err
+	}
 	ch, err := openAnswer(ctx, c, bridgeChannel, head)
 	if err != nil {
 		var failure *state.Failure
@@ -66,11 +70,11 @@ func exchangeBridge(ctx context.Context, c *state.Client, redial func(context.Co
 		slog.Info("bridge link failed", linkAttrs(ctx, "open", 0, time.Since(began), err)...)
 		return fail(err)
 	}
-	return exchangeBridgeChannel(ctx, ch, redial, open, turn, began, send, fail)
+	return exchangeBridgeChannel(ctx, ch, redial, open, b, began, send, fail, nil)
 }
 
 func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(context.Context) (*state.Client, func(), error),
-	open *apppb.EngineOpen, turn *apppb.BridgeTurn, began time.Time, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+	open *apppb.EngineOpen, b []byte, began time.Time, send func(*apppb.BridgeEvent) error, fail func(error) error, sent func()) error {
 	events := 0
 	// broke logs where the exchange with the answering Node broke, before
 	// fail tells the agent: the link, not the engine, as the agent sees
@@ -90,13 +94,12 @@ func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(co
 			close()
 		}
 	}()
-	b, err := proto.Marshal(turn)
-	if err != nil {
-		return err
-	}
 	if err := bridge.WriteChunked(ctx, ch, b); err != nil {
 		stop = false
 		return broke("send", err)
+	}
+	if sent != nil {
+		sent()
 	}
 	lost, err := answerOn(ctx, ch, &events, send)
 	if lost != nil && redial != nil && events > 0 && ctx.Err() == nil && !remoteFailure(lost) {
@@ -110,6 +113,9 @@ func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(co
 			}
 			_ = ch.Close()
 			ch = again
+			if sent != nil {
+				sent()
+			}
 			closers = append(closers, closeConn)
 			slog.Info("bridge answer resumed", "events", events)
 			lost, err = answerOn(ctx, ch, &events, send)

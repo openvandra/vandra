@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
+	lending "github.com/Bowl42/vandra/internal/exit"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -55,6 +57,13 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 	if err != nil {
 		return false, err
 	}
+	body, err := proto.Marshal(turn)
+	if err != nil {
+		return false, err
+	}
+	var request string
+	var last *exitLease
+	var firstEvent bool
 	var usage *apppb.BridgeUsage
 	defer func() { a.recordExitUsage(exit, usage) }()
 	sent := false
@@ -70,7 +79,6 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		}
 		return send(event)
 	}
-	var last *exitLease
 	onFail := func(err error) error {
 		var failure *state.Failure
 		refused := errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused")
@@ -124,6 +132,13 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 			}
 			return false, send(exitOffline(err))
 		}
+		key, keyErr := lending.AnswerKey(lease.public, open, body)
+		if keyErr != nil {
+			lease.release()
+			return false, keyErr
+		}
+		request = hex.EncodeToString(key[:12])
+		slog.Info("exit request opening", "request", request, "exit", exit, "via", exitRoute(lease.via), "reused", lease.reused, "acquire_ms", time.Since(began).Milliseconds())
 		ch, err = openAnswer(ctx, lease.client, bridgeChannel, head)
 		if err == nil {
 			break
@@ -154,7 +169,21 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		last = next
 		return next.client, next.release, nil
 	}
-	err = exchangeBridgeChannel(ctx, ch, redial, open, turn, began, counted, onFail)
+	sentTurn := func() {
+		firstEvent = true
+		slog.Info("exit request sent", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
+	}
+	received := func(ev *apppb.BridgeEvent) error {
+		if firstEvent {
+			firstEvent = false
+			slog.Info("exit first event received", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
+		}
+		if bridgeEnded(ev) {
+			slog.Info("exit answer received", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
+		}
+		return counted(ev)
+	}
+	err = exchangeBridgeChannel(ctx, ch, redial, open, body, began, received, onFail, sentTurn)
 	return again && err == nil, err
 }
 

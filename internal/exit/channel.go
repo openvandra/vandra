@@ -2,6 +2,7 @@ package exit
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -100,9 +101,12 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if answers == nil {
 		answers = &Answers{}
 	}
-	key, err := answerKey(peer, open, b)
+	key, err := AnswerKey(peer.Key, open, b)
 	if err != nil {
 		return err
+	}
+	if peer.Role == keywire.RoleGuest {
+		slog.Info("exit request received", "request", hex.EncodeToString(key[:12]), "read_ms", time.Since(began).Milliseconds(), "resume", resume)
 	}
 	from := int(open.GetResumeFrom())
 	if !resume {
@@ -124,7 +128,7 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 		slog.Info("exit answer followed again", "from", from, "resume", resume)
 	}
 	record = nil
-	return h.follow(ctx, ch, answers, a, from)
+	return h.follow(ctx, ch, answers, a, from, peer.Role == keywire.RoleGuest)
 }
 
 // errFollowed marks a turn's failure told by its run, not again by each
@@ -216,7 +220,7 @@ const givenWait = 10 * time.Second
 // follow sends a's events from from on to ch until a ends, and ends with
 // what a did. The requester sending a message asks it to stop; its link
 // dropping, or its side ending before a does, leaves a running, kept.
-func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, a *answer, from int) error {
+func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, a *answer, from int, guest bool) error {
 	asked := make(chan error, 1)
 	go func() { asked <- requesterLeft(ctx, ch) }()
 	sent := from
@@ -226,9 +230,15 @@ func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, 
 			if werr := bridge.WriteChunked(ctx, ch, b); werr != nil {
 				return h.left(answers, a, sent, <-asked)
 			}
+			if guest && sent == from {
+				slog.Info("exit first event sent", "request", hex.EncodeToString(a.key[:12]), "from", from)
+			}
 			sent++
 		}
 		if done {
+			if guest {
+				slog.Info("exit answer sent", "request", hex.EncodeToString(a.key[:12]), "events", sent)
+			}
 			given := err != nil
 			if !given {
 				select {

@@ -62,9 +62,9 @@ type answer struct {
 	gone      bool
 }
 
-// answerKey names the answer to turn, as peer opened it: the same turn
+// AnswerKey names the answer to turn, as peer opened it: the same turn
 // asked again by the same requester is the same answer.
-func answerKey(peer keywire.Peer, open *apppb.EngineOpen, turn []byte) ([32]byte, error) {
+func AnswerKey(peer keywire.Key, open *apppb.EngineOpen, turn []byte) ([32]byte, error) {
 	open = proto.CloneOf(open)
 	open.ResumeFrom = 0
 	head, err := proto.MarshalOptions{Deterministic: true}.Marshal(open)
@@ -72,7 +72,7 @@ func answerKey(peer keywire.Peer, open *apppb.EngineOpen, turn []byte) ([32]byte
 		return [32]byte{}, err
 	}
 	h := sha256.New()
-	h.Write(peer.Key[:])
+	h.Write(peer[:])
 	h.Write([]byte{byte(len(head)), byte(len(head) >> 8), byte(len(head) >> 16), byte(len(head) >> 24)})
 	h.Write(head)
 	h.Write(turn)
