@@ -48,6 +48,8 @@ func (q modelDiscoverer) Query(ctx context.Context, peer keywire.Peer, args []by
 	if err := discover.DiscoverModels(ctx); err != nil {
 		return nil, err
 	}
-	q.a.gens.refresh(gen.ID)
+	gen.modelPoke.wake()
+	// Discovery can reveal the first provider an agent can use.
+	q.a.queueAccountProbe(gen.ID)
 	return nil, nil
 }

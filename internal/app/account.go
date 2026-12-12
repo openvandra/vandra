@@ -210,7 +210,7 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 		return
 	}
 	if changed {
-		gen.poke.wake()
+		gen.refresh()
 	}
 	if saved && a.gens.report(gen) {
 		// The turns that waited for it may start now, if it allows them.
