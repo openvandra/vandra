@@ -187,7 +187,8 @@ export function MachinePage({
       return session ? [{ ...r, title: sessionTitle(session) }] : [];
     });
   }, [processRows, model?.sessions]);
-  const background = online && model?.synced ? runningCommands(model.sessions, text) : [];
+  const background =
+    online && model?.synced ? runningCommands(model.sessions, text, processRows) : [];
   const foundRunning = byTitle(running, text, (r) => r.title);
   const projectRow = (project: ProjectRow) => {
     const status = pressing

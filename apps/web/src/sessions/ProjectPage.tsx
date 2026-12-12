@@ -10,11 +10,13 @@ import type {
   Session,
   SessionUsage,
 } from "@vandra/app";
+import { PROCESSES } from "@vandra/app";
 import { useEffect, useState } from "react";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { projectNames } from "@/components/agent-app/project-picker";
 import { Fact, FactList } from "@/components/stat";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useCollection } from "../node/hooks.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
@@ -79,7 +81,9 @@ export function ProjectPage({
     (s) => inLists(s) && !s.home && !s.scratch && projectDir(s) === project.path,
   );
   const rows = conversationRows(listed, requests, usage);
-  const background = synced && client.state === "connected" ? runningCommands(listed, text) : [];
+  const processes = useCollection(client, PROCESSES);
+  const background =
+    synced && client.state === "connected" ? runningCommands(listed, text, processes) : [];
   // What is shown of them, and of the history, while a search is typed.
   const shownRows = byTitle(rows, text, (r) => sessionTitle(r.session));
   const shownPast = byTitle(past, text, (p) => p.title || t("session.untitled"));

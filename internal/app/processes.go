@@ -86,6 +86,7 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 			if p.ProviderKnown {
 				row.Provider = proto.String(p.Provider)
 			}
+			row.CommandPorts = a.commandPorts(ctx, s)
 			a.runningOn(s, row)
 			out[s] = row
 		}
@@ -167,7 +168,7 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
 			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
-			moved(old.GetRssBytes(), p.GetRssBytes()) {
+			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) || moved(old.GetRssBytes(), p.GetRssBytes()) {
 			set[s] = p
 		}
 	}

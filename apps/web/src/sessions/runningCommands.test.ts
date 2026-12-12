@@ -1,5 +1,5 @@
-import { create } from "@bufbuild/protobuf";
-import { SessionSchema, ToolKind } from "@vandra/app";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { AgentProcessSchema, SessionSchema, ToolKind } from "@vandra/app";
 import { expect, test } from "vitest";
 import { runningCommands } from "./runningCommands.ts";
 
@@ -40,4 +40,24 @@ test("omits removed commands, unlisted sessions and native terminals", () => {
       "",
     ),
   ).toEqual([]);
+});
+
+test("a listener belongs to one command on one session and can disappear without a new turn", () => {
+  const data = toBinary(
+    AgentProcessSchema,
+    create(AgentProcessSchema, {
+      commandPorts: [
+        { task: "job", port: 4123 },
+        { task: "other", port: 9999 },
+      ],
+    }),
+  );
+  const rows = [{ id: "two", data, deleted: false, version: 1n }];
+  const commands = runningCommands([build, serve], "", rows);
+  expect(commands.map((c) => [c.session, c.ports])).toEqual([
+    ["two", [4123]],
+    ["one", []],
+  ]);
+  expect(runningCommands([build, serve], "4123", rows)).toEqual([commands[0]]);
+  expect(runningCommands([build, serve], "4123", [])).toEqual([]);
 });

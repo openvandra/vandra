@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/item";
 import { dateTimeFormat } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
-import type { RunningCommand } from "./runningCommands.ts";
+import { portLabel, type RunningCommand } from "./runningCommands.ts";
 
 const started = dateTimeFormat({
   month: "short",
@@ -49,6 +49,7 @@ export function RunningCommandRows({
                 </span>
               </ItemTitle>
               <ItemDescription className="truncate" title={c.cwd}>
+                {c.ports.length > 0 && `${portLabel(c.ports)} · `}
                 {c.cwd} · {c.conversation}
               </ItemDescription>
             </ItemContent>

@@ -2913,6 +2913,8 @@ message AgentProcess {
   // still be going on: turns run on it, with its provider, until it is
   // done, when the session's settings apply.
   bool carries = 5;
+  // TCP listeners the agent attributed to live background commands.
+  repeated CommandPort command_ports = 8;
 }
 
 // Query "password.set" sets the Node's password, 8 to 128 bytes, or with
@@ -4447,4 +4449,9 @@ message StopCommand {
   string session = 1;
   string task = 2;
   string run = 3;
+}
+
+message CommandPort {
+  string task = 1;
+  uint32 port = 2;
 }

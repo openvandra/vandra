@@ -55,6 +55,7 @@ const (
 	capPrune          = "prune"
 	capRecord         = "command-output"
 	capCommandStop    = "command-stop"
+	capCommandPorts   = "command-ports"
 	capSignIn         = "sign_in"
 	capResting        = "resting"
 	capRestrict       = "restricts"
@@ -310,6 +311,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return s.c.call(ctx, "output/sign-in", out, nil)
 			})
 			return &apppb.PluginSignInResult{SignedIn: signedIn, Problem: problem}, err
+		}
+	case "command-ports":
+		if listener, ok := a.(app.CommandPortReporter); ok {
+			var in apppb.PluginCommandPortsRequest
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			ports, err := listener.CommandPorts(ctx, sessionIn(in.GetSession()), in.GetTasks())
+			return &apppb.PluginCommandPorts{Ports: ports}, err
 		}
 	case "command-stop":
 		if st, ok := a.(app.CommandStopping); ok {
@@ -573,6 +583,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(settler, capSettles)
 	_, holder := a.(app.Holder)
 	has(holder, capHolds)
+	_, ports := a.(app.CommandPortReporter)
+	has(running && ports, capCommandPorts)
 	_, stops := a.(app.Stopping)
 	has(stops, capStops)
 	_, memory := a.(app.ClaudeMemory)

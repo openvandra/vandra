@@ -47,6 +47,9 @@ import "vandra/app/v1/bridge.proto";
 //   woken           PluginEmpty, PluginEmpty             capability "waker"
 //   prune           PluginEmpty, PluginEmpty             capability "prune"
 //   processes       PluginEmpty, PluginProcesses         capability "processes"
+//   command-output  PluginCommandOutputRequest, PluginCommandOutput    capability "command-output"
+//   command-stop    PluginStopCommand, PluginEmpty                     capability "command-stop"
+//   command-ports   PluginCommandPortsRequest, PluginCommandPorts      capability "command-ports"
 //   detach          PluginEmpty, PluginEmpty
 //   sign-in         PluginSignIn, PluginSignInResult     capability "sign_in"
 //   stop-resting    PluginEmpty, PluginEmpty             capability "resting"
@@ -822,4 +825,15 @@ message PluginStopCommand {
   PluginSessionRef session = 1;
   string task = 2;
   string run = 3;
+}
+
+// Command ports are sampled with the agent process. Only include TCP
+// listeners that belong to the named commands in this session.
+message PluginCommandPortsRequest {
+  PluginSessionRef session = 1;
+  repeated string tasks = 2;
+}
+
+message PluginCommandPorts {
+  repeated CommandPort ports = 1;
 }

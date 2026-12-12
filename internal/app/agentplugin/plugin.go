@@ -306,6 +306,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capWaker)
 	case reflect.TypeFor[app.Pruner]():
 		return has(capPrune)
+	case reflect.TypeFor[app.CommandPortReporter]():
+		return has(capRunning) && has(capCommandPorts)
 	case reflect.TypeFor[app.CommandStopping]():
 		return has(capCommandStop) && has(capRecord)
 	case reflect.TypeFor[app.Recording]():
@@ -526,6 +528,12 @@ func (p *Plugin) SubagentState(ctx context.Context, s app.SessionRef, call strin
 	var got apppb.PluginSubagentResult
 	err := p.call(ctx, "subagent", &apppb.PluginSubagentRequest{Session: sessionOut(s), Call: call, StateOnly: true}, &got)
 	return got.GetState(), err
+}
+
+func (p *Plugin) CommandPorts(ctx context.Context, s app.SessionRef, tasks []string) ([]*apppb.CommandPort, error) {
+	var got apppb.PluginCommandPorts
+	err := p.call(ctx, "command-ports", &apppb.PluginCommandPortsRequest{Session: sessionOut(s), Tasks: tasks}, &got)
+	return got.GetPorts(), err
 }
 
 func (p *Plugin) StopCommand(ctx context.Context, s app.SessionRef, task, run string) error {
