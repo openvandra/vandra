@@ -54,6 +54,7 @@ const (
 	capWaker          = "waker"
 	capPrune          = "prune"
 	capRecord         = "command-output"
+	capCommandStop    = "command-stop"
 	capSignIn         = "sign_in"
 	capResting        = "resting"
 	capRestrict       = "restricts"
@@ -310,6 +311,14 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			})
 			return &apppb.PluginSignInResult{SignedIn: signedIn, Problem: problem}, err
 		}
+	case "command-stop":
+		if st, ok := a.(app.CommandStopping); ok {
+			var in apppb.PluginStopCommand
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, st.StopCommand(ctx, sessionIn(in.GetSession()), in.GetTask(), in.GetRun())
+		}
 	case "command-output":
 		if r, ok := a.(app.Recording); ok {
 			var in apppb.PluginCommandOutputRequest
@@ -317,7 +326,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			p, found, err := r.CommandOutput(ctx, sessionIn(in.GetSession()), in.GetTask(), in.GetAt(), int(in.GetMax()))
-			return &apppb.PluginCommandOutput{Data: p.Data, At: p.At, Size: p.Size, Ok: found}, err
+			return &apppb.PluginCommandOutput{Data: p.Data, At: p.At, Size: p.Size, Ok: found, StopRun: p.StopRun}, err
 		}
 	case "serve":
 		if e, ok := a.(app.Engine); ok {
@@ -552,6 +561,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(prune, capPrune)
 	_, record := a.(app.Recording)
 	has(record, capRecord)
+	_, commandStop := a.(app.CommandStopping)
+	has(record && commandStop, capCommandStop)
 	_, signIn := a.(app.SignIner)
 	has(signIn, capSignIn)
 	_, resting := a.(app.Resting)

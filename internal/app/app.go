@@ -921,6 +921,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel(browserViewChannel, a.browse.viewBrowser)
 	r.HandleChannel("terminal.view", a.viewTerminal)
 	r.HandleChannel(commandOutputChannel, a.followCommand)
+	r.HandleUnlocked("command.stop", unlockedCommand(a.stopCommand))
 	r.Handle(passwordQuery, resultCommand(passwordSetter{a}.Query))
 	r.HandleUnlocked("admission.configure", unlockedCommand(admissionSetter{a}.Query))
 	r.HandleQuery(dirsQuery, dirLister{a})

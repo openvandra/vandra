@@ -684,6 +684,8 @@ message PluginCommandOutput {
   int64 at = 2;
   int64 size = 3;
   bool ok = 4;
+  // stop_run is independent of whether output was recorded.
+  string stop_run = 5;
 }
 
 // PluginLiveSessions lists the sessions some process runs now, on this
@@ -814,4 +816,10 @@ message PluginContextWindow {
   int64 reported_window = 5;
   int64 catalog_window = 6;
   string session_id = 7;
+}
+
+message PluginStopCommand {
+  PluginSessionRef session = 1;
+  string task = 2;
+  string run = 3;
 }

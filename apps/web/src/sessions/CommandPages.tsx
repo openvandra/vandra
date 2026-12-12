@@ -1,9 +1,11 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { CommandLineIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { followCommand } from "@vandra/app";
-import { useContext, useEffect, useState } from "react";
+import { API, command, followCommand } from "@vandra/app";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import type { BrowserPage } from "@/components/browser";
+import { toast } from "@/components/ui/toast";
+import { ViewerStatusButton } from "@/components/viewer";
 import { t } from "../shared/messages.ts";
 import { useNow } from "./BackgroundWorkButton.tsx";
 import {
@@ -39,7 +41,7 @@ export function commandPage(
   task: string,
   title: string,
   f?: Followed,
-  status?: string,
+  status?: ReactNode,
 ): BrowserPage {
   return {
     id: commandPageId(session, task),
@@ -89,6 +91,35 @@ export function CommandFollowers({ client, session }: { client: Remote; session:
   });
 }
 
+function StopCommand({
+  client,
+  session,
+  task,
+  run,
+}: {
+  client: Remote;
+  session: string;
+  task: string;
+  run: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const stop = async () => {
+    setPending(true);
+    try {
+      await command(client, API.commandStop, { session, task, run });
+    } catch (err) {
+      toast.add({ title: String(err) });
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <ViewerStatusButton disabled={pending} onClick={stop}>
+      {pending ? t("messages.stop.pending") : t("session.stop")}
+    </ViewerStatusButton>
+  );
+}
+
 function CommandFollower({
   client,
   session,
@@ -133,7 +164,22 @@ function CommandFollower({
   useEffect(() => {
     if (!update || (!f && !error)) return;
     const status = error ? t("command.lost", { error }) : f && statusOf(f, now);
-    update(commandPage(session, task, task, f, status));
-  }, [update, session, task, f, error, now]);
+    const bar =
+      !error && f?.stopRun ? (
+        <span className="inline-flex items-center gap-2">
+          {status}
+          <StopCommand
+            key={f.stopRun}
+            client={client}
+            session={session}
+            task={task}
+            run={f.stopRun}
+          />
+        </span>
+      ) : (
+        status
+      );
+    update(commandPage(session, task, task, f, bar));
+  }, [client, update, session, task, f, error, now]);
   return null;
 }

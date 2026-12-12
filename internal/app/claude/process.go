@@ -136,8 +136,9 @@ type process struct {
 	// running, until that turn is followed again; under mu.
 	recovered *sent
 
-	mu   sync.Mutex
-	sink *listener
+	mu           sync.Mutex
+	sink         *listener
+	commandsLive liveCommands
 	// idle holds frames read while no turn listened, from the first of a
 	// turn Claude Code began on its own; woke is told as it begins.
 	idle  []frame
@@ -341,6 +342,7 @@ func (p *process) read(out io.Reader) {
 			p.heard.Store(time.Now().UnixNano())
 		}
 		if errors.Is(err, errLongFrame) {
+			p.setLiveCommands(liveCommands{})
 			continue
 		}
 		if err != nil {
@@ -348,6 +350,13 @@ func (p *process) read(out io.Reader) {
 		}
 		var f frame
 		if json.Unmarshal(line, &f) != nil {
+			continue
+		}
+		if f.Type == "system" && f.Subtype == "background_tasks_changed" {
+			// A holder may replay old snapshots. Only a live one authorizes control.
+			if p.caughtUpNow() {
+				p.setLiveCommands(decodeLiveCommands(line))
+			}
 			continue
 		}
 		if f.Type == "control_response" {
