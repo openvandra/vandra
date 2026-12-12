@@ -91,6 +91,8 @@ func (meter) Resume(_ []byte) error { return nil }
 // Each block of a message is an entry of its own, all with the message's
 // usage.
 type usageEntry struct {
+	Subtype   string    `json:"subtype"`
+	Summary   bool      `json:"isCompactSummary"`
 	Type      string    `json:"type"`
 	Timestamp time.Time `json:"timestamp"`
 	Cwd       string    `json:"cwd"`
@@ -121,11 +123,18 @@ var (
 func (meter) Line(b []byte) []app.Usage {
 	// Most entries carry no usage, and some are large; they are passed by
 	// without being decoded.
-	if !bytes.Contains(b, usageKey) || !bytes.Contains(b, assistantKey) {
+	if (!bytes.Contains(b, usageKey) || !bytes.Contains(b, assistantKey)) &&
+		!bytes.Contains(b, []byte(`"compact_boundary"`)) && !bytes.Contains(b, []byte(`"isCompactSummary"`)) {
 		return nil
 	}
 	var e usageEntry
-	if json.Unmarshal(b, &e) != nil || e.Type != "assistant" || e.Message.Usage == nil || e.Message.Model == synthetic {
+	if json.Unmarshal(b, &e) != nil {
+		return nil
+	}
+	if !e.Sidechain && (e.Type == "system" && e.Subtype == "compact_boundary" || e.Type == "user" && e.Summary) {
+		return []app.Usage{{At: e.Timestamp, Compacted: true}}
+	}
+	if e.Type != "assistant" || e.Message.Usage == nil || e.Message.Model == synthetic {
 		return nil
 	}
 	u := e.Message.Usage

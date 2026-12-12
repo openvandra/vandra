@@ -122,3 +122,13 @@ func TestAResumedMeterReadsOnAsBefore(t *testing.T) {
 		}
 	}
 }
+
+func TestMeterInvalidatesContextOnAutomaticCompaction(t *testing.T) {
+	got := meterAll([]string{
+		`{"timestamp":"2026-11-07T12:08:00Z","type":"compacted","payload":{"message":"summary"}}`,
+		`{"timestamp":"2026-11-07T12:08:01Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ContextCompaction","id":"c"}}}`,
+	})
+	if len(got) != 2 || !got[0].Compacted || !got[1].Compacted || !got[1].At.After(got[0].At) {
+		t.Fatalf("boundaries: %v", got)
+	}
+}

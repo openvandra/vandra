@@ -107,7 +107,7 @@ func (u tokenUsage) tokens() app.Tokens {
 	}
 }
 
-var meterKeys = [][]byte{[]byte(`"session_meta"`), []byte(`"turn_context"`), []byte(`"token_usage_record"`), []byte(`"token_count"`)}
+var meterKeys = [][]byte{[]byte(`"session_meta"`), []byte(`"turn_context"`), []byte(`"token_usage_record"`), []byte(`"token_count"`), []byte(`"compacted"`), []byte(`"ContextCompaction"`)}
 
 func (m *meter) Line(b []byte) []app.Usage {
 	// Lines of no interest, most of them, are passed by undecoded.
@@ -129,7 +129,13 @@ func (m *meter) Line(b []byte) []app.Usage {
 	if json.Unmarshal(b, &l) != nil {
 		return nil
 	}
+	if l.Type == "compacted" {
+		return []app.Usage{{At: l.Timestamp, Compacted: true}}
+	}
 	var p struct {
+		Item struct {
+			Type string `json:"type"`
+		} `json:"item"`
 		Type     string      `json:"type"`
 		Provider string      `json:"model_provider"`
 		Model    string      `json:"model"`
@@ -145,6 +151,8 @@ func (m *meter) Line(b []byte) []app.Usage {
 		return nil
 	}
 	switch {
+	case l.Type == "event_msg" && p.Type == "item_completed" && p.Item.Type == "ContextCompaction":
+		return []app.Usage{{At: l.Timestamp, Compacted: true}}
 	case l.Type == "session_meta":
 		m.provider = p.Provider
 		if p.Cwd != "" {

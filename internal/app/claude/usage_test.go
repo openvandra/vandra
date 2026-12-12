@@ -95,3 +95,15 @@ func TestMeterReadsEachMessagesUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestMeterInvalidatesContextOnAutomaticCompaction(t *testing.T) {
+	for _, line := range []string{
+		`{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-07T12:08:01Z"}`,
+		`{"type":"user","isCompactSummary":true,"timestamp":"2026-11-07T12:08:02Z","message":{"role":"user","content":"summary"}}`,
+	} {
+		got := meter{}.Line([]byte(line))
+		if len(got) != 1 || !got[0].Compacted || got[0].At.IsZero() {
+			t.Fatalf("boundary: %v", got)
+		}
+	}
+}
