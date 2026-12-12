@@ -148,7 +148,7 @@ func TestCompactionRejections(t *testing.T) {
 	f := newFixture(t)
 	f.reject("not_found", "session.compact", &apppb.CompactSession{SessionId: sid})
 	create(f)
-	f.reject("unavailable", "session.compact", &apppb.CompactSession{SessionId: sid})
+	f.reject("unsupported", "session.compact", &apppb.CompactSession{SessionId: sid})
 }
 
 func TestCompactionAcceptsAFork(t *testing.T) {

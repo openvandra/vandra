@@ -418,6 +418,16 @@ export function Workspace({
     if (subagentOfRow(c.id)) return null;
     const source = views.sessions.find((s) => s.id === c.id);
     if (!source || source.row.nativeTerminal) return renameArchive(c.id);
+    const model = models.get(source.node.key);
+    if (!model) return renameArchive(c.id);
+    const compact = async () => {
+      try {
+        const out = await model.commands.compact(source.row.id);
+        if (!out.accepted) toast.add({ title: out.message });
+      } catch {
+        toast.add({ title: t("guest.unreachable") });
+      }
+    };
     const open = (action: SessionAction) => () => {
       setOpening({ id: c.id, action });
       navigate(sidebarRoute({ conversation: c.id }));
@@ -425,7 +435,8 @@ export function Workspace({
     return (
       <SessionMenuItems
         session={source.row}
-        agent={models.get(source.node.key)?.agents.find((a) => a.id === source.row.agent)}
+        agent={model.agents.find((a) => a.id === source.row.agent)}
+        onCompact={() => void compact()}
         {...(nodes.length > 1 ? { node: source.node } : {})}
         onAction={{
           ...(!temporary && { handoff: open("handoff") }),

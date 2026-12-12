@@ -145,6 +145,8 @@ message Session {
   int64 stopped_ms = 50;
   // Compact views of live Node-held watches, oldest first.
   repeated WatchView watches = 51;
+  // Context readings at or before this compaction are stale.
+  int64 compacted_ms = 52;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -745,6 +747,8 @@ message SessionUsage {
   // model is the latest request's.
   string model = 7;
   int64 updated_ms = 8;
+  // Time of the main request, excluding later subagent usage.
+  int64 context_ms = 9;
 }
 
 // ModelUsage is what one model's requests used, and their cost at the
@@ -1007,6 +1011,8 @@ message TurnUsage {
   repeated string models = 6;
   double cost = 7;
   int64 unpriced = 8;
+  // Prompt tokens of a request recorded after the compaction marker.
+  optional int64 after_tokens = 9;
 }
 
 // Collection "model-calls/<session id>" holds the requests to the model
@@ -1863,9 +1869,12 @@ message ReorderQueue {
 // While a turn runs it joins the queue, after the messages already there,
 // unless the queue's last entry is a compaction already; a full queue
 // rejects it as "busy". One whose agent cannot compact is rejected as
-// "unavailable"; one with no context yet, as "invalid".
+// "unsupported"; one with no context yet, as "invalid".
 message CompactSession {
-  string session_id = 1 [(session) = true];
+  // session is the session id or URI.
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // Optional guidance for agents that accept it, at most 65536 bytes.
+  string instructions = 2;
 }
 
 // Command "session.rewind" takes an idle session back to before one of
@@ -2239,6 +2248,10 @@ message ListedSession {
   // active_ms is when it last started or stopped a turn, or else was made:
   // what a token's list of several Nodes is ordered by.
   int64 active_ms = 13;
+  // Latest main prompt size, model window and percentage used, when known.
+  optional int64 context_tokens = 14;
+  optional int64 context_window = 15;
+  optional double context_percent = 16;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -4113,4 +4126,11 @@ message ConfigureAdmission {
   bool enabled = 2;
   bytes values_json = 3;
   map<string, string> secrets = 4;
+}
+
+message CompactResult {
+  // "started" or "queued".
+  string state = 1;
+  // One-based, only while queued.
+  optional uint32 position = 2;
 }

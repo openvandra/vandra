@@ -27,7 +27,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
 		"session.send":             a.sendCmd,
-		"session.compact":          handler(a.compact),
+		"session.compact":          a.compactCmd,
 		"turn.cancel":              handler(a.cancel),
 		"process.stop":             handler(a.stopProcess),
 		"process.start":            handler(a.startProcess),
@@ -505,7 +505,8 @@ func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, via *apppb.TokenSender, m 
 			return err
 		}
 		if _, ok := as[Compactor](a.agent(s.GetAgent())); ok && s.GetElsewhere() == nil {
-			return a.compactAs(tx, &apppb.CompactSession{SessionId: m.GetSessionId()}, nil, m.GetSentId(), peer.Key.String())
+			_, err := a.compactAs(tx, &apppb.CompactSession{SessionId: m.GetSessionId()}, &apppb.QueuedMessage{SentId: m.GetSentId(), Sender: peer.Key.String(), ViaToken: via})
+			return err
 		}
 	}
 	return a.sendAs(tx, m, nil, peer.Key.String(), via)

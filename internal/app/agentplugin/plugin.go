@@ -240,6 +240,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capSteer)
 	case reflect.TypeFor[app.Compactor]():
 		return has(capCompact)
+	case reflect.TypeFor[app.InstructedCompactor]():
+		return has(capCompact) && has(capCompactGuide)
 	case reflect.TypeFor[app.Metered]():
 		return has(capUsage)
 	case reflect.TypeFor[app.Linewise]():
@@ -448,6 +450,10 @@ func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt)
 }
 
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
+	return p.CompactWithInstructions(ctx, s, out, "")
+}
+
+func (p *Plugin) CompactWithInstructions(ctx context.Context, s app.SessionRef, out app.Output, instructions string) error {
 	id, done := p.withOut(out)
 	defer done()
 	c, err := p.conn(ctx)
@@ -455,7 +461,7 @@ func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) 
 		return errors.Join(app.ErrTransient, err)
 	}
 	out.Submitted()
-	return c.call(ctx, "compact", &apppb.PluginCompact{Out: id, Session: sessionOut(s)}, nil)
+	return c.call(ctx, "compact", &apppb.PluginCompact{Instructions: instructions, Out: id, Session: sessionOut(s)}, nil)
 }
 
 func (p *Plugin) Reattach(ctx context.Context, s app.SessionRef, out app.Output) error {

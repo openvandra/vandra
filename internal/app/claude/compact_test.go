@@ -65,3 +65,13 @@ func (r *cancelCompact) Alive() {
 	r.recorder.Alive()
 	r.cancel()
 }
+
+func TestCompactWithInstructions(t *testing.T) {
+	h := newHarness(t)
+	if err := h.agent.CompactWithInstructions(ctx(t), h.ref, &recorder{h: h}, "keep decisions"); err != nil {
+		t.Fatal(err)
+	}
+	if tr := h.transcript(); !slices.Contains(tr, "user:/compact keep decisions") {
+		t.Fatalf("transcript %q", tr)
+	}
+}

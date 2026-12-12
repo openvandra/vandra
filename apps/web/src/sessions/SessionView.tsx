@@ -717,6 +717,7 @@ export function SessionView({
                       ) : undefined
                     }
                     onAction={actions}
+                    onCompact={() => void compact()}
                     more={menu}
                   />
                 </DropdownMenuContent>

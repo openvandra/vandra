@@ -425,6 +425,8 @@ message PluginSteer {
 }
 
 message PluginCompact {
+  // Only with the compactInstructions capability.
+  string instructions = 3;
   string out = 1;
   PluginSessionRef session = 2;
 }
@@ -464,6 +466,7 @@ message PluginUsage {
   // context is what the model's context held, where the agent says so
   // apart from tokens; 0 is their prompt, below 0 unknown.
   int64 context = 10;
+  bool compacted = 11;
 }
 
 message PluginOut {

@@ -726,7 +726,8 @@ service Vandra {
         "Lists the sessions of every Node the token reaches, the most "
         "recently active first, each with its uri, id, title, agent, "
         "provider, model, effort, permission and permission_revision, state "
-        "(idle or working) and directory (cwd); unreachable names the Nodes "
+        "(idle or working), directory (cwd) and, when measured, contextTokens, "
+        "contextWindow and contextPercent. unreachable names the Nodes "
         "that did not answer. Name a session by its uri: an id alone is of "
         "the token's Node, or else of the Node called."
     };
@@ -903,9 +904,14 @@ service Vandra {
     };
   }
 
-  rpc SessionCompact(.vandra.app.v1.CompactSession) returns (.google.protobuf.Empty) {
+  rpc SessionCompact(.vandra.app.v1.CompactSession) returns (.vandra.app.v1.CompactResult) {
     option (method) = {
       name: "session.compact"
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
+      token_description:
+        "Compacts the session's context. Returns state started or queued, "
+        "with a one-based position when queued. Follow session.compacted for success."
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST

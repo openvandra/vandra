@@ -97,7 +97,7 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 		// What cannot go into the turn goes next after it.
 		q.unlink(e)
 		q.index.Order = slices.Insert(q.index.Order, 0, e.GetId())
-		q.index.Bytes += int64(len(e.GetText()))
+		q.index.Bytes += queuedBytes(e)
 		return q.save()
 	}
 	if a.agent(s.GetAgent()) == nil {

@@ -77,10 +77,14 @@ func (q *sessionQueue) put(m *apppb.QueuedMessage) error {
 	return putMessage(q.tx, queueCollection(q.session), turnID(m.GetId()), m)
 }
 
+func queuedBytes(m *apppb.QueuedMessage) int64 {
+	return int64(len(m.GetText()) + len(m.GetCommand().GetCompact().GetInstructions()))
+}
+
 // add names m and keeps it: as the starting entry, or queued, first with
 // ahead, within the queue's bounds.
 func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
-	if !start && (len(q.index.GetOrder()) >= maxQueued || q.index.GetBytes()+int64(len(m.GetText())) > maxQueuedBytes) {
+	if !start && (len(q.index.GetOrder()) >= maxQueued || q.index.GetBytes()+queuedBytes(m) > maxQueuedBytes) {
 		return &state.Rejection{Code: "busy", Message: "a turn is running and the queue is full"}
 	}
 	q.index.Last++
@@ -96,10 +100,10 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 	switch {
 	case ahead:
 		q.index.Order = slices.Insert(q.index.Order, 0, m.GetId())
-		q.index.Bytes += int64(len(m.GetText()))
+		q.index.Bytes += queuedBytes(m)
 	default:
 		q.index.Order = append(q.index.Order, m.GetId())
-		q.index.Bytes += int64(len(m.GetText()))
+		q.index.Bytes += queuedBytes(m)
 	}
 	return q.save()
 }
@@ -107,7 +111,7 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 // unlink takes m out of the order, keeping its row.
 func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 	q.index.Order = slices.DeleteFunc(q.index.Order, func(id int64) bool { return id == m.GetId() })
-	q.index.Bytes -= int64(len(m.GetText()))
+	q.index.Bytes -= queuedBytes(m)
 }
 
 // remove drops queued entry m.

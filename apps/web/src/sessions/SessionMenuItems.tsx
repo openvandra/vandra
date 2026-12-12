@@ -1,4 +1,5 @@
 import {
+  ArrowShrink02Icon,
   CommandLineIcon,
   Copy01Icon,
   Folder01Icon,
@@ -16,6 +17,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { t } from "../shared/messages.ts";
+import { compactAction } from "./compact.ts";
 import { NodeName } from "./NodeLabel.tsx";
 import { resumeCommand } from "./projects.ts";
 
@@ -32,6 +34,7 @@ export function SessionMenuItems({
   node,
   process,
   onAction,
+  onCompact,
   more,
 }: {
   session: Session;
@@ -39,6 +42,7 @@ export function SessionMenuItems({
   node?: NodeIdentity | undefined;
   process?: ReactNode;
   onAction: Partial<Record<SessionAction, () => void>>;
+  onCompact: () => void;
   more?: ReactNode;
 }) {
   const resume = resumeCommand(session, agent?.resume);
@@ -65,6 +69,12 @@ export function SessionMenuItems({
         <DropdownMenuItem onClick={onAction.share}>
           <HugeiconsIcon icon={Share01Icon} strokeWidth={2} />
           {t("share.action")}
+        </DropdownMenuItem>
+      )}
+      {compactAction(session, agent).visible && (
+        <DropdownMenuItem onClick={onCompact}>
+          <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />
+          {t("usage.compact")}
         </DropdownMenuItem>
       )}
       {onAction.changes && (

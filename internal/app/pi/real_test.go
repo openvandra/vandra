@@ -101,7 +101,7 @@ func fakeModel(w http.ResponseWriter, r *http.Request) {
 type realPi interface {
 	app.Agent
 	app.Steerer
-	app.Compactor
+	app.InstructedCompactor
 	app.Modeled
 	app.ModelCataloger
 	app.Accounted
@@ -423,7 +423,7 @@ func TestRealCompact(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recorder{}
-	if err := a.Compact(ctxFor(t), s, rec); err != nil {
+	if err := a.CompactWithInstructions(ctxFor(t), s, rec, "Retain project decisions"); err != nil {
 		t.Fatal(err)
 	}
 	if got := transcript(t, a, s); !slices.Contains(got, "compaction") {

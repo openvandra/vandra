@@ -31,8 +31,10 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 		limit = maxListed
 	}
 	type changed struct {
-		version uint64
-		s       *apppb.ListedSession
+		version   uint64
+		native    string
+		compacted int64
+		s         *apppb.ListedSession
 	}
 	// A token lists the sessions its scope reaches, kept before the limit
 	// is: what it does not reach neither takes its place nor is counted.
@@ -53,7 +55,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetUnlisted() || !reaches(&s) {
 				continue
 			}
-			all = append(all, changed{e.Version, &apppb.ListedSession{
+			all = append(all, changed{e.Version, s.GetNative(), s.GetCompactedMs(), &apppb.ListedSession{
 				Id: s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(),
 				State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
 				Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
@@ -71,6 +73,15 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	out := &apppb.ListedSessions{}
 	size := 0
 	for _, c := range all {
+		if c.native != "" && len(out.Sessions) < limit {
+			row, ok, err := l.a.srv.Get(ctx, usage, pastID(c.s.GetAgent(), c.native))
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				addContext(c.s, row.Data, c.compacted)
+			}
+		}
 		// Each entry costs its size plus a tag and a length prefix.
 		n := proto.Size(c.s) + 4
 		if len(out.Sessions) == limit || size+n > state.DefaultLimits().MaxQueryResult-16 {
@@ -81,4 +92,26 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 		size += n
 	}
 	return proto.Marshal(out)
+}
+
+func addContext(s *apppb.ListedSession, data []byte, compacted int64) {
+	u := currentContext(data, compacted)
+	if u == nil {
+		return
+	}
+	s.ContextTokens = proto.Int64(u.GetContext())
+	if u.GetWindow() > 0 {
+		s.ContextWindow = proto.Int64(u.GetWindow())
+		s.ContextPercent = proto.Float64(100 * float64(u.GetContext()) / float64(u.GetWindow()))
+	}
+}
+
+// The ledger can lag the turn. A subagent updating the total does not
+// make an old prompt a measurement of the new context.
+func currentContext(data []byte, compacted int64) *apppb.SessionUsage {
+	var u apppb.SessionUsage
+	if proto.Unmarshal(data, &u) != nil || u.GetContext() <= 0 || (compacted > 0 && u.GetContextMs() <= compacted) {
+		return nil
+	}
+	return &u
 }

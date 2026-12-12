@@ -351,6 +351,7 @@ func (l *ledger) add(f *ledgerFile, u Usage, now time.Time) {
 	}
 	if f.Main && !u.Subagent && !u.At.Before(l.latest[id]) {
 		l.latest[id] = u.At
+		s.ContextMs = u.At.UnixMilli()
 		s.Model, s.Context, s.Window = u.Model, u.Tokens.Prompt(), u.Window
 		if u.Context != 0 {
 			s.Context = max(u.Context, 0)

@@ -1192,6 +1192,9 @@ type SessionCompacted struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// turn is the compaction turn's id in turns/<session>.
 	Turn          string `protobuf:"bytes,1,opt,name=turn,proto3" json:"turn,omitempty"`
+	BeforeTokens  *int64 `protobuf:"varint,2,opt,name=before_tokens,json=beforeTokens,proto3,oneof" json:"before_tokens,omitempty"`
+	AfterTokens   *int64 `protobuf:"varint,3,opt,name=after_tokens,json=afterTokens,proto3,oneof" json:"after_tokens,omitempty"`
+	DurationMs    int64  `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1231,6 +1234,27 @@ func (x *SessionCompacted) GetTurn() string {
 		return x.Turn
 	}
 	return ""
+}
+
+func (x *SessionCompacted) GetBeforeTokens() int64 {
+	if x != nil && x.BeforeTokens != nil {
+		return *x.BeforeTokens
+	}
+	return 0
+}
+
+func (x *SessionCompacted) GetAfterTokens() int64 {
+	if x != nil && x.AfterTokens != nil {
+		return *x.AfterTokens
+	}
+	return 0
+}
+
+func (x *SessionCompacted) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",
@@ -2107,9 +2131,15 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\tattention\x18\x01 \x01(\tR\tattention\">\n" +
 	"\x0eSessionRewound\x12\x12\n" +
 	"\x04turn\x18\x01 \x01(\tR\x04turn\x12\x18\n" +
-	"\arewinds\x18\x02 \x01(\rR\arewinds\"&\n" +
+	"\arewinds\x18\x02 \x01(\rR\arewinds\"\xbc\x01\n" +
 	"\x10SessionCompacted\x12\x12\n" +
-	"\x04turn\x18\x01 \x01(\tR\x04turn\">\n" +
+	"\x04turn\x18\x01 \x01(\tR\x04turn\x12(\n" +
+	"\rbefore_tokens\x18\x02 \x01(\x03H\x00R\fbeforeTokens\x88\x01\x01\x12&\n" +
+	"\fafter_tokens\x18\x03 \x01(\x03H\x01R\vafterTokens\x88\x01\x01\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\x03R\n" +
+	"durationMsB\x10\n" +
+	"\x0e_before_tokensB\x0f\n" +
+	"\r_after_tokens\">\n" +
 	"\x0eSessionUpdated\x12\x16\n" +
 	"\x06fields\x18\x01 \x03(\tR\x06fields\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"S\n" +
@@ -2312,6 +2342,7 @@ func file_vandra_app_v1_events_proto_init() {
 		(*EventActor_Node)(nil),
 		(*EventActor_Token)(nil),
 	}
+	file_vandra_app_v1_events_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

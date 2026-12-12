@@ -395,7 +395,7 @@ func (f *fake) turn(userUUID, prompt string) {
 		f.result("success", false, "")
 	case "slow-compact":
 		f.result("success", false, "")
-	case "/compact":
+	case "/compact", "/compact keep decisions":
 		f.write(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": f.session, "uuid": newID()})
 		if previous == "slow-compact" {
 			<-f.interrupt

@@ -37,6 +37,7 @@ const (
 	capAccount        = "account"
 	capSteer          = "steer"
 	capCompact        = "compact"
+	capCompactGuide   = "compactInstructions"
 	capUsage          = "usage"
 	capLinewise       = "usage-linewise"
 	capTitles         = "titles"
@@ -208,7 +209,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			if err := decode(params, &in); err != nil {
 				return nil, err
 			}
-			return nil, c.Compact(ctx, sessionIn(in.GetSession()), &output{c: s.c, out: in.GetOut()})
+			out := &output{c: s.c, out: in.GetOut()}
+			if in.GetInstructions() != "" {
+				ic, ok := c.(app.InstructedCompactor)
+				if !ok {
+					return nil, errors.New("custom compaction instructions are unsupported")
+				}
+				return nil, ic.CompactWithInstructions(ctx, sessionIn(in.GetSession()), out, in.GetInstructions())
+			}
+			return nil, c.Compact(ctx, sessionIn(in.GetSession()), out)
 		}
 	case "reattach":
 		if r, ok := a.(app.Reattacher); ok {
@@ -469,6 +478,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(steer, capSteer)
 	_, compact := a.(app.Compactor)
 	has(compact, capCompact)
+	_, instructed := a.(app.InstructedCompactor)
+	has(instructed, capCompactGuide)
 	_, usage := a.(app.Metered)
 	has(usage, capUsage)
 	_, linewise := a.(app.Linewise)

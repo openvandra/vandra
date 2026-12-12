@@ -31,3 +31,9 @@ type Compactor interface {
 	// as Turn does; cancelling ctx interrupts it.
 	Compact(ctx context.Context, s SessionRef, out Output) error
 }
+
+// InstructedCompactor accepts guidance for what the summary should retain.
+type InstructedCompactor interface {
+	Compactor
+	CompactWithInstructions(ctx context.Context, s SessionRef, out Output, instructions string) error
+}

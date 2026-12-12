@@ -81,7 +81,7 @@ func TestCompactionIsRefusedForAnAgentThatCannotWhileRunning(t *testing.T) {
 	create(f)
 	f.must("session.send", send("a"))
 	f.started("a")
-	f.reject("unavailable", "session.compact", compactNow())
+	f.reject("unsupported", "session.compact", compactNow())
 	// The agent's own command, if it has one, stays a message.
 	f.must("session.send", send("/compact"))
 	if q := queueKinds(f.queue(sid)); q != "/compact" {

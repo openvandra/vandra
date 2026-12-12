@@ -22,6 +22,9 @@ import (
 type modelAgent struct{ listAgent }
 
 func (modelAgent) Project(line []byte) ([]*apppb.Item, error) {
+	if string(line) == "compact" {
+		return []*apppb.Item{{Id: "boundary", Kind: &apppb.Item_Compaction{Compaction: &apppb.Compaction{}}}}, nil
+	}
 	id, n, ok := useLine(line)
 	if !ok {
 		return nil, errSkippedLine
@@ -118,7 +121,7 @@ func TestTurnUsageCountsEachRequestOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &App{transcripts: newTranscripts(sessionsOf(a), func() *prices.Prices { return prices.New(c) }, newFollower())}
-	lines := "model=claude-x\nuse:a:1000000\nuse:a:1000000\nmodel=unknown-model\nuse:b:5\n"
+	lines := "model=claude-x\nuse:a:1000000\ncompact\nuse:a:1000000\nmodel=unknown-model\nuse:b:5\n"
 	if err := os.WriteFile(a.Transcript(SessionRef{ID: sid}).Path, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +130,9 @@ func TestTurnUsageCountsEachRequestOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &apppb.Turn{Epoch: page.Epoch[:]}
+	r := &apppb.Turn{Epoch: page.Epoch[:], Compaction: true}
 	u := app.turnUsage(ctx, sid, r, page.Epoch[:], page.Head)
-	if u.GetRequests() != 2 || u.GetInput() != 1000005 || math.Abs(u.GetCost()-2) > 1e-9 || u.GetUnpriced() != 1 ||
+	if u.GetAfterTokens() != 5 || u.GetRequests() != 2 || u.GetInput() != 1000005 || math.Abs(u.GetCost()-2) > 1e-9 || u.GetUnpriced() != 1 ||
 		strings.Join(u.GetModels(), ",") != "claude-x,unknown-model" {
 		t.Fatalf("usage %v", u)
 	}

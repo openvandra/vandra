@@ -1,59 +1,97 @@
 package app
 
 import (
+	"context"
 	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // isCompact says whether text typed as a message asks for a compaction;
 // a command picked from a list comes with a space after it.
 func isCompact(text string) bool { return strings.TrimSpace(text) == "/compact" }
 
-func (a *App) compact(tx state.Tx, m *apppb.CompactSession) error {
-	return a.compactAs(tx, m, nil, "", "")
+func (a *App) compactCmd(ctx context.Context, c state.Call) error {
+	var m apppb.CompactSession
+	if proto.Unmarshal(c.Payload, &m) != nil {
+		return invalid("malformed payload")
+	}
+	return a.compactCall(c, &m, &apppb.QueuedMessage{ViaToken: viaToken(ctx, c.Peer)})
 }
 
-// compactAs compacts for guest, nil for this Network's own, after what is
-// queued; one already last in the queue stands for it. sent is the
-// sent_id of the message that asked for it, if one did.
-func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, guest *apppb.Guest, sent, sender string) error {
-	s, err := loadSession(tx, m.GetSessionId())
+func (a *App) compactCall(c state.Call, m *apppb.CompactSession, entry *apppb.QueuedMessage) error {
+	result, err := a.compactAs(c.Tx, m, entry)
 	if err != nil {
 		return err
 	}
-	if _, ok := as[Compactor](a.agent(s.GetAgent())); !ok {
-		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot compact on this Node"}
+	b, err := proto.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return setCallResult(c, b)
+}
+
+func compactCapability(agent Agent, instructions string) error {
+	if agent == nil {
+		return &state.Rejection{Code: "unavailable", Message: "agent is unavailable on this Node"}
+	}
+	if _, ok := as[Compactor](agent); !ok {
+		return &state.Rejection{Code: "unsupported", Message: "this agent cannot compact its context"}
+	}
+	if instructions != "" {
+		if _, ok := as[InstructedCompactor](agent); !ok {
+			return &state.Rejection{Code: "unsupported", Message: "this agent does not support custom compaction instructions. Retry without instructions."}
+		}
+	}
+	return nil
+}
+
+func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.QueuedMessage) (*apppb.CompactResult, error) {
+	s, err := loadSession(tx, m.GetSessionId())
+	if err != nil {
+		return nil, err
+	}
+	if len(m.GetInstructions()) > maxPrompt {
+		return nil, invalid("instructions must be at most 65536 bytes")
+	}
+	m.Instructions = strings.TrimSpace(m.GetInstructions())
+	if err := compactCapability(a.agent(s.GetAgent()), m.GetInstructions()); err != nil {
+		return nil, err
 	}
 	if s.GetNative() == "" && s.GetForkFrom() == "" {
-		return invalid("nothing to compact")
+		return nil, invalid("nothing to compact")
 	}
-	wrote := wroteIn(s)
-	dirty := s.GetUnlisted() || wrote
+	dirty := wroteIn(s) || s.GetUnlisted()
 	s.Unlisted = false
+	result := &apppb.CompactResult{State: "started"}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		q, err := loadQueue(tx, s.GetId())
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if order := q.index.GetOrder(); len(order) > 0 {
+		order := q.index.GetOrder()
+		result.State = "queued"
+		result.Position = proto.Uint32(uint32(len(order) + 1))
+		if len(order) > 0 {
 			last, err := q.entry(order[len(order)-1])
 			if err != nil {
-				return err
+				return nil, err
 			}
-			if last.GetCommand().GetCompact() != nil {
-				if sent != "" {
-					return &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
+			if prev := last.GetCommand().GetCompact(); prev != nil {
+				if entry.GetSentId() != "" || prev.GetInstructions() != m.GetInstructions() {
+					return nil, &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
 				}
-				return saveIf(tx, s, dirty)
+				result.Position = proto.Uint32(uint32(len(order)))
+				return result, saveIf(tx, s, dirty)
 			}
 		}
 	}
-	c := &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: &apppb.CompactSession{SessionId: s.GetId()}}}
-	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Command: c, Guest: guest, SentId: sent, Sender: sender}, false)
+	entry.Command = &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: m}}
+	changed, err := a.submit(tx, s, entry, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return saveIf(tx, s, dirty || changed)
+	return result, saveIf(tx, s, dirty || changed)
 }

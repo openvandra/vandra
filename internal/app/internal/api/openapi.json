@@ -542,6 +542,18 @@
                           "sessionCompacted": {
                             "additionalProperties": false,
                             "properties": {
+                              "afterTokens": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "beforeTokens": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "durationMs": {
+                                "format": "int64",
+                                "type": "string"
+                              },
                               "turn": {
                                 "type": "string"
                               }
@@ -661,6 +673,11 @@
                               "usage": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "afterTokens": {
+                                    "description": "Prompt tokens of a request recorded after the compaction marker.",
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
                                   "cacheRead": {
                                     "format": "int64",
                                     "type": "string"
@@ -1210,6 +1227,64 @@
         "x-vandra-level": "control"
       }
     },
+    "/api/session.compact": {
+      "post": {
+        "description": "Compacts the session's context. Returns state started or queued, with a one-based position when queued. Follow session.compacted for success.",
+        "operationId": "session_compact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "instructions": {
+                    "description": "Optional guidance for agents that accept it, at most 65536 bytes.",
+                    "type": "string"
+                  },
+                  "session": {
+                    "description": "session is the session id or URI.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "position": {
+                      "description": "One-based, only while queued.",
+                      "type": "integer"
+                    },
+                    "state": {
+                      "description": "\"started\" or \"queued\".",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Compacts the session's context.",
+        "x-vandra-level": "control"
+      }
+    },
     "/api/session.create": {
       "post": {
         "description": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer. node names the Node (by name, id or URI) for a token of the Network; else it is the token's Node.",
@@ -1432,7 +1507,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd); unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -1472,6 +1547,18 @@
                             "type": "string"
                           },
                           "agent": {
+                            "type": "string"
+                          },
+                          "contextPercent": {
+                            "type": "number"
+                          },
+                          "contextTokens": {
+                            "description": "Latest main prompt size, model window and percentage used, when known.",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "contextWindow": {
+                            "format": "int64",
                             "type": "string"
                           },
                           "createdMs": {
@@ -1540,7 +1627,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working) and directory (cwd); unreachable names the Nodes that did not answer.",
+        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent.",
         "x-vandra-level": "read"
       }
     },

@@ -39,6 +39,8 @@ func (a *App) runRecovering(id string, t *turn) error {
 		}
 		var err error
 		switch {
+		case t.compact && t.instructions != "":
+			err = t.agent.(InstructedCompactor).CompactWithInstructions(t.ctx, t.ref, out, t.instructions)
 		case t.compact:
 			err = t.agent.(Compactor).Compact(t.ctx, t.ref, out)
 		default:

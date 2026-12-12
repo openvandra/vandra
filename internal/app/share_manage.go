@@ -49,7 +49,7 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 	case *apppb.UpdateSession:
 		return a.updateSessionCmd(c.Tx, c.Peer, v)
 	case *apppb.CompactSession:
-		return a.compactAs(c.Tx, v, guest, "", "")
+		return a.compactCall(c, v, &apppb.QueuedMessage{Guest: guest})
 	case *apppb.ArchiveSession:
 		// The share covers its session alone, not those it started, which
 		// archiving it would archive too.

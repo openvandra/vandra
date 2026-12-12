@@ -209,6 +209,7 @@ jq -e --arg b "$beta" '[.events[] | tostring | select(contains($b))] | length ==
   fail "a project's token read another project's events"
 jq -e --arg a "$session" '[.events[] | tostring | select(contains($a))] | length > 0' "$work/events-alpha.json" >/dev/null ||
   fail "a project's token read none of its project's events"
+expect_status 403 reader-compact "$reader" session.compact "{\"session\":\"$session\"}"
 expect_status 403 reader-send "$reader" session.send "{\"session\":\"$session\",\"text\":\"read only\"}"
 [ "$(code_of reader-send)" = forbidden ] || fail "reader send: $(cat "$work/io/reader-send.body")"
 expect_status 403 reader-create "$reader" session.create '{"agent":"fake","cwd":"/work/alpha"}'
@@ -309,8 +310,15 @@ jq -e '.result.protocolVersion == "2025-11-25" and .result.capabilities.tools' "
 ! grep -qi '^mcp-session-id:' "$work/io/mcp-init.headers" || fail "/mcp made a session"
 expect_mcp 202 mcp-initialized "$remote" '{"jsonrpc":"2.0","method":"notifications/initialized"}' -H 'MCP-Protocol-Version: 2025-11-25'
 expect_mcp 200 mcp-list "$remote" '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' -H 'MCP-Protocol-Version: 2025-11-25'
-jq -e '[.result.tools[].name] | (index("session_read") != null) and (index("session_send") == null)' "$work/io/mcp-list.body" >/dev/null ||
+jq -e '[.result.tools[].name] | (index("session_read") != null) and (index("session_send") == null) and (index("session_compact") == null)' "$work/io/mcp-list.body" >/dev/null ||
   fail "/mcp tools/list for a read token: $(head -c 1000 "$work/io/mcp-list.body")"
+expect_mcp 200 mcp-compact "$full" \
+  "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"session_compact\",\"arguments\":{\"session\":\"$session\"}}}" \
+  -H 'MCP-Protocol-Version: 2025-11-25'
+jq -e '(.result.isError | not) and (.result.content[0].text | fromjson | .state == "started" and (has("position") | not))' \
+  "$work/io/mcp-compact.body" >/dev/null || fail "MCP compact: $(cat "$work/io/mcp-compact.body")"
+compacted() { grep -q '^event: session.compacted' "$work/io/full.sse"; }
+poll 30 "the stream did not report compaction" compacted
 expect_mcp 200 mcp-call "$remote" \
   "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"session_read\",\"arguments\":{\"session\":\"$session\"}}}" \
   -H 'MCP-Protocol-Version: 2025-11-25'
@@ -413,6 +421,8 @@ logged() {
 logged full session.list ok
 logged full session.create ok
 logged full session.send ok
+logged full session.compact ok
+logged reader session.compact forbidden
 logged full events ok
 logged alpha session.read forbidden
 logged alpha session.create forbidden

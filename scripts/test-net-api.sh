@@ -212,6 +212,11 @@ annex_state() {
 poll 15 "annex's slow turn did not start" annex_state SESSION_STATE_RUNNING
 expect_status 200 cancel-over studio "$full" turn.cancel "{\"session\":\"$at_annex\"}"
 poll 15 "annex's turn did not stop when cancelled from studio" annex_state SESSION_STATE_IDLE
+expect_status 403 reader-compact studio "$reader" session.compact "{\"session\":\"$at_annex\"}"
+expect_status 200 compact-over studio "$full" session.compact "{\"session\":\"$at_annex\"}"
+jq -e '.state == "started" and (has("position") | not)' "$work/io/compact-over.body" >/dev/null ||
+  fail "studio did not receive the compaction result: $(body compact-over)"
+poll 30 "annex did not finish compacting" annex_state SESSION_STATE_IDLE
 # The same over MCP, as a controlling agent's tools call it.
 mcp_send=$(docker exec "$client" curl -sS -o /io/mcp-send.body -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' -H "Authorization: Bearer $full" \

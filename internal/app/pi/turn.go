@@ -400,11 +400,19 @@ func (a *Agent) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) 
 
 // Compact has pi summarize s's context, as a turn of its own.
 func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
+	return a.CompactWithInstructions(ctx, s, out, "")
+}
+
+func (a *Agent) CompactWithInstructions(ctx context.Context, s app.SessionRef, out app.Output, instructions string) error {
 	if s.Native == "" {
 		return errors.New("pi: nothing to compact yet")
 	}
 	return a.run(ctx, s, out, func(ctx context.Context, t *turn) (bool, error) {
-		_, err := t.p.call(ctx, "compact", nil)
+		var fields map[string]any
+		if instructions != "" {
+			fields = map[string]any{"customInstructions": instructions}
+		}
+		_, err := t.p.call(ctx, "compact", fields)
 		return false, err
 	})
 }

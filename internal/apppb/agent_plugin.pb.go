@@ -1929,9 +1929,11 @@ func (x *PluginSteer) GetPrompt() *PluginPrompt {
 }
 
 type PluginCompact struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
-	Session       *PluginSessionRef      `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only with the compactInstructions capability.
+	Instructions  string            `protobuf:"bytes,3,opt,name=instructions,proto3" json:"instructions,omitempty"`
+	Out           string            `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
+	Session       *PluginSessionRef `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1964,6 +1966,13 @@ func (x *PluginCompact) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PluginCompact.ProtoReflect.Descriptor instead.
 func (*PluginCompact) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *PluginCompact) GetInstructions() string {
+	if x != nil {
+		return x.Instructions
+	}
+	return ""
 }
 
 func (x *PluginCompact) GetOut() string {
@@ -2185,6 +2194,7 @@ type PluginUsage struct {
 	// context is what the model's context held, where the agent says so
 	// apart from tokens; 0 is their prompt, below 0 unknown.
 	Context       int64 `protobuf:"varint,10,opt,name=context,proto3" json:"context,omitempty"`
+	Compacted     bool  `protobuf:"varint,11,opt,name=compacted,proto3" json:"compacted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2287,6 +2297,13 @@ func (x *PluginUsage) GetContext() int64 {
 		return x.Context
 	}
 	return 0
+}
+
+func (x *PluginUsage) GetCompacted() bool {
+	if x != nil {
+		return x.Compacted
+	}
+	return false
 }
 
 type PluginOut struct {
@@ -4594,8 +4611,9 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\frestrictions\x18\x02 \x01(\v2 .vandra.app.v1.AgentRestrictionsR\frestrictions\"}\n" +
 	"\vPluginSteer\x129\n" +
 	"\asession\x18\x01 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\x123\n" +
-	"\x06prompt\x18\x02 \x01(\v2\x1b.vandra.app.v1.PluginPromptR\x06prompt\"\\\n" +
-	"\rPluginCompact\x12\x10\n" +
+	"\x06prompt\x18\x02 \x01(\v2\x1b.vandra.app.v1.PluginPromptR\x06prompt\"\x80\x01\n" +
+	"\rPluginCompact\x12\"\n" +
+	"\finstructions\x18\x03 \x01(\tR\finstructions\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x129\n" +
 	"\asession\x18\x02 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\"R\n" +
 	"\x10PluginLedgerFile\x12\x12\n" +
@@ -4612,7 +4630,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"cacheWrite\x12(\n" +
 	"\x10cache_write_hour\x18\x04 \x01(\x03R\x0ecacheWriteHour\x12\x16\n" +
 	"\x06output\x18\x05 \x01(\x03R\x06output\x120\n" +
-	"\x14cache_write_unstated\x18\x06 \x01(\x03R\x12cacheWriteUnstated\"\x95\x02\n" +
+	"\x14cache_write_unstated\x18\x06 \x01(\x03R\x12cacheWriteUnstated\"\xb3\x02\n" +
 	"\vPluginUsage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x1a\n" +
@@ -4624,7 +4642,8 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\bsubagent\x18\b \x01(\bR\bsubagent\x12\x16\n" +
 	"\x06window\x18\t \x01(\x03R\x06window\x12\x18\n" +
 	"\acontext\x18\n" +
-	" \x01(\x03R\acontext\"\x1d\n" +
+	" \x01(\x03R\acontext\x12\x1c\n" +
+	"\tcompacted\x18\v \x01(\bR\tcompacted\"\x1d\n" +
 	"\tPluginOut\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\"c\n" +
 	"\n" +
