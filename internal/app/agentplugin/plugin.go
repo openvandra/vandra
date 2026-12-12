@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os/exec"
 	"reflect"
 	"slices"
 	"strconv"
@@ -47,7 +46,6 @@ type Plugin struct {
 
 	mu      sync.Mutex
 	c       *conn
-	cmd     *exec.Cmd
 	stdin   io.Closer
 	info    *apppb.PluginInfo
 	started time.Time
@@ -114,6 +112,13 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	}
 	go p.relayLog(stderr)
 	c := newConn(stdout, stdin, p.handle)
+	// Allow a native start (30s) and durable turn binding (5s) on detach.
+	c.detachWait = 40 * time.Second
+	c.abort = sync.OnceFunc(func() {
+		_ = cmd.Process.Kill()
+		_ = stdout.Close()
+		_ = stdin.Close()
+	})
 	go func() {
 		err := c.run()
 		_ = stdin.Close()
@@ -124,18 +129,18 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	}()
 	start, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
+	// Initialization holds the same lock as shutdown.
+	defer context.AfterFunc(start, c.abort)()
 	var info apppb.PluginInfo
 	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
-		_ = stdin.Close()
-		_ = cmd.Process.Kill()
+		c.abort()
 		return nil, fmt.Errorf("%s: %w", p.name, err)
 	}
 	if info.GetProtocol() != Protocol {
-		_ = stdin.Close()
-		_ = cmd.Process.Kill()
+		c.abort()
 		return nil, fmt.Errorf("%s: protocol %d, not %d", p.name, info.GetProtocol(), Protocol)
 	}
-	p.c, p.cmd, p.stdin, p.info = c, cmd, stdin, &info
+	p.c, p.stdin, p.info = c, stdin, &info
 	// A plugin started again is told to report woken turns and to ask
 	// about background tasks once more, as the first start was.
 	if p.woke != nil && slices.Contains(info.GetCapabilities(), capWaker) {
@@ -161,35 +166,31 @@ func (p *Plugin) relayLog(r io.Reader) {
 // Close stops the plugin: it is told to by its standard input closing,
 // and killed if it has not ended soon after.
 func (p *Plugin) Close() {
+	p.stop(false, stopWait)
+}
+
+// Detach asks the plugin to leave its sessions running for the next Node.
+func (p *Plugin) Detach() {
+	p.stop(true, stopWait)
+}
+
+func (p *Plugin) stop(detach bool, wait time.Duration) {
 	p.mu.Lock()
 	p.closed = true
-	c, cmd, stdin := p.c, p.cmd, p.stdin
+	c, stdin := p.c, p.stdin
 	p.mu.Unlock()
 	if c == nil {
 		return
 	}
+	// Bound both sending detach and waiting for its reply, even if the
+	// plugin has stopped reading its pipe or ignores cancellation.
+	timer := time.AfterFunc(wait, c.abort)
+	defer timer.Stop()
+	if detach {
+		_ = c.call(context.Background(), "detach", &apppb.PluginEmpty{}, nil)
+	}
 	_ = stdin.Close()
-	select {
-	case <-c.done:
-	case <-time.After(stopWait):
-		_ = cmd.Process.Kill()
-		<-c.done
-	}
-}
-
-// Detach stops the plugin, telling it first to let go of its sessions for
-// the next Node rather than end them, as the Node does when it stops for a
-// while and its agents have work in the background.
-func (p *Plugin) Detach() {
-	p.mu.Lock()
-	c := p.c
-	p.mu.Unlock()
-	if c != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), stopWait)
-		_ = c.call(ctx, "detach", &apppb.PluginEmpty{}, nil)
-		cancel()
-	}
-	p.Close()
+	<-c.done
 }
 
 func (p *Plugin) about() *apppb.PluginInfo {

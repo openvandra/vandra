@@ -25,6 +25,14 @@ const asPlugin = "AGENTPLUGIN_TEST_PLUGIN"
 func TestMain(m *testing.M) {
 	switch os.Getenv(asPlugin) {
 	case "":
+	case "stuck":
+		var init message
+		if json.NewDecoder(os.Stdin).Decode(&init) != nil {
+			os.Exit(1)
+		}
+		newConn(os.Stdin, os.Stdout, nil).reply(*init.ID, &apppb.PluginInfo{Protocol: Protocol}, nil)
+		time.Sleep(time.Minute)
+		os.Exit(1)
 	case "lying":
 		os.Exit(serveLying())
 	default:

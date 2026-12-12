@@ -101,6 +101,11 @@ type conn struct {
 
 	next atomic.Int64
 
+	// Only the Node owns the plugin process.
+	abort      func()
+	detachWait time.Duration
+	detaching  sync.Once
+
 	mu       sync.Mutex
 	pending  map[int64]chan *message
 	serving  map[int64]context.CancelCauseFunc
@@ -334,6 +339,16 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
+	if c.abort != nil && ctx.Done() != nil {
+		// Either the request or the cancel notification can block in Write.
+		// Start one deadline per process, independent of the writer lock.
+		stop := context.AfterFunc(ctx, func() {
+			if errors.Is(context.Cause(ctx), app.ErrDetached) {
+				c.detaching.Do(func() { time.AfterFunc(c.detachWait, c.abort) })
+			}
+		})
+		defer stop()
+	}
 	if err := c.write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
 		c.forget(id)
 		return err
@@ -346,13 +361,7 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 		c.notify(cancelMethod, &apppb.PluginCancel{Id: id, Detached: detached})
 		if detached {
 			if method == "compact" {
-				// Allow the agent's bounded start (30s) and durable bind (5s)
-				// to finish. A broken plugin must not hold up shutdown forever.
-				select {
-				case <-ch:
-				case <-time.After(40 * time.Second):
-					c.forget(id)
-				}
+				<-ch
 			} else {
 				c.forget(id)
 			}

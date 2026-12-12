@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,5 +102,39 @@ func TestPluginMeterPreservesCompactionBoundary(t *testing.T) {
 	got := startAs(t, "compacting").Meter().Line([]byte("boundary"))
 	if len(got) != 1 || !got[0].Compacted || got[0].At.UnixMilli() != 1234 {
 		t.Fatalf("usage: %v", got)
+	}
+}
+
+func TestStalledPluginCannotHoldUpDetach(t *testing.T) {
+	for _, stage := range []string{"compact write", "compact reply", "detach reply"} {
+		t.Run(stage, func(t *testing.T) {
+			p := startAs(t, "stuck")
+			c := p.c
+			c.detachWait = 150 * time.Millisecond
+			defer c.abort()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				if stage == "detach reply" {
+					p.stop(true, c.detachWait)
+					return
+				}
+				ctx, cancel := context.WithCancelCause(t.Context())
+				cancel(app.ErrDetached)
+				var guidance string
+				if stage == "compact write" {
+					guidance = strings.Repeat("x", 2<<20)
+				}
+				_ = p.CompactWithInstructions(ctx, app.SessionRef{ID: "s"}, &recorded{}, guidance)
+			}()
+			timeout := time.After(4 * time.Second)
+			for _, ch := range []<-chan struct{}{done, c.done} {
+				select {
+				case <-ch:
+				case <-timeout:
+					t.Fatal("detach stalled")
+				}
+			}
+		})
 	}
 }
