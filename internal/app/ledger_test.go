@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -447,6 +449,32 @@ func TestLedgerHoursKeepTheCheckoutOfARemovedWorktree(t *testing.T) {
 		if h.GetCwd() == tree && h.GetCheckout() != main {
 			t.Fatalf("hour %v", h)
 		}
+	}
+}
+
+// Version one cannot distinguish measured windows or account for
+// compaction boundaries in records it has already scanned.
+func TestLedgerRebuildsBeforeUsingVersionOneContext(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.write("s1", meterLine{At: now - 30, In: 100, Model: priced}, meterLine{At: now, Compacted: true})
+	old, err := proto.Marshal(&apppb.SessionUsage{Context: 100, Window: 200000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := gob.NewEncoder(&b).Encode(ledgerSnapshot{Version: 1, Sessions: map[string][]byte{pastID("m", "s1"): old}}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "ledger")
+	if err := os.WriteFile(path, b.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.l.restore(path, f.app); ok || err != nil {
+		t.Fatalf("accepted old usage: %v, %v", ok, err)
+	}
+	f.pass()
+	if s := f.session("s1"); s.GetContext() != 0 || len(s.GetModels()) != 1 {
+		t.Fatalf("rebuilt usage: %v", s)
 	}
 }
 

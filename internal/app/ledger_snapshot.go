@@ -21,7 +21,7 @@ import (
 const (
 	// snapshotVersion changes whenever a snapshot's meaning does; one of
 	// another version is read from scratch.
-	snapshotVersion = 1
+	snapshotVersion = 2
 	// maxSnapshot bounds a snapshot read back.
 	maxSnapshot = 256 << 20
 	// snapshotEvery spaces the snapshots taken while the Node runs.
