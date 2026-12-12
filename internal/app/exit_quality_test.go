@@ -3,6 +3,7 @@ package app
 import (
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,7 +52,7 @@ func TestExitQuality(t *testing.T) {
 	}
 }
 
-func testExitRelaySwitch(t *testing.T, impair func(string)) {
+func twoRelayExit(t *testing.T, onReach func()) (*exitFixture, *fixture, *apppb.Provider) {
 	t.Helper()
 	relay, err := keywire.NewRelay(keywire.RelayConfig{Domain: Domain})
 	if err != nil {
@@ -72,12 +73,24 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 	})
 	f.offer.Endpoints = nil
 	f.offer.Relays = []string{f.relayURL, extra}
-	f.host.current.Load().Reach = func() (*apppb.ExitOffer, error) { return f.offer, nil }
+	f.host.current.Load().Reach = func() (*apppb.ExitOffer, error) {
+		if onReach != nil {
+			onReach()
+		}
+		return f.offer, nil
+	}
 	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
 	asking.stop()
 	a := asking.app
 	t.Cleanup(a.closeExitConns)
-	provider := addRouterExit(t, f, asking)
+	return f, asking, addRouterExit(t, f, asking)
+}
+
+func testExitRelaySwitch(t *testing.T, impair func(string)) {
+	t.Helper()
+	f, asking, provider := twoRelayExit(t, nil)
+	extra := f.offer.Relays[1]
+	a := asking.app
 	id := provider.ExitId
 	var got exitAnswer
 	done := heldRun(t, f, asking, provider, &got)
@@ -97,7 +110,7 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 	drainExitConnections(f)
 	if impair != nil {
 		impair(old.via)
-		// Exercise the production ticker and allow three complete rounds.
+		// Let the production ticker fire while the turn is still active.
 		select {
 		case <-old.conn.Done():
 			t.Fatal("closed while the turn was active")
@@ -215,32 +228,87 @@ func TestExitRelayCompetition(t *testing.T) {
 }
 
 func TestExitSwapRechecksIdle(t *testing.T) {
-	a := &App{}
-	p := &a.exitPool
-	now := time.Now()
-	old := &exitPoolEntry{id: "a", idleSince: now.Add(-time.Minute), idleUntil: now.Add(time.Minute)}
-	p.conns = map[string]*exitPoolEntry{"a": old}
-	if !p.beginProbe(old) {
-		t.Fatal("could not start idle probe")
-	}
-	defer p.endProbe()
-	if p.beginProbe(old) {
-		t.Fatal("admitted a second background dial")
-	}
-	q := p.qualityFor(old.fp)
-	// A lease arriving while a candidate handshakes takes priority.
-	p.mu.Lock()
-	old.refs++
-	p.mu.Unlock()
-	if a.swapIdleExit(old, nil, q) {
-		t.Fatal("swapped a newly borrowed connection")
-	}
-	p.mu.Lock()
-	delete(p.conns, old.id)
-	old.refs--
-	p.mu.Unlock()
-	if a.swapIdleExit(old, nil, q) {
-		t.Fatal("revived a removed connection")
+	for _, scenario := range []string{"borrow", "close", "resume"} {
+		t.Run(scenario, func(t *testing.T) {
+			entered, release := make(chan struct{}), make(chan struct{})
+			var remaining atomic.Int32
+			f, asking, provider := twoRelayExit(t, func() {
+				if remaining.Add(-1) == 0 {
+					close(entered)
+					select {
+					case <-release:
+					case <-t.Context().Done():
+					}
+				}
+			})
+			id := provider.ExitId
+			a := asking.app
+			lease, err := a.acquireExit(asking.ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lease.release()
+			p := &a.exitPool
+			p.mu.Lock()
+			old := p.conns[id]
+			old.idleSince = time.Now().Add(-time.Minute)
+			p.mu.Unlock()
+			candidate := f.offer.Relays[0]
+			if old.via == candidate {
+				candidate = f.offer.Relays[1]
+			}
+			q := old.quality
+			for range 4 {
+				q.record(old.via, time.Now(), time.Second)
+				q.record(candidate, time.Now(), time.Millisecond)
+			}
+			if q.better(f.offer.Relays, old.via, candidate, time.Now()) {
+				t.Fatal("switched without confirmation")
+			}
+			// Block the candidate heartbeat after the incumbent's query returns.
+			remaining.Store(2)
+			done := make(chan struct{})
+			go func() { defer close(done); a.checkExitRoute(asking.ctx, old, q, candidate) }()
+			select {
+			case <-entered:
+			case <-asking.ctx.Done():
+				t.Fatal("probe did not start")
+			}
+			if p.beginProbe(old) {
+				t.Fatal("admitted two concurrent probes")
+			}
+			var current *exitLease
+			switch scenario {
+			case "close":
+				a.closeExitConn(id)
+			case "resume":
+				lease.evict()
+				fallthrough
+			case "borrow":
+				current, err = a.acquireExit(asking.ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer current.release()
+			}
+			close(release)
+			<-done
+			p.mu.Lock()
+			pooled := p.conns[id]
+			p.mu.Unlock()
+			if current == nil {
+				if pooled != nil {
+					t.Fatal("revived a removed connection")
+				}
+			} else {
+				if pooled == nil || pooled.client != current.client {
+					t.Fatal("replaced a newly leased connection")
+				}
+				if _, err := current.client.Query(asking.ctx, enginesQuery, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
