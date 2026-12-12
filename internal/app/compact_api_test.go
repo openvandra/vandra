@@ -24,7 +24,7 @@ func TestCompactTokenLevelAndInstructions(t *testing.T) {
 		t.Fatalf("instructions: %d %v", code, out)
 	}
 	code, out := f.api(loopback, token, "session.compact", body)
-	if _, position := out["position"]; code != 200 || out["state"] != "started" || position {
+	if _, position := out["position"]; code != 200 || out["state"] != "started" || position || out["joined"] == true {
 		t.Fatalf("compact: %d %v", code, out)
 	}
 	f.started("compact")
@@ -46,9 +46,9 @@ func TestTokenCompactionWaitsForTurnAndEmitsOnce(t *testing.T) {
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 	f.must("session.send", send("working"))
 	f.started("working")
-	for range 2 {
+	for _, joined := range []bool{false, true} {
 		code, out := f.api(loopback, token, "session.compact", `{"session":"`+f.app.sessionURI(sid)+`","instructions":"keep decisions"}`)
-		if code != 200 || out["state"] != "queued" || out["position"] != float64(1) {
+		if code != 200 || out["state"] != "queued" || out["position"] != float64(1) || (out["joined"] == true) != joined {
 			t.Fatalf("queue: %d %v", code, out)
 		}
 	}
@@ -82,7 +82,7 @@ func TestTokenCompactionWaitsForTurnAndEmitsOnce(t *testing.T) {
 	for _, e := range events {
 		if c := e.GetSessionCompacted(); c != nil {
 			count++
-			if c.GetTurn() != r.GetId() || c.GetBeforeTokens() != 300 || c.GetDurationMs() != r.GetEndedMs()-r.GetStartedMs() {
+			if c.GetTurn() != r.GetId() || c.GetReattached() || c.GetBeforeTokens() != 300 || c.GetDurationMs() != r.GetEndedMs()-r.GetStartedMs() {
 				t.Fatalf("compact event: %v", c)
 			}
 		}
@@ -106,7 +106,7 @@ func TestRepeatedCompactWhileStartingAndRunning(t *testing.T) {
 	compact := func() {
 		t.Helper()
 		code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
-		if _, ok := out["position"]; code != 200 || out["state"] != "started" || ok {
+		if _, ok := out["position"]; code != 200 || out["state"] != "started" || ok || out["joined"] != true {
 			t.Fatalf("response: %d %v", code, out)
 		}
 	}

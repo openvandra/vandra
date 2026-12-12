@@ -315,7 +315,7 @@ func TestCompactionSurvivesNodeRestart(t *testing.T) {
 	for _, e := range events {
 		if c := e.GetSessionCompacted(); c != nil {
 			count++
-			if c.GetTurn() != turnID(1) || c.GetBeforeTokens() != 732 {
+			if c.GetTurn() != turnID(1) || c.GetBeforeTokens() != 732 || !c.GetReattached() {
 				t.Fatalf("event: %v", c)
 			}
 		}

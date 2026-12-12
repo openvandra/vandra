@@ -463,7 +463,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
 			s.CompactedMs = t.record.GetEndedMs()
-			if err := a.sessionCompacted(tx, s, t.record); err != nil {
+			if err := a.sessionCompacted(tx, s, t); err != nil {
 				return err
 			}
 		}

@@ -550,6 +550,9 @@
                                 "format": "int64",
                                 "type": "string"
                               },
+                              "reattached": {
+                                "type": "boolean"
+                              },
                               "turn": {
                                 "type": "string"
                               }
@@ -1220,7 +1223,7 @@
     },
     "/api/session.compact": {
       "post": {
-        "description": "Compacts the session's context. Returns state started or queued, with a one-based position when queued. Follow session.compacted for success.",
+        "description": "Compacts the session's context. Returns state started or queued, with a one-based position when queued. joined is true when the call joined an existing compaction. Follow session.compacted for success.",
         "operationId": "session_compact",
         "requestBody": {
           "content": {
@@ -1253,6 +1256,10 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "joined": {
+                      "description": "True when this call joined a matching queued or running compaction.",
+                      "type": "boolean"
+                    },
                     "position": {
                       "description": "One-based, only while queued.",
                       "type": "integer"

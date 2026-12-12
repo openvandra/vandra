@@ -911,7 +911,8 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       token_description:
         "Compacts the session's context. Returns state started or queued, "
-        "with a one-based position when queued. Follow session.compacted for success."
+        "with a one-based position when queued. joined is true when the call "
+        "joined an existing compaction. Follow session.compacted for success."
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST

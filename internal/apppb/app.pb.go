@@ -23909,7 +23909,9 @@ type CompactResult struct {
 	// "started" or "queued".
 	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
 	// One-based, only while queued.
-	Position      *uint32 `protobuf:"varint,2,opt,name=position,proto3,oneof" json:"position,omitempty"`
+	Position *uint32 `protobuf:"varint,2,opt,name=position,proto3,oneof" json:"position,omitempty"`
+	// True when this call joined a matching queued or running compaction.
+	Joined        bool `protobuf:"varint,3,opt,name=joined,proto3" json:"joined,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -23956,6 +23958,13 @@ func (x *CompactResult) GetPosition() uint32 {
 		return *x.Position
 	}
 	return 0
+}
+
+func (x *CompactResult) GetJoined() bool {
+	if x != nil {
+		return x.Joined
+	}
+	return false
 }
 
 var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
@@ -25726,10 +25735,11 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\asecrets\x18\x04 \x03(\v2..vandra.app.v1.ConfigureAdmission.SecretsEntryR\asecrets\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"S\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"k\n" +
 	"\rCompactResult\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x1f\n" +
-	"\bposition\x18\x02 \x01(\rH\x00R\bposition\x88\x01\x01B\v\n" +
+	"\bposition\x18\x02 \x01(\rH\x00R\bposition\x88\x01\x01\x12\x16\n" +
+	"\x06joined\x18\x03 \x01(\bR\x06joinedB\v\n" +
 	"\t_position*\x9b\x01\n" +
 	"\rSubagentState\x12\x1e\n" +
 	"\x1aSUBAGENT_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +

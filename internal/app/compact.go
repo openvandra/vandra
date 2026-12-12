@@ -86,6 +86,7 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 				if entry.GetSentId() != "" || current.GetInstructions() != m.GetInstructions() {
 					return nil, &state.Rejection{Code: "busy", Message: "another compaction is running"}
 				}
+				result.Joined = true
 				return result, saveIf(tx, s, dirty)
 			}
 		}
@@ -101,6 +102,7 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 					return nil, &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
 				}
 				result.Position = proto.Uint32(uint32(len(order)))
+				result.Joined = true
 				return result, saveIf(tx, s, dirty)
 			}
 		}
