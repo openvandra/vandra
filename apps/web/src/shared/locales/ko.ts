@@ -729,7 +729,7 @@ export const ko = {
   "session.autoMemory": "자동 메모리 (다음 턴부터)",
   "session.autoMemory.default": "Claude Code 설정 사용",
   "session.autoMemory.on": "켜기",
-  "session.autoMemory.off": "끄기 (자동 읽기 및 쓰기 중지)",
+  "session.autoMemory.off": "끄기",
   "session.menu": "더 보기",
   "session.showPathFailed": "Finder에서 표시할 수 없습니다",
   "session.copyPath": "경로 복사",

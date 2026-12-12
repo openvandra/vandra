@@ -727,7 +727,7 @@ export const en = {
   "session.autoMemory": "Auto memory from next turn",
   "session.autoMemory.default": "Use Claude Code settings",
   "session.autoMemory.on": "On",
-  "session.autoMemory.off": "Off (no automatic reads or writes)",
+  "session.autoMemory.off": "Off",
   "session.menu": "More",
   "session.showPathFailed": "Could not show it in Finder",
   "session.copyPath": "Copy path",

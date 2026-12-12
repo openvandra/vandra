@@ -739,7 +739,7 @@ export const ja = {
   "session.autoMemory": "自動メモリ（次のターンから）",
   "session.autoMemory.default": "Claude Code の設定を使用",
   "session.autoMemory.on": "オン",
-  "session.autoMemory.off": "オフ（自動読み書きを停止）",
+  "session.autoMemory.off": "オフ",
   "session.menu": "その他",
   "session.showPathFailed": "Finder で表示できませんでした",
   "session.copyPath": "パスをコピー",

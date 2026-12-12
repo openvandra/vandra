@@ -718,7 +718,7 @@ export const zhHans = {
   "session.autoMemory": "自动记忆（下一轮生效）",
   "session.autoMemory.default": "跟随 Claude Code 设置",
   "session.autoMemory.on": "开启",
-  "session.autoMemory.off": "关闭（停止自动读写）",
+  "session.autoMemory.off": "关闭",
   "session.menu": "更多",
   "session.showPathFailed": "无法在访达中显示",
   "session.copyPath": "复制路径",
