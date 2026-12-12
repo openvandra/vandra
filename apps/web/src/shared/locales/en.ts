@@ -978,6 +978,7 @@ export const en = {
   "model.default": "Default",
   "model.button": "Model: {choice}",
   "model.own": "{agent}'s own configuration",
+  "model.refresh": "Refresh models on the host Node…",
   "model.manage": "Manage providers…",
   "model.otherFamily": "Other",
   "model.customInput": "Another model's id",

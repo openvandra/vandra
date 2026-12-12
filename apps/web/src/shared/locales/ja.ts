@@ -992,6 +992,7 @@ export const ja = {
   "model.default": "デフォルト",
   "model.button": "モデル：{choice}",
   "model.own": "{agent} の独自設定",
+  "model.refresh": "ホストノードのモデルを更新…",
   "model.manage": "プロバイダーを管理…",
   "model.otherFamily": "その他",
   "model.customInput": "別のモデルの ID",

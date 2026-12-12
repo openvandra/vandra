@@ -979,6 +979,7 @@ export const ko = {
   "model.default": "기본값",
   "model.button": "모델: {choice}",
   "model.own": "{agent} 자체 설정",
+  "model.refresh": "호스트 노드의 모델 새로고침…",
   "model.manage": "제공업체 관리…",
   "model.otherFamily": "기타",
   "model.customInput": "다른 모델 ID",

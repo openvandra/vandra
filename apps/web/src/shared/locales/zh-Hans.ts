@@ -964,6 +964,7 @@ export const zhHans = {
   "model.default": "默认",
   "model.button": "模型：{choice}",
   "model.own": "{agent} 的自有配置",
+  "model.refresh": "刷新会话所在节点的模型…",
   "model.manage": "管理提供商…",
   "model.otherFamily": "其他",
   "model.customInput": "另一个模型的 ID",

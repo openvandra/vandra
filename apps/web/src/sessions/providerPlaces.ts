@@ -91,6 +91,15 @@ export const placeRoute = (place: ProviderPlace, at?: string): Route => {
   return { kind: "providers", selection: place.selection, ...(node ? { node } : {}) };
 };
 
+// A touch picker keeps its machine and agent choices private until Done.
+// Offer the host Node's own settings, where the reader chooses which
+// agent to refresh. Shared conversations have no workspace Node here.
+export function modelRefreshRoute(node: string | undefined, agents: Agent[]): Route | undefined {
+  if (!node || !agents.some((a) => !a.terminal && a.ownProvidersSupported && usesProviders(a)))
+    return undefined;
+  return { kind: "providers", node, selection: { own: true } };
+}
+
 // ownOffLabel says how many of a Node's own configurations are off: "Off"
 // for all.
 export const ownOffLabel = (node: OwnNode) => {

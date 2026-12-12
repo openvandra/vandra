@@ -8,7 +8,8 @@ import {
 } from "@vandra/app";
 import { expect, it } from "vitest";
 import { catalogPresets } from "./providerCatalog.ts";
-import { ownOffLabel, providerPlaces } from "./providerPlaces.ts";
+import { modelRefreshRoute, ownOffLabel, providerPlaces } from "./providerPlaces.ts";
+import { parseRoute, resolveNode, routeHref } from "./route.ts";
 
 const claude = create(AgentSchema, {
   id: "claude",
@@ -72,4 +73,20 @@ it("lists each Node whose agents' own configurations can be turned off, and how 
   const own = providerPlaces([], [], nodes).own;
   expect(own.map((p) => p.name)).toEqual(["A", "C"]);
   expect(own.map((p) => ownOffLabel(p.node!))).toEqual(["1 off", "Off"]);
+});
+
+it("reaches the host Node's own configuration even before its first model arrives", () => {
+  const pi = create(AgentSchema, {
+    id: "pi",
+    providerDialects: ["openai.responses"],
+    ownProvidersSupported: true,
+  });
+  const entry = "a".repeat(64);
+  const host = "b".repeat(64);
+  const route = parseRoute(routeHref(modelRefreshRoute(host, [claude, pi])!, entry));
+  expect(route.kind === "providers" && route.selection).toEqual({ own: true });
+  expect(resolveNode(route.node, [entry, host], entry)).toBe(host);
+  expect(modelRefreshRoute(undefined, [pi])).toBeUndefined();
+  expect(modelRefreshRoute(host, [claude])).toBeUndefined();
+  expect(modelRefreshRoute(host, [{ ...pi, providerDialects: [] }])).toBeUndefined();
 });

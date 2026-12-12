@@ -1,4 +1,4 @@
-import { ArrowDataTransferHorizontalIcon } from "@hugeicons/core-free-icons";
+import { ArrowDataTransferHorizontalIcon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
@@ -10,6 +10,7 @@ import {
   ProviderKind,
 } from "@vandra/app";
 import { useContext, useEffect, useRef, useState } from "react";
+import { composerSelectRow } from "@/components/composer-select";
 import {
   type ModelCustomPlace,
   type ModelGroup,
@@ -51,6 +52,7 @@ import {
   type PlanLimits,
   tightestWindow,
 } from "./planLimits.ts";
+import { modelRefreshRoute } from "./providerPlaces.ts";
 import {
   hiddenOwnModelIds,
   modelsWith,
@@ -662,6 +664,7 @@ export function ModelPicker({
   const canProvide = choosing.some((a) => !a.terminal && usesProviders(a));
   if (groups.length === 0 && !canProvide && !bridging && !agent.ownOff) return null;
 
+  const refresh = modelRefreshRoute(bridging ? node : undefined, choosing);
   const viaNode = current?.node ?? here;
   const place = placeShown ?? viaNode;
   const inScope = (g: ModelGroup) => !scopes || g.scope === scope.id;
@@ -939,7 +942,21 @@ export function ModelPicker({
             retry: t("voice.retry"),
           } satisfies Partial<ModelPickerLabels>
         }
-      />
+      >
+        {refresh && (
+          <button
+            type="button"
+            className={composerSelectRow}
+            onClick={() => {
+              setOpen(false);
+              navigate(refresh);
+            }}
+          >
+            <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
+            <span className="min-w-0 truncate">{t("model.refresh")}</span>
+          </button>
+        )}
+      </Picker>
       <OtherModelDialog
         open={other !== undefined}
         onOpenChange={(open) => !open && setOther(undefined)}
