@@ -112,8 +112,6 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	}
 	go p.relayLog(stderr)
 	c := newConn(stdout, stdin, p.handle)
-	// Allow a native start (30s) and durable turn binding (5s) on detach.
-	c.detachWait = 40 * time.Second
 	c.abort = sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
 		_ = stdout.Close()
@@ -161,6 +159,25 @@ func (p *Plugin) relayLog(r io.Reader) {
 	// A line too long ends the scan; drain the rest so the plugin never
 	// blocks writing it.
 	_, _ = io.Copy(io.Discard, r)
+}
+
+// BeginShutdown bounds outstanding calls before the Node waits for turns.
+// Allow a native start (30s) and durable turn binding (5s) on detach.
+func (p *Plugin) BeginShutdown() func() {
+	return p.beginShutdown(40 * time.Second)
+}
+
+func (p *Plugin) beginShutdown(wait time.Duration) func() {
+	timer := time.AfterFunc(wait, func() {
+		p.mu.Lock()
+		p.closed = true
+		c := p.c
+		p.mu.Unlock()
+		if c != nil {
+			c.abort()
+		}
+	})
+	return func() { timer.Stop() }
 }
 
 // Close stops the plugin: it is told to by its standard input closing,

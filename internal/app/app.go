@@ -957,12 +957,19 @@ func (a *App) Collections() []state.Collection {
 // ErrDetached, turns whose agents carry on are left to the next Node.
 func (a *App) Run(ctx context.Context) error {
 	defer func() {
+		// An earlier user cancellation can mask ErrDetached on a turn.
+		// Arm shutdown independently, including plugins still draining.
+		for _, gen := range a.gens.running() {
+			if p, ok := gen.Agent.(interface{ BeginShutdown() func() }); ok {
+				defer p.BeginShutdown()()
+			}
+		}
+		a.closeExitConns()
+		a.terminals.shutdown()
+		a.turns.Wait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
 	}()
-	defer a.turns.Wait()
-	defer a.terminals.shutdown()
-	defer a.closeExitConns()
 	if err := a.resetShareGuests(ctx); err != nil {
 		return err
 	}

@@ -235,3 +235,42 @@ func TestASentCompactionIsNotSilentlyCoalesced(t *testing.T) {
 		t.Fatalf("compaction queue %v", q)
 	}
 }
+
+type stalledCompact struct {
+	*gate
+	shutdown chan struct{}
+}
+
+func (g *stalledCompact) BeginShutdown() func() {
+	close(g.shutdown)
+	return func() {}
+}
+
+func (g *stalledCompact) Compact(ctx context.Context, _ SessionRef, out Output) error {
+	out.Submitted()
+	g.started <- "compact"
+	<-ctx.Done()
+	g.started <- "cancelled"
+	select {
+	case <-g.shutdown:
+	case <-time.After(5 * time.Second):
+		g.started <- "timed out"
+		return ctx.Err()
+	}
+	g.started <- "shutdown"
+	return ctx.Err()
+}
+
+func TestRestartWhileCancelledCompactionIsStuck(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent {
+		return &stalledCompact{g, make(chan struct{})}
+	})
+	create(f)
+	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+	f.must("session.compact", compactNow())
+	f.started("compact")
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.started("cancelled")
+	f.stopWith(ErrDetached)
+	f.started("shutdown")
+}

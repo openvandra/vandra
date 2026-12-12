@@ -106,21 +106,27 @@ func TestPluginMeterPreservesCompactionBoundary(t *testing.T) {
 }
 
 func TestStalledPluginCannotHoldUpDetach(t *testing.T) {
-	for _, stage := range []string{"compact write", "compact reply", "detach reply"} {
+	for _, stage := range []string{"compact write", "compact reply", "cancel before restart", "detach reply"} {
 		t.Run(stage, func(t *testing.T) {
 			p := startAs(t, "stuck")
 			c := p.c
-			c.detachWait = 150 * time.Millisecond
+			const wait = 150 * time.Millisecond
 			defer c.abort()
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				if stage == "detach reply" {
-					p.stop(true, c.detachWait)
+					p.stop(true, wait)
 					return
 				}
-				ctx, cancel := context.WithCancelCause(t.Context())
-				cancel(app.ErrDetached)
+				run, detach := context.WithCancelCause(t.Context())
+				ctx, cancel := context.WithCancel(run)
+				defer cancel()
+				if stage == "cancel before restart" {
+					cancel()
+				}
+				detach(app.ErrDetached)
+				defer p.beginShutdown(wait)()
 				var guidance string
 				if stage == "compact write" {
 					guidance = strings.Repeat("x", 2<<20)

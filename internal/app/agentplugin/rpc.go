@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -102,9 +101,7 @@ type conn struct {
 	next atomic.Int64
 
 	// Only the Node owns the plugin process.
-	abort      func()
-	detachWait time.Duration
-	detaching  sync.Once
+	abort func()
 
 	mu       sync.Mutex
 	pending  map[int64]chan *message
@@ -339,16 +336,6 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
-	if c.abort != nil && ctx.Done() != nil {
-		// Either the request or the cancel notification can block in Write.
-		// Start one deadline per process, independent of the writer lock.
-		stop := context.AfterFunc(ctx, func() {
-			if errors.Is(context.Cause(ctx), app.ErrDetached) {
-				c.detaching.Do(func() { time.AfterFunc(c.detachWait, c.abort) })
-			}
-		})
-		defer stop()
-	}
 	if err := c.write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
 		c.forget(id)
 		return err
