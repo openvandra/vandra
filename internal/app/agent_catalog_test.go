@@ -114,3 +114,25 @@ func TestRetiredCatalogCannotOverwriteReplacement(t *testing.T) {
 		}
 	})
 }
+
+func TestOwnCatalogAcceptsATypedModelBeforeDiscovery(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent {
+		return catalogGate{gate: g, catalog: func(context.Context) (*apppb.PluginModels, error) {
+			return &apppb.PluginModels{}, nil
+		}}
+	})
+	start := &apppb.CreateSession{Agent: "gate", Id: sid, Cwd: t.TempDir(), Model: "not valid"}
+	f.reject("invalid", "session.create", start)
+	start.Model, start.Effort = "sample/one", "high"
+	f.reject("invalid", "session.create", start)
+	start.Effort = ""
+	f.must("session.create", start)
+	if !f.session(sid).GetCustomModel() {
+		t.Fatal("the typed model was treated as a listed model")
+	}
+	f.must("session.send", send("first"))
+	f.started("first")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	equal(t, f.agent.models, "sample/one/")
+}

@@ -147,9 +147,14 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 	}
 	if model != "" || effort != "" {
 		i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+		// An agent with its own provider catalog can take a typed id
+		// while its first list is still being discovered.
+		if len(list) == 0 && provider == "" {
+			if _, ok := as[ModelCataloger](a.agent(s.GetAgent())); !ok {
+				return invalid("agent " + s.GetAgent() + " offers no choice of model")
+			}
+		}
 		switch {
-		case i < 0 && len(list) == 0 && provider == "":
-			return invalid("agent " + s.GetAgent() + " offers no choice of model")
 		case i < 0 && effort != "":
 			return invalid("model " + model + " has no effort " + effort)
 		case i < 0 && !validModel(model):
