@@ -197,12 +197,16 @@ export function agentGroups(
   value: ModelChoice,
   marked: boolean,
   limits: PlanLimits = noPlanLimits,
-  sources = providersFor(providers, agent).filter((p) => p.kind !== ProviderKind.BRIDGE),
+  bridgeSources?: Provider[],
 ): ModelGroup[] {
+  const sources =
+    bridgeSources ?? providersFor(providers, agent).filter((p) => p.kind !== ProviderKind.BRIDGE);
   const own = accountName(agent) ?? (marked ? agent.name || agent.id : undefined);
-  // A provider listing no models is still a tab, where one can be named.
+  // Keep a local catalogue's only source available for typed ids, even
+  // before it lists any. Bridges accept only ids their machine offers.
+  const keepOwn = !bridgeSources && agent.ownProvidersSupported && sources.length === 0;
   return pickerGroups(agent, sources, value, own)
-    .filter((g) => g.models.length > 0 || g.id !== "own")
+    .filter((g) => g.models.length > 0 || g.id !== "own" || keepOwn)
     .map((g) => {
       const choice = { agent: agent.id, provider: g.id === "own" ? "" : g.id };
       const row = limitsFor(limits, choice, providers);
