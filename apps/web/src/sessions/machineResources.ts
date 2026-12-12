@@ -2,7 +2,9 @@ import type { MachineResources } from "@vandra/app";
 
 // Use the lowest available fraction for pressure and the smallest
 // headroom in bytes for capacity. These can come from different limits.
-export function headroom(r: MachineResources) {
+export function memoryStatus(r: MachineResources) {
+  if (r.rapidSwapGrowthBytes !== undefined)
+    return { level: "resources.rapidSwap", bytes: r.rapidSwapGrowthBytes } as const;
   let available = r.cgroupAvailableBytes;
   let fraction = r.cgroupAvailableFraction;
   if (r.totalBytes && r.availableBytes !== undefined) {
@@ -16,7 +18,7 @@ export function headroom(r: MachineResources) {
       : fraction < 0.15
         ? "resources.warning"
         : "resources.normal";
-  return { level, available } as const;
+  return { level, bytes: available } as const;
 }
 
 // Group the last hour into six ten-minute intervals ending at the current

@@ -13,9 +13,11 @@ const resourcesName = "resources"
 
 func (a *App) startResources(ctx context.Context) {
 	var history []*apppb.MemorySample
+	var swap swapWindow
 	sample := func() {
 		r := &apppb.MachineResources{Cores: uint32(runtime.NumCPU()), SampledMs: time.Now().UnixMilli()}
 		readHost(r)
+		swap.record(r)
 		if free, err := diskFree(a.DataDir); err == nil {
 			r.DiskFreeBytes = &free
 		}

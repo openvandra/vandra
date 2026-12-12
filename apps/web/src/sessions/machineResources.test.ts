@@ -1,17 +1,17 @@
 import { create } from "@bufbuild/protobuf";
 import { MachineResourcesSchema } from "@vandra/app";
 import { expect, test } from "vitest";
-import { headroom, memoryLows } from "./machineResources.ts";
+import { memoryLows, memoryStatus } from "./machineResources.ts";
 
 test("unavailable readings differ from exhausted memory", () => {
   const r = create(MachineResourcesSchema, { totalBytes: 100n });
-  expect(headroom(r)).toBeUndefined();
+  expect(memoryStatus(r)).toBeUndefined();
   r.availableBytes = 0n;
-  expect(headroom(r)?.level).toBe("resources.critical");
+  expect(memoryStatus(r)?.level).toBe("resources.critical");
   r.availableBytes = 5n;
-  expect(headroom(r)?.level).toBe("resources.warning");
+  expect(memoryStatus(r)?.level).toBe("resources.warning");
   r.availableBytes = 15n;
-  expect(headroom(r)?.level).toBe("resources.normal");
+  expect(memoryStatus(r)?.level).toBe("resources.normal");
 });
 
 test("a short dip is visible in the hourly lows without filling gaps", () => {
@@ -37,17 +37,31 @@ test("host pressure and the available byte count can have different limits", () 
     cgroupAvailableBytes: 4n,
     cgroupAvailableFraction: 0.04,
   });
-  expect(headroom(r)).toEqual({ level: "resources.critical", available: 4n });
+  expect(memoryStatus(r)).toEqual({ level: "resources.critical", bytes: 4n });
   r.availableBytes = 30n;
   r.cgroupAvailableBytes = 12n;
   r.cgroupAvailableFraction = 0.12;
-  expect(headroom(r)).toEqual({ level: "resources.critical", available: 12n });
+  expect(memoryStatus(r)).toEqual({ level: "resources.critical", bytes: 12n });
   r.availableBytes = 450n;
   r.cgroupAvailableFraction = 0.85;
   r.cgroupAvailableBytes = 85n;
-  expect(headroom(r)).toEqual({ level: "resources.normal", available: 85n });
+  expect(memoryStatus(r)).toEqual({ level: "resources.normal", bytes: 85n });
   r.cgroupAvailableFraction = 0.12;
   r.cgroupAvailableBytes = 12n;
   r.availableBytes = undefined;
-  expect(headroom(r)).toEqual({ level: "resources.warning", available: 12n });
+  expect(memoryStatus(r)).toEqual({ level: "resources.warning", bytes: 12n });
+});
+
+test("rapid swap growth is visible even when the host reports ample memory", () => {
+  const r = create(MachineResourcesSchema, {
+    totalBytes: 1000n,
+    availableBytes: 300n,
+    swapUsedBytes: 500n,
+    rapidSwapGrowthBytes: 60n,
+  });
+  expect(memoryStatus(r)).toEqual({ level: "resources.rapidSwap", bytes: 60n });
+  r.availableBytes = undefined;
+  expect(memoryStatus(r)?.level).toBe("resources.rapidSwap");
+  r.rapidSwapGrowthBytes = undefined;
+  expect(memoryStatus(r)).toBeUndefined();
 });

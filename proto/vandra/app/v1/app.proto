@@ -4559,6 +4559,9 @@ message MachineResources {
   // A shared ancestor can be closer to its limit even if more bytes
   // remain there than in the Node's own group.
   optional double cgroup_available_fraction = 12;
+  // Increase from the lowest sampled swap use in the last minute.
+  // Present only when the increase reaches 5% of host memory.
+  optional uint64 rapid_swap_growth_bytes = 13;
 }
 
 // The least available memory observed in one minute of the last hour.
@@ -4568,8 +4571,8 @@ message MemorySample {
 }
 
 // Collection "memory-policy", row "machine". When enabled, the Node
-// holds new turns below 5% available host or cgroup memory. Missing
-// readings alone never prevent a start.
+// holds new turns below 5% available host or cgroup memory, or during
+// rapid swap growth. Missing readings alone never prevent a start.
 message MemoryPolicy {
   bool hold_turns = 1;
 }

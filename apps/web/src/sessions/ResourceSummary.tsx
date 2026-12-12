@@ -11,15 +11,15 @@ import { useCollection } from "../node/hooks.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { memoryText } from "./agentProcess.ts";
-import { headroom, memoryLows } from "./machineResources.ts";
+import { memoryLows, memoryStatus } from "./machineResources.ts";
 
 const clock = dateTimeFormat({ hour: "2-digit", minute: "2-digit" });
 
 export function memoryIndicator(row: Row | undefined) {
   if (!row) return;
   const r = decodeMachineResources(row.data);
-  const memory = headroom(r);
-  if (memory) return t(memory.level, { memory: memoryText(memory.available) });
+  const memory = memoryStatus(r);
+  if (memory) return t(memory.level, { memory: memoryText(memory.bytes) });
 }
 
 export function ResourceSummary({
@@ -33,6 +33,9 @@ export function ResourceSummary({
   if (!row) return null;
   const r = decodeMachineResources(row.data);
   const lows = memoryLows(r);
+  const supported = !!memoryStatus(r) || (!!r.totalBytes && r.swapUsedBytes !== undefined);
+  const { cgroupLimitBytes, cgroupAvailableBytes } = r;
+  const group = cgroupLimitBytes !== undefined && cgroupAvailableBytes !== undefined;
   return (
     <Collapsible defaultOpen={expanded}>
       <CollapsibleTrigger className="group flex items-center gap-2 text-2sm">
@@ -48,15 +51,13 @@ export function ResourceSummary({
           {r.totalBytes !== undefined && (
             <Fact label={t("resources.total")}>{memoryText(r.totalBytes)}</Fact>
           )}
-          {r.cgroupLimitBytes !== undefined && r.cgroupAvailableBytes !== undefined && (
+          {r.availableBytes !== undefined && (group || r.rapidSwapGrowthBytes !== undefined) && (
+            <Fact label={t("resources.hostAvailable")}>{memoryText(r.availableBytes)}</Fact>
+          )}
+          {group && (
             <>
-              {r.availableBytes !== undefined && (
-                <Fact label={t("resources.hostAvailable")}>{memoryText(r.availableBytes)}</Fact>
-              )}
-              <Fact label={t("resources.groupLimit")}>{memoryText(r.cgroupLimitBytes)}</Fact>
-              <Fact label={t("resources.groupAvailable")}>
-                {memoryText(r.cgroupAvailableBytes)}
-              </Fact>
+              <Fact label={t("resources.groupLimit")}>{memoryText(cgroupLimitBytes)}</Fact>
+              <Fact label={t("resources.groupAvailable")}>{memoryText(cgroupAvailableBytes)}</Fact>
             </>
           )}
           {r.compressedBytes !== undefined && (
@@ -86,8 +87,8 @@ export function ResourceSummary({
             </FactList>
           </>
         )}
-        {headroom(r) && <p className="text-xs text-muted-foreground">{t("resources.bands")}</p>}
-        {expanded && <MemoryPolicySetting client={client} supported={!!headroom(r)} />}
+        {supported && <p className="text-xs text-muted-foreground">{t("resources.bands")}</p>}
+        {expanded && <MemoryPolicySetting client={client} supported={supported} />}
       </CollapsibleContent>
     </Collapsible>
   );

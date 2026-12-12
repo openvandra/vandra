@@ -26391,8 +26391,11 @@ type MachineResources struct {
 	// A shared ancestor can be closer to its limit even if more bytes
 	// remain there than in the Node's own group.
 	CgroupAvailableFraction *float64 `protobuf:"fixed64,12,opt,name=cgroup_available_fraction,json=cgroupAvailableFraction,proto3,oneof" json:"cgroup_available_fraction,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Increase from the lowest sampled swap use in the last minute.
+	// Present only when the increase reaches 5% of host memory.
+	RapidSwapGrowthBytes *uint64 `protobuf:"varint,13,opt,name=rapid_swap_growth_bytes,json=rapidSwapGrowthBytes,proto3,oneof" json:"rapid_swap_growth_bytes,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *MachineResources) Reset() {
@@ -26509,6 +26512,13 @@ func (x *MachineResources) GetCgroupAvailableFraction() float64 {
 	return 0
 }
 
+func (x *MachineResources) GetRapidSwapGrowthBytes() uint64 {
+	if x != nil && x.RapidSwapGrowthBytes != nil {
+		return *x.RapidSwapGrowthBytes
+	}
+	return 0
+}
+
 // The least available memory observed in one minute of the last hour.
 type MemorySample struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -26563,8 +26573,8 @@ func (x *MemorySample) GetAvailableBytes() uint64 {
 }
 
 // Collection "memory-policy", row "machine". When enabled, the Node
-// holds new turns below 5% available host or cgroup memory. Missing
-// readings alone never prevent a start.
+// holds new turns below 5% available host or cgroup memory, or during
+// rapid swap growth. Missing readings alone never prevent a start.
 type MemoryPolicy struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HoldTurns     bool                   `protobuf:"varint,1,opt,name=hold_turns,json=holdTurns,proto3" json:"hold_turns,omitempty"`
@@ -28621,7 +28631,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"occurrence\x18\x05 \x01(\rR\n" +
 	"occurrence\x12\x14\n" +
-	"\x05index\x18\x06 \x01(\x04R\x05index\"\xfd\x05\n" +
+	"\x05index\x18\x06 \x01(\x04R\x05index\"\xd5\x06\n" +
 	"\x10MachineResources\x12\x1d\n" +
 	"\n" +
 	"sampled_ms\x18\x01 \x01(\x03R\tsampledMs\x12$\n" +
@@ -28637,7 +28647,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x12cgroup_limit_bytes\x18\n" +
 	" \x01(\x04H\x06R\x10cgroupLimitBytes\x88\x01\x01\x129\n" +
 	"\x16cgroup_available_bytes\x18\v \x01(\x04H\aR\x14cgroupAvailableBytes\x88\x01\x01\x12?\n" +
-	"\x19cgroup_available_fraction\x18\f \x01(\x01H\bR\x17cgroupAvailableFraction\x88\x01\x01B\x0e\n" +
+	"\x19cgroup_available_fraction\x18\f \x01(\x01H\bR\x17cgroupAvailableFraction\x88\x01\x01\x12:\n" +
+	"\x17rapid_swap_growth_bytes\x18\r \x01(\x04H\tR\x14rapidSwapGrowthBytes\x88\x01\x01B\x0e\n" +
 	"\f_total_bytesB\x12\n" +
 	"\x10_available_bytesB\x13\n" +
 	"\x11_compressed_bytesB\x12\n" +
@@ -28646,7 +28657,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10_disk_free_bytesB\x15\n" +
 	"\x13_cgroup_limit_bytesB\x19\n" +
 	"\x17_cgroup_available_bytesB\x1c\n" +
-	"\x1a_cgroup_available_fraction\"T\n" +
+	"\x1a_cgroup_available_fractionB\x1a\n" +
+	"\x18_rapid_swap_growth_bytes\"T\n" +
 	"\fMemorySample\x12\x1b\n" +
 	"\tminute_ms\x18\x01 \x01(\x03R\bminuteMs\x12'\n" +
 	"\x0favailable_bytes\x18\x02 \x01(\x04R\x0eavailableBytes\"-\n" +

@@ -127,3 +127,25 @@ func TestHeldTurnRechecksPressureAfterRestart(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }
+
+func TestMemoryPolicyHoldsDuringRapidSwapGrowth(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("node.setMemoryPolicy", &apppb.MemoryPolicy{HoldTurns: true})
+	r := &apppb.MachineResources{
+		TotalBytes: proto.Uint64(1000), AvailableBytes: proto.Uint64(300),
+		SwapUsedBytes: proto.Uint64(400), RapidSwapGrowthBytes: proto.Uint64(50),
+	}
+	if err := f.app.publishResources(f.ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	f.must("session.send", send("wait for swap"))
+	f.waitingForMemory("wait for swap")
+	r.RapidSwapGrowthBytes = nil
+	if err := f.app.publishResources(f.ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	f.started("wait for swap")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
