@@ -396,6 +396,10 @@ func TestExitCancelBeforeSwitch(t *testing.T) {
 // Address refresh is best effort when no alternative can win a race.
 func TestExitSingleRelaySurvivesBusyAddressQuery(t *testing.T) {
 	f := exitHost(t)
+	f.eventually("Exit registers at its only relay", func() bool {
+		relays := f.net.RelayStatus()
+		return len(relays) == 1 && relays[0].Connected
+	})
 	f.offer.Endpoints = nil
 	f.offer.Relays = []string{f.relayURL}
 	f.host.current.Load().Reach = func() (*apppb.ExitOffer, error) { return nil, &state.Rejection{Code: "busy"} }
