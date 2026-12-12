@@ -23,38 +23,41 @@ const (
 // The command, run state and delivery are Node-private. Only WatchView is
 // mirrored to devices. Output awaiting room in the queue has its own row.
 type sessionWatch struct {
-	ID         string
-	Session    string
-	Name       string
-	Cwd        string
-	Argv       []string
-	Mode       string
-	Until      string
-	Every      time.Duration
-	TimerAt    time.Time
-	Daily      []time.Time
-	Prompt     string
-	Timeout    time.Duration
-	MaxFires   int
-	Hold       bool
-	Attention  string
-	Secrets    bool
-	Created    time.Time
-	Expires    time.Time
-	Next       time.Time
-	Last       time.Time
-	Started    time.Time
-	LastExit   *int32
-	LastResult string
-	Hash       [32]byte
-	Fires      int
-	Pending    int64
-	Deliver    bool
-	End        bool
+	ID          string
+	Session     string
+	Name        string
+	Cwd         string
+	Argv        []string
+	Mode        string
+	Until       string
+	Every       time.Duration
+	TimerAt     time.Time
+	Daily       []time.Time
+	Prompt      string
+	Child       *scheduledChild
+	LastSession string
+	Timeout     time.Duration
+	MaxFires    int
+	Hold        bool
+	Attention   string
+	Secrets     bool
+	Created     time.Time
+	Expires     time.Time
+	Next        time.Time
+	Last        time.Time
+	Started     time.Time
+	LastExit    *int32
+	LastResult  string
+	Hash        [32]byte
+	Fires       int
+	Pending     int64
+	Deliver     bool
+	End         bool
 }
 
 func (w *sessionWatch) view() *apppb.WatchView {
 	v := &apppb.WatchView{
+		NewSession: w.Child != nil, LastSessionId: w.LastSession,
 		Id: w.ID, Name: w.Name, CreatedMs: w.Created.UnixMilli(), LastExit: w.LastExit,
 		LastResult: w.LastResult, Hold: w.Hold, Attention: w.Attention, Running: !w.Started.IsZero(),
 	}

@@ -38,14 +38,19 @@ func (a *App) callerOf(ctx context.Context, session string) (starter, error) {
 		if err != nil {
 			return err
 		}
-		agent := a.agent(s.GetAgent())
-		if agent == nil {
-			return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
-		}
-		c = starter{uri: a.sessionURI(session), depth: s.GetDepth(), limit: capLimit(risk(agent, s.GetPermission())), agent: s.GetAgent(), cwd: s.GetCwd(), provider: s.GetProvider(), model: s.GetModel(), effort: s.GetEffort()}
-		return nil
+		c, err = a.starterOf(s)
+		return err
 	})
 	return c, err
+}
+
+func (a *App) starterOf(s *apppb.Session) (starter, error) {
+	agent := a.agent(s.GetAgent())
+	if agent == nil {
+		return starter{}, &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
+	}
+	return starter{uri: a.sessionURI(s.Id), depth: s.Depth, limit: capLimit(risk(agent, s.Permission)), agent: s.Agent,
+		cwd: s.Cwd, provider: s.Provider, model: s.Model, effort: s.Effort}, nil
 }
 
 // nodeNamed is the Node of the Network named name, or with id name: this

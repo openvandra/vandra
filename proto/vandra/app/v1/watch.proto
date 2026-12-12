@@ -54,6 +54,9 @@ message WatchTimer {
   // Instead of every_s, repeat at the local time of at_ms in this IANA
   // time zone. Skip nonexistent times and fire once on a repeated hour.
   string daily_zone = 4;
+  // For repeat with a prompt, start each run in a new child session.
+  // Skip a run while the previous child is busy.
+  bool new_session = 5;
 }
 
 message WatchView {
@@ -67,6 +70,9 @@ message WatchView {
   bool hold = 8;
   string attention = 9;
   bool running = 10;
+  bool new_session = 11;
+  // Most recent child started by this schedule, if any.
+  string last_session_id = 12;
 }
 
 message WatchCreated {

@@ -193,6 +193,9 @@ func (a *App) scanWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now time
 		}
 		keep, err := a.deliverWatch(tx, s, w, now)
 		return keep, nil, err
+	case w.Child != nil && (!now.Before(w.Next) || !now.Before(w.Expires)):
+		keep, err := a.scanScheduledChild(tx, s, w, now)
+		return keep, nil, err
 	case w.Mode == "timer" && !now.Before(w.Next):
 		keep, err := a.recordWatchResult(tx, s, w, now, watchResult{reason: "matched", text: w.Prompt})
 		return keep, nil, err
