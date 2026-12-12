@@ -7,17 +7,12 @@ import (
 	"os"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // askWait bounds asking a pi without a session what it offers.
 const askWait = 60 * time.Second
-
-// maxModels bounds the models listed.
-const maxModels = 512
-
-// maxOwnProviders bounds the structured provider associations listed.
-const maxOwnProviders = 256
 
 // efforts are pi's thinking levels for a model that reasons; some models
 // take more, which pi clamps to.
@@ -52,10 +47,31 @@ func (a *Agent) ModelCatalog(ctx context.Context) (*apppb.PluginModels, error) {
 func (a *Agent) catalog(availableModels []availableModel) *apppb.PluginModels {
 	catalog := &apppb.PluginModels{}
 	providers := map[string]*apppb.AgentOwnProvider{}
+	// Reserve one slot per provider before filling the remaining slots in
+	// Pi's order. Otherwise one large provider can exhaust the Node's list.
 	for _, m := range availableModels {
-		if m.ID == "" || m.Provider == "" || len(catalog.Models) >= maxModels {
+		if m.ID == "" || m.Provider == "" {
 			continue
-
+		}
+		providers[m.Provider] = nil
+		if len(providers) == app.MaxOfferedModels {
+			break
+		}
+	}
+	extra := app.MaxOfferedModels - len(providers)
+	for _, m := range availableModels {
+		if len(catalog.Models) == app.MaxOfferedModels {
+			break
+		}
+		if m.ID == "" || m.Provider == "" {
+			continue
+		}
+		provider := providers[m.Provider]
+		if provider != nil {
+			if extra == 0 {
+				continue
+			}
+			extra--
 		}
 		a.learnWindow(m.Provider, m.ID, m.ContextWindow)
 		id := truncate(m.Provider+"/"+m.ID, maxTitle)
@@ -67,11 +83,7 @@ func (a *Agent) catalog(availableModels []availableModel) *apppb.PluginModels {
 			model.Price = fmt.Sprintf("$%g/$%g per Mtok", m.Cost.Input, m.Cost.Output)
 		}
 		catalog.Models = append(catalog.Models, model)
-		provider := providers[m.Provider]
 		if provider == nil {
-			if len(catalog.OwnProviders) >= maxOwnProviders {
-				continue
-			}
 			provider = &apppb.AgentOwnProvider{Id: m.Provider, Name: m.Provider}
 			providers[m.Provider] = provider
 			catalog.OwnProviders = append(catalog.OwnProviders, provider)

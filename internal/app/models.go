@@ -25,16 +25,16 @@ type ModelCataloger interface {
 }
 
 const (
-	// maxOffered bounds the models an agent offers: one that runs on its own
+	// MaxOfferedModels bounds the models an agent offers: one that runs on its own
 	// configuration offers its every provider's, which run past a few dozen.
-	maxOffered      = 256
-	maxEfforts      = 16
-	maxModelText    = 256
-	maxOwnProviders = 256
+	MaxOfferedModels = 256
+	maxEfforts       = 16
+	maxModelText     = 256
+	maxOwnProviders  = 256
 )
 
 func bounded(list []*apppb.Model) []*apppb.Model {
-	list = list[:min(len(list), maxOffered)]
+	list = list[:min(len(list), MaxOfferedModels)]
 	for _, m := range list {
 		m.Id, m.Name, m.Description = truncate(m.GetId(), maxModelText), truncate(m.GetName(), maxModelText), truncate(m.GetDescription(), maxModelText)
 		m.StandsFor, m.Price = truncate(m.GetStandsFor(), maxModelText), truncate(m.GetPrice(), maxModelText)
@@ -62,11 +62,11 @@ func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) 
 			continue
 		}
 		seen[id] = true
-		ids := make([]string, 0, min(len(provider.GetModels()), maxOffered))
+		ids := make([]string, 0, min(len(provider.GetModels()), MaxOfferedModels))
 		modelSeen := map[string]bool{}
 		for _, model := range provider.GetModels() {
 			model = truncate(model, maxModelText)
-			if known[model] && !modelSeen[model] && len(ids) < maxOffered {
+			if known[model] && !modelSeen[model] && len(ids) < MaxOfferedModels {
 				ids = append(ids, model)
 				modelSeen[model] = true
 			}
