@@ -841,3 +841,23 @@ func TestATokenChangesAPermissionAtTheRevisionItRead(t *testing.T) {
 		t.Fatal("a stale change overwrote the permission")
 	}
 }
+
+func TestCompactShortcutRequiresControl(t *testing.T) {
+	f, g := newCompactFixture(t)
+	message, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope(), time.Hour)
+	for _, text := range []string{"/compact", "  /compact  ", "/compact retain decisions"} {
+		if code, out := f.api(loopback, message, "session.send", `{"session":"`+sid+`","text":"`+text+`"}`); code != 403 || out["code"] != "forbidden" {
+			t.Fatalf("%q: %d %v", text, code, out)
+		}
+	}
+	control, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	if code, out := f.api(loopback, control, "session.send", `{"session":"`+sid+`","text":"/compact"}`); code != 200 {
+		t.Fatalf("control: %d %v", code, out)
+	}
+	f.started("compact")
+	g.release <- nil
+	f.waitIdle(sid)
+	if g.calls.Load() != 1 {
+		t.Fatalf("compactions: %d", g.calls.Load())
+	}
+}

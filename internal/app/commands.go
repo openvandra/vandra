@@ -122,6 +122,12 @@ func (a *App) sendCmd(ctx context.Context, c state.Call) error {
 	if err := proto.Unmarshal(c.Payload, m); err != nil {
 		return invalid("malformed payload")
 	}
+	// A slash command passed through as text could still be run by the agent.
+	if t, ok := tokenFrom(ctx, c.Peer); ok && t.GetLevel() < apppb.TokenLevel_TOKEN_LEVEL_CONTROL {
+		if words := strings.Fields(m.GetText()); len(words) > 0 && words[0] == "/compact" {
+			return &state.Rejection{Code: "forbidden", Message: "compacting a session requires a control token"}
+		}
+	}
 	return a.sendOwn(c.Tx, c.Peer, viaToken(ctx, c.Peer), m)
 }
 
