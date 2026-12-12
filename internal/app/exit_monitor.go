@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"net/url"
@@ -23,6 +24,17 @@ func exitRoute(via string) string {
 	return u.Host
 }
 
+// A relay or lender explicitly at capacity answered us. Neither that
+// response nor cancellation of a losing race indicates packet loss.
+func (q *exitQuality) missed(ctx context.Context, via string, err error) {
+	var failure *state.Failure
+	var rejection *state.Rejection
+	if ctx.Err() == context.Canceled || errors.Is(err, keywire.ErrBusy) || errors.Is(err, keywire.ErrRefused) || errors.As(err, &failure) || errors.As(err, &rejection) {
+		return
+	}
+	q.record(via, time.Now(), 0)
+}
+
 func (q *exitQuality) probe(ctx context.Context, via string, cl *state.Client) ([]byte, error) {
 	probe, cancel := context.WithTimeout(ctx, exitProbeLimit)
 	defer cancel()
@@ -31,11 +43,11 @@ func (q *exitQuality) probe(ctx context.Context, via string, cl *state.Client) (
 	if ctx.Err() == context.Canceled {
 		return nil, ctx.Err()
 	}
-	rtt := time.Since(start)
 	if err != nil {
-		rtt = 0
+		q.missed(ctx, via, err)
+	} else {
+		q.record(via, time.Now(), time.Since(start))
 	}
-	q.record(via, time.Now(), rtt)
 	return b, err
 }
 
@@ -43,7 +55,7 @@ func (q *exitQuality) probe(ctx context.Context, via string, cl *state.Client) (
 // temporary guest slot. Confirm a likely winner on the very next tick.
 func (a *App) monitorExit(ctx context.Context, entry *exitPoolEntry, relays []string, q *exitQuality) {
 	// Spread out callers sharing the same lending Node.
-	tick := time.NewTicker(exitHeartbeat + rand.N(2*time.Second))
+	tick := time.NewTimer(exitHeartbeat/2 + rand.N(exitHeartbeat))
 	defer tick.Stop()
 
 	next := 0
@@ -52,6 +64,7 @@ func (a *App) monitorExit(ctx context.Context, entry *exitPoolEntry, relays []st
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			tick.Reset(exitHeartbeat + rand.N(2*time.Second))
 		}
 		q.mu.Lock()
 		candidate := q.challenger
@@ -137,9 +150,7 @@ func (a *App) checkExitRoute(ctx context.Context, entry *exitPoolEntry, q *exitQ
 	c, err := keywire.DialAnonymousRelay(dial, "vandra", candidate, keywire.NetworkID(e.Host.Network), keywire.Key(e.Host.HostKey), kp, e.Share, nil, Domain)
 	cancel()
 	if err != nil {
-		if ctx.Err() == nil {
-			q.record(candidate, time.Now(), 0)
-		}
+		q.missed(ctx, candidate, err)
 		q.resetChallenge()
 		return true
 	}

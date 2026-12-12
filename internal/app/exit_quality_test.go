@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -114,7 +115,7 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 		select {
 		case <-old.conn.Done():
 			t.Fatal("closed while the turn was active")
-		case <-time.After(exitHeartbeat + 5*time.Second):
+		case <-time.After(exitHeartbeat + 8*time.Second):
 		}
 	} else {
 		for range 4 {
@@ -326,5 +327,68 @@ func TestExitTransitDiscountsGeneration(t *testing.T) {
 	lease.recordTransit(35*time.Second, (5 * time.Second).Microseconds())
 	if q.preferred(relays, time.Now()) != "two" {
 		t.Fatal("missed a stalled answer on an otherwise fast path")
+	}
+}
+
+func TestExitProbeFailureCannotWin(t *testing.T) {
+	f := exitHost(t)
+	kp, share, _ := f.redeem(t)
+	f.offer.Endpoints = nil
+	f.offer.Relays = []string{f.relayURL}
+	f.host.current.Load().Reach = func() (*apppb.ExitOffer, error) { return nil, &state.Rejection{Code: "busy"} }
+	q := new(exitPool).qualityFor([32]byte{})
+	c, _, err := dialExitRanked(f.ctx, f.offer, kp, share, nil, f.dialAddresses(t), q)
+	if c != nil || err == nil {
+		t.Fatal("relay won despite failed heartbeat")
+	}
+	if len(q.samples[f.relayURL]) != 0 {
+		t.Fatal("capacity refusal counted as loss")
+	}
+	ctx, cancel := context.WithDeadline(f.ctx, time.Now().Add(-time.Second))
+	defer cancel()
+	for range 2 {
+		q.missed(ctx, f.relayURL, ctx.Err())
+	}
+	if _, ok := q.score(f.relayURL, time.Now()); !ok {
+		t.Fatal("deadline misses ignored")
+	}
+}
+
+func TestExitCancelBeforeSwitch(t *testing.T) {
+	f, asking, provider := twoRelayExit(t, nil)
+	engine := &gatedExitEngine{caller: f.app.agent("gate").(*caller), gate: make(chan struct{}), stopped: make(chan struct{})}
+	f.app.gens.register(Offered{ID: "gate", Name: "Synthetic gated engine", Agent: engine}, "")
+	ctx, cancel := context.WithCancel(asking.ctx)
+	defer cancel()
+	var text strings.Builder
+	_ = asking.app.answerBridge(ctx, provider, "", exitTurn("cancel"), collect(&text, cancel))
+	a := asking.app
+	p := &a.exitPool
+	p.mu.Lock()
+	old := p.conns[provider.ExitId]
+	p.mu.Unlock()
+	if old == nil || p.beginProbe(old) {
+		t.Fatal("missing cancellation grace period")
+	}
+	select {
+	case <-engine.stopped:
+	case <-asking.ctx.Done():
+		t.Fatal("cancellation never reached the lender")
+	}
+	candidate := f.offer.Relays[0]
+	if old.via == candidate {
+		candidate = f.offer.Relays[1]
+	}
+	p.mu.Lock()
+	old.idleSince = time.Now().Add(-time.Minute)
+	p.mu.Unlock()
+	old.quality.record(old.via, time.Now(), time.Second)
+	for range 3 {
+		if !a.checkExitRoute(asking.ctx, old, old.quality, candidate) {
+			break
+		}
+	}
+	if !connDone(old.conn) || a.exitEntry(provider.ExitId).via != candidate {
+		t.Fatal("failed to switch after cancellation drained")
 	}
 }

@@ -129,8 +129,8 @@ func dialExitRanked(ctx context.Context, o *apppb.ExitOffer, kp keywire.Keypair,
 			}
 			c, err := keywire.DialAnonymousRelay(ctx, "vandra", at, keywire.NetworkID(o.Network), keywire.Key(o.HostKey), kp, token, inviteKey, Domain)
 			if err != nil {
-				if quality != nil && ctx.Err() != context.Canceled {
-					quality.record(at, time.Now(), 0)
+				if quality != nil {
+					quality.missed(ctx, at, err)
 				}
 				return nil, err
 			}
