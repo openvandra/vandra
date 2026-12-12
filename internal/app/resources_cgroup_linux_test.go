@@ -72,3 +72,33 @@ func TestCgroupMemoryNamespaceAndMissingReadings(t *testing.T) {
 		root[file].Data = saved
 	}
 }
+
+func TestAgentScopeChecksTheLeafBeforeStarting(t *testing.T) {
+	root := fstest.MapFS{
+		"slice/memory.high":       {Data: []byte("80\n")},
+		"slice/memory.max":        {Data: []byte("100\n")},
+		"slice/node/memory.high":  {Data: []byte("max\n")},
+		"slice/node/memory.max":   {Data: []byte("max\n")},
+		"slice/agent/memory.high": {Data: []byte("80\n")},
+		"slice/agent/memory.max":  {Data: []byte("100\n")},
+	}
+	check := func(name string, high, limit uint64) error {
+		return checkMemoryLeaf(strings.NewReader("0::/slice/"+name+"\n"), root, high, limit)
+	}
+	if err := check("node", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := check("agent", 80, 100); err != nil {
+		t.Fatal(err)
+	}
+	if check("agent", 0, 0) == nil || check("node", 80, 100) == nil {
+		t.Fatal("accepted moving out of a limited service or relying on a parent limit")
+	}
+	if check("agent", 70, 100) == nil || check("agent", 80, 90) == nil {
+		t.Fatal("accepted a scope with a different memory limit")
+	}
+	delete(root, "slice/agent/memory.high")
+	if check("agent", 80, 100) == nil {
+		t.Fatal("accepted a missing memory controller")
+	}
+}

@@ -24,6 +24,20 @@ func readCgroup(r *apppb.MachineResources) {
 // A slice above the Node may be closer to its hard limit than the leaf.
 // Check the visible hierarchy only, including a private namespace root.
 func groupMemory(r *apppb.MachineResources, memberships io.Reader, root fs.FS) {
+	dir, ok := unifiedGroup(memberships)
+	if !ok {
+		return
+	}
+	for range 64 {
+		sampleGroup(r, root, dir)
+		if dir == "." {
+			break
+		}
+		dir = path.Dir(dir)
+	}
+}
+
+func unifiedGroup(memberships io.Reader) (string, bool) {
 	lines := bufio.NewScanner(io.LimitReader(memberships, 64<<10))
 	for lines.Scan() {
 		dir, ok := strings.CutPrefix(lines.Text(), "0::/")
@@ -33,18 +47,9 @@ func groupMemory(r *apppb.MachineResources, memberships io.Reader, root fs.FS) {
 		if dir == "" {
 			dir = "."
 		}
-		if !fs.ValidPath(dir) {
-			return
-		}
-		for range 64 {
-			sampleGroup(r, root, dir)
-			if dir == "." {
-				break
-			}
-			dir = path.Dir(dir)
-		}
-		return
+		return dir, fs.ValidPath(dir)
 	}
+	return "", false
 }
 
 func sampleGroup(r *apppb.MachineResources, root fs.FS, dir string) {
@@ -74,9 +79,14 @@ func sampleGroup(r *apppb.MachineResources, root fs.FS, dir string) {
 }
 
 func groupBytes(root fs.FS, name, key string) (uint64, bool) {
+	n, err := strconv.ParseUint(groupValue(root, name, key), 10, 64)
+	return n, err == nil
+}
+
+func groupValue(root fs.FS, name, key string) string {
 	f, err := root.Open(name)
 	if err != nil {
-		return 0, false
+		return ""
 	}
 	defer f.Close()
 	lines := bufio.NewScanner(io.LimitReader(f, 64<<10))
@@ -89,8 +99,7 @@ func groupBytes(root fs.FS, name, key string) (uint64, bool) {
 				continue
 			}
 		}
-		n, err := strconv.ParseUint(value, 10, 64)
-		return n, err == nil
+		return value
 	}
-	return 0, false
+	return ""
 }
