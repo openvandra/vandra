@@ -132,6 +132,19 @@ func (a *App) step(ctx context.Context, id string) error {
 			// Looked at again once its process has stopped or started.
 			return nil
 		}
+		var queue *sessionQueue
+		var q *apppb.QueuedMessage
+		if t == nil && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+			if queue, err = loadQueue(tx, id); err != nil {
+				return err
+			}
+			q = queue.starting()
+			if q != nil {
+				if wait, err := a.holdForMemory(queue); err != nil || wait {
+					return err
+				}
+			}
+		}
 		var agent Agent
 		if t == nil {
 			if onOwnAccount(s) {
@@ -155,14 +168,6 @@ func (a *App) step(ctx context.Context, id string) error {
 			if held = l; l != nil {
 				agent = l.Agent
 			}
-		}
-		var queue *sessionQueue
-		var q *apppb.QueuedMessage
-		if t == nil && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
-			if queue, err = loadQueue(tx, id); err != nil {
-				return err
-			}
-			q = queue.starting()
 		}
 		switch {
 		case t != nil:

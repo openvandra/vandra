@@ -327,6 +327,8 @@ message QueueIndex {
   bool waiting_for_earlier_work = 10;
   // Original flow order, kept when its queue entries leave. At most 16.
   repeated FlowStep flow = 11;
+  // The Node is holding the starting entry until memory recovers.
+  bool waiting_for_memory = 12;
 }
 
 message SentMessage {
@@ -4556,4 +4558,10 @@ message MachineResources {
 message MemorySample {
   int64 minute_ms = 1;
   uint64 available_bytes = 2;
+}
+
+// Collection "memory-policy", row "machine". When enabled, the Node
+// holds new turns below 5% available memory. Missing readings allow starts.
+message MemoryPolicy {
+  bool hold_turns = 1;
 }

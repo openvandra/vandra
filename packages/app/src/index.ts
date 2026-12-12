@@ -161,6 +161,7 @@ export const LOADING = "loading";
 // runs for a session now.
 export const PROCESSES = "processes";
 export const RESOURCES = "resources";
+export const MEMORY_POLICY = "memory-policy";
 export const decodeMachineResources = (data: Uint8Array): MachineResources =>
   fromBinary(MachineResourcesSchema, data);
 // usageId names a session's row in USAGE.

@@ -3092,9 +3092,11 @@ type QueueIndex struct {
 	// It starts once the work has ended, or the process is stopped.
 	WaitingForEarlierWork bool `protobuf:"varint,10,opt,name=waiting_for_earlier_work,json=waitingForEarlierWork,proto3" json:"waiting_for_earlier_work,omitempty"`
 	// Original flow order, kept when its queue entries leave. At most 16.
-	Flow          []*FlowStep `protobuf:"bytes,11,rep,name=flow,proto3" json:"flow,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Flow []*FlowStep `protobuf:"bytes,11,rep,name=flow,proto3" json:"flow,omitempty"`
+	// The Node is holding the starting entry until memory recovers.
+	WaitingForMemory bool `protobuf:"varint,12,opt,name=waiting_for_memory,json=waitingForMemory,proto3" json:"waiting_for_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *QueueIndex) Reset() {
@@ -3202,6 +3204,13 @@ func (x *QueueIndex) GetFlow() []*FlowStep {
 		return x.Flow
 	}
 	return nil
+}
+
+func (x *QueueIndex) GetWaitingForMemory() bool {
+	if x != nil {
+		return x.WaitingForMemory
+	}
+	return false
 }
 
 type SentMessage struct {
@@ -26525,6 +26534,52 @@ func (x *MemorySample) GetAvailableBytes() uint64 {
 	return 0
 }
 
+// Collection "memory-policy", row "machine". When enabled, the Node
+// holds new turns below 5% available memory. Missing readings allow starts.
+type MemoryPolicy struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HoldTurns     bool                   `protobuf:"varint,1,opt,name=hold_turns,json=holdTurns,proto3" json:"hold_turns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryPolicy) Reset() {
+	*x = MemoryPolicy{}
+	mi := &file_vandra_app_v1_app_proto_msgTypes[307]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryPolicy) ProtoMessage() {}
+
+func (x *MemoryPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_app_proto_msgTypes[307]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryPolicy.ProtoReflect.Descriptor instead.
+func (*MemoryPolicy) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{307}
+}
+
+func (x *MemoryPolicy) GetHoldTurns() bool {
+	if x != nil {
+		return x.HoldTurns
+	}
+	return false
+}
+
 var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
@@ -26645,7 +26700,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"media_type\x18\x03 \x01(\tR\tmediaType\x12\x12\n" +
 	"\x04size\x18\x04 \x01(\x04R\x04size\x12*\n" +
 	"\x05image\x18\x05 \x01(\v2\x14.vandra.app.v1.ImageR\x05image\x12\x0e\n" +
-	"\x02at\x18\x06 \x01(\rR\x02at\"\xd8\x03\n" +
+	"\x02at\x18\x06 \x01(\rR\x02at\"\x86\x04\n" +
 	"\n" +
 	"QueueIndex\x12\x14\n" +
 	"\x05order\x18\x01 \x03(\x03R\x05order\x128\n" +
@@ -26659,7 +26714,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10waiting_for_slot\x18\t \x01(\bR\x0ewaitingForSlot\x127\n" +
 	"\x18waiting_for_earlier_work\x18\n" +
 	" \x01(\bR\x15waitingForEarlierWork\x12+\n" +
-	"\x04flow\x18\v \x03(\v2\x17.vandra.app.v1.FlowStepR\x04flow\"\x8a\x02\n" +
+	"\x04flow\x18\v \x03(\v2\x17.vandra.app.v1.FlowStepR\x04flow\x12,\n" +
+	"\x12waiting_for_memory\x18\f \x01(\bR\x10waitingForMemory\"\x8a\x02\n" +
 	"\vSentMessage\x12\x17\n" +
 	"\asent_id\x18\x01 \x01(\tR\x06sentId\x126\n" +
 	"\x05state\x18\x02 \x01(\x0e2 .vandra.app.v1.SentMessage.StateR\x05state\x12\x12\n" +
@@ -28557,7 +28613,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10_disk_free_bytes\"T\n" +
 	"\fMemorySample\x12\x1b\n" +
 	"\tminute_ms\x18\x01 \x01(\x03R\bminuteMs\x12'\n" +
-	"\x0favailable_bytes\x18\x02 \x01(\x04R\x0eavailableBytes*\x9b\x01\n" +
+	"\x0favailable_bytes\x18\x02 \x01(\x04R\x0eavailableBytes\"-\n" +
+	"\fMemoryPolicy\x12\x1d\n" +
+	"\n" +
+	"hold_turns\x18\x01 \x01(\bR\tholdTurns*\x9b\x01\n" +
 	"\rSubagentState\x12\x1e\n" +
 	"\x1aSUBAGENT_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SUBAGENT_STATE_RUNNING\x10\x01\x12\x17\n" +
@@ -28779,7 +28838,7 @@ func file_vandra_app_v1_app_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_app_proto_enumTypes = make([]protoimpl.EnumInfo, 31)
-var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 319)
+var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 320)
 var file_vandra_app_v1_app_proto_goTypes = []any{
 	(SubagentState)(0),               // 0: vandra.app.v1.SubagentState
 	(AgentState)(0),                  // 1: vandra.app.v1.AgentState
@@ -29119,22 +29178,23 @@ var file_vandra_app_v1_app_proto_goTypes = []any{
 	(*TranscriptMatch)(nil),          // 335: vandra.app.v1.TranscriptMatch
 	(*MachineResources)(nil),         // 336: vandra.app.v1.MachineResources
 	(*MemorySample)(nil),             // 337: vandra.app.v1.MemorySample
-	nil,                              // 338: vandra.app.v1.CatalogTarget.EndpointsEntry
-	nil,                              // 339: vandra.app.v1.CatalogTarget.VariablesEntry
-	nil,                              // 340: vandra.app.v1.ManualTarget.BasesEntry
-	nil,                              // 341: vandra.app.v1.Provider.ModelsEntry
-	nil,                              // 342: vandra.app.v1.Provider.ListedEntry
-	nil,                              // 343: vandra.app.v1.Provider.FamiliesEntry
-	nil,                              // 344: vandra.app.v1.SaveProvider.ModelsEntry
-	nil,                              // 345: vandra.app.v1.ProviderModelList.ListedEntry
-	nil,                              // 346: vandra.app.v1.ProviderModelList.ErrorsEntry
-	nil,                              // 347: vandra.app.v1.ProviderMoves.DestinationsEntry
-	nil,                              // 348: vandra.app.v1.AdmissionSettings.SecretsEntry
-	nil,                              // 349: vandra.app.v1.ConfigureAdmission.SecretsEntry
-	(*WatchView)(nil),                // 350: vandra.app.v1.WatchView
-	(*WatchWake)(nil),                // 351: vandra.app.v1.WatchWake
-	(*AgentRestrictions)(nil),        // 352: vandra.app.v1.AgentRestrictions
-	(*RelaySource)(nil),              // 353: vandra.app.v1.RelaySource
+	(*MemoryPolicy)(nil),             // 338: vandra.app.v1.MemoryPolicy
+	nil,                              // 339: vandra.app.v1.CatalogTarget.EndpointsEntry
+	nil,                              // 340: vandra.app.v1.CatalogTarget.VariablesEntry
+	nil,                              // 341: vandra.app.v1.ManualTarget.BasesEntry
+	nil,                              // 342: vandra.app.v1.Provider.ModelsEntry
+	nil,                              // 343: vandra.app.v1.Provider.ListedEntry
+	nil,                              // 344: vandra.app.v1.Provider.FamiliesEntry
+	nil,                              // 345: vandra.app.v1.SaveProvider.ModelsEntry
+	nil,                              // 346: vandra.app.v1.ProviderModelList.ListedEntry
+	nil,                              // 347: vandra.app.v1.ProviderModelList.ErrorsEntry
+	nil,                              // 348: vandra.app.v1.ProviderMoves.DestinationsEntry
+	nil,                              // 349: vandra.app.v1.AdmissionSettings.SecretsEntry
+	nil,                              // 350: vandra.app.v1.ConfigureAdmission.SecretsEntry
+	(*WatchView)(nil),                // 351: vandra.app.v1.WatchView
+	(*WatchWake)(nil),                // 352: vandra.app.v1.WatchWake
+	(*AgentRestrictions)(nil),        // 353: vandra.app.v1.AgentRestrictions
+	(*RelaySource)(nil),              // 354: vandra.app.v1.RelaySource
 }
 var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	5,   // 0: vandra.app.v1.Session.state:type_name -> vandra.app.v1.SessionState
@@ -29145,7 +29205,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	33,  // 5: vandra.app.v1.Session.asks:type_name -> vandra.app.v1.Ask
 	42,  // 6: vandra.app.v1.Session.retry:type_name -> vandra.app.v1.Retry
 	32,  // 7: vandra.app.v1.Session.subagents:type_name -> vandra.app.v1.Subagent
-	350, // 8: vandra.app.v1.Session.watches:type_name -> vandra.app.v1.WatchView
+	351, // 8: vandra.app.v1.Session.watches:type_name -> vandra.app.v1.WatchView
 	0,   // 9: vandra.app.v1.Subagent.state:type_name -> vandra.app.v1.SubagentState
 	234, // 10: vandra.app.v1.Ask.target:type_name -> vandra.app.v1.MessageParty
 	19,  // 11: vandra.app.v1.Ask.status:type_name -> vandra.app.v1.MessageStatus
@@ -29161,7 +29221,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	38,  // 21: vandra.app.v1.QueuedMessage.attachments:type_name -> vandra.app.v1.Attachment
 	254, // 22: vandra.app.v1.QueuedMessage.guest:type_name -> vandra.app.v1.Guest
 	45,  // 23: vandra.app.v1.QueuedMessage.command:type_name -> vandra.app.v1.QueuedCommand
-	351, // 24: vandra.app.v1.QueuedMessage.watch:type_name -> vandra.app.v1.WatchWake
+	352, // 24: vandra.app.v1.QueuedMessage.watch:type_name -> vandra.app.v1.WatchWake
 	70,  // 25: vandra.app.v1.QueuedMessage.via_token:type_name -> vandra.app.v1.TokenSender
 	28,  // 26: vandra.app.v1.QueuedMessage.start_reason:type_name -> vandra.app.v1.StartReason
 	29,  // 27: vandra.app.v1.QueuedMessage.trigger_source:type_name -> vandra.app.v1.TriggerSource
@@ -29171,22 +29231,22 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	52,  // 31: vandra.app.v1.Agent.commands:type_name -> vandra.app.v1.Command
 	51,  // 32: vandra.app.v1.Agent.account:type_name -> vandra.app.v1.AgentAccount
 	1,   // 33: vandra.app.v1.Agent.state:type_name -> vandra.app.v1.AgentState
-	352, // 34: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	353, // 34: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	48,  // 35: vandra.app.v1.Agent.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
 	328, // 36: vandra.app.v1.Agent.session_capabilities:type_name -> vandra.app.v1.SessionCapabilities
 	52,  // 37: vandra.app.v1.SessionCommands.commands:type_name -> vandra.app.v1.Command
 	55,  // 38: vandra.app.v1.ProviderTarget.catalog:type_name -> vandra.app.v1.CatalogTarget
 	56,  // 39: vandra.app.v1.ProviderTarget.manual:type_name -> vandra.app.v1.ManualTarget
-	338, // 40: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
-	339, // 41: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
+	339, // 40: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
+	340, // 41: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
 	3,   // 42: vandra.app.v1.ManualTarget.mode:type_name -> vandra.app.v1.BaseMode
-	340, // 43: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
+	341, // 43: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
 	3,   // 44: vandra.app.v1.DialectBase.mode:type_name -> vandra.app.v1.BaseMode
 	2,   // 45: vandra.app.v1.Provider.kind:type_name -> vandra.app.v1.ProviderKind
 	54,  // 46: vandra.app.v1.Provider.target:type_name -> vandra.app.v1.ProviderTarget
-	341, // 47: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
-	342, // 48: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
-	343, // 49: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
+	342, // 47: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
+	343, // 48: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
+	344, // 49: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
 	319, // 50: vandra.app.v1.Provider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
 	61,  // 51: vandra.app.v1.Model.efforts:type_name -> vandra.app.v1.Effort
 	4,   // 52: vandra.app.v1.PermissionLevel.risk:type_name -> vandra.app.v1.PermissionRisk
@@ -29202,7 +29262,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	38,  // 62: vandra.app.v1.Turn.shown:type_name -> vandra.app.v1.Attachment
 	73,  // 63: vandra.app.v1.Turn.via:type_name -> vandra.app.v1.TurnVia
 	72,  // 64: vandra.app.v1.Turn.approved:type_name -> vandra.app.v1.AutoApproval
-	351, // 65: vandra.app.v1.Turn.watch:type_name -> vandra.app.v1.WatchWake
+	352, // 65: vandra.app.v1.Turn.watch:type_name -> vandra.app.v1.WatchWake
 	70,  // 66: vandra.app.v1.Turn.via_token:type_name -> vandra.app.v1.TokenSender
 	71,  // 67: vandra.app.v1.Turn.token_steers:type_name -> vandra.app.v1.TokenSteer
 	28,  // 68: vandra.app.v1.Turn.start_reason:type_name -> vandra.app.v1.StartReason
@@ -29253,12 +29313,12 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	38,  // 113: vandra.app.v1.CreateSessionWithFiles.attachments:type_name -> vandra.app.v1.Attachment
 	2,   // 114: vandra.app.v1.SaveProvider.kind:type_name -> vandra.app.v1.ProviderKind
 	54,  // 115: vandra.app.v1.SaveProvider.target:type_name -> vandra.app.v1.ProviderTarget
-	344, // 116: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
+	345, // 116: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
 	319, // 117: vandra.app.v1.SaveProvider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
 	317, // 118: vandra.app.v1.DeleteProvider.expected:type_name -> vandra.app.v1.ProviderRevision
 	54,  // 119: vandra.app.v1.ListProviderModels.target:type_name -> vandra.app.v1.ProviderTarget
-	345, // 120: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
-	346, // 121: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
+	346, // 120: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
+	347, // 121: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
 	123, // 122: vandra.app.v1.ProviderCatalog.providers:type_name -> vandra.app.v1.CatalogProvider
 	124, // 123: vandra.app.v1.CatalogProvider.sites:type_name -> vandra.app.v1.CatalogSite
 	125, // 124: vandra.app.v1.CatalogSite.endpoints:type_name -> vandra.app.v1.CatalogEndpoint
@@ -29298,7 +29358,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	175, // 158: vandra.app.v1.FoundFiles.files:type_name -> vandra.app.v1.FoundFile
 	12,  // 159: vandra.app.v1.Connection.path:type_name -> vandra.app.v1.ConnectionPath
 	201, // 160: vandra.app.v1.Relays.states:type_name -> vandra.app.v1.RelayState
-	353, // 161: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
+	354, // 161: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
 	194, // 162: vandra.app.v1.Relays.cloudflare:type_name -> vandra.app.v1.CloudflareRelay
 	14,  // 163: vandra.app.v1.CloudflareRelay.state:type_name -> vandra.app.v1.CloudflareState
 	15,  // 164: vandra.app.v1.CloudflareRelay.problem:type_name -> vandra.app.v1.CloudflareProblem
@@ -29390,10 +29450,10 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	26,  // 250: vandra.app.v1.BrowserInput.quality:type_name -> vandra.app.v1.BrowserQuality
 	27,  // 251: vandra.app.v1.BrowserMediaAnswer.audio:type_name -> vandra.app.v1.BrowserMediaSource
 	27,  // 252: vandra.app.v1.BrowserMediaAnswer.video:type_name -> vandra.app.v1.BrowserMediaSource
-	347, // 253: vandra.app.v1.ProviderMoves.destinations:type_name -> vandra.app.v1.ProviderMoves.DestinationsEntry
+	348, // 253: vandra.app.v1.ProviderMoves.destinations:type_name -> vandra.app.v1.ProviderMoves.DestinationsEntry
 	317, // 254: vandra.app.v1.ProviderMoveSource.revision:type_name -> vandra.app.v1.ProviderRevision
-	348, // 255: vandra.app.v1.AdmissionSettings.secrets:type_name -> vandra.app.v1.AdmissionSettings.SecretsEntry
-	349, // 256: vandra.app.v1.ConfigureAdmission.secrets:type_name -> vandra.app.v1.ConfigureAdmission.SecretsEntry
+	349, // 255: vandra.app.v1.AdmissionSettings.secrets:type_name -> vandra.app.v1.AdmissionSettings.SecretsEntry
+	350, // 256: vandra.app.v1.ConfigureAdmission.secrets:type_name -> vandra.app.v1.ConfigureAdmission.SecretsEntry
 	324, // 257: vandra.app.v1.CompactStatus.pending:type_name -> vandra.app.v1.PendingCompact
 	337, // 258: vandra.app.v1.MachineResources.history:type_name -> vandra.app.v1.MemorySample
 	57,  // 259: vandra.app.v1.ManualTarget.BasesEntry.value:type_name -> vandra.app.v1.DialectBase
@@ -29535,7 +29595,7 @@ func file_vandra_app_v1_app_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_app_proto_rawDesc), len(file_vandra_app_v1_app_proto_rawDesc)),
 			NumEnums:      31,
-			NumMessages:   319,
+			NumMessages:   320,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

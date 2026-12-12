@@ -1,9 +1,12 @@
 import type { Remote, Row } from "@bowl42/keywire/state";
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { decodeMachineResources, RESOURCES } from "@vandra/app";
+import { API, command, decodeMachineResources, MEMORY_POLICY, RESOURCES } from "@vandra/app";
+import { useId, useState } from "react";
 import { Fact, FactList } from "@/components/stat";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { FieldError, FieldLabel } from "@/components/ui/field";
+import { Switch } from "@/components/ui/switch";
 import { useCollection } from "../node/hooks.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
@@ -74,7 +77,44 @@ export function ResourceSummary({
           </>
         )}
         {headroom(r) && <p className="text-xs text-muted-foreground">{t("resources.bands")}</p>}
+        {expanded && <MemoryPolicySetting client={client} supported={!!headroom(r)} />}
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+function MemoryPolicySetting({ client, supported }: { client: Remote; supported: boolean }) {
+  const rows = useCollection(client, MEMORY_POLICY);
+  const id = useId();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Only enabled policies have a row. Allow turning one off even if
+  // memory measurements became unavailable.
+  const enabled = rows?.some((row) => row.id === "machine") ?? false;
+  if (!rows || (!supported && !enabled)) return null;
+  async function change(holdTurns: boolean) {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await command(client, API.nodeSetMemoryPolicy, { holdTurns });
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <>
+      <FieldLabel htmlFor={id}>
+        <Switch
+          id={id}
+          checked={enabled}
+          disabled={saving}
+          onCheckedChange={(hold) => void change(hold)}
+        />
+        {t("resources.hold")}
+      </FieldLabel>
+      {failed && <FieldError>{t("resources.failed")}</FieldError>}
+    </>
   );
 }

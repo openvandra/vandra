@@ -428,7 +428,7 @@ type App struct {
 	accountProbesPending map[string]chan struct{}
 	accountProbesAhead   []string
 	accountsPoke         chan struct{}
-	// gated are the sessions waiting on each gated agent, by agent id;
+	// gated holds sessions waiting on an agent or the memory gate,
 	// under mu.
 	gated       map[string]map[string]struct{}
 	replacing   map[string]bool
@@ -1105,7 +1105,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.loadingLoop(ctx) })
 	a.turns.Go(func() { a.processesLoop(ctx) })
 	if a.DataDir != "" {
-		a.turns.Go(func() { a.resourcesLoop(ctx) })
+		a.startResources(ctx)
 	}
 	a.turns.Go(func() { a.turnScanLoop(ctx) })
 	a.turns.Go(func() { a.ledgerLoop(ctx) })

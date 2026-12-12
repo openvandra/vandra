@@ -484,6 +484,15 @@ service Vandra {
   };
 
   option (surface) = {
+    name: "memory-policy"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.MemoryPolicy"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "How the Node handles new turns when memory is critical."
+  };
+
+  option (surface) = {
     name: "resources"
     kind: SURFACE_KIND_COLLECTION
     row: "vandra.app.v1.MachineResources"
@@ -1932,6 +1941,16 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       description:
         "Sets the directory sessions outside projects run in."
+    };
+  }
+
+  rpc NodeSetMemoryPolicy(.vandra.app.v1.MemoryPolicy) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.setMemoryPolicy"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Hold new turns while the Node has less than 5% available memory."
     };
   }
 

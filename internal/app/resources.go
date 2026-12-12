@@ -6,18 +6,14 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
 
 const resourcesName = "resources"
 
-func (a *App) resourcesLoop(ctx context.Context) {
-	t := time.NewTicker(processesEvery)
-	defer t.Stop()
+func (a *App) startResources(ctx context.Context) {
 	var history []*apppb.MemorySample
-	for {
+	sample := func() {
 		r := &apppb.MachineResources{Cores: uint32(runtime.NumCPU()), SampledMs: time.Now().UnixMilli()}
 		readHost(r)
 		if free, err := diskFree(a.DataDir); err == nil {
@@ -25,21 +21,24 @@ func (a *App) resourcesLoop(ctx context.Context) {
 		}
 		history = recordMemory(history, r)
 		r.History = history
-		b, err := proto.Marshal(r)
-		if err == nil {
-			err = a.srv.Update(ctx, func(tx state.Tx) error {
-				return tx.Put(resourcesName, "machine", b)
-			})
-		}
-		if err != nil && ctx.Err() == nil {
+		if err := a.publishResources(ctx, r); err != nil && ctx.Err() == nil {
 			slog.Warn("machine resources not shown", "error", err)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
 	}
+	// Check pressure before recovering turns left in the queue at shutdown.
+	sample()
+	a.turns.Go(func() {
+		t := time.NewTicker(processesEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				sample()
+			}
+		}
+	})
 }
 
 func recordMemory(history []*apppb.MemorySample, r *apppb.MachineResources) []*apppb.MemorySample {
