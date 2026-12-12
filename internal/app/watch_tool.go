@@ -47,14 +47,12 @@ func watchSpec(q *apppb.WatchSession, now time.Time) (*sessionWatch, error) {
 			return nil, invalid("a timer must be in the future, at or before expiry")
 		case len(w.Prompt) > watchOutputBytes || strings.ContainsRune(w.Prompt, 0):
 			return nil, invalid("timer prompt must fit in 4096 bytes with no NUL")
-		case !q.GetRepeat() && timer.GetEveryS() != 0:
-			return nil, invalid("timer every_s requires repeat")
+		case !q.GetRepeat() && (timer.GetEveryS() != 0 || timer.GetDailyZone() != ""):
+			return nil, invalid("timer every_s and daily_zone require repeat")
 		case q.GetRepeat():
-			if timer.GetEveryS() < 15 || timer.GetEveryS() > 86400 {
-				return nil, invalid("a repeating timer needs every_s from 15 to 86400 seconds")
+			if err := w.setSchedule(timer, q.GetMaxFires()); err != nil {
+				return nil, err
 			}
-			w.TimerAt, w.Every = w.Next, time.Duration(timer.GetEveryS())*time.Second
-			w.MaxFires = min(int(cmp.Or(q.GetMaxFires(), 20)), 1+int(w.Expires.Sub(w.Next)/w.Every))
 		}
 	case *apppb.WatchSession_Command:
 		if err := w.setCommand(source.Command, q.GetRepeat(), q.GetMaxFires()); err != nil {

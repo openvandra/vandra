@@ -32,6 +32,7 @@ type sessionWatch struct {
 	Until      string
 	Every      time.Duration
 	TimerAt    time.Time
+	Daily      []time.Time
 	Prompt     string
 	Timeout    time.Duration
 	MaxFires   int

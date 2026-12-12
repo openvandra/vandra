@@ -51,6 +51,9 @@ message WatchTimer {
   uint32 every_s = 2;
   // Optional reminder included at each wake. At most 4096 bytes.
   string prompt = 3;
+  // Instead of every_s, repeat at the local time of at_ms in this IANA
+  // time zone. Skip nonexistent times and fire once on a repeated hour.
+  string daily_zone = 4;
 }
 
 message WatchView {

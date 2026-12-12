@@ -294,15 +294,13 @@ func (a *App) deliverWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now t
 		return false, err
 	}
 	next := now.Add(w.Every)
-	if w.Mode == "timer" && w.Every > 0 {
-		// Keep the original cadence through restarts and queue backpressure.
-		// Never replay missed intervals as a burst of turns.
-		next = now.Add(w.Every - now.Sub(w.TimerAt)%w.Every)
+	if w.Mode == "timer" && !w.TimerAt.IsZero() {
+		next = w.nextTimer(now)
 		if now.After(w.Expires) {
 			// A delayed delivery must not revive an expired reminder.
 			w.LastResult, delivery.Wake.Reason, delivery.Wake.Output = "expired", "expired", ""
 		}
-		if next.After(w.Expires) {
+		if next.IsZero() || next.After(w.Expires) {
 			w.End = true
 			delivery.Text = watchText(w, delivery.Wake.Output, now, time.Time{})
 		}

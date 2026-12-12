@@ -1086,8 +1086,9 @@ service Vandra {
       description:
         "Hold a wait in this session on the Node across restarts. Use a timer "
         "with at_ms (first wake in Unix milliseconds) and optional prompt. "
-        "For recurring reminders set repeat:true, timer.every_s (15 to 86400) "
-        "and max_fires (default and maximum 20). Missed intervals merge into "
+        "For reminders set repeat:true with timer.every_s (15 to 86400) or "
+        "timer.daily_zone (IANA name, same local time as at_ms). Set expires_s "
+        "to cover the run. max_fires defaults to 20. Missed intervals merge into "
         "one wake. For commands use poll to check or wait to block until done. "
         "For CI, bind checks to the exact pushed head SHA; "
         "use the check's exit code, without a trailing echo. Use wait with "
