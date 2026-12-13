@@ -31,25 +31,29 @@ type grantCache struct{ hour, day *apppb.CacheWindow }
 // cacheByGrant sums, by grant id, the cache of the requests that ended in
 // the hour and the 24 hours before now; at most limit grants.
 func (d *Database) cacheByGrant(now time.Time, limit int) (map[string]grantCache, error) {
-	day, hour := now.Add(-24*time.Hour).UnixMilli(), now.Add(-time.Hour).UnixMilli()
-	rows, err := d.db.Query(`SELECT grant_id,
- SUM(ended_ms >= ?1), TOTAL(CASE WHEN ended_ms >= ?1 THEN cache_read END), TOTAL(CASE WHEN ended_ms >= ?1 THEN cache_write END),
- COUNT(*), TOTAL(cache_read), TOTAL(cache_write)
- FROM turns WHERE ended_ms >= ?2 AND grant_id != '' GROUP BY grant_id LIMIT ?3`, hour, day, limit)
+	hour := now.Unix() / 3600
+	fraction := 1 - float64(now.Sub(now.Truncate(time.Hour)))/float64(time.Hour)
+	rows, err := d.db.Query(`WITH weighted AS (
+ SELECT *, CASE utc_hour WHEN ?1 THEN 1 WHEN ?1-1 THEN ?2 ELSE 0 END AS h,
+ CASE utc_hour WHEN ?1-24 THEN ?2 ELSE 1 END AS d FROM hourly
+ WHERE utc_hour BETWEEN ?1-24 AND ?1 AND grant_id!='')
+ SELECT grant_id,round(total(requests*h)),total(cache_read*h),total(cache_write*h),
+ round(total(requests*d)),total(cache_read*d),total(cache_write*d)
+ FROM weighted GROUP BY grant_id LIMIT ?3`, hour, fraction, limit)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]grantCache{}
 	for rows.Next() {
 		var id string
-		var hn, dn uint64
+		var hn, dn float64
 		var hr, hw, dr, dw float64
 		if err = rows.Scan(&id, &hn, &hr, &hw, &dn, &dr, &dw); err != nil {
 			break
 		}
 		out[id] = grantCache{
-			hour: &apppb.CacheWindow{Requests: hn, CacheRead: int64(hr), CacheWrite: int64(hw)},
-			day:  &apppb.CacheWindow{Requests: dn, CacheRead: int64(dr), CacheWrite: int64(dw)},
+			hour: &apppb.CacheWindow{Requests: max(1, uint64(hn)), CacheRead: int64(hr), CacheWrite: int64(hw)},
+			day:  &apppb.CacheWindow{Requests: max(1, uint64(dn)), CacheRead: int64(dr), CacheWrite: int64(dw)},
 		}
 	}
 	return out, errors.Join(err, rows.Err(), rows.Close())

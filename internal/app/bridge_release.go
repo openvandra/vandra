@@ -70,7 +70,7 @@ func (a *App) releaseBridges(session string, forget bool) {
 				err = eng.Release(ctx, at, forget)
 			}
 			if err != nil {
-				slog.Debug("bridges: release", "agent", e.agent, "err", err)
+				slog.Debug("bridges: release", "agent", e.agent)
 			}
 		}()
 	}

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
-	"net/url"
+
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -17,11 +17,7 @@ func exitRoute(via string) string {
 	if via == "" {
 		return "direct"
 	}
-	u, err := url.Parse(via)
-	if err != nil {
-		return "relay"
-	}
-	return u.Host
+	return "relay"
 }
 
 // A relay or lender explicitly at capacity answered us. Neither that

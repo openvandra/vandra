@@ -83,7 +83,7 @@ func (a *App) nativeBridge(p *apppb.Provider, session string, turn *apppb.Bridge
 		err := a.nativeStore().save(record)
 		a.nativeMu.Unlock()
 		if err != nil {
-			slog.Warn("bridge native checkpoint not saved", "error", err)
+			slog.Warn("bridge native checkpoint not saved")
 		}
 		return nil
 	}

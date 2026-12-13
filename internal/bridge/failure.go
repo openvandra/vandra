@@ -1,6 +1,8 @@
 package bridge
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -45,8 +47,7 @@ func ParseTooLong(msg string) (tokens, window int64, ok bool) {
 
 func clampTokens(n int64) int64 { return min(max(n, 0), maxTokens) }
 
-// GuestFailure is f as one who borrows through an Exit sees it when the
-// lender hides its engine's words: of a closed set of kinds, in words of
+// GuestFailure is a closed set of kinds in words of
 // the Exit's own, with only the numbers the kind carries. Nothing of the
 // engine's own message, which may name the lender's paths, endpoints or
 // account, goes on.
@@ -77,35 +78,33 @@ func guestFailure(f *apppb.BridgeError) *apppb.BridgeError {
 	return &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, Message: "the Exit engine could not answer this turn"}
 }
 
-// MaxFailureMessage bounds the words of a failure lent through an Exit.
-const MaxFailureMessage = 4096
-
-// LentFailure is f as one who borrows through an Exit sees it unless the
-// lender hides its engine's words: the engine's own kind, reason, numbers
-// and message, the message bounded. A conversation too long keeps the
-// wording the requester's agent compacts on, and the lender's own sign-in
-// failing is still the Exit's failure, never the borrower's sign-in.
-func LentFailure(f *apppb.BridgeError) *apppb.BridgeError {
-	if f.GetKind() == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID && f.GetReason() == apppb.BridgeErrorReason_BRIDGE_ERROR_REASON_CONTEXT_LENGTH {
-		out := TooLong(f.GetTokens(), f.GetWindow())
-		out.ResetMs = max(f.GetResetMs(), 0)
-		return out
+// EngineFailure keeps the sign-in classification until the lender handles it.
+func EngineFailure(f *apppb.BridgeError) *apppb.BridgeError {
+	if f.GetKind() == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH {
+		return &apppb.BridgeError{Kind: f.Kind, Message: "engine authentication failed"}
 	}
-	kind := f.GetKind()
-	if kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH {
-		kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED
-	}
-	return &apppb.BridgeError{Kind: kind, Reason: f.GetReason(), Message: Bound(f.GetMessage(), MaxFailureMessage),
-		ResetMs: max(f.GetResetMs(), 0), Tokens: clampTokens(f.GetTokens()), Window: clampTokens(f.GetWindow())}
+	return GuestFailure(f)
 }
 
-// Bound cuts s to at most n bytes, on a character's boundary.
-func Bound(s string, n int) string {
-	if len(s) <= n {
-		return s
+// ExitEvents removes protocol error text before plugin serialization.
+func ExitEvents(send func(*apppb.BridgeEvent) error) func(*apppb.BridgeEvent) error {
+	return func(ev *apppb.BridgeEvent) error {
+		if f := ev.GetError(); f != nil {
+			ev = &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: EngineFailure(f)}}
+		}
+		return send(ev)
 	}
-	for n > 0 && s[n]&0xc0 == 0x80 {
-		n--
-	}
-	return s[:n]
 }
+
+// ExitResult preserves cancellation without carrying a process error.
+func ExitResult(ctx context.Context, result *error) {
+	if *result != nil {
+		*result = ctx.Err()
+		if *result == nil {
+			*result = errors.New("exit engine failed")
+		}
+	}
+}
+
+// SignInFailure is the only public sign-in diagnostic.
+const SignInFailure = "the Exit engine could not sign in"

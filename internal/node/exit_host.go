@@ -145,7 +145,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 			}
 			if err != nil {
 				h.mu.Lock()
-				h.failure = "exit host could not start: " + err.Error()
+				h.failure = "exit host could not start"
 				h.mu.Unlock()
 			}
 			stop()
@@ -229,7 +229,7 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	defer func() {
 		if err != nil {
 			if ctx.Err() == nil {
-				h.logger().Warn("restarting the Exit: its providers could not be refreshed", "err", err)
+				h.logger().Warn("restarting the Exit: its providers could not be refreshed")
 			}
 			select {
 			case h.restart <- struct{}{}:

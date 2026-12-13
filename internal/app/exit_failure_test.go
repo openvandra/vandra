@@ -12,8 +12,7 @@ import (
 
 // A lender's model refusing a prompt too long reaches the borrower's
 // agent as the 400 Claude Code compacts on, with its numbers, whether or
-// not the lender hides its engine's words; any other failure reaches it
-// in the engine's own words unless the lender hides them.
+// not older hosts would have forwarded the original error.
 func TestExitFailureReachesTheBorrowersAgentAsItsAPIWouldSayIt(t *testing.T) {
 	f := exitHost(t)
 	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
@@ -26,9 +25,8 @@ func TestExitFailureReachesTheBorrowersAgentAsItsAPIWouldSayIt(t *testing.T) {
 		says   string
 	}{
 		{false, "too long", 400, "prompt is too long: 227000 tokens > 200000 maximum"},
-		// The lender's sign-in failing is not the borrower's to fix, but
-		// the borrower is told what it said.
-		{false, "fail raw", 500, lenderSecret + " is signed out"},
+		// A sign-in failure stays private with both settings.
+		{false, "fail raw", 500, "the Exit engine could not sign in"},
 		{true, "too long", 400, "prompt is too long: 227000 tokens > 200000 maximum"},
 		{true, "fail raw", 500, "the Exit engine could not answer this turn"},
 	} {
@@ -51,7 +49,7 @@ func TestExitFailureReachesTheBorrowersAgentAsItsAPIWouldSayIt(t *testing.T) {
 		body := rec.Body.String()
 		_, readErr := anthropic.Messages.ReadResponse(rec.Result())
 		read, ok := readErr.(*neutral.Error)
-		if rec.Code != c.status || !ok || read.Message != c.says || c.hide && strings.Contains(body+got.events[0].String(), lenderSecret) {
+		if rec.Code != c.status || !ok || read.Message != c.says || strings.Contains(body+got.events[0].String(), lenderSecret) {
 			t.Errorf("hide %v, %s: status %d, %s; event %v", c.hide, c.ask, rec.Code, body, got.events[0])
 		}
 	}

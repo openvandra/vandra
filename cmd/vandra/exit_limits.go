@@ -85,7 +85,7 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 	}
 	rows, err := e.database.Plans(ids)
 	if err != nil {
-		slog.Error("Exit plan limits not read", "err", err)
+		slog.Error("Exit plan limits not read")
 	}
 	// A clock far ahead must not win a duplicate or crowd valid windows
 	// out of the bounded result. A lone future window is still listed as stale.
