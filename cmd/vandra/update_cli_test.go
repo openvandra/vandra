@@ -31,7 +31,7 @@ func TestUpdateCLI(t *testing.T) {
 	nodes := []node.UpdateNode{{Name: "Home", Key: "aaaa11", Local: true}, {Name: "Away", Key: "aaaa22"}}
 	var mu sync.Mutex
 	var checks, installs []string
-	busy := true
+	busy := nodes[0].Key
 	wrongBuild := false
 	updated := map[string]bool{}
 	serve := func(c net.Conn) {
@@ -53,14 +53,14 @@ func TestUpdateCLI(t *testing.T) {
 		case q.Check:
 			checks = append(checks, q.Key)
 			status.Target = &apppb.PlannedUpdate{Version: "2", Built: 2, Sha256: strings.Repeat("a", 64)}
-			if busy {
+			if q.Key == busy {
 				status.Running = []string{"active"}
 			}
 		case q.Install != nil:
 			installs = append(installs, q.Key)
 			status.Current.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
 			updated[q.Key] = true
-		case busy && q.Key == nodes[0].Key:
+		case q.Key == busy:
 			status.Running = []string{"active"}
 		case updated[q.Key]:
 			status.Current.Version = "2"
@@ -106,11 +106,19 @@ func TestUpdateCLI(t *testing.T) {
 	if rows, err := run("--wait", "1ns"); err == nil || len(rows) != 1 || !strings.Contains(rows[0].Error, "active") || strings.Contains(rows[0].Error, "--wait") {
 		t.Fatalf("busy timeout: %+v %v", rows, err)
 	}
+	if _, err := run("--all"); err == nil {
+		t.Fatal("accepted a busy local Node in a batch")
+	}
+	mu.Lock()
+	if len(installs) != 0 {
+		t.Errorf("started installs despite a busy local Node: %v", installs)
+	}
+	mu.Unlock()
 	if _, err := run("--node", "Away", "--wait", "1ns"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
-	busy = false
+	busy = ""
 	clear(updated)
 	installs = nil
 	mu.Unlock()
