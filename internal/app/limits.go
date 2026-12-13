@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"math"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -62,7 +63,7 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
 			return nil
 		}
-		// A turn finishing after its provider was removed cannot recreate its row.
+		// A late turn cannot repopulate a removed or rekeyed account.
 		current, err := loadProvider(tx, p.ID)
 		if isNotFound(err) {
 			return nil
@@ -70,7 +71,7 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 		if err != nil {
 			return err
 		}
-		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || p.SecretFile != "" && filepath.Base(p.SecretFile) != providerKeyName(current) {
 			return nil
 		}
 		id = p.ID

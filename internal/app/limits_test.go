@@ -78,6 +78,23 @@ func TestLimitsUseTurnProviderAndExcludeEndpoints(t *testing.T) {
 	if len(f.rows(limits)) != 1 || f.rows(limits)[pid] == nil {
 		t.Fatal("observation was not attributed to the turn's provider")
 	}
+	o.t.ref.Provider.SecretFile = f.app.keyFile(f.providerRow())
+	p.Name = "Renamed"
+	f.must("provider.save", p)
+	if f.rows(limits)[pid] == nil {
+		t.Fatal("rename lost plan")
+	}
+	p.Secret = "synthetic-replacement"
+	f.must("provider.save", p)
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("late")}))
+	if f.rows(limits)[pid] != nil {
+		t.Fatal("old plan survived a key change")
+	}
+	o.t.ref.Provider.SecretFile = f.app.keyFile(f.providerRow())
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("new")}))
+	if f.rows(limits)[pid] == nil {
+		t.Fatal("replacement plan missing")
+	}
 	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
 	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("late")}))
 	if len(f.rows(limits)) != 0 {
