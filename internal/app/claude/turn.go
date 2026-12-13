@@ -115,9 +115,6 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			// Claude Code says nothing while a tool runs; any frame shows
 			// it is not stuck.
 			out.Alive()
-			if f.Type == "result" && (f.Parent == nil || *f.Parent == "") {
-				a.learnWindow(s, t, f)
-			}
 			done, err := t.handle(f)
 			switch {
 			case !done && err != nil:
@@ -126,6 +123,9 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			case done && err != nil && grace != nil:
 				return ctx.Err()
 			case done:
+				if err == nil && !t.stopped.Load() {
+					a.learnWindow(s, t, f)
+				}
 				return err
 			}
 		case <-tick.C:
@@ -224,6 +224,7 @@ func (t *turn) handle(f frame) (bool, error) {
 	case "result":
 		if t.owed > 0 {
 			t.owed--
+			t.model = ""
 			return false, nil
 		}
 		if t.stopped.Load() {

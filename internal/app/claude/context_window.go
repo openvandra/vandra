@@ -20,20 +20,35 @@ func (a *Agent) ContextWindows(_ context.Context, entries []*apppb.PluginContext
 // The reply can name a picker alias while modelUsage uses the resolved
 // ID. With multiple entries, never guess which was the main request.
 func (f frame) resultWindow(p *process, model string) int64 {
-	if u, ok := f.ModelUsage[model]; ok {
-		return u.ContextWindow
-	}
-	if len(f.ModelUsage) == 1 {
+	switch len(f.ModelUsage) {
+	case 0:
+		return 0
+	case 1:
 		for _, u := range f.ModelUsage {
 			return u.ContextWindow
 		}
 	}
-	if len(f.ModelUsage) > 1 && p != nil {
-		if id := resolvedBy(p, model); id != "" {
-			return f.ModelUsage[id].ContextWindow
+	// The request can carry [1m] as a beta, leaving it off the usage key.
+	lookup := func(id string) int64 {
+		if u, ok := f.ModelUsage[id]; ok {
+			return u.ContextWindow
 		}
+		if base, long := strings.CutSuffix(id, "[1m]"); long {
+			return f.ModelUsage[base].ContextWindow
+		}
+		return f.ModelUsage[id+"[1m]"].ContextWindow
 	}
-	return 0
+	if n := lookup(model); n > 0 || p == nil {
+		return n
+	}
+	id := resolvedBy(p, model)
+	if base, long := strings.CutSuffix(model, "[1m]"); long && id == "" {
+		id = resolvedBy(p, base)
+	}
+	if id == "" {
+		return 0
+	}
+	return lookup(id)
 }
 
 const maxSessionWindows = 512

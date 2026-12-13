@@ -84,6 +84,9 @@ func TestEngineLearnsTheAnsweringModelsWindow(t *testing.T) {
 	}{
 		{"claude-opus-5-5", several, 1_000_000},
 		{"opus", several, 1_000_000},
+		{"opus[1m]", several, 1_000_000},
+		{"claude-opus-5-5[1m]", several, 1_000_000},
+		{"opus", `{"claude-opus-5-5[1m]":{"contextWindow":1000000},"other":{"contextWindow":42}}`, 1_000_000},
 		{"fable", `{"claude-fable-5-2":{"contextWindow":1000000}}`, 1_000_000},
 		{"sonnet", several, 0},
 	} {
@@ -137,5 +140,26 @@ func TestNewSessionsCanStillReportWindowsWhenTheCacheFills(t *testing.T) {
 	got, err := a.ContextWindows(t.Context(), []*apppb.PluginContextWindow{{SessionId: "0"}, {SessionId: strconv.Itoa(maxSessionWindows)}})
 	if err != nil || !slices.Equal(got, []int64{0, 65536}) {
 		t.Fatalf("windows %v, %v", got, err)
+	}
+}
+
+func TestBackgroundResultsDoNotSetTheSessionWindow(t *testing.T) {
+	a := new(Agent)
+	tr := newTurn(t.Context(), new(process), &recorder{h: new(harness)}, "", "")
+	tr.owed = 1
+	frames := make(chan frame, 4)
+	frames <- frame{Type: "assistant", UUID: "first", Message: json.RawMessage(`{"id":"first","model":"background"}`)}
+	var background frame
+	if err := json.Unmarshal([]byte(`{"type":"result","subtype":"success","modelUsage":{"background":{"contextWindow":123}}}`), &background); err != nil {
+		t.Fatal(err)
+	}
+	frames <- background
+	frames <- frame{Type: "assistant", UUID: "second", Message: json.RawMessage(`{"id":"second","model":"main"}`)}
+	frames <- frame{Type: "result", Subtype: "success"}
+	if err := a.follow(tr, app.SessionRef{ID: sid}, frames); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.contextWindow(&apppb.PluginContextWindow{SessionId: sid}); n != 0 {
+		t.Fatalf("learned background window %d", n)
 	}
 }
