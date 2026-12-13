@@ -51,12 +51,13 @@ func TestFlashWindowForAnEndpointAndItsPastSessions(t *testing.T) {
 	}
 	got, err := new(Agent).ContextWindows(t.Context(), []*apppb.PluginContextWindow{
 		{Model: "deepseek-flash"},
+		{Model: "deepseek/deepseek-flash"},
 		{ReportedModel: "deepseek-v4-flash"},
 		{Model: "deepseek-flash", ReportedWindow: 128_000},
 		{Model: "deepseek-flash", ProviderWindow: 64_000, ReportedWindow: 128_000},
 		{Model: "other"},
 	})
-	if err != nil || !slices.Equal(got, []int64{1_048_576, 1_048_576, 128_000, 64_000, 0}) {
+	if err != nil || !slices.Equal(got, []int64{1_048_576, 1_048_576, 1_048_576, 128_000, 64_000, 0}) {
 		t.Fatalf("windows %v, %v", got, err)
 	}
 }
@@ -67,6 +68,7 @@ func TestPastSessionsUsePiWindowsByProvider(t *testing.T) {
 	a.learnWindow(providerPrefix+"endpoint", "deepseek-flash", 256_000)
 	a.learnWindow(providerPrefix+"endpoint", "org/private", 96_000)
 	got, err := a.ContextWindows(t.Context(), []*apppb.PluginContextWindow{
+		{Model: "deepseek/deepseek-flash"},
 		{Model: "deepseek/deepseek-flash", ReportedModel: "deepseek-flash"},
 		{Provider: "endpoint", Model: "deepseek/deepseek-flash"},
 		{Provider: "endpoint", Model: "org/private"},
@@ -74,7 +76,7 @@ func TestPastSessionsUsePiWindowsByProvider(t *testing.T) {
 		{Model: "deepseek/deepseek-flash", ReportedWindow: 64_000},
 		{Model: "other/deepseek-flash"},
 	})
-	if err != nil || !slices.Equal(got, []int64{128_000, 256_000, 96_000, 256_000, 64_000, 1_048_576}) {
+	if err != nil || !slices.Equal(got, []int64{128_000, 128_000, 256_000, 96_000, 256_000, 64_000, 1_048_576}) {
 		t.Fatalf("windows %v, %v", got, err)
 	}
 }
