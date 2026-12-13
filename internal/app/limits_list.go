@@ -154,7 +154,7 @@ func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.Li
 
 func addListedWindow(plan *apppb.ListedPlan, w *apppb.LimitWindow, now time.Time) {
 	freshness := apppb.ListedWindow_fresh
-	if w.ObservedAtMs <= 0 || w.ObservedAtMs > now.UnixMilli() || w.ObservedAtMs < now.Add(-time.Hour).UnixMilli() || w.ResetsAtMs != 0 && w.ResetsAtMs <= now.UnixMilli() {
+	if w.ObservedAtMs <= 0 || w.ObservedAtMs > now.Add(maxRelaySkew).UnixMilli() || w.ObservedAtMs < now.Add(-time.Hour).UnixMilli() || w.ResetsAtMs != 0 && w.ResetsAtMs <= now.UnixMilli() {
 		freshness = apppb.ListedWindow_stale
 	}
 	plan.Availability = apppb.ListedPlan_available
