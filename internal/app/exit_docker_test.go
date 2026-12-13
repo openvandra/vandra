@@ -300,7 +300,7 @@ func TestExitDevice(t *testing.T) {
 			}
 			if action == "failed-session" {
 				if session.LastTurn == nil || session.LastTurn.Status != apppb.TurnStatus_TURN_STATUS_FAILED ||
-					!strings.Contains(session.LastTurn.Error, "the Exit engine could not answer this turn") || strings.Contains(session.LastTurn.Error, "synthetic lender rejection") {
+					!strings.Contains(session.LastTurn.Error, "the Exit engine could not sign in") || strings.Contains(session.LastTurn.Error, "synthetic lender rejection") {
 					t.Fatal("expected a redacted lender failure")
 				}
 				fmt.Println("exit: borrower received redacted failure")
