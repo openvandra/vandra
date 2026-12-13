@@ -103,14 +103,19 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
+	var stderr io.ReadCloser
+	if !p.init.Exit {
+		stderr, err = cmd.StderrPipe()
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	go p.relayLog(stderr)
+	if stderr != nil {
+		go p.relayLog(stderr)
+	}
 	c := newConn(stdout, stdin, p.handle)
 	c.abort = sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
@@ -122,7 +127,7 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 		_ = stdin.Close()
 		werr := cmd.Wait()
 		if !errors.Is(err, ErrStopped) || werr != nil {
-			p.log.Warn("agent plugin stopped", "err", err, "exit", werr)
+			p.log.Warn("agent plugin stopped")
 		}
 	}()
 	start, cancel := context.WithTimeout(ctx, startTimeout)
@@ -511,7 +516,7 @@ func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task strin
 func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	id, done := p.withBridge(served{send, caller.Limits})
 	defer done()
-	return p.call(ctx, "serve", &apppb.PluginServe{Out: id, Caller: caller.Node, Session: caller.Session,
+	return p.call(ctx, "serve", &apppb.PluginServe{Out: id, Caller: caller.Node, GrantId: caller.GrantID, Session: caller.Session,
 		Provider: providerOut(pr), Turn: turn}, nil)
 }
 

@@ -592,6 +592,7 @@ message PluginServe {
   PluginProvider provider = 3;
   BridgeTurn turn = 4;
   string session = 5;
+  string grant_id = 6;
 }
 
 // PluginRelease ends the runs answering session's conversations: all of
