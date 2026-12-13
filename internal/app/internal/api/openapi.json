@@ -774,6 +774,326 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/limits.list": {
+      "post": {
+        "description": "Lists observed plan windows by local provider id, name and isExit. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown. lastRefreshError and lastAttemptAtMs appear together only after a failed collection (collection_failed, cached windows) or Exit listing (exit_unreachable), until success. Skipped reads are not attempts. observedAtMs is the source Node observation time. group is display text (a stable key on Exits). groupId identifies agy families gemini and 3p (Claude/GPT). Both are empty if ungrouped. Use kind for the period. Window status describes observed usage, not request admission: LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), LIMIT_STATUS_REACHED (limit reached or exceeded), LIMIT_STATUS_UNSPECIFIED (usage state unknown).",
+        "operationId": "limits_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose agents to list, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "providers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "availability": {
+                            "enum": [
+                              "available",
+                              "offline",
+                              "unsupported",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "isExit": {
+                            "type": "boolean"
+                          },
+                          "lastAttemptAtMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "lastRefreshError": {
+                            "description": "Only present when the last attempt failed. Never includes error text.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "windows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "freshness": {
+                                  "enum": [
+                                    "fresh",
+                                    "stale"
+                                  ],
+                                  "type": "string"
+                                },
+                                "group": {
+                                  "description": "Display name locally, opaque key for a lent group, empty if ungrouped.",
+                                  "type": "string"
+                                },
+                                "groupId": {
+                                  "description": "Stable across resets and display changes for agy's named bucket families.",
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "LIMIT_KIND_FIVE_HOUR",
+                                    "LIMIT_KIND_WEEK",
+                                    "LIMIT_KIND_MODEL_WEEK",
+                                    "LIMIT_KIND_OTHER"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "observedAtMs": {
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "resetsAtMs": {
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "LIMIT_STATUS_UNSPECIFIED",
+                                    "LIMIT_STATUS_OK",
+                                    "LIMIT_STATUS_WARNING",
+                                    "LIMIT_STATUS_REACHED"
+                                  ],
+                                  "type": "string"
+                                },
+                                "usedFraction": {
+                                  "type": "number"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists observed plan windows by local provider id, name and isExit.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/process.list": {
+      "post": {
+        "description": "List sessions with an agent process in the latest snapshot of each Node you reach. Each row gives the id, uri, title, agent and state. The flags queued, pending, background, subagents and retry indicate queued messages, unanswered turn requests, background commands, running subagents and a scheduled retry. Use the uri across Nodes. Unreachable Nodes are named and partial marks a truncated list.",
+        "operationId": "process_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "type": "boolean"
+                    },
+                    "processes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "background": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "pending": {
+                            "type": "boolean"
+                          },
+                          "queued": {
+                            "type": "boolean"
+                          },
+                          "retry": {
+                            "type": "boolean"
+                          },
+                          "state": {
+                            "enum": [
+                              "SESSION_STATE_IDLE",
+                              "SESSION_STATE_RUNNING",
+                              "SESSION_STATE_CANCELLING"
+                            ],
+                            "type": "string"
+                          },
+                          "subagents": {
+                            "type": "boolean"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "uri": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List sessions with an agent process in the latest snapshot of each Node you reach.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/process.start": {
+      "post": {
+        "description": "Ask to resume an idle session's agent process without starting a turn. Requires an existing conversation and an available provider. The next turn also starts the process automatically.",
+        "operationId": "process_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Ask to resume an idle session's agent process without starting a turn.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/process.stop": {
+      "post": {
+        "description": "Ask to stop the agent process, keeping the session and history. The next turn starts it again. Refuses queued messages, unanswered turn requests and pending retries even with force. By default a turn, background command or running subagent also prevents stopping. Setting force to true cancels the turn and ends background commands and running subagents. To cancel only the turn, use turn_cancel.",
+        "operationId": "process_stop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "force": {
+                    "description": "For tokens only, allow cancelling a turn and ending background commands and running subagents. Queued messages, unanswered turn requests and pending retries still prevent a stop.",
+                    "type": "boolean"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Ask to stop the agent process, keeping the session and history.",
+        "x-vandra-level": "control"
+      }
+    },
     "/api/queue.edit": {
       "post": {
         "description": "Changes the text of a message waiting in a session's queue; answers nothing.",
@@ -1999,7 +2319,7 @@
     },
     "/api/turn.cancel": {
       "post": {
-        "description": "Stops the turn a session is running; answers nothing.",
+        "description": "Cancels only the running turn. Use process_stop to end the agent process.",
         "operationId": "turn_cancel",
         "requestBody": {
           "content": {
@@ -2038,7 +2358,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Stops the turn a session is running; answers nothing.",
+        "summary": "Cancels only the running turn.",
         "x-vandra-level": "message"
       }
     }

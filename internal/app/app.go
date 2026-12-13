@@ -680,7 +680,7 @@ type App struct {
 	agentCommands map[string][]*apppb.Command
 	// sessionAccounts keeps a slower startup probe from replacing a
 	// session's report. Only touched inside store transactions.
-	sessionAccounts map[string]bool
+	sessionAccounts map[string]uint64
 }
 
 func New(offered ...Offered) *App {
@@ -740,7 +740,7 @@ func New(offered ...Offered) *App {
 		models:               map[string][]*apppb.Model{},
 		ownProviders:         map[string][]*apppb.AgentOwnProvider{},
 		agentCommands:        map[string][]*apppb.Command{},
-		sessionAccounts:      map[string]bool{},
+		sessionAccounts:      map[string]uint64{},
 		stall:                stallAfter,
 		pendingRevokes:       map[string]*apppb.EventActor{},
 		pendingAnswers:       map[string]pairingAnswer{},
@@ -826,6 +826,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
 	r.HandleQuery(searchQuery, searcher{a})
 	r.HandleQuery(agentListQuery, agentLister{a})
+	r.HandleQuery(processListQuery, processLister{a})
+	r.HandleQuery(limitsListQuery, limitsLister{a})
 	r.HandleQuery(requestListQuery, requestLister{a})
 	r.HandleQuery(filesQuery, filer{a})
 	r.Handle(inviteQuery, resultCommand(inviter{a}.Query))

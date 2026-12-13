@@ -35,14 +35,16 @@ type exitProvider struct {
 	Provider bridge.Provider
 }
 type exitEngines struct {
-	plugins    map[string]*agentplugin.Plugin
-	providers  []exitProvider
-	mu         sync.Mutex
-	models     map[string][]*apppb.Model
-	states     map[string]exitAgentStatus
-	nodeHosted bool
-	policy     map[string]exit.LendingPolicy
-	database   *exit.Database
+	plugins         map[string]*agentplugin.Plugin
+	providers       []exitProvider
+	providerSources map[string]string
+	homeSources     map[string]string
+	mu              sync.Mutex
+	models          map[string][]*apppb.Model
+	states          map[string]exitAgentStatus
+	nodeHosted      bool
+	policy          map[string]exit.LendingPolicy
+	database        *exit.Database
 	// windows are the context windows of the models its agents answered.
 	windows exit.Windows
 	// answers are the answers given, kept as a requester's link drops.
@@ -98,6 +100,10 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 	}
 	e.database, err = exit.OpenDatabase(filepath.Join(dir, "exit.db"))
 	if err != nil {
+		e.close()
+		return nil, err
+	}
+	if err = e.replaceProviders(e.providers); err != nil {
 		e.close()
 		return nil, err
 	}
@@ -253,10 +259,7 @@ func (e *exitEngines) reload(file string) (err error) {
 			return errors.New("exit provider dialect unavailable")
 		}
 	}
-	e.mu.Lock()
-	e.providers = entries
-	e.mu.Unlock()
-	return nil
+	return e.replaceProviders(entries)
 }
 
 func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
@@ -264,6 +267,7 @@ func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
 		return errors.New("too many lending policies")
 	}
 	next := map[string]exit.LendingPolicy{}
+	homes := map[string]string{}
 	for _, p := range rows {
 		if p.Agent != "claude" && p.Agent != "codex" {
 			return errors.New("unknown lending agent")
@@ -271,10 +275,20 @@ func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
 		if _, ok := next[p.Agent]; ok {
 			return errors.New("duplicate lending agent")
 		}
+		if len(p.HomeVersion) > 16 || !validPolicyPlans(p) {
+			return errors.New("invalid lending plans")
+		}
 		next[p.Agent] = p
+		homes["home:"+p.Agent] = p.HomeVersion
 	}
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.nodeHosted && e.database != nil && (e.homeSources == nil || !maps.Equal(e.homeSources, homes)) {
+		if err := e.database.BindPlans(true, homes); err != nil {
+			return err
+		}
+		e.homeSources = homes
+	}
 	e.policy = next
-	e.mu.Unlock()
 	return nil
 }

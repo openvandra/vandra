@@ -78,15 +78,15 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	stopServing := p.serve(ctx, out, nil)
 	defer stopServing()
 	out.Submitted()
-	if err := p.send(userFrame(s.Native, message)); err != nil {
+	input := userFrame(s.Native, message)
+	if err := p.send(input); err != nil {
 		p.kill()
 		return err
 	}
 	p.takeSteers()
 	t := newTurn(ctx, p, out, mode(s), s.Native)
-	// Turns Claude Code began on its own just before go on into this one,
-	// which Claude Code runs after them.
 	t.owed = owed
+	t.inputID = input["uuid"].(string)
 	err = a.follow(t, s, frames)
 	p.rest(err)
 	if s.Provider == nil && needsSignIn(err) {
@@ -123,6 +123,9 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			case done && err != nil && grace != nil:
 				return ctx.Err()
 			case done:
+				if err == nil && !t.stopped.Load() {
+					a.learnWindow(s, t, f)
+				}
 				return err
 			}
 		case <-tick.C:
@@ -157,6 +160,7 @@ type turn struct {
 	out    app.Output
 	mode   string         // the permission mode the turn starts in
 	native string         // Claude Code's id for the session
+	model  string         // model of the latest main assistant message
 	msg    string         // id of the message being streamed
 	frames map[string]int // finished blocks seen per message id
 	block  *partial
@@ -172,7 +176,8 @@ type turn struct {
 	answered map[string]bool
 	// owed counts the turns Claude Code began on its own whose results
 	// come before this turn's.
-	owed int
+	owed    int
+	inputID string
 	// retrying and compacting say a retry or a compaction shows live.
 	retrying, compacting bool
 }
@@ -199,6 +204,13 @@ func (t *turn) handle(f frame) (bool, error) {
 	if err := t.follow(f); err != nil {
 		return false, err
 	}
+	// Claude Code can take our input between steps of the last pending
+	// turn. Its result then answers both. A queued command alone may
+	// still run separately.
+	if t.owed == 1 && (f.Type == "user" && f.IsReplay && f.UUID == t.inputID ||
+		f.Type == "command_lifecycle" && f.State == "completed" && f.CommandUUID == t.inputID) {
+		t.owed = 0
+	}
 	switch f.Type {
 	case "rate_limit_event":
 		return false, t.out.Limits(parseLimits(f.Limits))
@@ -220,6 +232,7 @@ func (t *turn) handle(f frame) (bool, error) {
 	case "result":
 		if t.owed > 0 {
 			t.owed--
+			t.model = ""
 			return false, nil
 		}
 		if t.stopped.Load() {
@@ -384,6 +397,9 @@ func (t *turn) finished(f frame) error {
 	}
 	if json.Unmarshal(f.Message, &msg) != nil || msg.ID == "" || f.UUID == "" {
 		return nil
+	}
+	if msg.Model != "" && msg.Model != synthetic {
+		t.model = msg.Model
 	}
 	first := t.frames[msg.ID]
 	t.frames[msg.ID] += len(msg.Content)

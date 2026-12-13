@@ -31,6 +31,7 @@ import "vandra/app/v1/bridge.proto";
 //   steer           PluginSteer, PluginEmpty             capability "steer"
 //   compact         PluginCompact, PluginEmpty           capability "compact"
 //   ledger          PluginEmpty, PluginLedger            capability "usage"
+//   context-windows PluginContextWindows, PluginContextWindows capability "context-windows"
 //   reattach        PluginReattach, PluginEmpty          capability "reattach"
 //   subagent        PluginSubagentRequest,               capability "subagent"
 //                     PluginSubagentResult
@@ -749,4 +750,21 @@ message PluginTerminalTitleRequest {
 message PluginTerminalTitle {
   string conversation = 1;
   string title = 2;
+}
+
+// The Node asks once per list, in session order. The agent returns the
+// effective window for each entry in the same order, zero if unknown.
+message PluginContextWindows {
+  repeated PluginContextWindow entries = 1;
+  repeated int64 windows = 2;
+}
+
+message PluginContextWindow {
+  string provider = 1;
+  string model = 2;
+  string reported_model = 3;
+  int64 provider_window = 4;
+  int64 reported_window = 5;
+  int64 catalog_window = 6;
+  string session_id = 7;
 }

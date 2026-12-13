@@ -87,8 +87,8 @@ func TestReaderBacksOffAfterAFailure(t *testing.T) {
 	} {
 		path, runs := fakeAgy(t, c.out, c.code, "0")
 		r := &Reader{Path: path, Version: "1.5.25", Dir: t.TempDir()}
-		for range 3 {
-			if got, err := r.PlanLimits(t.Context(), false); got != nil || err != nil {
+		for i := range 3 {
+			if got, err := r.PlanLimits(t.Context(), false); got != nil || (err != nil) != (i == 0) {
 				t.Fatalf("%s: got %v, %v", name, got, err)
 			}
 		}
@@ -103,7 +103,7 @@ func TestReaderStopsAgyThatTakesTooLong(t *testing.T) {
 	r := &Reader{Path: path, Version: "1.5.25", Dir: t.TempDir(), timeout: time.Second}
 	start := time.Now()
 	got, err := r.PlanLimits(t.Context(), false)
-	if got != nil || err != nil || time.Since(start) > 10*time.Second {
+	if got != nil || err == nil || time.Since(start) > 10*time.Second {
 		t.Fatalf("got %v, %v after %v", got, err, time.Since(start))
 	}
 	if r.running || time.Until(r.next) < backoff-time.Minute {
@@ -132,7 +132,7 @@ func TestReaderRunsOnlyAnAgyWithItsUsageCommand(t *testing.T) {
 		}
 	}
 	missing := &Reader{Path: filepath.Join(t.TempDir(), "agy"), Version: "1.5.25"}
-	if got, err := missing.PlanLimits(context.Background(), false); got != nil || err != nil {
+	if got, err := missing.PlanLimits(context.Background(), false); got != nil || err == nil {
 		t.Errorf("a missing agy read %v, %v", got, err)
 	}
 }

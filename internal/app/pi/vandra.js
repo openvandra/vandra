@@ -124,7 +124,8 @@ async function registerProvider(pi, p) {
       reasoning: true,
       input: ["text", "image"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: m.context_window || p.contextWindow || 200000,
+      contextWindow:
+        m.context_window || p.contextWindow || Number(p.modelWindows?.[m.id]) || 200000,
       maxTokens: m.max_output_tokens || 32000,
     })),
   });

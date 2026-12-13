@@ -143,6 +143,13 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 	if !ok {
 		return
 	}
+	var reports uint64
+	if err := a.srv.Update(ctx, func(state.Tx) error {
+		reports = a.sessionAccounts[o.ID]
+		return nil
+	}); err != nil {
+		return
+	}
 	probe, cancel := context.WithTimeout(ctx, offerTimeout)
 	defer cancel()
 	account, restrictions, err := agent.Account(probe)
@@ -157,6 +164,11 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 		if a.gens.currentOf(o.ID) != gen {
 			return nil
 		}
+		// Only a turn reported while this probe ran supersedes it.
+		if a.sessionAccounts[o.ID] != reports {
+			saved = true
+			return nil
+		}
 		row, readErr := loadAgent(tx, o.ID)
 		if readErr != nil {
 			return readErr
@@ -167,18 +179,16 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 			next := apppb.AgentState_AGENT_STATE_FAILED
 			if errors.Is(err, ErrSignedOut) {
 				next = apppb.AgentState_AGENT_STATE_SIGNED_OUT
+				if err := clearHomePlan(tx, o.ID); err != nil {
+					return err
+				}
 			}
 			setAgentState(row, next, err.Error())
 		} else {
 			saved = true
 			row.Restrictions = boundRestrictions(restrictions)
-			if a.sessionAccounts[o.ID] {
-				// Its turns say which account to show; the probe sets what it permits.
-				if row.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
-					setAgentState(row, apppb.AgentState_AGENT_STATE_READY, "")
-				}
-			} else {
-				setAccount(row, account)
+			if err := setAccount(tx, o.ID, row, account); err != nil {
+				return err
 			}
 		}
 		changed = row.GetState() != previousState || !proto.Equal(row.GetAccount(), previousAccount)
@@ -221,13 +231,27 @@ func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentR
 			return err
 		}
 		agent = s.GetAgent()
+		// A delayed report must not switch the account back after a probe
+		// or another turn replaced the sign-in.
+		before, _, err := tx.Get(sharePrivate, homePlanVersion+agent)
+		if err != nil || string(before) != o.t.homeVersion {
+			return err
+		}
 		changed, st, err := saveAccountChanged(tx, agent, account, restrictions)
 		if err != nil {
 			return err
 		}
-		o.a.sessionAccounts[agent] = true
+		o.a.sessionAccounts[agent]++
 		if changed {
-			return o.a.agentSignInChanged(tx, agent, st)
+			if err := o.a.agentSignInChanged(tx, agent, st); err != nil {
+				return err
+			}
+			// Only this turn may follow a version change it just caused.
+			after, _, err := tx.Get(sharePrivate, homePlanVersion+agent)
+			if err != nil {
+				return err
+			}
+			o.t.homeVersion = string(after)
 		}
 		return nil
 	})
@@ -250,7 +274,9 @@ func saveAccountChanged(tx state.Tx, id string, account *apppb.AgentAccount, res
 		return false, 0, err
 	}
 	previousAccount, previousState := agent.GetAccount(), agent.GetState()
-	setAccount(agent, account)
+	if err := setAccount(tx, id, agent, account); err != nil {
+		return false, 0, err
+	}
 	restrictions = boundRestrictions(restrictions)
 	signInChanged := agent.GetState() != previousState || !proto.Equal(agent.GetAccount(), previousAccount)
 	if !signInChanged && proto.Equal(agent.GetRestrictions(), restrictions) {
@@ -260,12 +286,18 @@ func saveAccountChanged(tx state.Tx, id string, account *apppb.AgentAccount, res
 	return signInChanged, agent.GetState(), putAgent(tx, id, agent)
 }
 
-func setAccount(agent *apppb.Agent, account *apppb.AgentAccount) {
+func setAccount(tx state.Tx, id string, agent *apppb.Agent, account *apppb.AgentAccount) error {
+	previous := agent.Account
 	agent.Account = nil
 	if account != nil {
 		agent.Account = &apppb.AgentAccount{Label: truncate(account.GetLabel(), maxModelText), Email: truncate(account.GetEmail(), maxModelText)}
 		setAgentState(agent, apppb.AgentState_AGENT_STATE_READY, "")
 	}
+	// The next sign-in must not lend the previous sign-in's observations.
+	if previous != nil && !proto.Equal(previous, agent.Account) {
+		return clearHomePlan(tx, id)
+	}
+	return nil
 }
 
 // boundRestrictions keeps an agent's restrictions to the uses there are,
@@ -303,6 +335,11 @@ func (a *App) markAgentState(tx state.Tx, id string, st apppb.AgentState, proble
 		return err
 	}
 	if prev != agent.GetState() {
+		if st == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+			if err := clearHomePlan(tx, id); err != nil {
+				return err
+			}
+		}
 		return a.agentSignInChanged(tx, id, agent.GetState())
 	}
 	return nil

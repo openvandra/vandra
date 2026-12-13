@@ -2,12 +2,14 @@ package main
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
@@ -92,6 +94,164 @@ func TestExitSignedOutReadingKeepsLearnedMetadata(t *testing.T) {
 		}
 		if n != 200_000 {
 			t.Fatalf("model window after account probe = %d", n)
+		}
+	}
+}
+
+func TestHostedExitUsesLatestObservationPerWindow(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db}
+	const id = "home:claude"
+	window := func(key string, at int64) *apppb.LimitWindow {
+		return &apppb.LimitWindow{Id: key, Label: "Synthetic", Kind: apppb.LimitKind_LIMIT_KIND_OTHER, Agent: "claude", ObservedAtMs: at}
+	}
+	if err := db.SavePlan(&apppb.ProviderLimits{Provider: id, Windows: []*apppb.LimitWindow{window("codex_spark:primary", 20), window("seven_day", 10)}}); err != nil {
+		t.Fatal(err)
+	}
+	policy := exit.LendingPolicy{Agent: "claude", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{{Provider: id, RefreshFailedAtMs: 31, Windows: []*apppb.LimitWindow{window("codex_spark:primary", 10), window("seven_day", 30)}}}}
+	if err := e.setPolicy([]exit.LendingPolicy{policy}); err != nil {
+		t.Fatal(err)
+	}
+	rows := e.Plans(t.Context(), []string{id})
+	if len(rows) != 1 || rows[0].RefreshFailedAtMs != 31 || len(rows[0].Windows) != 2 || rows[0].Windows[0].ObservedAtMs != 30 || rows[0].Windows[1].ObservedAtMs != 20 {
+		t.Fatalf("merged: %v", rows)
+	}
+	if rows = e.Plans(t.Context(), []string{"home:codex"}); len(rows) != 0 {
+		t.Fatalf("other agent: %v", rows)
+	}
+	policy.Own = false
+	if err := e.setPolicy([]exit.LendingPolicy{policy}); err == nil {
+		t.Fatal("accepted a disabled sign-in")
+	}
+	if err := e.setPolicy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if rows = e.Plans(t.Context(), []string{id}); rows[0].Windows[1].ObservedAtMs != 10 {
+		t.Fatalf("retained host observation: %v", rows)
+	}
+}
+
+func TestExitAccountPlanTracksKeyAndRemoval(t *testing.T) {
+	dir := t.TempDir()
+	db, err := exit.OpenDatabase(filepath.Join(dir, "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db}
+	p := bridge.Provider{ID: "aaaaaaaaaaaaaaaaaaaaaaaaaa", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, SecretFile: filepath.Join(dir, "key")}
+	entries := []exitProvider{{Agent: "claude", Provider: p}}
+	replace := func(key string) {
+		t.Helper()
+		if err := os.WriteFile(p.SecretFile, []byte(key), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.replaceProviders(entries); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want int) {
+		t.Helper()
+		rows, err := db.Plans([]string{p.ID})
+		if err != nil || len(rows) != want {
+			t.Fatalf("plans %v, want %d: %v", rows, want, err)
+		}
+	}
+	replace("synthetic-a")
+	report := e.BridgeLimits("claude", &p)
+	windows := []*apppb.LimitWindow{{Id: "five_hour", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, Label: "5h"}}
+	if err := report(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	e = &exitEngines{database: db}
+	replace("synthetic-a")
+	check(1)
+	late := e.BridgeLimits("claude", &p)
+	replace("synthetic-b")
+	if err := late(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if err := e.BridgeLimits("claude", &p)(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if err := e.replaceProviders(nil); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+}
+
+func TestHostedExitDropsBridgePlanOnHostAccountChange(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db, nodeHosted: true}
+	apply := func(version string) {
+		t.Helper()
+		if err := e.setPolicy([]exit.LendingPolicy{{Agent: "codex", Bridges: true, Own: true, HomeVersion: version}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("first")
+	windows := []*apppb.LimitWindow{{Id: "codex:primary", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR}}
+	report := e.BridgeLimits("codex", nil)
+	if err := report(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	apply("first")
+	if len(e.Plans(t.Context(), []string{"home:codex"})) != 1 {
+		t.Fatal("unchanged policy lost plan")
+	}
+	apply("second")
+	if err := report(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.Plans([]string{"home:codex"}); err != nil || len(rows) != 0 {
+		t.Fatalf("stale bridge plan: %v %v", rows, err)
+	}
+	if err := e.BridgeLimits("codex", nil)(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	e = &exitEngines{database: db, nodeHosted: true}
+	apply("third")
+	if len(e.Plans(t.Context(), []string{"home:codex"})) != 0 {
+		t.Fatal("restart revived stale plan")
+	}
+}
+
+func TestHostedExitFutureObservationCannotWin(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	const id = "home:codex"
+	now := time.Now()
+	plan := func(at time.Time) *apppb.ProviderLimits {
+		return &apppb.ProviderLimits{Provider: id, Windows: []*apppb.LimitWindow{{Id: "weekly", Agent: "codex", Kind: apppb.LimitKind_LIMIT_KIND_WEEK, Label: "Weekly", ObservedAtMs: at.UnixMilli()}}}
+	}
+	for _, futureHost := range []bool{false, true} {
+		host, bridge := plan(now), plan(now.Add(23*time.Hour))
+		if futureHost {
+			host, bridge = bridge, host
+		}
+		if err := db.SavePlan(bridge); err != nil {
+			t.Fatal(err)
+		}
+		e := &exitEngines{database: db}
+		if err := e.setPolicy([]exit.LendingPolicy{{Agent: "codex", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{host}}}); err != nil {
+			t.Fatal(err)
+		}
+		rows := e.Plans(t.Context(), []string{id})
+		if len(rows) != 1 || len(rows[0].Windows) != 1 || rows[0].Windows[0].ObservedAtMs != now.UnixMilli() {
+			t.Fatalf("future host=%v: %v", futureHost, rows)
 		}
 	}
 }

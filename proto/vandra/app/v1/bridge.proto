@@ -214,6 +214,8 @@ message Engines {
   // (their ids), each with only the lent agents' windows. Empty from a
   // Network's own Node and from an Exit that reports none.
   repeated ProviderLimits limits = 2;
+  // Reports support even when the Exit has not observed any windows yet.
+  bool reports_limits = 3;
 }
 
 // Engine is an agent that answers bridges, with its own sign-in or with any

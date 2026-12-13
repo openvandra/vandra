@@ -262,6 +262,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capCompact) && has(capCompactGuide)
 	case reflect.TypeFor[app.Metered]():
 		return has(capUsage)
+	case reflect.TypeFor[app.ContextWindowResolver]():
+		return has(capContextWindows)
 	case reflect.TypeFor[app.Linewise]():
 		return has(capUsage) && has(capLinewise)
 	case reflect.TypeFor[app.Reattacher]():
@@ -612,6 +614,12 @@ func (p *Plugin) Ledger(ctx context.Context) ([]app.LedgerFile, error) {
 }
 
 func (p *Plugin) Meter() app.Meter { return &meter{p: p} }
+
+func (p *Plugin) ContextWindows(ctx context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
+	var got apppb.PluginContextWindows
+	err := p.call(ctx, capContextWindows, &apppb.PluginContextWindows{Entries: entries}, &got)
+	return got.GetWindows(), err
+}
 
 // MetersLinewise is declared by "usage-linewise".
 func (p *Plugin) MetersLinewise() {}

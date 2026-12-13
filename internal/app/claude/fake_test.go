@@ -358,6 +358,9 @@ func (f *fake) turn(userUUID, prompt string) {
 	previous := f.prompt
 	f.prompt = prompt
 	f.mu.Unlock()
+	if previous == "wake-pending" && f.finishWake(userUUID, prompt) {
+		return
+	}
 	switch prompt {
 	case "managed":
 		m = "bypassPermissions" // as if managed settings chose it
@@ -380,6 +383,13 @@ func (f *fake) turn(userUUID, prompt string) {
 		return
 	}
 	switch prompt {
+	case "window-small", "window-large":
+		n := 128_000
+		if prompt == "window-large" {
+			n = 1_000_000
+		}
+		f.write(map[string]any{"type": "assistant", "uuid": newID(), "session_id": f.session, "message": map[string]any{"id": msg, "model": "fake-model"}})
+		f.write(map[string]any{"type": "result", "subtype": "success", "session_id": f.session, "modelUsage": map[string]any{"fake-model": map[string]any{"contextWindow": n}}})
 	case "flaky":
 		// Retries a request, then compacts, before the request goes through.
 		f.write(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500,
@@ -408,10 +418,17 @@ func (f *fake) turn(userUUID, prompt string) {
 	case "change-commands":
 		f.changeCommands()
 		f.result("success", false, "")
-	case "wake", "wake-now":
-		// Begins a turn on its own after this one, as on news that a
-		// background task ended.
+	case "notify-only", "wake-pending", "wake", "wake-now":
 		f.result("success", false, "")
+		f.write(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "job", "status": "completed"})
+		switch prompt {
+		case "notify-only":
+			f.log("notified")
+			return
+		case "wake-pending":
+			f.write(map[string]any{"type": "system", "subtype": "init", "permissionMode": m, "session_id": f.session})
+			return
+		}
 		if prompt == "wake" {
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -578,4 +595,25 @@ func (f *fake) turn(userUUID, prompt string) {
 		f.event(map[string]any{"type": "message_stop"})
 		f.result("success", false, reply)
 	}
+}
+
+// finishWake finishes the pending turn, taking the new input into it
+// unless Claude Code left that input queued for a separate turn.
+func (f *fake) finishWake(id, prompt string) bool {
+	replay := func(uuid string) {
+		f.write(map[string]any{"type": "user", "uuid": uuid, "isReplay": true, "message": map[string]any{"role": "user", "content": prompt}})
+	}
+	switch prompt {
+	case "merged":
+		replay(id)
+	case "no-replay":
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": "completed"})
+	case "separate":
+		replay(newID())
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": "queued"})
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": newID(), "state": "completed"})
+	}
+	f.assistant("final-news", "msg_news", map[string]any{"type": "text", "text": "You said: news"})
+	f.result("success", false, "done")
+	return prompt != "separate"
 }

@@ -99,8 +99,8 @@ type answering struct {
 
 // learn keeps the context window a result says the model answering has.
 func (a *answering) learn(f frame) {
-	if u, ok := f.ModelUsage[a.model]; ok && a.r.windows != nil {
-		a.r.windows.Learn(a.r.model, u.ContextWindow)
+	if a.r.windows != nil {
+		a.r.windows.Learn(a.r.model, f.resultWindow(a.r.p, a.model))
 	}
 }
 
@@ -164,8 +164,10 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			// own for their notices, without asking the model.
 			return 0, nil
 		}
-		a.learn(f)
 		if a.ended != 0 && !f.IsError {
+			if a.model != "" {
+				a.learn(f)
+			}
 			return a.ended, a.stop(a.ended)
 		}
 		// A turn that ended without the model's stop. Not marked an error,

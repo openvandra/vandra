@@ -205,3 +205,49 @@ func TestToolCalledInAWokenTurnNobodyFollowsIsRefused(t *testing.T) {
 	}
 	h.mcpCallResult("no turn is running", true)
 }
+
+func TestTaskNotificationAloneStaysIdle(t *testing.T) {
+	h := newHarness(t)
+	woke := wokeOf(h)
+	if _, err := h.turn(ctx(t), "notify-only"); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitMCPLog(ctx(t), h.logged("notified")); err != nil {
+		t.Fatal(err)
+	}
+	// A reply on the same stream puts the notification behind us.
+	p := h.agent.procs[h.ref.ID].proc
+	if _, err := p.control(ctx(t), map[string]any{"subtype": "get_settings"}); err != nil {
+		t.Fatal(err)
+	}
+	if h.agent.Awake(h.ref) || len(woke) > 0 {
+		t.Fatal("notification woke the session")
+	}
+}
+
+func TestInputDuringPendingWake(t *testing.T) {
+	for _, prompt := range []string{"merged", "no-replay", "separate"} {
+		t.Run(prompt, func(t *testing.T) {
+			h := newHarness(t)
+			woke := wokeOf(h)
+			if _, err := h.turn(ctx(t), "wake-pending"); err != nil {
+				t.Fatal(err)
+			}
+			awaitWoke(t, woke)
+			c, cancel := context.WithCancelCause(ctx(t))
+			defer cancel(nil)
+			timer := time.AfterFunc(3*time.Second, func() { cancel(app.ErrDetached) })
+			defer timer.Stop()
+			got, err := h.turn(c, prompt)
+			if err != nil {
+				t.Fatalf("following %s: %v, output %v", prompt, err, got)
+			}
+			if !replied(got, "news") || prompt == "separate" && !replied(got, prompt) {
+				t.Fatalf("emitted %q", got)
+			}
+			if h.agent.Awake(h.ref) {
+				t.Fatal("still awake")
+			}
+		})
+	}
+}

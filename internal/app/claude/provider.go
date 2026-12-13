@@ -60,7 +60,7 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 	}
 	env = slices.DeleteFunc(env, func(e string) bool {
 		k, _, _ := strings.Cut(e, "=")
-		return slices.Contains(authVars, k)
+		return slices.Contains(authVars, k) || p.ContextWindow > 0 && (k == "CLAUDE_CODE_AUTO_COMPACT_WINDOW" || k == "CLAUDE_CODE_MAX_CONTEXT_TOKENS")
 	})
 	if p.Bridged {
 		for _, q := range slices.Concat(quietVars, pickedVars, []string{smallFastVar}) {
