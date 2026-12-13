@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -139,5 +140,26 @@ func TestIdleCompactChecksCallerBeforeReusing(t *testing.T) {
 	f.reject("forbidden", "session.compact", compactNow())
 	if got := queueKinds(f.queue(sid)); got != "waiting,<compact>" || f.starting(sid) != nil {
 		t.Fatalf("refused reuse changed queue %q", got)
+	}
+}
+
+func TestIdleCompactRejectsDifferentSoleHeadBeforeStart(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return instructedGate{&compactGate{gate: g}} })
+	create(f)
+	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+	f.must("session.send", send("first"))
+	f.started("first")
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid, Instructions: "original"})
+	f.agent.release <- errors.New("failed")
+	f.waitIdle(sid)
+	f.stop()
+	delete(f.app.dirty, sid)
+	err := f.do("session.compact", &apppb.CompactSession{SessionId: sid, Instructions: "different"})
+	var rejection *state.Rejection
+	if !errors.As(err, &rejection) || rejection.Code != "busy" || rejection.Message != "a compaction is already queued" {
+		t.Fatalf("unexpected rejection %v", err)
+	}
+	if _, touched := f.app.dirty[sid]; touched || f.starting(sid) != nil || queueKinds(f.queue(sid)) != "<compact>" {
+		t.Fatal("conflicting request scheduled a start")
 	}
 }

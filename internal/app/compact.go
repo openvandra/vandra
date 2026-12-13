@@ -166,6 +166,9 @@ func (q *sessionQueue) matchingCompaction(instructions string) (*apppb.QueuedMes
 				return entry, nil
 			}
 			if i == 0 {
+				if len(q.index.Order) == 1 {
+					return nil, &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
+				}
 				// A different head must run before even an exact match.
 				break
 			}
