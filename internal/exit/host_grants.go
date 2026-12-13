@@ -116,7 +116,7 @@ func (h *Host) Grants() []*apppb.ExitGrant {
 	if h.Server.Database != nil {
 		var err error
 		if cache, err = h.Server.Database.cacheByGrant(time.Now(), 4*MaxGrants); err != nil {
-			slog.Error("reading Exit cache use failed", "err", err)
+			slog.Error("reading Exit cache use failed")
 		}
 	}
 	h.mu.Lock()

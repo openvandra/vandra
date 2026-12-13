@@ -71,8 +71,8 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 		}
 		if id == "codex" && !personal {
 			if _, err := exitCodexHome(); err != nil {
-				e.states[id] = exitAgentStatus{Agent: id, State: err.Error()}
-				slog.Warn("Standalone Codex unavailable", "err", err)
+				e.states[id] = exitAgentStatus{Agent: id, State: "unavailable"}
+				slog.Warn("Standalone Codex unavailable")
 				continue
 			}
 		}
@@ -80,7 +80,7 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 		if personal {
 			mode = "exit-personal"
 		}
-		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program})
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program, Exit: true})
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
 			continue
@@ -135,7 +135,7 @@ func (e *exitEngines) probeModels(ctx context.Context, id string, p *agentplugin
 	models, err := p.Models(probe)
 	cancel()
 	if err != nil {
-		slog.Warn("Exit agent lists no models", "agent", id, "err", err)
+		slog.Warn("Exit agent lists no models", "agent", id)
 		return
 	}
 	e.mu.Lock()
@@ -194,7 +194,7 @@ func (e *exitEngines) Offered() []exit.Offered {
 	out := []exit.Offered{}
 	for _, id := range []string{"claude", "codex"} {
 		if p := e.plugins[id]; p != nil {
-			out = append(out, exit.Offered{ID: id, Name: id, GlobalInstructions: p.BridgeGlobalInstructions()})
+			out = append(out, exit.Offered{ID: id, Protection: apppb.EngineProtection_ENGINE_PROTECTION_STANDARD, Name: id, GlobalInstructions: p.BridgeGlobalInstructions()})
 		}
 	}
 	return out

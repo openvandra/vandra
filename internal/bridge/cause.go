@@ -64,10 +64,11 @@ func (c Cause) Attrs() []any {
 	if c.Status != 0 {
 		attrs = append(attrs, "status", c.Status)
 	}
-	if c.Type != "" {
+	switch c.Type {
+	case "api_error", "overloaded_error", "rate_limit_error", "authentication_error", "invalid_request_error", "permission_error", "not_found_error":
 		attrs = append(attrs, "error_type", c.Type)
 	}
-	if c.Exit != "" {
+	if strings.HasPrefix(c.Exit, "exit status ") || c.Exit == "signal: killed" || c.Exit == "signal: terminated" {
 		attrs = append(attrs, "exit", c.Exit)
 	}
 	if c.Waited != 0 {

@@ -42,30 +42,29 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if err := bridgeconv.Fits(bridgeconv.EstimateItems(turn.GetItems()), a.windows.Of(model)); err != nil {
 		return nil, input, err
 	}
-	root, err := engineWorkRoot()
+	root, err := engineRoot(a.Engine)
 	if err != nil {
 		return nil, input, err
 	}
 	a.mu.Lock()
 	a.sweepEngine(root)
-	if a.Engine != "" {
-		err = os.MkdirAll(a.Engine, 0o700)
-	}
+	workRoot := filepath.Join(root, "work")
+	err = os.MkdirAll(workRoot, 0700)
 	if err == nil && kept == nil {
 		// The run's own: its system prompt.
-		r.dir, err = os.MkdirTemp(a.Engine, "vandra-bridge-")
+		r.dir, err = os.MkdirTemp(root, "vandra-bridge-")
 	}
 	a.mu.Unlock()
 	if err != nil {
 		return fail(err)
 	}
-	r.work = filepath.Join(root, key)
+	r.work = filepath.Join(workRoot, key)
 	r.project = filepath.Join(a.Projects, projectFolder(r.work))
 	var holdErr error
 	if kept != nil {
 		holdErr = a.holdKept(r)
 	} else {
-		holdErr = a.holdWork(r, key, bridgeconv.Digest(history))
+		holdErr = a.holdWork(r, root, key, bridgeconv.Digest(history))
 	}
 	if holdErr != nil {
 		return fail(holdErr)
@@ -124,7 +123,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if resumed && !native {
 		o, err := a.openingFor(ctx, p, turn, model, root)
 		if err != nil {
-			slog.Warn("bridge opening not learned", "agent", "claude", "error", err)
+			slog.Warn("bridge opening not learned", "agent", "claude")
 		}
 		transcriptModel := turn.GetModel()
 		if o != nil && o.model != "" {
@@ -155,13 +154,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	// No bound of the requester's on the answer: its Claude Code assumes
 	// one for a model it knows only by name, as "opus", where this Claude
 	// Code knows the model's own, as a session of its own would use.
-	env = append(settingsEnv(env), engineVars...)
-	// Its own temporary files, the images it is given among them, which it
-	// names to the model by their paths, in the key's folder: named alike
-	// for each run of the key's session, and removed with its runs.
-	env = append(env, "CLAUDE_CODE_TMPDIR="+r.work)
-	// Reconstructed runs use the caller's history. Native runs keep their own
-	// session and image-source notes, so subsequent resumes preserve them.
+	env = engineEnv(env, r.work)
 	args := engineArgs(p, turn, model, system, appended, r.claude, resumed, nil)
 	if kept == nil {
 		args = append(args, "--no-session-persistence")
@@ -181,7 +174,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 // holdWork holds for r the key's folder, made anew for the first run in
 // it, with its project folder among the user's, and a session: the key's,
 // or beside a run alive in it, one of the history given, digested.
-func (a *Agent) holdWork(r *run, key, history string) error {
+func (a *Agent) holdWork(r *run, root, key, history string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.engineFolders == nil {
@@ -189,29 +182,30 @@ func (a *Agent) holdWork(r *run, key, history string) error {
 	}
 	project := filepath.Base(r.project)
 	if a.engineFolders[project] == 0 {
-		for _, dir := range []string{r.work, r.project} {
-			// Nothing a process that ended without closing its runs left.
-			if err := os.RemoveAll(dir); err != nil {
-				return err
-			}
+		if err := removeProjectLink(r.project, root); err != nil {
+			return err
 		}
 		if _, err := engineWork(filepath.Dir(r.work), key); err != nil {
 			return err
 		}
-		if a.Engine != "" {
-			physical := filepath.Join(a.Engine, "projects", project)
-			if err := os.MkdirAll(physical, 0o700); err != nil {
-				return err
+		physical := filepath.Join(root, "projects", project)
+		linked := false
+		defer func() {
+			if !linked {
+				_ = os.RemoveAll(r.work)
+				_ = os.RemoveAll(physical)
 			}
-			if err := os.MkdirAll(a.Projects, 0o700); err != nil {
-				return err
-			}
-			if err := os.Symlink(physical, r.project); err != nil {
-				return err
-			}
-		} else if err := os.MkdirAll(r.project, 0o700); err != nil {
+		}()
+		if err := os.MkdirAll(physical, 0o700); err != nil {
 			return err
 		}
+		if err := os.MkdirAll(a.Projects, 0o700); err != nil {
+			return err
+		}
+		if err := os.Symlink(physical, r.project); err != nil {
+			return err
+		}
+		linked = true
 	}
 	session := key
 	if a.engineSessions[session] {
@@ -223,17 +217,17 @@ func (a *Agent) holdWork(r *run, key, history string) error {
 	a.engineFolders[project]++
 	a.engineSessions[session] = true
 	r.claude = session
-	r.cleanup = func() { a.releaseWork(r) }
+	r.cleanup = func() { a.releaseWork(r, root) }
 	return nil
 }
 
 // releaseWork lets go of what holdWork held for r, removing what r left in
 // the key's folder and project folder, and both with the last run in them.
-func (a *Agent) releaseWork(r *run) {
+func (a *Agent) releaseWork(r *run, root string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	project := filepath.Base(r.project)
-	_ = os.Remove(filepath.Join(a.Engine, "retry-replay", r.retryKey+".json"))
+
 	delete(a.engineSessions, r.claude)
 	if a.engineFolders[project]--; a.engineFolders[project] > 0 {
 		_ = os.Remove(filepath.Join(r.project, r.claude+".jsonl"))
@@ -245,16 +239,12 @@ func (a *Agent) releaseWork(r *run) {
 		}
 	} else {
 		delete(a.engineFolders, project)
-		if a.Engine != "" {
-			_ = os.RemoveAll(filepath.Join(a.Engine, "projects", project))
-			_ = os.Remove(filepath.Join(a.Engine, "projects"))
-		}
+		_ = os.RemoveAll(filepath.Join(root, "projects", project))
+		_ = os.Remove(filepath.Join(root, "projects"))
 		_ = os.RemoveAll(r.project)
 		_ = os.RemoveAll(r.work)
 	}
-	if a.Engine != "" {
-		_ = os.Remove(a.Engine) // Only once empty.
-	}
+	_ = os.Remove(root) // Only once empty.
 }
 
 // sweepEngine removes, once, what a process that ended without closing
@@ -265,23 +255,37 @@ func (a *Agent) sweepEngine(root string) {
 		return
 	}
 	a.engineSwept = true
-	if a.Engine != "" {
-		_ = os.RemoveAll(filepath.Join(a.Engine, "projects"))
-		_ = os.RemoveAll(filepath.Join(a.Engine, "retry-replay"))
+	for _, name := range []string{"projects", "retry-replay", "work"} {
+		_ = os.RemoveAll(filepath.Join(root, name))
 	}
-	if a.Engine != "" {
-		if left, err := filepath.Glob(filepath.Join(a.Engine, "vandra-bridge-*")); err == nil {
-			for _, dir := range left {
-				_ = os.RemoveAll(dir)
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "vandra-bridge-") || strings.HasPrefix(e.Name(), "vandra-prime-") || strings.HasPrefix(e.Name(), probePrefix) {
+			_ = os.RemoveAll(filepath.Join(root, e.Name()))
+		}
+	}
+	entries, _ = os.ReadDir(a.Projects)
+	for _, e := range entries {
+		if e.Type()&fs.ModeSymlink != 0 {
+			link := filepath.Join(a.Projects, e.Name())
+			// Earlier runs could leave dangling targets under the original spelling.
+			if errors.Is(removeProjectLink(link, root), fs.ErrExist) && filepath.IsAbs(a.Engine) && a.Engine != root {
+				_ = removeProjectLink(link, filepath.Clean(a.Engine))
 			}
 		}
 	}
-	prefix := projectFolder(root) + "-"
-	if entries, err := os.ReadDir(a.Projects); err == nil {
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), prefix) || e.Type()&fs.ModeSymlink != 0 && (strings.HasPrefix(e.Name(), projectFolder(a.Engine)) || a.keptRoot != "" && strings.HasPrefix(e.Name(), projectFolder(a.keptRoot))) {
-				_ = os.RemoveAll(filepath.Join(a.Projects, e.Name()))
-			}
-		}
+}
+
+func removeProjectLink(path, root string) error {
+	target, err := os.Readlink(path)
+	if os.IsNotExist(err) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(filepath.Clean(target), root+string(filepath.Separator)) {
+		return fs.ErrExist
+	}
+	return os.Remove(path)
 }

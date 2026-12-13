@@ -1,5 +1,12 @@
 import type { Remote } from "@bowl42/keywire/state";
-import { type Agent, type Engine, type ExitEngines, listEngines, type Provider } from "@vandra/app";
+import {
+  type Agent,
+  type Engine,
+  EngineProtection,
+  type ExitEngines,
+  listEngines,
+  type Provider,
+} from "@vandra/app";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -19,6 +26,7 @@ export interface BridgeMachine {
   name: string;
   os?: string | undefined;
   engines: Engine[];
+  fetchedMs?: number;
   // agents are its agents as its own Node lists them, where this device
   // mirrors it: how each is signed in.
   agents?: Agent[];
@@ -77,6 +85,7 @@ export function askEngines(
 export function exitMachine(id: string, name: string, listed?: ExitEngines): BridgeMachine {
   return {
     node: `exit:${id}`,
+    fetchedMs: Number(listed?.fetchedMs ?? 0),
     name,
     os: undefined,
     engines: listed?.engines?.engines ?? [],
@@ -148,4 +157,22 @@ export function useBridging(key: string | undefined): Bridging | undefined {
     ask,
     forget,
   };
+}
+
+// Match the Node's discovery lifetime and accepted relay clock skew.
+const exitDiscoveryTTL = 300_000;
+const maxRelaySkew = 24 * 60 * 60 * 1000;
+
+export function exitProtection(level: EngineProtection, fetched: number | undefined, now: number) {
+  if (!fetched || fetched > now + maxRelaySkew || now - fetched >= exitDiscoveryTTL) {
+    return "unverified";
+  }
+  switch (level) {
+    case EngineProtection.STANDARD:
+      return "standard";
+    case EngineProtection.PROTECTED_EPHEMERAL:
+      return "protected_ephemeral";
+    default:
+      return "unverified";
+  }
 }

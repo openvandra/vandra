@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
@@ -11,6 +12,22 @@ import (
 )
 
 const probeTTL = time.Minute
+const probePrefix = "vandra-claude-models-"
+
+func (a *Agent) probeDir() (string, error) {
+	if !a.EngineOnly {
+		return os.MkdirTemp("", probePrefix)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	root, err := engineRoot(a.Engine)
+	if err != nil {
+		return "", err
+	}
+	// A probe may precede the first run. Sweep before creating its live directory.
+	a.sweepEngine(root)
+	return os.MkdirTemp(root, probePrefix)
+}
 
 type probeResult struct {
 	models    []*apppb.Model
@@ -31,7 +48,7 @@ func (a *Agent) probe(ctx context.Context) (*probeResult, error) {
 	if a.probed != nil && time.Now().Before(a.probed.until) && a.probed.installed == installed {
 		return a.probed, nil
 	}
-	dir, err := os.MkdirTemp("", "vandra-claude-models-")
+	dir, err := a.probeDir()
 	if err != nil {
 		return nil, err
 	}
@@ -48,11 +65,14 @@ func (a *Agent) probe(ctx context.Context) (*probeResult, error) {
 	env := childEnv(os.Environ())
 	holder := a.Holder
 	if a.EngineOnly {
-		args = append(args, "--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "", "--disable-slash-commands", "--settings", `{"disableAllHooks":true,"autoMemoryEnabled":false}`)
-		env = append(settingsEnv(env), engineVars...)
+		vars := map[string]string{}
+		quietSettings(vars)
+		settings, _ := json.Marshal(map[string]any{"disableAllHooks": true, "autoMemoryEnabled": false, "env": vars})
+		args = append(args, "--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "", "--disable-slash-commands", "--settings", string(settings))
+		env = engineEnv(env, dir)
 		holder = nil
 	}
-	p, err := start(ctx, holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, args, env, dir, nil, false)
+	p, err := start(ctx, holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, args, env, dir, nil, a.EngineOnly)
 	if err != nil {
 		return nil, err
 	}

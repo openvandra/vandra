@@ -47,7 +47,7 @@ type run struct {
 func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn) (*run, error) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	dir, err := os.MkdirTemp("", "vandra-bridge-")
+	dir, err := a.engineScratch(bridgePrefix)
 	if err != nil {
 		return nil, err
 	}

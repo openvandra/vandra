@@ -13,6 +13,7 @@ import (
 // own and, where the Node chose one, the agent's program to run and
 // directories to put first on its search path.
 type Init struct {
+	Exit    bool
 	Dir     string
 	Program string
 	Path    []string

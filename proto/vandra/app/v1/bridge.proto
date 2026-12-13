@@ -237,6 +237,14 @@ message Engine {
   // windows are the context windows of its models, as the agent reported
   // them answering a turn on each: none until it has.
   repeated EngineWindow windows = 8;
+  // Informational only. A missing or expired report is unverified.
+  EngineProtection protection = 9;
+}
+
+enum EngineProtection {
+  ENGINE_PROTECTION_UNSPECIFIED = 0;
+  ENGINE_PROTECTION_STANDARD = 1;
+  ENGINE_PROTECTION_PROTECTED_EPHEMERAL = 2;
 }
 
 // EngineWindow is the context window, in tokens, of model (as asked, ""

@@ -67,7 +67,7 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 			r.Grant.CacheWriteTokens = saturate(r.Grant.CacheWriteTokens, usage.CacheWrite)
 			if err := h.file.save(h.records); err != nil {
 				r.Grant.InputTokens, r.Grant.OutputTokens, r.Grant.CacheWriteTokens = input, output, written
-				slog.Error("recording Exit grant usage failed", "err", err)
+				slog.Error("recording Exit grant usage failed")
 			}
 		}
 	}, nil

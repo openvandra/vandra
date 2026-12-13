@@ -47,7 +47,10 @@ export const zhHans = {
   "exits.remove": "移除",
   "exits.entry": "{count} 个条目",
   "exits.entries": "{count} 个条目",
-  "exits.via": "经由 {machine} · 主机可明文查看轮次",
+  "exits.via": "{machine} · {protection} · 主机和同一用户的进程可读取活动对话",
+  "exits.standard": "标准 · 磁盘",
+  "exits.unverified": "未验证",
+  "exits.protected_ephemeral": "受保护 · 临时存储",
 
   "joining.inactive": "尚未生效，请再次保存",
   "joining.entry": "条目 {number}",

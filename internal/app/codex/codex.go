@@ -50,8 +50,10 @@ type Agent struct {
 	live map[string]*turn
 	// runs are the threads answering bridged conversations; closing is
 	// set while Close ends them.
-	runs     *bridgeconv.Runs[*run]
-	runsOnce sync.Once
+	runs        *bridgeconv.Runs[*run]
+	runsOnce    sync.Once
+	scratchOnce sync.Once
+	scratchErr  error
 	// windows are the engine's models' context windows, as Codex said.
 	windows      bridgeconv.Windows
 	closing      bool

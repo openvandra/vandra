@@ -48,3 +48,17 @@ func TestCauseSaysWhatFailedWithoutItsWords(t *testing.T) {
 		t.Errorf("attrs %v", got)
 	}
 }
+
+func TestUnknownFieldsStayPrivate(t *testing.T) {
+	for _, c := range []Cause{ParseCause(`{"type":"private_error"}`), ExitCause(fmt.Errorf("exited (signal: private)"))} {
+		if strings.Contains(fmt.Sprint(c.Attrs()...), "private") {
+			t.Fatal("arbitrary field logged")
+		}
+	}
+	for _, kind := range []apppb.BridgeErrorKind{apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED} {
+		f := EngineFailure(&apppb.BridgeError{Kind: kind, Message: "private"})
+		if f.Kind != kind || strings.Contains(f.Message, "private") {
+			t.Fatal("classification lost or message forwarded")
+		}
+	}
+}

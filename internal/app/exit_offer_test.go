@@ -120,3 +120,11 @@ func TestStaleExitListingIsAskedOnce(t *testing.T) {
 		t.Fatal("the shared listing is not routed to")
 	}
 }
+
+func TestEngineProtectionIsInformational(t *testing.T) {
+	in := &apppb.Engines{Engines: []*apppb.Engine{{Agent: "older"}, {Agent: "standard", Protection: apppb.EngineProtection_ENGINE_PROTECTION_STANDARD}, {Agent: "future", Protection: 99}}}
+	out, err := checkExitEngines(in, time.Now())
+	if err != nil || len(out.Engines) != 3 || out.Engines[0].Protection != 0 || out.Engines[1].Protection != apppb.EngineProtection_ENGINE_PROTECTION_STANDARD {
+		t.Fatal("incompatible engine report")
+	}
+}

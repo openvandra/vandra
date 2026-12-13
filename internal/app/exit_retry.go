@@ -94,18 +94,14 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		if !sent && !final && failure == nil {
 			// Still gone once the wait is over: offline, as busy, which
 			// agents try again, rather than a failure they give up on.
-			return counted(exitOffline(err))
+			return counted(exitOffline())
 		}
-		kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, err.Error()
+		kind, msg := apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED, "the Exit engine could not answer this turn"
 		if failure == nil {
-			msg = "the connection to the Exit was lost mid-answer: " + msg
+			msg = "the connection to the Exit was lost mid-answer"
 		}
 		if !sent && !final {
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
-		}
-		if failure != nil {
-			// The Exit's own words, which the agent shows as they are.
-			msg = "Exit: " + failure.Message
 		}
 		if refused {
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED
@@ -121,16 +117,16 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 			var rejection *state.Rejection
 			turnedAway := errors.As(err, &rejection) && rejection.Code != "busy"
 			if errors.Is(err, keywire.ErrShareEnded) || errors.Is(err, keywire.ErrRefused) || turnedAway {
-				return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, err.Error()))
+				return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, "the Exit refused this request"))
 			}
 			// Busy is an Exit restarting, which says so: waited on.
 			if (!first || rejection != nil) && retry() {
 				return true, nil
 			}
 			if rejection != nil {
-				return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, err.Error()))
+				return false, send(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY, "the Exit is busy"))
 			}
-			return false, send(exitOffline(err))
+			return false, send(exitOffline())
 		}
 		key, keyErr := lending.AnswerKey(lease.public, open, body)
 		if keyErr != nil {
@@ -177,6 +173,14 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		slog.Info("exit request sent", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
 	}
 	received := func(ev *apppb.BridgeEvent) error {
+		// Older lenders may send arbitrary error text.
+		if f := ev.GetError(); f != nil {
+			clean := bridge.GuestFailure(f)
+			if f.Kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED && f.Message == bridge.SignInFailure {
+				clean.Message = f.Message
+			}
+			ev = &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: clean}, ExitProcessingUs: ev.ExitProcessingUs}
+		}
 		if firstEvent {
 			firstEvent = false
 			slog.Info("exit first event received", "request", request, "via", exitRoute(last.via), "elapsed_ms", time.Since(began).Milliseconds())
@@ -202,7 +206,7 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 
 // exitOffline tells the agent its Exit's Node cannot be reached, as an
 // overload, before any of the answer: its agent tries again.
-func exitOffline(err error) *apppb.BridgeEvent {
+func exitOffline() *apppb.BridgeEvent {
 	return bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY,
-		bridge.ExitOffline+": its Node cannot be reached ("+bridge.Bound(err.Error(), maxLinkError)+")")
+		bridge.ExitOffline)
 }

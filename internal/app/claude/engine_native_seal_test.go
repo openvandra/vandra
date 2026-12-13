@@ -30,11 +30,22 @@ func TestNativeCheckpointBinding(t *testing.T) {
 	binding, _ := json.Marshal(b)
 	good := &apppb.BridgeNative{Data: data, Binding: binding, Mac: a.nativeMAC(binding)}
 	open := func(a *Agent, s *apppb.BridgeNative, group, account, model, settings string) bool {
-		k, _ := a.openNative(s, group, account, settings, model, "synthetic-provider")
+		k, _ := a.openNative(s, group, account, settings, model, "synthetic-provider", "")
 		return k != nil
 	}
 	if !open(a, good, b.Group, b.Account, b.Model, b.Settings) {
 		t.Fatal("authentic checkpoint refused")
+	}
+	for _, grant := range []string{"", "grant-a", "grant-b"} {
+		bound := b
+		bound.GrantID = grant
+		copy := proto.CloneOf(good)
+		copy.Binding, _ = json.Marshal(bound)
+		copy.Mac = a.nativeMAC(copy.Binding)
+		k, _ := a.openNative(copy, b.Group, b.Account, b.Settings, b.Model, b.Provider, "grant-a")
+		if (k != nil) != (grant == "grant-a") {
+			t.Fatal("grant scope lost")
+		}
 	}
 	a.kept[id] = &keptRun{ID: id, active: true}
 	if open(a, good, b.Group, b.Account, b.Model, b.Settings) {

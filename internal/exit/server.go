@@ -23,6 +23,7 @@ type Engines interface {
 type Offered struct {
 	ID, Name           string
 	GlobalInstructions bool
+	Protection         apppb.EngineProtection
 }
 type Providers interface {
 	Resolve(context.Context, string, string) (*bridge.Provider, error)
@@ -50,9 +51,6 @@ type Server struct {
 	Answers *Answers
 	// Database, when set, records bridge metadata without content.
 	Database *Database
-	// HideEngineErrors, when set and true, tells borrowers a failure only
-	// in the Exit's own words; otherwise they see the engine's.
+	// HideEngineErrors also hides the sign-in failure category.
 	HideEngineErrors func() bool
 }
-
-func (h Server) hides() bool { return h.HideEngineErrors != nil && h.HideEngineErrors() }

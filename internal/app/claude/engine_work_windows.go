@@ -1,25 +1,19 @@
 package claude
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 )
 
-// engineWorkRoot is where runs work, one folder for each conversation's
-// key, on every machine alike: Claude Code tells the model where it runs,
-// so it names nothing of this machine's and is the same wherever the
-// conversation goes on.
-func engineWorkRoot() (string, error) {
-	base := os.Getenv("ProgramData")
-	if base == "" {
-		return "", errors.New("claude: no ProgramData folder")
-	}
-	root := filepath.Join(base, "Vandra", "engine")
-	if err := os.MkdirAll(root, 0o700); err != nil {
+func engineRoot(base string) (string, error) {
+	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(root)
+	root, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(root)
 }
 
 // engineWork makes the working folder of session under root anew:

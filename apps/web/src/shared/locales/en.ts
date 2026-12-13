@@ -47,7 +47,10 @@ export const en = {
   "exits.remove": "Remove",
   "exits.entry": "{count} entry",
   "exits.entries": "{count} entries",
-  "exits.via": "Through {machine} · host sees turns in clear",
+  "exits.via": "{machine} · {protection} · Host and same-user processes can read live turns",
+  "exits.standard": "Standard · disk",
+  "exits.unverified": "Unverified",
+  "exits.protected_ephemeral": "Protected · temporary storage",
 
   "joining.inactive": "Not active — save again",
   "joining.entry": "Entry {number}",

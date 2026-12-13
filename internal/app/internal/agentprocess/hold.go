@@ -58,13 +58,14 @@ var (
 
 // Spec is what a holder runs, and where it serves.
 type Spec struct {
-	Terminal bool            `json:"terminal,omitempty"`
-	Socket   string          `json:"socket"`
-	Name     string          `json:"name"`
-	Args     []string        `json:"args"`
-	Env      []string        `json:"env"`
-	Dir      string          `json:"dir"`
-	Tag      json.RawMessage `json:"tag,omitempty"`
+	DiscardStderr bool
+	Terminal      bool            `json:"terminal,omitempty"`
+	Socket        string          `json:"socket"`
+	Name          string          `json:"name"`
+	Args          []string        `json:"args"`
+	Env           []string        `json:"env"`
+	Dir           string          `json:"dir"`
+	Tag           json.RawMessage `json:"tag,omitempty"`
 	// WriteTimeout bounds the agent taking a frame of input; one that
 	// takes none for that long is wedged, and killed. Zero is ten seconds.
 	WriteTimeout time.Duration `json:"writeTimeout,omitempty"`
@@ -268,7 +269,9 @@ func startHeld(s Spec) (*holder, io.ReadCloser, error) {
 		return nil, nil, err
 	}
 	cmd.Dir, cmd.Env = s.Dir, s.Env
-	cmd.Stderr = stderr
+	if !s.DiscardStderr {
+		cmd.Stderr = stderr
+	}
 	cmd.WaitDelay = time.Second
 	stdin, in, err := os.Pipe()
 	if err != nil {

@@ -241,13 +241,7 @@ func stopAnswer(ch state.Channel) {
 	_ = ch.Send(ctx, []byte{})
 }
 
-// maxLinkError bounds the transport's words a log line carries.
-const maxLinkError = 160
-
-// linkAttrs say where and how an exchange broke: the stage, the events
-// passed on before, how long it ran, and the transport's own words, as
-// "mux: stream reset by remote side"; of a failure the answering Node
-// sent, only its code, its message being the engine's.
+// linkAttrs records only locally classified failures.
 func linkAttrs(ctx context.Context, stage string, events int, took time.Duration, err error) []any {
 	attrs := []any{"stage", stage, "events", events, "took", took.Round(time.Millisecond).String()}
 	var failure *state.Failure
@@ -255,9 +249,13 @@ func linkAttrs(ctx context.Context, stage string, events int, took time.Duration
 	case ctx.Err() != nil:
 		attrs = append(attrs, "cause", bridge.CauseCancelled)
 	case errors.As(err, &failure):
-		attrs = append(attrs, "cause", "remote_failure", "code", failure.Code)
+		attrs = append(attrs, "cause", "remote_failure")
+		switch failure.Code {
+		case "failed", "invalid", "forbidden", "refused", "busy", "gone":
+			attrs = append(attrs, "code", failure.Code)
+		}
 	default:
-		attrs = append(attrs, "cause", bridge.CauseLinkLost, "error", bridge.Bound(err.Error(), maxLinkError))
+		attrs = append(attrs, "cause", bridge.CauseLinkLost)
 	}
 	return attrs
 }
