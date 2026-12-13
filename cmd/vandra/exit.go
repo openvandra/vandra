@@ -12,11 +12,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"text/tabwriter"
-	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/exit"
 	"github.com/Bowl42/vandra/internal/node"
 )
 
@@ -80,6 +77,9 @@ func runExit(args []string) error {
 }
 
 func runExitCommand(command string, args []string) error {
+	if command == "grants" || command == "status" {
+		return runExitReport(command, args, os.Stdout)
+	}
 	if command == "signin" {
 		if len(args) != 1 {
 			return errors.New("usage: vandra exit signin <claude|codex>")
@@ -116,10 +116,6 @@ func runExitCommand(command string, args []string) error {
 			return errors.New("usage: vandra exit revoke [--dir DIR] <label|id>")
 		}
 		q.Label = fl.Arg(0)
-	case "grants", "status":
-		if fl.NArg() != 0 {
-			return errors.New("unexpected arguments")
-		}
 	default:
 		return errors.New("usage: vandra exit [offer|grants|expiry|revoke|signin|status]")
 	}
@@ -131,64 +127,8 @@ func runExitCommand(command string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if command != "grants" && command != "status" {
-		fmt.Println(answer)
-		return nil
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	if command == "status" {
-		var rows []exitAgentStatus
-		if err = json.Unmarshal([]byte(answer), &rows); err != nil {
-			return err
-		}
-		for _, r := range rows {
-			state := r.State
-			if r.NoModels {
-				state += " · lists no models, so guests cannot name one"
-			}
-			_, _ = fmt.Fprintf(w, "%s\t%s\n", r.Agent, state)
-		}
-		if answer, err = node.AskExit(*dir, `{"Command":"grants"}`); err != nil {
-			return err
-		}
-		var grants []*apppb.ExitGrant
-		if err = json.Unmarshal([]byte(answer), &grants); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintln(w, cacheRewriteLine(grants))
-	} else {
-		var grants []*apppb.ExitGrant
-		if err = json.Unmarshal([]byte(answer), &grants); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintln(w, "ID\tLABEL\tENTRIES\tTURNS\tINPUT\tOUTPUT\tEXPIRES\tSTATE")
-		for _, g := range grants {
-			state := "offered"
-			if len(g.Caller) > 0 {
-				state = "active"
-			}
-			if time.Now().UnixMilli() >= g.ExpiresMs {
-				state = "expired"
-			}
-			if g.Revoked {
-				state = "revoked"
-			}
-			names := []string{}
-			for _, e := range g.Entries {
-				entry := e.Agent
-				if e.Provider != "" {
-					entry += ":" + e.Provider
-				}
-				names = append(names, entry)
-			}
-			expires := "never"
-			if g.ExpiresMs != exit.NoExpiry {
-				expires = time.UnixMilli(g.ExpiresMs).UTC().Format(time.RFC3339)
-			}
-			_, _ = fmt.Fprintf(w, "%x\t%s\t%s\t%d\t%d\t%d\t%s\t%s\n", g.Id, g.Label, strings.Join(names, ","), g.Turns, g.InputTokens, g.OutputTokens, expires, state)
-		}
-	}
-	return w.Flush()
+	fmt.Println(answer)
+	return nil
 }
 
 // Sign-in is the native interactive CLI attached directly to the terminal.

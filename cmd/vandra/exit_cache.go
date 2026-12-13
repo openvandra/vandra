@@ -10,6 +10,11 @@ import (
 // cacheRewriteLine is the share of the prompt cache all grants' requests
 // rewrote in the last hour and day, flagged where it is high.
 func cacheRewriteLine(grants []*apppb.ExitGrant) string {
+	hour, day := grantCacheTotals(grants)
+	return fmt.Sprintf("cache rewrite\t1h %s · 24h %s", rewriteRate(hour), rewriteRate(day))
+}
+
+func grantCacheTotals(grants []*apppb.ExitGrant) (*apppb.CacheWindow, *apppb.CacheWindow) {
 	hour, day := &apppb.CacheWindow{}, &apppb.CacheWindow{}
 	for _, g := range grants {
 		for _, sum := range []struct{ to, from *apppb.CacheWindow }{{hour, g.CacheHour}, {day, g.CacheDay}} {
@@ -18,7 +23,7 @@ func cacheRewriteLine(grants []*apppb.ExitGrant) string {
 			sum.to.CacheWrite += sum.from.GetCacheWrite()
 		}
 	}
-	return fmt.Sprintf("cache rewrite\t1h %s · 24h %s", rewriteRate(hour), rewriteRate(day))
+	return hour, day
 }
 
 func rewriteRate(w *apppb.CacheWindow) string {
