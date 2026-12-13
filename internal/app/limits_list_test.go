@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -227,5 +228,23 @@ func TestLimitsListNamedExitHidesHostAccount(t *testing.T) {
 	windows := rows[p.Id]["windows"].([]any)
 	if len(windows) != 1 || windows[0].(map[string]any)["id"] != "seven_day" {
 		t.Fatalf("unlent sign-in: %v", windows)
+	}
+}
+
+func TestLimitsListSkipsMissingExit(t *testing.T) {
+	f := newProvidedFixture(t)
+	limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := observeLimits(tx, "gate", nil, []*apppb.LimitWindow{testWindow("weekly")}); err != nil {
+			return err
+		}
+		return putMessage(tx, providers, pid, &apppb.Provider{Id: pid, Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Engine: "gate", ExitId: "absent"})
+	}))
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	if rows := readPlans(t, f, token); rows[pid] != nil || rows["home:gate"] == nil {
+		t.Fatalf("plans: %v", rows)
+	}
+	limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return tx.Put(exits, "absent", []byte{0xff}) }))
+	if _, err := (limitsLister{f.app}).Query(f.ctx, keywire.Peer{}, nil); err == nil {
+		t.Fatal("malformed Exit was ignored")
 	}
 }

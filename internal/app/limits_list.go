@@ -101,8 +101,8 @@ func localPlan(tx state.Tx, id, name string, now time.Time) (*apppb.ListedPlan, 
 }
 
 func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.ListedPlan, error) {
-	e, err := loadExit(tx, p.ExitId)
-	if err != nil || e.Removed {
+	e, err := findExit(tx, p.ExitId)
+	if err != nil || e == nil || e.Removed {
 		return nil, err
 	}
 	if !slices.ContainsFunc(e.Providers, func(ep *apppb.ExitProvider) bool {
