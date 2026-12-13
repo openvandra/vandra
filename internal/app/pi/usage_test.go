@@ -60,3 +60,21 @@ func TestFlashWindowForAnEndpointAndItsPastSessions(t *testing.T) {
 		t.Fatalf("windows %v, %v", got, err)
 	}
 }
+
+func TestPastSessionsUsePiWindowsByProvider(t *testing.T) {
+	a := new(Agent)
+	a.learnWindow("deepseek", "deepseek-flash", 128_000)
+	a.learnWindow(providerPrefix+"endpoint", "deepseek-flash", 256_000)
+	a.learnWindow(providerPrefix+"endpoint", "org/private", 96_000)
+	got, err := a.ContextWindows(t.Context(), []*apppb.PluginContextWindow{
+		{Model: "deepseek/deepseek-flash", ReportedModel: "deepseek-flash"},
+		{Provider: "endpoint", Model: "deepseek/deepseek-flash"},
+		{Provider: "endpoint", Model: "org/private"},
+		{Provider: "endpoint", ReportedModel: "deepseek-flash"},
+		{Model: "deepseek/deepseek-flash", ReportedWindow: 64_000},
+		{Model: "other/deepseek-flash"},
+	})
+	if err != nil || !slices.Equal(got, []int64{128_000, 256_000, 96_000, 256_000, 64_000, 1_048_576}) {
+		t.Fatalf("windows %v, %v", got, err)
+	}
+}

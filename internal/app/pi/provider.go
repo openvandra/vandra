@@ -89,11 +89,38 @@ func providerFor(p *app.Provider, model string) (*turnProvider, string) {
 }
 
 // ContextWindows also covers sessions metered before pi reported a window.
-func (*Agent) ContextWindows(_ context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
+func (a *Agent) ContextWindows(_ context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
 	windows := make([]int64, len(entries))
 	for i, e := range entries {
-		model := cmp.Or(e.GetReportedModel(), e.GetModel())
-		windows[i] = cmp.Or(e.GetProviderWindow(), e.GetReportedWindow(), prices.DeepSeekFlashWindow(model))
+		windows[i] = a.contextWindow(e)
 	}
 	return windows, nil
+}
+
+func (a *Agent) contextWindow(e *apppb.PluginContextWindow) int64 {
+	if n := cmp.Or(e.GetProviderWindow(), e.GetReportedWindow()); n > 0 {
+		return n
+	}
+	model := cmp.Or(e.GetReportedModel(), e.GetModel())
+	provider, id, qualified := strings.Cut(model, "/")
+	if !qualified {
+		id = model
+		provider, _, qualified = strings.Cut(e.GetModel(), "/")
+		if !qualified {
+			provider = ""
+		}
+	}
+	if e.GetProvider() != "" {
+		provider = providerPrefix + e.GetProvider()
+		// Custom endpoints can list IDs that themselves contain a slash.
+		if id != model {
+			if n := a.windowOf(provider, model); n > 0 {
+				return n
+			}
+		}
+	}
+	if n := a.windowOf(provider, id); n > 0 {
+		return n
+	}
+	return prices.DeepSeekFlashWindow(id)
 }
