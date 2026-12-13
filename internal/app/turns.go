@@ -441,7 +441,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// its asks; it is the user's to stop. One stopped at a plan limit
 		// goes on once it resets only if the user asks.
 		carried := t.record.GetMessages()
-		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !paused && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
+		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
 		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED {
