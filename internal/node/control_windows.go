@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"net"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -12,8 +13,7 @@ const fileAllAccess = windows.STANDARD_RIGHTS_REQUIRED | windows.SYNCHRONIZE | 0
 
 // Windows AF_UNIX enforces directory ACLs, unlike Go's Unix mode bits on
 // Windows. Use an inheritable, protected DACL allowing only this user, even
-// for a custom --dir outside the profile. The client checks it before dialing;
-// both platforms authenticate by filesystem access, not peer credentials.
+// for a custom --dir outside the profile. The client checks it before dialing.
 // https://devblogs.microsoft.com/commandline/af_unix-comes-to-windows/
 func secureControlDir(dir string) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
@@ -76,7 +76,8 @@ func checkControlDir(dir string) error {
 	return nil
 }
 
-func secureControlSocket(string) error { return nil }
+func bindControl(path string) (net.Listener, error) { return net.Listen("unix", path) }
+func checkControlUID(net.Conn, int) error           { return nil }
 
 func checkControlPeer(path string) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()

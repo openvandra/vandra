@@ -190,7 +190,7 @@ func TestControlRejectsOversizedRawRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go serveControl(context.Background(), ln, func() string { return "invite" }, func() (string, error) { return "{}", nil }, d, &pairings{}, &nodeOwners{roster: d.roster, signer: d.signer}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	go serveControl(context.Background(), ln, func() string { return "invite" }, func() (string, error) { return "{}", nil }, d, &pairings{}, &nodeOwners{roster: d.roster, signer: d.signer}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 	c, err := net.Dial("unix", filepath.Join(dir, controlName))
 	if err != nil {
 		t.Fatal(err)

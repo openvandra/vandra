@@ -436,3 +436,17 @@ func TestInviteRejectsUnavailableAndMalformed(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalCallRequiresCurrentPermanentMembership(t *testing.T) {
+	devices := newFakeDevices()
+	a := &App{Devices: devices}
+	key := peerOf(1, keywire.RoleMember).Key
+	for _, standing := range []string{"temporary", ""} {
+		devices.stand(key.String(), standing)
+		for _, name := range []string{"tokens", "token.create"} {
+			if _, err := a.CallAsDevice(t.Context(), key, name, nil); err == nil || !strings.HasPrefix(err.Error(), "forbidden:") {
+				t.Fatalf("standing %q called %s: %v", standing, name, err)
+			}
+		}
+	}
+}

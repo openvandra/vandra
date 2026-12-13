@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"hash/crc32"
@@ -80,4 +81,15 @@ func fromBase62(s string, n int) ([]byte, bool) {
 		return nil, false
 	}
 	return v.FillBytes(make([]byte, n)), true
+}
+
+// NewToken draws a token, and answers it with the id and hash token.create
+// keeps it by: the token itself goes to its holder alone.
+func NewToken() (token, id string, hash [32]byte, err error) {
+	var raw [tokenBytes]byte
+	if _, err = rand.Read(raw[:]); err != nil {
+		return "", "", hash, err
+	}
+	token = formatToken(raw)
+	return token, hex.EncodeToString(raw[:tokenIDBytes]), tokenHash(token), nil
 }

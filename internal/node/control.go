@@ -55,19 +55,11 @@ func listenControl(dir string) (net.Listener, error) {
 		return nil, errors.New("node: another Node is running in " + dir)
 	}
 	_ = os.Remove(path)
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	if err := secureControlSocket(path); err != nil {
-		_ = ln.Close()
-		return nil, err
-	}
-	return ln, nil
+	return bindControl(path)
 }
 
 // serveControl answers requests from local commands until ln closes.
-func serveControl(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error)) {
+func serveControl(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), localCall func(context.Context, string, []byte) ([]byte, error)) {
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -84,14 +76,16 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 			defer func() { <-busy }()
 			defer func() { _ = c.Close() }()
 			_ = c.SetDeadline(time.Now().Add(controlTimeout))
-			line, err := bufio.NewReader(io.LimitReader(c, int64(maxControlLine))).ReadString('\n')
-			if err != nil || ctx.Err() != nil {
+			line, err := bufio.NewReader(io.LimitReader(c, int64(maxCallLine))).ReadString('\n')
+			if err != nil || ctx.Err() != nil || len(line) > maxControlLine && !strings.HasPrefix(line, "call ") {
 				return
 			}
 			request := strings.TrimSpace(line)
 			timeout := requestTimeout(request)
 			_ = c.SetDeadline(time.Now().Add(timeout))
 			switch {
+			case strings.HasPrefix(request, "call ") && localCall != nil:
+				serveLocalCall(ctx, c, strings.TrimPrefix(request, "call "), localCall)
 			case request == "endpoints changed" && endpointsChanged != nil:
 				endpointsChanged()
 				_, _ = fmt.Fprintln(c, "ok")
@@ -156,6 +150,9 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 }
 
 func requestTimeout(request string) time.Duration {
+	if strings.HasPrefix(request, "call ") {
+		return callTimeout
+	}
 	if strings.HasPrefix(request, "exits add ") {
 		return exitAddTimeout
 	}
@@ -164,7 +161,11 @@ func requestTimeout(request string) time.Duration {
 
 // Ask sends a request to the Node running in dir and returns its answer.
 func Ask(dir, request string) (string, error) {
-	return ask(dir, request, maxControlLine, maxControlAnswer)
+	limit := maxControlLine
+	if strings.HasPrefix(request, "call ") {
+		limit = maxCallLine
+	}
+	return ask(dir, request, limit, maxControlAnswer)
 }
 
 func ask(dir, request string, maxRequest, maxAnswer int) (string, error) {
@@ -183,6 +184,9 @@ func ask(dir, request string, maxRequest, maxAnswer int) (string, error) {
 		return "", fmt.Errorf("no Node is running in %s: %w", dir, err)
 	}
 	defer func() { _ = c.Close() }()
+	if err := checkControlUID(c, os.Geteuid()); err != nil {
+		return "", err
+	}
 	_ = c.SetDeadline(time.Now().Add(requestTimeout(request)))
 	if _, err := fmt.Fprintln(c, request); err != nil {
 		return "", err

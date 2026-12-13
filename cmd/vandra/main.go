@@ -79,6 +79,14 @@ const usage = `usage:
                                      account; read the key or token from standard input unless --no-key
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
   vandra compact-policy [--session SESSION] [on|off|inherit]
+  vandra call [--dir DIR] <method or collection> ['<json>' | -]
+                                     call a device query or command on this machine's Node
+                                     or read a collection. Use api.catalogue to list methods.
+  vandra tokens list [--dir DIR]      list token metadata on this machine's Node
+  vandra tokens create [--dir DIR] --name N [--level read|message|control]
+                     [--scope network|node|project=DIR|session=ID] [--expires 720h]
+                                     print a new token once (default: node, read, 30 days)
+  vandra tokens revoke [--dir DIR] <id>
   vandra api [--node URL] <method> ['<json>' | -]
                                      - reads one JSON object from standard input (up to 1 MiB)
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
@@ -95,6 +103,10 @@ func main() {
 	switch os.Args[1] {
 	case "compact", "compact-policy":
 		err = runCompact(os.Args[1], os.Args[2:], os.Stdout)
+	case "call":
+		err = runCall(os.Args[2:], os.Stdin, os.Stdout)
+	case "tokens":
+		err = runTokens(os.Args[2:], os.Stdout)
 	case "api":
 		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":
