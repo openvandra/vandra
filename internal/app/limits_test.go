@@ -162,6 +162,10 @@ func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
 		t.Fatal("current turn lost its plan")
 	}
 	change("Third")
+	limitsMust(t, o.Account(&apppb.AgentAccount{Label: "Second"}, nil))
+	if got := f.agentRow("gate").GetAccount().GetLabel(); got != "Third" {
+		t.Fatalf("late report restored %q", got)
+	}
 	limitsMust(t, o.Limits(windows))
 	limitsMust(t, bridge(f.ctx, windows))
 	if f.rows(limits)["home:gate"] != nil {

@@ -231,13 +231,27 @@ func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentR
 			return err
 		}
 		agent = s.GetAgent()
+		// A delayed report must not switch the account back after a probe
+		// or another turn replaced the sign-in.
+		before, _, err := tx.Get(sharePrivate, homePlanVersion+agent)
+		if err != nil || string(before) != o.t.homeVersion {
+			return err
+		}
 		changed, st, err := saveAccountChanged(tx, agent, account, restrictions)
 		if err != nil {
 			return err
 		}
 		o.a.sessionAccounts[agent]++
 		if changed {
-			return o.a.agentSignInChanged(tx, agent, st)
+			if err := o.a.agentSignInChanged(tx, agent, st); err != nil {
+				return err
+			}
+			// Only this turn may follow a version change it just caused.
+			after, _, err := tx.Get(sharePrivate, homePlanVersion+agent)
+			if err != nil {
+				return err
+			}
+			o.t.homeVersion = string(after)
 		}
 		return nil
 	})
