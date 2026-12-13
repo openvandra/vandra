@@ -101,7 +101,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		return string(b)
 	}
 
-	for _, mode := range []string{"success", "changed", "drain timeout", "late turn"} {
+	for _, mode := range []string{"success", "changed", "drain timeout", "late turn", "no pause hook"} {
 		t.Run("owner "+mode, func(t *testing.T) {
 			publish(200, "2.0.0", "/a", true)
 			m, exe := start()
@@ -125,6 +125,9 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 				}
 				paused = true
 				return func() { paused = false }, nil
+			}
+			if mode == "no pause hook" {
+				m.pauseTurns = nil
 			}
 			m.drain = func(context.Context) (func(), error) {
 				if mode == "changed" {
