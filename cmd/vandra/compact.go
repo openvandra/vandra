@@ -50,7 +50,7 @@ func runCompact(name string, args []string, out io.Writer) error {
 		m["session"] = session
 	case len(pos) > 0:
 		if pos[0] != "on" && pos[0] != "off" {
-			return errors.New("Node policy must be on or off")
+			return errors.New("the Node policy must be on or off")
 		}
 		m["enabled"] = pos[0] == "on"
 	}
