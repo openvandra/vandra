@@ -88,6 +88,9 @@ func TestEngineLearnsTheAnsweringModelsWindow(t *testing.T) {
 		{"claude-opus-5-5[1m]", several, 1_000_000},
 		{"opus", `{"claude-opus-5-5[1m]":{"contextWindow":1000000},"other":{"contextWindow":42}}`, 1_000_000},
 		{"fable", `{"claude-fable-5-2":{"contextWindow":1000000}}`, 1_000_000},
+		{"claude-opus-5-5", `{"claude-opus-5-5[1m]":{"contextWindow":1000000},"other":{"contextWindow":42}}`, 1_000_000},
+		{"", `{"claude-haiku-4-5":{"contextWindow":200000}}`, 0},
+		{"claude-opus-5-5", `{"claude-haiku-4-5":{"contextWindow":200000}}`, 0},
 		{"sonnet", several, 0},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
@@ -103,6 +106,19 @@ func TestEngineLearnsTheAnsweringModelsWindow(t *testing.T) {
 				t.Fatalf("window %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestFailedResultDoesNotTeachTheBridgeAWindow(t *testing.T) {
+	var f frame
+	if err := json.Unmarshal([]byte(`{"type":"result","is_error":true,"modelUsage":{"claude-haiku-4-5":{"contextWindow":200000}}}`), &f); err != nil {
+		t.Fatal(err)
+	}
+	r := &run{windows: new(bridgeconv.Windows), model: "picked"}
+	a := answering{r: r, model: "claude-haiku-4-5"}
+	a.learn(f)
+	if got := r.windows.Of(r.model); got != 0 {
+		t.Fatalf("learned window %d from an error", got)
 	}
 }
 

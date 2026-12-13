@@ -20,13 +20,8 @@ func (a *Agent) ContextWindows(_ context.Context, entries []*apppb.PluginContext
 // The reply can name a picker alias while modelUsage uses the resolved
 // ID. With multiple entries, never guess which was the main request.
 func (f frame) resultWindow(p *process, model string) int64 {
-	switch len(f.ModelUsage) {
-	case 0:
+	if model == "" || f.IsError || len(f.ModelUsage) == 0 {
 		return 0
-	case 1:
-		for _, u := range f.ModelUsage {
-			return u.ContextWindow
-		}
 	}
 	// The request can carry [1m] as a beta, leaving it off the usage key.
 	lookup := func(id string) int64 {
@@ -38,17 +33,33 @@ func (f frame) resultWindow(p *process, model string) int64 {
 		}
 		return f.ModelUsage[id+"[1m]"].ContextWindow
 	}
-	if n := lookup(model); n > 0 || p == nil {
+	if n := lookup(model); n > 0 {
 		return n
 	}
-	id := resolvedBy(p, model)
-	if base, long := strings.CutSuffix(model, "[1m]"); long && id == "" {
-		id = resolvedBy(p, base)
+	base := strings.TrimSuffix(model, "[1m]")
+	if p != nil {
+		id := resolvedBy(p, model)
+		if id == "" && base != model {
+			id = resolvedBy(p, base)
+		}
+		if id != "" {
+			return lookup(id)
+		}
 	}
-	if id == "" {
-		return 0
+	// A lone entry may still belong to a helper. Accept a versioned
+	// expansion of an unresolved family name only for that family.
+	if len(f.ModelUsage) == 1 {
+		family := strings.TrimPrefix(base, "claude-")
+		switch family {
+		case "opus", "sonnet", "haiku", "fable":
+			for id, u := range f.ModelUsage {
+				if strings.HasPrefix(id, "claude-"+family+"-") {
+					return u.ContextWindow
+				}
+			}
+		}
 	}
-	return lookup(id)
+	return 0
 }
 
 const maxSessionWindows = 512
@@ -59,9 +70,6 @@ type sessionWindow struct {
 }
 
 func (a *Agent) learnWindow(s app.SessionRef, t *turn, f frame) {
-	if t.model == "" {
-		return
-	}
 	n := f.resultWindow(t.p, t.model)
 	if n <= 0 {
 		return
