@@ -84,14 +84,12 @@ func TestIdleCompactionPrecedesNewWork(t *testing.T) {
 	for _, action := range []string{"token", "run", "head", "join"} {
 		t.Run(action, func(t *testing.T) {
 			f, g := newCompactFixture(t)
-			token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope(), time.Hour)
+			token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 			f.must("session.send", send("first"))
 			f.started("first")
 			f.must("session.compact", compactNow())
-			if action != "join" {
-				f.must("session.send", send("a"))
-				f.must("session.send", send("b"))
-			}
+			f.must("session.send", send("a"))
+			f.must("session.send", send("b"))
 			g.release <- errors.New("failed")
 			f.waitIdle(sid)
 			q := f.queue(sid)
@@ -116,8 +114,11 @@ func TestIdleCompactionPrecedesNewWork(t *testing.T) {
 				reason = apppb.StartReason_START_REASON_RUN
 				want = ""
 			case "join":
-				f.must("session.compact", compactNow())
-				want = ""
+				code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
+				if code != 200 || out["state"] != "started" || out["joined"] != true || out["reusedId"] != fmt.Sprint(q[0].Id) {
+					t.Fatalf("reuse %d %v", code, out)
+				}
+				want = "a,b"
 			}
 			f.started("compact")
 			if r := f.turn(2); r.StartReason != reason {

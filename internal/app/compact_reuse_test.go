@@ -46,6 +46,14 @@ func TestIdleCompactReusesQueuedInstructions(t *testing.T) {
 }
 
 func TestIdleCompactDoesNotReuseDifferentInstructions(t *testing.T) {
+	for _, queued := range []bool{false, true} {
+		t.Run("matchingTail="+strconv.FormatBool(queued), func(t *testing.T) {
+			checkDifferentHead(t, queued)
+		})
+	}
+}
+
+func checkDifferentHead(t *testing.T, queued bool) {
 	f := newFixtureWith(t, func(g *gate) Agent { return instructedGate{&compactGate{gate: g}} })
 	create(f)
 	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
@@ -54,10 +62,13 @@ func TestIdleCompactDoesNotReuseDifferentInstructions(t *testing.T) {
 	f.started("first")
 	f.must("session.compact", &apppb.CompactSession{SessionId: sid, Instructions: "original"})
 	f.must("session.send", send("between"))
+	if queued {
+		f.must("session.compact", &apppb.CompactSession{SessionId: sid, Instructions: "different"})
+	}
 	f.agent.release <- errors.New("failed")
 	f.waitIdle(sid)
 	id := f.queue(sid)[0].Id
-	for _, joined := range []bool{false, true} {
+	for _, joined := range []bool{queued, true} {
 		code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`","instructions":"different"}`)
 		if code != 200 || out["state"] != "queued" || out["position"] != float64(2) || (out["joined"] == true) != joined || out["reusedId"] != nil {
 			t.Fatalf("queue %d %v", code, out)

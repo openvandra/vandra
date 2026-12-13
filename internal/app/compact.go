@@ -153,13 +153,19 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*apppb.Comp
 
 // Only an explicit idle compaction can select a match beyond the head.
 func (q *sessionQueue) matchingCompaction(instructions string) (*apppb.QueuedMessage, error) {
-	for _, id := range q.index.GetOrder() {
+	for i, id := range q.index.GetOrder() {
 		entry, err := q.entry(id)
 		if err != nil {
 			return nil, err
 		}
-		if c := entry.GetCommand().GetCompact(); c != nil && c.GetInstructions() == instructions {
-			return entry, nil
+		if c := entry.GetCommand().GetCompact(); c != nil {
+			if c.GetInstructions() == instructions {
+				return entry, nil
+			}
+			if i == 0 {
+				// A different head must run before even an exact match.
+				break
+			}
 		}
 	}
 	return nil, nil
