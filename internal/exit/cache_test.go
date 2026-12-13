@@ -27,10 +27,14 @@ func TestCacheRewriteWindows(t *testing.T) {
 	turn("busy", 25*time.Hour, 0, 9_000_000)
 	turn("busy", 5*time.Hour, 9_000_000, 0)
 	turn("busy", 30*time.Minute, 840_000, 160_000)
+	turn("idle", 5*time.Hour, 100, 0)
 	turn("quiet", 10*time.Minute, 10_000, 5_000)
 	got, err := db.cacheByGrant(now, 100)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if idle := got["idle"]; idle.hour.Requests != 0 || idle.day.Requests != 1 {
+		t.Fatalf("idle windows = %v / %v", idle.hour, idle.day)
 	}
 	busy := got["busy"]
 	if busy.hour.Requests != 1 || busy.day.Requests != 2 || busy.day.CacheRead != 9_840_000 || busy.day.CacheWrite != 160_000 {

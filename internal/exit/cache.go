@@ -2,6 +2,7 @@ package exit
 
 import (
 	"errors"
+	"math"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -37,8 +38,8 @@ func (d *Database) cacheByGrant(now time.Time, limit int) (map[string]grantCache
  SELECT *, CASE utc_hour WHEN ?1 THEN 1 WHEN ?1-1 THEN ?2 ELSE 0 END AS h,
  CASE utc_hour WHEN ?1-24 THEN ?2 ELSE 1 END AS d FROM hourly
  WHERE utc_hour BETWEEN ?1-24 AND ?1 AND grant_id!='')
- SELECT grant_id,round(total(requests*h)),total(cache_read*h),total(cache_write*h),
- round(total(requests*d)),total(cache_read*d),total(cache_write*d)
+ SELECT grant_id,total(requests*h),total(cache_read*h),total(cache_write*h),
+ total(requests*d),total(cache_read*d),total(cache_write*d)
  FROM weighted GROUP BY grant_id LIMIT ?3`, hour, fraction, limit)
 	if err != nil {
 		return nil, err
@@ -52,9 +53,17 @@ func (d *Database) cacheByGrant(now time.Time, limit int) (map[string]grantCache
 			break
 		}
 		out[id] = grantCache{
-			hour: &apppb.CacheWindow{Requests: max(1, uint64(hn)), CacheRead: int64(hr), CacheWrite: int64(hw)},
-			day:  &apppb.CacheWindow{Requests: max(1, uint64(dn)), CacheRead: int64(dr), CacheWrite: int64(dw)},
+			hour: weightedWindow(hn, hr, hw),
+			day:  weightedWindow(dn, dr, dw),
 		}
 	}
 	return out, errors.Join(err, rows.Err(), rows.Close())
+}
+
+func weightedWindow(requests, read, write float64) *apppb.CacheWindow {
+	w := &apppb.CacheWindow{CacheRead: int64(read), CacheWrite: int64(write)}
+	if requests > 0 || read > 0 || write > 0 {
+		w.Requests = max(1, uint64(math.Round(requests)))
+	}
+	return w
 }
