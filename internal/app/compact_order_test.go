@@ -213,3 +213,53 @@ func TestIdleNormalCompactStartsItsPredecessor(t *testing.T) {
 	g.release <- nil
 	f.waitIdle(sid)
 }
+
+func TestCompactStatusOmitsInstructions(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return instructedGate{&compactGate{gate: g}} })
+	create(f)
+	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+	f.stop()
+	f.must("session.send", send("working"))
+	f.must("session.send", send("before"))
+	f.reject("invalid", "session.compact", &apppb.CompactSession{SessionId: sid, Priority: "fast"})
+	const guidance = "synthetic private instructions"
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid, Instructions: guidance})
+	rows, err := f.app.sessionsTool(f.ctx, sid, []byte(`{"scope":"node"}`))
+	if err != nil || strings.Contains(rows, guidance) || !strings.Contains(rows, `"priority":"normal"`) || !strings.Contains(rows, `"position":2`) {
+		t.Fatalf("session list %s %v", rows, err)
+	}
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].Id})
+	events, _ := f.feed(nil)
+	var positions []uint32
+	for _, e := range events {
+		if s := e.GetSessionStatus().GetCompactions(); s.GetCount() > 0 {
+			if strings.Contains(s.String(), guidance) {
+				t.Fatal("instructions in status")
+			}
+			positions = append(positions, s.Pending[0].Position)
+		}
+	}
+	if fmt.Sprint(positions) != "[2 1]" {
+		t.Fatalf("positions %v", positions)
+	}
+}
+
+func TestDisabledUrgentCompactKeepsPauseAndJoin(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	f.stop()
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, CompactPriority: proto.String("off")})
+	f.must("session.send", send("working"))
+	f.must("session.send", send("before"))
+	f.must("session.compact", urgentCompact())
+	f.must("session.send", send("after"))
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.must("session.compact", urgentCompact())
+	if f.starting(sid) != nil || queueKinds(f.queue(sid)) != "before,<compact>,after" {
+		t.Fatal("disabled promotion bypassed FIFO or lost deduplication")
+	}
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, CompactPriority: proto.String("on")})
+	f.must("session.send", send("new"))
+	if m := f.starting(sid); m.GetStartReason() != apppb.StartReason_START_REASON_IDLE_COMPACT || m.GetDecisionId() == "" || !m.KeepQueuePaused {
+		t.Fatal(m)
+	}
+}
