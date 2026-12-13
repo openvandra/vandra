@@ -30,6 +30,7 @@ func TestTokenProcessesAcrossNodes(t *testing.T) {
 	if code != 200 || len(rows) != 3 {
 		t.Fatalf("network: %d %v", code, out)
 	}
+	message, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope())
 	target := one.app.sessionURI(sidA)
 	control, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: target}})
 	code, out = two.api(loopback, control, "process.list", "{}")
@@ -40,6 +41,7 @@ func TestTokenProcessesAcrossNodes(t *testing.T) {
 	for _, method := range []string{"process.start", "process.stop"} {
 		for _, tc := range []struct{ token, uri, want string }{
 			{read, target, "forbidden"},
+			{message, target, "forbidden"},
 			{control, two.app.sessionURI(sidA), "forbidden"},
 			{control, one.app.sessionURI(sidB), "forbidden"},
 			// Only the target Node can refuse its agent's missing capability.
