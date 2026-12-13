@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -65,5 +66,32 @@ func TestWindowFromResolvedModel(t *testing.T) {
 	got, err := a.ContextWindows(t.Context(), entries)
 	if err != nil || !slices.Equal(got, []int64{1_000_000, 1_000_000, 128_000}) {
 		t.Fatalf("windows %v, %v", got, err)
+	}
+}
+
+func TestEngineLearnsTheAnsweringModelsWindow(t *testing.T) {
+	const several = `{"claude-opus-5-5":{"contextWindow":1000000},"claude-haiku-4-5":{"contextWindow":200000}}`
+	for _, tc := range []struct {
+		model, usage string
+		want         int64
+	}{
+		{"claude-opus-5-5", several, 1_000_000},
+		{"opus", several, 1_000_000},
+		{"fable", `{"claude-fable-5-2":{"contextWindow":1000000}}`, 1_000_000},
+		{"sonnet", several, 0},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			p := &process{init: json.RawMessage(`{"models":[{"value":"opus","resolvedModel":"claude-opus-5-5"}]}`)}
+			r := &run{p: p, windows: new(bridgeconv.Windows), model: "picked"}
+			a := answering{r: r, model: tc.model}
+			var f frame
+			if err := json.Unmarshal([]byte(`{"type":"result","modelUsage":`+tc.usage+`}`), &f); err != nil {
+				t.Fatal(err)
+			}
+			a.learn(f)
+			if got := r.windows.Of(r.model); got != tc.want {
+				t.Fatalf("window %d, want %d", got, tc.want)
+			}
+		})
 	}
 }

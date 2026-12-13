@@ -26,14 +26,31 @@ func windowEntry(p *app.Provider, model string) *apppb.PluginContextWindow {
 	return e
 }
 
-// The transcript usually names the resolved model without the long-context
-// suffix. The result names several models, including background requests.
-func (a *Agent) learnWindow(s app.SessionRef, model string, f frame) {
-	if model == "" {
+// The reply can name a picker alias while modelUsage uses the resolved
+// ID. With multiple entries, never guess which was the main request.
+func (f frame) resultWindow(p *process, model string) int64 {
+	if u, ok := f.ModelUsage[model]; ok {
+		return u.ContextWindow
+	}
+	if len(f.ModelUsage) == 1 {
+		for _, u := range f.ModelUsage {
+			return u.ContextWindow
+		}
+	}
+	if len(f.ModelUsage) > 1 && p != nil {
+		if id := resolvedBy(p, model); id != "" {
+			return f.ModelUsage[id].ContextWindow
+		}
+	}
+	return 0
+}
+
+func (a *Agent) learnWindow(s app.SessionRef, t *turn, f frame) {
+	if t.model == "" {
 		return
 	}
 	e := windowEntry(s.Provider, s.Model)
-	a.sessionWindows.Learn(e.Provider+"\x00"+e.Model, f.ModelUsage[model].ContextWindow)
+	a.sessionWindows.Learn(e.Provider+"\x00"+e.Model, f.resultWindow(t.p, t.model))
 }
 
 func (a *Agent) contextWindow(e *apppb.PluginContextWindow) int64 {

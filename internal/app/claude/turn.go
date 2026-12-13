@@ -116,7 +116,7 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			// it is not stuck.
 			out.Alive()
 			if f.Type == "result" && (f.Parent == nil || *f.Parent == "") {
-				a.learnWindow(s, t.model, f)
+				a.learnWindow(s, t, f)
 			}
 			done, err := t.handle(f)
 			switch {
