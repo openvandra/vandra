@@ -175,12 +175,17 @@ func (a *App) exitKey(id string) (keywire.Keypair, error) {
 	return keywire.Keypair{Private: [32]byte(b), Public: keywire.Key(private.PublicKey().Bytes())}, nil
 }
 func loadExit(tx state.Tx, id string) (*apppb.Exit, error) {
-	b, ok, err := tx.Get(exits, id)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
+	e, err := findExit(tx, id)
+	if err == nil && e == nil {
 		return nil, forbidden()
+	}
+	return e, err
+}
+
+func findExit(tx state.Tx, id string) (*apppb.Exit, error) {
+	b, ok, err := tx.Get(exits, id)
+	if err != nil || !ok {
+		return nil, err
 	}
 	e := &apppb.Exit{}
 	return e, proto.Unmarshal(b, e)

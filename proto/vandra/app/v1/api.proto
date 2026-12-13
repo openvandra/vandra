@@ -12,6 +12,7 @@ import "vandra/app/v1/bridge.proto";
 import "vandra/app/v1/child_defaults.proto";
 import "vandra/app/v1/election.proto";
 import "vandra/app/v1/exit.proto";
+import "vandra/app/v1/limits.proto";
 import "vandra/app/v1/provider_sync.proto";
 import "vandra/app/v1/relay_sync.proto";
 import "vandra/app/v1/router.proto";
@@ -2577,6 +2578,32 @@ service Vandra {
       callers: CALLER_KIND_NODE
       description:
         "Tells this Node the router settings changed."
+    };
+  }
+
+  rpc LimitsList(.vandra.app.v1.ListAgents) returns (.vandra.app.v1.ListedLimits) {
+    option (method) = {
+      name: "limits.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists observed plan windows by local provider id, name and isExit. "
+        "Availability is available, offline (Exit unreachable), unsupported "
+        "(older Exit without limit reporting) or unknown (no observation). "
+        "Window freshness is fresh or stale. Observations over one hour old, "
+        "missing a valid time or past reset are stale. Times are Unix millisecond "
+        "strings. usedFraction can exceed 1 and is absent when unknown. "
+        "lastRefreshError and lastAttemptAtMs appear together only after a failed "
+        "collection (collection_failed, cached windows) or Exit listing (exit_unreachable), "
+        "until success. Skipped reads are not attempts. "
+        "observedAtMs is the source Node observation time. group is display text "
+        "(a stable key on Exits). groupId identifies agy families gemini and 3p "
+        "(Claude/GPT). Both are empty if ungrouped. Use kind for the period. "
+        "Window status describes observed usage, not request admission: "
+        "LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), "
+        "LIMIT_STATUS_REACHED (limit reached or exceeded), "
+        "LIMIT_STATUS_UNSPECIFIED (usage state unknown)."
     };
   }
 }

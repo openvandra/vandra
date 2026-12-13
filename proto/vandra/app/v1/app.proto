@@ -3542,6 +3542,8 @@ message ProviderLimits {
   string provider = 1;
   // windows contains at most eight windows, newest observations first.
   repeated LimitWindow windows = 2;
+  // Failed collection of this home plan, cleared by the next observation.
+  int64 refresh_failed_at_ms = 3;
 }
 
 // LimitKind describes the period a plan window meters.

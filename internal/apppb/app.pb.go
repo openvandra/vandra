@@ -19832,9 +19832,11 @@ type ProviderLimits struct {
 	// provider is the row id described above.
 	Provider string `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
 	// windows contains at most eight windows, newest observations first.
-	Windows       []*LimitWindow `protobuf:"bytes,2,rep,name=windows,proto3" json:"windows,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Windows []*LimitWindow `protobuf:"bytes,2,rep,name=windows,proto3" json:"windows,omitempty"`
+	// Failed collection of this home plan, cleared by the next observation.
+	RefreshFailedAtMs int64 `protobuf:"varint,3,opt,name=refresh_failed_at_ms,json=refreshFailedAtMs,proto3" json:"refresh_failed_at_ms,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ProviderLimits) Reset() {
@@ -19879,6 +19881,13 @@ func (x *ProviderLimits) GetWindows() []*LimitWindow {
 		return x.Windows
 	}
 	return nil
+}
+
+func (x *ProviderLimits) GetRefreshFailedAtMs() int64 {
+	if x != nil {
+		return x.RefreshFailedAtMs
+	}
+	return 0
 }
 
 // LimitWindow is one provider-reported plan allowance.
@@ -25682,10 +25691,11 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\tproviders\x18\v \x03(\v2\x17.vandra.app.v1.ProviderR\tproviders\x12\x19\n" +
 	"\bown_turn\x18\f \x01(\bR\aownTurn\x128\n" +
 	"\bstarting\x18\r \x01(\v2\x1c.vandra.app.v1.QueuedMessageR\bstarting\x12)\n" +
-	"\x10background_calls\x18\x0e \x03(\tR\x0fbackgroundCalls\"b\n" +
+	"\x10background_calls\x18\x0e \x03(\tR\x0fbackgroundCalls\"\x93\x01\n" +
 	"\x0eProviderLimits\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x124\n" +
-	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\"\xc5\x02\n" +
+	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\x12/\n" +
+	"\x14refresh_failed_at_ms\x18\x03 \x01(\x03R\x11refreshFailedAtMs\"\xc5\x02\n" +
 	"\vLimitWindow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.vandra.app.v1.LimitKindR\x04kind\x12\x14\n" +

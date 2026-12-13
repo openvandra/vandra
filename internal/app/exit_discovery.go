@@ -37,6 +37,8 @@ type exitDiscoveryEntry struct {
 	// invalid is when this Node last found the Exit failing: a listing
 	// asked for before is not routed to from here.
 	invalid time.Time
+	// failed is a listing failure, distinct from routing invalidation.
+	failed time.Time
 	// nudged is when this Node last needed a newer listing at once.
 	nudged time.Time
 	// via is the relay the last connection went through; empty if direct.
@@ -109,7 +111,7 @@ func (a *App) changeExitEntry(id string, change func(*exitDiscoveryEntry)) {
 // exitFailing stops routing to Exit id on a listing asked for before now.
 func (a *App) exitFailing(id string) {
 	now := time.Now()
-	a.changeExitEntry(id, func(c *exitDiscoveryEntry) { c.invalid = now })
+	a.changeExitEntry(id, func(c *exitDiscoveryEntry) { c.invalid, c.failed = now, now })
 }
 
 // invalidateExitDiscovery stops routing to Exit id on its listing, and

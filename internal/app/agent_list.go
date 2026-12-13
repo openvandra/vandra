@@ -17,15 +17,7 @@ type agentLister struct{ a *App }
 
 func (q agentLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]byte, error) {
 	a := q.a
-	var offered []Offered
-	for _, o := range a.offeredNow() {
-		// A token starts no native terminal, nor an agent new work is not
-		// given to.
-		if _, terminalOnly := as[TerminalAgent](o.Agent); terminalOnly || antigravityOff(o.ID, a.antigravityACP.Load()) {
-			continue
-		}
-		offered = append(offered, o)
-	}
+	offered := a.tokenAgents()
 	var providerRows []*apppb.Provider
 	if err := a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
@@ -92,4 +84,17 @@ func listedModels(models []*apppb.Model) []*apppb.ListedModel {
 		out = append(out, l)
 	}
 	return out
+}
+
+func (a *App) tokenAgents() []Offered {
+	var offered []Offered
+	for _, o := range a.offeredNow() {
+		// A token starts no native terminal, nor an agent new work is not
+		// given to.
+		if _, terminalOnly := as[TerminalAgent](o.Agent); terminalOnly || antigravityOff(o.ID, a.antigravityACP.Load()) {
+			continue
+		}
+		offered = append(offered, o)
+	}
+	return offered
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"math"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
+
+// MaxLimitClockSkew tolerates small clock differences between plan sources.
+const MaxLimitClockSkew = 2 * time.Minute
 
 // MaxLimitWindows bounds both an observation and a provider's stored windows.
 const MaxLimitWindows = 8
@@ -34,7 +38,7 @@ func (o *output) Limits(windows []*apppb.LimitWindow) error {
 		if err != nil {
 			return err
 		}
-		return observeLimits(tx, s.GetAgent(), o.t.ref.Provider, windows)
+		return observeLimits(tx, s.GetAgent(), o.t.ref.Provider, o.t.homeVersion, windows)
 	})
 }
 
@@ -54,15 +58,40 @@ func validLimits(windows []*apppb.LimitWindow) bool {
 	return true
 }
 
+// Keep the reset marker across Node and Exit restarts. No account
+// identifier is needed by the child to invalidate its own bridge reports.
+const homePlanVersion = "home-plan-version/"
+
+func clearHomePlan(tx state.Tx, id string) error {
+	if err := tx.Delete(limits, "home:"+id); err != nil {
+		return err
+	}
+	return tx.Put(sharePrivate, homePlanVersion+id, []byte(newKeyVersion()))
+}
+
+// A read or turn can finish after its account has been replaced.
+func currentHomePlan(tx state.Tx, agent, version string) (bool, error) {
+	current, _, err := tx.Get(sharePrivate, homePlanVersion+agent)
+	if err != nil || string(current) != version {
+		return false, err
+	}
+	row, err := loadAgent(tx, agent)
+	return row.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT, err
+}
+
 // observeLimits keeps windows as agent saw them through p, nil for its
 // own sign-in: only an account's plan, or the sign-in's, has limits.
-func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.LimitWindow) error {
+func observeLimits(tx state.Tx, agent string, p *Provider, version string, windows []*apppb.LimitWindow) error {
 	id := "home:" + agent
-	if p != nil {
+	if p == nil {
+		if ok, err := currentHomePlan(tx, agent, version); err != nil || !ok {
+			return err
+		}
+	} else {
 		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
 			return nil
 		}
-		// A turn finishing after its provider was removed cannot recreate its row.
+		// A late turn cannot repopulate a removed or rekeyed account.
 		current, err := loadProvider(tx, p.ID)
 		if isNotFound(err) {
 			return nil
@@ -70,7 +99,7 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 		if err != nil {
 			return err
 		}
-		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || p.SecretFile != "" && filepath.Base(p.SecretFile) != providerKeyName(current) {
 			return nil
 		}
 		id = p.ID
@@ -108,6 +137,7 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 		}
 		return 0
 	})
+	row.RefreshFailedAtMs = 0
 	row.Windows = fresh[:min(len(fresh), MaxLimitWindows)]
 	b, err = proto.Marshal(row)
 	if err != nil {
@@ -119,11 +149,19 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 // bridgeLimits keeps what agent, answering a bridge here with p, saw of
 // its plan: this Node's to show, as its own turns' are.
 func (a *App) bridgeLimits(agent string, p *Provider) func(context.Context, []*apppb.LimitWindow) error {
+	var version string
+	if p == nil {
+		b, _, err := a.srv.Get(context.Background(), sharePrivate, homePlanVersion+agent)
+		if err != nil {
+			return nil
+		}
+		version = string(b.Data)
+	}
 	return func(ctx context.Context, windows []*apppb.LimitWindow) error {
 		if !validLimits(windows) {
 			return nil
 		}
-		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimits(tx, agent, p, windows) })
+		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimits(tx, agent, p, version, windows) })
 	}
 }
 
@@ -155,7 +193,8 @@ func (a *App) pruneLimits(ctx context.Context) error {
 				}
 				continue
 			}
-			b, err := proto.Marshal(&apppb.ProviderLimits{Provider: row.GetProvider(), Windows: kept})
+			row.Windows = kept
+			b, err := proto.Marshal(row)
 			if err != nil {
 				return err
 			}

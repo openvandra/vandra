@@ -39,8 +39,8 @@ func TestParseReadsEachGroupsWindows(t *testing.T) {
 		{"gemini-weekly", "Gemini Models", apppb.LimitKind_LIMIT_KIND_WEEK, .75, week, apppb.LimitStatus_LIMIT_STATUS_OK},
 		// More than all remaining is none used.
 		{"gemini-5h", "Gemini Models", apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, 0, five, apppb.LimitStatus_LIMIT_STATUS_OK},
-		// Less than none remaining is all used; the epoch is not started.
-		{"3p-weekly", "Claude and GPT models", apppb.LimitKind_LIMIT_KIND_WEEK, 1, 0, apppb.LimitStatus_LIMIT_STATUS_REACHED},
+		// Negative remaining includes overage; the epoch is not started.
+		{"3p-weekly", "Claude and GPT models", apppb.LimitKind_LIMIT_KIND_WEEK, 1.2, 0, apppb.LimitStatus_LIMIT_STATUS_REACHED},
 		{"3p-5h", "Claude and GPT models", apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, 0, 0, apppb.LimitStatus_LIMIT_STATUS_OK},
 	}
 	if len(got) != len(want) {

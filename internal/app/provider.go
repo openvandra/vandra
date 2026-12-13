@@ -50,11 +50,15 @@ type Provider = bridge.Provider
 // it had, and the file an agent is given never changes under it. A row
 // naming none keeps its key in a file named for it alone.
 func (a *App) keyFile(p *apppb.Provider) string {
+	return filepath.Join(a.Secrets, providerKeyName(p))
+}
+
+func providerKeyName(p *apppb.Provider) string {
 	name := p.GetId()
 	if v := p.GetKeyVersion(); v != "" {
 		name += "." + v
 	}
-	return filepath.Join(a.Secrets, name)
+	return name
 }
 
 func loadProvider(tx state.Tx, id string) (*apppb.Provider, error) {
@@ -357,7 +361,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	if err != nil {
 		return err
 	}
-	if m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+	if keyChanged || m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
 		if err := tx.Delete(limits, m.GetId()); err != nil {
 			return err
 		}

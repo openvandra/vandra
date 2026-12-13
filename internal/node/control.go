@@ -163,10 +163,12 @@ func requestTimeout(request string) time.Duration {
 }
 
 // Ask sends a request to the Node running in dir and returns its answer.
-func Ask(dir, request string) (string, error) { return ask(dir, request, maxControlAnswer) }
+func Ask(dir, request string) (string, error) {
+	return ask(dir, request, maxControlLine, maxControlAnswer)
+}
 
-func ask(dir, request string, maxAnswer int) (string, error) {
-	if len(request)+1 > maxControlLine || strings.ContainsAny(request, "\r\n") {
+func ask(dir, request string, maxRequest, maxAnswer int) (string, error) {
+	if len(request)+1 > maxRequest || strings.ContainsAny(request, "\r\n") {
 		return "", errors.New("invalid control request: too long or contains a newline")
 	}
 	if err := checkControlDir(dir); err != nil {

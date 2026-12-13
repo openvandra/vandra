@@ -78,7 +78,8 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 	if err := proto.Unmarshal(answer, res); err != nil {
 		return nil, tokenRefusal("internal", "the answer could not be read")
 	}
-	out, err := protojson.Marshal(res)
+	// Preserve empty windows and isExit=false for quota monitors.
+	out, err := (protojson.MarshalOptions{EmitDefaultValues: m.Name == limitsListQuery}).Marshal(res)
 	if err != nil {
 		return nil, tokenRefusal("internal", "the answer could not be encoded")
 	}

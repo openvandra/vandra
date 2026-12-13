@@ -78,6 +78,23 @@ func TestLimitsUseTurnProviderAndExcludeEndpoints(t *testing.T) {
 	if len(f.rows(limits)) != 1 || f.rows(limits)[pid] == nil {
 		t.Fatal("observation was not attributed to the turn's provider")
 	}
+	o.t.ref.Provider.SecretFile = f.app.keyFile(f.providerRow())
+	p.Name = "Renamed"
+	f.must("provider.save", p)
+	if f.rows(limits)[pid] == nil {
+		t.Fatal("rename lost plan")
+	}
+	p.Secret = "synthetic-replacement"
+	f.must("provider.save", p)
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("late")}))
+	if f.rows(limits)[pid] != nil {
+		t.Fatal("old plan survived a key change")
+	}
+	o.t.ref.Provider.SecretFile = f.app.keyFile(f.providerRow())
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("new")}))
+	if f.rows(limits)[pid] == nil {
+		t.Fatal("replacement plan missing")
+	}
 	f.must("provider.delete", &apppb.DeleteProvider{Id: pid, Expected: f.providerRevision(pid)})
 	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("late")}))
 	if len(f.rows(limits)) != 0 {
@@ -121,5 +138,62 @@ func TestLimitsOutlastARestartButNotTheirReset(t *testing.T) {
 	}
 	if _, ok := rows["gone"]; ok {
 		t.Fatal("a row of reset windows only was kept")
+	}
+}
+
+func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	change := func(label string) {
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: label}, nil) }))
+	}
+	change("First")
+	change("Second")
+	f.must("session.send", send("observe"))
+	f.started("observe")
+	f.app.mu.Lock()
+	active := f.app.active[sid]
+	f.app.mu.Unlock()
+	o := &output{a: f.app, id: sid, t: active}
+	bridge := f.app.bridgeLimits("gate", nil)
+	windows := []*apppb.LimitWindow{testWindow("weekly")}
+	limitsMust(t, o.Limits(windows))
+	if f.rows(limits)["home:gate"] == nil {
+		t.Fatal("current turn lost its plan")
+	}
+	change("Third")
+	limitsMust(t, o.Account(&apppb.AgentAccount{Label: "Second"}, nil))
+	if got := f.agentRow("gate").GetAccount().GetLabel(); got != "Third" {
+		t.Fatalf("late report restored %q", got)
+	}
+	limitsMust(t, o.Limits(windows))
+	limitsMust(t, bridge(f.ctx, windows))
+	if f.rows(limits)["home:gate"] != nil {
+		t.Fatal("previous account repopulated the plan")
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+func TestHomePlanRejectsLateRead(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		f := newFixture(t)
+		read := &slowPlanGate{planGate: planGate{gate: f.agent, windows: []*apppb.LimitWindow{testWindow("old")}}, let: make(chan struct{})}
+		if failed {
+			read.err = errors.New("collection failed")
+		}
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
+		done := make(chan struct{})
+		go func() { defer close(done); f.app.readPlan(f.ctx, "gate", read, false) }()
+		f.eventually("read to start", func() bool { return read.waiting.Load() })
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "Second"}, nil) }))
+		limitsMust(t, f.app.bridgeLimits("gate", nil)(f.ctx, []*apppb.LimitWindow{testWindow("new")}))
+		close(read.let)
+		<-done
+		var row apppb.ProviderLimits
+		limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], &row))
+		if len(row.Windows) != 1 || row.Windows[0].Id != "new" || row.RefreshFailedAtMs != 0 {
+			t.Fatalf("late read failed=%v: %v", failed, &row)
+		}
 	}
 }
