@@ -180,7 +180,7 @@ func (n *RealNode) Items(id string) []*apppb.Item {
 }
 
 // Live are session id's live items.
-func (n *RealNode) Live(id string) []*apppb.Item { return items(n.t, n.rows(live(id))) }
+func (n *RealNode) Live(id string) []*apppb.Item { return n.App.liveLogs.held(id) }
 
 // Turn is session id's turn number i, nil if there is none.
 func (n *RealNode) Turn(id string, i int64) *apppb.Turn {
