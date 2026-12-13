@@ -119,6 +119,11 @@ func runUpdate(args []string, out io.Writer) error {
 			r.Action = "failed"
 			r.Error = err.Error()
 			failed = true
+		} else if *all && *wait == 0 && len(r.Running) > 0 {
+			r.Action = "busy"
+			r.Error = "cannot update all Nodes while turns are running; retry when idle or use --wait DURATION"
+			r.plan = nil
+			failed = true
 		} else if r.plan != nil {
 			if selected != nil && (selected.Version != r.plan.Version || selected.Built != r.plan.Built) {
 				r.Action = "failed"
