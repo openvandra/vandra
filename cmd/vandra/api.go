@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,9 +46,9 @@ func apiClient(node, token string) (*apiclient.Client, error) {
 
 // runAPI is vandra api: one call of the HTTP API, its answer printed.
 //
-//	vandra api <method> ['<json>']
+//	vandra api <method> ['<json>' | -]
 //	vandra api events [--cursor C] [--limit N]
-func runAPI(args []string, stdout io.Writer) error {
+func runAPI(args []string, stdin io.Reader, stdout io.Writer) error {
 	fl := flag.NewFlagSet("api", flag.ContinueOnError)
 	node, token := apiFlags(fl)
 	cursor := fl.String("cursor", "", "for events: read after this cursor")
@@ -65,11 +66,31 @@ func runAPI(args []string, stdout io.Writer) error {
 		args = fl.Args()[1:]
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("usage: vandra api [--node URL] <method> ['<json>'], or vandra api events [--cursor C] [--limit N]")
+		return errors.New("usage: vandra api [--node URL] <method> ['<json>' | -], or vandra api events [--cursor C] [--limit N]")
 	}
 	var request json.RawMessage
 	if len(pos) == 2 {
-		request = json.RawMessage(pos[1])
+		if pos[1] == "-" {
+			if pos[0] == "events" {
+				return errors.New("api events takes no request body")
+			}
+			// Match the Node's HTTP request limit. One more byte distinguishes
+			// an oversized request from a complete one at the limit.
+			const limitBytes = 1 << 20
+			body, err := io.ReadAll(io.LimitReader(stdin, limitBytes+1))
+			if err != nil {
+				return err
+			}
+			if len(body) > limitBytes {
+				return errors.New("API request exceeds 1 MiB")
+			}
+			if !json.Valid(body) || bytes.TrimSpace(body)[0] != '{' {
+				return errors.New("expected a JSON object on standard input")
+			}
+			request = body
+		} else {
+			request = json.RawMessage(pos[1])
+		}
 	}
 	cl, err := apiClient(*node, *token)
 	if err != nil {
