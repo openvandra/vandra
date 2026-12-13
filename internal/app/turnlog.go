@@ -111,6 +111,7 @@ func (a *App) failStarting(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage
 func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage, o *apppb.TurnOutcome) error {
 	msg := o.GetError()
 	stopped(s)
+	s.CompactedBefore, s.LastCompacted = s.LastCompacted, false
 	s.LastTurn = o
 	if err := a.settleCarried(tx, s.GetId(), q.GetMessages(), apppb.TurnStatus_TURN_STATUS_FAILED, "", msg); err != nil {
 		return err

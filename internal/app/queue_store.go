@@ -34,6 +34,9 @@ func loadQueue(tx state.Tx, session string) (*sessionQueue, error) {
 }
 
 func (q *sessionQueue) save() error {
+	if err := q.updatePending(); err != nil {
+		return err
+	}
 	return putMessage(q.tx, queueCollection(q.session), queueIndex, q.index)
 }
 

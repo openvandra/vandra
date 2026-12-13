@@ -431,7 +431,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
-		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		s.LastCompacted = t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED
+		if s.LastCompacted {
 			if err := recordSent(tx, id, t.record.GetSender(), t.record.GetSentId(), apppb.SentMessage_STATE_COMPACTED, t.record.GetId()); err != nil {
 				return err
 			}
