@@ -72,13 +72,7 @@ func (a *Agent) startServerProcess() (*stdioWire, error) {
 // engine process of the plugin, so the backfill runs once. The rest is per
 // process and removed when it ends.
 func (a *Agent) startEngineProcess() (*stdioWire, error) {
-	if a.EngineState == "" {
-		return nil, errors.New("codex: no engine state directory")
-	}
-	if err := os.MkdirAll(a.EngineState, 0o700); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp(a.EngineState, "vandra-codex-engine-")
+	dir, err := a.engineScratch(enginePrefix)
 	if err != nil {
 		return nil, err
 	}

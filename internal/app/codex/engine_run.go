@@ -47,13 +47,7 @@ type run struct {
 func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn) (*run, error) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	if a.EngineState == "" {
-		return nil, errors.New("codex: no engine state directory")
-	}
-	if err := os.MkdirAll(a.EngineState, 0700); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp(a.EngineState, "vandra-bridge-")
+	dir, err := a.engineScratch(bridgePrefix)
 	if err != nil {
 		return nil, err
 	}

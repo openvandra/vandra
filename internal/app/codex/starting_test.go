@@ -168,3 +168,33 @@ read line
 		t.Fatal("scratch retained")
 	}
 }
+
+func TestEngineSweepsScratchOnlyBeforeFirstUse(t *testing.T) {
+	for _, order := range [][2]string{{bridgePrefix, enginePrefix}, {enginePrefix, bridgePrefix}} {
+		t.Run(order[0], func(t *testing.T) {
+			a := &Agent{EngineState: t.TempDir()}
+			for _, name := range []string{"vandra-codex-engine-old", "vandra-bridge-old", "keep"} {
+				if err := os.Mkdir(filepath.Join(a.EngineState, name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first, err := a.engineScratch(order[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"vandra-codex-engine-old", "vandra-bridge-old"} {
+				if _, err := os.Stat(filepath.Join(a.EngineState, name)); !os.IsNotExist(err) {
+					t.Fatalf("stale scratch %s: %v", name, err)
+				}
+			}
+			if _, err := a.engineScratch(order[1]); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{first, filepath.Join(a.EngineState, "keep")} {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
