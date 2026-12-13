@@ -129,7 +129,7 @@ func TestLimitsListLocalAndLendingPolicy(t *testing.T) {
 	f.must("provider.save", &apppb.SaveProvider{Id: account, Name: "Synthetic", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: tokenSecret, Local: true})
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		for _, p := range []*Provider{nil, {ID: account, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}} {
-			if err := observeLimits(tx, "claude", p, []*apppb.LimitWindow{syntheticWindow("codex_spark:primary", "claude")}); err != nil {
+			if err := observeLimits(tx, "claude", p, "", []*apppb.LimitWindow{syntheticWindow("codex_spark:primary", "claude")}); err != nil {
 				return err
 			}
 		}
@@ -185,7 +185,7 @@ func TestLimitsDoNotFollowAnotherSignIn(t *testing.T) {
 			if err := saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil); err != nil {
 				return err
 			}
-			if err := observeLimits(tx, "gate", nil, []*apppb.LimitWindow{syntheticWindow("five_hour", "gate")}); err != nil {
+			if err := observeLimits(tx, "gate", nil, "", []*apppb.LimitWindow{syntheticWindow("five_hour", "gate")}); err != nil {
 				return err
 			}
 			if viaProbe {
@@ -211,10 +211,10 @@ func TestLimitsListNamedExitHidesHostAccount(t *testing.T) {
 	host.must("provider.save", &apppb.SaveProvider{Id: account, Name: "host@private.invalid", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: tokenSecret, Local: true})
 	host.offer = host.offerFor(t, &apppb.ExitEntry{Agent: "claude", Provider: account})
 	if err := host.srv.Update(host.ctx, func(tx state.Tx) error {
-		if err := observeLimits(tx, "claude", nil, []*apppb.LimitWindow{syntheticWindow("five_hour", "claude")}); err != nil {
+		if err := observeLimits(tx, "claude", nil, "", []*apppb.LimitWindow{syntheticWindow("five_hour", "claude")}); err != nil {
 			return err
 		}
-		return observeLimits(tx, "claude", &Provider{ID: account, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}, []*apppb.LimitWindow{syntheticWindow("seven_day", "claude")})
+		return observeLimits(tx, "claude", &Provider{ID: account, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}, "", []*apppb.LimitWindow{syntheticWindow("seven_day", "claude")})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestLimitsListNamedExitHidesHostAccount(t *testing.T) {
 func TestLimitsListSkipsMissingExit(t *testing.T) {
 	f := newProvidedFixture(t)
 	limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
-		if err := observeLimits(tx, "gate", nil, []*apppb.LimitWindow{testWindow("weekly")}); err != nil {
+		if err := observeLimits(tx, "gate", nil, "", []*apppb.LimitWindow{testWindow("weekly")}); err != nil {
 			return err
 		}
 		return putMessage(tx, providers, pid, &apppb.Provider{Id: pid, Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Engine: "gate", ExitId: "absent"})
@@ -259,7 +259,7 @@ func TestSignOutInvalidatesHomePlan(t *testing.T) {
 	defer func() { _ = srv.Close() }()
 	observe := func() {
 		limitsMust(t, srv.Update(t.Context(), func(tx state.Tx) error {
-			return observeLimits(tx, "claude", nil, []*apppb.LimitWindow{testWindow("weekly")})
+			return observeLimits(tx, "claude", nil, "", []*apppb.LimitWindow{testWindow("weekly")})
 		}))
 	}
 	observe()
@@ -267,8 +267,11 @@ func TestSignOutInvalidatesHomePlan(t *testing.T) {
 	if _, ok, err := srv.Get(t.Context(), limits, "home:claude"); err != nil || ok {
 		t.Fatalf("signed-out plan: %v %v", ok, err)
 	}
-	// An observation racing sign-out must not make the account available.
-	observe()
+	// Even a read started with the new version cannot publish while signed out.
+	limitsMust(t, a.bridgeLimits("claude", nil)(t.Context(), []*apppb.LimitWindow{testWindow("weekly")}))
+	if _, ok, err := srv.Get(t.Context(), limits, "home:claude"); err != nil || ok {
+		t.Fatalf("accepted a signed-out observation: %v %v", ok, err)
+	}
 	b, err := (limitsLister{a}).Query(t.Context(), keywire.Peer{}, nil)
 	limitsMust(t, err)
 	var plans apppb.ListedLimits
@@ -295,7 +298,7 @@ func TestLimitsListGroupsAcrossReset(t *testing.T) {
 				windows = append(windows, w)
 			}
 		}
-		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return observeLimits(tx, "gate", nil, windows) }))
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return observeLimits(tx, "gate", nil, "", windows) }))
 		got := readPlans(t, f, token)["home:gate"]["windows"].([]any)
 		if len(got) != 4 {
 			t.Fatal(got)
@@ -316,7 +319,7 @@ func TestLimitsListFractionPresence(t *testing.T) {
 	for _, fraction := range []*float64{nil, proto.Float64(0), proto.Float64(1.25)} {
 		w := syntheticWindow("five_hour", "gate")
 		w.UsedFraction = fraction
-		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return observeLimits(tx, "gate", nil, []*apppb.LimitWindow{w}) }))
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return observeLimits(tx, "gate", nil, "", []*apppb.LimitWindow{w}) }))
 		window := readPlans(t, f, token)["home:gate"]["windows"].([]any)[0].(map[string]any)
 		got, ok := window["usedFraction"]
 		if ok != (fraction != nil) || ok && got != *fraction || window["status"] != "LIMIT_STATUS_UNSPECIFIED" {

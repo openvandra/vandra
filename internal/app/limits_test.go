@@ -140,3 +140,56 @@ func TestLimitsOutlastARestartButNotTheirReset(t *testing.T) {
 		t.Fatal("a row of reset windows only was kept")
 	}
 }
+
+func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	change := func(label string) {
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: label}, nil) }))
+	}
+	change("First")
+	change("Second")
+	f.must("session.send", send("observe"))
+	f.started("observe")
+	f.app.mu.Lock()
+	active := f.app.active[sid]
+	f.app.mu.Unlock()
+	o := &output{a: f.app, id: sid, t: active}
+	bridge := f.app.bridgeLimits("gate", nil)
+	windows := []*apppb.LimitWindow{testWindow("weekly")}
+	limitsMust(t, o.Limits(windows))
+	if f.rows(limits)["home:gate"] == nil {
+		t.Fatal("current turn lost its plan")
+	}
+	change("Third")
+	limitsMust(t, o.Limits(windows))
+	limitsMust(t, bridge(f.ctx, windows))
+	if f.rows(limits)["home:gate"] != nil {
+		t.Fatal("previous account repopulated the plan")
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+func TestHomePlanRejectsLateRead(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		f := newFixture(t)
+		read := &slowPlanGate{planGate: planGate{gate: f.agent, windows: []*apppb.LimitWindow{testWindow("old")}}, let: make(chan struct{})}
+		if failed {
+			read.err = errors.New("collection failed")
+		}
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
+		done := make(chan struct{})
+		go func() { defer close(done); f.app.readPlan(f.ctx, "gate", read, false) }()
+		f.eventually("read to start", func() bool { return read.waiting.Load() })
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "Second"}, nil) }))
+		limitsMust(t, f.app.bridgeLimits("gate", nil)(f.ctx, []*apppb.LimitWindow{testWindow("new")}))
+		close(read.let)
+		<-done
+		var row apppb.ProviderLimits
+		limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], &row))
+		if len(row.Windows) != 1 || row.Windows[0].Id != "new" || row.RefreshFailedAtMs != 0 {
+			t.Fatalf("late read failed=%v: %v", failed, &row)
+		}
+	}
+}

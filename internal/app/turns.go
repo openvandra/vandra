@@ -28,6 +28,7 @@ type turn struct {
 	// limitReset is when the latest plan limit the turn reached resets,
 	// in Unix milliseconds; 0 while it has reached none.
 	limitReset  atomic.Int64
+	homeVersion string
 	customModel bool
 	agent       Agent
 	// lease holds the generation agent belongs to while the turn runs.
@@ -80,6 +81,7 @@ type turn struct {
 // agent is running.
 func (a *App) step(ctx context.Context, id string) error {
 	var start, running *turn
+	var version string
 	var seen *apppb.Session
 	// held leases the generation of the session's agent a turn would
 	// start on, for the turn to keep.
@@ -107,6 +109,13 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		var agent Agent
 		if t == nil {
+			if onOwnAccount(s) {
+				b, _, err := tx.Get(sharePrivate, homePlanVersion+s.GetAgent())
+				if err != nil {
+					return err
+				}
+				version = string(b)
+			}
 			l, gated := a.gens.tryAcquire(s.GetAgent())
 			if gated {
 				// An operation holds the agent: the session is looked at
@@ -292,6 +301,7 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		return err
 	}
+	start.homeVersion = version
 	start.lease = held
 	start.ctx, start.cancel = context.WithCancelCause(ctx)
 	start.alive.Store(time.Now().UnixNano())

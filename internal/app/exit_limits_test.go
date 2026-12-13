@@ -29,7 +29,7 @@ func TestExitListsOnlyTheLentAgentsLimits(t *testing.T) {
 		if err := putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: []*apppb.LimitWindow{private, syntheticWindow("week", "caller")}}); err != nil {
 			return err
 		}
-		return observeLimits(tx, "caller", nil, []*apppb.LimitWindow{syntheticWindow("five", "caller")})
+		return observeLimits(tx, "caller", nil, "", []*apppb.LimitWindow{syntheticWindow("five", "caller")})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestExitOpaqueWindowKeysSurviveReordering(t *testing.T) {
 	read := func(first, second string) []*apppb.LimitWindow {
 		t.Helper()
 		limitsMust(t, host.srv.Update(host.ctx, func(tx state.Tx) error {
-			return observeLimits(tx, "gate", nil, []*apppb.LimitWindow{syntheticWindow(first, "gate"), syntheticWindow(second, "gate")})
+			return observeLimits(tx, "gate", nil, "", []*apppb.LimitWindow{syntheticWindow(first, "gate"), syntheticWindow(second, "gate")})
 		}))
 		b, err := cl.Query(host.ctx, enginesQuery, nil)
 		limitsMust(t, err)
