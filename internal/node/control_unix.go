@@ -13,6 +13,7 @@ import (
 )
 
 func secureControlDir(dir string) error {
+	dir = filepath.Clean(dir)
 	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
@@ -29,6 +30,7 @@ func secureControlDir(dir string) error {
 }
 
 func checkControlDir(dir string) error {
+	dir = filepath.Clean(dir)
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return err

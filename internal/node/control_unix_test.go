@@ -66,8 +66,13 @@ func TestControlDirectoryRejectsSymlinksAndForeignOwner(t *testing.T) {
 	if err := os.Symlink(dir, link); err != nil {
 		t.Fatal(err)
 	}
-	if secureControlDir(link) == nil || checkControlDir(link) == nil {
-		t.Fatal("followed a state directory symlink")
+	for _, path := range []string{link, link + "/"} {
+		if secureControlDir(path) == nil {
+			t.Errorf("server followed directory symlink %q", path)
+		}
+		if checkControlDir(path) == nil {
+			t.Errorf("client followed directory symlink %q", path)
+		}
 	}
 	if os.Geteuid() == 0 {
 		if err := os.Chown(dir, 1, -1); err != nil {
