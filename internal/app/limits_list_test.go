@@ -307,3 +307,18 @@ func TestLimitsListGroupsAcrossReset(t *testing.T) {
 		}
 	}
 }
+
+func TestLimitsListFractionPresence(t *testing.T) {
+	f, _ := newMessagingFixture(t, withBridges(t))
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	for _, fraction := range []*float64{nil, proto.Float64(0), proto.Float64(1.25)} {
+		w := syntheticWindow("five_hour", "gate")
+		w.UsedFraction = fraction
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return observeLimits(tx, "gate", nil, []*apppb.LimitWindow{w}) }))
+		window := readPlans(t, f, token)["home:gate"]["windows"].([]any)[0].(map[string]any)
+		got, ok := window["usedFraction"]
+		if ok != (fraction != nil) || ok && got != *fraction || window["status"] != "LIMIT_STATUS_UNSPECIFIED" {
+			t.Fatal(window)
+		}
+	}
+}
