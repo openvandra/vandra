@@ -82,6 +82,12 @@ func TestDeviceChangesPublishAfterUnlocking(t *testing.T) {
 func testApp(t *testing.T) *app.App {
 	t.Helper()
 	application := app.New()
+	registerTestApp(t, application)
+	return application
+}
+
+func registerTestApp(t *testing.T, application *app.App) *state.State {
+	t.Helper()
 	store, err := state.NewMemStore(state.DefaultMemLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +100,7 @@ func testApp(t *testing.T) *app.App {
 	if err := application.Register(srv); err != nil {
 		t.Fatal(err)
 	}
-	return application
+	return srv
 }
 
 func TestPublishingKeepsLatestDeviceState(t *testing.T) {

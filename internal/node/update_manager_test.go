@@ -101,6 +101,24 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		return string(b)
 	}
 
+	for _, force := range []bool{false, true} {
+		name := "concurrent owner installs"
+		if force {
+			name = "forced device install during owner install"
+		}
+		t.Run(name, func(t *testing.T) {
+			publish(200, "2.0.0", "/a")
+			m, exe := start()
+			_, _, plan, err := m.InspectUpdate(t.Context(), true)
+			if err != nil || plan == nil {
+				t.Fatalf("inspect: %v, %v", plan, err)
+			}
+			raceOwnerInstall(t, m, plan, force)
+			if info := settled(m); info.State != app.UpdateError || installed(exe) != "old" {
+				t.Fatalf("competing install bypassed the active turn: %+v", info)
+			}
+		})
+	}
 	for _, mode := range []string{"success", "changed", "drain timeout", "late turn", "no pause hook"} {
 		t.Run("owner "+mode, func(t *testing.T) {
 			publish(200, "2.0.0", "/a", true)
