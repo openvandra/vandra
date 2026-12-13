@@ -321,6 +321,11 @@ func (a *App) markAgentState(tx state.Tx, id string, st apppb.AgentState, proble
 		return err
 	}
 	if prev != agent.GetState() {
+		if st == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+			if err := clearHomePlan(tx, id); err != nil {
+				return err
+			}
+		}
 		return a.agentSignInChanged(tx, id, agent.GetState())
 	}
 	return nil
