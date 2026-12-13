@@ -268,3 +268,23 @@ func TestConcurrentSubmissionsCannotPassHeadCompaction(t *testing.T) {
 		t.Fatalf("queue %q, calls %d, steered %d", got, g.calls.Load(), len(g.steered))
 	}
 }
+
+func TestCompactFallbackAfterCapabilityLoss(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.stop()
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	f.must("session.send", send("first"))
+	f.must("session.compact", compactNow())
+	id := f.queue(sid)[0].Id
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	// The replacement agent cannot compact the selected entry.
+	f.offered.Agent = f.agent
+	f.restart()
+	f.waitIdle(sid)
+	if r := f.turn(1); !r.Compaction || r.CompactQueueId != id || r.Outcome.GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED {
+		t.Fatalf("failed handover %v", r)
+	}
+	if out := runQueued(f, token, id); out["alreadyStarted"] != true || g.calls.Load() != 0 {
+		t.Fatalf("fallback %v, calls %d", out, g.calls.Load())
+	}
+}

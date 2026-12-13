@@ -120,7 +120,12 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	r := &apppb.Turn{Id: turnID(s.GetTurns()), Epoch: epoch, Start: head,
 		Prompt: q.GetText(), Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), q.GetAttachments()),
 		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(),
-		StartReason: q.GetStartReason(), KeepQueuePaused: keepQueuePaused(s, q), Compaction: q.GetCommand().GetCompact() != nil, Unrecorded: true}
+		StartReason: q.GetStartReason(), KeepQueuePaused: keepQueuePaused(s, q), Unrecorded: true}
+	if cmd := q.GetCommand().GetCompact(); cmd != nil {
+		r.Compaction = true
+		r.CompactQueueId = q.GetId()
+		r.CompactInstructions = cmd.GetInstructions()
+	}
 	via, err := viaOf(tx, s)
 	if err != nil {
 		return err
