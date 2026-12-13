@@ -2,6 +2,8 @@ package claude
 
 import (
 	"encoding/json"
+	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -37,5 +39,19 @@ func TestLimitsIgnoreMalformedAndOversized(t *testing.T) {
 	w = parseLimits(json.RawMessage(`{"status":"allowed","rateLimitType":"five_hour","utilization":1.1}`))
 	if len(w) != 1 || w[0].GetUsedFraction() != 1.1 {
 		t.Fatalf("over-cap usage: %v", w)
+	}
+}
+
+func TestLimitParseFailureLogsOnlyCount(t *testing.T) {
+	var logged strings.Builder
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	before := limitParseFailures.Load()
+	parseLimits(json.RawMessage(limitEvent))
+	parseLimits(json.RawMessage(`{"status":"allowed"}`))
+	parseLimits(json.RawMessage(`{"status":"private marker"}`))
+	line := logged.String()
+	if limitParseFailures.Load() != before+1 || strings.Count(line, "\n") != 1 || !strings.Contains(line, "level=DEBUG") || !strings.Contains(line, "count="+strconv.FormatUint(before+1, 10)) || strings.Contains(line, "private") {
+		t.Fatal("expected one content-free debug record for the malformed event")
 	}
 }

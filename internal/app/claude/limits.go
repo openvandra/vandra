@@ -2,10 +2,12 @@ package claude
 
 import (
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -62,7 +64,18 @@ func claudeWindow(id string, used *float64, reset int64, status string) *apppb.L
 	return w
 }
 
+var limitParseFailures atomic.Uint64
+
 func parseLimits(raw json.RawMessage) []*apppb.LimitWindow {
+	windows := decodeLimits(raw)
+	if windows == nil {
+		slog.Debug("Claude rate_limit_event parse failed", "count", limitParseFailures.Add(1))
+	}
+	return windows
+}
+
+// A valid status alone reports no windows. Reserve nil for malformed events.
+func decodeLimits(raw json.RawMessage) []*apppb.LimitWindow {
 	if len(raw) > 16<<10 {
 		return nil
 	}
@@ -73,7 +86,7 @@ func parseLimits(raw json.RawMessage) []*apppb.LimitWindow {
 	if _, ok := limitStatus(n.Status); !ok {
 		return nil
 	}
-	var out []*apppb.LimitWindow
+	out := make([]*apppb.LimitWindow, 0, len(n.Windows))
 	// Stable order makes a multi-window observation deterministic.
 	for _, id := range slices.Sorted(maps.Keys(n.Windows)) {
 		v := n.Windows[id]
