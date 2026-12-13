@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -160,6 +161,32 @@ func TestCancellationPauseClearsOnlyOnDrainOrMessageSuccess(t *testing.T) {
 			f.waitIdle(sid)
 			if action == "failure" && queueKinds(f.queue(sid)) != "waiting,new" {
 				t.Fatalf("queue %v", f.queue(sid))
+			}
+		})
+	}
+}
+
+func TestPausedCompactionRestoresPauseForNewArrivals(t *testing.T) {
+	for _, result := range []error{nil, errors.New("503 service unavailable")} {
+		t.Run(fmt.Sprint(result), func(t *testing.T) {
+			f, g := newCompactFixture(t)
+			f.must("session.send", send("first"))
+			f.started("first")
+			f.must("session.compact", compactNow())
+			f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+			f.started("compact")
+			f.must("session.send", send("arrived during compaction"))
+			g.release <- result
+			f.waitIdle(sid)
+			f.must("session.compact", compactNow())
+			f.started("compact")
+			if r := f.turnRecord(sid); r.StartReason != apppb.StartReason_START_REASON_DIRECT || !r.KeepQueuePaused {
+				t.Fatalf("lost pause on subsequent direct compaction: %v", r)
+			}
+			g.release <- nil
+			f.waitIdle(sid)
+			if got := queueKinds(f.queue(sid)); got != "arrived during compaction" {
+				t.Fatalf("queue %q", got)
 			}
 		})
 	}

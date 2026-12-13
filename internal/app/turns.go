@@ -466,9 +466,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		// Cancellation may commit after the agent returned success.
 		completed := status == apppb.TurnStatus_TURN_STATUS_COMPLETED
-		if cancelling || completed && !paused {
+		if cancelling || paused || completed {
 			advance := !paused && ctx.Err() == nil && (completed || status == apppb.TurnStatus_TURN_STATUS_CANCELLED)
-			if err := a.finishQueue(tx, s, cancelling, advance); err != nil {
+			if err := a.finishQueue(tx, s, cancelling || paused, advance); err != nil {
 				return err
 			}
 		}
