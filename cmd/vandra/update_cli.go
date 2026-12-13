@@ -119,7 +119,7 @@ func runUpdate(args []string, out io.Writer) error {
 			r.Action = "failed"
 			r.Error = err.Error()
 			failed = true
-		} else if *all && *wait == 0 && len(r.Running) > 0 {
+		} else if *all && !*dry && *wait == 0 && r.plan != nil && len(r.Running) > 0 {
 			r.Action = "busy"
 			r.Error = "cannot update all Nodes while turns are running; retry when idle or use --wait DURATION"
 			r.plan = nil
@@ -133,6 +133,9 @@ func runUpdate(args []string, out io.Writer) error {
 			} else {
 				selected = r.plan
 			}
+		}
+		if r.Error == "" && (*dry || r.plan != nil) && len(r.Running) > 0 {
+			r.Action = "busy"
 		}
 		if !*asJSON {
 			r.print(out)
@@ -209,9 +212,6 @@ func (r *updateResult) inspect(dir string) error {
 		r.Action = "install and restart"
 		if !s.Current.Restarts {
 			r.Action = "install; manual restart required"
-		}
-		if len(r.Running) > 0 {
-			r.Action = "busy"
 		}
 	}
 	return nil
