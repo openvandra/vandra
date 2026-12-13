@@ -76,6 +76,13 @@ func TestPausedCompactionAcrossRestart(t *testing.T) {
 				if m := f.starting(sid); m.GetStartReason() != reason || !m.GetKeepQueuePaused() {
 					t.Fatalf("selected %v", m)
 				}
+				if result == "cancel" {
+					// Prequeue a second command independently of session.compact coalescing.
+					next := &apppb.QueuedMessage{Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: compactNow()}}}
+					if err := f.submitAs(next); err != nil {
+						t.Fatal(err)
+					}
+				}
 				f.restart()
 				f.started("compact")
 				f.stopWith(ErrDetached)
@@ -91,8 +98,6 @@ func TestPausedCompactionAcrossRestart(t *testing.T) {
 					f.agent.release <- errors.New("429 rate limit")
 					want = apppb.TurnStatus_TURN_STATUS_FAILED
 				case "cancel":
-					// A separate delivery receipt keeps this second command distinct.
-					f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentFirst})
 					q := f.queue(sid)
 					f.must("queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{q[1].Id, q[0].Id}})
 					waiting = "<compact>,waiting"

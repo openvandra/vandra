@@ -9,29 +9,50 @@ import (
 
 func checkCompactJoin(t *testing.T, f *fixture, token, state string, position any) {
 	t.Helper()
-	code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
-	if code != 200 || out["state"] != state || out["joined"] != true || out["position"] != position {
-		t.Fatalf("join %d %v", code, out)
+	type reply struct {
+		code int
+		out  map[string]any
+	}
+	start := make(chan struct{})
+	replies := make(chan reply, 2)
+	for range 2 {
+		go func() {
+			<-start
+			code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
+			replies <- reply{code, out}
+		}()
+	}
+	close(start)
+	for range 2 {
+		r := <-replies
+		if r.code != 200 || r.out["state"] != state || r.out["joined"] != true || r.out["position"] != position {
+			t.Errorf("join %d %v", r.code, r.out)
+		}
 	}
 }
 
 func TestPausedCompactJoinsStartingAndRunningWithWaitingMessage(t *testing.T) {
-	for _, path := range []string{"cancel", "run"} {
+	for _, path := range []string{"cancel", "run", "late"} {
 		t.Run(path, func(t *testing.T) {
 			f, g := newCompactFixture(t)
 			token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 			f.stop()
 			f.must("session.send", send("first"))
-			if path == "cancel" {
+			if path != "run" {
 				f.must("session.compact", compactNow())
 			}
-			f.must("session.send", send("waiting"))
+			if path != "late" {
+				f.must("session.send", send("waiting"))
+			}
 			if path == "run" {
 				f.must("session.compact", compactNow())
 			}
 			f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 			if path == "run" {
 				f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].Id, Run: true})
+			}
+			if path == "late" {
+				f.must("session.send", send("waiting"))
 			}
 			checkCompactJoin(t, f, token, "started", nil)
 			f.restart()

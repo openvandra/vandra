@@ -110,24 +110,25 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		order := q.index.GetOrder()
-		// Paused messages cannot supply new context between requests.
-		// A typed command with its own receipt still needs its own entry.
-		paused := entry.GetSentId() == "" && (q.index.GetPaused() || s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING)
-		empty := len(order) == 0 && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING
-		if empty || paused {
+		canJoin := entry.GetSentId() == ""
+		// Selecting the last entry clears the index pause. The selected
+		// compaction still owns its snapshot when more messages arrive.
+		if s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
 			current, err := openCompaction(tx, s, q)
 			if err != nil {
 				return nil, err
 			}
-			if current != nil && entry.GetSentId() == "" && current.GetInstructions() == m.GetInstructions() {
-				result.Joined = true
-				return result, saveIf(tx, s, dirty)
-			}
-			if current != nil && empty {
-				return nil, &state.Rejection{Code: "busy", Message: "another compaction is running"}
+			if current != nil && (len(order) == 0 || current.keepQueuePaused) {
+				if canJoin && current.instructions == m.GetInstructions() {
+					result.Joined = true
+					return result, saveIf(tx, s, dirty)
+				}
+				if len(order) == 0 {
+					return nil, &state.Rejection{Code: "busy", Message: "another compaction is running"}
+				}
 			}
 		}
-		if paused {
+		if canJoin && (q.index.GetPaused() || s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING) {
 			head, err := q.head()
 			if err != nil {
 				return nil, err
@@ -164,9 +165,18 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	return result, saveIf(tx, s, dirty || changed)
 }
 
-func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*apppb.CompactSession, error) {
+type activeCompaction struct {
+	instructions    string
+	keepQueuePaused bool
+}
+
+func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*activeCompaction, error) {
 	if starting := q.starting(); starting != nil {
-		return starting.GetCommand().GetCompact(), nil
+		cmd := starting.GetCommand().GetCompact()
+		if cmd == nil {
+			return nil, nil
+		}
+		return &activeCompaction{instructions: cmd.GetInstructions(), keepQueuePaused: starting.GetKeepQueuePaused()}, nil
 	}
 	if s.GetTurns() == 0 {
 		return nil, nil
@@ -175,7 +185,7 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*apppb.Comp
 	if err != nil || !ok || !r.GetCompaction() || r.GetOutcome() != nil {
 		return nil, err
 	}
-	return &apppb.CompactSession{SessionId: s.GetId(), Instructions: r.GetCompactInstructions()}, nil
+	return &activeCompaction{instructions: r.GetCompactInstructions(), keepQueuePaused: r.GetKeepQueuePaused()}, nil
 }
 
 // Only an explicit idle compaction can select a match beyond the head.
