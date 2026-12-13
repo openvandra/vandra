@@ -10,7 +10,7 @@ class FoundNodeTest {
     private val home = FoundNode.Local(FoundNode.ipv4("192.168.1.30")!!, 24)
 
     private fun txt(vararg extra: Pair<String, String>) =
-        mapOf("v" to "1", "net" to net, "key" to key, "name" to "Studio Mac", *extra)
+        mapOf("v" to "1", "net" to net, "key" to key, "name" to "Node A", *extra)
             .mapValues { it.value.toByteArray() }
 
     @Test
