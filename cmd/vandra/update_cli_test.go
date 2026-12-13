@@ -32,6 +32,7 @@ func TestUpdateCLI(t *testing.T) {
 	var mu sync.Mutex
 	var checks, installs []string
 	busy := nodes[0].Key
+	localCurrent := false
 	wrongBuild := false
 	updated := map[string]bool{}
 	serve := func(c net.Conn) {
@@ -53,6 +54,10 @@ func TestUpdateCLI(t *testing.T) {
 		case q.Check:
 			checks = append(checks, q.Key)
 			status.Target = &apppb.PlannedUpdate{Version: "2", Built: 2, Sha256: strings.Repeat("a", 64)}
+			if localCurrent && q.Key == nodes[0].Key {
+				status.Current.Version, status.Current.Built = "2", 2
+				status.Target = nil
+			}
 			if q.Key == busy {
 				status.Running = []string{"active"}
 			}
@@ -106,6 +111,14 @@ func TestUpdateCLI(t *testing.T) {
 	if rows, err := run("--wait", "1ns"); err == nil || len(rows) != 1 || !strings.Contains(rows[0].Error, "active") || strings.Contains(rows[0].Error, "--wait") {
 		t.Fatalf("busy timeout: %+v %v", rows, err)
 	}
+	checkBusyPreview := func() {
+		t.Helper()
+		rows, err := run("--all", "--dry-run")
+		if err != nil || len(rows) != 2 || !rows[1].Local || rows[1].Action != "busy" || rows[1].Error != "" {
+			t.Fatalf("busy preview: %+v %v", rows, err)
+		}
+	}
+	checkBusyPreview()
 	if _, err := run("--all"); err == nil {
 		t.Fatal("accepted a busy local Node in a batch")
 	}
@@ -113,6 +126,18 @@ func TestUpdateCLI(t *testing.T) {
 	if len(installs) != 0 {
 		t.Errorf("started installs despite a busy local Node: %v", installs)
 	}
+	localCurrent = true
+	mu.Unlock()
+	checkBusyPreview()
+	if _, err := run("--all"); err != nil {
+		t.Fatalf("busy but current local Node blocked the remote update: %v", err)
+	}
+	mu.Lock()
+	if !slices.Equal(installs, []string{nodes[1].Key}) {
+		t.Errorf("expected only the remote install, got %v", installs)
+	}
+	localCurrent = false
+	clear(updated)
 	mu.Unlock()
 	if _, err := run("--node", "Away", "--wait", "1ns"); err != nil {
 		t.Fatal(err)
