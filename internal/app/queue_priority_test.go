@@ -288,3 +288,17 @@ func TestCompactFallbackAfterCapabilityLoss(t *testing.T) {
 		t.Fatalf("fallback %v, calls %d", out, g.calls.Load())
 	}
 }
+
+func TestCancelBeforeHandoverRespectsPendingStop(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	f.stop()
+	f.must("session.send", send("first"))
+	f.must("session.compact", compactNow())
+	if err := f.app.askStop(sid, stopAsk{}); err != nil {
+		t.Fatal(err)
+	}
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	if f.starting(sid) != nil || queueKinds(f.queue(sid)) != "<compact>" || f.session(sid).State != apppb.SessionState_SESSION_STATE_IDLE {
+		t.Fatalf("unexpected start during stop: %v", f.starting(sid))
+	}
+}

@@ -606,8 +606,10 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 		if err := unsteerAll(tx, s.GetId()); err != nil {
 			return err
 		}
-		if err := a.advance(tx, s, apppb.StartReason_START_REASON_CANCEL_COMPACT); err != nil {
-			return err
+		if !a.stopPending(s.GetId()) {
+			if err := a.advance(tx, s, apppb.StartReason_START_REASON_CANCEL_COMPACT); err != nil {
+				return err
+			}
 		}
 	}
 	return saveSession(tx, s)
