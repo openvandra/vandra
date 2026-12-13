@@ -52,6 +52,8 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 			return &state.Rejection{Code: "queued", Message: "the session has queued messages"}
 		case s.GetRetry() != nil:
 			return &state.Rejection{Code: "retry", Message: "the session has a pending retry"}
+		case !m.GetForce() && (len(s.GetBackground()) > 0 || anyRunning(s.GetSubagents())):
+			return &state.Rejection{Code: "background", Message: "the session has background tasks or running subagents; force would end them"}
 		case s.GetState() != apppb.SessionState_SESSION_STATE_IDLE && !m.GetForce():
 			return &state.Rejection{Code: "running", Message: "a turn is in progress; set force to true to cancel it first"}
 		}

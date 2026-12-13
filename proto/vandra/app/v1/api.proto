@@ -1130,8 +1130,9 @@ service Vandra {
       description:
         "List sessions with an agent process in the latest snapshot of each "
         "Node you reach. Each row gives the id, uri, title, agent and state. "
-        "queued and pending indicate queued messages and unanswered turn "
-        "requests. Use the uri across Nodes. "
+        "The flags queued, pending, background, subagents and retry indicate "
+        "queued messages, unanswered turn requests, background commands, "
+        "running subagents and a scheduled retry. Use the uri across Nodes. "
         "Unreachable Nodes are named and partial marks a truncated list."
     };
   }
@@ -1165,8 +1166,10 @@ service Vandra {
       token_description:
         "Ask to stop the agent process, keeping the session and history. "
         "The next turn starts it again. Refuses queued messages, unanswered "
-        "turn requests and pending retries. Set force to true to cancel a running "
-        "turn first. To cancel only the turn, use turn_cancel."
+        "turn requests and pending retries even with force. By default a turn, "
+        "background command or running subagent also prevents stopping. "
+        "Setting force to true cancels the turn and ends background commands "
+        "and running subagents. To cancel only the turn, use turn_cancel."
     };
   }
 

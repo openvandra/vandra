@@ -1921,6 +1921,9 @@ message ListedProcess {
   SessionState state = 5;
   optional bool queued = 6;
   optional bool pending = 7;
+  optional bool background = 8;
+  optional bool subagents = 9;
+  optional bool retry = 10;
 }
 
 // Command "process.stop" ends the session's agent process, cancelling the
@@ -1930,8 +1933,9 @@ message ListedProcess {
 // "unavailable"; too many stops and starts under way, as "busy".
 message StopSession {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
-  // For tokens only, allow cancelling the running turn. Queued messages,
-  // unanswered requests and pending retries still prevent a stop.
+  // For tokens only, allow cancelling a turn and ending background commands
+  // and running subagents. Queued messages, unanswered turn requests and
+  // pending retries still prevent a stop.
   bool force = 2;
 }
 

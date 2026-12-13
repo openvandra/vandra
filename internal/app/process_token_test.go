@@ -150,3 +150,62 @@ func TestMergeProcessesBoundsResultsAndNamesMissingNodes(t *testing.T) {
 		t.Fatalf("rows %d, partial %v, bytes %d, unreachable %v", len(got.GetProcesses()), got.GetPartial(), proto.Size(got), got.GetUnreachable())
 	}
 }
+
+func TestTokenStopProtectsIdleWork(t *testing.T) {
+	for _, flag := range []string{"background", "subagents", "retry"} {
+		t.Run(flag, func(t *testing.T) {
+			f, calls := stopFixture(t)
+			create(f)
+			token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+			f.eventually("initial background scan", func() bool { return f.app.tasked.Load() != nil })
+			showProcess(f, sid)
+			if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+				s, err := loadSession(tx, sid)
+				if err != nil {
+					return err
+				}
+				s.Subagents = []*apppb.Subagent{{State: apppb.SubagentState_SUBAGENT_STATE_DONE}}
+				switch flag {
+				case "background":
+					s.Background = []*apppb.BackgroundTask{{Task: "monitor"}}
+				case "subagents":
+					s.Subagents[0].State = apppb.SubagentState_SUBAGENT_STATE_RUNNING
+				case "retry":
+					s.Retry = &apppb.Retry{AtMs: time.Now().Add(time.Hour).UnixMilli()}
+				}
+				return saveSession(tx, s)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			code, out := f.api(loopback, token, "process.list", "{}")
+			rows, _ := out["processes"].([]any)
+			if code != 200 || len(rows) != 1 {
+				t.Fatalf("list: %d %v", code, out)
+			}
+			row := rows[0].(map[string]any)
+			for _, key := range []string{"background", "subagents", "retry"} {
+				if row[key] != (key == flag) {
+					t.Fatalf("flags: %v", row)
+				}
+			}
+			want := "background"
+			if flag == "retry" {
+				want = "retry"
+			}
+			if _, out := f.api(loopback, token, "process.stop", `{"session":"`+sid+`"}`); out["code"] != want {
+				t.Fatalf("stop: %v", out)
+			}
+			code, out = f.api(loopback, token, "process.stop", `{"session":"`+sid+`","force":true}`)
+			if flag == "retry" {
+				if out["code"] != "retry" || f.session(sid).GetRetry() == nil {
+					t.Fatalf("forced stop lost the retry: %v", out)
+				}
+				return
+			}
+			if code != 200 {
+				t.Fatalf("force: %d %v", code, out)
+			}
+			f.called(calls, "stop:")
+		})
+	}
+}

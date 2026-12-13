@@ -11337,6 +11337,9 @@ type ListedProcess struct {
 	State         SessionState           `protobuf:"varint,5,opt,name=state,proto3,enum=vandra.app.v1.SessionState" json:"state,omitempty"`
 	Queued        *bool                  `protobuf:"varint,6,opt,name=queued,proto3,oneof" json:"queued,omitempty"`
 	Pending       *bool                  `protobuf:"varint,7,opt,name=pending,proto3,oneof" json:"pending,omitempty"`
+	Background    *bool                  `protobuf:"varint,8,opt,name=background,proto3,oneof" json:"background,omitempty"`
+	Subagents     *bool                  `protobuf:"varint,9,opt,name=subagents,proto3,oneof" json:"subagents,omitempty"`
+	Retry         *bool                  `protobuf:"varint,10,opt,name=retry,proto3,oneof" json:"retry,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11420,6 +11423,27 @@ func (x *ListedProcess) GetPending() bool {
 	return false
 }
 
+func (x *ListedProcess) GetBackground() bool {
+	if x != nil && x.Background != nil {
+		return *x.Background
+	}
+	return false
+}
+
+func (x *ListedProcess) GetSubagents() bool {
+	if x != nil && x.Subagents != nil {
+		return *x.Subagents
+	}
+	return false
+}
+
+func (x *ListedProcess) GetRetry() bool {
+	if x != nil && x.Retry != nil {
+		return *x.Retry
+	}
+	return false
+}
+
 // Command "process.stop" ends the session's agent process, cancelling the
 // turn it runs first, as "turn.cancel" does; the conversation stays.
 // Its row in "processes" goes once the process has ended. One whose agent
@@ -11428,8 +11452,9 @@ func (x *ListedProcess) GetPending() bool {
 type StopSession struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
-	// For tokens only, allow cancelling the running turn. Queued messages,
-	// unanswered requests and pending retries still prevent a stop.
+	// For tokens only, allow cancelling a turn and ending background commands
+	// and running subagents. Queued messages, unanswered turn requests and
+	// pending retries still prevent a stop.
 	Force         bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -25010,7 +25035,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0fListedProcesses\x12:\n" +
 	"\tprocesses\x18\x01 \x03(\v2\x1c.vandra.app.v1.ListedProcessR\tprocesses\x12\x18\n" +
 	"\apartial\x18\x02 \x01(\bR\apartial\x12 \n" +
-	"\vunreachable\x18\x03 \x03(\tR\vunreachable\"\xe3\x01\n" +
+	"\vunreachable\x18\x03 \x03(\tR\vunreachable\"\xed\x02\n" +
 	"\rListedProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03uri\x18\x02 \x01(\tR\x03uri\x12\x14\n" +
@@ -25018,10 +25043,20 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05agent\x18\x04 \x01(\tR\x05agent\x121\n" +
 	"\x05state\x18\x05 \x01(\x0e2\x1b.vandra.app.v1.SessionStateR\x05state\x12\x1b\n" +
 	"\x06queued\x18\x06 \x01(\bH\x00R\x06queued\x88\x01\x01\x12\x1d\n" +
-	"\apending\x18\a \x01(\bH\x01R\apending\x88\x01\x01B\t\n" +
+	"\apending\x18\a \x01(\bH\x01R\apending\x88\x01\x01\x12#\n" +
+	"\n" +
+	"background\x18\b \x01(\bH\x02R\n" +
+	"background\x88\x01\x01\x12!\n" +
+	"\tsubagents\x18\t \x01(\bH\x03R\tsubagents\x88\x01\x01\x12\x19\n" +
+	"\x05retry\x18\n" +
+	" \x01(\bH\x04R\x05retry\x88\x01\x01B\t\n" +
 	"\a_queuedB\n" +
 	"\n" +
-	"\b_pending\"J\n" +
+	"\b_pendingB\r\n" +
+	"\v_backgroundB\f\n" +
+	"\n" +
+	"_subagentsB\b\n" +
+	"\x06_retry\"J\n" +
 	"\vStopSession\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x14\n" +

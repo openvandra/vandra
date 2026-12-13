@@ -88,7 +88,8 @@ func (l processLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) (
 			}
 			p := &apppb.ListedProcess{
 				Id: row.ID, Uri: l.a.sessionURI(row.ID), Title: s.GetTitle(), Agent: s.GetAgent(), State: s.GetState(),
-				Queued: proto.Bool(queued), Pending: proto.Bool(pending),
+				Queued: proto.Bool(queued), Pending: proto.Bool(pending), Retry: proto.Bool(s.GetRetry() != nil),
+				Background: proto.Bool(len(s.GetBackground()) > 0), Subagents: proto.Bool(anyRunning(s.GetSubagents())),
 			}
 			left -= proto.Size(p) + 4
 			if len(out.Processes) == maxProcessRows || left < 0 {
