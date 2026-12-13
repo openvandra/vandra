@@ -88,6 +88,9 @@ func modelWindow(name string) int64 {
 	case "fable":
 		return 1_000_000
 	}
+	if n := prices.DeepSeekFlashWindow(name); n > 0 {
+		return n
+	}
 	if m, ok := prices.Embedded.Lookup("anthropic", name); ok {
 		return m.Window
 	}

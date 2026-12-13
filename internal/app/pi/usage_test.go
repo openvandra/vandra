@@ -2,7 +2,11 @@ package pi
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // assistantLine is a session file's reply from provider/model, having used
@@ -37,5 +41,22 @@ func TestMeterReportsThePiModelsContextWindow(t *testing.T) {
 	u := m.Line(line)
 	if len(u) != 1 || u[0].Window != 65536 || u[0].Tokens.Input != 5000 {
 		t.Fatalf("learnt window = %v, want one reply with window 65536 and 5000 input", u)
+	}
+}
+
+func TestFlashWindowForAnEndpointAndItsPastSessions(t *testing.T) {
+	p, _ := providerFor(&app.Provider{ID: "endpoint", Models: []string{"other"}}, "deepseek-flash")
+	if p.ContextWindow != 0 || len(p.ModelWindows) != 1 || p.ModelWindows["deepseek-flash"] != 1_048_576 {
+		t.Fatalf("registered windows %v, %d", p.ModelWindows, p.ContextWindow)
+	}
+	got, err := new(Agent).ContextWindows(t.Context(), []*apppb.PluginContextWindow{
+		{Model: "deepseek-flash"},
+		{ReportedModel: "deepseek-v4-flash"},
+		{Model: "deepseek-flash", ReportedWindow: 128_000},
+		{Model: "deepseek-flash", ProviderWindow: 64_000, ReportedWindow: 128_000},
+		{Model: "other"},
+	})
+	if err != nil || !slices.Equal(got, []int64{1_048_576, 1_048_576, 128_000, 64_000, 0}) {
+		t.Fatalf("windows %v, %v", got, err)
 	}
 }

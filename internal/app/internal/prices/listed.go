@@ -190,3 +190,15 @@ var inDollars = pricing.WithCurrency("USD")
 func dollars(a *pricing.Assessment, err error) bool {
 	return err == nil && a.AllPriced() && (len(a.Items) == 0 || a.Currency == "USD")
 }
+
+// DeepSeekFlashWindow looks up Flash under its publisher even when the
+// agent names a custom endpoint as the provider.
+func DeepSeekFlashWindow(name string) int64 {
+	switch name {
+	case "deepseek-flash", "deepseek-v4-flash":
+		if m, ok := Embedded.Lookup("deepseek", name); ok {
+			return m.Window
+		}
+	}
+	return 0
+}

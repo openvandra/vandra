@@ -21,6 +21,8 @@ func TestSessionContextWindows(t *testing.T) {
 		{"sonnet", 0, 0, 200_000},
 		{"claude-sonnet-4-5-20250929", 0, 0, 200_000},
 		{"claude-opus-5-5", 0, 0, 1_000_000},
+		{"deepseek-flash", 0, 0, 1_048_576},
+		{"deepseek-v4-flash", 0, 0, 1_048_576},
 		{"unknown", 0, 0, 0},
 		{"unknown[1m]", 0, 0, 0},
 		{"opus[1m]", 0, 128_000, 128_000},

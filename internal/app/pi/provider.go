@@ -1,10 +1,14 @@
 package pi
 
 import (
+	"cmp"
+	"context"
 	"slices"
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/prices"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // providerPrefix starts the ids of the providers Vandra gives a turn,
@@ -43,7 +47,8 @@ type turnProvider struct {
 	KeyFile string   `json:"keyFile"`
 	Models  []string `json:"models"`
 	// ContextWindow is the models' window where the Node knows it.
-	ContextWindow int64 `json:"contextWindow,omitempty"`
+	ContextWindow int64            `json:"contextWindow,omitempty"`
+	ModelWindows  map[string]int64 `json:"modelWindows,omitempty"`
 }
 
 // providerFor is p as the extension registers it, and the model for pi
@@ -61,14 +66,34 @@ func providerFor(p *app.Provider, model string) (*turnProvider, string) {
 		}
 	}
 	t := &turnProvider{ID: providerPrefix + p.ID, Name: p.Name, API: api, BaseURL: p.BaseURL, KeyFile: p.SecretFile, Models: slices.Clone(p.Models), ContextWindow: p.ContextWindow}
-	if model == "" {
-		return t, ""
+	picked := ""
+	if model != "" {
+		if _, own, ok := strings.Cut(model, "/"); ok && !slices.Contains(t.Models, model) {
+			model = own
+		}
+		if !slices.Contains(t.Models, model) {
+			t.Models = append(t.Models, model)
+		}
+		picked = t.ID + "/" + model
 	}
-	if _, own, ok := strings.Cut(model, "/"); ok && !slices.Contains(t.Models, model) {
-		model = own
+	// Give each registered model its own fallback before pi defaults to 200k.
+	if t.ContextWindow == 0 {
+		t.ModelWindows = make(map[string]int64)
+		for _, id := range t.Models {
+			if n := prices.DeepSeekFlashWindow(id); n > 0 {
+				t.ModelWindows[id] = n
+			}
+		}
 	}
-	if !slices.Contains(t.Models, model) {
-		t.Models = append(t.Models, model)
+	return t, picked
+}
+
+// ContextWindows also covers sessions metered before pi reported a window.
+func (*Agent) ContextWindows(_ context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
+	windows := make([]int64, len(entries))
+	for i, e := range entries {
+		model := cmp.Or(e.GetReportedModel(), e.GetModel())
+		windows[i] = cmp.Or(e.GetProviderWindow(), e.GetReportedWindow(), prices.DeepSeekFlashWindow(model))
 	}
-	return t, t.ID + "/" + model
+	return windows, nil
 }
