@@ -26,30 +26,39 @@ func cacheReport(w *apppb.CacheWindow) cacheJSON {
 	return c
 }
 
+type grantEntryJSON struct {
+	Agent    string `json:"agent"`
+	Provider string `json:"provider"`
+}
+
 // Report only the public fields. The control reply also carries the
 // borrower's identity and can gain new fields independently of the CLI.
 type grantJSON struct {
-	ID               string             `json:"id"`
-	Label            string             `json:"label"`
-	Entries          []*apppb.ExitEntry `json:"entries"`
-	State            string             `json:"state"`
-	ExpiresMs        *int64             `json:"expiresMs,string"`
-	RedeemByMs       int64              `json:"redeemByMs,string"`
-	Turns            uint64             `json:"turns,string"`
-	InputTokens      int64              `json:"inputTokens,string"`
-	OutputTokens     int64              `json:"outputTokens,string"`
-	CacheWriteTokens int64              `json:"cacheWriteTokens,string"`
-	CacheHour        cacheJSON          `json:"cacheHour"`
-	CacheDay         cacheJSON          `json:"cacheDay"`
+	ID               string           `json:"id"`
+	Label            string           `json:"label"`
+	Entries          []grantEntryJSON `json:"entries"`
+	State            string           `json:"state"`
+	ExpiresMs        *int64           `json:"expiresMs,string"`
+	RedeemByMs       int64            `json:"redeemByMs,string"`
+	Turns            uint64           `json:"turns,string"`
+	InputTokens      int64            `json:"inputTokens,string"`
+	OutputTokens     int64            `json:"outputTokens,string"`
+	CacheWriteTokens int64            `json:"cacheWriteTokens,string"`
+	CacheHour        cacheJSON        `json:"cacheHour"`
+	CacheDay         cacheJSON        `json:"cacheDay"`
 }
 
 func writeExitGrantsJSON(out io.Writer, grants []*apppb.ExitGrant, now int64) error {
 	rows := make([]grantJSON, 0, len(grants))
 	for _, g := range grants {
 		row := grantJSON{
-			ID: hex.EncodeToString(g.Id), Label: g.Label, Entries: g.Entries, State: grantState(g, now),
+			ID: hex.EncodeToString(g.Id), Label: g.Label, State: grantState(g, now),
+			Entries:    make([]grantEntryJSON, 0, len(g.Entries)),
 			RedeemByMs: g.RedeemByMs, Turns: g.Turns, InputTokens: g.InputTokens, OutputTokens: g.OutputTokens,
 			CacheWriteTokens: g.CacheWriteTokens, CacheHour: cacheReport(g.CacheHour), CacheDay: cacheReport(g.CacheDay),
+		}
+		for _, entry := range g.Entries {
+			row.Entries = append(row.Entries, grantEntryJSON{Agent: entry.GetAgent(), Provider: entry.GetProvider()})
 		}
 		if g.ExpiresMs != exit.NoExpiry {
 			row.ExpiresMs = &g.ExpiresMs
