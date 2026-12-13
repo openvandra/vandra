@@ -68,7 +68,13 @@ func writeExitStatusJSON(out io.Writer, rows []exitAgentStatus, grants []*apppb.
 		NoModels bool   `json:"noModels"`
 	}
 	engines := make([]engine, 0, len(rows))
+	portChanged := false
 	for _, r := range rows {
+		// exitReachStatus appends a port warning to the engine list.
+		if r.Agent == "exit" {
+			portChanged = true
+			continue
+		}
 		// A signed-in state may contain the account label. Other errors
 		// can include local paths.
 		state := "unavailable"
@@ -82,8 +88,9 @@ func writeExitStatusJSON(out io.Writer, rows []exitAgentStatus, grants []*apppb.
 	}
 	hour, day := grantCacheTotals(grants)
 	return json.NewEncoder(out).Encode(struct {
-		Engines   []engine  `json:"engines"`
-		CacheHour cacheJSON `json:"cacheHour"`
-		CacheDay  cacheJSON `json:"cacheDay"`
-	}{engines, cacheReport(hour), cacheReport(day)})
+		Engines     []engine  `json:"engines"`
+		PortChanged bool      `json:"portChanged"`
+		CacheHour   cacheJSON `json:"cacheHour"`
+		CacheDay    cacheJSON `json:"cacheDay"`
+	}{engines, portChanged, cacheReport(hour), cacheReport(day)})
 }
