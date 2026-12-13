@@ -15,8 +15,8 @@ const maxCallArguments = 4 << 20
 
 // answer stops at a model response containing direct calls, or when the code
 // runner invokes a dynamic tool. The next Serve resumes the same Codex turn.
-func (r *run) answer(ctx context.Context, send func(*apppb.BridgeEvent) error) ([]string, apppb.BridgeStopReason, error) {
-	a := answering{r: r, send: send, streamed: map[string]bool{}}
+func (r *run) answer(ctx context.Context, send func(*apppb.BridgeEvent) error, limits func(context.Context, []*apppb.LimitWindow) error) ([]string, apppb.BridgeStopReason, error) {
+	a := answering{r: r, send: send, limits: limits, streamed: map[string]bool{}}
 	if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Model{Model: r.model}}); err != nil {
 		return nil, 0, err
 	}
@@ -43,6 +43,7 @@ func (r *run) answer(ctx context.Context, send func(*apppb.BridgeEvent) error) (
 type answering struct {
 	r       *run
 	send    func(*apppb.BridgeEvent) error
+	limits  func(context.Context, []*apppb.LimitWindow) error
 	emitted []string
 	// streamed are the messages whose text came in deltas; any other's
 	// comes whole as it completes.
@@ -91,6 +92,16 @@ type engineEvent struct {
 }
 
 func (a *answering) message(ctx context.Context, m message) (bool, apppb.BridgeStopReason, error) {
+	// Account notifications have no thread ID. The RPC router attributes them.
+	if m.ID == nil && m.Method == "account/rateLimits/updated" {
+		if a.limits != nil {
+			if windows := parseLimits(m.Params); len(windows) > 0 {
+				// A failed observation must not fail the answer.
+				_ = a.limits(ctx, windows)
+			}
+		}
+		return false, 0, nil
+	}
 	var p engineEvent
 	if json.Unmarshal(m.Params, &p) != nil || p.ThreadID != a.r.thread || p.TurnID != "" && p.TurnID != a.r.turn {
 		return false, 0, nil
