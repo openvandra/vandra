@@ -312,11 +312,17 @@ describe("asking machines for their engines", () => {
 });
 
 it("expires per-engine reports without removing older offers", () => {
-  const now = 200000;
+  const now = 100_000_000;
   expect(exitProtection(EngineProtection.STANDARD, now, now)).toBe("standard");
   expect(exitProtection(EngineProtection.PROTECTED_EPHEMERAL, now, now)).toBe(
     "protected_ephemeral",
   );
   expect(exitProtection(EngineProtection.UNSPECIFIED, now, now)).toBe("unverified");
-  expect(exitProtection(EngineProtection.STANDARD, now - 120000, now)).toBe("unverified");
+  const standard = (fetched?: number) => exitProtection(EngineProtection.STANDARD, fetched, now);
+  expect(standard()).toBe("unverified");
+  expect(standard(now - 120_000)).toBe("standard");
+  expect(standard(now - 299_999)).toBe("standard");
+  expect(standard(now - 300_000)).toBe("unverified");
+  expect(standard(now + 86_400_000)).toBe("standard");
+  expect(standard(now + 86_400_001)).toBe("unverified");
 });

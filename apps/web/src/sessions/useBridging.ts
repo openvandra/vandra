@@ -159,8 +159,14 @@ export function useBridging(key: string | undefined): Bridging | undefined {
   };
 }
 
+// Match the Node's discovery lifetime and accepted relay clock skew.
+const exitDiscoveryTTL = 300_000;
+const maxRelaySkew = 24 * 60 * 60 * 1000;
+
 export function exitProtection(level: EngineProtection, fetched: number | undefined, now: number) {
-  if (!fetched || now < fetched || now - fetched >= 120_000) return "unverified";
+  if (!fetched || fetched > now + maxRelaySkew || now - fetched >= exitDiscoveryTTL) {
+    return "unverified";
+  }
   switch (level) {
     case EngineProtection.STANDARD:
       return "standard";
