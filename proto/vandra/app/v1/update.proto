@@ -69,3 +69,22 @@ message InstallUpdate {
 message SetUpdate {
   bool auto_check = 1;
 }
+
+// Owner inspection never schedules an automatic update.
+message InspectUpdate {
+  bool check = 1;
+}
+
+// The exact signed release selected during inspection. No force option.
+message PlannedUpdate {
+  string version = 1;
+  int64 built = 2;
+  string sha256 = 3;
+}
+
+message UpdateInspection {
+  Update current = 1;
+  string platform = 2;
+  PlannedUpdate target = 3;
+  repeated string running = 4;
+}

@@ -502,6 +502,12 @@ func unbindNative(tx state.Tx, s *apppb.Session) error {
 // queues as one. A guest's text stays a message: compacting is theirs only
 // with guest "session.compact".
 func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, via *apppb.TokenSender, m *apppb.SendMessage) error {
+	a.mu.Lock()
+	paused := a.turnPause != nil
+	a.mu.Unlock()
+	if paused {
+		return &state.Rejection{Code: "busy", Message: "Node is restarting for an update; retry after reconnecting"}
+	}
 	if m.GetSentId() != "" && !validID(m.GetSentId()) {
 		return invalid("sent_id must be 26 lowercase base32 characters")
 	}

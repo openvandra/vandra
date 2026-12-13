@@ -42,13 +42,13 @@ type Updater struct {
 	// just before it takes the running build's place, after which the Node
 	// restarts: what must end first ends there. resume undoes it when the
 	// release does not take that place after all.
-	Ready func(ctx context.Context) (resume func())
+	Ready func(ctx context.Context) (resume func(), err error)
 }
 
 // ready calls Ready, if set, and gives what undoes it.
-func (u *Updater) ready(ctx context.Context) (resume func()) {
+func (u *Updater) ready(ctx context.Context) (resume func(), err error) {
 	if u.Ready == nil {
-		return func() {}
+		return func() {}, nil
 	}
 	return u.Ready(ctx)
 }
@@ -71,8 +71,8 @@ func (u *Updater) Unsupported() string {
 	return "updates are not offered on this platform"
 }
 
-// Check returns the newest release for this platform if it is newer than
-// the running build; ok is false when there is none.
+// Check returns the signed release for this platform (zero if absent).
+// Only a newer release is eligible for installation.
 func (u *Updater) Check(ctx context.Context) (r Release, ok bool, err error) {
 	if u.Built == 0 {
 		return Release{}, false, nil
@@ -89,16 +89,13 @@ func (u *Updater) Check(ctx context.Context) (r Release, ok bool, err error) {
 	if len(b) > maxEnvelope {
 		return Release{}, false, errors.New("release manifest is too large")
 	}
-	r, ok, err = open(b, u.Key, u.platform())
-	if err != nil || !ok || r.Built <= u.Built {
-		return Release{}, false, err
-	}
-	return r, true, nil
+	r, ok, err = open(b, u.Key, u.Package())
+	return r, ok && r.Built > u.Built, err
 }
 
-// platform is the manifest's key for this build: the Windows app's Node
+// Package is the manifest's key for this build: the Windows app's Node
 // takes the app with it.
-func (u *Updater) platform() string {
+func (u *Updater) Package() string {
 	if strings.HasPrefix(u.Platform, "windows-") {
 		if _, ok := appBeside(u.Exe); ok {
 			return u.Platform + "-app"

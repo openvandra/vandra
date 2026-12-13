@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/node"
+)
+
+func TestUpdateCLI(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "vu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	ln, err := net.Listen("unix", filepath.Join(dir, "control.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	nodes := []node.UpdateNode{{Name: "Home", Key: "aaaa11", Local: true}, {Name: "Away", Key: "aaaa22"}}
+	var mu sync.Mutex
+	var checks, installs []string
+	busy := true
+	wrongBuild := false
+	updated := map[string]bool{}
+	serve := func(c net.Conn) {
+		defer c.Close()
+		line, _ := bufio.NewReader(c).ReadString('\n')
+		if line == "update nodes\n" {
+			_ = json.NewEncoder(c).Encode(nodes)
+			return
+		}
+		var q node.UpdateRequest
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, "update ")), &q) != nil {
+			_, _ = fmt.Fprintln(c, "error: unexpected request")
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		status := &apppb.UpdateInspection{Current: &apppb.Update{Version: "1", Built: 1, Restarts: true}, Platform: "linux-amd64"}
+		switch {
+		case q.Check:
+			checks = append(checks, q.Key)
+			status.Target = &apppb.PlannedUpdate{Version: "2", Built: 2, Sha256: strings.Repeat("a", 64)}
+			if busy {
+				status.Running = []string{"active"}
+			}
+		case q.Install != nil:
+			installs = append(installs, q.Key)
+			status.Current.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
+			updated[q.Key] = true
+		case updated[q.Key]:
+			status.Current.Version = "2"
+			status.Current.Built = 2
+			if wrongBuild {
+				status.Current.Built = 3
+			}
+		}
+		_ = json.NewEncoder(c).Encode(status)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			serve(c)
+		}
+	}()
+	run := func(args ...string) ([]updateResult, error) {
+		t.Helper()
+		var out bytes.Buffer
+		err := runUpdate(append([]string{"--dir", dir, "--json"}, args...), &out)
+		var rows []updateResult
+		if e := json.Unmarshal(out.Bytes(), &rows); e != nil {
+			t.Fatalf("results: %v, %s, %v", e, out.String(), err)
+		}
+		return rows, err
+	}
+	rows, err := run("--dry-run")
+	if err != nil || len(rows) != 1 || !rows[0].Local || !slices.Equal(rows[0].Running, []string{"active"}) {
+		t.Fatalf("dry run: %+v %v", rows, err)
+	}
+	if _, err := run(); err == nil {
+		t.Fatal("busy Node accepted")
+	}
+	mu.Lock()
+	if len(installs) != 0 || !slices.Equal(checks, []string{"aaaa11", "aaaa11"}) {
+		t.Errorf("checks %v, installs %v", checks, installs)
+	}
+	mu.Unlock()
+	if _, err := run("--node", "Away", "--wait", "3s"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	busy = false
+	clear(updated)
+	installs = nil
+	mu.Unlock()
+	if _, err := run("--all"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	wrongBuild = true
+	mu.Unlock()
+	if _, err := run(); err == nil {
+		t.Fatal("accepted the target version with a different build")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(installs, []string{"aaaa22", "aaaa11", "aaaa11"}) {
+		t.Fatalf("install order: %v", installs)
+	}
+	if _, err := updateTargets(nodes, []string{"aaaa"}, false); err == nil {
+		t.Fatal("ambiguous key accepted")
+	}
+}

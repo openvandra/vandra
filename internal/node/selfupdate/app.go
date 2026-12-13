@@ -67,7 +67,10 @@ func (u *Updater) installApp(ctx context.Context, f File, bundle string) error {
 	if err := sign.Verify(ctx, next, want); err != nil {
 		return fmt.Errorf("release app's signature: %w", err)
 	}
-	resume := u.ready(ctx)
+	resume, err := u.ready(ctx)
+	if err != nil {
+		return err
+	}
 	if err := swap(bundle, next, filepath.Join(dir, "old.app")); err != nil {
 		resume()
 		return err

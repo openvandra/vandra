@@ -32,6 +32,11 @@ var ErrUpdateReserved = errors.New("an update of this Node is under way")
 // Updates finds and installs releases of the Node, which clients see in
 // the "update" collection and drive with the "update.*" queries.
 type Updates interface {
+	// Owner inspection never triggers automatic updates. Applying a plan
+	// requires the exact signed release and never forces a restart.
+	InspectUpdate(context.Context, bool) (UpdateInfo, string, *apppb.PlannedUpdate, error)
+	ApplyUpdate(context.Context, *apppb.PlannedUpdate) (UpdateInfo, error)
+
 	// CheckUpdate starts looking for a release now.
 	CheckUpdate() UpdateInfo
 	// InstallUpdate starts installing the available release; ErrNoUpdate
