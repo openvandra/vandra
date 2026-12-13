@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/testwait"
 )
 
 // fakeLogin is a codex that prints what Codex's device login prints, with
@@ -24,6 +25,7 @@ func fakeLogin(t *testing.T, finish string) *Agent {
 func fakeLoginFor(t *testing.T, finish, minutes string) *Agent {
 	t.Helper()
 	dir := t.TempDir()
+	wait, _ := testwait.Shell(t, finish)
 	script := `#!/bin/sh
 [ "$1 $2" = "login --device-auth" ] || exit 2
 printf '\033[1mWelcome to Codex\033[0m [secret-banner]\n'
@@ -35,7 +37,7 @@ echo
 echo '2. Enter this one-time code (expires in ` + minutes + ` minutes)'
 echo '   ABCD-12345'
 echo 'debug token=sk-not-for-anyone'
-while [ ! -e "` + finish + `" ]; do sleep 0.05; done
+` + wait + `
 echo 'Successfully logged in'
 `
 	cmd := filepath.Join(dir, "codex")

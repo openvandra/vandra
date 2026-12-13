@@ -15,6 +15,7 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/testwait"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -56,20 +57,31 @@ func TestTimerWatchSurvivesRestartAndWakesOnce(t *testing.T) {
 	}
 }
 
-func TestWaitWatchReattachesToTheSameCommandAndExit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test command uses sh")
-	}
+// Stop the Node before sweeping so even a wait still starting at Fatal
+// has a holder we can kill and forget. A normal stop preserves waits.
+func waitFixture(t *testing.T, finish string, setup ...func(*App)) (*fixture, string, func() []int) {
+	t.Helper()
+	shell, groups := testwait.Shell(t, finish)
 	holds, err := os.MkdirTemp("", "vw")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(holds) })
-	f, _ := newMessagingFixture(t, func(a *App) { a.TerminalHolds = holds })
+	t.Cleanup(func() {
+		defer os.RemoveAll(holds)
+		a := &App{TerminalHolds: holds}
+		a.sweepWatchHolders(context.Background(), nil, nil, time.Now().Add(time.Second))
+	})
+	f, _ := newMessagingFixture(t, append(setup, func(a *App) { a.TerminalHolds = holds })...)
+	return f, shell, groups
+}
+
+func TestWaitWatchReattachesToTheSameCommandAndExit(t *testing.T) {
+	f, wait, _ := waitFixture(t, "released")
+	holds := f.app.TerminalHolds
 	cwd := f.session(sidA).Cwd
 	args, err := json.Marshal(map[string]any{
 		"name": "Held check", "attention": "Release the check", "hold": true,
-		"command": map[string]any{"mode": "wait", "first_output_s": 2, "shell": "printf 'before\n'; while [ ! -f released ]; do sleep 0.02; done; printf 'after\n' >&2; exit 7"},
+		"command": map[string]any{"mode": "wait", "first_output_s": 2, "shell": "printf 'before\n'; " + wait + "printf 'after\n' >&2; exit 7"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -295,27 +307,20 @@ func TestCancellingWatchStopsItsProcessGroupWithoutWaking(t *testing.T) {
 	}
 }
 
-func TestCommandWatchRunsWithAllWaitSlotsFull(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test command uses sh")
-	}
-	holds, err := os.MkdirTemp("", "vw")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(holds) })
-	f, _ := newMessagingFixture(t, func(a *App) { a.TerminalHolds = holds })
-	cwd := f.session(sidA).Cwd
-	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(cwd, "release-waits"), nil, 0o600) })
+func fillWaitSlots(t *testing.T) (*fixture, []int) {
+	f, wait, groups := waitFixture(t, "release-waits")
 	for i := range watchWaits {
 		f.must("session.watch", &apppb.WatchSession{
 			SessionId: sidA, Name: fmt.Sprintf("Wait %d", i),
 			Source: &apppb.WatchSession_Command{Command: &apppb.WatchCommand{
-				Mode: "wait", Shell: "while [ ! -e release-waits ]; do sleep 0.03; done",
+				Mode: "wait", Shell: wait,
 			}},
 		})
 	}
 	waitForWatch(t, f.ctx, func() bool {
+		if len(groups()) != watchWaits {
+			return false
+		}
 		for _, w := range f.session(sidA).Watches {
 			if _, err := os.Stat(f.app.watchSocket(w.Id)); err != nil || !w.Running {
 				return false
@@ -323,6 +328,11 @@ func TestCommandWatchRunsWithAllWaitSlotsFull(t *testing.T) {
 		}
 		return true
 	})
+	return f, groups()
+}
+
+func TestCommandWatchRunsWithAllWaitSlotsFull(t *testing.T) {
+	f, groups := fillWaitSlots(t)
 	f.must("session.watch", &apppb.WatchSession{
 		SessionId: sidB, Name: "Short check",
 		Source: &apppb.WatchSession_Command{Command: &apppb.WatchCommand{Argv: []string{"printf", "checked"}}},
@@ -331,22 +341,24 @@ func TestCommandWatchRunsWithAllWaitSlotsFull(t *testing.T) {
 	if s := f.session(sidA); len(s.Watches) != watchWaits || s.Turns != 0 {
 		t.Fatalf("the poll succeeded only after a wait ended: %v", s)
 	}
-	for _, w := range f.session(sidA).Watches {
+	waits := f.session(sidA).Watches
+	for _, w := range waits {
 		f.must("session.unwatch", &apppb.UnwatchSession{SessionId: sidA, Id: w.Id})
 	}
+	waitForWatch(t, f.ctx, func() bool {
+		for _, w := range waits {
+			if _, err := os.Stat(f.app.watchSocket(w.Id)); !os.IsNotExist(err) {
+				return false
+			}
+		}
+		return true
+	})
+	testwait.CheckGone(t, groups)
 }
 
 func TestCancellingFirstOutputRemovesWatchAndSecret(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test command uses sh")
-	}
-	holds, err := os.MkdirTemp("", "vw")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(holds) })
 	dir := t.TempDir()
-	f, _ := newMessagingFixture(t, func(a *App) { a.TerminalHolds, a.Secrets = holds, dir })
+	f, wait, _ := waitFixture(t, "release-wait", func(a *App) { a.Secrets = dir })
 	card := f.askSecret(map[string]string{"label": "Synthetic credential", "reason": "cancel test", "delivery": "ref"})
 	if err := f.giveSecret(keywire.Peer{Role: keywire.RoleMember}, card.Id, map[string]string{"value": secretPass}); err != nil {
 		t.Fatal(err)
@@ -357,7 +369,7 @@ func TestCancellingFirstOutputRemovesWatchAndSecret(t *testing.T) {
 		"name": "Wait for first output",
 		"command": map[string]any{
 			"mode": "wait", "first_output_s": 30,
-			"shell":      "touch watch-started; while [ ! -e release-wait ]; do sleep 0.03; done",
+			"shell":      "touch watch-started; " + wait,
 			"secret_env": map[string]string{"SYNTHETIC": ref},
 		},
 	})
@@ -365,7 +377,6 @@ func TestCancellingFirstOutputRemovesWatchAndSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd := f.session(sidA).Cwd
-	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(cwd, "release-wait"), nil, 0o600) })
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	done := make(chan error, 1)
