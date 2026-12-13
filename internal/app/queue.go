@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -14,11 +16,8 @@ const (
 	maxQueuedBytes = 256 << 10
 )
 
-// submit is the one way a message or command reaches a session: an idle
-// one starts it at once, ahead of a queue left waiting; otherwise it waits
-// in the queue, first with ahead. Its caller holds the session's
-// transaction, so the session cannot go idle in between. It reports
-// whether s changed, to be saved.
+// submit accepts a message or command under the session transaction.
+// A paused queue yields to new submissions unless a compaction is first.
 func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahead bool) (bool, error) {
 	if err := a.mayRun(tx, s, useOf(m)); err != nil {
 		return false, err
@@ -28,12 +27,18 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 		return false, err
 	}
 	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
+	if idle {
+		if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+			return false, err
+		}
+	}
+	start := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
 	// A message goes on in place of a failed turn's pending resume.
 	took := a.takeRetry(s, m)
-	if err := q.add(m, idle, ahead); err != nil {
+	if err := q.add(m, start, ahead); err != nil {
 		return false, err
 	}
-	if idle {
+	if start {
 		a.started(s)
 	}
 	return idle || took, nil
@@ -49,25 +54,23 @@ func (a *App) started(s *apppb.Session) {
 	a.touch(s.GetId())
 }
 
-// next starts the queue's first entry, once per turn that ended letting
-// it.
-func (a *App) next(tx state.Tx, s *apppb.Session) error {
-	q, err := loadQueue(tx, s.GetId())
-	if err != nil || len(q.index.GetOrder()) == 0 {
-		return err
+func (a *App) unqueueCmd(_ context.Context, c state.Call) error {
+	var m apppb.Unqueue
+	if proto.Unmarshal(c.Payload, &m) != nil {
+		return invalid("malformed payload")
 	}
-	m, err := q.entry(q.index.GetOrder()[0])
-	if err != nil {
-		return err
-	}
-	if err := q.start(m); err != nil {
-		return err
-	}
-	a.started(s)
-	return nil
+	return a.unqueueCall(c, &m)
 }
 
-func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
+func (a *App) unqueueCall(c state.Call, m *apppb.Unqueue) error {
+	var result apppb.UnqueueResult
+	if err := a.unqueue(c.Tx, m, &result); err != nil {
+		return err
+	}
+	return setCallResult(c, mustMarshal(&result))
+}
+
+func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -81,6 +84,16 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 		return err
 	}
 	if e == nil {
+		if m.GetRun() && m.GetId() > 0 {
+			started, err := q.startedCompact(s, m.GetId())
+			if err != nil {
+				return err
+			}
+			if started {
+				result.AlreadyStarted = true
+				return nil
+			}
+		}
 		return &state.Rejection{Code: "not_found", Message: "no such queued message"}
 	}
 	if !m.GetRun() {
@@ -90,16 +103,52 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 		}
 		return q.remove(e)
 	}
-	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-		if a.steerable(s, e) {
+	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
+	head, err := q.head()
+	if err != nil {
+		return err
+	}
+	first := head.GetCommand().GetCompact() != nil
+	if first && e.Id != head.Id {
+		if idle {
+			if err := a.startEntry(q, s, head, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+				return err
+			}
+			if err := saveSession(tx, s); err != nil {
+				return err
+			}
+		}
+		result.Deferred = true
+	} else if !idle {
+		if first {
+			return nil
+		}
+		active, err := openCompaction(tx, s, q)
+		if err != nil {
+			return err
+		}
+		if active == nil && a.steerable(s, e) {
 			return a.steer(q, s, e)
 		}
-		// What cannot go into the turn goes next after it.
-		q.unlink(e)
-		q.index.Order = slices.Insert(q.index.Order, 0, e.GetId())
-		q.index.Bytes += queuedBytes(e)
-		return q.save()
+		result.Deferred = active != nil
+	} else {
+		return a.runQueuedEntry(q, s, e)
 	}
+	// Move only the requested entry, retaining every other relative position.
+	at := 0
+	if first && !idle {
+		at = 1
+	}
+	if result.Deferred {
+		result.Position = uint32(at + 1)
+	}
+	i := slices.Index(q.index.Order, e.Id)
+	copy(q.index.Order[at+1:i+1], q.index.Order[at:i])
+	q.index.Order[at] = e.Id
+	return q.save()
+}
+
+func (a *App) runQueuedEntry(q *sessionQueue, s *apppb.Session, e *apppb.QueuedMessage) error {
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 	}
@@ -108,9 +157,8 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 			return err
 		}
 	}
-	if err := q.start(e); err != nil {
+	if err := a.startEntry(q, s, e, apppb.StartReason_START_REASON_RUN); err != nil {
 		return err
 	}
-	a.started(s)
-	return saveSession(tx, s)
+	return saveSession(q.tx, s)
 }

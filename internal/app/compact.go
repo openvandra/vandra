@@ -69,6 +69,12 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	dirty := wroteIn(s) || s.GetUnlisted()
 	s.Unlisted = false
 	result := &apppb.CompactResult{State: "started"}
+	if s.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+		if err := a.advance(tx, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+			return nil, err
+		}
+		dirty = dirty || s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING
+	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		q, err := loadQueue(tx, s.GetId())
 		if err != nil {

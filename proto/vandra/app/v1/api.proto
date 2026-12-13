@@ -49,7 +49,8 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "A session's turns, in collection turns/<session>, by turn number as 16 "
-      "hex digits."
+      "hex digits. start_reason identifies the scheduling decision, independent "
+      "of the sender. Older turns default to START_REASON_UNKNOWN."
   };
 
   option (surface) = {
@@ -867,7 +868,8 @@ service Vandra {
       description:
         "Sends a message to a session: it runs as the session's next turn, "
         "waits in its queue while a turn runs, or with steer is given to the "
-        "running turn. It answers nothing: what the session says is read "
+        "running turn. A head or running compaction takes precedence even "
+        "over steering. It answers nothing: what the session says is read "
         "with session.follow, until \"idle\" waiting for the turn to end."
     };
   }
@@ -1072,11 +1074,16 @@ service Vandra {
         "asked, so stop one only when the user asked you to. Returns its "
         "previous status."
       token_description:
-        "Cancels only the running turn. Use process_stop to end the agent process."
+        "Cancels only the running turn. Use process_stop to end the agent process. "
+        "A head compaction runs first and leaves messages paused. "
+        "turn.started and turn.ended report start_reason (JSON startReason): "
+        "START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, "
+        "START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, "
+        "START_REASON_IDLE_COMPACT or START_REASON_WOKEN."
     };
   }
 
-  rpc QueueRemove(.vandra.app.v1.Unqueue) returns (.google.protobuf.Empty) {
+  rpc QueueRemove(.vandra.app.v1.Unqueue) returns (.vandra.app.v1.UnqueueResult) {
     option (method) = {
       name: "queue.remove"
       kind: METHOD_KIND_COMMAND
@@ -1087,8 +1094,10 @@ service Vandra {
       level: SHARE_LEVEL_MESSAGE
       description:
         "Takes a message waiting in a session's queue back out, or with run "
-        "sends it now, into the running turn or as a new one; answers "
-        "nothing."
+        "requests immediate delivery. A head or active compaction takes precedence: "
+        "deferred=true means it did not run, position counts waiting entries "
+        "from 1. Running the head compaction itself starts it when idle. "
+        "alreadyStarted=true identifies a compaction already selected."
     };
   }
 

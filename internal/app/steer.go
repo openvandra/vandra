@@ -172,7 +172,9 @@ func (q *sessionQueue) restore(back []*apppb.QueuedMessage) error {
 		ids = append(ids, m.GetId())
 		q.index.Bytes += int64(len(m.GetText()))
 	}
-	q.index.Order = append(ids, q.index.GetOrder()...)
+	if err := q.insertFirst(ids...); err != nil {
+		return err
+	}
 	return q.save()
 }
 

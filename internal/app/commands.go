@@ -43,7 +43,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"project.refreshHistory":   handler(a.refreshHistory),
 		"session.update":           peerHandler(a.updateSessionCmd),
 		"router.save":              peerHandler(a.saveRouter),
-		"queue.remove":             handler(a.unqueue),
+		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               handler(a.editQueued),
 		"queue.reorder":            handler(a.reorderQueue),
 		"session.archive":          a.archiveCmd,
@@ -557,13 +557,19 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		if err != nil {
 			return err
 		}
-		if err := a.steer(q, s, queued); err != nil {
+		blocked, err := q.compactFirst(s)
+		if err != nil {
 			return err
 		}
-		if err := userMessage(tx, s, true); err != nil {
-			return err
+		if !blocked {
+			if err := a.steer(q, s, queued); err != nil {
+				return err
+			}
+			if err := userMessage(tx, s, true); err != nil {
+				return err
+			}
+			return saveIf(tx, s, dirty)
 		}
-		return saveIf(tx, s, dirty)
 	}
 	changed, err := a.submit(tx, s, queued, m.GetSteer())
 	if err != nil {
@@ -593,6 +599,14 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 	}
 	if err := a.endTurn(tx, s); err != nil {
 		return err
+	}
+	if s.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+		if err := unsteerAll(tx, s.GetId()); err != nil {
+			return err
+		}
+		if err := a.advance(tx, s, apppb.StartReason_START_REASON_CANCEL_COMPACT); err != nil {
+			return err
+		}
 	}
 	return saveSession(tx, s)
 }

@@ -139,6 +139,7 @@ message TurnStarted {
   bool woken = 2;
   // messages are the URIs of the messages it carries.
   repeated string messages = 3;
+  StartReason start_reason = 4;
 }
 
 enum TurnEnd {
@@ -165,6 +166,7 @@ message TurnEnded {
   int64 retry_at_ms = 7;
   // continues: another turn follows at once, from the session's queue.
   bool continues = 8;
+  StartReason start_reason = 9;
 }
 
 enum RequestKind {

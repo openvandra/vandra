@@ -229,8 +229,9 @@ func (a *App) step(ctx context.Context, id string) error {
 			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
-				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
+				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
 			if compact {
+				start.record.CompactQueueId = q.GetId()
 				data, ok, err := tx.Get(usage, pastID(s.GetAgent(), s.GetNative()))
 				if err != nil {
 					return err
@@ -419,6 +420,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			return err
 		}
 		agentID = s.GetAgent()
+		cancelling := s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING
+		paused := pausesQueue(t.record.GetStartReason())
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
@@ -437,7 +440,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// its asks; it is the user's to stop. One stopped at a plan limit
 		// goes on once it resets only if the user asks.
 		carried := t.record.GetMessages()
-		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
+		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !paused && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
 		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED {
@@ -460,12 +463,17 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if err := unsteerAll(tx, id); err != nil {
 			return err
 		}
-		// Only a turn that completed goes on with the queue: one cancelled
-		// or failed leaves the user to say what next. A Node shutting down
-		// starts nothing.
-		if status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
-			if err := a.next(tx, s); err != nil {
-				return err
+		// Cancellation may commit after the agent returned success.
+		if ctx.Err() == nil && !a.stopPending(id) {
+			switch {
+			case cancelling && (status == apppb.TurnStatus_TURN_STATUS_COMPLETED || status == apppb.TurnStatus_TURN_STATUS_CANCELLED):
+				if err := a.advance(tx, s, apppb.StartReason_START_REASON_CANCEL_COMPACT); err != nil {
+					return err
+				}
+			case !paused && status == apppb.TurnStatus_TURN_STATUS_COMPLETED:
+				if err := a.advance(tx, s, apppb.StartReason_START_REASON_QUEUE); err != nil {
+					return err
+				}
 			}
 		}
 		if err := a.turnEnded(tx, s, t.record); err != nil {

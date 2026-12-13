@@ -1320,7 +1320,8 @@ type TurnStarted struct {
 	// woken: the agent began it on its own.
 	Woken bool `protobuf:"varint,2,opt,name=woken,proto3" json:"woken,omitempty"`
 	// messages are the URIs of the messages it carries.
-	Messages      []string `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
+	Messages      []string    `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
+	StartReason   StartReason `protobuf:"varint,4,opt,name=start_reason,json=startReason,proto3,enum=vandra.app.v1.StartReason" json:"start_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1376,6 +1377,13 @@ func (x *TurnStarted) GetMessages() []string {
 	return nil
 }
 
+func (x *TurnStarted) GetStartReason() StartReason {
+	if x != nil {
+		return x.StartReason
+	}
+	return StartReason_START_REASON_UNKNOWN
+}
+
 type TurnEnded struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Turn    string                 `protobuf:"bytes,1,opt,name=turn,proto3" json:"turn,omitempty"`
@@ -1389,7 +1397,8 @@ type TurnEnded struct {
 	// retry_at_ms is when the Node resumes it, for a failure it retries.
 	RetryAtMs int64 `protobuf:"varint,7,opt,name=retry_at_ms,json=retryAtMs,proto3" json:"retry_at_ms,omitempty"`
 	// continues: another turn follows at once, from the session's queue.
-	Continues     bool `protobuf:"varint,8,opt,name=continues,proto3" json:"continues,omitempty"`
+	Continues     bool        `protobuf:"varint,8,opt,name=continues,proto3" json:"continues,omitempty"`
+	StartReason   StartReason `protobuf:"varint,9,opt,name=start_reason,json=startReason,proto3,enum=vandra.app.v1.StartReason" json:"start_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1478,6 +1487,13 @@ func (x *TurnEnded) GetContinues() bool {
 		return x.Continues
 	}
 	return false
+}
+
+func (x *TurnEnded) GetStartReason() StartReason {
+	if x != nil {
+		return x.StartReason
+	}
+	return StartReason_START_REASON_UNKNOWN
 }
 
 type RequestOpened struct {
@@ -2145,11 +2161,12 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\x0e_before_tokens\">\n" +
 	"\x0eSessionUpdated\x12\x16\n" +
 	"\x06fields\x18\x01 \x03(\tR\x06fields\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"S\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\"\x92\x01\n" +
 	"\vTurnStarted\x12\x12\n" +
 	"\x04turn\x18\x01 \x01(\tR\x04turn\x12\x14\n" +
 	"\x05woken\x18\x02 \x01(\bR\x05woken\x12\x1a\n" +
-	"\bmessages\x18\x03 \x03(\tR\bmessages\"\x8b\x02\n" +
+	"\bmessages\x18\x03 \x03(\tR\bmessages\x12=\n" +
+	"\fstart_reason\x18\x04 \x01(\x0e2\x1a.vandra.app.v1.StartReasonR\vstartReason\"\xca\x02\n" +
 	"\tTurnEnded\x12\x12\n" +
 	"\x04turn\x18\x01 \x01(\tR\x04turn\x120\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x16.vandra.app.v1.TurnEndR\aoutcome\x12\x14\n" +
@@ -2159,7 +2176,8 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\fresets_at_ms\x18\x06 \x01(\x03R\n" +
 	"resetsAtMs\x12\x1e\n" +
 	"\vretry_at_ms\x18\a \x01(\x03R\tretryAtMs\x12\x1c\n" +
-	"\tcontinues\x18\b \x01(\bR\tcontinues\"o\n" +
+	"\tcontinues\x18\b \x01(\bR\tcontinues\x12=\n" +
+	"\fstart_reason\x18\t \x01(\x0e2\x1a.vandra.app.v1.StartReasonR\vstartReason\"o\n" +
 	"\rRequestOpened\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\tR\arequest\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.vandra.app.v1.RequestKindR\x04kind\x12\x14\n" +
@@ -2264,11 +2282,12 @@ var file_vandra_app_v1_events_proto_goTypes = []any{
 	(*DeviceRenamed)(nil),     // 24: vandra.app.v1.DeviceRenamed
 	(*AgentUpdated)(nil),      // 25: vandra.app.v1.AgentUpdated
 	(*NodeUpdated)(nil),       // 26: vandra.app.v1.NodeUpdated
-	(*TurnUsage)(nil),         // 27: vandra.app.v1.TurnUsage
-	(MessageKind)(0),          // 28: vandra.app.v1.MessageKind
-	(MessageStatus)(0),        // 29: vandra.app.v1.MessageStatus
-	(AgentPhase)(0),           // 30: vandra.app.v1.AgentPhase
-	(AgentState)(0),           // 31: vandra.app.v1.AgentState
+	(StartReason)(0),          // 27: vandra.app.v1.StartReason
+	(*TurnUsage)(nil),         // 28: vandra.app.v1.TurnUsage
+	(MessageKind)(0),          // 29: vandra.app.v1.MessageKind
+	(MessageStatus)(0),        // 30: vandra.app.v1.MessageStatus
+	(AgentPhase)(0),           // 31: vandra.app.v1.AgentPhase
+	(AgentState)(0),           // 32: vandra.app.v1.AgentState
 }
 var file_vandra_app_v1_events_proto_depIdxs = []int32{
 	6,  // 0: vandra.app.v1.Event.actor:type_name -> vandra.app.v1.EventActor
@@ -2292,22 +2311,24 @@ var file_vandra_app_v1_events_proto_depIdxs = []int32{
 	25, // 18: vandra.app.v1.Event.agent_updated:type_name -> vandra.app.v1.AgentUpdated
 	26, // 19: vandra.app.v1.Event.node_updated:type_name -> vandra.app.v1.NodeUpdated
 	11, // 20: vandra.app.v1.Event.watch_attention:type_name -> vandra.app.v1.WatchAttention
-	0,  // 21: vandra.app.v1.TurnEnded.outcome:type_name -> vandra.app.v1.TurnEnd
-	27, // 22: vandra.app.v1.TurnEnded.usage:type_name -> vandra.app.v1.TurnUsage
-	1,  // 23: vandra.app.v1.RequestOpened.kind:type_name -> vandra.app.v1.RequestKind
-	2,  // 24: vandra.app.v1.RequestClosed.outcome:type_name -> vandra.app.v1.RequestOutcome
-	28, // 25: vandra.app.v1.MessageReceived.kind:type_name -> vandra.app.v1.MessageKind
-	29, // 26: vandra.app.v1.MessageSettled.status:type_name -> vandra.app.v1.MessageStatus
-	28, // 27: vandra.app.v1.MessageSettled.kind:type_name -> vandra.app.v1.MessageKind
-	3,  // 28: vandra.app.v1.AgentUpdated.kind:type_name -> vandra.app.v1.AgentUpdateKind
-	30, // 29: vandra.app.v1.AgentUpdated.phase:type_name -> vandra.app.v1.AgentPhase
-	31, // 30: vandra.app.v1.AgentUpdated.state:type_name -> vandra.app.v1.AgentState
-	4,  // 31: vandra.app.v1.NodeUpdated.kind:type_name -> vandra.app.v1.NodeUpdateKind
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	27, // 21: vandra.app.v1.TurnStarted.start_reason:type_name -> vandra.app.v1.StartReason
+	0,  // 22: vandra.app.v1.TurnEnded.outcome:type_name -> vandra.app.v1.TurnEnd
+	28, // 23: vandra.app.v1.TurnEnded.usage:type_name -> vandra.app.v1.TurnUsage
+	27, // 24: vandra.app.v1.TurnEnded.start_reason:type_name -> vandra.app.v1.StartReason
+	1,  // 25: vandra.app.v1.RequestOpened.kind:type_name -> vandra.app.v1.RequestKind
+	2,  // 26: vandra.app.v1.RequestClosed.outcome:type_name -> vandra.app.v1.RequestOutcome
+	29, // 27: vandra.app.v1.MessageReceived.kind:type_name -> vandra.app.v1.MessageKind
+	30, // 28: vandra.app.v1.MessageSettled.status:type_name -> vandra.app.v1.MessageStatus
+	29, // 29: vandra.app.v1.MessageSettled.kind:type_name -> vandra.app.v1.MessageKind
+	3,  // 30: vandra.app.v1.AgentUpdated.kind:type_name -> vandra.app.v1.AgentUpdateKind
+	31, // 31: vandra.app.v1.AgentUpdated.phase:type_name -> vandra.app.v1.AgentPhase
+	32, // 32: vandra.app.v1.AgentUpdated.state:type_name -> vandra.app.v1.AgentState
+	4,  // 33: vandra.app.v1.NodeUpdated.kind:type_name -> vandra.app.v1.NodeUpdateKind
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_events_proto_init() }
