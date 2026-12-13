@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"cmp"
 	"math"
 	"os"
 	"path/filepath"
@@ -106,16 +105,9 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 		if err != nil {
 			return nil, false, err
 		}
-		// The window of the model picked, as the Exit lists it before any
-		// turn, else as an answer said: the agent compacts within it from
-		// the start. Unknown, the agent is told nothing.
-		window := a.bridgeWindow(p.GetId(), s.GetModel())
-		if p.GetExitId() != "" {
-			n, err := exitWindow(tx, p, s.GetModel())
-			if err != nil {
-				return nil, false, err
-			}
-			window = cmp.Or(n, window)
+		window, err := a.providerWindow(tx, p, s.GetModel())
+		if err != nil {
+			return nil, false, err
 		}
 		// To the agent, a bridge is an endpoint on this Node.
 		return &Provider{ID: p.GetId(), Name: p.GetName(), Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Dialect: d, BaseURL: base, SecretFile: key,
@@ -475,3 +467,17 @@ func modelRune(r rune) bool {
 }
 
 func printable(s string) bool { return !strings.ContainsFunc(s, unicode.IsControl) }
+
+// providerWindow is the same limit for listing and for auto-compaction.
+// An Exit's advertised window takes precedence over an earlier answer.
+func (a *App) providerWindow(tx state.Tx, p *apppb.Provider, model string) (int64, error) {
+	if p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		return 0, nil
+	}
+	if p.GetExitId() != "" {
+		if n, err := exitWindow(tx, p, model); err != nil || n > 0 {
+			return n, err
+		}
+	}
+	return a.bridgeWindow(p.GetId(), model), nil
+}

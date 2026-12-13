@@ -388,7 +388,7 @@ func TestAPluginHasOnlyWhatItDeclares(t *testing.T) {
 	if !p.Declares(reflect.TypeFor[app.Accounted]()) {
 		t.Fatal("its account not declared")
 	}
-	for _, c := range []reflect.Type{reflect.TypeFor[app.Steerer](), reflect.TypeFor[app.Compactor](), reflect.TypeFor[app.Metered](), reflect.TypeFor[app.Resumable]()} {
+	for _, c := range []reflect.Type{reflect.TypeFor[app.Steerer](), reflect.TypeFor[app.Compactor](), reflect.TypeFor[app.Metered](), reflect.TypeFor[app.ContextWindowResolver](), reflect.TypeFor[app.Resumable]()} {
 		if p.Declares(c) {
 			t.Fatalf("%v declared", c)
 		}

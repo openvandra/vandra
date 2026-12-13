@@ -123,6 +123,9 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			case done && err != nil && grace != nil:
 				return ctx.Err()
 			case done:
+				if err == nil && !t.stopped.Load() {
+					a.learnWindow(s, t, f)
+				}
 				return err
 			}
 		case <-tick.C:
@@ -157,6 +160,7 @@ type turn struct {
 	out    app.Output
 	mode   string         // the permission mode the turn starts in
 	native string         // Claude Code's id for the session
+	model  string         // model of the latest main assistant message
 	msg    string         // id of the message being streamed
 	frames map[string]int // finished blocks seen per message id
 	block  *partial
@@ -220,6 +224,7 @@ func (t *turn) handle(f frame) (bool, error) {
 	case "result":
 		if t.owed > 0 {
 			t.owed--
+			t.model = ""
 			return false, nil
 		}
 		if t.stopped.Load() {
@@ -384,6 +389,9 @@ func (t *turn) finished(f frame) error {
 	}
 	if json.Unmarshal(f.Message, &msg) != nil || msg.ID == "" || f.UUID == "" {
 		return nil
+	}
+	if msg.Model != "" && msg.Model != synthetic {
+		t.model = msg.Model
 	}
 	first := t.frames[msg.ID]
 	t.frames[msg.ID] += len(msg.Content)

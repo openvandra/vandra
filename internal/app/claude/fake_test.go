@@ -380,6 +380,13 @@ func (f *fake) turn(userUUID, prompt string) {
 		return
 	}
 	switch prompt {
+	case "window-small", "window-large":
+		n := 128_000
+		if prompt == "window-large" {
+			n = 1_000_000
+		}
+		f.write(map[string]any{"type": "assistant", "uuid": newID(), "session_id": f.session, "message": map[string]any{"id": msg, "model": "fake-model"}})
+		f.write(map[string]any{"type": "result", "subtype": "success", "session_id": f.session, "modelUsage": map[string]any{"fake-model": map[string]any{"contextWindow": n}}})
 	case "flaky":
 		// Retries a request, then compacts, before the request goes through.
 		f.write(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500,

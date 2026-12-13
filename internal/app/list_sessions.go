@@ -70,18 +70,40 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			break
 		}
 	}
+	batches := map[string]*windowBatch{}
+	for _, c := range all[:min(len(all), limit)] {
+		if c.native == "" {
+			continue
+		}
+		row, ok, err := l.a.srv.Get(ctx, usage, pastID(c.s.GetAgent(), c.native))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		u := addContext(c.s, row.Data, c.compacted)
+		if u == nil {
+			continue
+		}
+		agent := c.s.GetAgent()
+		w, ok := as[ContextWindowResolver](l.a.agent(agent))
+		if !ok {
+			continue
+		}
+		if batches[agent] == nil {
+			batches[agent] = &windowBatch{agent: w}
+		}
+		batches[agent].add(c.s, u)
+	}
+	for _, b := range batches {
+		if err := b.resolve(ctx, l.a); err != nil {
+			return nil, err
+		}
+	}
 	out := &apppb.ListedSessions{}
 	size := 0
 	for _, c := range all {
-		if c.native != "" && len(out.Sessions) < limit {
-			row, ok, err := l.a.srv.Get(ctx, usage, pastID(c.s.GetAgent(), c.native))
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				addContext(c.s, row.Data, c.compacted)
-			}
-		}
 		// Each entry costs its size plus a tag and a length prefix.
 		n := proto.Size(c.s) + 4
 		if len(out.Sessions) == limit || size+n > state.DefaultLimits().MaxQueryResult-16 {
@@ -94,16 +116,21 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	return proto.Marshal(out)
 }
 
-func addContext(s *apppb.ListedSession, data []byte, compacted int64) {
+func addContext(s *apppb.ListedSession, data []byte, compacted int64) *apppb.SessionUsage {
 	u := currentContext(data, compacted)
 	if u == nil {
-		return
+		return nil
 	}
 	s.ContextTokens = proto.Int64(u.GetContext())
 	if u.GetWindow() > 0 && !u.GetEstimatedWindow() {
-		s.ContextWindow = proto.Int64(u.GetWindow())
-		s.ContextPercent = proto.Float64(100 * float64(u.GetContext()) / float64(u.GetWindow()))
+		setWindow(s, u.GetWindow())
 	}
+	return u
+}
+
+func setWindow(s *apppb.ListedSession, n int64) {
+	s.ContextWindow = proto.Int64(n)
+	s.ContextPercent = proto.Float64(100 * float64(s.GetContextTokens()) / float64(n))
 }
 
 // The ledger can lag the turn. A subagent updating the total does not

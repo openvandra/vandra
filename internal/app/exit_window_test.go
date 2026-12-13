@@ -49,6 +49,10 @@ func TestExitListsItsModelsWindowsForBorrowersToCompactWithin(t *testing.T) {
 	if n := window("synthetic-model"); n != engineWindow {
 		t.Fatalf("picked model's window %d", n)
 	}
+	asking.app.learnBridgeWindow(p.Id, "synthetic-model", engineWindow/2)
+	if n := window("synthetic-model"); n != engineWindow {
+		t.Fatalf("earlier bridge answer overrode the Exit listing: %d", n)
+	}
 	if n := window("claude-x"); n != 0 {
 		t.Fatalf("a model never answered was given window %d", n)
 	}
