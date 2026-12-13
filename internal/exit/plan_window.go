@@ -1,7 +1,9 @@
 package exit
 
 import (
-	"fmt"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
 
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -9,7 +11,7 @@ import (
 // PlanWindow keeps only known plan keys and local display text. Native
 // labels, group names, arbitrary identifiers and unknown wire fields can
 // contain private account metadata.
-func PlanWindow(w *apppb.LimitWindow, index int) *apppb.LimitWindow {
+func PlanWindow(w *apppb.LimitWindow) *apppb.LimitWindow {
 	id, label := w.Id, ""
 	switch id {
 	case "five_hour":
@@ -24,7 +26,13 @@ func PlanWindow(w *apppb.LimitWindow, index int) *apppb.LimitWindow {
 		label = "Weekly · included overage"
 	case "codex:primary", "codex:secondary":
 	default:
-		id = fmt.Sprintf("window-%d", index+1)
+		// An MCP reader also sanitizes listings from older hosts. Preserve
+		// a previously sanitized key across both boundaries.
+		suffix, ok := strings.CutPrefix(id, "window-")
+		if !ok || len(suffix) != 24 || strings.Trim(suffix, "0123456789abcdef") != "" {
+			sum := sha256.Sum256([]byte(id))
+			id = "window-" + hex.EncodeToString(sum[:12])
+		}
 	}
 	if label == "" {
 		switch w.Kind {

@@ -128,7 +128,7 @@ func TestLimitsListLocalAndLendingPolicy(t *testing.T) {
 	f.must("provider.save", &apppb.SaveProvider{Id: account, Name: "Synthetic", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: tokenSecret, Local: true})
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		for _, p := range []*Provider{nil, {ID: account, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}} {
-			if err := observeLimits(tx, "claude", p, []*apppb.LimitWindow{syntheticWindow("five_hour", "claude")}); err != nil {
+			if err := observeLimits(tx, "claude", p, []*apppb.LimitWindow{syntheticWindow("codex_spark:primary", "claude")}); err != nil {
 				return err
 			}
 		}
@@ -143,7 +143,7 @@ func TestLimitsListLocalAndLendingPolicy(t *testing.T) {
 			t.Fatalf("%s: %v", id, row)
 		}
 	}
-	if plans := f.app.ExitPolicy(f.ctx)[0].Plans; len(plans) != 2 {
+	if plans := f.app.ExitPolicy(f.ctx)[0].Plans; len(plans) != 2 || plans[0].Windows[0].Id != "codex_spark:primary" {
 		t.Fatalf("policy: %v", plans)
 	}
 	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "claude", Off: proto.Bool(true)})

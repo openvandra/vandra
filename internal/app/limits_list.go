@@ -144,7 +144,7 @@ func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.Li
 			}
 			for _, w := range row.Windows {
 				if w.Agent == p.Engine {
-					addListedWindow(plan, exit.PlanWindow(w, len(plan.Windows)), now)
+					addListedWindow(plan, exit.PlanWindow(w), now)
 				}
 			}
 		}

@@ -17,8 +17,8 @@ import (
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
-// Allow eight sanitized windows for each lent provider and own sign-in.
-const maxExitControlLine = 128 << 10
+// Up to 34 plans with eight windows and JSON-escaped 128-byte keys.
+const maxExitControlLine = 320 << 10
 
 func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, policy func([]exit.LendingPolicy) error, endpointsChanged func()) {
 	busy := make(chan struct{}, maxControlConns)

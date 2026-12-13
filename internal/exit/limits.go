@@ -41,7 +41,7 @@ func (h Server) lentLimits(ctx context.Context, out *apppb.Engines) []*apppb.Pro
 		kept := &apppb.ProviderLimits{Provider: row.GetProvider()}
 		for _, w := range row.GetWindows() {
 			if slices.Contains(agents[row.GetProvider()], w.GetAgent()) && (w.GetResetsAtMs() == 0 || w.GetResetsAtMs() > now) {
-				kept.Windows = append(kept.Windows, PlanWindow(w, len(kept.Windows)))
+				kept.Windows = append(kept.Windows, PlanWindow(w))
 			}
 		}
 		if len(kept.Windows) > 0 {

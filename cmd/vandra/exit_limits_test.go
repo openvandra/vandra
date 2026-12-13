@@ -107,10 +107,10 @@ func TestHostedExitUsesLatestObservationPerWindow(t *testing.T) {
 	window := func(key string, at int64) *apppb.LimitWindow {
 		return &apppb.LimitWindow{Id: key, Label: "Synthetic", Kind: apppb.LimitKind_LIMIT_KIND_OTHER, Agent: "claude", ObservedAtMs: at}
 	}
-	if err := db.SavePlan(&apppb.ProviderLimits{Provider: id, Windows: []*apppb.LimitWindow{window("five_hour", 20), window("seven_day", 10)}}); err != nil {
+	if err := db.SavePlan(&apppb.ProviderLimits{Provider: id, Windows: []*apppb.LimitWindow{window("codex_spark:primary", 20), window("seven_day", 10)}}); err != nil {
 		t.Fatal(err)
 	}
-	policy := exit.LendingPolicy{Agent: "claude", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{{Provider: id, Windows: []*apppb.LimitWindow{window("five_hour", 10), window("seven_day", 30)}}}}
+	policy := exit.LendingPolicy{Agent: "claude", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{{Provider: id, Windows: []*apppb.LimitWindow{window("codex_spark:primary", 10), window("seven_day", 30)}}}}
 	if err := e.setPolicy([]exit.LendingPolicy{policy}); err != nil {
 		t.Fatal(err)
 	}

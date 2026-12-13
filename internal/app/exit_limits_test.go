@@ -66,3 +66,25 @@ func TestExitListsOnlyTheLentAgentsLimits(t *testing.T) {
 		t.Fatalf("lent limits: %v", got)
 	}
 }
+
+func TestExitOpaqueWindowKeysSurviveReordering(t *testing.T) {
+	host := exitHost(t)
+	kp, share, _ := host.redeem(t)
+	cl := host.client(t, kp, share)
+	read := func(first, second string) []*apppb.LimitWindow {
+		t.Helper()
+		limitsMust(t, host.srv.Update(host.ctx, func(tx state.Tx) error {
+			return observeLimits(tx, "gate", nil, []*apppb.LimitWindow{syntheticWindow(first, "gate"), syntheticWindow(second, "gate")})
+		}))
+		b, err := cl.Query(host.ctx, enginesQuery, nil)
+		limitsMust(t, err)
+		var out apppb.Engines
+		limitsMust(t, proto.Unmarshal(b, &out))
+		return out.Limits[0].Windows
+	}
+	const a, b = "codex_spark:primary", "codex_spark:secondary"
+	x, y := read(a, b), read(b, a)
+	if x[0].Id == a || x[0].Id == x[1].Id || x[0].Id != y[1].Id || x[1].Id != y[0].Id {
+		t.Fatalf("unstable keys: %v %v", x, y)
+	}
+}
