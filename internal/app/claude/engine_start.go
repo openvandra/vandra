@@ -260,7 +260,7 @@ func (a *Agent) sweepEngine(root string) {
 	}
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "vandra-bridge-") || strings.HasPrefix(e.Name(), "vandra-prime-") {
+		if strings.HasPrefix(e.Name(), "vandra-bridge-") || strings.HasPrefix(e.Name(), "vandra-prime-") || strings.HasPrefix(e.Name(), probePrefix) {
 			_ = os.RemoveAll(filepath.Join(root, e.Name()))
 		}
 	}

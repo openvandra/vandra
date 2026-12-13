@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -84,7 +86,16 @@ func TestExitProbeOverridesTelemetry(t *testing.T) {
 	h := newHarness(t)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	t.Setenv("SYNTHETIC_PROBE_QUIET", "1")
+	h.agent.Engine = filepath.Join(t.TempDir(), "engine")
+	stale := filepath.Join(h.agent.Engine, "vandra-claude-models-old")
+	if err := os.MkdirAll(stale, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(h.agent.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SYNTHETIC_PROBE_ROOT", root)
 	for _, entry := range exitQuiet {
 		k, _, _ := strings.Cut(entry, "=")
 		t.Setenv(k, "conflict")
@@ -92,5 +103,8 @@ func TestExitProbeOverridesTelemetry(t *testing.T) {
 	h.agent.EngineOnly = true
 	if _, err := h.agent.Models(ctx(t)); err != nil {
 		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("probe scratch retained: %v, %v", entries, err)
 	}
 }

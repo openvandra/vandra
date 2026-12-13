@@ -77,8 +77,12 @@ type fake struct {
 }
 
 func fakeClaude() {
-	if os.Getenv("SYNTHETIC_PROBE_QUIET") != "" {
+	if root := os.Getenv("SYNTHETIC_PROBE_ROOT"); root != "" {
 		checkQuietChild()
+		cwd, err := os.Getwd()
+		if err != nil || filepath.Dir(cwd) != root {
+			os.Exit(23)
+		}
 	}
 	trace := func(event string) {
 		if path := os.Getenv("VANDRA_FAKE_ACCOUNT_TRACE"); path != "" {

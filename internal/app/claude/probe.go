@@ -12,6 +12,22 @@ import (
 )
 
 const probeTTL = time.Minute
+const probePrefix = "vandra-claude-models-"
+
+func (a *Agent) probeDir() (string, error) {
+	if !a.EngineOnly {
+		return os.MkdirTemp("", probePrefix)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	root, err := engineRoot(a.Engine)
+	if err != nil {
+		return "", err
+	}
+	// A probe may precede the first run. Sweep before creating its live directory.
+	a.sweepEngine(root)
+	return os.MkdirTemp(root, probePrefix)
+}
 
 type probeResult struct {
 	models    []*apppb.Model
@@ -32,7 +48,7 @@ func (a *Agent) probe(ctx context.Context) (*probeResult, error) {
 	if a.probed != nil && time.Now().Before(a.probed.until) && a.probed.installed == installed {
 		return a.probed, nil
 	}
-	dir, err := os.MkdirTemp("", "vandra-claude-models-")
+	dir, err := a.probeDir()
 	if err != nil {
 		return nil, err
 	}
