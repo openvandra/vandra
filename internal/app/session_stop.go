@@ -27,7 +27,8 @@ type Stopping interface {
 
 // stopAsk is what a session's process is asked to do: start, or stop.
 type stopAsk struct {
-	start bool
+	start    bool
+	idleOnly bool
 }
 
 func (a *App) stopProcess(ctx context.Context, c state.Call) error {
@@ -40,7 +41,9 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 	if err != nil {
 		return err
 	}
-	if _, token := tokenFrom(ctx, c.Peer); token {
+	_, token := tokenFrom(ctx, c.Peer)
+	ask := stopAsk{idleOnly: token && !m.GetForce()}
+	if token {
 		queued, pending, err := a.processWork(tx.Get, s.GetId())
 		if err != nil {
 			return err
@@ -52,10 +55,10 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 			return &state.Rejection{Code: "queued", Message: "the session has queued messages"}
 		case s.GetRetry() != nil:
 			return &state.Rejection{Code: "retry", Message: "the session has a pending retry"}
-		case !m.GetForce() && (len(s.GetBackground()) > 0 || anyRunning(s.GetSubagents())):
-			return &state.Rejection{Code: "background", Message: "the session has background tasks or running subagents; force would end them"}
-		case s.GetState() != apppb.SessionState_SESSION_STATE_IDLE && !m.GetForce():
-			return &state.Rejection{Code: "running", Message: "a turn is in progress; set force to true to cancel it first"}
+		case ask.idleOnly:
+			if err := requireIdleProcess(a.agent(s.GetAgent()), s); err != nil {
+				return err
+			}
 		}
 	}
 	if s.GetRetry() != nil {
@@ -69,10 +72,21 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 			return err
 		}
 	}
-	if err := a.askStop(s.GetId(), stopAsk{}); err != nil {
+	if err := a.askStop(s.GetId(), ask); err != nil {
 		return err
 	}
 	return saveSession(tx, s)
+}
+
+// A Waker can be at work before step records its turn.
+func requireIdleProcess(agent Agent, s *apppb.Session) error {
+	if len(s.GetBackground()) > 0 || anyRunning(s.GetSubagents()) {
+		return &state.Rejection{Code: "background", Message: "the session has background tasks or running subagents; force would end them"}
+	}
+	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || agentAwake(agent, s) {
+		return &state.Rejection{Code: "running", Message: "a turn is in progress; set force to true to cancel it first"}
+	}
+	return nil
 }
 
 func (a *App) startProcess(tx state.Tx, m *apppb.StartSession) error {
@@ -167,12 +181,12 @@ func (a *App) stopPending(id string) bool {
 	return asked && !ask.start
 }
 
-// dropStart drops a start asked of session id's process, as a turn begins,
-// which starts it itself; a stop asked stays, for once the turn has ended.
-func (a *App) dropStart(id string) {
+// A new turn starts the process itself and supersedes an idle-only stop.
+// Only an unconditional stop may cancel the turn.
+func (a *App) turnTakesProcess(id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.stopAsks[id].start {
+	if ask := a.stopAsks[id]; ask.start || ask.idleOnly {
 		delete(a.stopAsks, id)
 	}
 }
@@ -199,6 +213,9 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 			return err
 		}
 		r = ref(s)
+		if ask.idleOnly {
+			return requireIdleProcess(l.Agent, s)
+		}
 		if !ask.start {
 			return nil
 		}
