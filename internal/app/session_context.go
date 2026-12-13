@@ -2,13 +2,14 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// ContextWindowResolver resolves the windows its sessions compact within.
+// ContextWindowResolver reports the effective windows for listed sessions.
 type ContextWindowResolver interface {
 	ContextWindows(context.Context, []*apppb.PluginContextWindow) ([]int64, error)
 }
@@ -31,8 +32,11 @@ func (b *windowBatch) add(s *apppb.ListedSession, u *apppb.SessionUsage) {
 	b.sessions = append(b.sessions, s)
 }
 
-func (b *windowBatch) resolve(ctx context.Context, a *App) error {
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+func (b *windowBatch) providerWindows(ctx context.Context, a *App) error {
+	if !slices.ContainsFunc(b.entries, func(e *apppb.PluginContextWindow) bool { return e.GetProvider() != "" }) {
+		return nil
+	}
+	return a.srv.Update(ctx, func(tx state.Tx) error {
 		for _, e := range b.entries {
 			if e.Provider == "" {
 				continue
@@ -56,14 +60,17 @@ func (b *windowBatch) resolve(ctx context.Context, a *App) error {
 		}
 		return nil
 	})
-	if err != nil {
+}
+
+func (b *windowBatch) resolve(ctx context.Context, a *App) error {
+	if err := b.providerWindows(ctx, a); err != nil {
 		return err
 	}
 	// A slow or unavailable plugin must not prevent listing sessions.
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	windows, err := b.agent.ContextWindows(ctx, b.entries)
-	if err == nil && len(windows) == len(b.sessions) {
+	if err == nil && ctx.Err() == nil && len(windows) == len(b.sessions) {
 		for i, n := range windows {
 			if n > 0 && n <= maxExitWindow {
 				setWindow(b.sessions[i], n)
