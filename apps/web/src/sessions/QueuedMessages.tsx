@@ -68,6 +68,13 @@ export function QueuedMessages({
   };
   const reorder = async (ids: string[]) => {
     const out = await commands.reorderQueue(session.id, ids.map(BigInt));
+    if (out.accepted && out.result) {
+      const result = decodeUnqueueResult(out.result);
+      if (result.deferred) {
+        setError(t("queue.deferred", { position: result.position }));
+        return;
+      }
+    }
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
   return (

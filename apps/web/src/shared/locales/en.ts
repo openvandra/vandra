@@ -1338,7 +1338,7 @@ export const en = {
   "queue.moveToBottom": "Move to bottom",
   "queue.justQueued": "Queued",
   "queue.deferred":
-    "Compaction takes priority. This item did not run and is now at position {position} in the queue.",
+    "Compaction order is protected. This item remains at position {position} in the queue.",
   "queue.compact": "Compact conversation",
   "queue.file": "1 file",
   "queue.files": "{n} files",
