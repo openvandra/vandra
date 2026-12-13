@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestUpdateAutoCheckSurvivesRestart(t *testing.T) {
@@ -100,6 +101,73 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		return string(b)
 	}
 
+	for _, mode := range []string{"success", "changed", "drain timeout", "late turn"} {
+		t.Run("owner "+mode, func(t *testing.T) {
+			publish(200, "2.0.0", "/a", true)
+			m, exe := start()
+			dir := shortDir(t)
+			id, err := loadIdentity(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := &app.App{Nodes: newAppNodes(id, nil), Updates: m}
+			ln, err := listenControl(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			owners := &nodeOwners{application: a, roster: id.Roster, signer: id.Signer}
+			go serveControl(t.Context(), ln, nil, nil, nil, nil, owners, m.log, nil, nil)
+			paused := false
+			m.pauseTurns = func() (func(), error) {
+				if mode == "late turn" {
+					return nil, errors.New("agent started")
+				}
+				paused = true
+				return func() { paused = false }, nil
+			}
+			m.drain = func(context.Context) (func(), error) {
+				if mode == "changed" {
+					publish(300, "3.0.0", "/b")
+				}
+				if mode == "drain timeout" {
+					return func() {}, context.DeadlineExceeded
+				}
+				return func() {}, nil
+			}
+			answer, err := Ask(dir, "update nodes")
+			var list []UpdateNode
+			if err != nil || json.Unmarshal([]byte(answer), &list) != nil || len(list) != 1 || !list[0].Local {
+				t.Fatalf("owners: %s %v", answer, err)
+			}
+			request := func(check bool, plan *apppb.PlannedUpdate) *apppb.UpdateInspection {
+				b, _ := json.Marshal(UpdateRequest{Key: list[0].Key, Check: check, Install: plan})
+				s, err := Ask(dir, "update "+string(b))
+				var v apppb.UpdateInspection
+				if err != nil || json.Unmarshal([]byte(s), &v) != nil {
+					t.Fatalf("status: %s %v", s, err)
+				}
+				return &v
+			}
+			plan := request(true, nil)
+			if plan.GetTarget().GetVersion() != "2.0.0" || plan.Platform != "linux-amd64" || settled(m).State != app.UpdateIdle || installed(exe) != "old" {
+				t.Fatalf("inspection started required install or wrong plan: %v", plan)
+			}
+			request(false, plan.Target)
+			info := settled(m)
+			status := request(false, nil)
+			if paused {
+				t.Fatal("admission not restored")
+			}
+			if mode == "success" {
+				if status.Current.State != apppb.UpdateState_UPDATE_STATE_READY || installed(exe) != "a" {
+					t.Fatalf("install: %v", status)
+				}
+			} else if info.State != app.UpdateError || installed(exe) != "old" {
+				t.Fatalf("unsafe replacement: %v", status)
+			}
+		})
+	}
 	publish(200, "2.0.0", "/a")
 	m, exe := start()
 	m.CheckUpdate()

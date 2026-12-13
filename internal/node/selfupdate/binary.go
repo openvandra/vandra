@@ -66,7 +66,10 @@ func (u *Updater) installBinary(ctx context.Context, f File) error {
 	if err != nil {
 		return err
 	}
-	resume := u.ready(ctx)
+	resume, err := u.ready(ctx)
+	if err != nil {
+		return err
+	}
 	if _, err = replace(next, u.Exe); err != nil {
 		resume()
 	}
@@ -80,7 +83,10 @@ func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app strin
 	if err := unpackZip(archive, u.limit(), map[string]string{windowsApp: nextApp, windowsAppNode: nextNode}); err != nil {
 		return err
 	}
-	resume := u.ready(ctx)
+	resume, err := u.ready(ctx)
+	if err != nil {
+		return err
+	}
 	aside, err := replace(nextApp, app)
 	if err != nil {
 		resume()

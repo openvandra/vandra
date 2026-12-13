@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -76,5 +77,80 @@ func TestRequiredUpdateAuditNamesNodeAsInitiator(t *testing.T) {
 		if event.GetKind() != apppb.AuditKind_AUDIT_KIND_REQUIRED_UPDATE || event.GetReason() != "2.0.0" || len(event.GetBy()) != 0 {
 			t.Fatalf("required update audit: %v", event)
 		}
+	}
+}
+
+func TestUpdatePauseNeverCancelsAnActiveTurn(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("alive"))
+	f.started("alive")
+	if _, err := f.app.PauseTurns(); err == nil {
+		t.Fatal("paused with an active turn")
+	}
+	f.app.mu.Lock()
+	active := f.app.active[sid]
+	f.app.mu.Unlock()
+	if active == nil || active.ctx.Err() != nil {
+		t.Fatal("update interrupted the turn")
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	var resume func()
+	f.eventually("pause when idle", func() bool {
+		var err error
+		resume, err = f.app.PauseTurns()
+		return err == nil
+	})
+	defer resume()
+	f.reject("busy", "session.send", send("blocked"))
+	resume()
+	f.must("session.send", send("resumed"))
+	f.started("resumed")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+func TestUpdateDeniesHTTPToken(t *testing.T) {
+	a := &App{}
+	token := &apppb.Token{Id: sid}
+	ctx := withToken(t.Context(), token)
+	peer := keywire.Peer{Key: tokenPeerKey(sid)}
+	for name, kind := range map[string]state.Kind{inspectUpdateQuery: state.KindQuery, applyUpdateCommand: state.KindCommand, updateInstallQuery: state.KindCommand, updateCheckQuery: state.KindCommand} {
+		if err := a.Authorize(ctx, state.AuthRequest{Peer: peer, Kind: kind, Name: name}); err == nil {
+			t.Errorf("token allowed %s", name)
+		}
+	}
+}
+
+func (u *fakeUpdates) InspectUpdate(_ context.Context, check bool) (UpdateInfo, string, *apppb.PlannedUpdate, error) {
+	var target *apppb.PlannedUpdate
+	if check {
+		target = &apppb.PlannedUpdate{Version: "2", Built: 2, Sha256: strings.Repeat("a", 64)}
+	}
+	return UpdateInfo{Version: "1", Built: 1}, "linux-amd64", target, nil
+}
+
+func (u *fakeUpdates) ApplyUpdate(ctx context.Context, plan *apppb.PlannedUpdate) (UpdateInfo, error) {
+	if plan.Version != "2" {
+		return UpdateInfo{}, errors.New("wrong release")
+	}
+	return u.InstallUpdate(ctx)
+}
+
+func TestUpdateOverOwnerConnection(t *testing.T) {
+	one, _, nodes, _ := newNodeFixtures(t, func(a *App) { a.Updates = &fakeUpdates{} })
+	target := nodes.other.ID
+	status, err := one.app.OwnerUpdate(one.ctx, target, false, nil)
+	if err != nil || status.Target != nil || status.Current.Version != "1" {
+		t.Fatalf("status: %v %v", status, err)
+	}
+	plan, err := one.app.OwnerUpdate(one.ctx, target, true, nil)
+	if err != nil || plan.GetTarget().GetVersion() != "2" {
+		t.Fatalf("plan: %v %v", plan, err)
+	}
+	result, err := one.app.OwnerUpdate(one.ctx, target, false, plan.Target)
+	if err != nil || result.GetCurrent().GetState() != apppb.UpdateState_UPDATE_STATE_DOWNLOADING {
+		t.Fatalf("apply: %v %v", result, err)
 	}
 }

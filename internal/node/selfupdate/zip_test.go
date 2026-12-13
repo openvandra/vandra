@@ -113,8 +113,8 @@ func TestInstallWindowsAppRelease(t *testing.T) {
 
 	s := newReleaseServer(t, zipped(t, "Vandra.exe", "bin/vandra.exe"))
 	u := s.updater("windows-amd64", exe)
-	if u.platform() != "windows-amd64-app" {
-		t.Fatalf("the app's Node looks for %s", u.platform())
+	if u.Package() != "windows-amd64-app" {
+		t.Fatalf("the app's Node looks for %s", u.Package())
 	}
 	r, _, err := u.Check(t.Context())
 	if err != nil {

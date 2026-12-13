@@ -360,6 +360,180 @@ func (x *SetUpdate) GetAutoCheck() bool {
 	return false
 }
 
+// Owner inspection never schedules an automatic update.
+type InspectUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Check         bool                   `protobuf:"varint,1,opt,name=check,proto3" json:"check,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InspectUpdate) Reset() {
+	*x = InspectUpdate{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InspectUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InspectUpdate) ProtoMessage() {}
+
+func (x *InspectUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InspectUpdate.ProtoReflect.Descriptor instead.
+func (*InspectUpdate) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *InspectUpdate) GetCheck() bool {
+	if x != nil {
+		return x.Check
+	}
+	return false
+}
+
+// The exact signed release selected during inspection. No force option.
+type PlannedUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Built         int64                  `protobuf:"varint,2,opt,name=built,proto3" json:"built,omitempty"`
+	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlannedUpdate) Reset() {
+	*x = PlannedUpdate{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlannedUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlannedUpdate) ProtoMessage() {}
+
+func (x *PlannedUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlannedUpdate.ProtoReflect.Descriptor instead.
+func (*PlannedUpdate) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *PlannedUpdate) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *PlannedUpdate) GetBuilt() int64 {
+	if x != nil {
+		return x.Built
+	}
+	return 0
+}
+
+func (x *PlannedUpdate) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type UpdateInspection struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Current       *Update                `protobuf:"bytes,1,opt,name=current,proto3" json:"current,omitempty"`
+	Platform      string                 `protobuf:"bytes,2,opt,name=platform,proto3" json:"platform,omitempty"`
+	Target        *PlannedUpdate         `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
+	Running       []string               `protobuf:"bytes,4,rep,name=running,proto3" json:"running,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateInspection) Reset() {
+	*x = UpdateInspection{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateInspection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateInspection) ProtoMessage() {}
+
+func (x *UpdateInspection) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateInspection.ProtoReflect.Descriptor instead.
+func (*UpdateInspection) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *UpdateInspection) GetCurrent() *Update {
+	if x != nil {
+		return x.Current
+	}
+	return nil
+}
+
+func (x *UpdateInspection) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *UpdateInspection) GetTarget() *PlannedUpdate {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *UpdateInspection) GetRunning() []string {
+	if x != nil {
+		return x.Running
+	}
+	return nil
+}
+
 var File_vandra_app_v1_update_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_update_proto_rawDesc = "" +
@@ -386,7 +560,18 @@ const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\x05force\x18\x01 \x01(\bR\x05force\"*\n" +
 	"\tSetUpdate\x12\x1d\n" +
 	"\n" +
-	"auto_check\x18\x01 \x01(\bR\tautoCheck*\xab\x01\n" +
+	"auto_check\x18\x01 \x01(\bR\tautoCheck\"%\n" +
+	"\rInspectUpdate\x12\x14\n" +
+	"\x05check\x18\x01 \x01(\bR\x05check\"W\n" +
+	"\rPlannedUpdate\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
+	"\x05built\x18\x02 \x01(\x03R\x05built\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\xaf\x01\n" +
+	"\x10UpdateInspection\x12/\n" +
+	"\acurrent\x18\x01 \x01(\v2\x15.vandra.app.v1.UpdateR\acurrent\x12\x1a\n" +
+	"\bplatform\x18\x02 \x01(\tR\bplatform\x124\n" +
+	"\x06target\x18\x03 \x01(\v2\x1c.vandra.app.v1.PlannedUpdateR\x06target\x12\x18\n" +
+	"\arunning\x18\x04 \x03(\tR\arunning*\xab\x01\n" +
 	"\vUpdateState\x12\x1c\n" +
 	"\x18UPDATE_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11UPDATE_STATE_IDLE\x10\x01\x12\x19\n" +
@@ -408,21 +593,26 @@ func file_vandra_app_v1_update_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_update_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_vandra_app_v1_update_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_vandra_app_v1_update_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_vandra_app_v1_update_proto_goTypes = []any{
-	(UpdateState)(0),      // 0: vandra.app.v1.UpdateState
-	(*Update)(nil),        // 1: vandra.app.v1.Update
-	(*CheckUpdate)(nil),   // 2: vandra.app.v1.CheckUpdate
-	(*InstallUpdate)(nil), // 3: vandra.app.v1.InstallUpdate
-	(*SetUpdate)(nil),     // 4: vandra.app.v1.SetUpdate
+	(UpdateState)(0),         // 0: vandra.app.v1.UpdateState
+	(*Update)(nil),           // 1: vandra.app.v1.Update
+	(*CheckUpdate)(nil),      // 2: vandra.app.v1.CheckUpdate
+	(*InstallUpdate)(nil),    // 3: vandra.app.v1.InstallUpdate
+	(*SetUpdate)(nil),        // 4: vandra.app.v1.SetUpdate
+	(*InspectUpdate)(nil),    // 5: vandra.app.v1.InspectUpdate
+	(*PlannedUpdate)(nil),    // 6: vandra.app.v1.PlannedUpdate
+	(*UpdateInspection)(nil), // 7: vandra.app.v1.UpdateInspection
 }
 var file_vandra_app_v1_update_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.Update.state:type_name -> vandra.app.v1.UpdateState
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	1, // 1: vandra.app.v1.UpdateInspection.current:type_name -> vandra.app.v1.Update
+	6, // 2: vandra.app.v1.UpdateInspection.target:type_name -> vandra.app.v1.PlannedUpdate
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_update_proto_init() }
@@ -436,7 +626,7 @@ func file_vandra_app_v1_update_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_update_proto_rawDesc), len(file_vandra_app_v1_update_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

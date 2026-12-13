@@ -72,10 +72,10 @@ func TestInstallReadiesJustBeforeReplacing(t *testing.T) {
 		exe := writeFile(t, filepath.Join(t.TempDir(), "vandra"), "old")
 		u := s.updater("linux-amd64", exe)
 		readied, resumed := 0, 0
-		u.Ready = func(context.Context) func() {
+		u.Ready = func(context.Context) (func(), error) {
 			readied++
 			assertFile(t, exe, "old")
-			return func() { resumed++ }
+			return func() { resumed++ }, nil
 		}
 		r, _, err := u.Check(t.Context())
 		if err != nil {

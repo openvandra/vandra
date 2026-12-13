@@ -37,6 +37,7 @@ const usage = `usage:
                                      on the local network
   vandra discover [--json] [--wait DURATION]
                                      list Nodes on the local network
+  vandra update [flags]               check or install signed Node updates
   vandra nodes [--dir DIR]            list owner Nodes
   vandra nodes remove [--dir DIR] <key prefix>
                                      remove an owner Node
@@ -95,6 +96,8 @@ func main() {
 		err = runJoin(os.Args[2:])
 	case "discover":
 		err = runDiscover(os.Args[2:])
+	case "update":
+		err = runUpdate(os.Args[2:], os.Stdout)
 	case "nodes":
 		err = runNodes(os.Args[2:])
 	case "netcheck":
