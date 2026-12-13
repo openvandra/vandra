@@ -65,3 +65,36 @@ func TestLocalCallLimits(t *testing.T) {
 		t.Fatalf("read collection: %v", err)
 	}
 }
+
+func TestCLIDeviceName(t *testing.T) {
+	for machine, want := range map[string]string{
+		strings.Repeat("界", 40):      strings.Repeat("界", 16) + " (command line)",
+		"  a\t\u200b\u2028\u2029b  ": "ab (command line)",
+		" \x00\u200b ":               "Command line",
+	} {
+		if got := cliDeviceName(machine); got != want {
+			t.Errorf("name = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestLocalCallPairsAgainAfterRevocation(t *testing.T) {
+	dir := shortDir(t)
+	start(t, dir)
+	if _, err := Call(dir, "api.catalogue", nil); err != nil {
+		t.Fatal(err)
+	}
+	before := deviceList(t, dir)
+	if len(before) != 1 {
+		t.Fatalf("got %d devices", len(before))
+	}
+	if _, err := Ask(dir, "revoke "+before[0].Key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Call(dir, "tokens", nil); err != nil {
+		t.Fatal(err)
+	}
+	if after := deviceList(t, dir); len(after) != 1 || after[0].Key == before[0].Key {
+		t.Fatal("expected a newly paired device")
+	}
+}

@@ -4,7 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	keywire "github.com/Bowl42/keywire/go"
 )
@@ -58,16 +61,21 @@ func (c *cliDevice) key() (keywire.Key, error) {
 	return keywire.Key{}, errors.New("node: the command line's device could not be paired")
 }
 
-// maxCLIMachineName keeps the device's name within what the roster takes.
-const maxCLIMachineName = 40
-
-// cliDeviceName is what the device is listed as: its machine's name.
 func cliDeviceName(machine string) string {
-	if machine == "" {
-		return "Command line"
+	const suffix = " (command line)"
+	machine = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(machine, "")))
+	for len(machine) > 64-len(suffix) {
+		_, size := utf8.DecodeLastRuneInString(machine)
+		machine = machine[:len(machine)-size]
 	}
-	if r := []rune(machine); len(r) > maxCLIMachineName {
-		machine = string(r[:maxCLIMachineName])
+	machine = strings.TrimSpace(machine)
+	if name := machine + suffix; machine != "" && keywire.ValidName(name) {
+		return name
 	}
-	return machine + " (command line)"
+	return "Command line"
 }
