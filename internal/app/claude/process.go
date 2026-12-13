@@ -88,6 +88,10 @@ type frame struct {
 	RetryDelayMs int64           `json:"retry_delay_ms"`
 	ErrorStatus  *uint32         `json:"error_status"`
 	RetryError   json.RawMessage `json:"error"`
+	// A replay or command completion identifies the input Claude Code took.
+	IsReplay    bool   `json:"isReplay"`
+	CommandUUID string `json:"command_uuid"`
+	State       string `json:"state"`
 	// steered is the user's message given to the running turn, passed to
 	// it by the Node rather than read from Claude Code.
 	steered *apppb.Item
