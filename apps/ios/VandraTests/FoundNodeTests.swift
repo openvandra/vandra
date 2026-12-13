@@ -7,7 +7,7 @@ final class FoundNodeTests: XCTestCase {
     private let home = FoundNode.Local(address: FoundNode.ipv4("192.168.1.30")!, bits: 24)
 
     private func txt(_ extra: [String: String] = [:]) -> [String: Data] {
-        ["v": "1", "net": net, "key": key, "name": "Studio Mac"].merging(extra) { $1 }.mapValues { Data($0.utf8) }
+        ["v": "1", "net": net, "key": key, "name": "Node A"].merging(extra) { $1 }.mapValues { Data($0.utf8) }
     }
 
     func testTakesTheAddressOnThePhonesOwnNetwork() {
