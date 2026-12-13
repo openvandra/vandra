@@ -1071,7 +1071,7 @@ service Vandra {
         "asked, so stop one only when the user asked you to. Returns its "
         "previous status."
       token_description:
-        "Stops the turn a session is running; answers nothing."
+        "Cancels only the running turn. Use process_stop to end the agent process."
     };
   }
 
@@ -1121,14 +1121,36 @@ service Vandra {
     };
   }
 
+  rpc ProcessList(.vandra.app.v1.ListProcesses) returns (.vandra.app.v1.ListedProcesses) {
+    option (method) = {
+      name: "process.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "List sessions with an agent process in the latest snapshot of each "
+        "Node you reach. Each row gives the id, uri, title, agent and state. "
+        "The flags queued, pending, background, subagents and retry indicate "
+        "queued messages, unanswered turn requests, background commands, "
+        "running subagents and a scheduled retry. Use the uri across Nodes. "
+        "Unreachable Nodes are named and partial marks a truncated list."
+    };
+  }
+
   rpc ProcessStart(.vandra.app.v1.StartSession) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "process.start"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
         "Starts the agent process of a session that is at rest, for agents "
         "that keep one running between turns."
+      token_description:
+        "Ask to resume an idle session's agent process without starting a turn. "
+        "Requires an existing conversation and an available provider. "
+        "The next turn also starts the process automatically."
     };
   }
 
@@ -1137,8 +1159,17 @@ service Vandra {
       name: "process.stop"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_CONTROL
       description:
         "Stops the agent process of a session; its next turn starts it again."
+      token_description:
+        "Ask to stop the agent process, keeping the session and history. "
+        "The next turn starts it again. Refuses queued messages, unanswered "
+        "turn requests and pending retries even with force. By default a turn, "
+        "background command or running subagent also prevents stopping. "
+        "Setting force to true cancels the turn and ends background commands "
+        "and running subagents. To cancel only the turn, use turn_cancel."
     };
   }
 

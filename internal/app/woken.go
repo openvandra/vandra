@@ -35,13 +35,20 @@ func (a *App) listenWoken(agent Agent) {
 	}
 }
 
+func agentAwake(agent Agent, s *apppb.Session) bool {
+	w, ok := as[Waker](agent)
+	if !ok {
+		return false
+	}
+	awake := ref(s)
+	runAt(agent, &awake)
+	return w.Awake(awake)
+}
+
 // woken starts following the turn s's agent began on its own, if it did:
 // a turn with no prompt, recorded as any other.
 func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
-	w, ok := as[Waker](agent)
-	awake := ref(s)
-	runAt(agent, &awake)
-	if !ok || !w.Awake(awake) {
+	if !agentAwake(agent, s) {
 		return nil, nil
 	}
 	if gen := a.gens.currentOf(s.GetAgent()); gen != nil && onOwnAccount(s) && a.gens.unreported(gen) {

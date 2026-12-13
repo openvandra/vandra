@@ -284,7 +284,7 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 	}
 	if err == nil && start != nil {
-		a.dropStart(id)
+		a.turnTakesProcess(id)
 	}
 	if err != nil || start == nil {
 		if held != nil {
