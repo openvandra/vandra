@@ -26,8 +26,8 @@ func TestCacheRewriteWindows(t *testing.T) {
 	}
 	turn("busy", 25*time.Hour, 0, 9_000_000)
 	turn("busy", 5*time.Hour, 9_000_000, 0)
-	turn("busy", 30*time.Minute, 840_000, 160_000)
 	turn("idle", 5*time.Hour, 100, 0)
+	turn("busy", 30*time.Minute, 840_000, 160_000)
 	turn("quiet", 10*time.Minute, 10_000, 5_000)
 	got, err := db.cacheByGrant(now, 100)
 	if err != nil {
