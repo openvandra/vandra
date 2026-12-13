@@ -112,7 +112,8 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			if err != nil {
 				return err
 			}
-			if q == nil || g.GetLevel() != apppb.ShareLevel_SHARE_LEVEL_MANAGE && !ownsGuest(q.GetGuest(), c.Peer) {
+			manage := g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE
+			if !manage && (q == nil || !ownsGuest(q.GetGuest(), c.Peer)) || q == nil && !unqueue.GetRun() {
 				return forbidden()
 			}
 			// Sent now into a running turn, as steering it.
