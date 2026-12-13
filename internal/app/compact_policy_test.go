@@ -1,9 +1,11 @@
 package app
 
 import (
-	"github.com/Bowl42/vandra/internal/apppb"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestCompactPolicyInheritance(t *testing.T) {
@@ -33,5 +35,18 @@ func TestCompactPolicyInheritance(t *testing.T) {
 			t.Fatalf("set %d %v", code, out)
 		}
 		check(mode, mode == "on")
+	}
+}
+
+func TestCompactPolicyRejectsAgentChanges(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	for _, field := range []string{"compactPriority", "compact_priority"} {
+		_, err := f.app.updateTool(f.ctx, sid, nil, []byte(`{"title":"unexpected","`+field+`":"off"}`))
+		if err == nil || !strings.Contains(err.Error(), "compactPriority") {
+			t.Fatalf("agent update %v", err)
+		}
+		if s := f.session(sid); s.Title == "unexpected" || s.CompactPriority != "" {
+			t.Fatal("partially applied agent update")
+		}
 	}
 }
