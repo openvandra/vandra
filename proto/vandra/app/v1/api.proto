@@ -900,10 +900,21 @@ service Vandra {
         "Change only what the user asked for. Returns where the session now "
         "stands."
       token_description:
-        "Changes a session's title, provider, model, effort or permission, "
+        "Changes compactPriority (inherit/on/off), title, provider, model, effort or permission, "
         "only those given, a change of provider, model or effort from its "
         "next turn on; a permission goes with the permission_revision "
         "session_list answers. It answers nothing."
+    };
+  }
+
+  rpc NodeCompactPolicy(.vandra.app.v1.CompactPolicy) returns (.vandra.app.v1.CompactPolicy) {
+    option (method) = {
+      name: "node.compactPolicy"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      description: "Reads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read."
     };
   }
 
@@ -912,25 +923,15 @@ service Vandra {
       name: "session.compact"
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_CONTROL
-      token_description:
-        "Compacts the session's context. Returns state started or queued, "
-        "with a one-based position when queued. joined is true when the call "
-        "joined an existing compaction. A head compaction runs first. Otherwise, "
-        "when idle, starts the first queued match. reusedId identifies a reused entry. "
-        "While cancelling or paused, matching requests join the active or head "
-        "compaction even with messages waiting. Success advances an unpaused queue. "
-        "A cancellation pause lasts "
-        "until another kind of turn succeeds or the queue empties. Follow session.compacted for success."
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
       level: SHARE_LEVEL_MANAGE
       description:
-        "Has the session's agent compact its context, as its own compact "
-        "command does. When idle, prioritizes a head compaction and otherwise "
-        "reuses the first queued match (started, joined, reusedId). Compaction preserves "
-        "a cancellation pause even on success or restart. While cancelling or paused, "
-        "matching requests join an active or head compaction despite waiting messages."
+        "Compacts context in queue order (priority normal). Only devices and control tokens may request urgent priority, "
+        "which runs first when enabled. Matching urgent requests or adjacent matching normal requests can join. "
+        "Returns started or queued with one-based position, joined for duplicates and reusedId for a selected match. "
+        "Compaction preserves cancellation pauses even across restarts. Follow session.compacted for success."
     };
   }
 
@@ -1103,7 +1104,7 @@ service Vandra {
       level: SHARE_LEVEL_MESSAGE
       description:
         "Takes a message waiting in a session's queue back out, or with run "
-        "requests immediate delivery. A head or active compaction takes precedence: "
+        "requests immediate delivery. Only devices may override compaction order. For other callers, "
         "deferred=true means it did not run, position counts waiting entries "
         "from 1. Running the head compaction itself starts it when idle. "
         "alreadyStarted=true identifies a compaction already selected. "
@@ -1127,7 +1128,7 @@ service Vandra {
     };
   }
 
-  rpc QueueReorder(.vandra.app.v1.ReorderQueue) returns (.google.protobuf.Empty) {
+  rpc QueueReorder(.vandra.app.v1.ReorderQueue) returns (.vandra.app.v1.UnqueueResult) {
     option (method) = {
       name: "queue.reorder"
       kind: METHOD_KIND_COMMAND
@@ -1137,8 +1138,7 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
-        "Sets the order of the messages waiting in a session's queue; "
-        "answers nothing."
+        "Sets the order of the messages waiting in a session's queue. Only devices may cross a compaction. Other callers receive deferred with the original position."
     };
   }
 

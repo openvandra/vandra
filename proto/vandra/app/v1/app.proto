@@ -147,6 +147,9 @@ message Session {
   repeated WatchView watches = 51;
   // Context readings at or before this compaction are stale.
   int64 compacted_ms = 52;
+  string compact_priority = 53;
+  bool compacted_before = 54;
+  bool last_compacted = 55;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -303,6 +306,7 @@ message QueueIndex {
   // Cancellation pauses waiting entries until the queue empties or a
   // non-compaction turn completes successfully.
   bool paused = 7;
+  CompactStatus compactions = 8;
 }
 
 message SentMessage {
@@ -350,6 +354,10 @@ message QueuedMessage {
   StartReason start_reason = 13;
   // Snapshot taken when selecting a compaction, before handover.
   bool keep_queue_paused = 14;
+  string priority = 15;
+  TriggerSource trigger_source = 16;
+  string decision_id = 17;
+  repeated int64 steer_after = 18;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -959,6 +967,9 @@ message Turn {
   int64 compact_queue_id = 35;
   // This turn must leave queued messages waiting even on success.
   bool keep_queue_paused = 36;
+  string decision_id = 37;
+  string priority = 38;
+  TriggerSource trigger_source = 39;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -1646,6 +1657,8 @@ message UpdateSession {
   // since is not overwritten, but refused as "stale".
   optional int64 permission_revision = 7;
   optional string router = 8 [(token_omit) = true];
+  // inherit (default), on or off. Controls urgent promotion only.
+  optional string compact_priority = 9;
 }
 
 // Command "session.archive" unlists a session, and those it started at
@@ -1893,6 +1906,8 @@ message CompactSession {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
   // Optional guidance for agents that accept it, at most 65536 bytes.
   string instructions = 2;
+  // normal (default) keeps FIFO order. urgent requires control and may run first.
+  string priority = 3;
 }
 
 // Command "session.rewind" takes an idle session back to before one of
@@ -2296,6 +2311,7 @@ message ListedSession {
   optional int64 context_tokens = 14;
   optional int64 context_window = 15;
   optional double context_percent = 16;
+  CompactStatus compactions = 17;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -4212,4 +4228,36 @@ message UnqueueResult {
   uint32 position = 2;
   // The requested compaction was already selected.
   bool already_started = 3;
+  string reason = 4;
+  uint32 original_position = 5;
+}
+
+enum TriggerSource {
+  TRIGGER_SOURCE_UNSPECIFIED = 0;
+  TRIGGER_SOURCE_USER = 1;
+  TRIGGER_SOURCE_TOKEN = 2;
+  TRIGGER_SOURCE_CONTROLLER = 3;
+  TRIGGER_SOURCE_SENTINEL = 4;
+  TRIGGER_SOURCE_NODE_THRESHOLD = 5;
+  TRIGGER_SOURCE_AGENT_NATIVE = 6;
+}
+
+message PendingCompact {
+  int64 queue_id = 1;
+  uint32 position = 2;
+  string priority = 3;
+  string trigger_source = 4;
+}
+
+message CompactStatus {
+  optional uint32 count = 1;
+  repeated PendingCompact pending = 2;
+  optional bool compacted_before = 3;
+  string mode = 4;
+  optional bool enabled = 5;
+}
+
+message CompactPolicy {
+  // Omit to read the Node default. Only a device or a whole-Node manager can change it.
+  optional bool enabled = 1;
 }

@@ -63,6 +63,7 @@ message Event {
     AgentUpdated agent_updated = 27;
     NodeUpdated node_updated = 28;
     WatchAttention watch_attention = 29;
+    QueueDecision queue_decision = 30;
   }
 }
 
@@ -102,6 +103,7 @@ message SessionStatus {
   // changed names which of those changed: "running", "quiet", "retry",
   // "elsewhere" or "background".
   repeated string changed = 6;
+  CompactStatus compactions = 7;
 }
 
 // WatchAttention says what the session needs someone to do.
@@ -140,6 +142,9 @@ message TurnStarted {
   // messages are the URIs of the messages it carries.
   repeated string messages = 3;
   StartReason start_reason = 4;
+  string decision_id = 5;
+  string priority = 6;
+  string trigger_source = 7;
 }
 
 enum TurnEnd {
@@ -167,6 +172,9 @@ message TurnEnded {
   // continues: another turn follows at once, from the session's queue.
   bool continues = 8;
   StartReason start_reason = 9;
+  string decision_id = 10;
+  string priority = 11;
+  string trigger_source = 12;
 }
 
 enum RequestKind {
@@ -269,4 +277,13 @@ message NodeUpdated {
   NodeUpdateKind kind = 1;
   // version is the available release, set for NODE_UPDATE_KIND_UPDATE_AVAILABLE.
   string version = 2;
+}
+
+message QueueDecision {
+  string decision_id = 1;
+  int64 queue_id = 2;
+  uint32 original_position = 3;
+  string trigger_source = 4;
+  string entry = 5;
+  string reason = 6;
 }
