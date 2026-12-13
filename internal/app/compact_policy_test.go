@@ -50,3 +50,39 @@ func TestCompactPolicyRejectsAgentChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactPolicyWholeNodeScope(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	node, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, &apppb.TokenScope{Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{}}})
+	project, _ := one.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: realDir(t.TempDir())}}}, time.Hour)
+	for _, test := range []struct {
+		f     *fixture
+		token string
+		want  int
+	}{{one, node, 200}, {two, node, 403}, {one, project, 403}} {
+		code, out := test.f.api(loopback, test.token, "node.compactPolicy", `{"enabled":false}`)
+		if code != test.want {
+			t.Errorf("policy %d %v want %d", code, out, test.want)
+		}
+	}
+}
+
+func TestCompactPolicyReadAndMessage(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	for _, level := range []apppb.TokenLevel{apppb.TokenLevel_TOKEN_LEVEL_READ, apppb.TokenLevel_TOKEN_LEVEL_MESSAGE} {
+		token, _ := f.newToken(level, networkScope(), time.Hour)
+		for _, tc := range []struct {
+			method, body string
+			want         int
+		}{
+			{"session.compactPolicy", `{"session":"` + sid + `"}`, 200},
+			{"node.compactPolicy", `{"enabled":false}`, 403},
+			{"session.update", `{"session":"` + sid + `","compactPriority":"on"}`, 403},
+			{"session.compact", `{"session":"` + sid + `","priority":"urgent"}`, 403},
+		} {
+			if code, out := f.api(loopback, token, tc.method, tc.body); code != tc.want {
+				t.Errorf("%v %s %d %v", level, tc.method, code, out)
+			}
+		}
+	}
+}

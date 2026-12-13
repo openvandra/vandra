@@ -41,3 +41,30 @@ func TestCompactCommandUsesTokenAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCompactPolicyCommand(t *testing.T) {
+	t.Setenv("VANDRA_TOKEN", "vandra_synthetic")
+	for _, tc := range []struct {
+		args         []string
+		method, body string
+	}{
+		{nil, "node.compactPolicy", "{}"},
+		{[]string{"off"}, "node.compactPolicy", `{"enabled":false}`},
+		{[]string{"on"}, "node.compactPolicy", `{"enabled":true}`},
+		{[]string{"--session", "example"}, "session.compactPolicy", `{"session":"example"}`},
+		{[]string{"inherit", "--session", "example"}, "session.update", `{"compactPriority":"inherit","session":"example"}`},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, err := io.ReadAll(r.Body)
+			if err != nil || r.URL.Path != "/api/"+tc.method || string(b) != tc.body {
+				t.Errorf("%s %s %v", r.URL.Path, b, err)
+			}
+			_, _ = w.Write([]byte("{}"))
+		}))
+		err := runCompact("compact-policy", append(tc.args, "--node", srv.URL), io.Discard)
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
