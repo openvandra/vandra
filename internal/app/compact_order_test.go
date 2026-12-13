@@ -195,3 +195,21 @@ func TestRestoreSteerBeforeLaterNormalCompact(t *testing.T) {
 	}
 	f.waitIdle(sid)
 }
+
+func TestIdleNormalCompactStartsItsPredecessor(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.must("session.send", send("working"))
+	f.started("working")
+	f.must("session.send", send("before"))
+	g.release <- fmt.Errorf("failed")
+	f.waitIdle(sid)
+	f.must("session.compact", compactNow())
+	f.started("before")
+	if queueKinds(f.queue(sid)) != "<compact>" {
+		t.Fatal("missing normal compaction")
+	}
+	g.release <- nil
+	f.started("compact")
+	g.release <- nil
+	f.waitIdle(sid)
+}

@@ -38,8 +38,15 @@ func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool
 
 func (a *App) advanceQueue(q *sessionQueue, s *apppb.Session, reason apppb.StartReason) error {
 	c, err := q.choose(s, nil)
-	if err != nil || c.next == nil {
+	if err != nil {
 		return err
+	}
+	return a.dispatchChoice(q, s, c, reason)
+}
+
+func (a *App) dispatchChoice(q *sessionQueue, s *apppb.Session, c queueChoice, reason apppb.StartReason) error {
+	if c.next == nil {
+		return nil
 	}
 	if !c.urgent {
 		if reason == apppb.StartReason_START_REASON_CANCEL_COMPACT || q.index.Paused {

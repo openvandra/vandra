@@ -45,7 +45,7 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 			if err := q.promote(s, m, apppb.StartReason_START_REASON_DIRECT); err != nil {
 				return false, err
 			}
-		} else if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+		} else if err := a.dispatchChoice(q, s, choice, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
 			return false, err
 		}
 	}
@@ -129,8 +129,8 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 		result.Deferred = true
 		result.Reason = "compaction_order"
 		result.OriginalPosition = uint32(i + 1)
-		if idle {
-			if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+		if idle && c.next.GetCommand().GetCompact() != nil {
+			if err := a.dispatchChoice(q, s, c, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
 				return err
 			}
 			if q.starting() != nil {
