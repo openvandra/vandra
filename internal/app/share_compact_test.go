@@ -45,3 +45,19 @@ func TestManageGuestCanRepeatSelectedCompactionRun(t *testing.T) {
 		t.Fatalf("unexpected starting entry %v", f.starting(t))
 	}
 }
+
+func TestRestrictedManageGuestCannotReuseOwnerCompaction(t *testing.T) {
+	f, manager := managed(t)
+	owner := &apppb.QueuedMessage{Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{
+		Compact: &apppb.CompactSession{SessionId: sessionID},
+	}}}
+	must(t, f.Enqueue(f.ctx, sessionID, owner))
+	agent := &apppb.Agent{}
+	must(t, f.Get(f.ctx, "agents", "fake", agent))
+	agent.Restrictions = &apppb.AgentRestrictions{Restricted: true, Allowed: []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}}
+	must(t, f.Put(f.ctx, "agents", "fake", agent))
+	refused(t, "forbidden", f.command(manager, "session.compact", &apppb.CompactSession{}))
+	if q := f.queue(t); len(q) != 3 || q[2].Id != owner.Id || f.starting(t) != nil {
+		t.Fatalf("guest consumed owner's compaction: %v", q)
+	}
+}
