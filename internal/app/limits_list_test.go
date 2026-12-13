@@ -163,9 +163,10 @@ func TestLimitsListObservations(t *testing.T) {
 		{time.Hour, 0, apppb.ListedWindow_fresh},
 		{time.Hour + time.Millisecond, 0, apppb.ListedWindow_stale},
 		{0, now.UnixMilli(), apppb.ListedWindow_stale},
+		{-23 * time.Hour, 0, apppb.ListedWindow_stale},
 		{-time.Minute, 0, apppb.ListedWindow_fresh},
-		{-maxRelaySkew, 0, apppb.ListedWindow_fresh},
-		{-maxRelaySkew - time.Millisecond, 0, apppb.ListedWindow_stale},
+		{-MaxLimitClockSkew, 0, apppb.ListedWindow_fresh},
+		{-MaxLimitClockSkew - time.Millisecond, 0, apppb.ListedWindow_stale},
 	} {
 		plan := &apppb.ListedPlan{}
 		addListedWindow(plan, &apppb.LimitWindow{ObservedAtMs: now.Add(-tc.age).UnixMilli(), ResetsAtMs: tc.reset}, now)

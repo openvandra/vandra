@@ -12,6 +12,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// MaxLimitClockSkew tolerates small clock differences between plan sources.
+const MaxLimitClockSkew = 2 * time.Minute
+
 // MaxLimitWindows bounds both an observation and a provider's stored windows.
 const MaxLimitWindows = 8
 

@@ -87,6 +87,15 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 	if err != nil {
 		slog.Error("Exit plan limits not read", "err", err)
 	}
+	// A clock far ahead must not win a duplicate or crowd valid windows
+	// out of the bounded result. A lone future window is still listed as stale.
+	latest := time.Now().Add(app.MaxLimitClockSkew).UnixMilli()
+	rank := func(w *apppb.LimitWindow) int64 {
+		if w.ObservedAtMs > latest {
+			return -1
+		}
+		return w.ObservedAtMs
+	}
 	// Keep the host snapshot separate from the Exit database. A change
 	// of lending policy replaces it, including when a plan disappears.
 	for _, policy := range e.policy {
@@ -104,13 +113,13 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 				j := slices.IndexFunc(row.Windows, func(old *apppb.LimitWindow) bool { return old.Id == w.Id })
 				if j < 0 {
 					row.Windows = append(row.Windows, w)
-				} else if row.Windows[j].ObservedAtMs < w.ObservedAtMs {
+				} else if rank(row.Windows[j]) < rank(w) {
 					row.Windows[j] = w
 				}
 			}
-			slices.SortStableFunc(row.Windows, func(a, b *apppb.LimitWindow) int { return cmp.Compare(b.ObservedAtMs, a.ObservedAtMs) })
+			slices.SortStableFunc(row.Windows, func(a, b *apppb.LimitWindow) int { return cmp.Compare(rank(b), rank(a)) })
 			row.Windows = row.Windows[:min(len(row.Windows), app.MaxLimitWindows)]
-			if plan.RefreshFailedAtMs >= row.Windows[0].ObservedAtMs {
+			if plan.RefreshFailedAtMs <= latest && plan.RefreshFailedAtMs >= rank(row.Windows[0]) {
 				row.RefreshFailedAtMs = plan.RefreshFailedAtMs
 			}
 		}

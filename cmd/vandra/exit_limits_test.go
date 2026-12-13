@@ -225,3 +225,33 @@ func TestHostedExitDropsBridgePlanOnHostAccountChange(t *testing.T) {
 		t.Fatal("restart revived stale plan")
 	}
 }
+
+func TestHostedExitFutureObservationCannotWin(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	const id = "home:codex"
+	now := time.Now()
+	plan := func(at time.Time) *apppb.ProviderLimits {
+		return &apppb.ProviderLimits{Provider: id, Windows: []*apppb.LimitWindow{{Id: "weekly", Agent: "codex", Kind: apppb.LimitKind_LIMIT_KIND_WEEK, Label: "Weekly", ObservedAtMs: at.UnixMilli()}}}
+	}
+	for _, futureHost := range []bool{false, true} {
+		host, bridge := plan(now), plan(now.Add(23*time.Hour))
+		if futureHost {
+			host, bridge = bridge, host
+		}
+		if err := db.SavePlan(bridge); err != nil {
+			t.Fatal(err)
+		}
+		e := &exitEngines{database: db}
+		if err := e.setPolicy([]exit.LendingPolicy{{Agent: "codex", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{host}}}); err != nil {
+			t.Fatal(err)
+		}
+		rows := e.Plans(t.Context(), []string{id})
+		if len(rows) != 1 || len(rows[0].Windows) != 1 || rows[0].Windows[0].ObservedAtMs != now.UnixMilli() {
+			t.Fatalf("future host=%v: %v", futureHost, rows)
+		}
+	}
+}
