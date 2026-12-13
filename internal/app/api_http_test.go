@@ -864,6 +864,10 @@ func TestCompactShortcutRequiresControl(t *testing.T) {
 }
 
 func TestOwnerCallsStayOffTheTokenAPI(t *testing.T) {
+	// Each MCP request rebuilds the tool catalogue, slow under the race detector.
+	was := fixtureLife
+	fixtureLife = time.Minute
+	t.Cleanup(func() { fixtureLife = was })
 	f := newFixture(t)
 	token, msg := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
 	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
