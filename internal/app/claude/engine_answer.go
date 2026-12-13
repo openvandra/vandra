@@ -164,8 +164,10 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			// own for their notices, without asking the model.
 			return 0, nil
 		}
-		a.learn(f)
 		if a.ended != 0 && !f.IsError {
+			if a.model != "" {
+				a.learn(f)
+			}
 			return a.ended, a.stop(a.ended)
 		}
 		// A turn that ended without the model's stop. Not marked an error,
