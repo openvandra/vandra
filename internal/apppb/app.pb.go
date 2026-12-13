@@ -1885,7 +1885,9 @@ type Session struct {
 	// Compact views of live Node-held watches, oldest first.
 	Watches []*WatchView `protobuf:"bytes,51,rep,name=watches,proto3" json:"watches,omitempty"`
 	// Context readings at or before this compaction are stale.
-	CompactedMs   int64 `protobuf:"varint,52,opt,name=compacted_ms,json=compactedMs,proto3" json:"compacted_ms,omitempty"`
+	CompactedMs int64 `protobuf:"varint,52,opt,name=compacted_ms,json=compactedMs,proto3" json:"compacted_ms,omitempty"`
+	// Cancellation leaves the queue paused until a message starts.
+	QueuePaused   bool `protobuf:"varint,53,opt,name=queue_paused,json=queuePaused,proto3" json:"queue_paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2212,6 +2214,13 @@ func (x *Session) GetCompactedMs() int64 {
 		return x.CompactedMs
 	}
 	return 0
+}
+
+func (x *Session) GetQueuePaused() bool {
+	if x != nil {
+		return x.QueuePaused
+	}
+	return false
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -5688,8 +5697,10 @@ type Turn struct {
 	StartReason         StartReason `protobuf:"varint,34,opt,name=start_reason,json=startReason,proto3,enum=vandra.app.v1.StartReason" json:"start_reason,omitempty"`
 	// Original queue id for a compaction, to recognize a concurrent run request.
 	CompactQueueId int64 `protobuf:"varint,35,opt,name=compact_queue_id,json=compactQueueId,proto3" json:"compact_queue_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// This turn must leave queued messages waiting even on success.
+	KeepQueuePaused bool `protobuf:"varint,36,opt,name=keep_queue_paused,json=keepQueuePaused,proto3" json:"keep_queue_paused,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Turn) Reset() {
@@ -5962,6 +5973,13 @@ func (x *Turn) GetCompactQueueId() int64 {
 		return x.CompactQueueId
 	}
 	return 0
+}
+
+func (x *Turn) GetKeepQueuePaused() bool {
+	if x != nil {
+		return x.KeepQueuePaused
+	}
+	return false
 }
 
 type isTurn_Priced interface {
@@ -24374,7 +24392,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\x92\v\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\xb5\v\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -24425,7 +24443,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"stopped_ms\x182 \x01(\x03R\tstoppedMs\x122\n" +
 	"\awatches\x183 \x03(\v2\x18.vandra.app.v1.WatchViewR\awatches\x12!\n" +
-	"\fcompacted_ms\x184 \x01(\x03R\vcompactedMsB\f\n" +
+	"\fcompacted_ms\x184 \x01(\x03R\vcompactedMs\x12!\n" +
+	"\fqueue_paused\x185 \x01(\bR\vqueuePausedB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1cJ\x04\b,\x10-J\x04\b-\x10.\"\x99\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -24735,7 +24754,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
 	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\x12\x1c\n" +
 	"\tcontinued\x18\x05 \x01(\bR\tcontinued\x12$\n" +
-	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\x81\n" +
+	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xad\n" +
 	"\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -24777,7 +24796,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"nativeTurn\x121\n" +
 	"\x14compact_instructions\x18! \x01(\tR\x13compactInstructions\x12=\n" +
 	"\fstart_reason\x18\" \x01(\x0e2\x1a.vandra.app.v1.StartReasonR\vstartReason\x12(\n" +
-	"\x10compact_queue_id\x18# \x01(\x03R\x0ecompactQueueIdB\b\n" +
+	"\x10compact_queue_id\x18# \x01(\x03R\x0ecompactQueueId\x12*\n" +
+	"\x11keep_queue_paused\x18$ \x01(\bR\x0fkeepQueuePausedB\b\n" +
 	"\x06pricedB\x06\n" +
 	"\x04_endB\x10\n" +
 	"\x0e_before_tokensJ\x04\b\x0e\x10\x0f\"1\n" +

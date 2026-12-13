@@ -39,14 +39,17 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 		return false, err
 	}
 	if start {
-		a.started(s)
+		a.started(s, m)
 	}
 	return idle || took, nil
 }
 
 // started marks s busy with its starting entry, before the Node hands it
 // to the agent.
-func (a *App) started(s *apppb.Session) {
+func (a *App) started(s *apppb.Session, entry *apppb.QueuedMessage) {
+	if entry.GetCommand().GetCompact() == nil {
+		s.QueuePaused = false
+	}
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING
 	s.ActiveMs = time.Now().UnixMilli()
 	// Asking a turn of an archived session lists it again.

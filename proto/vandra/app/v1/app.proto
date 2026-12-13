@@ -147,6 +147,8 @@ message Session {
   repeated WatchView watches = 51;
   // Context readings at or before this compaction are stale.
   int64 compacted_ms = 52;
+  // Cancellation leaves the queue paused until a message starts.
+  bool queue_paused = 53;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -952,6 +954,8 @@ message Turn {
   StartReason start_reason = 34;
   // Original queue id for a compaction, to recognize a concurrent run request.
   int64 compact_queue_id = 35;
+  // This turn must leave queued messages waiting even on success.
+  bool keep_queue_paused = 36;
 }
 
 // TokenSender is the token a message was sent with, as it was named when

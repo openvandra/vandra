@@ -587,6 +587,8 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 	if err != nil {
 		return err
 	}
+	// A compaction can replace LastTurn without resuming the queue.
+	s.QueuePaused = true
 	if s.GetRetry() != nil {
 		if err := a.dropRetry(tx, s); err != nil {
 			return err

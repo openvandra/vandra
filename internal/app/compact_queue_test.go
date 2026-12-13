@@ -68,6 +68,11 @@ func TestQueuedCompactionCanBeRemovedOrRunButNotEdited(t *testing.T) {
 	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].GetId(), Run: true})
 	f.started("compact")
 	g.release <- nil
+	f.waitIdle(sid)
+	if got := queueKinds(f.queue(sid)); got != "b" || !f.turn(2).GetKeepQueuePaused() {
+		t.Fatalf("queue %q after running compaction: %v", got, f.turn(2))
+	}
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].Id, Run: true})
 	f.started("b")
 	g.release <- nil
 	f.waitIdle(sid)

@@ -33,7 +33,7 @@ func (a *App) startEntry(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessa
 	if err := q.start(m); err != nil {
 		return err
 	}
-	a.started(s)
+	a.started(s, m)
 	return nil
 }
 
@@ -58,8 +58,12 @@ func (a *App) advanceQueue(q *sessionQueue, s *apppb.Session, reason apppb.Start
 	return a.startEntry(q, s, head, reason)
 }
 
-func pausesQueue(r apppb.StartReason) bool {
-	return r == apppb.StartReason_START_REASON_CANCEL_COMPACT || r == apppb.StartReason_START_REASON_IDLE_COMPACT
+func keepQueuePaused(s *apppb.Session, entry *apppb.QueuedMessage) bool {
+	if entry.GetCommand().GetCompact() == nil {
+		return false
+	}
+	r := entry.GetStartReason()
+	return s.GetQueuePaused() || r == apppb.StartReason_START_REASON_CANCEL_COMPACT || r == apppb.StartReason_START_REASON_IDLE_COMPACT
 }
 
 // A steer can bypass the queue entirely, including while the agent is

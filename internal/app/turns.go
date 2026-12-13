@@ -232,6 +232,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
 			if compact {
 				start.record.CompactQueueId = q.GetId()
+				start.record.KeepQueuePaused = keepQueuePaused(s, q)
 				data, ok, err := tx.Get(usage, pastID(s.GetAgent(), s.GetNative()))
 				if err != nil {
 					return err
@@ -421,7 +422,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		agentID = s.GetAgent()
 		cancelling := s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING
-		paused := pausesQueue(t.record.GetStartReason())
+		paused := t.record.GetKeepQueuePaused()
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
