@@ -178,7 +178,9 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 					setAgentState(row, apppb.AgentState_AGENT_STATE_READY, "")
 				}
 			} else {
-				setAccount(row, account)
+				if err := setAccount(tx, o.ID, row, account); err != nil {
+					return err
+				}
 			}
 		}
 		changed = row.GetState() != previousState || !proto.Equal(row.GetAccount(), previousAccount)
@@ -250,27 +252,30 @@ func saveAccountChanged(tx state.Tx, id string, account *apppb.AgentAccount, res
 		return false, 0, err
 	}
 	previousAccount, previousState := agent.GetAccount(), agent.GetState()
-	setAccount(agent, account)
+	if err := setAccount(tx, id, agent, account); err != nil {
+		return false, 0, err
+	}
 	restrictions = boundRestrictions(restrictions)
 	signInChanged := agent.GetState() != previousState || !proto.Equal(agent.GetAccount(), previousAccount)
 	if !signInChanged && proto.Equal(agent.GetRestrictions(), restrictions) {
 		return false, agent.GetState(), nil
 	}
-	if previousAccount != nil && !proto.Equal(previousAccount, agent.GetAccount()) {
-		if err := tx.Delete(limits, "home:"+id); err != nil {
-			return false, 0, err
-		}
-	}
 	agent.Restrictions = restrictions
 	return signInChanged, agent.GetState(), putAgent(tx, id, agent)
 }
 
-func setAccount(agent *apppb.Agent, account *apppb.AgentAccount) {
+func setAccount(tx state.Tx, id string, agent *apppb.Agent, account *apppb.AgentAccount) error {
+	previous := agent.Account
 	agent.Account = nil
 	if account != nil {
 		agent.Account = &apppb.AgentAccount{Label: truncate(account.GetLabel(), maxModelText), Email: truncate(account.GetEmail(), maxModelText)}
 		setAgentState(agent, apppb.AgentState_AGENT_STATE_READY, "")
 	}
+	// The next sign-in must not lend the previous sign-in's observations.
+	if previous != nil && !proto.Equal(previous, agent.Account) {
+		return tx.Delete(limits, "home:"+id)
+	}
+	return nil
 }
 
 // boundRestrictions keeps an agent's restrictions to the uses there are,

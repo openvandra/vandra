@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -171,21 +172,32 @@ func TestLimitsListObservations(t *testing.T) {
 }
 
 func TestLimitsDoNotFollowAnotherSignIn(t *testing.T) {
-	f := newFixture(t)
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		if err := saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil); err != nil {
-			return err
+	for _, viaProbe := range []bool{false, true} {
+		a := New(Offered{ID: "gate", Name: "Gate", Agent: accountedGate{gate: &gate{}, account: func(context.Context) (*apppb.AgentAccount, error) { return &apppb.AgentAccount{Label: "Second"}, nil }}})
+		srv := openState(a, memStore())
+		t.Cleanup(func() { _ = srv.Close() })
+		if err := srv.Update(t.Context(), func(tx state.Tx) error {
+			if err := saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil); err != nil {
+				return err
+			}
+			if err := observeLimits(tx, "gate", nil, []*apppb.LimitWindow{syntheticWindow("five_hour", "gate")}); err != nil {
+				return err
+			}
+			if viaProbe {
+				return nil
+			}
+			return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "Second"}, nil)
+		}); err != nil {
+			t.Fatal(err)
 		}
-		if err := observeLimits(tx, "gate", nil, []*apppb.LimitWindow{syntheticWindow("five_hour", "gate")}); err != nil {
-			return err
+		if viaProbe {
+			a.probeAccount(t.Context(), a.gens.currentOf("gate"))
 		}
-		return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "Second"}, nil)
-	}); err != nil {
-		t.Fatal(err)
+		if _, ok, err := srv.Get(t.Context(), limits, "home:gate"); err != nil || ok {
+			t.Fatalf("previous plan after probe=%v: %v %v", viaProbe, ok, err)
+		}
 	}
-	if _, ok, err := f.srv.Get(f.ctx, limits, "home:gate"); err != nil || ok {
-		t.Fatalf("previous plan: %v %v", ok, err)
-	}
+
 }
 
 func TestLimitsListNamedExitHidesHostAccount(t *testing.T) {
