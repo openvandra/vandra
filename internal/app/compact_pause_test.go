@@ -90,8 +90,8 @@ func TestPausedCompactionAcrossRestart(t *testing.T) {
 					f.agent.release <- errors.New("429 rate limit")
 					want = apppb.TurnStatus_TURN_STATUS_FAILED
 				case "cancel":
-					// A paused compaction must not chain into a second head.
-					f.must("session.compact", compactNow())
+					// A separate delivery receipt keeps this second command distinct.
+					f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentFirst})
 					q := f.queue(sid)
 					f.must("queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{q[1].Id, q[0].Id}})
 					waiting = "<compact>,waiting"

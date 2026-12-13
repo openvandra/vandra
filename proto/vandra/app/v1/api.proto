@@ -917,7 +917,9 @@ service Vandra {
         "with a one-based position when queued. joined is true when the call "
         "joined an existing compaction. A head compaction runs first. Otherwise, "
         "when idle, starts the first queued match. reusedId identifies a reused entry. "
-        "Success advances the queue unless cancellation paused it. A pause lasts "
+        "While cancelling or paused, matching requests join the active or head "
+        "compaction even with messages waiting. Success advances an unpaused queue. "
+        "A cancellation pause lasts "
         "until another kind of turn succeeds or the queue empties. Follow session.compacted for success."
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
@@ -927,7 +929,8 @@ service Vandra {
         "Has the session's agent compact its context, as its own compact "
         "command does. When idle, prioritizes a head compaction and otherwise "
         "reuses the first queued match (started, joined, reusedId). Compaction preserves "
-        "a cancellation pause even on success or restart."
+        "a cancellation pause even on success or restart. While cancelling or paused, "
+        "matching requests join an active or head compaction despite waiting messages."
     };
   }
 

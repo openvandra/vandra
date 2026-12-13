@@ -100,18 +100,32 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		order := q.index.GetOrder()
-		// A queued message between two requests gives the second one
-		// new context to summarize. Otherwise join the open compaction.
-		if len(order) == 0 && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+		// Paused messages cannot supply new context between requests.
+		// A typed command with its own receipt still needs its own entry.
+		paused := entry.GetSentId() == "" && (q.index.GetPaused() || s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING)
+		empty := len(order) == 0 && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING
+		if empty || paused {
 			current, err := openCompaction(tx, s, q)
 			if err != nil {
 				return nil, err
 			}
-			if current != nil {
-				if entry.GetSentId() != "" || current.GetInstructions() != m.GetInstructions() {
-					return nil, &state.Rejection{Code: "busy", Message: "another compaction is running"}
-				}
+			if current != nil && entry.GetSentId() == "" && current.GetInstructions() == m.GetInstructions() {
 				result.Joined = true
+				return result, saveIf(tx, s, dirty)
+			}
+			if current != nil && empty {
+				return nil, &state.Rejection{Code: "busy", Message: "another compaction is running"}
+			}
+		}
+		if paused {
+			head, err := q.head()
+			if err != nil {
+				return nil, err
+			}
+			if c := head.GetCommand().GetCompact(); c != nil && c.GetInstructions() == m.GetInstructions() {
+				result.Joined = true
+				result.State = "queued"
+				result.Position = proto.Uint32(1)
 				return result, saveIf(tx, s, dirty)
 			}
 		}

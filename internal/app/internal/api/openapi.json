@@ -1578,7 +1578,7 @@
     },
     "/api/session.compact": {
       "post": {
-        "description": "Compacts the session's context. Returns state started or queued, with a one-based position when queued. joined is true when the call joined an existing compaction. A head compaction runs first. Otherwise, when idle, starts the first queued match. reusedId identifies a reused entry. Success advances the queue unless cancellation paused it. A pause lasts until another kind of turn succeeds or the queue empties. Follow session.compacted for success.",
+        "description": "Compacts the session's context. Returns state started or queued, with a one-based position when queued. joined is true when the call joined an existing compaction. A head compaction runs first. Otherwise, when idle, starts the first queued match. reusedId identifies a reused entry. While cancelling or paused, matching requests join the active or head compaction even with messages waiting. Success advances an unpaused queue. A cancellation pause lasts until another kind of turn succeeds or the queue empties. Follow session.compacted for success.",
         "operationId": "session_compact",
         "requestBody": {
           "content": {
