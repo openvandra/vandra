@@ -13,21 +13,33 @@ const processListQuery = "process.list"
 
 type processLister struct{ a *App }
 
-// processWork reads the flags again in the stop transaction. A listing
-// may already be stale when the caller asks to stop the process.
-func (a *App) processWork(tx state.Tx, id string) (queued, pending bool, err error) {
-	q, err := loadQueue(tx, id)
+// A list reads snapshots. A stop checks the same flags with its transaction's Get.
+func (a *App) processWork(get func(string, string) ([]byte, bool, error), id string) (queued, pending bool, err error) {
+	b, ok, err := get(queueCollection(id), queueIndex)
 	if err != nil {
 		return false, false, err
 	}
-	queued = len(q.index.GetOrder()) > 0 || len(q.index.GetSteering()) > 0
+	if ok {
+		var q apppb.QueueIndex
+		if err := proto.Unmarshal(b, &q); err != nil {
+			return false, false, err
+		}
+		queued = len(q.GetOrder()) > 0 || len(q.GetSteering()) > 0
+	}
 	_, ids := a.waitingRequests(id)
 	for _, rid := range ids {
-		r, ok, err := loadRequest(tx, rid)
+		b, ok, err := get(requests, rid)
 		if err != nil {
 			return false, false, err
 		}
-		if ok && r.GetAnswer() == nil {
+		if !ok {
+			continue
+		}
+		var r apppb.Request
+		if err := proto.Unmarshal(b, &r); err != nil {
+			return false, false, err
+		}
+		if r.GetAnswer() == nil {
 			return queued, true, nil
 		}
 	}
@@ -39,52 +51,56 @@ func (l processLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) (
 	if !ok {
 		return nil, forbidden()
 	}
+	get := func(collection, id string) ([]byte, bool, error) {
+		row, ok, err := l.a.srv.Get(ctx, collection, id)
+		return row.Data, ok, err
+	}
 	out := &apppb.ListedProcesses{}
+	left := state.DefaultLimits().MaxQueryResult - 16
 	var after uint64
 	for {
 		page, err := l.a.srv.Read(ctx, processesName, after, maxProcessRows, 4<<20)
 		if err != nil {
 			return nil, err
 		}
-		err = l.a.srv.Update(ctx, func(tx state.Tx) error {
-			for _, row := range page.Rows {
-				after = row.Version
-				if row.Deleted {
-					continue
-				}
-				s, err := loadSession(tx, row.ID)
-				if isNotFound(err) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				if !l.a.scopeReaches(t.GetScope(), s) {
-					continue
-				}
-				queued, pending, err := l.a.processWork(tx, row.ID)
-				if err != nil {
-					return err
-				}
-				out.Processes = append(out.Processes, &apppb.ListedProcess{
-					Id: row.ID, Uri: l.a.sessionURI(row.ID), Title: s.GetTitle(), Agent: s.GetAgent(), State: s.GetState(),
-					Queued: proto.Bool(queued), Pending: proto.Bool(pending),
-				})
-				if len(out.Processes) == maxProcessRows {
-					out.Partial = after < page.Head
-					break
-				}
+		for _, row := range page.Rows {
+			after = row.Version
+			if row.Deleted {
+				continue
 			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
+			b, ok, err := get(sessions, row.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			var s apppb.Session
+			if err := proto.Unmarshal(b, &s); err != nil {
+				return nil, err
+			}
+			if !l.a.scopeReaches(t.GetScope(), &s) {
+				continue
+			}
+			queued, pending, err := l.a.processWork(get, row.ID)
+			if err != nil {
+				return nil, err
+			}
+			p := &apppb.ListedProcess{
+				Id: row.ID, Uri: l.a.sessionURI(row.ID), Title: s.GetTitle(), Agent: s.GetAgent(), State: s.GetState(),
+				Queued: proto.Bool(queued), Pending: proto.Bool(pending),
+			}
+			left -= proto.Size(p) + 4
+			if len(out.Processes) == maxProcessRows || left < 0 {
+				out.Partial = true
+				return proto.Marshal(out)
+			}
+			out.Processes = append(out.Processes, p)
 		}
-		if len(page.Rows) == 0 || after >= page.Head || out.Partial {
-			break
+		if len(page.Rows) == 0 || after >= page.Head {
+			return proto.Marshal(out)
 		}
 	}
-	return proto.Marshal(out)
 }
 
 func mergeProcesses(answers [][]byte, unreachable []string) *apppb.ListedProcesses {

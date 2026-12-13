@@ -41,7 +41,7 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 		return err
 	}
 	if _, token := tokenFrom(ctx, c.Peer); token {
-		queued, pending, err := a.processWork(tx, s.GetId())
+		queued, pending, err := a.processWork(tx.Get, s.GetId())
 		if err != nil {
 			return err
 		}

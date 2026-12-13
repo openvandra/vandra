@@ -7,6 +7,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func showProcess(f *fixture, id string) {
@@ -133,4 +134,17 @@ func TestMCPProcessStopKeepsConversationForNextTurn(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	equal(t, f.items(sid), "user:hello", "agent:hi", "user:next", "agent:hi")
+}
+
+func TestMergeProcessesBoundsResultsAndNamesMissingNodes(t *testing.T) {
+	limit := state.DefaultLimits().MaxQueryResult
+	row := &apppb.ListedProcess{Title: strings.Repeat("x", limit/2)}
+	answer, err := proto.Marshal(&apppb.ListedProcesses{Processes: []*apppb.ListedProcess{row}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mergeProcesses([][]byte{answer, answer}, []string{"missing"})
+	if len(got.GetProcesses()) != 1 || !got.GetPartial() || proto.Size(got) > limit || strings.Join(got.GetUnreachable(), ",") != "missing" {
+		t.Fatalf("rows %d, partial %v, bytes %d, unreachable %v", len(got.GetProcesses()), got.GetPartial(), proto.Size(got), got.GetUnreachable())
+	}
 }
