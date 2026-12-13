@@ -36,7 +36,7 @@ func TestCompactCommandUsesTokenAPI(t *testing.T) {
 		_, _ = w.Write([]byte(`{"state":"queued"}`))
 	}))
 	defer srv.Close()
-	t.Setenv("VANDRA_TOKEN", "synthetic")
+	t.Setenv("VANDRA_TOKEN", "vandra_synthetic")
 	if err := runCompact("compact", []string{"example", "--priority", "urgent", "--node", srv.URL}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
