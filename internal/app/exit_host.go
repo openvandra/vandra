@@ -177,7 +177,8 @@ func (a *App) ExitPolicy(ctx context.Context) []exit.LendingPolicy {
 			p := exit.LendingPolicy{Agent: id}
 			if a.agent(id) != nil {
 				p.Bridges = mayUse(tx, id, apppb.AgentUse_AGENT_USE_BRIDGE) == nil
-				p.Own = p.Bridges && mayRunOwn(tx, id, "") == nil
+				agent, err := loadAgent(tx, id)
+				p.Own = p.Bridges && err == nil && agent.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT && mayRunOwn(tx, id, "") == nil
 			}
 			if p.Own {
 				appendPolicyPlan(tx, &p, "home:"+id)

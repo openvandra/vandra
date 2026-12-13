@@ -37,7 +37,11 @@ func (q limitsLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]by
 			if err != nil {
 				return err
 			}
-			if off {
+			agent, err := loadAgent(tx, o.ID)
+			if err != nil {
+				return err
+			}
+			if off || agent.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
 				continue
 			}
 			plan, err := localPlan(tx, "home:"+o.ID, o.Name, now)

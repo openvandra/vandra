@@ -250,3 +250,28 @@ func TestLimitsListSkipsMissingExit(t *testing.T) {
 		t.Fatal("malformed Exit was ignored")
 	}
 }
+
+func TestSignOutInvalidatesHomePlan(t *testing.T) {
+	a := New(Offered{ID: "claude", Name: "Synthetic", Agent: accountedGate{gate: &gate{}, account: func(context.Context) (*apppb.AgentAccount, error) { return nil, ErrSignedOut }}})
+	srv := openState(a, memStore())
+	defer func() { _ = srv.Close() }()
+	observe := func() {
+		limitsMust(t, srv.Update(t.Context(), func(tx state.Tx) error {
+			return observeLimits(tx, "claude", nil, []*apppb.LimitWindow{testWindow("weekly")})
+		}))
+	}
+	observe()
+	a.probeAccount(t.Context(), a.gens.currentOf("claude"))
+	if _, ok, err := srv.Get(t.Context(), limits, "home:claude"); err != nil || ok {
+		t.Fatalf("signed-out plan: %v %v", ok, err)
+	}
+	// An observation racing sign-out must not make the account available.
+	observe()
+	b, err := (limitsLister{a}).Query(t.Context(), keywire.Peer{}, nil)
+	limitsMust(t, err)
+	var plans apppb.ListedLimits
+	limitsMust(t, proto.Unmarshal(b, &plans))
+	if len(plans.Providers) != 0 || a.ExitPolicy(t.Context())[0].Own {
+		t.Fatalf("signed out account still offered: %v", plans.Providers)
+	}
+}

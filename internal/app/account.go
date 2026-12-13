@@ -179,6 +179,9 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 			next := apppb.AgentState_AGENT_STATE_FAILED
 			if errors.Is(err, ErrSignedOut) {
 				next = apppb.AgentState_AGENT_STATE_SIGNED_OUT
+				if err := clearHomePlan(tx, o.ID); err != nil {
+					return err
+				}
 			}
 			setAgentState(row, next, err.Error())
 		} else {
@@ -278,7 +281,7 @@ func setAccount(tx state.Tx, id string, agent *apppb.Agent, account *apppb.Agent
 	}
 	// The next sign-in must not lend the previous sign-in's observations.
 	if previous != nil && !proto.Equal(previous, agent.Account) {
-		return tx.Delete(limits, "home:"+id)
+		return clearHomePlan(tx, id)
 	}
 	return nil
 }

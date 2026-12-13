@@ -55,6 +55,10 @@ func validLimits(windows []*apppb.LimitWindow) bool {
 	return true
 }
 
+func clearHomePlan(tx state.Tx, id string) error {
+	return tx.Delete(limits, "home:"+id)
+}
+
 // observeLimits keeps windows as agent saw them through p, nil for its
 // own sign-in: only an account's plan, or the sign-in's, has limits.
 func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.LimitWindow) error {
