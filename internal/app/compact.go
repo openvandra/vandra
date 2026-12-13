@@ -82,6 +82,9 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 				return nil, err
 			}
 			if match != nil {
+				if err := a.mayRun(tx, s, useOf(entry)); err != nil {
+					return nil, err
+				}
 				if err := a.startEntry(q, s, match, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
 					return nil, err
 				}

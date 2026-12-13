@@ -127,3 +127,17 @@ func TestCancelAndRunShareOneCompactionWithManualRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestIdleCompactChecksCallerBeforeReusing(t *testing.T) {
+	f, _ := newCompactFixture(t)
+	f.stop()
+	f.must("session.send", send("first"))
+	f.must("session.send", send("waiting"))
+	f.must("session.compact", compactNow())
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.restrict()
+	f.reject("forbidden", "session.compact", compactNow())
+	if got := queueKinds(f.queue(sid)); got != "waiting,<compact>" || f.starting(sid) != nil {
+		t.Fatalf("refused reuse changed queue %q", got)
+	}
+}
