@@ -1,32 +1,9 @@
 package app
 
 import (
-	"slices"
-
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
-
-func (q *sessionQueue) head() (*apppb.QueuedMessage, error) {
-	if len(q.index.Order) == 0 {
-		return nil, nil
-	}
-	return q.entry(q.index.Order[0])
-}
-
-// insertFirst keeps a head compaction ahead even when steering falls back.
-func (q *sessionQueue) insertFirst(ids ...int64) error {
-	head, err := q.head()
-	if err != nil {
-		return err
-	}
-	at := 0
-	if head.GetCommand().GetCompact() != nil {
-		at++
-	}
-	q.index.Order = slices.Insert(q.index.Order, at, ids...)
-	return nil
-}
 
 func (a *App) startEntry(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage, reason apppb.StartReason) error {
 	m.StartReason = reason
@@ -38,7 +15,6 @@ func (a *App) startEntry(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessa
 }
 
 // finishQueue updates the pause even when shutdown prevents a new turn.
-// A paused compaction never reaches the normal completion path here.
 func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool) error {
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil || len(q.index.Order) == 0 {
@@ -61,25 +37,30 @@ func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool
 }
 
 func (a *App) advanceQueue(q *sessionQueue, s *apppb.Session, reason apppb.StartReason) error {
-	head, err := q.head()
-	if err != nil || head == nil {
+	c, err := q.choose(s, nil)
+	if err != nil || c.next == nil {
 		return err
 	}
-	if reason != apppb.StartReason_START_REASON_QUEUE && head.GetCommand().GetCompact() == nil {
-		return nil
+	if !c.urgent {
+		if reason == apppb.StartReason_START_REASON_CANCEL_COMPACT || q.index.Paused {
+			return nil
+		}
+		if reason == apppb.StartReason_START_REASON_IDLE_COMPACT && !c.barrier {
+			return nil
+		}
+		if c.next.GetCommand().GetCompact() == nil {
+			reason = apppb.StartReason_START_REASON_QUEUE
+		}
+	} else if err := q.promote(s, c.next, reason); err != nil {
+		return err
 	}
-	return a.startEntry(q, s, head, reason)
+	return a.startEntry(q, s, c.next, reason)
 }
 
-// A steer can bypass the queue entirely, including while the agent is
-// being handed a compaction.
 func (q *sessionQueue) compactFirst(s *apppb.Session) (bool, error) {
-	head, err := q.head()
-	if err != nil {
-		return false, err
-	}
-	if head.GetCommand().GetCompact() != nil {
-		return true, nil
+	c, err := q.choose(s, nil)
+	if err != nil || c.barrier {
+		return c.barrier, err
 	}
 	active, err := openCompaction(q.tx, s, q)
 	return active != nil, err

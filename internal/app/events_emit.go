@@ -244,7 +244,7 @@ func (a *App) sessionCompacted(tx state.Tx, s *apppb.Session, t *turn) error {
 // is the first message it carries.
 func (a *App) turnStarted(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 	e := sessionEvent(s)
-	started := &apppb.TurnStarted{Turn: r.GetId(), Woken: r.GetWoken(), StartReason: r.GetStartReason()}
+	started := &apppb.TurnStarted{Turn: r.GetId(), Woken: r.GetWoken(), StartReason: r.GetStartReason(), DecisionId: r.DecisionId, Priority: r.Priority, TriggerSource: sourceName(r.TriggerSource)}
 	for _, id := range r.GetMessages() {
 		in, ok, err := loadInbound(tx, id)
 		if err != nil {
@@ -268,7 +268,7 @@ func (a *App) turnStarted(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 // if its queue starts another.
 func (a *App) turnEnded(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 	o := r.GetOutcome()
-	ended := &apppb.TurnEnded{Turn: r.GetId(), StartReason: r.GetStartReason(), Outcome: turnEnd(o.GetStatus()), Error: truncate(o.GetError(), maxEventText),
+	ended := &apppb.TurnEnded{Turn: r.GetId(), StartReason: r.GetStartReason(), DecisionId: r.DecisionId, Priority: r.Priority, TriggerSource: sourceName(r.TriggerSource), Outcome: turnEnd(o.GetStatus()), Error: truncate(o.GetError(), maxEventText),
 		Code: o.GetCode(), Usage: r.GetUsage(), Continues: s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING}
 	if o.GetContinued() {
 		ended.RetryAtMs = s.GetRetry().GetAtMs()

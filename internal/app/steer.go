@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -35,6 +36,11 @@ func (a *App) steer(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage) e
 	if len(q.index.GetSteering()) >= maxQueued {
 		return &state.Rejection{Code: "busy", Message: "too many messages are on their way to the turn"}
 	}
+	at := 0
+	if m.Id != 0 {
+		at = slices.Index(q.index.Order, m.Id)
+	}
+	m.SteerAfter = slices.Clone(q.index.Order[:at])
 	if m.GetId() == 0 {
 		q.index.Last++
 		m.Id = q.index.GetLast()
@@ -161,19 +167,23 @@ func (a *App) unsteer(ctx context.Context, id string, back []*apppb.QueuedMessag
 	a.touch(id)
 }
 
-// restore puts entries back first in the queue, in order.
+// Restore relative to surviving predecessors, including when a later
+// normal compaction has become the head during the handoff.
 func (q *sessionQueue) restore(back []*apppb.QueuedMessage) error {
-	ids := make([]int64, 0, len(back))
-	for _, m := range back {
+	for _, m := range slices.Backward(back) {
+		at := 0
+		for i, id := range q.index.Order {
+			if slices.Contains(m.SteerAfter, id) {
+				at = i + 1
+			}
+		}
+		m.SteerAfter = nil
 		if err := q.put(m); err != nil {
 			return err
 		}
-		q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_QUEUED, "")
-		ids = append(ids, m.GetId())
-		q.index.Bytes += int64(len(m.GetText()))
-	}
-	if err := q.insertFirst(ids...); err != nil {
-		return err
+		q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_QUEUED, "")
+		q.index.Order = slices.Insert(q.index.Order, at, m.Id)
+		q.index.Bytes += queuedBytes(m)
 	}
 	return q.save()
 }

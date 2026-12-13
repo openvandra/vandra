@@ -47,7 +47,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"router.save":              peerHandler(a.saveRouter),
 		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               handler(a.editQueued),
-		"queue.reorder":            handler(a.reorderQueue),
+		"queue.reorder":            a.reorderCmd,
 		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),

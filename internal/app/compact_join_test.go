@@ -18,7 +18,7 @@ func checkCompactJoin(t *testing.T, f *fixture, token, state string, position an
 	for range 2 {
 		go func() {
 			<-start
-			code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
+			code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`","priority":"urgent"}`)
 			replies <- reply{code, out}
 		}()
 	}
@@ -32,25 +32,17 @@ func checkCompactJoin(t *testing.T, f *fixture, token, state string, position an
 }
 
 func TestPausedCompactJoinsStartingAndRunningWithWaitingMessage(t *testing.T) {
-	for _, path := range []string{"cancel", "run", "late"} {
+	for _, path := range []string{"cancel", "late"} {
 		t.Run(path, func(t *testing.T) {
 			f, g := newCompactFixture(t)
 			token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 			f.stop()
 			f.must("session.send", send("first"))
-			if path != "run" {
-				f.must("session.compact", compactNow())
-			}
+			f.must("session.compact", urgentCompact())
 			if path != "late" {
 				f.must("session.send", send("waiting"))
 			}
-			if path == "run" {
-				f.must("session.compact", compactNow())
-			}
 			f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
-			if path == "run" {
-				f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].Id, Run: true})
-			}
 			if path == "late" {
 				f.must("session.send", send("waiting"))
 			}
@@ -74,7 +66,7 @@ func TestCompactJoinsHeadWhileCancelling(t *testing.T) {
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 	f.must("session.send", send("first"))
 	f.started("first")
-	f.must("session.compact", compactNow())
+	f.must("session.compact", urgentCompact())
 	f.must("session.send", send("waiting"))
 	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.started("cancel seen")

@@ -6,11 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-func TestIdleCompactReusesQueuedInstructions(t *testing.T) {
+func TestIdleCompactKeepsDistinctBoundaries(t *testing.T) {
 	var g *compactGate
 	f := newFixtureWith(t, func(base *gate) Agent {
 		g = &compactGate{gate: base}
@@ -28,21 +27,11 @@ func TestIdleCompactReusesQueuedInstructions(t *testing.T) {
 	f.waitIdle(sid)
 	id := f.queue(sid)[1].Id
 	code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`","instructions":"  keep decisions  "}`)
-	if code != 200 || out["state"] != "started" || out["joined"] != true || out["reusedId"] != strconv.FormatInt(id, 10) || out["position"] != nil {
-		t.Fatalf("reuse %d %v", code, out)
+	if code != 200 || out["state"] != "queued" || out["position"] != float64(4) || out["joined"] == true {
+		t.Fatalf("unexpected reuse %d %v", code, out)
 	}
-	f.started("keep decisions")
-	f.started("compact")
-	if result := runQueued(f, token, id); result["alreadyStarted"] != true {
-		t.Fatalf("fallback %v", result)
-	}
-	if r := f.turn(2); r.CompactQueueId != id || r.StartReason != apppb.StartReason_START_REASON_IDLE_COMPACT || r.ViaToken != nil {
-		t.Fatalf("wrong source %v", r)
-	}
-	g.release <- nil
-	f.waitIdle(sid)
-	if got := queueKinds(f.queue(sid)); got != "before,after" || g.calls.Load() != 1 {
-		t.Fatalf("queue %q, calls %d", got, g.calls.Load())
+	if got := f.queue(sid); queueKinds(got) != "before,<compact>,after,<compact>" || got[1].Id != id || g.calls.Load() != 0 {
+		t.Fatalf("changed boundary %v", got)
 	}
 }
 
@@ -98,7 +87,7 @@ func TestCancelAndRunShareOneCompactionWithManualRequest(t *testing.T) {
 			f, g := newCompactFixture(t)
 			f.stop()
 			f.must("session.send", send("first"))
-			f.must("session.compact", compactNow())
+			f.must("session.compact", urgentCompact())
 			id := f.queue(sid)[0].Id
 			run := &apppb.Unqueue{SessionId: sid, Id: id, Run: true}
 			if first == "cancel" {
@@ -113,7 +102,7 @@ func TestCancelAndRunShareOneCompactionWithManualRequest(t *testing.T) {
 					f.must("queue.remove", run)
 				}
 			}
-			f.must("session.compact", compactNow())
+			f.must("session.compact", urgentCompact())
 			f.must("queue.remove", run)
 			if got := f.starting(sid); got.GetId() != id || len(f.queue(sid)) != 0 {
 				t.Fatalf("starting %v, queue %v", got, f.queue(sid))
@@ -143,27 +132,15 @@ func TestIdleCompactChecksCallerBeforeReusing(t *testing.T) {
 	}
 }
 
-func TestIdleCompactRejectsConflictingSoleHeadBeforeStart(t *testing.T) {
+func TestNormalCompactionDoesNotJoinDifferentInstructions(t *testing.T) {
 	f := newFixtureWith(t, func(g *gate) Agent { return instructedGate{&compactGate{gate: g}} })
 	create(f)
 	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
-	f.must("session.send", send("first"))
-	f.started("first")
-	f.must("session.compact", compactNow())
-	f.agent.release <- errors.New("failed")
-	f.waitIdle(sid)
 	f.stop()
-	delete(f.app.dirty, sid)
-	for _, err := range []error{
-		f.do("session.compact", &apppb.CompactSession{SessionId: sid, Instructions: "different"}),
-		f.do("session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentFirst}),
-	} {
-		var rejection *state.Rejection
-		if !errors.As(err, &rejection) || rejection.Code != "busy" || rejection.Message != "a compaction is already queued" {
-			t.Fatalf("unexpected rejection %v", err)
-		}
-	}
-	if _, touched := f.app.dirty[sid]; touched || f.starting(sid) != nil || queueKinds(f.queue(sid)) != "<compact>" {
-		t.Fatal("conflicting request scheduled a start")
+	f.must("session.send", send("first"))
+	f.must("session.compact", compactNow())
+	f.must("session.compact", &apppb.CompactSession{SessionId: sid, Instructions: "different"})
+	if len(f.queue(sid)) != 2 {
+		t.Fatal("lost distinct instructions")
 	}
 }

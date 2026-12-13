@@ -17,7 +17,7 @@ const (
 )
 
 // submit accepts a message or command under the session transaction.
-// A paused queue yields to new submissions unless a compaction is first.
+// A submission cannot pass any waiting compaction.
 func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahead bool) (bool, error) {
 	if err := a.mayRun(tx, s, useOf(m)); err != nil {
 		return false, err
@@ -27,12 +27,28 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 		return false, err
 	}
 	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
-	if idle {
-		if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+	if m.ViaToken != nil {
+		m.TriggerSource = apppb.TriggerSource_TRIGGER_SOURCE_TOKEN
+	} else if m.Sender != "" || m.Guest != nil {
+		m.TriggerSource = apppb.TriggerSource_TRIGGER_SOURCE_USER
+	}
+	choice, err := q.choose(s, m)
+	if err != nil {
+		return false, err
+	}
+	ahead = ahead && !choice.barrier
+	start := idle
+	if idle && len(q.index.Order) > 0 && choice.barrier {
+		start = choice.urgent && choice.next.Id == 0
+		if start {
+			m.Id = q.index.Last + 1
+			if err := q.promote(s, m, apppb.StartReason_START_REASON_DIRECT); err != nil {
+				return false, err
+			}
+		} else if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
 			return false, err
 		}
 	}
-	start := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
 	// A message goes on in place of a failed turn's pending resume.
 	took := a.takeRetry(s, m)
 	if err := q.add(m, start, ahead); err != nil {
@@ -64,13 +80,13 @@ func (a *App) unqueueCmd(_ context.Context, c state.Call) error {
 
 func (a *App) unqueueCall(c state.Call, m *apppb.Unqueue) error {
 	var result apppb.UnqueueResult
-	if err := a.unqueue(c.Tx, m, &result); err != nil {
+	if err := a.unqueue(c.Tx, m, &result, device(c.Peer)); err != nil {
 		return err
 	}
 	return setCallResult(c, mustMarshal(&result))
 }
 
-func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult) error {
+func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult, owner bool) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -104,47 +120,64 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 		return q.remove(e)
 	}
 	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
-	head, err := q.head()
+	c, err := q.choose(s, e)
 	if err != nil {
 		return err
 	}
-	first := head.GetCommand().GetCompact() != nil
-	if first && e.Id != head.Id {
-		if idle {
-			if err := a.startEntry(q, s, head, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
-				return err
-			}
-			if err := saveSession(tx, s); err != nil {
-				return err
-			}
-		}
+	i := slices.Index(q.index.Order, e.Id)
+	if c.crosses && !owner {
 		result.Deferred = true
-	} else if !idle {
-		if first {
-			return nil
+		result.Reason = "compaction_order"
+		result.OriginalPosition = uint32(i + 1)
+		if idle {
+			if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+				return err
+			}
+			if q.starting() != nil {
+				if err := saveSession(tx, s); err != nil {
+					return err
+				}
+			}
 		}
+		result.Position = uint32(slices.Index(q.index.Order, e.Id) + 1)
+		return nil
+	}
+	if !idle {
 		active, err := openCompaction(tx, s, q)
 		if err != nil {
 			return err
 		}
-		if active == nil && a.steerable(s, e) {
+		if active == nil && !c.crosses && a.steerable(s, e) {
 			return a.steer(q, s, e)
 		}
-		result.Deferred = active != nil
-	} else {
+		if active != nil {
+			result.Deferred = true
+			result.Reason = "compaction_running"
+			result.OriginalPosition = uint32(i + 1)
+			result.Position = uint32(i + 1)
+			return nil
+		}
+	}
+	if c.crosses && (idle || i > 0) {
+		if err := q.decision(s, e, "run", "owner_override"); err != nil {
+			return err
+		}
+	} else if c.urgent && idle {
+		if err := q.promote(s, e, apppb.StartReason_START_REASON_RUN); err != nil {
+			return err
+		}
+	}
+	if idle {
 		return a.runQueuedEntry(q, s, e)
 	}
-	// Move only the requested entry, retaining every other relative position.
-	at := 0
-	if first && !idle {
-		at = 1
+	if i == 0 || c.urgent && !c.crosses {
+		return nil
 	}
-	if result.Deferred {
-		result.Position = uint32(at + 1)
+	if err := q.put(e); err != nil {
+		return err
 	}
-	i := slices.Index(q.index.Order, e.Id)
-	copy(q.index.Order[at+1:i+1], q.index.Order[at:i])
-	q.index.Order[at] = e.Id
+	copy(q.index.Order[1:i+1], q.index.Order[:i])
+	q.index.Order[0] = e.Id
 	return q.save()
 }
 

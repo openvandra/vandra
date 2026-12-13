@@ -11,6 +11,10 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+func urgentCompact() *apppb.CompactSession {
+	return &apppb.CompactSession{SessionId: sid, Priority: "urgent"}
+}
+
 func runQueued(f *fixture, token string, id int64) map[string]any {
 	f.t.Helper()
 	code, out := f.api(loopback, token, "queue.remove", fmt.Sprintf(`{"session":"%s","id":%d,"run":true}`, sid, id))
@@ -26,7 +30,7 @@ func TestCancelCompactsOnceAndPauses(t *testing.T) {
 	f.must("session.send", send("first"))
 	f.started("first")
 	f.must("session.send", send("waiting"))
-	f.must("session.send", send("/compact"))
+	f.must("session.compact", urgentCompact())
 	entries := f.queue(sid)
 	id := entries[1].Id
 	f.must("queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{id, entries[0].Id}})
@@ -64,7 +68,7 @@ func TestCancelBeforeHandoverPreservesCompactionAcrossRestart(t *testing.T) {
 	f.stop()
 	f.must("session.send", send("first"))
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "unsent", Steer: true})
-	f.must("session.compact", compactNow())
+	f.must("session.compact", urgentCompact())
 	f.must("session.send", send("later"))
 	id := f.queue(sid)[0].Id
 	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
@@ -88,7 +92,7 @@ func TestIdleCompactionPrecedesNewWork(t *testing.T) {
 			token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 			f.must("session.send", send("first"))
 			f.started("first")
-			f.must("session.compact", compactNow())
+			f.must("session.compact", urgentCompact())
 			f.must("session.send", send("a"))
 			f.must("session.send", send("b"))
 			g.release <- errors.New("failed")
@@ -106,16 +110,16 @@ func TestIdleCompactionPrecedesNewWork(t *testing.T) {
 				}
 			case "run":
 				out := runQueued(f, token, q[2].Id)
-				if out["deferred"] != true || out["position"] != float64(1) {
+				if out["deferred"] != true || out["position"] != float64(2) || out["originalPosition"] != float64(3) {
 					t.Fatalf("run %v", out)
 				}
-				want = "b,a"
+				want = "a,b"
 			case "head":
 				runQueued(f, token, q[0].Id)
 				reason = apppb.StartReason_START_REASON_RUN
 				want = "a,b"
 			case "join":
-				code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
+				code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`","priority":"urgent"}`)
 				if code != 200 || out["state"] != "started" || out["joined"] != true || out["reusedId"] != fmt.Sprint(q[0].Id) {
 					t.Fatalf("reuse %d %v", code, out)
 				}
@@ -167,27 +171,27 @@ func TestCancellingCompactionBarrier(t *testing.T) {
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope(), time.Hour)
 	f.must("session.send", send("first"))
 	f.started("first")
-	f.must("session.compact", compactNow())
+	f.must("session.compact", urgentCompact())
 	f.must("session.send", send("later"))
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "steer", Steer: true})
 	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	f.started("cancel seen")
 	id := f.queue(sid)[2].Id
 	out := runQueued(f, token, id)
-	if out["position"] != float64(2) || out["deferred"] != true {
+	if out["position"] != float64(3) || out["deferred"] != true {
 		t.Fatalf("run %v", out)
 	}
 	if code, out := f.api(loopback, token, "session.send", `{"session":"`+sid+`","text":"token","steer":true}`); code != 200 {
 		t.Fatalf("send %d %v", code, out)
 	}
-	if got := queueKinds(f.queue(sid)); got != "<compact>,token,later,steer" {
+	if got := queueKinds(f.queue(sid)); got != "<compact>,later,steer,token" {
 		t.Fatalf("queue %q", got)
 	}
 	f.agent.release <- nil
 	f.started("compact")
 	f.agent.release <- nil
 	f.waitIdle(sid)
-	if f.turn(1).GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED || queueKinds(f.queue(sid)) != "token,later,steer" {
+	if f.turn(1).GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED || queueKinds(f.queue(sid)) != "later,steer,token" {
 		t.Fatalf("turn %v queue %v", f.turn(1), f.queue(sid))
 	}
 }
@@ -198,7 +202,11 @@ func TestPriorityCompactionStopsOnFailureOrCancellation(t *testing.T) {
 			f, g := newCompactFixture(t)
 			f.must("session.send", send("first"))
 			f.started("first")
-			f.must("session.compact", compactNow())
+			if action == "reorder" {
+				f.must("session.compact", compactNow())
+			} else {
+				f.must("session.compact", urgentCompact())
+			}
 			for range maxQueued - 1 {
 				f.must("session.send", send("later"))
 			}
@@ -240,14 +248,20 @@ func TestConcurrentSubmissionsCannotPassHeadCompaction(t *testing.T) {
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope(), time.Hour)
 	f.must("session.send", send("first"))
 	f.started("first")
-	f.must("session.compact", compactNow())
+	f.must("session.compact", urgentCompact())
 	f.must("session.send", send("manual"))
 	id := f.queue(sid)[1].Id
 	start := make(chan struct{})
 	done := make(chan error, 3)
 	for _, call := range []func() error{
 		func() error { return f.do("turn.cancel", &apppb.CancelTurn{SessionId: sid}) },
-		func() error { return f.do("queue.remove", &apppb.Unqueue{SessionId: sid, Id: id, Run: true}) },
+		func() error {
+			code, out := f.api(loopback, token, "queue.remove", fmt.Sprintf(`{"session":"%s","id":%d,"run":true}`, sid, id))
+			if code != 200 {
+				return fmt.Errorf("run %v", out)
+			}
+			return nil
+		},
 		func() error {
 			code, out := f.api(loopback, token, "session.send", `{"session":"`+sid+`","text":"token","steer":true}`)
 			if code != 200 {
@@ -277,7 +291,7 @@ func TestCompactFallbackAfterCapabilityLoss(t *testing.T) {
 	f.stop()
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 	f.must("session.send", send("first"))
-	f.must("session.compact", compactNow())
+	f.must("session.compact", urgentCompact())
 	id := f.queue(sid)[0].Id
 	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	// The replacement agent cannot compact the selected entry.
@@ -296,7 +310,7 @@ func TestCancelBeforeHandoverRespectsPendingStop(t *testing.T) {
 	f, _ := newCompactFixture(t)
 	f.stop()
 	f.must("session.send", send("first"))
-	f.must("session.compact", compactNow())
+	f.must("session.compact", urgentCompact())
 	if err := f.app.askStop(sid, stopAsk{}); err != nil {
 		t.Fatal(err)
 	}

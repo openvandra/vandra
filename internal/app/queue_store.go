@@ -100,9 +100,7 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 	}
 	switch {
 	case ahead:
-		if err := q.insertFirst(m.GetId()); err != nil {
-			return err
-		}
+		q.index.Order = slices.Insert(q.index.Order, 0, m.GetId())
 		q.index.Bytes += queuedBytes(m)
 	default:
 		q.index.Order = append(q.index.Order, m.GetId())

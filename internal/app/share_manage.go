@@ -55,7 +55,7 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 		// archiving it would archive too.
 		return a.archiveWithin(c.Tx, v, func(s *apppb.Session) bool { return s.GetId() == g.GetSession() })
 	case *apppb.ReorderQueue:
-		return a.reorderQueue(c.Tx, v)
+		return a.reorderQueue(c, v)
 	default:
 		return forbidden()
 	}
