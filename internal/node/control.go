@@ -55,15 +55,7 @@ func listenControl(dir string) (net.Listener, error) {
 		return nil, errors.New("node: another Node is running in " + dir)
 	}
 	_ = os.Remove(path)
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	if err := secureControlSocket(path); err != nil {
-		_ = ln.Close()
-		return nil, err
-	}
-	return ln, nil
+	return bindControl(path)
 }
 
 // serveControl answers requests from local commands until ln closes.
@@ -192,6 +184,9 @@ func ask(dir, request string, maxRequest, maxAnswer int) (string, error) {
 		return "", fmt.Errorf("no Node is running in %s: %w", dir, err)
 	}
 	defer func() { _ = c.Close() }()
+	if err := checkControlUID(c, os.Geteuid()); err != nil {
+		return "", err
+	}
 	_ = c.SetDeadline(time.Now().Add(requestTimeout(request)))
 	if _, err := fmt.Fprintln(c, request); err != nil {
 		return "", err
