@@ -18,11 +18,17 @@ var maxKept = int64(protocolMaxBlob)
 
 // Limits are the State's bounds the App needs past their defaults: blobs
 // as large as the protocol carries, for the files agents show; and
-// unlocked commands enough for the calls tokens make at other Nodes,
-// which are made here as such (token.call), a follow among them held up
-// to a minute, beside this Node's own.
+// extra slots for remote commands and both legs of forwarded follows.
+// Keep headroom while historical follow outcomes age out. Do not lower
+// either limit until usage fits both former limits (100000 and 64 MiB).
 func Limits() state.Limits {
-	return state.Limits{MaxBlob: uint64(maxKept), UnlockedCommanding: maxUnlockedCommands}
+	return state.Limits{
+		MaxBlob:            uint64(maxKept),
+		UnlockedCommanding: maxUnlockedCommands,
+		Querying:           state.DefaultLimits().Querying + 2*followSlots,
+		MaxOutcomes:        200_000,
+		MaxOutcomeBytes:    128 << 20,
+	}
 }
 
 // maxUnlockedCommands bounds the unlocked commands in flight at once.

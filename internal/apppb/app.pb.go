@@ -13094,7 +13094,7 @@ func (x *SessionRead) GetBefore() string {
 	return ""
 }
 
-// FollowSession asks command "session.follow" for what a session did
+// FollowSession asks query "session.follow" for what a session did
 // since a cursor: its transcript past it and the items being written now.
 // Members and the Network's Nodes may send it, as they may read the
 // transcript.

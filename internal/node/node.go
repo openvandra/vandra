@@ -175,6 +175,7 @@ func Run(ctx context.Context, cfg Config) error {
 		Collections:  application.Collections(),
 		Feeds:        application.Feeds(),
 		Limits:       app.Limits(),
+		QueryTimeout: app.QueryTimeout,
 		OnRefused:    application.GuestRefused,
 		OnSubscribed: application.GuestSubscribed,
 		Authorize:    application.Authorize,

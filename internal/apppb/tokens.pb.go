@@ -1024,11 +1024,9 @@ func (x *TokenRemoved) GetExpiresMs() int64 {
 	return 0
 }
 
-// ForwardTokenCall is a call a token made at the asking Node, of a
-// session or for a Node that is this one's: query "token.query" for a
-// query method, command "token.call" for a command, which answers its
-// result. This Node authorizes it for the token as it keeps it, as it
-// would a call made here.
+// ForwardTokenCall asks this Node to authorize and serve a token request
+// from another Node. Use "token.follow" for session.follow, "token.query"
+// for other queries and "token.call" for commands.
 type ForwardTokenCall struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Token  string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`

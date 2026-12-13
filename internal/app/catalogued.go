@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/api"
@@ -14,13 +15,17 @@ import (
 // and is served to the peers the declaration names. Once all are
 // registered, done says which declared ones have no handler.
 type catalogued struct {
-	srv    *state.State
-	served map[string]bool
-	errs   []error
+	srv      *state.State
+	served   map[string]bool
+	errs     []error
+	ordinary state.Admit
 }
 
 func newCatalogued(srv *state.State) *catalogued {
-	return &catalogued{srv: srv, served: map[string]bool{}}
+	return &catalogued{
+		srv: srv, served: map[string]bool{},
+		ordinary: queryAdmission(state.DefaultLimits().Querying, "too many concurrent queries"),
+	}
 }
 
 // peers is the keywire access of callers: sessions call in process, not
@@ -77,6 +82,12 @@ func (r *catalogued) add(err error) {
 
 func (r *catalogued) HandleQuery(name string, src state.QuerySource, opts ...state.HandleOption) {
 	if a, ok := r.method(name, apppb.MethodKind_METHOD_KIND_QUERY); ok {
+		switch name {
+		case followSessionQuery, tokenFollowQuery:
+			opts = append(opts, state.WithAdmit(queryAdmission(followSlots, "too many concurrent follows")), state.WithDeadline(QueryTimeout))
+		default:
+			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(10*time.Second))
+		}
 		r.add(r.srv.HandleQuery(name, src, a, opts...))
 	}
 }

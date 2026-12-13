@@ -799,7 +799,7 @@ service Vandra {
   rpc SessionFollow(.vandra.app.v1.FollowSession) returns (.vandra.app.v1.SessionFollowed) {
     option (method) = {
       name: "session.follow"
-      kind: METHOD_KIND_COMMAND
+      kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_NODE
       callers: CALLER_KIND_SESSION
@@ -2604,6 +2604,17 @@ service Vandra {
         "LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), "
         "LIMIT_STATUS_REACHED (limit reached or exceeded), "
         "LIMIT_STATUS_UNSPECIFIED (usage state unknown)."
+    };
+  }
+
+  rpc TokenFollow(.vandra.app.v1.ForwardTokenCall) returns (.vandra.app.v1.ForwardedAnswer) {
+    option (method) = {
+      name: "token.follow"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Follows a session here for a token at the asking Node, with the "
+        "same authorization and wait limit as a local follow."
     };
   }
 }

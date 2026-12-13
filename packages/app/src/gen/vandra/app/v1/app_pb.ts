@@ -6516,7 +6516,7 @@ export const SessionReadSchema: GenMessage<SessionRead> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_app, 133);
 
 /**
- * FollowSession asks command "session.follow" for what a session did
+ * FollowSession asks query "session.follow" for what a session did
  * since a cursor: its transcript past it and the items being written now.
  * Members and the Network's Nodes may send it, as they may read the
  * transcript.

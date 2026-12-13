@@ -501,11 +501,9 @@ export const TokenRemovedSchema: GenMessage<TokenRemoved> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_tokens, 15);
 
 /**
- * ForwardTokenCall is a call a token made at the asking Node, of a
- * session or for a Node that is this one's: query "token.query" for a
- * query method, command "token.call" for a command, which answers its
- * result. This Node authorizes it for the token as it keeps it, as it
- * would a call made here.
+ * ForwardTokenCall asks this Node to authorize and serve a token request
+ * from another Node. Use "token.follow" for session.follow, "token.query"
+ * for other queries and "token.call" for commands.
  *
  * @generated from message vandra.app.v1.ForwardTokenCall
  */

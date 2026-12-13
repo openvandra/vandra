@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	followSessionCommand = "session.follow"
+	followSessionQuery = "session.follow"
 	// maxFollowWait bounds how long a follow waits for news.
 	maxFollowWait = time.Minute
 	// maxFollowWaiters bounds the follows waiting at once on this Node.
@@ -96,8 +96,7 @@ func busyFollowing() error {
 	return &state.Rejection{Code: "busy", Message: "this Node has too many follows waiting; follow again without waiting, or later"}
 }
 
-// followSession answers session.follow. It runs unlocked: a follow that
-// waits holds nothing of the state's.
+// followSession waits outside any write transaction.
 func (a *App) followSession(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	var req apppb.FollowSession
 	if proto.Unmarshal(args, &req) != nil {

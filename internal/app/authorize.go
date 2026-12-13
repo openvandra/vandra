@@ -35,7 +35,12 @@ func (a *App) Authorize(ctx context.Context, r state.AuthRequest) error {
 			return nil
 		}
 		m, ok := api.Node.Method(r.Name)
-		if !ok || m.Kind != methodKinds[r.Kind] {
+		kind := methodKinds[r.Kind]
+		// The retired command only admits peers to an upgrade refusal.
+		if r.Kind == state.KindCommand && r.Name == followSessionQuery {
+			kind = apppb.MethodKind_METHOD_KIND_QUERY
+		}
+		if !ok || m.Kind != kind {
 			return fmt.Errorf("%s is not declared a %s", r.Name, methodKinds[r.Kind])
 		}
 		callers, permanent, method = m.Callers, m.Permanent, m

@@ -130,9 +130,12 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 		return nil, &state.Rejection{Code: "unavailable", Message: "the Node " + a.nodeLabel(node) + " cannot be reached"}
 	}
 	var b []byte
-	if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+	switch tokenRoute(m) {
+	case tokenForwardCommand:
 		b, err = cl.CommandResult(ctx, id, tokenForwardCommand, args)
-	} else {
+	case tokenFollowQuery:
+		b, err = remoteFollow(ctx, cl, tokenFollowQuery, args)
+	default:
 		b, err = cl.Query(ctx, tokenForwardQuery, args)
 	}
 	var f *state.Failure
@@ -173,14 +176,28 @@ func (a *App) makeTokenCall(ctx context.Context, t *apppb.Token, m *api.Method, 
 
 const (
 	tokenForwardQuery   = "token.query"
+	tokenFollowQuery    = "token.follow"
 	tokenForwardCommand = "token.call"
 )
+
+func tokenRoute(m *api.Method) string {
+	if m.Name == followSessionQuery {
+		return tokenFollowQuery
+	}
+	if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+		return tokenForwardCommand
+	}
+	return tokenForwardQuery
+}
 
 // tokenForwarder makes here a call a token made at another Node of the
 // Network, which proved its secret: for the token as this Node holds it,
 // so one revoked or expired here is refused, and within its call slots
 // here, so its revocation ends it.
-type tokenForwarder struct{ a *App }
+type tokenForwarder struct {
+	a     *App
+	route string
+}
 
 func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	a := q.a
@@ -195,6 +212,13 @@ func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) 
 	m, ok := tokenMethod(f.GetMethod())
 	if !ok {
 		return nil, invalid("no such method for tokens")
+	}
+	route := tokenRoute(m)
+	if q.route != route {
+		if route == tokenFollowQuery {
+			return nil, followUpgrade()
+		}
+		return nil, invalid("wrong route for this token method")
 	}
 	ctx, end, ok := a.beginTokenCall(ctx, t)
 	defer end()
