@@ -218,6 +218,8 @@ var tokenScoped = map[string]bool{
 func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Method, req *dynamicpb.Message) error {
 	scope := t.GetScope()
 	switch m.Name {
+	case limitsListQuery:
+		return a.scopeHere(scope)
 	case "session.create":
 		var c apppb.CreateSession
 		if err := remarshal(req, &c); err != nil {

@@ -147,6 +147,9 @@ func TestATokensScopeAndLevelHoldAtEveryNode(t *testing.T) {
 		label, token, method, body string
 		want                       int
 	}{
+		{"node token lists limits at its Node", node, "limits.list", "{}", 200},
+		{"node token names another Node for limits", node, "limits.list", `{"node":"two"}`, 403},
+		{"network read token lists limits at two", reads, "limits.list", `{"node":"two"}`, 200},
 		{"one's node token reads one's session at two", node, "session.read", `{"session":"` + atOne + `"}`, 200},
 		{"one's node token reads one's session at two by id", node, "session.read", `{"session":"` + sidA + `"}`, 200},
 		{"one's node token reads two's session", node, "session.read", `{"session":"` + atTwo + `"}`, 403},
