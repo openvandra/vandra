@@ -92,6 +92,26 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 		return nil, err
 	}
 	result := &apppb.CompactResult{State: "started"}
+	if s.State == apppb.SessionState_SESSION_STATE_RUNNING && entry.SentId == "" {
+		active, err := openCompaction(tx, s, q)
+		if err != nil {
+			return nil, err
+		}
+		if active != nil && !active.hasReceipt && active.priority == m.Priority && active.instructions == m.Instructions {
+			same := len(q.index.Order) == 0
+			if !same && m.Priority == "urgent" {
+				enabled, err := promotion(tx, s)
+				if err != nil {
+					return nil, err
+				}
+				same = enabled || active.keepQueuePaused
+			}
+			if same {
+				result.Joined = true
+				return result, saveIf(tx, s, dirty)
+			}
+		}
+	}
 	match, err := q.matchingCompaction(entry)
 	if err != nil {
 		return nil, err
@@ -106,16 +126,6 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 			dirty = dirty || q.starting() != nil
 		}
 	} else {
-		if m.Priority == "urgent" && s.State == apppb.SessionState_SESSION_STATE_RUNNING {
-			active, err := openCompaction(tx, s, q)
-			if err != nil {
-				return nil, err
-			}
-			if active != nil && active.priority == "urgent" && active.instructions == m.Instructions && (len(q.index.Order) == 0 || active.keepQueuePaused) {
-				result.Joined = true
-				return result, saveIf(tx, s, dirty)
-			}
-		}
 		changed, err := a.submit(tx, s, entry, false)
 		if err != nil {
 			return nil, err
@@ -155,6 +165,7 @@ func (q *sessionQueue) matchingCompaction(entry *apppb.QueuedMessage) (*apppb.Qu
 }
 
 type activeCompaction struct {
+	hasReceipt      bool
 	priority        string
 	instructions    string
 	keepQueuePaused bool
@@ -166,7 +177,7 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*activeComp
 		if cmd == nil {
 			return nil, nil
 		}
-		return &activeCompaction{priority: starting.Priority, instructions: cmd.GetInstructions(), keepQueuePaused: starting.GetKeepQueuePaused()}, nil
+		return &activeCompaction{priority: priorityOf(starting), hasReceipt: starting.SentId != "", instructions: cmd.GetInstructions(), keepQueuePaused: starting.GetKeepQueuePaused()}, nil
 	}
 	if s.GetTurns() == 0 {
 		return nil, nil
@@ -175,5 +186,9 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*activeComp
 	if err != nil || !ok || !r.GetCompaction() || r.GetOutcome() != nil {
 		return nil, err
 	}
-	return &activeCompaction{priority: r.Priority, instructions: r.GetCompactInstructions(), keepQueuePaused: r.GetKeepQueuePaused()}, nil
+	priority := r.Priority
+	if priority == "" {
+		priority = "normal"
+	}
+	return &activeCompaction{priority: priority, hasReceipt: r.SentId != "", instructions: r.GetCompactInstructions(), keepQueuePaused: r.GetKeepQueuePaused()}, nil
 }

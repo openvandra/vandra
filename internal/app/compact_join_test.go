@@ -96,3 +96,58 @@ func TestUnpausedCompactKeepsInterveningContext(t *testing.T) {
 		t.Fatalf("calls %d", g.calls.Load())
 	}
 }
+
+func TestRunningUrgentCompactWithWaitingMessages(t *testing.T) {
+	for _, mode := range []string{"on", "off"} {
+		t.Run(mode, func(t *testing.T) {
+			f, g := newCompactFixture(t)
+			token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+			f.must("session.update", &apppb.UpdateSession{SessionId: sid, CompactPriority: &mode})
+			f.stop()
+			f.must("session.compact", urgentCompact())
+			f.must("session.send", send("a"))
+			f.must("session.send", send("b"))
+			if mode == "on" {
+				checkCompactJoin(t, f, token, "started", nil)
+			}
+			f.restart()
+			f.started("compact")
+			want := []string{"a", "b"}
+			if mode == "on" {
+				checkCompactJoin(t, f, token, "started", nil)
+			} else {
+				f.must("session.compact", urgentCompact())
+				checkCompactJoin(t, f, token, "queued", float64(3))
+				want = append(want, "compact")
+			}
+			for _, text := range want {
+				g.release <- nil
+				f.started(text)
+			}
+			g.release <- nil
+			f.waitIdle(sid)
+			if int(g.calls.Load()) != len(want)-1 {
+				t.Fatal("wrong number of compactions")
+			}
+		})
+	}
+}
+
+func TestNormalCompactReceiptsAndInstructionsKeepPosition(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return instructedGate{&compactGate{gate: g}} })
+	create(f)
+	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	f.stop()
+	f.must("session.compact", compactNow())
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentFirst})
+	for _, joined := range []bool{false, true} {
+		code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`","instructions":"keep decisions"}`)
+		if code != 200 || out["state"] != "queued" || out["position"] != float64(2) || (out["joined"] == true) != joined {
+			t.Fatalf("position %d %v", code, out)
+		}
+	}
+	if q := f.queue(sid); len(q) != 2 || q[0].SentId != sentFirst {
+		t.Fatal(q)
+	}
+}

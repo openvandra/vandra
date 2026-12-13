@@ -105,14 +105,14 @@ func TestRepeatedCompactWhileStartingAndRunning(t *testing.T) {
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 	compact := func() {
 		t.Helper()
-		code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`","priority":"urgent"}`)
+		code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
 		if _, ok := out["position"]; code != 200 || out["state"] != "started" || ok || out["joined"] != true {
 			t.Fatalf("response: %d %v", code, out)
 		}
 	}
 	f.stop()
-	f.must("session.compact", urgentCompact())
-	f.must("session.compact", urgentCompact())
+	f.must("session.compact", compactNow())
+	f.must("session.compact", compactNow())
 	if len(f.queue(sid)) != 0 {
 		t.Fatal("second compaction queued during startup")
 	}
