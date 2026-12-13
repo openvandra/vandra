@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-func engineWorkRoot(base string) (string, error) {
+func engineRoot(base string) (string, error) {
 	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", err
 	}
@@ -17,7 +17,10 @@ func engineWorkRoot(base string) (string, error) {
 		return "", err
 	}
 	root, err := filepath.EvalSymlinks(base)
-	return filepath.Join(root, "work"), err
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(root)
 }
 
 // own checks dir is a folder of this user's alone, not a link.

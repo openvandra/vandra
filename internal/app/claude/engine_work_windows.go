@@ -5,12 +5,15 @@ import (
 	"path/filepath"
 )
 
-func engineWorkRoot(base string) (string, error) {
+func engineRoot(base string) (string, error) {
 	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", err
 	}
 	root, err := filepath.EvalSymlinks(base)
-	return filepath.Join(root, "work"), err
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(root)
 }
 
 // engineWork makes the working folder of session under root anew:

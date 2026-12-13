@@ -34,14 +34,7 @@ func (a *Agent) loadKept() error {
 	if a.kept != nil || a.Engine == "" {
 		return nil
 	}
-	if _, err := engineWorkRoot(a.Engine); err != nil {
-		return err
-	}
-	root, err := filepath.Abs(a.Engine)
-	if err != nil {
-		return err
-	}
-	root, err = filepath.EvalSymlinks(root)
+	root, err := engineRoot(a.Engine)
 	if err != nil {
 		return err
 	}

@@ -42,29 +42,29 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if err := bridgeconv.Fits(bridgeconv.EstimateItems(turn.GetItems()), a.windows.Of(model)); err != nil {
 		return nil, input, err
 	}
-	root, err := engineWorkRoot(a.Engine)
+	root, err := engineRoot(a.Engine)
 	if err != nil {
 		return nil, input, err
 	}
 	a.mu.Lock()
 	a.sweepEngine(root)
-	err = os.MkdirAll(root, 0700)
-
+	workRoot := filepath.Join(root, "work")
+	err = os.MkdirAll(workRoot, 0700)
 	if err == nil && kept == nil {
 		// The run's own: its system prompt.
-		r.dir, err = os.MkdirTemp(a.Engine, "vandra-bridge-")
+		r.dir, err = os.MkdirTemp(root, "vandra-bridge-")
 	}
 	a.mu.Unlock()
 	if err != nil {
 		return fail(err)
 	}
-	r.work = filepath.Join(root, key)
+	r.work = filepath.Join(workRoot, key)
 	r.project = filepath.Join(a.Projects, projectFolder(r.work))
 	var holdErr error
 	if kept != nil {
 		holdErr = a.holdKept(r)
 	} else {
-		holdErr = a.holdWork(r, key, bridgeconv.Digest(history))
+		holdErr = a.holdWork(r, root, key, bridgeconv.Digest(history))
 	}
 	if holdErr != nil {
 		return fail(holdErr)
@@ -174,7 +174,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 // holdWork holds for r the key's folder, made anew for the first run in
 // it, with its project folder among the user's, and a session: the key's,
 // or beside a run alive in it, one of the history given, digested.
-func (a *Agent) holdWork(r *run, key, history string) error {
+func (a *Agent) holdWork(r *run, root, key, history string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.engineFolders == nil {
@@ -182,13 +182,13 @@ func (a *Agent) holdWork(r *run, key, history string) error {
 	}
 	project := filepath.Base(r.project)
 	if a.engineFolders[project] == 0 {
-		if err := removeProjectLink(r.project, a.Engine); err != nil {
+		if err := removeProjectLink(r.project, root); err != nil {
 			return err
 		}
 		if _, err := engineWork(filepath.Dir(r.work), key); err != nil {
 			return err
 		}
-		physical := filepath.Join(a.Engine, "projects", project)
+		physical := filepath.Join(root, "projects", project)
 		linked := false
 		defer func() {
 			if !linked {
@@ -217,13 +217,13 @@ func (a *Agent) holdWork(r *run, key, history string) error {
 	a.engineFolders[project]++
 	a.engineSessions[session] = true
 	r.claude = session
-	r.cleanup = func() { a.releaseWork(r) }
+	r.cleanup = func() { a.releaseWork(r, root) }
 	return nil
 }
 
 // releaseWork lets go of what holdWork held for r, removing what r left in
 // the key's folder and project folder, and both with the last run in them.
-func (a *Agent) releaseWork(r *run) {
+func (a *Agent) releaseWork(r *run, root string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	project := filepath.Base(r.project)
@@ -239,16 +239,12 @@ func (a *Agent) releaseWork(r *run) {
 		}
 	} else {
 		delete(a.engineFolders, project)
-		if a.Engine != "" {
-			_ = os.RemoveAll(filepath.Join(a.Engine, "projects", project))
-			_ = os.Remove(filepath.Join(a.Engine, "projects"))
-		}
+		_ = os.RemoveAll(filepath.Join(root, "projects", project))
+		_ = os.Remove(filepath.Join(root, "projects"))
 		_ = os.RemoveAll(r.project)
 		_ = os.RemoveAll(r.work)
 	}
-	if a.Engine != "" {
-		_ = os.Remove(a.Engine) // Only once empty.
-	}
+	_ = os.Remove(root) // Only once empty.
 }
 
 // sweepEngine removes, once, what a process that ended without closing
@@ -260,18 +256,22 @@ func (a *Agent) sweepEngine(root string) {
 	}
 	a.engineSwept = true
 	for _, name := range []string{"projects", "retry-replay", "work"} {
-		_ = os.RemoveAll(filepath.Join(a.Engine, name))
+		_ = os.RemoveAll(filepath.Join(root, name))
 	}
-	entries, _ := os.ReadDir(a.Engine)
+	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), "vandra-bridge-") || strings.HasPrefix(e.Name(), "vandra-prime-") {
-			_ = os.RemoveAll(filepath.Join(a.Engine, e.Name()))
+			_ = os.RemoveAll(filepath.Join(root, e.Name()))
 		}
 	}
 	entries, _ = os.ReadDir(a.Projects)
 	for _, e := range entries {
 		if e.Type()&fs.ModeSymlink != 0 {
-			_ = removeProjectLink(filepath.Join(a.Projects, e.Name()), filepath.Dir(root))
+			link := filepath.Join(a.Projects, e.Name())
+			// Earlier runs could leave dangling targets under the original spelling.
+			if errors.Is(removeProjectLink(link, root), fs.ErrExist) && filepath.IsAbs(a.Engine) && a.Engine != root {
+				_ = removeProjectLink(link, filepath.Clean(a.Engine))
+			}
 		}
 	}
 }

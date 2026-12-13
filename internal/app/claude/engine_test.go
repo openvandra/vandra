@@ -770,11 +770,11 @@ func TestEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 func TestExitOverridesInChildAndSettings(t *testing.T) {
 	a := newEngine(t)
 	a.EngineOnly = true
-	root, err := engineWorkRoot(a.Engine)
+	root, err := engineRoot(a.Engine)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SYNTHETIC_ENGINE_ROOT", filepath.Dir(root))
+	t.Setenv("SYNTHETIC_ENGINE_ROOT", root)
 	for _, entry := range exitQuiet {
 		k, _, _ := strings.Cut(entry, "=")
 		t.Setenv(k, "conflict")
@@ -789,7 +789,7 @@ func TestExitOverridesInChildAndSettings(t *testing.T) {
 		if err = a.Release(t.Context(), callerA.Session, true); err != nil {
 			t.Fatal(err)
 		}
-		if dirs, _ := os.ReadDir(root); len(dirs) != 0 {
+		if dirs, _ := os.ReadDir(filepath.Join(root, "work")); len(dirs) != 0 {
 			t.Fatal("work retained")
 		}
 		if dirs, _ := os.ReadDir(a.Projects); len(dirs) != 0 {
@@ -821,5 +821,48 @@ func checkQuietChild() {
 		if os.Getenv(k) != v || config.Env[k] != v {
 			os.Exit(22)
 		}
+	}
+}
+
+func TestEngineSweepsProjectsThroughSymlink(t *testing.T) {
+	a := newEngine(t)
+	parent := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	a.Engine = filepath.Join(alias, "engine")
+	physical, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(physical, "engine")
+	// Both spellings can outlive their targets after an interrupted cleanup.
+	for name, target := range map[string]string{
+		"prime":  filepath.Join(a.Engine, "vandra-prime-old", "project"),
+		"bridge": filepath.Join(root, "projects", "bridge"),
+		"other":  filepath.Join(root+"-other", "projects", "other"),
+	} {
+		if err := os.Symlink(target, filepath.Join(a.Projects, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("hello")}}
+	r, _, err := a.startRun(t.Context(), nil, turn, "claude-fake", newID(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.close()
+	for _, name := range []string{"prime", "bridge"} {
+		if _, err := os.Lstat(filepath.Join(a.Projects, name)); !os.IsNotExist(err) {
+			t.Fatalf("stale project %s: %v", name, err)
+		}
+	}
+	if _, err := os.Readlink(filepath.Join(a.Projects, "other")); err != nil {
+		t.Fatal("unrelated link removed")
+	}
+	target, err := os.Readlink(r.project)
+	if err != nil || target != filepath.Join(root, "projects", filepath.Base(r.project)) || filepath.Dir(r.dir) != root {
+		t.Fatalf("noncanonical project or scratch path: %v", err)
 	}
 }

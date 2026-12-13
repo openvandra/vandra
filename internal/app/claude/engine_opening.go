@@ -62,9 +62,9 @@ func (a *Agent) openingFor(ctx context.Context, p *app.Provider, turn *apppb.Bri
 // whose every connection is refused: it asks no model.
 func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, root string) (*opening, error) {
 	session := newID()
-	work := filepath.Join(root, session)
+	work := filepath.Join(root, "work", session)
 	project := filepath.Join(a.Projects, projectFolder(work))
-	dir, err := os.MkdirTemp(a.Engine, "vandra-prime-")
+	dir, err := os.MkdirTemp(root, "vandra-prime-")
 	if err != nil {
 		return nil, err
 	}
