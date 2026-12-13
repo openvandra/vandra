@@ -74,18 +74,9 @@ func runAPI(args []string, stdin io.Reader, stdout io.Writer) error {
 			return errors.New("api events takes no request body")
 		}
 		if pos[1] == "-" {
-			// Match the Node's HTTP request limit. One more byte distinguishes
-			// an oversized request from a complete one at the limit.
-			const limitBytes = 1 << 20
-			body, err := io.ReadAll(io.LimitReader(stdin, limitBytes+1))
+			body, err := readAPIRequest(stdin)
 			if err != nil {
 				return err
-			}
-			if len(body) > limitBytes {
-				return errors.New("API request exceeds 1 MiB")
-			}
-			if !json.Valid(body) || bytes.TrimSpace(body)[0] != '{' {
-				return errors.New("expected a JSON object on standard input")
 			}
 			request = body
 		} else {
@@ -132,4 +123,21 @@ func runMCP(args []string, stdin io.Reader, stdout io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	return cl.ServeMCP(ctx, stdin, stdout)
+}
+
+func readAPIRequest(stdin io.Reader) ([]byte, error) {
+	// Match the Node's HTTP request limit. One more byte distinguishes
+	// an oversized request from a complete one at the limit.
+	const limitBytes = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(stdin, limitBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > limitBytes {
+		return nil, errors.New("API request exceeds 1 MiB")
+	}
+	if !json.Valid(body) || bytes.TrimSpace(body)[0] != '{' {
+		return nil, errors.New("expected a JSON object on standard input")
+	}
+	return body, nil
 }

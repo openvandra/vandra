@@ -77,6 +77,9 @@ const usage = `usage:
                      [--models M,...] [--account] <name>
                                      add a catalogued provider, a relay, or a Claude
                                      account; read the key or token from standard input unless --no-key
+  vandra call [--dir DIR] <method or collection> ['<json>' | -]
+                                     call a device query or command on this machine's Node
+                                     or read a collection. Use api.catalogue to list methods.
   vandra api [--node URL] <method> ['<json>' | -]
                                      - reads one JSON object from standard input (up to 1 MiB)
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
@@ -91,6 +94,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "call":
+		err = runCall(os.Args[2:], os.Stdin, os.Stdout)
 	case "api":
 		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":

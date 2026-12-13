@@ -861,3 +861,17 @@ func TestCompactShortcutRequiresControl(t *testing.T) {
 		t.Fatalf("compactions: %d", g.calls.Load())
 	}
 }
+
+func TestOwnerCallsStayOffTheTokenAPI(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
+	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("token control request: %d", code)
+	}
+	for _, method := range []string{"token.create", "token.revoke", "tokens", "network.rename", "device.invite", "exit.offer", "node.setLanApi", "call"} {
+		code, out := f.api(loopback, token, method, "{}")
+		if code != http.StatusNotFound || out["code"] != "not_found" || out["message"] != "no such method for tokens" {
+			t.Errorf("%s: %d %v", method, code, out)
+		}
+	}
+}

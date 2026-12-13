@@ -17,7 +17,7 @@ func TestEndpointFileNotifiesRunningNode(t *testing.T) {
 	changed := make(chan struct{}, 1)
 	stopped := make(chan struct{})
 	go func() {
-		serveControl(ctx, ln, nil, nil, nil, nil, nil, nil, func() { changed <- struct{}{} }, nil)
+		serveControl(ctx, ln, nil, nil, nil, nil, nil, nil, func() { changed <- struct{}{} }, nil, nil)
 		close(stopped)
 	}()
 	defer func() { _ = ln.Close(); <-stopped }()
