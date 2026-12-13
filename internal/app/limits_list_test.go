@@ -1,0 +1,219 @@
+package app
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+func readPlans(t *testing.T, f *fixture, token string) map[string]map[string]any {
+	t.Helper()
+	w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"limits_list","arguments":{}}}`)
+	var answer struct {
+		Result struct {
+			IsError bool
+			Content []struct{ Text string }
+		}
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &answer) != nil || answer.Result.IsError || len(answer.Result.Content) != 1 {
+		t.Fatalf("limits_list: %s", w.Body)
+	}
+	raw := answer.Result.Content[0].Text
+	var out struct{ Providers []map[string]any }
+	if json.Unmarshal([]byte(raw), &out) != nil || out.Providers == nil || strings.Contains(raw, "private.invalid") {
+		t.Fatalf("invalid or private plan: %s", raw)
+	}
+	rows := map[string]map[string]any{}
+	for _, row := range out.Providers {
+		rows[row["id"].(string)] = row
+	}
+	return rows
+}
+
+func TestLimitsListExit(t *testing.T) {
+	host := exitHost(t)
+	now := time.Now()
+	w := syntheticWindow("seven_day_overage_included", "gate")
+	w.UsedFraction = proto.Float64(1.25)
+	w.Kind = apppb.LimitKind_LIMIT_KIND_MODEL_WEEK
+	w.Label, w.Group = "account@private.invalid", "private.invalid"
+	w.ResetsAtMs = now.Add(time.Hour).UnixMilli()
+	w.ObservedAtMs = now.Add(-2 * time.Hour).UnixMilli()
+	if err := host.srv.Update(host.ctx, func(tx state.Tx) error {
+		return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: []*apppb.LimitWindow{w, syntheticWindow("five_hour", "gate"), syntheticWindow("seven_day", "caller")}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f, _, _, _ := newNodeFixtures(t, withBridges(t))
+	p := addRouterExit(t, host, f)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	row := readPlans(t, f, token)[p.Id]
+	if row["name"] != p.Name || row["isExit"] != true || row["availability"] != "available" {
+		t.Fatalf("Exit provider: %v", row)
+	}
+	windows := row["windows"].([]any)
+	if len(windows) != 2 {
+		t.Fatalf("unexpected windows: %v", windows)
+	}
+	got := windows[0].(map[string]any)
+	if got["id"] != w.Id || got["usedFraction"] != 1.25 || got["resetsAtMs"] != strconv.FormatInt(w.ResetsAtMs, 10) || got["observedAtMs"] != strconv.FormatInt(w.ObservedAtMs, 10) || got["freshness"] != "stale" || windows[1].(map[string]any)["freshness"] != "fresh" {
+		t.Fatalf("windows: %v", windows)
+	}
+	f.app.exitOff.Store(true)
+	if readPlans(t, f, token)[p.Id] != nil {
+		t.Fatal("disabled Exit visible")
+	}
+	f.app.exitOff.Store(false)
+	dropExit(host)
+	if err := f.app.refreshExitEngines(f.ctx, p.ExitId); err == nil {
+		t.Fatal("offline Exit answered")
+	}
+	row = readPlans(t, f, token)[p.Id]
+	if row["availability"] != "offline" || len(row["windows"].([]any)) != 0 {
+		t.Fatalf("offline: %v", row)
+	}
+}
+
+func TestLimitsListCompatibility(t *testing.T) {
+	host := exitHost(t)
+	f, _, _, _ := newNodeFixtures(t, withBridges(t))
+	p := addRouterExit(t, host, f)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	for _, tc := range []struct {
+		reports, hasData bool
+		want             string
+	}{
+		{true, false, "unknown"}, {false, false, "unsupported"}, {false, true, "available"},
+	} {
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			rec, err := loadExitOffer(tx, p.ExitId)
+			if err != nil {
+				return err
+			}
+			rec.Engines.ReportsLimits = tc.reports
+			if tc.hasData {
+				rec.Engines.Limits = []*apppb.ProviderLimits{{Provider: "home:gate", Windows: []*apppb.LimitWindow{syntheticWindow("five_hour", "gate")}}}
+			}
+			return putMessage(tx, exitOffers, p.ExitId, rec)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		row := readPlans(t, f, token)[p.Id]
+		if row["availability"] != tc.want || (len(row["windows"].([]any)) > 0) != tc.hasData {
+			t.Fatalf("%+v: %v", tc, row)
+		}
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putMessage(tx, sharePrivate, "exit-usage/"+p.ExitId, &apppb.ExitStatus{Id: p.ExitId, Reachability: "revoked"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if readPlans(t, f, token)[p.Id] != nil {
+		t.Fatal("revoked Exit visible")
+	}
+}
+
+func TestLimitsListLocalAndLendingPolicy(t *testing.T) {
+	f, _ := newMessagingFixture(t, withBridges(t), func(a *App) {
+		a.gens.register(Offered{ID: "claude", Name: "Claude", Agent: &scopedAccountEngine{a.agent("gate").(*caller)}}, "")
+	})
+	f.must("provider.save", &apppb.SaveProvider{Id: account, Name: "Synthetic", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: tokenSecret, Local: true})
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		for _, p := range []*Provider{nil, {ID: account, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}} {
+			if err := observeLimits(tx, "claude", p, []*apppb.LimitWindow{syntheticWindow("five_hour", "claude")}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	rows := readPlans(t, f, token)
+	for _, id := range []string{"home:claude", account} {
+		if row := rows[id]; row["isExit"] != false || row["availability"] != "available" {
+			t.Fatalf("%s: %v", id, row)
+		}
+	}
+	if plans := f.app.ExitPolicy(f.ctx)[0].Plans; len(plans) != 2 {
+		t.Fatalf("policy: %v", plans)
+	}
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "claude", Off: proto.Bool(true)})
+	if plans := f.app.ExitPolicy(f.ctx)[0].Plans; len(plans) != 1 || plans[0].Provider != account {
+		t.Fatalf("disabled sign-in: %v", plans)
+	}
+}
+
+func TestLimitsListObservations(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		age   time.Duration
+		reset int64
+		want  apppb.ListedWindow_Freshness
+	}{
+		{time.Hour, 0, apppb.ListedWindow_fresh},
+		{time.Hour + time.Millisecond, 0, apppb.ListedWindow_stale},
+		{0, now.UnixMilli(), apppb.ListedWindow_stale},
+		{-time.Minute, 0, apppb.ListedWindow_stale},
+	} {
+		plan := &apppb.ListedPlan{}
+		addListedWindow(plan, &apppb.LimitWindow{ObservedAtMs: now.Add(-tc.age).UnixMilli(), ResetsAtMs: tc.reset}, now)
+		if w := plan.Windows[0]; w.Freshness != tc.want || w.UsedFraction != nil {
+			t.Errorf("%+v: %v", tc, w)
+		}
+	}
+}
+
+func TestLimitsDoNotFollowAnotherSignIn(t *testing.T) {
+	f := newFixture(t)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil); err != nil {
+			return err
+		}
+		if err := observeLimits(tx, "gate", nil, []*apppb.LimitWindow{syntheticWindow("five_hour", "gate")}); err != nil {
+			return err
+		}
+		return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "Second"}, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := f.srv.Get(f.ctx, limits, "home:gate"); err != nil || ok {
+		t.Fatalf("previous plan: %v %v", ok, err)
+	}
+}
+
+func TestLimitsListNamedExitHidesHostAccount(t *testing.T) {
+	host := exitHost(t)
+	host.app.gens.register(Offered{ID: "claude", Name: "Claude", Agent: &scopedAccountEngine{host.app.agent("gate").(*caller)}}, "")
+	host.must("provider.save", &apppb.SaveProvider{Id: account, Name: "host@private.invalid", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: tokenSecret, Local: true})
+	host.offer = host.offerFor(t, &apppb.ExitEntry{Agent: "claude", Provider: account})
+	if err := host.srv.Update(host.ctx, func(tx state.Tx) error {
+		if err := observeLimits(tx, "claude", nil, []*apppb.LimitWindow{syntheticWindow("five_hour", "claude")}); err != nil {
+			return err
+		}
+		return observeLimits(tx, "claude", &Provider{ID: account, Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}, []*apppb.LimitWindow{syntheticWindow("seven_day", "claude")})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f, _, _, _ := newNodeFixtures(t, withBridges(t))
+	p := addRouterExit(t, host, f)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	rows := readPlans(t, f, token)
+	rec, ok, err := f.srv.Get(f.ctx, exitOffers, p.ExitId)
+	if err != nil || !ok || strings.Contains(string(rec.Data), "private.invalid") {
+		t.Fatal("missing listing or private account name on wire")
+	}
+	if p.Id == account || rows[account] != nil || rows[p.Id]["availability"] != "available" {
+		t.Fatalf("mapped plan: %v", rows)
+	}
+	windows := rows[p.Id]["windows"].([]any)
+	if len(windows) != 1 || windows[0].(map[string]any)["id"] != "seven_day" {
+		t.Fatalf("unlent sign-in: %v", windows)
+	}
+}

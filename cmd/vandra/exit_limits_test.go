@@ -95,3 +95,40 @@ func TestExitSignedOutReadingKeepsLearnedMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedExitUsesLatestObservationPerWindow(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db}
+	const id = "home:claude"
+	window := func(key string, at int64) *apppb.LimitWindow {
+		return &apppb.LimitWindow{Id: key, Label: "Synthetic", Kind: apppb.LimitKind_LIMIT_KIND_OTHER, Agent: "claude", ObservedAtMs: at}
+	}
+	if err := db.SavePlan(&apppb.ProviderLimits{Provider: id, Windows: []*apppb.LimitWindow{window("five_hour", 20), window("seven_day", 10)}}); err != nil {
+		t.Fatal(err)
+	}
+	policy := exit.LendingPolicy{Agent: "claude", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{{Provider: id, Windows: []*apppb.LimitWindow{window("five_hour", 10), window("seven_day", 30)}}}}
+	if err := e.setPolicy([]exit.LendingPolicy{policy}); err != nil {
+		t.Fatal(err)
+	}
+	rows := e.Plans(t.Context(), []string{id})
+	if len(rows) != 1 || len(rows[0].Windows) != 2 || rows[0].Windows[0].ObservedAtMs != 30 || rows[0].Windows[1].ObservedAtMs != 20 {
+		t.Fatalf("merged: %v", rows)
+	}
+	if rows = e.Plans(t.Context(), []string{"home:codex"}); len(rows) != 0 {
+		t.Fatalf("other agent: %v", rows)
+	}
+	policy.Own = false
+	if err := e.setPolicy([]exit.LendingPolicy{policy}); err == nil {
+		t.Fatal("accepted a disabled sign-in")
+	}
+	if err := e.setPolicy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if rows = e.Plans(t.Context(), []string{id}); rows[0].Windows[1].ObservedAtMs != 10 {
+		t.Fatalf("retained host observation: %v", rows)
+	}
+}

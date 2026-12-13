@@ -164,6 +164,13 @@ func (a *App) exitLendingLoop(ctx context.Context, collection string) {
 }
 
 func (a *App) ExitPolicy(ctx context.Context) []exit.LendingPolicy {
+	var accounts []string
+	_ = a.eachEntity(ctx, providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) == nil && p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT && len(accounts) < maxExitEntries {
+			accounts = append(accounts, p.Id)
+		}
+	})
 	rows := make([]exit.LendingPolicy, 0, 2)
 	_ = a.update(ctx, func(tx state.Tx) error {
 		for _, id := range []string{"claude", "codex"} {
@@ -172,9 +179,36 @@ func (a *App) ExitPolicy(ctx context.Context) []exit.LendingPolicy {
 				p.Bridges = mayUse(tx, id, apppb.AgentUse_AGENT_USE_BRIDGE) == nil
 				p.Own = p.Bridges && mayRunOwn(tx, id, "") == nil
 			}
+			if p.Own {
+				appendPolicyPlan(tx, &p, "home:"+id)
+			}
+			if p.Bridges && a.claudeAccount(id) {
+				for _, account := range accounts {
+					appendPolicyPlan(tx, &p, account)
+				}
+			}
 			rows = append(rows, p)
 		}
 		return nil
 	})
 	return rows
+}
+
+// Read observations in the policy transaction so a replaced account
+// cannot contribute its previous plan to the new snapshot.
+func appendPolicyPlan(tx state.Tx, p *exit.LendingPolicy, id string) {
+	b, ok, err := tx.Get(limits, id)
+	row := &apppb.ProviderLimits{}
+	if err != nil || !ok || proto.Unmarshal(b, row) != nil || !validLimits(row.Windows) {
+		return
+	}
+	plan := &apppb.ProviderLimits{Provider: id}
+	for _, w := range row.Windows {
+		if w.Agent == p.Agent && (w.ResetsAtMs == 0 || w.ResetsAtMs > time.Now().UnixMilli()) {
+			plan.Windows = append(plan.Windows, exit.PlanWindow(w, len(plan.Windows)))
+		}
+	}
+	if len(plan.Windows) > 0 {
+		p.Plans = append(p.Plans, plan)
+	}
 }

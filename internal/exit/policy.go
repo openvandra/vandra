@@ -1,8 +1,11 @@
 package exit
 
-// LendingPolicy carries only the host Node's permission to lend an agent.
+import "github.com/Bowl42/vandra/internal/apppb"
+
+// LendingPolicy includes the Node's latest observations for this agent.
 type LendingPolicy struct {
 	Agent   string
 	Bridges bool
 	Own     bool
+	Plans   []*apppb.ProviderLimits `json:",omitempty"`
 }

@@ -1,0 +1,162 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
+	"google.golang.org/protobuf/proto"
+)
+
+const limitsListQuery = "limits.list"
+
+type limitsLister struct{ a *App }
+
+func (q limitsLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]byte, error) {
+	a := q.a
+	offered := a.tokenAgents()
+	var ids []string
+	if err := a.eachEntity(ctx, providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) == nil && (p.ExitId != "" || p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT) {
+			ids = append(ids, p.Id)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	out := &apppb.ListedLimits{}
+	err := a.update(ctx, func(tx state.Tx) error {
+		now := time.Now()
+		out.Providers = nil
+		for _, o := range offered {
+			off, err := ownOff(tx, o.ID)
+			if err != nil {
+				return err
+			}
+			if off {
+				continue
+			}
+			plan, err := localPlan(tx, "home:"+o.ID, o.Name, now)
+			if err != nil {
+				return err
+			}
+			if len(plan.Windows) > 0 {
+				out.Providers = append(out.Providers, plan)
+			}
+		}
+		for _, id := range ids {
+			p, err := loadProvider(tx, id)
+			if isNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(offered, func(o Offered) bool { _, ok := a.dialectFor(o.ID, p); return ok }) {
+				continue
+			}
+			var plan *apppb.ListedPlan
+			switch {
+			case p.ExitId != "":
+				if a.exitOff.Load() {
+					continue
+				}
+				plan, err = a.exitPlan(tx, p, now)
+			case p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
+				plan, err = localPlan(tx, id, p.Name, now)
+			}
+			if err != nil {
+				return err
+			}
+			if plan != nil {
+				out.Providers = append(out.Providers, plan)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(out)
+}
+
+func localPlan(tx state.Tx, id, name string, now time.Time) (*apppb.ListedPlan, error) {
+	plan := &apppb.ListedPlan{Id: id, Name: name, Availability: apppb.ListedPlan_unknown}
+	b, ok, err := tx.Get(limits, id)
+	if err != nil || !ok {
+		return plan, err
+	}
+	row := &apppb.ProviderLimits{}
+	if err := proto.Unmarshal(b, row); err != nil {
+		return nil, err
+	}
+	for _, w := range row.Windows {
+		addListedWindow(plan, w, now)
+	}
+	return plan, nil
+}
+
+func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.ListedPlan, error) {
+	e, err := loadExit(tx, p.ExitId)
+	if err != nil || e.Removed {
+		return nil, err
+	}
+	if !slices.ContainsFunc(e.Providers, func(ep *apppb.ExitProvider) bool {
+		return ep.Id == p.Id && ep.Agent == p.Engine && ep.Provider == p.EngineProvider
+	}) {
+		return nil, nil
+	}
+	if _, err := keywire.VerifyToken(e.Share, keywire.NetworkID(e.Host.Network), now, Domain); err != nil {
+		return nil, nil
+	}
+	usage, err := loadExitUsage(tx, e.Id)
+	if err != nil || usage.Reachability == "revoked" || usage.Reachability == "expired" {
+		return nil, err
+	}
+	rec, err := loadExitOffer(tx, e.Id)
+	if err != nil {
+		return nil, err
+	}
+	plan := &apppb.ListedPlan{Id: p.Id, Name: p.Name, IsExit: true, Availability: apppb.ListedPlan_unknown}
+	engines := rec.GetEngines()
+	invalid := a.exitEntry(e.Id).invalid
+	fetched := time.UnixMilli(rec.GetFetchedMs())
+	switch {
+	case !invalid.IsZero() && !fetched.After(invalid):
+		plan.Availability = apppb.ListedPlan_offline
+	case engines == nil:
+	case now.Sub(fetched) >= exitDiscoveryTTL:
+		plan.Availability = apppb.ListedPlan_offline
+	case !engines.ReportsLimits && len(engines.Limits) == 0:
+		plan.Availability = apppb.ListedPlan_unsupported
+	default:
+		key := p.EngineProvider
+		if key == "" {
+			key = "home:" + p.Engine
+		}
+		for _, row := range engines.Limits {
+			if row.Provider != key {
+				continue
+			}
+			for _, w := range row.Windows {
+				if w.Agent == p.Engine {
+					addListedWindow(plan, exit.PlanWindow(w, len(plan.Windows)), now)
+				}
+			}
+		}
+	}
+	return plan, nil
+}
+
+func addListedWindow(plan *apppb.ListedPlan, w *apppb.LimitWindow, now time.Time) {
+	freshness := apppb.ListedWindow_fresh
+	if w.ObservedAtMs <= 0 || w.ObservedAtMs > now.UnixMilli() || w.ObservedAtMs < now.Add(-time.Hour).UnixMilli() || w.ResetsAtMs != 0 && w.ResetsAtMs <= now.UnixMilli() {
+		freshness = apppb.ListedWindow_stale
+	}
+	plan.Availability = apppb.ListedPlan_available
+	plan.Windows = append(plan.Windows, &apppb.ListedWindow{Id: w.Id, Kind: w.Kind, Label: w.Label, UsedFraction: w.UsedFraction, ResetsAtMs: w.ResetsAtMs, Status: w.Status, ObservedAtMs: w.ObservedAtMs, Freshness: freshness})
+}

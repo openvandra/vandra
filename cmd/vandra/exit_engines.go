@@ -271,6 +271,9 @@ func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
 		if _, ok := next[p.Agent]; ok {
 			return errors.New("duplicate lending agent")
 		}
+		if !validPolicyPlans(p) {
+			return errors.New("invalid lending plans")
+		}
 		next[p.Agent] = p
 	}
 	e.mu.Lock()

@@ -1378,7 +1378,9 @@ type Engines struct {
 	// its agents' own sign-ins ("home:<agent>") and its account providers
 	// (their ids), each with only the lent agents' windows. Empty from a
 	// Network's own Node and from an Exit that reports none.
-	Limits        []*ProviderLimits `protobuf:"bytes,2,rep,name=limits,proto3" json:"limits,omitempty"`
+	Limits []*ProviderLimits `protobuf:"bytes,2,rep,name=limits,proto3" json:"limits,omitempty"`
+	// Reports support even when the Exit has not observed any windows yet.
+	ReportsLimits bool `protobuf:"varint,3,opt,name=reports_limits,json=reportsLimits,proto3" json:"reports_limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1425,6 +1427,13 @@ func (x *Engines) GetLimits() []*ProviderLimits {
 		return x.Limits
 	}
 	return nil
+}
+
+func (x *Engines) GetReportsLimits() bool {
+	if x != nil {
+		return x.ReportsLimits
+	}
+	return false
 }
 
 // Engine is an agent that answers bridges, with its own sign-in or with any
@@ -2061,10 +2070,11 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
 	"\x05ended\x18\x03 \x01(\bR\x05ended\"\r\n" +
-	"\vListEngines\"q\n" +
+	"\vListEngines\"\x98\x01\n" +
 	"\aEngines\x12/\n" +
 	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\x125\n" +
-	"\x06limits\x18\x02 \x03(\v2\x1d.vandra.app.v1.ProviderLimitsR\x06limits\"\xd4\x02\n" +
+	"\x06limits\x18\x02 \x03(\v2\x1d.vandra.app.v1.ProviderLimitsR\x06limits\x12%\n" +
+	"\x0ereports_limits\x18\x03 \x01(\bR\rreportsLimits\"\xd4\x02\n" +
 	"\x06Engine\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +

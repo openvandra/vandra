@@ -256,6 +256,11 @@ func saveAccountChanged(tx state.Tx, id string, account *apppb.AgentAccount, res
 	if !signInChanged && proto.Equal(agent.GetRestrictions(), restrictions) {
 		return false, agent.GetState(), nil
 	}
+	if previousAccount != nil && !proto.Equal(previousAccount, agent.GetAccount()) {
+		if err := tx.Delete(limits, "home:"+id); err != nil {
+			return false, 0, err
+		}
+	}
 	agent.Restrictions = restrictions
 	return signInChanged, agent.GetState(), putAgent(tx, id, agent)
 }

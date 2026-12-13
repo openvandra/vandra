@@ -774,6 +774,126 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/limits.list": {
+      "post": {
+        "description": "Lists observed plan windows by local provider id, name and isExit. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown.",
+        "operationId": "limits_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose agents to list, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "providers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "availability": {
+                            "enum": [
+                              "available",
+                              "offline",
+                              "unsupported",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "isExit": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "windows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "freshness": {
+                                  "enum": [
+                                    "fresh",
+                                    "stale"
+                                  ],
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "LIMIT_KIND_FIVE_HOUR",
+                                    "LIMIT_KIND_WEEK",
+                                    "LIMIT_KIND_MODEL_WEEK",
+                                    "LIMIT_KIND_OTHER"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "observedAtMs": {
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "resetsAtMs": {
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "LIMIT_STATUS_OK",
+                                    "LIMIT_STATUS_WARNING",
+                                    "LIMIT_STATUS_REACHED"
+                                  ],
+                                  "type": "string"
+                                },
+                                "usedFraction": {
+                                  "type": "number"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists observed plan windows by local provider id, name and isExit.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/queue.edit": {
       "post": {
         "description": "Changes the text of a message waiting in a session's queue; answers nothing.",

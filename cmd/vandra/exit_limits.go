@@ -1,13 +1,16 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/Bowl42/vandra/internal/exit"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -72,5 +75,54 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 	if err != nil {
 		slog.Error("Exit plan limits not read", "err", err)
 	}
+	// Keep the host snapshot separate from the Exit database. A change
+	// of lending policy replaces it, including when a plan disappears.
+	for _, policy := range e.policy {
+		for _, plan := range policy.Plans {
+			if !slices.Contains(ids, plan.Provider) {
+				continue
+			}
+			i := slices.IndexFunc(rows, func(r *apppb.ProviderLimits) bool { return r.Provider == plan.Provider })
+			if i < 0 {
+				i = len(rows)
+				rows = append(rows, &apppb.ProviderLimits{Provider: plan.Provider})
+			}
+			row := rows[i]
+			for _, w := range plan.Windows {
+				j := slices.IndexFunc(row.Windows, func(old *apppb.LimitWindow) bool { return old.Id == w.Id })
+				if j < 0 {
+					row.Windows = append(row.Windows, w)
+				} else if row.Windows[j].ObservedAtMs < w.ObservedAtMs {
+					row.Windows[j] = w
+				}
+			}
+			slices.SortStableFunc(row.Windows, func(a, b *apppb.LimitWindow) int { return cmp.Compare(b.ObservedAtMs, a.ObservedAtMs) })
+			row.Windows = row.Windows[:min(len(row.Windows), app.MaxLimitWindows)]
+		}
+	}
 	return rows
+}
+
+func validPolicyPlans(p exit.LendingPolicy) bool {
+	if len(p.Plans) > exit.MaxEntries+1 {
+		return false
+	}
+	for _, row := range p.Plans {
+		if !p.Bridges || len(row.GetWindows()) == 0 || len(row.Windows) > app.MaxLimitWindows {
+			return false
+		}
+		if row.Provider == "home:"+p.Agent {
+			if !p.Own {
+				return false
+			}
+		} else if !exit.ValidProviderID(row.Provider) {
+			return false
+		}
+		for _, w := range row.Windows {
+			if !app.ValidLimitWindow(w) || w.Agent != p.Agent || w.ObservedAtMs < 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
