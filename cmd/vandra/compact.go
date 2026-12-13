@@ -58,5 +58,5 @@ func runCompact(name string, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return runAPI([]string{"--node", *node, "--token", *token, method, string(b)}, out)
+	return runAPI([]string{"--node", *node, "--token", *token, method, string(b)}, nil, out)
 }
