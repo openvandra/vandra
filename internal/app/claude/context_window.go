@@ -65,7 +65,7 @@ func (a *Agent) contextWindow(e *apppb.PluginContextWindow) int64 {
 	}
 	picked, long := strings.CutSuffix(strings.ToLower(e.Model), "[1m]")
 	reported, alsoLong := strings.CutSuffix(strings.ToLower(e.ReportedModel), "[1m]")
-	if (long || alsoLong) && (modelWindow(picked) > 0 || modelWindow(reported) > 0) {
+	if long && longContextModel(picked) || alsoLong && longContextModel(reported) {
 		return 1_000_000
 	}
 	if e.CatalogWindow > 0 {
@@ -77,16 +77,19 @@ func (a *Agent) contextWindow(e *apppb.PluginContextWindow) int64 {
 	return modelWindow(picked)
 }
 
-// Bare picker aliases use the standard window when no resolved model
-// is available. Versioned IDs use the catalog, including native 1M models.
-func modelWindow(name string) int64 {
+func longContextModel(name string) bool {
 	switch name {
-	case "":
+	case "opus", "sonnet", "haiku", "fable":
+		return true
+	}
+	return strings.HasPrefix(name, "claude-") && modelWindow(name) > 0
+}
+
+// A bare alias follows the CLI's current selection. Only a resolved ID
+// or an explicit long-context selection establishes its window.
+func modelWindow(name string) int64 {
+	if name == "" {
 		return 0
-	case "opus", "sonnet", "haiku":
-		return 200_000
-	case "fable":
-		return 1_000_000
 	}
 	if n := prices.DeepSeekFlashWindow(name); n > 0 {
 		return n

@@ -264,8 +264,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			return nil, nil, errReplayPending
 		}
 	}
-	window := a.contextWindow(windowEntry(s.Provider, s.Model))
-	key := processKey(s.Provider, window)
+	key := providerKey(s.Provider)
 	if a.procs == nil {
 		a.procs = map[string]*session{}
 	}
@@ -346,7 +345,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		stale.close()
 	}
 
-	env, err := processEnv(os.Environ(), s.Provider, window)
+	env, err := providerEnv(os.Environ(), s.Provider)
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
 	}

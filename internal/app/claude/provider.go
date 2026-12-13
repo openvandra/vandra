@@ -50,32 +50,17 @@ var pickedVars = []string{
 // ANTHROPIC_DEFAULT_HAIKU_MODEL.
 const smallFastVar = "ANTHROPIC_SMALL_FAST_MODEL"
 
-// Engine processes use only the provider's limit, independently of sessions.
-func providerEnv(env []string, p *app.Provider) ([]string, error) {
-	return processEnv(env, p, providerWindow(p))
-}
-
-// processEnv is the environment for a process of s: env without what a
+// providerEnv is the environment for a process of s: env without what a
 // parent Claude Code set, and with s's provider, without the Node's way to
 // sign in. An account's token can only go in the environment.
-func processEnv(env []string, p *app.Provider, window int64) ([]string, error) {
+func providerEnv(env []string, p *app.Provider) ([]string, error) {
 	env = childEnv(env)
-	if window > 0 {
-		// Compacting within the window of the model answering, where it is
-		// smaller than the one Claude Code believes. Claude Code documents
-		// both: the auto-compact window for a model it recognizes, as an
-		// alias such as "opus" is, and the context window it assumes for an
-		// ID it does not, as a provider's own model ID.
-		n := strconv.FormatInt(window, 10)
-		env = append(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+n, "CLAUDE_CODE_MAX_CONTEXT_TOKENS="+n)
-	}
-
 	if p == nil {
 		return env, nil
 	}
 	env = slices.DeleteFunc(env, func(e string) bool {
 		k, _, _ := strings.Cut(e, "=")
-		return slices.Contains(authVars, k)
+		return slices.Contains(authVars, k) || p.ContextWindow > 0 && (k == "CLAUDE_CODE_AUTO_COMPACT_WINDOW" || k == "CLAUDE_CODE_MAX_CONTEXT_TOKENS")
 	})
 	if p.Bridged {
 		for _, q := range slices.Concat(quietVars, pickedVars, []string{smallFastVar}) {
@@ -83,6 +68,15 @@ func processEnv(env []string, p *app.Provider, window int64) ([]string, error) {
 			env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
 		}
 		env = slices.Concat(env, quietVars, pickedVars)
+	}
+	if p.ContextWindow > 0 {
+		// Compacting within the window of the model answering, where it is
+		// smaller than the one Claude Code believes. Claude Code documents
+		// both: the auto-compact window for a model it recognizes, as an
+		// alias such as "opus" is, and the context window it assumes for an
+		// ID it does not, as a provider's own model ID.
+		n := strconv.FormatInt(p.ContextWindow, 10)
+		env = append(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+n, "CLAUDE_CODE_MAX_CONTEXT_TOKENS="+n)
 	}
 	if p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
 		token, err := os.ReadFile(p.SecretFile)
@@ -138,26 +132,15 @@ func providerSettings(p *app.Provider) map[string]any {
 // or key file a save replaced, or started before it was bridged so, is
 // not used again.
 func providerKey(p *app.Provider) string {
-	return processKey(p, providerWindow(p))
-}
-
-func providerWindow(p *app.Provider) int64 {
 	if p == nil {
-		return 0
+		return ""
 	}
-	return p.ContextWindow
-}
-
-func processKey(p *app.Provider, window int64) string {
-	var key string
-	if p != nil {
-		key = p.ID + "\x00" + p.BaseURL + "\x00" + p.SecretFile
-		if p.Bridged {
-			key += "\x00quiet\x00picked"
-		}
+	key := p.ID + "\x00" + p.BaseURL + "\x00" + p.SecretFile
+	if p.Bridged {
+		key += "\x00quiet\x00picked"
 	}
-	if window > 0 {
-		return key + "/" + strconv.FormatInt(window, 10)
+	if p.ContextWindow > 0 {
+		return key + "/" + strconv.FormatInt(p.ContextWindow, 10)
 	}
 	return key
 }

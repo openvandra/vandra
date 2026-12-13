@@ -16,9 +16,14 @@ func TestSessionContextWindows(t *testing.T) {
 		model               string
 		provider, cli, want int64
 	}{
-		{"opus", 0, 0, 200_000},
+		{"opus", 0, 0, 0},
 		{"opus[1m]", 0, 0, 1_000_000},
-		{"sonnet", 0, 0, 200_000},
+		{"sonnet", 0, 0, 0},
+		{"haiku", 0, 0, 0},
+		{"fable", 0, 0, 0},
+		{"claude-fable-5-2", 0, 0, 1_000_000},
+		{"claude-haiku-5-5", 0, 0, 1_000_000},
+		{"claude-sonnet-5-5", 0, 0, 1_000_000},
 		{"claude-sonnet-4-5-20250929", 0, 0, 200_000},
 		{"claude-opus-5-5", 0, 0, 1_000_000},
 		{"deepseek-flash", 0, 0, 1_048_576},
@@ -47,11 +52,11 @@ func TestSessionContextWindows(t *testing.T) {
 			if err != nil || len(got) != 1 || got[0] != tc.want {
 				t.Fatalf("windows %v, %v; want %d", got, err, tc.want)
 			}
-			env, err := processEnv(nil, p, got[0])
+			env, err := providerEnv(nil, p)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.want == 0 && len(env) != 0 || tc.want != 0 && !slices.Contains(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+strconv.FormatInt(tc.want, 10)) {
+			if tc.provider == 0 && len(env) != 0 || tc.provider > 0 && !slices.Contains(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+strconv.FormatInt(got[0], 10)) {
 				t.Fatalf("compaction environment %v", env)
 			}
 		})

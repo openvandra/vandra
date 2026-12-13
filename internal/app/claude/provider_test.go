@@ -178,8 +178,12 @@ func TestABridgedClaudeCodeCompactsWithinTheAnsweringModelsWindow(t *testing.T) 
 	}
 	unknown := providerKey(p)
 	p.ContextWindow = 200000
-	if env, err = providerEnv(nodeEnv, p); err != nil {
+	inherited := append(nodeEnv, "CLAUDE_CODE_AUTO_COMPACT_WINDOW=10", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=20", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=30")
+	if env, err = providerEnv(inherited, p); err != nil {
 		t.Fatal(err)
+	}
+	if slices.ContainsFunc(env, func(e string) bool { return slices.Contains(inherited[len(nodeEnv):], e) }) {
+		t.Fatalf("inherited window retained: %v", env)
 	}
 	for _, want := range []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"} {
 		if !slices.Contains(env, want) {
