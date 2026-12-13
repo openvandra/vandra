@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -45,6 +46,10 @@ func (a *App) CallAsDevice(ctx context.Context, device keywire.Key, name string,
 		return out, localError(err)
 	}
 	if s, ok := api.Node.Surface(apppb.SurfaceKind_SURFACE_KIND_COLLECTION, name); ok && !s.Prefix {
+		body := bytes.Trim(request, " \t\r\n")
+		if len(body) < 2 || body[0] != '{' || body[len(body)-1] != '}' || len(bytes.Trim(body[1:len(body)-1], " \t\r\n")) != 0 {
+			return nil, &localCallError{Code: "invalid", Message: "a collection takes only an empty JSON object"}
+		}
 		out, err := a.readAsDevice(ctx, peer, s)
 		return out, localError(err)
 	}
