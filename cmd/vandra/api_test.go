@@ -51,7 +51,9 @@ func TestAPIStandardInput(t *testing.T) {
 	if err := runAPI(args, iotest.ErrReader(io.ErrUnexpectedEOF), io.Discard); err != io.ErrUnexpectedEOF {
 		t.Fatalf("read error: %v", err)
 	}
-	if err := runAPI([]string{"events", "-", "--node", srv.URL}, nil, io.Discard); err == nil {
-		t.Fatal("events accepted stdin")
+	for _, body := range []string{"-", "{}", ""} {
+		if err := runAPI([]string{"events", body, "--node", srv.URL}, nil, io.Discard); err == nil {
+			t.Errorf("events accepted request body %q", body)
+		}
 	}
 }

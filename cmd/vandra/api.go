@@ -70,10 +70,10 @@ func runAPI(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 	var request json.RawMessage
 	if len(pos) == 2 {
+		if pos[0] == "events" {
+			return errors.New("api events takes no request body")
+		}
 		if pos[1] == "-" {
-			if pos[0] == "events" {
-				return errors.New("api events takes no request body")
-			}
 			// Match the Node's HTTP request limit. One more byte distinguishes
 			// an oversized request from a complete one at the limit.
 			const limitBytes = 1 << 20
