@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/limits.proto.
  */
 export const file_vandra_app_v1_limits: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2xpbWl0cy5wcm90bxINdmFuZHJhLmFwcC52MSI8CgxMaXN0ZWRMaW1pdHMSLAoJcHJvdmlkZXJzGAEgAygLMhkudmFuZHJhLmFwcC52MS5MaXN0ZWRQbGFuIosCCgpMaXN0ZWRQbGFuEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHaXNfZXhpdBgDIAEoCBI8CgxhdmFpbGFiaWxpdHkYBCABKA4yJi52YW5kcmEuYXBwLnYxLkxpc3RlZFBsYW4uQXZhaWxhYmlsaXR5EiwKB3dpbmRvd3MYBSADKAsyGy52YW5kcmEuYXBwLnYxLkxpc3RlZFdpbmRvdyJmCgxBdmFpbGFiaWxpdHkSHAoYQVZBSUxBQklMSVRZX1VOU1BFQ0lGSUVEEAASDQoJYXZhaWxhYmxlEAESCwoHb2ZmbGluZRACEg8KC3Vuc3VwcG9ydGVkEAMSCwoHdW5rbm93bhAEItECCgxMaXN0ZWRXaW5kb3cSCgoCaWQYASABKAkSJgoEa2luZBgCIAEoDjIYLnZhbmRyYS5hcHAudjEuTGltaXRLaW5kEg0KBWxhYmVsGAMgASgJEhoKDXVzZWRfZnJhY3Rpb24YBCABKAFIAIgBARIUCgxyZXNldHNfYXRfbXMYBSABKAMSKgoGc3RhdHVzGAYgASgOMhoudmFuZHJhLmFwcC52MS5MaW1pdFN0YXR1cxIWCg5vYnNlcnZlZF9hdF9tcxgHIAEoAxI4CglmcmVzaG5lc3MYCCABKA4yJS52YW5kcmEuYXBwLnYxLkxpc3RlZFdpbmRvdy5GcmVzaG5lc3MiPAoJRnJlc2huZXNzEhkKFUZSRVNITkVTU19VTlNQRUNJRklFRBAAEgkKBWZyZXNoEAESCQoFc3RhbGUQAkIQCg5fdXNlZF9mcmFjdGlvbkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_app]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2xpbWl0cy5wcm90bxINdmFuZHJhLmFwcC52MSI8CgxMaXN0ZWRMaW1pdHMSLAoJcHJvdmlkZXJzGAEgAygLMhkudmFuZHJhLmFwcC52MS5MaXN0ZWRQbGFuIosCCgpMaXN0ZWRQbGFuEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHaXNfZXhpdBgDIAEoCBI8CgxhdmFpbGFiaWxpdHkYBCABKA4yJi52YW5kcmEuYXBwLnYxLkxpc3RlZFBsYW4uQXZhaWxhYmlsaXR5EiwKB3dpbmRvd3MYBSADKAsyGy52YW5kcmEuYXBwLnYxLkxpc3RlZFdpbmRvdyJmCgxBdmFpbGFiaWxpdHkSHAoYQVZBSUxBQklMSVRZX1VOU1BFQ0lGSUVEEAASDQoJYXZhaWxhYmxlEAESCwoHb2ZmbGluZRACEg8KC3Vuc3VwcG9ydGVkEAMSCwoHdW5rbm93bhAEIvICCgxMaXN0ZWRXaW5kb3cSCgoCaWQYASABKAkSJgoEa2luZBgCIAEoDjIYLnZhbmRyYS5hcHAudjEuTGltaXRLaW5kEg0KBWxhYmVsGAMgASgJEhoKDXVzZWRfZnJhY3Rpb24YBCABKAFIAIgBARIUCgxyZXNldHNfYXRfbXMYBSABKAMSKgoGc3RhdHVzGAYgASgOMhoudmFuZHJhLmFwcC52MS5MaW1pdFN0YXR1cxIWCg5vYnNlcnZlZF9hdF9tcxgHIAEoAxI4CglmcmVzaG5lc3MYCCABKA4yJS52YW5kcmEuYXBwLnYxLkxpc3RlZFdpbmRvdy5GcmVzaG5lc3MSDQoFZ3JvdXAYCSABKAkSEAoIZ3JvdXBfaWQYCiABKAkiPAoJRnJlc2huZXNzEhkKFUZSRVNITkVTU19VTlNQRUNJRklFRBAAEgkKBWZyZXNoEAESCQoFc3RhbGUQAkIQCg5fdXNlZF9mcmFjdGlvbkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_app]);
 
 /**
  * ListedLimits is the read-only view of local plans and Exit snapshots.
@@ -163,6 +163,20 @@ export type ListedWindow = Message<"vandra.app.v1.ListedWindow"> & {
    * @generated from field: vandra.app.v1.ListedWindow.Freshness freshness = 8;
    */
   freshness: ListedWindow_Freshness;
+
+  /**
+   * Display name locally, opaque key for a lent group, empty if ungrouped.
+   *
+   * @generated from field: string group = 9;
+   */
+  group: string;
+
+  /**
+   * Stable across resets and display changes for agy's named bucket families.
+   *
+   * @generated from field: string group_id = 10;
+   */
+  groupId: string;
 };
 
 /**

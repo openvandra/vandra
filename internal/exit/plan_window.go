@@ -8,6 +8,32 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+// PlanGroupID uses agy's native bucket families, independent of the
+// display name. Only opaque group keys cross the lending boundary.
+func PlanGroupID(w *apppb.LimitWindow) string {
+	if w.Group == "" {
+		return ""
+	}
+	switch w.Id {
+	case "gemini-weekly", "gemini-5h":
+		return "gemini"
+	case "3p-weekly", "3p-5h":
+		return "3p"
+	}
+	if w.Group == "gemini" || w.Group == "3p" {
+		return w.Group
+	}
+	return opaqueKey("group-", w.Group)
+}
+
+func opaqueKey(prefix, key string) string {
+	if suffix, ok := strings.CutPrefix(key, prefix); ok && len(suffix) == 24 && strings.Trim(suffix, "0123456789abcdef") == "" {
+		return key
+	}
+	sum := sha256.Sum256([]byte(key))
+	return prefix + hex.EncodeToString(sum[:12])
+}
+
 // PlanWindow keeps only known plan keys and local display text. Native
 // labels, group names, arbitrary identifiers and unknown wire fields can
 // contain private account metadata.
@@ -28,11 +54,7 @@ func PlanWindow(w *apppb.LimitWindow) *apppb.LimitWindow {
 	default:
 		// An MCP reader also sanitizes listings from older hosts. Preserve
 		// a previously sanitized key across both boundaries.
-		suffix, ok := strings.CutPrefix(id, "window-")
-		if !ok || len(suffix) != 24 || strings.Trim(suffix, "0123456789abcdef") != "" {
-			sum := sha256.Sum256([]byte(id))
-			id = "window-" + hex.EncodeToString(sum[:12])
-		}
+		id = opaqueKey("window-", id)
 	}
 	if label == "" {
 		switch w.Kind {
@@ -46,5 +68,5 @@ func PlanWindow(w *apppb.LimitWindow) *apppb.LimitWindow {
 			label = "Other"
 		}
 	}
-	return &apppb.LimitWindow{Id: id, Label: label, Kind: w.Kind, UsedFraction: w.UsedFraction, ResetsAtMs: w.ResetsAtMs, Status: w.Status, ObservedAtMs: w.ObservedAtMs, Agent: w.Agent}
+	return &apppb.LimitWindow{Id: id, Group: PlanGroupID(w), Label: label, Kind: w.Kind, UsedFraction: w.UsedFraction, ResetsAtMs: w.ResetsAtMs, Status: w.Status, ObservedAtMs: w.ObservedAtMs, Agent: w.Agent}
 }

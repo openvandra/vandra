@@ -260,15 +260,19 @@ func (x *ListedPlan) GetWindows() []*ListedWindow {
 }
 
 type ListedWindow struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Kind          LimitKind              `protobuf:"varint,2,opt,name=kind,proto3,enum=vandra.app.v1.LimitKind" json:"kind,omitempty"`
-	Label         string                 `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
-	UsedFraction  *float64               `protobuf:"fixed64,4,opt,name=used_fraction,json=usedFraction,proto3,oneof" json:"used_fraction,omitempty"`
-	ResetsAtMs    int64                  `protobuf:"varint,5,opt,name=resets_at_ms,json=resetsAtMs,proto3" json:"resets_at_ms,omitempty"`
-	Status        LimitStatus            `protobuf:"varint,6,opt,name=status,proto3,enum=vandra.app.v1.LimitStatus" json:"status,omitempty"`
-	ObservedAtMs  int64                  `protobuf:"varint,7,opt,name=observed_at_ms,json=observedAtMs,proto3" json:"observed_at_ms,omitempty"`
-	Freshness     ListedWindow_Freshness `protobuf:"varint,8,opt,name=freshness,proto3,enum=vandra.app.v1.ListedWindow_Freshness" json:"freshness,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind         LimitKind              `protobuf:"varint,2,opt,name=kind,proto3,enum=vandra.app.v1.LimitKind" json:"kind,omitempty"`
+	Label        string                 `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	UsedFraction *float64               `protobuf:"fixed64,4,opt,name=used_fraction,json=usedFraction,proto3,oneof" json:"used_fraction,omitempty"`
+	ResetsAtMs   int64                  `protobuf:"varint,5,opt,name=resets_at_ms,json=resetsAtMs,proto3" json:"resets_at_ms,omitempty"`
+	Status       LimitStatus            `protobuf:"varint,6,opt,name=status,proto3,enum=vandra.app.v1.LimitStatus" json:"status,omitempty"`
+	ObservedAtMs int64                  `protobuf:"varint,7,opt,name=observed_at_ms,json=observedAtMs,proto3" json:"observed_at_ms,omitempty"`
+	Freshness    ListedWindow_Freshness `protobuf:"varint,8,opt,name=freshness,proto3,enum=vandra.app.v1.ListedWindow_Freshness" json:"freshness,omitempty"`
+	// Display name locally, opaque key for a lent group, empty if ungrouped.
+	Group string `protobuf:"bytes,9,opt,name=group,proto3" json:"group,omitempty"`
+	// Stable across resets and display changes for agy's named bucket families.
+	GroupId       string `protobuf:"bytes,10,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -359,6 +363,20 @@ func (x *ListedWindow) GetFreshness() ListedWindow_Freshness {
 	return ListedWindow_FRESHNESS_UNSPECIFIED
 }
 
+func (x *ListedWindow) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *ListedWindow) GetGroupId() string {
+	if x != nil {
+		return x.GroupId
+	}
+	return ""
+}
+
 var File_vandra_app_v1_limits_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_limits_proto_rawDesc = "" +
@@ -378,7 +396,7 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\tavailable\x10\x01\x12\v\n" +
 	"\aoffline\x10\x02\x12\x0f\n" +
 	"\vunsupported\x10\x03\x12\v\n" +
-	"\aunknown\x10\x04\"\x9d\x03\n" +
+	"\aunknown\x10\x04\"\xce\x03\n" +
 	"\fListedWindow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.vandra.app.v1.LimitKindR\x04kind\x12\x14\n" +
@@ -388,7 +406,10 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"resetsAtMs\x122\n" +
 	"\x06status\x18\x06 \x01(\x0e2\x1a.vandra.app.v1.LimitStatusR\x06status\x12$\n" +
 	"\x0eobserved_at_ms\x18\a \x01(\x03R\fobservedAtMs\x12C\n" +
-	"\tfreshness\x18\b \x01(\x0e2%.vandra.app.v1.ListedWindow.FreshnessR\tfreshness\"<\n" +
+	"\tfreshness\x18\b \x01(\x0e2%.vandra.app.v1.ListedWindow.FreshnessR\tfreshness\x12\x14\n" +
+	"\x05group\x18\t \x01(\tR\x05group\x12\x19\n" +
+	"\bgroup_id\x18\n" +
+	" \x01(\tR\agroupId\"<\n" +
 	"\tFreshness\x12\x19\n" +
 	"\x15FRESHNESS_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05fresh\x10\x01\x12\t\n" +

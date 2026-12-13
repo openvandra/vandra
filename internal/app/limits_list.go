@@ -162,5 +162,5 @@ func addListedWindow(plan *apppb.ListedPlan, w *apppb.LimitWindow, now time.Time
 		freshness = apppb.ListedWindow_stale
 	}
 	plan.Availability = apppb.ListedPlan_available
-	plan.Windows = append(plan.Windows, &apppb.ListedWindow{Id: w.Id, Kind: w.Kind, Label: w.Label, UsedFraction: w.UsedFraction, ResetsAtMs: w.ResetsAtMs, Status: w.Status, ObservedAtMs: w.ObservedAtMs, Freshness: freshness})
+	plan.Windows = append(plan.Windows, &apppb.ListedWindow{Id: w.Id, Group: w.Group, GroupId: exit.PlanGroupID(w), Kind: w.Kind, Label: w.Label, UsedFraction: w.UsedFraction, ResetsAtMs: w.ResetsAtMs, Status: w.Status, ObservedAtMs: w.ObservedAtMs, Freshness: freshness})
 }

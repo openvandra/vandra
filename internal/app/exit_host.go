@@ -212,7 +212,7 @@ func appendPolicyPlan(tx state.Tx, p *exit.LendingPolicy, id string) {
 		if w.Agent == p.Agent && (w.ResetsAtMs == 0 || w.ResetsAtMs > time.Now().UnixMilli()) {
 			// The owner-only policy and Exit database use native keys until
 			// the grant-filtered listing is built.
-			plan.Windows = append(plan.Windows, &apppb.LimitWindow{Id: w.Id, Label: "Plan", Agent: w.Agent, Kind: w.Kind, UsedFraction: w.UsedFraction, Status: w.Status, ResetsAtMs: w.ResetsAtMs, ObservedAtMs: w.ObservedAtMs})
+			plan.Windows = append(plan.Windows, &apppb.LimitWindow{Id: w.Id, Label: "Plan", Group: exit.PlanGroupID(w), Agent: w.Agent, Kind: w.Kind, UsedFraction: w.UsedFraction, Status: w.Status, ResetsAtMs: w.ResetsAtMs, ObservedAtMs: w.ObservedAtMs})
 		}
 	}
 	if len(plan.Windows) > 0 {

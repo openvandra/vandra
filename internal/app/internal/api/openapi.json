@@ -835,6 +835,14 @@
                                   ],
                                   "type": "string"
                                 },
+                                "group": {
+                                  "description": "Display name locally, opaque key for a lent group, empty if ungrouped.",
+                                  "type": "string"
+                                },
+                                "groupId": {
+                                  "description": "Stable across resets and display changes for agy's named bucket families.",
+                                  "type": "string"
+                                },
                                 "id": {
                                   "type": "string"
                                 },

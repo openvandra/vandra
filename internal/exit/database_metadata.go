@@ -50,7 +50,7 @@ func (d *Database) SavePlan(row *apppb.ProviderLimits) error {
 	}
 	clean := &apppb.ProviderLimits{Provider: row.GetProvider()}
 	for _, w := range row.GetWindows() {
-		clean.Windows = append(clean.Windows, &apppb.LimitWindow{Id: w.GetId(), Kind: w.GetKind(), Label: w.GetLabel(), UsedFraction: w.UsedFraction, ResetsAtMs: w.GetResetsAtMs(), Status: w.GetStatus(), ObservedAtMs: w.GetObservedAtMs(), Agent: w.GetAgent()})
+		clean.Windows = append(clean.Windows, &apppb.LimitWindow{Id: w.GetId(), Kind: w.GetKind(), Label: w.GetLabel(), Group: PlanGroupID(w), UsedFraction: w.UsedFraction, ResetsAtMs: w.GetResetsAtMs(), Status: w.GetStatus(), ObservedAtMs: w.GetObservedAtMs(), Agent: w.GetAgent()})
 	}
 	b, err := proto.Marshal(clean)
 	if err != nil {

@@ -53,4 +53,8 @@ message ListedWindow {
   LimitStatus status = 6;
   int64 observed_at_ms = 7;
   Freshness freshness = 8;
+  // Display name locally, opaque key for a lent group, empty if ungrouped.
+  string group = 9;
+  // Stable across resets and display changes for agy's named bucket families.
+  string group_id = 10;
 }

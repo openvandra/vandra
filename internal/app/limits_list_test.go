@@ -64,7 +64,7 @@ func TestLimitsListExit(t *testing.T) {
 		t.Fatalf("unexpected windows: %v", windows)
 	}
 	got := windows[0].(map[string]any)
-	if got["id"] != w.Id || got["usedFraction"] != 1.25 || got["resetsAtMs"] != strconv.FormatInt(w.ResetsAtMs, 10) || got["observedAtMs"] != strconv.FormatInt(w.ObservedAtMs, 10) || got["freshness"] != "stale" || windows[1].(map[string]any)["freshness"] != "fresh" {
+	if got["group"] != got["groupId"] || !strings.HasPrefix(got["group"].(string), "group-") || windows[1].(map[string]any)["group"] != "" || got["id"] != w.Id || got["usedFraction"] != 1.25 || got["resetsAtMs"] != strconv.FormatInt(w.ResetsAtMs, 10) || got["observedAtMs"] != strconv.FormatInt(w.ObservedAtMs, 10) || got["freshness"] != "stale" || windows[1].(map[string]any)["freshness"] != "fresh" {
 		t.Fatalf("windows: %v", windows)
 	}
 	f.app.exitOff.Store(true)
@@ -274,5 +274,36 @@ func TestSignOutInvalidatesHomePlan(t *testing.T) {
 	policy := a.ExitPolicy(t.Context())[0]
 	if len(plans.Providers) != 0 || policy.Own || policy.HomeVersion == "" {
 		t.Fatalf("signed out account still offered: %v", plans.Providers)
+	}
+}
+
+func TestLimitsListGroupsAcrossReset(t *testing.T) {
+	f, _ := newMessagingFixture(t, withBridges(t))
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	for i, suffix := range []string{"", " renamed"} {
+		var windows []*apppb.LimitWindow
+		groups := map[string]string{"gemini": "Gemini Models" + suffix, "3p": "Claude and GPT models" + suffix}
+		for family, name := range groups {
+			for _, period := range []string{"weekly", "5h"} {
+				w := groupWindow(family+"-"+period, name)
+				if period == "5h" {
+					w.Kind = apppb.LimitKind_LIMIT_KIND_FIVE_HOUR
+				}
+				w.ResetsAtMs = time.Now().Add(time.Duration(i+1) * time.Hour).UnixMilli()
+				windows = append(windows, w)
+			}
+		}
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return observeLimits(tx, "gate", nil, windows) }))
+		got := readPlans(t, f, token)["home:gate"]["windows"].([]any)
+		if len(got) != 4 {
+			t.Fatal(got)
+		}
+		for _, item := range got {
+			w := item.(map[string]any)
+			family, _, _ := strings.Cut(w["id"].(string), "-")
+			if w["groupId"] != family || w["group"] != groups[family] {
+				t.Fatal(w)
+			}
+		}
 	}
 }
