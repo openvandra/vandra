@@ -52,6 +52,12 @@ func TestExitReportSelectsOneGrantByFullID(t *testing.T) {
 		t.Fatal(table)
 	}
 	id := fields[0]
+	if out, err := report("grants", "--id", id); err != nil || strings.Join(strings.Fields(out), " ") != strings.Join(strings.Fields(lines[0]+" "+lines[2]), " ") {
+		t.Fatalf("filtered table: %q %v", out, err)
+	}
+	if out, err := report("status", "--id", id); err == nil || out != "" {
+		t.Fatalf("status accepted --id: %q %v", out, err)
+	}
 	out, err := report("grants", "--json", "--id", strings.ToUpper(id))
 	var rows []map[string]any
 	if err != nil || json.Unmarshal([]byte(out), &rows) != nil || len(rows) != 1 || rows[0]["id"] != id || rows[0]["label"] != "second" || rows[0]["expiresMs"] != nil {
