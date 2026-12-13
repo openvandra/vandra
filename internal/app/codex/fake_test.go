@@ -401,6 +401,9 @@ func (s *server) play(turn, prompt string) {
 			map[string]any{"id": "name", "header": "Name", "question": "Project name?", "isOther": false, "isSecret": false, "options": nil},
 		}})
 		s.done(turn, "completed", "")
+	case "bridge limits":
+		s.send(map[string]any{"method": "account/rateLimits/updated", "params": json.RawMessage(limitUpdate)})
+		s.done(turn, "completed", "")
 	case "quiet":
 		// A command's output, each delta a sign of life.
 		for range 3 {

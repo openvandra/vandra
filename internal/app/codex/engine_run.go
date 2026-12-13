@@ -243,6 +243,13 @@ func (r *run) give(ctx context.Context, in bridgeconv.Input) error {
 	defer cancel()
 	stop := context.AfterFunc(r.ctx, cancel)
 	defer stop()
+	// Completion clears account routing, but a bridge keeps its subscription
+	// across turns on its own app-server.
+	r.p.mu.Lock()
+	if r.p.threads[r.thread] == r.msgs {
+		r.p.providers[r.thread] = ""
+	}
+	r.p.mu.Unlock()
 	if err := r.p.call(ctx, "turn/start", params, &started); err != nil {
 		return err
 	}

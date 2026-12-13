@@ -65,7 +65,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if err := r.give(ctx, input); err != nil {
 		return err
 	}
-	emitted, stop, err := r.answer(ctx, send)
+	emitted, stop, err := r.answer(ctx, send, caller.Limits)
 	if err != nil || stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED {
 		return err
 	}
