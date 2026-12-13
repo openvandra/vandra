@@ -431,9 +431,11 @@ type App struct {
 	manager agentManager
 	mgr     *manager
 
-	mu     sync.Mutex
-	dirty  map[string]struct{} // sessions to look at
-	active map[string]*turn
+	mu        sync.Mutex
+	dirty     map[string]struct{} // sessions to look at
+	active    map[string]*turn
+	stepping  bool
+	turnPause chan struct{}
 	// updateReserved says the Node's own update holds its reservation:
 	// no agent is installed or updated until it is released.
 	updateReserved bool
@@ -841,6 +843,8 @@ func (a *App) Register(srv *state.State) error {
 	r.Handle("network.rename", resultCommand(networkRename{a}.Query))
 	r.Handle(lanQuery, resultCommand(lanSetter{a}.Query))
 	r.Handle(lanAPIQuery, resultCommand(lanAPISetter{a}.Query))
+	r.HandleQuery(inspectUpdateQuery, ownerUpdate{a})
+	r.Handle(applyUpdateCommand, resultCommand(ownerUpdate{a}.apply))
 	r.Handle(updateCheckQuery, resultCommand(updateChecker{a}.Query))
 	r.Handle(updateInstallQuery, resultCommand(updateInstaller{a}.Query))
 	r.Handle(updateSetQuery, resultCommand(updateSetter{a}.Query))

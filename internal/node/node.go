@@ -618,6 +618,7 @@ func Run(ctx context.Context, cfg Config) error {
 		if exits, ok := application.ExitHost.(*hostedExit); ok {
 			updates.drain = exits.Drain
 		}
+		updates.pauseTurns = application.PauseTurns
 		application.Updates = updates
 		defer updates.Close()
 	}
@@ -656,7 +657,7 @@ func Run(ctx context.Context, cfg Config) error {
 			return strings.Join(links, " ")
 		}, func() (string, error) {
 			return devs.appKey(id, bases()[0], cfg.Log)
-		}, devs, waiting, &nodeOwners{roster: id.Roster, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
+		}, devs, waiting, &nodeOwners{application: application, roster: id.Roster, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
 			func(ctx context.Context, name string, request []byte) ([]byte, error) {
 				key, err := cli.key()
 				if err != nil {

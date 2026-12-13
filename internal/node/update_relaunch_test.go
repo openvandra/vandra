@@ -87,3 +87,54 @@ func refusedBusy(ctx context.Context, cl *state.Client, head, turn []byte) bool 
 	}
 	return errors.As(err, &failure) && failure.Code == "busy"
 }
+
+// A drain deadline belongs to the updater, never to the borrower.
+func TestUpdateDrainTimeoutResumesWithoutCancellingRun(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
+	x := runStandaloneExit(t, ctx, e)
+	h := &hostedExit{dir: x.dir, cancel: func() {}}
+	head, _ := proto.Marshal(&apppb.EngineOpen{Agent: "synthetic"})
+	turn, _ := proto.Marshal(&apppb.BridgeTurn{})
+	running, err := x.cl.OpenChannel(ctx, "bridge.turn", head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = bridge.WriteChunked(ctx, running, turn); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-e.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	a := &app.App{}
+	m := &updateManager{pauseTurns: a.PauseTurns, drain: h.Drain}
+	wait, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer stop()
+	if _, err := m.preparePlanned(wait, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("drain: %v", err)
+	}
+	resume, err := a.PauseTurns()
+	if err != nil {
+		t.Fatal("turn admission still paused", err)
+	}
+	resume()
+	if refusedBusy(ctx, x.cl, head, turn) {
+		t.Fatal("borrowed runs still refused")
+	}
+	select {
+	case <-e.ended:
+		t.Fatal("drain cancelled the borrowed run")
+	default:
+	}
+	if err := running.Send(ctx, []byte{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-e.ended:
+	case <-ctx.Done():
+		t.Fatal("borrower could not stop its own run")
+	}
+}

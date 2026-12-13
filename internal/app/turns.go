@@ -84,6 +84,24 @@ type turn struct {
 // turn to the agent, cancels a turn being cancelled, and ends turns no
 // agent is running.
 func (a *App) step(ctx context.Context, id string) error {
+	// The single step loop waits outside the store transaction. A failed
+	// installation releases it without losing any pending session.
+	for {
+		a.mu.Lock()
+		pause := a.turnPause
+		if pause == nil {
+			a.stepping = true
+			a.mu.Unlock()
+			break
+		}
+		a.mu.Unlock()
+		select {
+		case <-pause:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	defer func() { a.mu.Lock(); a.stepping = false; a.mu.Unlock() }()
 	var start, running *turn
 	var version string
 	var seen *apppb.Session

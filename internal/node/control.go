@@ -106,6 +106,15 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 					return
 				}
 				_, _ = fmt.Fprintln(c, answer)
+			case strings.HasPrefix(request, "update "):
+				callCtx, done := context.WithTimeout(ctx, timeout-time.Second)
+				answer, err := owners.update(callCtx, request)
+				done()
+				if err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
+					return
+				}
+				_, _ = fmt.Fprintln(c, answer)
 			case request == "nodes" || strings.HasPrefix(request, "nodes remove "):
 				answer, err := answerNodes(owners, request)
 				if err != nil {
@@ -152,6 +161,9 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 func requestTimeout(request string) time.Duration {
 	if strings.HasPrefix(request, "call ") {
 		return callTimeout
+	}
+	if strings.HasPrefix(request, "update ") {
+		return updateCheckTimeout + 2*controlTimeout
 	}
 	if strings.HasPrefix(request, "exits add ") {
 		return exitAddTimeout

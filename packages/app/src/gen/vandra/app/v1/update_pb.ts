@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/update.proto.
  */
 export const file_vandra_app_v1_update: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3VwZGF0ZS5wcm90bxINdmFuZHJhLmFwcC52MSLnAQoGVXBkYXRlEg8KB3ZlcnNpb24YASABKAkSDQoFYnVpbHQYAiABKAMSEQoJYXZhaWxhYmxlGAMgASgJEg0KBW5vdGVzGAQgASgJEikKBXN0YXRlGAUgASgOMhoudmFuZHJhLmFwcC52MS5VcGRhdGVTdGF0ZRINCgVlcnJvchgGIAEoCRISCgphdXRvX2NoZWNrGAcgASgIEhIKCmNoZWNrZWRfbXMYCCABKAMSEwoLdW5zdXBwb3J0ZWQYCSABKAkSEAoIcmVzdGFydHMYCiABKAgSEgoKb3NfdmVyc2lvbhgLIAEoCSINCgtDaGVja1VwZGF0ZSIeCg1JbnN0YWxsVXBkYXRlEg0KBWZvcmNlGAEgASgIIh8KCVNldFVwZGF0ZRISCgphdXRvX2NoZWNrGAEgASgIKqsBCgtVcGRhdGVTdGF0ZRIcChhVUERBVEVfU1RBVEVfVU5TUEVDSUZJRUQQABIVChFVUERBVEVfU1RBVEVfSURMRRABEhkKFVVQREFURV9TVEFURV9DSEVDS0lORxACEhwKGFVQREFURV9TVEFURV9ET1dOTE9BRElORxADEhYKElVQREFURV9TVEFURV9SRUFEWRAEEhYKElVQREFURV9TVEFURV9FUlJPUhAFQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3VwZGF0ZS5wcm90bxINdmFuZHJhLmFwcC52MSLnAQoGVXBkYXRlEg8KB3ZlcnNpb24YASABKAkSDQoFYnVpbHQYAiABKAMSEQoJYXZhaWxhYmxlGAMgASgJEg0KBW5vdGVzGAQgASgJEikKBXN0YXRlGAUgASgOMhoudmFuZHJhLmFwcC52MS5VcGRhdGVTdGF0ZRINCgVlcnJvchgGIAEoCRISCgphdXRvX2NoZWNrGAcgASgIEhIKCmNoZWNrZWRfbXMYCCABKAMSEwoLdW5zdXBwb3J0ZWQYCSABKAkSEAoIcmVzdGFydHMYCiABKAgSEgoKb3NfdmVyc2lvbhgLIAEoCSINCgtDaGVja1VwZGF0ZSIeCg1JbnN0YWxsVXBkYXRlEg0KBWZvcmNlGAEgASgIIh8KCVNldFVwZGF0ZRISCgphdXRvX2NoZWNrGAEgASgIIh4KDUluc3BlY3RVcGRhdGUSDQoFY2hlY2sYASABKAgiPwoNUGxhbm5lZFVwZGF0ZRIPCgd2ZXJzaW9uGAEgASgJEg0KBWJ1aWx0GAIgASgDEg4KBnNoYTI1NhgDIAEoCSKLAQoQVXBkYXRlSW5zcGVjdGlvbhImCgdjdXJyZW50GAEgASgLMhUudmFuZHJhLmFwcC52MS5VcGRhdGUSEAoIcGxhdGZvcm0YAiABKAkSLAoGdGFyZ2V0GAMgASgLMhwudmFuZHJhLmFwcC52MS5QbGFubmVkVXBkYXRlEg8KB3J1bm5pbmcYBCADKAkqqwEKC1VwZGF0ZVN0YXRlEhwKGFVQREFURV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVVQREFURV9TVEFURV9JRExFEAESGQoVVVBEQVRFX1NUQVRFX0NIRUNLSU5HEAISHAoYVVBEQVRFX1NUQVRFX0RPV05MT0FESU5HEAMSFgoSVVBEQVRFX1NUQVRFX1JFQURZEAQSFgoSVVBEQVRFX1NUQVRFX0VSUk9SEAVCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
 
 /**
  * Collection "update" holds one row, "update": the build this Node runs
@@ -169,6 +169,86 @@ export type SetUpdate = Message<"vandra.app.v1.SetUpdate"> & {
  */
 export const SetUpdateSchema: GenMessage<SetUpdate> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_update, 3);
+
+/**
+ * Owner inspection never schedules an automatic update.
+ *
+ * @generated from message vandra.app.v1.InspectUpdate
+ */
+export type InspectUpdate = Message<"vandra.app.v1.InspectUpdate"> & {
+  /**
+   * @generated from field: bool check = 1;
+   */
+  check: boolean;
+};
+
+/**
+ * Describes the message vandra.app.v1.InspectUpdate.
+ * Use `create(InspectUpdateSchema)` to create a new message.
+ */
+export const InspectUpdateSchema: GenMessage<InspectUpdate> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 4);
+
+/**
+ * The exact signed release selected during inspection. No force option.
+ *
+ * @generated from message vandra.app.v1.PlannedUpdate
+ */
+export type PlannedUpdate = Message<"vandra.app.v1.PlannedUpdate"> & {
+  /**
+   * @generated from field: string version = 1;
+   */
+  version: string;
+
+  /**
+   * @generated from field: int64 built = 2;
+   */
+  built: bigint;
+
+  /**
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.PlannedUpdate.
+ * Use `create(PlannedUpdateSchema)` to create a new message.
+ */
+export const PlannedUpdateSchema: GenMessage<PlannedUpdate> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 5);
+
+/**
+ * @generated from message vandra.app.v1.UpdateInspection
+ */
+export type UpdateInspection = Message<"vandra.app.v1.UpdateInspection"> & {
+  /**
+   * @generated from field: vandra.app.v1.Update current = 1;
+   */
+  current?: Update | undefined;
+
+  /**
+   * @generated from field: string platform = 2;
+   */
+  platform: string;
+
+  /**
+   * @generated from field: vandra.app.v1.PlannedUpdate target = 3;
+   */
+  target?: PlannedUpdate | undefined;
+
+  /**
+   * @generated from field: repeated string running = 4;
+   */
+  running: string[];
+};
+
+/**
+ * Describes the message vandra.app.v1.UpdateInspection.
+ * Use `create(UpdateInspectionSchema)` to create a new message.
+ */
+export const UpdateInspectionSchema: GenMessage<UpdateInspection> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 6);
 
 /**
  * @generated from enum vandra.app.v1.UpdateState
