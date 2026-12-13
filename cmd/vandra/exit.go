@@ -91,7 +91,7 @@ func runExitCommand(command string, args []string) error {
 	label := fl.String("for", "", "grant label")
 	entries := new(stringFlags)
 	fl.Var(entries, "entry", "agent[:provider] to lend (repeatable)")
-	days := fl.Int("days", 30, "grant lifetime, 1 to 366 days")
+	days := fl.Int("days", 30, "days from now, 1 to 366 (new web offers default to 7 days)")
 	never := fl.Bool("no-expiry", false, "the grant does not end until revoked")
 	if err := fl.Parse(args); err != nil {
 		return err
