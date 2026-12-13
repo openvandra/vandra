@@ -64,7 +64,8 @@ const usage = `usage:
                      [--models M,...] [--account] <name>
                                      add a catalogued provider, a relay, or a Claude
                                      account; read the key or token from standard input unless --no-key
-  vandra api [--node URL] <method> ['<json>']
+  vandra api [--node URL] <method> ['<json>' | -]
+                                     - reads one JSON object from standard input (up to 1 MiB)
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
   vandra mcp [--node URL]             serve the token's methods as MCP tools on standard input and output
   vandra service install [flags]      run the Node at login, with the node flags
@@ -78,7 +79,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "api":
-		err = runAPI(os.Args[2:], os.Stdout)
+		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":
 		err = runMCP(os.Args[2:], os.Stdin, os.Stdout)
 	case "acp-mcp":
