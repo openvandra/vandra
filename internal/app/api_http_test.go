@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -864,14 +865,57 @@ func TestCompactShortcutRequiresControl(t *testing.T) {
 
 func TestOwnerCallsStayOffTheTokenAPI(t *testing.T) {
 	f := newFixture(t)
-	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
+	token, msg := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
 	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
 		t.Fatalf("token control request: %d", code)
 	}
-	for _, method := range []string{"token.create", "token.revoke", "tokens", "network.rename", "device.invite", "exit.offer", "node.setLanApi", "call"} {
+	denied := func(method, tool string) {
+		t.Helper()
 		code, out := f.api(loopback, token, method, "{}")
 		if code != http.StatusNotFound || out["code"] != "not_found" || out["message"] != "no such method for tokens" {
 			t.Errorf("%s: %d %v", method, code, out)
+		}
+		w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":{}}}`)
+		var resp struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &resp) != nil || !resp.Result.IsError || len(resp.Result.Content) != 1 || resp.Result.Content[0].Text != "no tool "+tool+" for this token" {
+			t.Errorf("%s: unexpected MCP response %d", tool, w.Code)
+		}
+	}
+	// Keep owner operations pinned even if their catalogue entries change.
+	for _, name := range []string{"token.create", "token.revoke", "tokens", "network.rename", "device.invite", "exit.offer", "node.setLanApi", "call", "TOKEN.CREATE"} {
+		denied(name, api.ToolName(name))
+	}
+	for _, m := range api.Node.Methods() {
+		if !m.Callers.Has(api.ByToken) {
+			denied(m.Name, m.Tool())
+		}
+		if !m.Callers.Has(api.ByDevice) || methodPeers(m)&state.Local == 0 {
+			continue
+		}
+		kind := state.KindQuery
+		if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+			kind = state.KindCommand
+		}
+		req := state.AuthRequest{Name: m.Name, Kind: kind, Peer: peerOf(1, keywire.RoleMember)}
+		if err := f.app.Authorize(f.ctx, req); err != nil {
+			t.Errorf("device denied %s: %v", m.Name, err)
+		}
+		if !m.Callers.Has(api.ByToken) {
+			req.Peer = keywire.Peer{Key: tokenPeerKey(msg.GetId())}
+			if err := f.app.Authorize(withToken(f.ctx, msg), req); err == nil {
+				t.Errorf("token allowed %s", m.Name)
+			}
+		}
+		if !m.Callers.Has(api.ByGuest) {
+			req.Peer = peerOf(2, keywire.RoleGuest)
+			if err := f.app.Authorize(f.ctx, req); err == nil {
+				t.Errorf("guest allowed %s", m.Name)
+			}
 		}
 	}
 }
