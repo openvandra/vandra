@@ -184,14 +184,17 @@ func (x *ListedLimits) GetProviders() []*ListedPlan {
 
 // Lowercase enum names are the public JSON values of limits.list.
 type ListedPlan struct {
-	state         protoimpl.MessageState  `protogen:"open.v1"`
-	Id            string                  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                  `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	IsExit        bool                    `protobuf:"varint,3,opt,name=is_exit,json=isExit,proto3" json:"is_exit,omitempty"`
-	Availability  ListedPlan_Availability `protobuf:"varint,4,opt,name=availability,proto3,enum=vandra.app.v1.ListedPlan_Availability" json:"availability,omitempty"`
-	Windows       []*ListedWindow         `protobuf:"bytes,5,rep,name=windows,proto3" json:"windows,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState  `protogen:"open.v1"`
+	Id           string                  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name         string                  `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	IsExit       bool                    `protobuf:"varint,3,opt,name=is_exit,json=isExit,proto3" json:"is_exit,omitempty"`
+	Availability ListedPlan_Availability `protobuf:"varint,4,opt,name=availability,proto3,enum=vandra.app.v1.ListedPlan_Availability" json:"availability,omitempty"`
+	Windows      []*ListedWindow         `protobuf:"bytes,5,rep,name=windows,proto3" json:"windows,omitempty"`
+	// Only present when the last attempt failed. Never includes error text.
+	LastRefreshError *string `protobuf:"bytes,6,opt,name=last_refresh_error,json=lastRefreshError,proto3,oneof" json:"last_refresh_error,omitempty"`
+	LastAttemptAtMs  *int64  `protobuf:"varint,7,opt,name=last_attempt_at_ms,json=lastAttemptAtMs,proto3,oneof" json:"last_attempt_at_ms,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ListedPlan) Reset() {
@@ -257,6 +260,20 @@ func (x *ListedPlan) GetWindows() []*ListedWindow {
 		return x.Windows
 	}
 	return nil
+}
+
+func (x *ListedPlan) GetLastRefreshError() string {
+	if x != nil && x.LastRefreshError != nil {
+		return *x.LastRefreshError
+	}
+	return ""
+}
+
+func (x *ListedPlan) GetLastAttemptAtMs() int64 {
+	if x != nil && x.LastAttemptAtMs != nil {
+		return *x.LastAttemptAtMs
+	}
+	return 0
 }
 
 type ListedWindow struct {
@@ -383,20 +400,24 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\n" +
 	"\x1avandra/app/v1/limits.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"G\n" +
 	"\fListedLimits\x127\n" +
-	"\tproviders\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedPlanR\tproviders\"\xb4\x02\n" +
+	"\tproviders\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedPlanR\tproviders\"\xc7\x03\n" +
 	"\n" +
 	"ListedPlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x17\n" +
 	"\ais_exit\x18\x03 \x01(\bR\x06isExit\x12J\n" +
 	"\favailability\x18\x04 \x01(\x0e2&.vandra.app.v1.ListedPlan.AvailabilityR\favailability\x125\n" +
-	"\awindows\x18\x05 \x03(\v2\x1b.vandra.app.v1.ListedWindowR\awindows\"f\n" +
+	"\awindows\x18\x05 \x03(\v2\x1b.vandra.app.v1.ListedWindowR\awindows\x121\n" +
+	"\x12last_refresh_error\x18\x06 \x01(\tH\x00R\x10lastRefreshError\x88\x01\x01\x120\n" +
+	"\x12last_attempt_at_ms\x18\a \x01(\x03H\x01R\x0flastAttemptAtMs\x88\x01\x01\"f\n" +
 	"\fAvailability\x12\x1c\n" +
 	"\x18AVAILABILITY_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tavailable\x10\x01\x12\v\n" +
 	"\aoffline\x10\x02\x12\x0f\n" +
 	"\vunsupported\x10\x03\x12\v\n" +
-	"\aunknown\x10\x04\"\xce\x03\n" +
+	"\aunknown\x10\x04B\x15\n" +
+	"\x13_last_refresh_errorB\x15\n" +
+	"\x13_last_attempt_at_ms\"\xce\x03\n" +
 	"\fListedWindow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.vandra.app.v1.LimitKindR\x04kind\x12\x14\n" +
@@ -459,6 +480,7 @@ func file_vandra_app_v1_limits_proto_init() {
 		return
 	}
 	file_vandra_app_v1_app_proto_init()
+	file_vandra_app_v1_limits_proto_msgTypes[1].OneofWrappers = []any{}
 	file_vandra_app_v1_limits_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

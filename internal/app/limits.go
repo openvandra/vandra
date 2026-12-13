@@ -123,6 +123,7 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 		}
 		return 0
 	})
+	row.RefreshFailedAtMs = 0
 	row.Windows = fresh[:min(len(fresh), MaxLimitWindows)]
 	b, err = proto.Marshal(row)
 	if err != nil {
@@ -170,7 +171,8 @@ func (a *App) pruneLimits(ctx context.Context) error {
 				}
 				continue
 			}
-			b, err := proto.Marshal(&apppb.ProviderLimits{Provider: row.GetProvider(), Windows: kept})
+			row.Windows = kept
+			b, err := proto.Marshal(row)
 			if err != nil {
 				return err
 			}

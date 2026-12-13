@@ -33,6 +33,9 @@ message ListedPlan {
   bool is_exit = 3;
   Availability availability = 4;
   repeated ListedWindow windows = 5;
+  // Only present when the last attempt failed. Never includes error text.
+  optional string last_refresh_error = 6;
+  optional int64 last_attempt_at_ms = 7;
 }
 
 message ListedWindow {

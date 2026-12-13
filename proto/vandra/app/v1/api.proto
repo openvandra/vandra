@@ -2562,7 +2562,10 @@ service Vandra {
         "(older Exit without limit reporting) or unknown (no observation). "
         "Window freshness is fresh or stale. Observations over one hour old, "
         "missing a valid time or past reset are stale. Times are Unix millisecond "
-        "strings. usedFraction can exceed 1 and is absent when unknown."
+        "strings. usedFraction can exceed 1 and is absent when unknown. "
+        "lastRefreshError and lastAttemptAtMs appear together only after a failed "
+        "collection (collection_failed, cached windows) or Exit listing (exit_unreachable), "
+        "until success. Skipped reads are not attempts."
     };
   }
 }

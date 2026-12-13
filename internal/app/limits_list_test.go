@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestLimitsListExit(t *testing.T) {
 	w.ResetsAtMs = now.Add(time.Hour).UnixMilli()
 	w.ObservedAtMs = now.Add(-2 * time.Hour).UnixMilli()
 	if err := host.srv.Update(host.ctx, func(tx state.Tx) error {
-		return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: []*apppb.LimitWindow{w, syntheticWindow("five_hour", "gate"), syntheticWindow("seven_day", "caller")}})
+		return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", RefreshFailedAtMs: now.UnixMilli(), Windows: []*apppb.LimitWindow{w, syntheticWindow("five_hour", "gate"), syntheticWindow("seven_day", "caller")}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestLimitsListExit(t *testing.T) {
 	p := addRouterExit(t, host, f)
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	row := readPlans(t, f, token)[p.Id]
-	if row["name"] != p.Name || row["isExit"] != true || row["availability"] != "available" {
+	if row["lastRefreshError"] != "collection_failed" || row["lastAttemptAtMs"] != strconv.FormatInt(now.UnixMilli(), 10) || row["name"] != p.Name || row["isExit"] != true || row["availability"] != "available" {
 		t.Fatalf("Exit provider: %v", row)
 	}
 	windows := row["windows"].([]any)
@@ -77,7 +78,7 @@ func TestLimitsListExit(t *testing.T) {
 		t.Fatal("offline Exit answered")
 	}
 	row = readPlans(t, f, token)[p.Id]
-	if row["availability"] != "offline" || len(row["windows"].([]any)) != 0 {
+	if row["lastRefreshError"] != "exit_unreachable" || row["lastAttemptAtMs"] == nil || row["availability"] != "offline" || len(row["windows"].([]any)) != 0 {
 		t.Fatalf("offline: %v", row)
 	}
 }
@@ -320,5 +321,26 @@ func TestLimitsListFractionPresence(t *testing.T) {
 		if ok != (fraction != nil) || ok && got != *fraction || window["status"] != "LIMIT_STATUS_UNSPECIFIED" {
 			t.Fatal(window)
 		}
+	}
+}
+
+func TestLimitsListFailedReadPreservesObservation(t *testing.T) {
+	f, c := newMessagingFixture(t, withBridges(t))
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	read := func(windows []*apppb.LimitWindow, err error) map[string]any {
+		f.app.readPlan(f.ctx, "gate", &planGate{gate: c.gate, windows: windows, err: err}, false)
+		return readPlans(t, f, token)["home:gate"]
+	}
+	windows := []*apppb.LimitWindow{testWindow("weekly")}
+	before := read(windows, nil)
+	failed := read(nil, errors.New("account@private.invalid"))
+	if failed["availability"] != "available" || failed["lastRefreshError"] != "collection_failed" || failed["lastAttemptAtMs"] == nil || failed["windows"].([]any)[0].(map[string]any)["observedAtMs"] != before["windows"].([]any)[0].(map[string]any)["observedAtMs"] {
+		t.Fatal(failed)
+	}
+	if skipped := read(nil, nil); skipped["lastAttemptAtMs"] != failed["lastAttemptAtMs"] {
+		t.Fatal(skipped)
+	}
+	if recovered := read(windows, nil); recovered["lastAttemptAtMs"] != nil || recovered["lastRefreshError"] != nil {
+		t.Fatal(recovered)
 	}
 }

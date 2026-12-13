@@ -98,6 +98,7 @@ func localPlan(tx state.Tx, id, name string, now time.Time) (*apppb.ListedPlan, 
 	if err := proto.Unmarshal(b, row); err != nil {
 		return nil, err
 	}
+	noteCollectionFailure(plan, row, now)
 	for _, w := range row.Windows {
 		addListedWindow(plan, w, now)
 	}
@@ -127,10 +128,14 @@ func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.Li
 	}
 	plan := &apppb.ListedPlan{Id: p.Id, Name: p.Name, IsExit: true, Availability: apppb.ListedPlan_unknown}
 	engines := rec.GetEngines()
-	invalid := a.exitEntry(e.Id).invalid
+	entry := a.exitEntry(e.Id)
 	fetched := time.UnixMilli(rec.GetFetchedMs())
 	switch {
-	case !invalid.IsZero() && !fetched.After(invalid):
+	case !entry.invalid.IsZero() && !fetched.After(entry.invalid):
+		if !entry.failed.IsZero() && !fetched.After(entry.failed) {
+			plan.LastRefreshError = proto.String("exit_unreachable")
+			plan.LastAttemptAtMs = proto.Int64(entry.failed.UnixMilli())
+		}
 		plan.Availability = apppb.ListedPlan_offline
 	case engines == nil:
 	case now.Sub(fetched) >= exitDiscoveryTTL:
@@ -145,6 +150,9 @@ func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.Li
 		for _, row := range engines.Limits {
 			if row.Provider != key {
 				continue
+			}
+			if p.EngineProvider == "" {
+				noteCollectionFailure(plan, row, now)
 			}
 			for _, w := range row.Windows {
 				if w.Agent == p.Engine {
@@ -163,4 +171,11 @@ func addListedWindow(plan *apppb.ListedPlan, w *apppb.LimitWindow, now time.Time
 	}
 	plan.Availability = apppb.ListedPlan_available
 	plan.Windows = append(plan.Windows, &apppb.ListedWindow{Id: w.Id, Group: w.Group, GroupId: exit.PlanGroupID(w), Kind: w.Kind, Label: w.Label, UsedFraction: w.UsedFraction, ResetsAtMs: w.ResetsAtMs, Status: w.Status, ObservedAtMs: w.ObservedAtMs, Freshness: freshness})
+}
+
+func noteCollectionFailure(plan *apppb.ListedPlan, row *apppb.ProviderLimits, now time.Time) {
+	if ms := row.RefreshFailedAtMs; ms > 0 && ms <= now.Add(maxRelaySkew).UnixMilli() {
+		plan.LastRefreshError = proto.String("collection_failed")
+		plan.LastAttemptAtMs = proto.Int64(ms)
+	}
 }

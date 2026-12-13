@@ -45,6 +45,9 @@ func (h Server) lentLimits(ctx context.Context, out *apppb.Engines) []*apppb.Pro
 			}
 		}
 		if len(kept.Windows) > 0 {
+			if kept.Provider == "home:"+kept.Windows[0].Agent {
+				kept.RefreshFailedAtMs = row.RefreshFailedAtMs
+			}
 			lent = append(lent, kept)
 		}
 	}

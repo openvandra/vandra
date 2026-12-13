@@ -123,7 +123,7 @@ func (r *Reader) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 			wait = unknownBackoff
 		}
 		r.fail(err, wait)
-		return nil, nil
+		return nil, errors.New("agy plan collection failed")
 	}
 	r.mu.Lock()
 	r.running, r.next = false, time.Now().Add(every)

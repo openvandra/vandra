@@ -152,14 +152,26 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 	read, cancel := context.WithTimeout(ctx, planReadTimeout)
 	windows, err := reader.PlanLimits(read, afterTurn)
 	cancel()
-	if err != nil {
-		slog.Debug("plan not read", "agent", id, "err", err)
+	if ctx.Err() != nil || err == nil && len(windows) == 0 {
 		return
 	}
-	if !validLimits(windows) {
-		return
-	}
-	if err := a.srv.Update(ctx, func(tx state.Tx) error { return observeLimits(tx, id, nil, windows) }); err != nil {
+	failed := err != nil || !validLimits(windows)
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if !failed {
+			return observeLimits(tx, id, nil, windows)
+		}
+		key := "home:" + id
+		data, ok, err := tx.Get(limits, key)
+		if err != nil || !ok {
+			return err
+		}
+		row := &apppb.ProviderLimits{}
+		if err := proto.Unmarshal(data, row); err != nil {
+			return err
+		}
+		row.RefreshFailedAtMs = time.Now().UnixMilli()
+		return putMessage(tx, limits, key, row)
+	}); err != nil {
 		slog.Warn("plan not kept", "agent", id, "err", err)
 	}
 }

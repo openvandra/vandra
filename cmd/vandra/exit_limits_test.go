@@ -112,12 +112,12 @@ func TestHostedExitUsesLatestObservationPerWindow(t *testing.T) {
 	if err := db.SavePlan(&apppb.ProviderLimits{Provider: id, Windows: []*apppb.LimitWindow{window("codex_spark:primary", 20), window("seven_day", 10)}}); err != nil {
 		t.Fatal(err)
 	}
-	policy := exit.LendingPolicy{Agent: "claude", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{{Provider: id, Windows: []*apppb.LimitWindow{window("codex_spark:primary", 10), window("seven_day", 30)}}}}
+	policy := exit.LendingPolicy{Agent: "claude", Own: true, Bridges: true, Plans: []*apppb.ProviderLimits{{Provider: id, RefreshFailedAtMs: 31, Windows: []*apppb.LimitWindow{window("codex_spark:primary", 10), window("seven_day", 30)}}}}
 	if err := e.setPolicy([]exit.LendingPolicy{policy}); err != nil {
 		t.Fatal(err)
 	}
 	rows := e.Plans(t.Context(), []string{id})
-	if len(rows) != 1 || len(rows[0].Windows) != 2 || rows[0].Windows[0].ObservedAtMs != 30 || rows[0].Windows[1].ObservedAtMs != 20 {
+	if len(rows) != 1 || rows[0].RefreshFailedAtMs != 31 || len(rows[0].Windows) != 2 || rows[0].Windows[0].ObservedAtMs != 30 || rows[0].Windows[1].ObservedAtMs != 20 {
 		t.Fatalf("merged: %v", rows)
 	}
 	if rows = e.Plans(t.Context(), []string{"home:codex"}); len(rows) != 0 {

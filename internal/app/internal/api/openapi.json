@@ -776,7 +776,7 @@
     },
     "/api/limits.list": {
       "post": {
-        "description": "Lists observed plan windows by local provider id, name and isExit. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown.",
+        "description": "Lists observed plan windows by local provider id, name and isExit. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown. lastRefreshError and lastAttemptAtMs appear together only after a failed collection (collection_failed, cached windows) or Exit listing (exit_unreachable), until success. Skipped reads are not attempts.",
         "operationId": "limits_list",
         "requestBody": {
           "content": {
@@ -820,6 +820,14 @@
                           },
                           "isExit": {
                             "type": "boolean"
+                          },
+                          "lastAttemptAtMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "lastRefreshError": {
+                            "description": "Only present when the last attempt failed. Never includes error text.",
+                            "type": "string"
                           },
                           "name": {
                             "type": "string"

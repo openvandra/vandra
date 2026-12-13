@@ -207,7 +207,7 @@ func appendPolicyPlan(tx state.Tx, p *exit.LendingPolicy, id string) {
 	if err != nil || !ok || proto.Unmarshal(b, row) != nil || !validLimits(row.Windows) {
 		return
 	}
-	plan := &apppb.ProviderLimits{Provider: id}
+	plan := &apppb.ProviderLimits{Provider: id, RefreshFailedAtMs: row.RefreshFailedAtMs}
 	for _, w := range row.Windows {
 		if w.Agent == p.Agent && (w.ResetsAtMs == 0 || w.ResetsAtMs > time.Now().UnixMilli()) {
 			// The owner-only policy and Exit database use native keys until

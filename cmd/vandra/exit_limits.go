@@ -110,6 +110,9 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 			}
 			slices.SortStableFunc(row.Windows, func(a, b *apppb.LimitWindow) int { return cmp.Compare(b.ObservedAtMs, a.ObservedAtMs) })
 			row.Windows = row.Windows[:min(len(row.Windows), app.MaxLimitWindows)]
+			if plan.RefreshFailedAtMs >= row.Windows[0].ObservedAtMs {
+				row.RefreshFailedAtMs = plan.RefreshFailedAtMs
+			}
 		}
 	}
 	return rows
