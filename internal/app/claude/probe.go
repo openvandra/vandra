@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
@@ -48,11 +49,14 @@ func (a *Agent) probe(ctx context.Context) (*probeResult, error) {
 	env := childEnv(os.Environ())
 	holder := a.Holder
 	if a.EngineOnly {
-		args = append(args, "--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "", "--disable-slash-commands", "--settings", `{"disableAllHooks":true,"autoMemoryEnabled":false}`)
-		env = append(settingsEnv(env), engineVars...)
+		vars := map[string]string{}
+		quietSettings(vars)
+		settings, _ := json.Marshal(map[string]any{"disableAllHooks": true, "autoMemoryEnabled": false, "env": vars})
+		args = append(args, "--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "", "--disable-slash-commands", "--settings", string(settings))
+		env = engineEnv(env, dir)
 		holder = nil
 	}
-	p, err := start(ctx, holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, args, env, dir, nil, false)
+	p, err := start(ctx, holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, args, env, dir, nil, a.EngineOnly)
 	if err != nil {
 		return nil, err
 	}

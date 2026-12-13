@@ -196,10 +196,10 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 		a.settled = true
 		low := strings.ToLower(msg)
 		switch {
-		case a.reset != 0 || strings.Contains(low, "limit"):
+		case a.reset != 0 || cause.Class == bridge.CauseUsageLimit || strings.Contains(low, "limit"):
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA
 			cause.Class = bridge.CauseUsageLimit
-		case strings.Contains(low, "auth") || strings.Contains(low, "log in") || strings.Contains(low, "login"):
+		case cause.Class == bridge.CauseAuth || strings.Contains(low, "auth") || strings.Contains(low, "log in") || strings.Contains(low, "login"):
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH
 		case strings.Contains(low, "overloaded"):
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
@@ -238,7 +238,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 				point.SignatureBytes, point.Signature = a.retrySignatureBytes, hex.EncodeToString(a.retrySignatureHash.Sum(nil))
 			}
 			if err := a.r.retryOwner.saveRetryPoint(a.r.retryKey, point); err != nil {
-				slog.Warn("bridge retry replay not retained", "agent", "claude", "error", err)
+				slog.Warn("bridge retry replay not retained", "agent", "claude")
 			}
 		}
 		// A thinking-only end_turn may be retried by Claude Code before
@@ -371,7 +371,7 @@ func (a *answering) observe(raw json.RawMessage) {
 	}
 	if windows := parseLimits(raw); len(windows) > 0 {
 		if err := a.limits(a.ctx, windows); err != nil {
-			slog.Warn("bridge plan limits not kept", "agent", "claude", "error", err)
+			slog.Warn("bridge plan limits not kept", "agent", "claude")
 		}
 	}
 }

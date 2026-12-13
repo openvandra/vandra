@@ -4,29 +4,20 @@ package claude
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
 )
 
-// engineWorkBase is where runs work, one folder for each conversation's
-// key, on every machine alike: Claude Code tells the model where it runs,
-// so it names nothing of this machine's and is the same wherever the
-// conversation goes on.
-const engineWorkBase = "/tmp/vandra-engine"
-
-// engineWorkRoot is engineWorkBase as Claude Code names it, its links
-// resolved: this user's alone. Held by another, no run starts, rather than
-// one working elsewhere.
-func engineWorkRoot() (string, error) {
-	if err := os.Mkdir(engineWorkBase, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+func engineWorkRoot(base string) (string, error) {
+	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", err
 	}
-	if err := own(engineWorkBase); err != nil {
+	if err := own(base); err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(engineWorkBase)
+	root, err := filepath.EvalSymlinks(base)
+	return filepath.Join(root, "work"), err
 }
 
 // own checks dir is a folder of this user's alone, not a link.

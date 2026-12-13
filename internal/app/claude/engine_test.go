@@ -27,6 +27,13 @@ import (
 const fakeEngineEnv = "VANDRA_FAKE_ENGINE"
 
 func fakeEngine() {
+	if base := os.Getenv("SYNTHETIC_ENGINE_ROOT"); base != "" {
+		checkQuietChild()
+		cwd, _ := os.Getwd()
+		if !strings.HasPrefix(cwd, base+string(filepath.Separator)) || os.TempDir() != cwd {
+			os.Exit(23)
+		}
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 16<<20)
 	out := bufio.NewWriter(os.Stdout)
@@ -305,7 +312,7 @@ func newEngine(t *testing.T) *Agent {
 	t.Setenv(fakeEngineEnv, "1")
 	projects := t.TempDir()
 	t.Setenv(fakeProjectsEnv, projects)
-	a := &Agent{Command: os.Args[0], Projects: projects, Engine: t.TempDir()}
+	a := &Agent{Command: os.Args[0], Projects: projects, Engine: filepath.Join(t.TempDir(), "engine")}
 	t.Cleanup(a.Close)
 	return a
 }
@@ -757,5 +764,62 @@ func TestEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 	got := serve(t, newEngine(t), &apppb.BridgeTurn{Model: "-x", Items: []*apppb.BridgeItem{user("hello")}})
 	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED || !strings.Contains(got.err.GetMessage(), "does not list model -x") || got.text != "" {
 		t.Fatalf("answer %+v", got)
+	}
+}
+
+func TestExitOverridesInChildAndSettings(t *testing.T) {
+	a := newEngine(t)
+	a.EngineOnly = true
+	root, err := engineWorkRoot(a.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SYNTHETIC_ENGINE_ROOT", filepath.Dir(root))
+	for _, entry := range exitQuiet {
+		k, _, _ := strings.Cut(entry, "=")
+		t.Setenv(k, "conflict")
+	}
+	for _, provider := range []*app.Provider{nil, {Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Models: []string{"claude-fake"}}} {
+		turn := &apppb.BridgeTurn{Model: "claude-fake", Items: []*apppb.BridgeItem{user("hello"), assistant("message 1"), user("next")}}
+		stopped := false
+		err = a.Serve(t.Context(), callerA, provider, turn, func(ev *apppb.BridgeEvent) error { stopped = stopped || ev.GetStop() != nil; return nil })
+		if err != nil || !stopped {
+			t.Fatalf("child did not finish: %v", err)
+		}
+		if err = a.Release(t.Context(), callerA.Session, true); err != nil {
+			t.Fatal(err)
+		}
+		if dirs, _ := os.ReadDir(root); len(dirs) != 0 {
+			t.Fatal("work retained")
+		}
+		if dirs, _ := os.ReadDir(a.Projects); len(dirs) != 0 {
+			t.Fatal("project link retained")
+		}
+	}
+}
+
+func TestEngineLiveRunsDoNotCrossGrants(t *testing.T) {
+	a := newEngine(t)
+	caller := callerA
+	caller.GrantID = "first"
+	turn := &apppb.BridgeTurn{Conversation: "synthetic", Items: []*apppb.BridgeItem{user("hello")}}
+	first := serveAs(t, a, caller, turn)
+	turn.Items = append(turn.Items, assistant(first.text), user("continue"))
+	caller.GrantID = "second"
+	if got := serveAs(t, a, caller, turn); got.text != "message 1" {
+		t.Fatal("another grant resumed the live process")
+	}
+}
+
+func checkQuietChild() {
+	i := slices.Index(os.Args, "--settings")
+	var config struct{ Env map[string]string }
+	if i < 0 || json.Unmarshal([]byte(os.Args[i+1]), &config) != nil {
+		os.Exit(21)
+	}
+	for k, v := range map[string]string{"DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_ENABLE_TELEMETRY": "0", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"} {
+		if os.Getenv(k) != v || config.Env[k] != v {
+			os.Exit(22)
+		}
 	}
 }

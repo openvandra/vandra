@@ -58,6 +58,7 @@ var replayWait = 5 * time.Second
 var finishing func(id string)
 
 type Agent struct {
+	retries map[string]*retryEntry
 	// EngineOnly confines discovery probes as well as turns to the bridge sandbox.
 	EngineOnly   bool
 	subagentMu   sync.Mutex
@@ -79,7 +80,7 @@ type Agent struct {
 	// and end with it.
 	Holds  string
 	Holder []string
-	// Engine holds bridge runs, bounded native transcripts and retry metadata.
+	// Engine holds bridge runs, and bounded native transcripts.
 	Engine string
 	// engineFolders are the project folders of the folders runs work in,
 	// by how many runs work there: excluded from history before a CLI can

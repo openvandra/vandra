@@ -79,3 +79,18 @@ func TestProbeExpires(t *testing.T) {
 		t.Fatalf("launches %q", log)
 	}
 }
+
+func TestExitProbeOverridesTelemetry(t *testing.T) {
+	h := newHarness(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("SYNTHETIC_PROBE_QUIET", "1")
+	for _, entry := range exitQuiet {
+		k, _, _ := strings.Cut(entry, "=")
+		t.Setenv(k, "conflict")
+	}
+	h.agent.EngineOnly = true
+	if _, err := h.agent.Models(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+}

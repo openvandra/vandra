@@ -77,6 +77,9 @@ type fake struct {
 }
 
 func fakeClaude() {
+	if os.Getenv("SYNTHETIC_PROBE_QUIET") != "" {
+		checkQuietChild()
+	}
 	trace := func(event string) {
 		if path := os.Getenv("VANDRA_FAKE_ACCOUNT_TRACE"); path != "" {
 			f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

@@ -210,7 +210,7 @@ func start(ctx context.Context, holder []string, socket, name string, args, env 
 	// exec sets PWD to Dir only for an environment it builds itself; keep
 	// that, so that nothing started there sees the Node's directory.
 	h, err := agentprocess.Hold(ctx, holder, agentprocess.Spec{
-		Socket: socket, Name: name, Args: args, Env: append(env, "PWD="+dir), Dir: dir, WriteTimeout: writeTimeout, MaxOutput: heldOutput,
+		DiscardStderr: engine, Socket: socket, Name: name, Args: args, Env: append(env, "PWD="+dir), Dir: dir, WriteTimeout: writeTimeout, MaxOutput: heldOutput,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claude: start: %w", err)

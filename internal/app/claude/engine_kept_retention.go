@@ -34,7 +34,7 @@ func (a *Agent) loadKept() error {
 	if a.kept != nil || a.Engine == "" {
 		return nil
 	}
-	if err := os.MkdirAll(a.Engine, 0o700); err != nil {
+	if _, err := engineWorkRoot(a.Engine); err != nil {
 		return err
 	}
 	root, err := filepath.Abs(a.Engine)
@@ -86,6 +86,7 @@ func (a *Agent) scheduleKept() {
 func (a *Agent) removeKept(k *keptRun) { a.keptStore().remove(k.ID); delete(a.kept, k.ID) }
 
 func (a *Agent) sweepKept(now time.Time) {
+	a.trimRetries(now)
 	var dormant []*keptRun
 	var bytes int64
 	for _, k := range a.kept {
