@@ -1337,6 +1337,8 @@ export const en = {
   "queue.moveToTop": "Move to top",
   "queue.moveToBottom": "Move to bottom",
   "queue.justQueued": "Queued",
+  "queue.deferred":
+    "Compaction takes priority. This item did not run and is now at position {position} in the queue.",
   "queue.compact": "Compact conversation",
   "queue.file": "1 file",
   "queue.files": "{n} files",

@@ -2,6 +2,7 @@ import { ArrowShrink02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type AppCommands,
+  decodeUnqueueResult,
   type QueuedMessage,
   type SentFile,
   type Session,
@@ -44,6 +45,13 @@ export function QueuedMessages({
   const idle = session.state === SessionState.IDLE;
   const act = async (id: string, run: boolean) => {
     const out = await commands.unqueue(session.id, BigInt(id), run);
+    if (out.accepted && out.result) {
+      const result = decodeUnqueueResult(out.result);
+      if (result.deferred) {
+        setError(t("queue.deferred", { position: result.position }));
+        return;
+      }
+    }
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
   const save = async (id: string, text: string) => {

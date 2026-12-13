@@ -1355,6 +1355,8 @@ export const ja = {
   "queue.moveToTop": "先頭に移動",
   "queue.moveToBottom": "末尾に移動",
   "queue.justQueued": "キューイング中",
+  "queue.deferred":
+    "圧縮が優先されます。この項目はすぐには実行されず、現在キューの {position} 番目です。",
   "queue.compact": "会話を圧縮",
   "queue.file": "1 つのファイル",
   "queue.files": "{n} つのファイル",
