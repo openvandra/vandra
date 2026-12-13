@@ -860,6 +860,7 @@
                                 },
                                 "status": {
                                   "enum": [
+                                    "LIMIT_STATUS_UNSPECIFIED",
                                     "LIMIT_STATUS_OK",
                                     "LIMIT_STATUS_WARNING",
                                     "LIMIT_STATUS_REACHED"

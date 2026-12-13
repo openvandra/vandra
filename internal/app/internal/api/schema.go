@@ -145,7 +145,8 @@ func kind(f protoreflect.FieldDescriptor, depth int, as form) map[string]any {
 		var names []string
 		values := f.Enum().Values()
 		for i := range values.Len() {
-			if v := values.Get(i); v.Number() != 0 {
+			// limits.list emits default values, including an unknown usage status.
+			if v := values.Get(i); v.Number() != 0 || as == answer && f.Enum().FullName() == "vandra.app.v1.LimitStatus" {
 				names = append(names, string(v.Name()))
 			}
 		}

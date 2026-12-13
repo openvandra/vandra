@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -91,5 +92,13 @@ func TestATokensSchemaLeavesOutWhatTokensCannotSet(t *testing.T) {
 	list, _ := Node.Method("session.list")
 	if p := props(TokenSchema(list.Input)); p["scope"] != nil || p["query"] != nil {
 		t.Errorf("a token is offered session.list's scope or query: %v", p)
+	}
+}
+
+func TestListedWindowAllowsUnknownUsageStatus(t *testing.T) {
+	f := (&apppb.ListedWindow{}).ProtoReflect().Descriptor().Fields().ByName("status")
+	values := kind(f, 0, answer)["enum"].([]string)
+	if !slices.Contains(values, apppb.LimitStatus_LIMIT_STATUS_UNSPECIFIED.String()) {
+		t.Fatalf("unknown usage status missing from %v", values)
 	}
 }
