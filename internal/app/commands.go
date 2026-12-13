@@ -27,6 +27,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
 		"session.send":             a.sendCmd,
+		"node.compactPolicy":       a.compactPolicyCmd,
+		"session.compactPolicy":    a.readCompactPolicy,
 		"session.compact":          a.compactCmd,
 		"turn.cancel":              handler(a.cancel),
 		"process.stop":             a.stopProcess,

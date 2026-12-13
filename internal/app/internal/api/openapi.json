@@ -1802,6 +1802,85 @@
         "x-vandra-level": "control"
       }
     },
+    "/api/session.compactPolicy": {
+      "post": {
+        "description": "Reads pending compactions and the effective urgent policy. Set compactPriority through session.update.",
+        "operationId": "session_compactPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "compactedBefore": {
+                      "type": "boolean"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "pending": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "position": {
+                            "type": "integer"
+                          },
+                          "priority": {
+                            "type": "string"
+                          },
+                          "queueId": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "triggerSource": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads pending compactions and the effective urgent policy.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/session.create": {
       "post": {
         "description": "Starts a new session of one of a Node's agents in a directory and sends it prompt, if given, as its first message; answers the new session's id and uri at once: call session_follow with until \"idle\" to wait for its answer. node names the Node (by name, id or URI) for a token of the Network; else it is the token's Node.",

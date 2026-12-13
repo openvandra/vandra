@@ -37,6 +37,14 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 	if err != nil {
 		return err
 	}
+	if m.CompactPriority != nil {
+		switch m.GetCompactPriority() {
+		case "inherit", "on", "off":
+			s.CompactPriority = m.GetCompactPriority()
+		default:
+			return invalid("compactPriority must be inherit, on or off")
+		}
+	}
 	if m.Title != nil {
 		if err := validTitle(m.GetTitle()); err != nil {
 			return err

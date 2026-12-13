@@ -907,6 +907,17 @@ service Vandra {
     };
   }
 
+  rpc SessionCompactPolicy(.vandra.app.v1.GetCompactPolicy) returns (.vandra.app.v1.CompactStatus) {
+    option (method) = {
+      name: "session.compactPolicy"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description: "Reads pending compactions and the effective urgent policy. Set compactPriority through session.update."
+    };
+  }
+
   rpc NodeCompactPolicy(.vandra.app.v1.CompactPolicy) returns (.vandra.app.v1.CompactPolicy) {
     option (method) = {
       name: "node.compactPolicy"

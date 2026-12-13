@@ -4261,3 +4261,7 @@ message CompactPolicy {
   // Omit to read the Node default. Only a device or a whole-Node manager can change it.
   optional bool enabled = 1;
 }
+
+message GetCompactPolicy {
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+}
