@@ -147,7 +147,7 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 		if err != nil {
 			return err
 		}
-		if active == nil && !c.crosses && a.steerable(s, e) {
+		if active == nil && !c.crosses && e.DecisionId == "" && a.steerable(s, e) {
 			return a.steer(q, s, e)
 		}
 		if active != nil {
@@ -158,7 +158,7 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 			return nil
 		}
 	}
-	if c.crosses && (idle || i > 0) {
+	if c.crosses {
 		if err := q.decision(s, e, "run", "owner_override"); err != nil {
 			return err
 		}
@@ -169,6 +169,9 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 	}
 	if idle {
 		return a.runQueuedEntry(q, s, e)
+	}
+	if i == 0 && c.crosses {
+		return q.put(e)
 	}
 	if i == 0 || c.urgent && !c.crosses {
 		return nil

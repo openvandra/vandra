@@ -30,6 +30,9 @@ func (q *sessionQueue) choose(s *apppb.Session, target *apppb.QueuedMessage) (qu
 	if target != nil && target.Id == 0 {
 		entries = append(entries, target)
 	}
+	// Only an owner override can leave a decision on a waiting row.
+	// An urgent promotion records its decision as it removes the row.
+	pinned := len(entries) > 0 && entries[0].DecisionId != ""
 	before := true
 	for i, m := range entries {
 		if i == 0 {
@@ -48,12 +51,12 @@ func (q *sessionQueue) choose(s *apppb.Session, target *apppb.QueuedMessage) (qu
 		if before {
 			c.crosses = true
 		}
-		if enabled && priorityOf(m) == "urgent" && !c.urgent {
+		if enabled && (!pinned || i == 0) && priorityOf(m) == "urgent" && !c.urgent {
 			c.next = m
 			c.urgent = true
 		}
 	}
-	if target != nil && c.urgent {
+	if target != nil && (c.urgent || pinned) {
 		c.crosses = c.next.Id != target.Id
 	}
 	return c, nil

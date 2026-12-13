@@ -263,3 +263,56 @@ func TestDisabledUrgentCompactKeepsPauseAndJoin(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+func TestBusyOwnerOverridePinsNextTurnAcrossRestart(t *testing.T) {
+	for _, method := range []string{"run", "reorder", "run-head"} {
+		t.Run(method, func(t *testing.T) {
+			f, g := newCompactFixture(t)
+			f.stop()
+			f.must("session.send", send("working"))
+			if method == "run-head" {
+				f.must("session.send", send("chosen"))
+			}
+			f.must("session.compact", urgentCompact())
+			if method != "run-head" {
+				f.must("session.send", send("chosen"))
+			}
+			f.must("session.send", send("later"))
+			q := f.queue(sid)
+			id := q[1].Id
+			if method == "run-head" {
+				id = q[0].Id
+			}
+			for range 2 {
+				if method == "reorder" {
+					f.must("queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{id, q[0].Id, q[2].Id}})
+				} else {
+					f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Run: true, Id: id})
+				}
+			}
+			chosen := f.queue(sid)[0]
+			if chosen.Id != id || chosen.DecisionId == "" {
+				t.Fatal(chosen)
+			}
+			f.restart()
+			for _, text := range []string{"working", "chosen", "compact", "later"} {
+				f.started(text)
+				g.release <- nil
+			}
+			f.waitIdle(sid)
+			events, _ := f.feed(nil)
+			decisions := 0
+			for _, e := range events {
+				if d := e.GetQueueDecision(); d != nil {
+					decisions++
+					if d.Reason != "owner_override" || d.QueueId != id || d.DecisionId != chosen.DecisionId {
+						t.Fatal(d)
+					}
+				}
+			}
+			if decisions != 1 || f.turn(2).DecisionId != chosen.DecisionId || f.turn(3).DecisionId != "" {
+				t.Fatalf("decisions %d, turns %v %v", decisions, f.turn(2), f.turn(3))
+			}
+		})
+	}
+}
