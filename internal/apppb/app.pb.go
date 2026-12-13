@@ -1636,7 +1636,7 @@ const (
 	StartReason_START_REASON_RUN StartReason = 3
 	// Cancellation started the head compaction and left the rest paused.
 	StartReason_START_REASON_CANCEL_COMPACT StartReason = 4
-	// An idle submission yielded to the head compaction, keeping the queue paused.
+	// An idle request started a queued compaction, keeping the queue paused.
 	StartReason_START_REASON_IDLE_COMPACT StartReason = 5
 	// The agent began a turn on its own.
 	StartReason_START_REASON_WOKEN StartReason = 6
@@ -24241,7 +24241,9 @@ type CompactResult struct {
 	// One-based, only while queued.
 	Position *uint32 `protobuf:"varint,2,opt,name=position,proto3,oneof" json:"position,omitempty"`
 	// True when this call joined a matching queued or running compaction.
-	Joined        bool `protobuf:"varint,3,opt,name=joined,proto3" json:"joined,omitempty"`
+	Joined bool `protobuf:"varint,3,opt,name=joined,proto3" json:"joined,omitempty"`
+	// Original queue entry started by this idle request, if any.
+	ReusedId      *int64 `protobuf:"varint,4,opt,name=reused_id,json=reusedId,proto3,oneof" json:"reused_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -24295,6 +24297,13 @@ func (x *CompactResult) GetJoined() bool {
 		return x.Joined
 	}
 	return false
+}
+
+func (x *CompactResult) GetReusedId() int64 {
+	if x != nil && x.ReusedId != nil {
+		return *x.ReusedId
+	}
+	return 0
 }
 
 // UnqueueResult is empty for an ordinary removal or immediate dispatch.
@@ -26161,12 +26170,15 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\asecrets\x18\x04 \x03(\v2..vandra.app.v1.ConfigureAdmission.SecretsEntryR\asecrets\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"k\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9b\x01\n" +
 	"\rCompactResult\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x1f\n" +
 	"\bposition\x18\x02 \x01(\rH\x00R\bposition\x88\x01\x01\x12\x16\n" +
-	"\x06joined\x18\x03 \x01(\bR\x06joinedB\v\n" +
-	"\t_position\"p\n" +
+	"\x06joined\x18\x03 \x01(\bR\x06joined\x12 \n" +
+	"\treused_id\x18\x04 \x01(\x03H\x01R\breusedId\x88\x01\x01B\v\n" +
+	"\t_positionB\f\n" +
+	"\n" +
+	"_reused_id\"p\n" +
 	"\rUnqueueResult\x12\x1a\n" +
 	"\bdeferred\x18\x01 \x01(\bR\bdeferred\x12\x1a\n" +
 	"\bposition\x18\x02 \x01(\rR\bposition\x12'\n" +

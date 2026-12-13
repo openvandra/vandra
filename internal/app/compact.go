@@ -69,17 +69,33 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	dirty := wroteIn(s) || s.GetUnlisted()
 	s.Unlisted = false
 	result := &apppb.CompactResult{State: "started"}
+	q, err := loadQueue(tx, s.GetId())
+	if err != nil {
+		return nil, err
+	}
 	if s.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
-		if err := a.advance(tx, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+		// A typed /compact with its own delivery receipt cannot join
+		// another entry: the original sender keeps that entry's receipt.
+		if entry.GetSentId() == "" {
+			match, err := q.matchingCompaction(m.GetInstructions())
+			if err != nil {
+				return nil, err
+			}
+			if match != nil {
+				if err := a.startEntry(q, s, match, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+					return nil, err
+				}
+				result.Joined = true
+				result.ReusedId = proto.Int64(match.GetId())
+				return result, saveSession(tx, s)
+			}
+		}
+		if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
 			return nil, err
 		}
 		dirty = dirty || s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING
 	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-		q, err := loadQueue(tx, s.GetId())
-		if err != nil {
-			return nil, err
-		}
 		order := q.index.GetOrder()
 		// A queued message between two requests gives the second one
 		// new context to summarize. Otherwise join the open compaction.
@@ -133,4 +149,18 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*apppb.Comp
 		return nil, err
 	}
 	return &apppb.CompactSession{SessionId: s.GetId(), Instructions: r.GetCompactInstructions()}, nil
+}
+
+// Only an explicit idle compaction can select a match beyond the head.
+func (q *sessionQueue) matchingCompaction(instructions string) (*apppb.QueuedMessage, error) {
+	for _, id := range q.index.GetOrder() {
+		entry, err := q.entry(id)
+		if err != nil {
+			return nil, err
+		}
+		if c := entry.GetCommand().GetCompact(); c != nil && c.GetInstructions() == instructions {
+			return entry, nil
+		}
+	}
+	return nil, nil
 }

@@ -915,14 +915,17 @@ service Vandra {
       token_description:
         "Compacts the session's context. Returns state started or queued, "
         "with a one-based position when queued. joined is true when the call "
-        "joined an existing compaction. Follow session.compacted for success."
+        "joined an existing compaction. When idle, starts the first queued "
+        "compaction with matching instructions and returns its ID in reusedId. "
+        "Other entries stay paused. Follow session.compacted for success."
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
       level: SHARE_LEVEL_MANAGE
       description:
         "Has the session's agent compact its context, as its own compact "
-        "command does."
+        "command does. When idle, reuses the first queued match and returns "
+        "its reusedId with state started and joined true."
     };
   }
 

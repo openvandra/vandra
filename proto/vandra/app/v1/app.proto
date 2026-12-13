@@ -4174,6 +4174,8 @@ message CompactResult {
   optional uint32 position = 2;
   // True when this call joined a matching queued or running compaction.
   bool joined = 3;
+  // Original queue entry started by this idle request, if any.
+  optional int64 reused_id = 4;
 }
 
 // StartReason records how a turn was selected, independent of its sender.
@@ -4189,7 +4191,7 @@ enum StartReason {
   START_REASON_RUN = 3;
   // Cancellation started the head compaction and left the rest paused.
   START_REASON_CANCEL_COMPACT = 4;
-  // An idle submission yielded to the head compaction, keeping the queue paused.
+  // An idle request started a queued compaction, keeping the queue paused.
   START_REASON_IDLE_COMPACT = 5;
   // The agent began a turn on its own.
   START_REASON_WOKEN = 6;
