@@ -303,6 +303,13 @@ func TestSessionReportTakesPrecedenceOverSlowerStartupProbe(t *testing.T) {
 			if !proto.Equal(agent.GetAccount(), account) {
 				t.Fatalf("startup replaced session account with %v", agent.GetAccount())
 			}
+			if account != nil {
+				limitsMust(t, out.Limits([]*apppb.LimitWindow{testWindow("weekly")}))
+				a.probeAccount(ctx, a.gens.currentOf("gate"))
+				if _, ok, err := a.srv.Get(ctx, limits, "home:gate"); err != nil || ok {
+					t.Fatalf("later probe retained previous plan: %v %v", ok, err)
+				}
+			}
 		})
 	}
 }

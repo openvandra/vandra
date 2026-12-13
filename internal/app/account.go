@@ -143,6 +143,13 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 	if !ok {
 		return
 	}
+	var reports uint64
+	if err := a.srv.Update(ctx, func(state.Tx) error {
+		reports = a.sessionAccounts[o.ID]
+		return nil
+	}); err != nil {
+		return
+	}
 	probe, cancel := context.WithTimeout(ctx, offerTimeout)
 	defer cancel()
 	account, restrictions, err := agent.Account(probe)
@@ -155,6 +162,11 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 	saved, changed := false, false
 	saveErr := a.srv.Update(ctx, func(tx state.Tx) error {
 		if a.gens.currentOf(o.ID) != gen {
+			return nil
+		}
+		// Only a turn reported while this probe ran supersedes it.
+		if a.sessionAccounts[o.ID] != reports {
+			saved = true
 			return nil
 		}
 		row, readErr := loadAgent(tx, o.ID)
@@ -172,15 +184,8 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 		} else {
 			saved = true
 			row.Restrictions = boundRestrictions(restrictions)
-			if a.sessionAccounts[o.ID] {
-				// Its turns say which account to show; the probe sets what it permits.
-				if row.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
-					setAgentState(row, apppb.AgentState_AGENT_STATE_READY, "")
-				}
-			} else {
-				if err := setAccount(tx, o.ID, row, account); err != nil {
-					return err
-				}
+			if err := setAccount(tx, o.ID, row, account); err != nil {
+				return err
 			}
 		}
 		changed = row.GetState() != previousState || !proto.Equal(row.GetAccount(), previousAccount)
@@ -227,7 +232,7 @@ func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentR
 		if err != nil {
 			return err
 		}
-		o.a.sessionAccounts[agent] = true
+		o.a.sessionAccounts[agent]++
 		if changed {
 			return o.a.agentSignInChanged(tx, agent, st)
 		}
