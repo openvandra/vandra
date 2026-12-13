@@ -79,7 +79,12 @@ func providerFor(p *app.Provider, model string) (*turnProvider, string) {
 	// Give each registered model its own fallback before pi defaults to 200k.
 	if t.ContextWindow == 0 {
 		t.ModelWindows = make(map[string]int64)
-		for _, id := range t.Models {
+		ids := t.Models
+		if len(ids) == 0 {
+			// The extension discovers these models after registration starts.
+			ids = prices.DeepSeekFlashModels()
+		}
+		for _, id := range ids {
 			if n := prices.DeepSeekFlashWindow(id); n > 0 {
 				t.ModelWindows[id] = n
 			}

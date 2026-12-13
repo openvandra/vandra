@@ -78,3 +78,15 @@ func TestPastSessionsUsePiWindowsByProvider(t *testing.T) {
 		t.Fatalf("windows %v, %v", got, err)
 	}
 }
+
+func TestFlashFallbackForModelsDiscoveredByTheExtension(t *testing.T) {
+	p, picked := providerFor(&app.Provider{ID: "endpoint"}, "")
+	if picked != "" || len(p.Models) != 0 || p.ContextWindow != 0 {
+		t.Fatalf("unexpected selection %q or provider defaults %+v", picked, p)
+	}
+	for _, id := range []string{"deepseek-flash", "deepseek-v4-flash"} {
+		if n := p.ModelWindows[id]; n != 1_048_576 {
+			t.Errorf("fallback for %s = %d", id, n)
+		}
+	}
+}

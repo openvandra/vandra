@@ -3,6 +3,7 @@ package prices
 import (
 	"log/slog"
 	"math/big"
+	"slices"
 	"sync"
 	"time"
 
@@ -191,11 +192,15 @@ func dollars(a *pricing.Assessment, err error) bool {
 	return err == nil && a.AllPriced() && (len(a.Items) == 0 || a.Currency == "USD")
 }
 
+// DeepSeekFlashModels lists the IDs an endpoint may offer for Flash.
+func DeepSeekFlashModels() []string {
+	return []string{"deepseek-flash", "deepseek-v4-flash"}
+}
+
 // DeepSeekFlashWindow looks up Flash under its publisher even when the
 // agent names a custom endpoint as the provider.
 func DeepSeekFlashWindow(name string) int64 {
-	switch name {
-	case "deepseek-flash", "deepseek-v4-flash":
+	if slices.Contains(DeepSeekFlashModels(), name) {
 		if m, ok := Embedded.Lookup("deepseek", name); ok {
 			return m.Window
 		}
