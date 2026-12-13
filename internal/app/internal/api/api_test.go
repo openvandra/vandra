@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -100,5 +101,14 @@ func TestListedWindowAllowsUnknownUsageStatus(t *testing.T) {
 	values := kind(f, 0, answer)["enum"].([]string)
 	if !slices.Contains(values, apppb.LimitStatus_LIMIT_STATUS_UNSPECIFIED.String()) {
 		t.Fatalf("unknown usage status missing from %v", values)
+	}
+}
+
+func TestLimitsToolDescribesAllWindowStatuses(t *testing.T) {
+	method, _ := Node.ByTool("limits_list")
+	for _, name := range apppb.LimitStatus_name {
+		if !strings.Contains(method.Description, name) {
+			t.Errorf("missing window status %s", name)
+		}
 	}
 }

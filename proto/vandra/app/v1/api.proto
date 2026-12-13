@@ -2565,7 +2565,14 @@ service Vandra {
         "strings. usedFraction can exceed 1 and is absent when unknown. "
         "lastRefreshError and lastAttemptAtMs appear together only after a failed "
         "collection (collection_failed, cached windows) or Exit listing (exit_unreachable), "
-        "until success. Skipped reads are not attempts."
+        "until success. Skipped reads are not attempts. "
+        "observedAtMs is the source Node observation time. group is display text "
+        "(a stable key on Exits). groupId identifies agy families gemini and 3p "
+        "(Claude/GPT). Both are empty if ungrouped. Use kind for the period. "
+        "Window status describes observed usage, not request admission: "
+        "LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), "
+        "LIMIT_STATUS_REACHED (limit reached or exceeded), "
+        "LIMIT_STATUS_UNSPECIFIED (usage state unknown)."
     };
   }
 }
