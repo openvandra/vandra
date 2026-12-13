@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -35,6 +36,11 @@ func (a *App) steer(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage) e
 	if len(q.index.GetSteering()) >= maxQueued {
 		return &state.Rejection{Code: "busy", Message: "too many messages are on their way to the turn"}
 	}
+	at := 0
+	if m.Id != 0 {
+		at = slices.Index(q.index.Order, m.Id)
+	}
+	m.SteerAfter = slices.Clone(q.index.Order[:at])
 	if m.GetId() == 0 {
 		q.index.Last++
 		m.Id = q.index.GetLast()
@@ -52,10 +58,26 @@ func (a *App) steer(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage) e
 
 // takeSteering hands what waits for t, the running turn of session id, to
 // its agent.
-func (a *App) takeSteering(ctx context.Context, tx state.Tx, id string, t *turn) error {
+func (a *App) takeSteering(tx state.Tx, id string, t *turn) error {
 	q, err := loadQueue(tx, id)
 	if err != nil || len(q.index.GetSteering()) == 0 {
 		return err
+	}
+	a.mu.Lock()
+	if t.steeringClosed || t.steeringDone != nil {
+		a.mu.Unlock()
+		return nil
+	}
+	done := make(chan struct{})
+	delivery, cancel := context.WithCancel(t.ctx)
+	t.steeringDone, t.steeringCancel = done, cancel
+	a.mu.Unlock()
+	finish := func() {
+		cancel()
+		a.mu.Lock()
+		t.steeringDone, t.steeringCancel = nil, nil
+		close(done)
+		a.mu.Unlock()
 	}
 	given := q.index.GetSteering()
 	q.index.Steering = nil
@@ -63,13 +85,30 @@ func (a *App) takeSteering(ctx context.Context, tx state.Tx, id string, t *turn)
 		q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_STEERED, t.record.GetId())
 	}
 	if err := q.save(); err != nil {
+		finish()
 		return err
 	}
 	if err := a.noteTokenSteers(tx, id, t, given); err != nil {
+		finish()
 		return err
 	}
-	a.turns.Go(func() { a.giveSteering(ctx, id, t, given) })
+	a.turns.Go(func() {
+		a.giveSteering(delivery, id, t, given)
+		finish()
+		a.touch(id)
+	})
 	return nil
+}
+
+func (a *App) finishSteering(t *turn) {
+	a.mu.Lock()
+	t.steeringClosed = true
+	done, cancel := t.steeringDone, t.steeringCancel
+	a.mu.Unlock()
+	if done != nil {
+		cancel()
+		<-done
+	}
 }
 
 // noteTokenSteers keeps on t's record which of given came with a token,
@@ -101,7 +140,7 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, given []*app
 	for i, m := range given {
 		files, err := a.up().files(m.GetText(), m.GetAttachments())
 		if err == nil {
-			err = a.steerInto(t, Prompt{Text: m.GetText(), Files: placed(t.agent, files)})
+			err = a.steerInto(ctx, t, Prompt{Text: m.GetText(), Files: placed(t.agent, files)})
 		}
 		if err == nil {
 			continue
@@ -116,15 +155,15 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, given []*app
 
 // steerInto gives t's agent prompt, waiting a little for a turn that has
 // not reached the agent yet.
-func (a *App) steerInto(t *turn, prompt Prompt) error {
+func (a *App) steerInto(ctx context.Context, t *turn, prompt Prompt) error {
 	deadline := time.Now().Add(steerWait)
 	for {
-		err := t.agent.(Steerer).Steer(t.ctx, t.ref, prompt)
-		if !errors.Is(err, ErrNoTurn) || t.ctx.Err() != nil || time.Now().After(deadline) || !a.isActive(t) {
+		err := t.agent.(Steerer).Steer(ctx, t.ref, prompt)
+		if !errors.Is(err, ErrNoTurn) || ctx.Err() != nil || time.Now().After(deadline) || !a.isActive(t) {
 			return err
 		}
 		select {
-		case <-t.ctx.Done():
+		case <-ctx.Done():
 			return ErrNoTurn
 		case <-time.After(100 * time.Millisecond):
 		}
@@ -161,18 +200,24 @@ func (a *App) unsteer(ctx context.Context, id string, back []*apppb.QueuedMessag
 	a.touch(id)
 }
 
-// restore puts entries back first in the queue, in order.
+// Restore relative to surviving predecessors, including when a later
+// normal compaction has become the head during the handoff.
 func (q *sessionQueue) restore(back []*apppb.QueuedMessage) error {
-	ids := make([]int64, 0, len(back))
-	for _, m := range back {
+	for _, m := range slices.Backward(back) {
+		at := 0
+		for i, id := range q.index.Order {
+			if slices.Contains(m.SteerAfter, id) {
+				at = i + 1
+			}
+		}
+		m.SteerAfter = nil
 		if err := q.put(m); err != nil {
 			return err
 		}
-		q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_QUEUED, "")
-		ids = append(ids, m.GetId())
-		q.index.Bytes += int64(len(m.GetText()))
+		q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_QUEUED, "")
+		q.index.Order = slices.Insert(q.index.Order, at, m.Id)
+		q.index.Bytes += queuedBytes(m)
 	}
-	q.index.Order = append(ids, q.index.GetOrder()...)
 	return q.save()
 }
 
@@ -185,5 +230,6 @@ func unsteerAll(tx state.Tx, id string) error {
 		return err
 	}
 	q.index.Steering = nil
+	q.withSession = true
 	return q.restore(back)
 }

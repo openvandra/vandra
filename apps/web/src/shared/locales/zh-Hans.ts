@@ -1312,6 +1312,7 @@ export const zhHans = {
   "queue.moveToTop": "移至顶部",
   "queue.moveToBottom": "移至底部",
   "queue.justQueued": "已排队",
+  "queue.deferred": "为保持压缩顺序，此项仍在队列第 {position} 位。",
   "queue.compact": "压缩对话",
   "queue.file": "1 个文件",
   "queue.files": "{n} 个文件",

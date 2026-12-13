@@ -44,7 +44,13 @@ func TestListSessionsGivesTheLatestListedWithoutWhatWasSaid(t *testing.T) {
 		t.Fatalf("listed %v", got)
 	}
 	want := &apppb.ListedSession{Id: "c", Title: "Newer", Agent: "codex", Model: "m", Effort: "high", State: apppb.SessionState_SESSION_STATE_RUNNING, CreatedMs: 5,
-		Uri: a.sessionURI("c"), ActiveMs: 5}
+		Uri: a.sessionURI("c"), ActiveMs: 5,
+		// No policy overrides, compaction history or queue were stored for this session.
+		Compactions: &apppb.CompactStatus{
+			Mode: "inherit", Enabled: proto.Bool(true),
+			CompactedBefore: proto.Bool(false), Count: proto.Uint32(0),
+		},
+	}
 	if !proto.Equal(got.GetSessions()[0], want) || got.GetSessions()[1].GetId() != "a" {
 		t.Fatalf("listed %v", got)
 	}

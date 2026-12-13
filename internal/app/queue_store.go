@@ -22,6 +22,8 @@ type sessionQueue struct {
 	tx      state.Tx
 	session string
 	index   *apppb.QueueIndex
+	// A turn transition publishes queue and session changes together in saveSession.
+	withSession bool
 }
 
 func loadQueue(tx state.Tx, session string) (*sessionQueue, error) {
@@ -34,6 +36,15 @@ func loadQueue(tx state.Tx, session string) (*sessionQueue, error) {
 }
 
 func (q *sessionQueue) save() error {
+	if !q.withSession {
+		if err := q.publishStatus(nil, nil); err != nil {
+			return err
+		}
+	}
+	return q.writeIndex()
+}
+
+func (q *sessionQueue) writeIndex() error {
 	return putMessage(q.tx, queueCollection(q.session), queueIndex, q.index)
 }
 
@@ -91,7 +102,8 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 	m.Id = q.index.GetLast()
 	q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_QUEUED, "")
 	if start {
-		q.index.Starting = m
+		m.StartReason = apppb.StartReason_START_REASON_DIRECT
+		q.selectStarting(m)
 		return q.save()
 	}
 	if err := q.put(m); err != nil {
@@ -112,6 +124,9 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 	q.index.Order = slices.DeleteFunc(q.index.Order, func(id int64) bool { return id == m.GetId() })
 	q.index.Bytes -= queuedBytes(m)
+	if len(q.index.Order) == 0 {
+		q.index.Paused = false
+	}
 }
 
 // remove drops queued entry m.
@@ -124,9 +139,14 @@ func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
 	return q.save()
 }
 
+func (q *sessionQueue) selectStarting(m *apppb.QueuedMessage) {
+	m.KeepQueuePaused = q.index.GetPaused() && m.GetCommand().GetCompact() != nil
+	q.index.Starting = m
+}
+
 // start makes queued entry m the starting one.
 func (q *sessionQueue) start(m *apppb.QueuedMessage) error {
-	q.index.Starting = m
+	q.selectStarting(m)
 	q.unlink(m)
 	if err := q.tx.Delete(queueCollection(q.session), turnID(m.GetId())); err != nil {
 		return err

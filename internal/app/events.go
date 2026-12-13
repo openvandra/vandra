@@ -76,6 +76,8 @@ func eventOf(entry state.FeedEntry) (*apppb.Event, error) {
 // eventType names e's payload.
 func eventType(e *apppb.Event) string {
 	switch e.GetPayload().(type) {
+	case *apppb.Event_QueueDecision:
+		return "queue.decision"
 	case *apppb.Event_SessionCreated:
 		return "session.created"
 	case *apppb.Event_SessionArchived:

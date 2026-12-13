@@ -1338,6 +1338,7 @@ export const ko = {
   "queue.moveToTop": "맨 위로 이동",
   "queue.moveToBottom": "맨 아래로 이동",
   "queue.justQueued": "대기열에 추가됨",
+  "queue.deferred": "압축 순서를 유지하기 위해 이 항목은 대기열의 {position}번째에 남아 있습니다.",
   "queue.compact": "대화 압축",
   "queue.file": "파일 1개",
   "queue.files": "파일 {n}개",

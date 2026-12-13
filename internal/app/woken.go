@@ -80,7 +80,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
 	t := &turn{level: level, agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
-		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true}}
+		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN}}
 	priceThrough(provider).record(t.record)
 	if t.record.Via, err = viaOf(tx, s); err != nil {
 		return nil, err

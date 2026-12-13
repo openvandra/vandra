@@ -60,8 +60,7 @@ enum TokenLevel {
   // CONTROL starts, changes and archives sessions, and answers what their
   // agents ask, approving what they run.
   TOKEN_LEVEL_CONTROL = 3;
-  // MANAGE is above CONTROL, for what changes the Node itself; no method
-  // needs it yet.
+  // MANAGE is above CONTROL, for what changes the Node itself.
   TOKEN_LEVEL_MANAGE = 4;
 }
 

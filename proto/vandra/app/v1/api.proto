@@ -49,7 +49,8 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "A session's turns, in collection turns/<session>, by turn number as 16 "
-      "hex digits."
+      "hex digits. start_reason identifies the scheduling decision, independent "
+      "of the sender. Older turns default to START_REASON_UNKNOWN."
   };
 
   option (surface) = {
@@ -712,6 +713,7 @@ service Vandra {
       description:
         "List the other agent sessions you can message: on this machine and "
         "on the user's other machines (Nodes).\n"
+        "compactions gives pending count, positions, priorities, sources and compactedBefore. "
         "Each row has the session's uri (use it as \"to\"), title, project and "
         "its directory (cwd), agent, model, node and state (idle or working), "
         "the most recently changed first; \"self\" marks your own session. Its "
@@ -728,7 +730,9 @@ service Vandra {
         "recently active first, each with its uri, id, title, agent, "
         "provider, model, effort, permission and permission_revision, state "
         "(idle or working), directory (cwd) and, when measured, contextTokens, "
-        "contextWindow and contextPercent. unreachable names the Nodes "
+        "contextWindow and contextPercent. compactions lists count and pending entries "
+        "with queueId, one-based position, priority and triggerSource, plus compactedBefore "
+        "and the effective urgent policy. unreachable names the Nodes "
         "that did not answer. Name a session by its uri: an id alone is of "
         "the token's Node, or else of the Node called."
     };
@@ -867,7 +871,8 @@ service Vandra {
       description:
         "Sends a message to a session: it runs as the session's next turn, "
         "waits in its queue while a turn runs, or with steer is given to the "
-        "running turn. It answers nothing: what the session says is read "
+        "running turn. A queued or running compaction takes precedence even "
+        "over steering. It answers nothing: what the session says is read "
         "with session.follow, until \"idle\" waiting for the turn to end."
     };
   }
@@ -898,10 +903,32 @@ service Vandra {
         "Change only what the user asked for. Returns where the session now "
         "stands."
       token_description:
-        "Changes a session's title, provider, model, effort or permission, "
+        "Changes compactPriority (inherit/on/off), title, provider, model, effort or permission, "
         "only those given, a change of provider, model or effort from its "
         "next turn on; a permission goes with the permission_revision "
         "session_list answers. It answers nothing."
+    };
+  }
+
+  rpc SessionCompactPolicy(.vandra.app.v1.GetCompactPolicy) returns (.vandra.app.v1.CompactStatus) {
+    option (method) = {
+      name: "session.compactPolicy"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description: "Reads pending compactions and the effective urgent policy. Set compactPriority through session.update."
+    };
+  }
+
+  rpc NodeCompactPolicy(.vandra.app.v1.CompactPolicy) returns (.vandra.app.v1.CompactPolicy) {
+    option (method) = {
+      name: "node.compactPolicy"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      description: "Reads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read."
     };
   }
 
@@ -910,17 +937,15 @@ service Vandra {
       name: "session.compact"
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_CONTROL
-      token_description:
-        "Compacts the session's context. Returns state started or queued, "
-        "with a one-based position when queued. joined is true when the call "
-        "joined an existing compaction. Follow session.compacted for success."
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
       level: SHARE_LEVEL_MANAGE
       description:
-        "Has the session's agent compact its context, as its own compact "
-        "command does."
+        "Compacts context in queue order (priority normal). Only devices and control tokens may request urgent priority, "
+        "which runs first when enabled. Matching urgent requests or adjacent matching normal requests can join. "
+        "Returns started or queued with one-based position, joined for duplicates and reusedId for a selected match. "
+        "Compaction preserves cancellation pauses even across restarts. Follow session.compacted for success."
     };
   }
 
@@ -1070,13 +1095,19 @@ service Vandra {
         "Stop the running turn of a session. One you started (or one it "
         "started) stops at once; any other only once the user allows it when "
         "asked, so stop one only when the user asked you to. Returns its "
-        "previous status."
+        "previous status. An enabled urgent compaction may start immediately. Compacting "
+        "leaves waiting messages paused until a non-compaction turn succeeds or the queue empties."
       token_description:
-        "Cancels only the running turn. Use process_stop to end the agent process."
+        "Cancels only the running turn. Use process_stop to end the agent process. "
+        "Only an enabled urgent compaction may start on cancellation. Waiting messages remain paused. "
+        "turn.started and turn.ended report start_reason (JSON startReason): "
+        "START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, "
+        "START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, "
+        "START_REASON_IDLE_COMPACT or START_REASON_WOKEN. decisionId links a promotion or owner override to queue.decision."
     };
   }
 
-  rpc QueueRemove(.vandra.app.v1.Unqueue) returns (.google.protobuf.Empty) {
+  rpc QueueRemove(.vandra.app.v1.Unqueue) returns (.vandra.app.v1.UnqueueResult) {
     option (method) = {
       name: "queue.remove"
       kind: METHOD_KIND_COMMAND
@@ -1087,8 +1118,12 @@ service Vandra {
       level: SHARE_LEVEL_MESSAGE
       description:
         "Takes a message waiting in a session's queue back out, or with run "
-        "sends it now, into the running turn or as a new one; answers "
-        "nothing."
+        "requests immediate delivery. Only devices may override compaction order. For other callers, "
+        "deferred=true means it did not run, position counts waiting entries "
+        "from 1. Running the head compaction itself starts it when idle. "
+        "alreadyStarted=true identifies a compaction already selected. "
+        "Running a compaction keeps a cancelled queue paused on success or "
+        "failure. Complete a message turn to resume the queue."
     };
   }
 
@@ -1107,7 +1142,7 @@ service Vandra {
     };
   }
 
-  rpc QueueReorder(.vandra.app.v1.ReorderQueue) returns (.google.protobuf.Empty) {
+  rpc QueueReorder(.vandra.app.v1.ReorderQueue) returns (.vandra.app.v1.UnqueueResult) {
     option (method) = {
       name: "queue.reorder"
       kind: METHOD_KIND_COMMAND
@@ -1117,8 +1152,7 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
-        "Sets the order of the messages waiting in a session's queue; "
-        "answers nothing."
+        "Sets the order of the messages waiting in a session's queue. Only devices may cross a compaction. Other callers receive deferred with the original position."
     };
   }
 

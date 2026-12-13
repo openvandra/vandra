@@ -64,6 +64,8 @@ const usage = `usage:
                      [--models M,...] [--account] <name>
                                      add a catalogued provider, a relay, or a Claude
                                      account; read the key or token from standard input unless --no-key
+  vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
+  vandra compact-policy [--session SESSION] [on|off|inherit]
   vandra api [--node URL] <method> ['<json>']
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
   vandra mcp [--node URL]             serve the token's methods as MCP tools on standard input and output
@@ -77,6 +79,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "compact", "compact-policy":
+		err = runCompact(os.Args[1], os.Args[2:], os.Stdout)
 	case "api":
 		err = runAPI(os.Args[2:], os.Stdout)
 	case "mcp":
