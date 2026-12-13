@@ -34,7 +34,8 @@ func TestManageGuestCanRepeatSelectedCompactionRun(t *testing.T) {
 	f, manager := managed(t)
 	_, message := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
 	must(t, f.command(manager, "session.send", &apppb.SendMessage{Text: "first"}))
-	must(t, f.command(manager, "session.compact", &apppb.CompactSession{}))
+	// A device queued the urgent request. A guest can only observe its selection.
+	must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Priority: "urgent", Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: &apppb.CompactSession{SessionId: sessionID, Priority: "urgent"}}}}))
 	id := f.queue(t)[2].Id
 	run := &apppb.Unqueue{Id: id, Run: true}
 	must(t, f.command(manager, "turn.cancel", &apppb.CancelTurn{}))
