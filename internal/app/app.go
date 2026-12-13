@@ -362,7 +362,9 @@ type Missing struct {
 }
 
 type App struct {
-	nativeMu sync.Mutex
+	SessionLimits SessionLimits
+	slots         sessionSlots
+	nativeMu      sync.Mutex
 	// Routers are configured by the owning Node before Run.
 	Routers                   map[string]*router.Plugin
 	routerChanged, routerPull chan struct{}
@@ -811,10 +813,14 @@ func New(offered ...Offered) *App {
 }
 
 // Register wires the App's handlers onto srv. It runs before srv's
-// extension is made, while registrations are still open; it fails only
-// on a name registered twice or not valid.
+// extension is made, while registrations are still open. It indexes
+// existing sessions before admitting work.
 func (a *App) Register(srv *state.State) error {
 	a.srv = srv
+	a.slots.ids = make(map[string]bool)
+	if err := a.indexSessions(context.Background()); err != nil {
+		return err
+	}
 	if a.ManageAgents != nil && a.mgr == nil {
 		a.mgr = a.ownManager(a.ManageAgents)
 		a.manager = a.mgr

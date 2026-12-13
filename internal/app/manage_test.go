@@ -144,7 +144,7 @@ func TestSessionCreateWithParentAndPrompt(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(otherSid)
 
-	// Valid grandchild at depth 2 succeeds, but depth 3 (parent.Depth >= maxDepth) is refused.
+	// Depth is recorded across successive starts.
 	grandchildID := "grandchildaaaaaaaaaaaaaaaa"
 	f.must("session.create", &apppb.CreateSession{
 		Id:     grandchildID,
@@ -160,12 +160,21 @@ func TestSessionCreateWithParentAndPrompt(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(grandchildID)
 
-	f.reject("too_deep", "session.create", &apppb.CreateSession{
+	great := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{
+		Id:     great,
 		Agent:  "gate",
 		Cwd:    dir,
 		Parent: f.app.sessionURI(grandchildID),
-		Prompt: "too deep",
+		Prompt: "great grandchild",
 	})
+	f.started("great grandchild")
+	f.agent.release <- nil
+	f.waitIdle(great)
+	if got := f.session(great); got.Depth != 3 || got.Permission != "ask" {
+		t.Fatalf("great grandchild: %v", got)
+	}
+	f.reject("forbidden", "session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Parent: f.app.sessionURI(great), Permission: "full", Prompt: "go"})
 }
 
 type unleveledAgent struct{ Agent }

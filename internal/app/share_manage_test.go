@@ -223,9 +223,9 @@ func TestAGuestArchivesOnlyTheSharedSession(t *testing.T) {
 	s := &apppb.Session{}
 	must(t, f.Get(f.ctx, "sessions", sessionID, s))
 	c := proto.CloneOf(s)
-	c.Id, c.Title, c.Cwd, c.Parent = child, "Started by it", t.TempDir(), ""
+	c.Id, c.Title, c.Cwd = child, "Started by it", t.TempDir()
+	f.NoteChild(sessionID, c)
 	must(t, f.Put(f.ctx, "sessions", child, c))
-	f.NoteChild(sessionID, child)
 	refused(t, "forbidden", f.command(p, "session.archive", &apppb.ArchiveSession{SessionId: sessionID}))
 	for _, id := range []string{sessionID, child} {
 		got := &apppb.Session{}

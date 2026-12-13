@@ -45,6 +45,7 @@ const appName = "vandra"
 const presenceService = 17
 
 type Config struct {
+	SessionLimits app.SessionLimits
 	// AdmissionPlugins declares external admission verifier commands.
 	AdmissionPlugins []AdmissionPlugin
 	RouterPlugins    []RouterPlugin
@@ -174,6 +175,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}
+	application.SessionLimits = cfg.SessionLimits
 	application.ManageAgents = cfg.ManageAgents
 	srv, err := state.Open(ctx, state.Options{
 		Store:        durable,

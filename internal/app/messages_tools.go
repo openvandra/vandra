@@ -62,7 +62,8 @@ type sendArgs struct {
 	WaitSeconds *float64 `json:"wait_seconds"`
 	// started marks an ask to a session started for it, as session_start
 	// sends.
-	started bool
+	started  bool
+	reserved string
 }
 
 func (a *App) sendTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
@@ -93,10 +94,16 @@ func (a *App) ask(ctx context.Context, session string, in sendArgs) (string, err
 	id := uri.NewID().String()
 	w := &waiter{session: session, asks: map[string]string{id: in.To}}
 	if !a.startWait(w) {
+		if in.reserved != "" {
+			a.slots.posted(in.reserved)
+		}
 		return "", refused("cycle", "the session asked is waiting for this one")
 	}
 	defer a.endWait(w)
 	m, err := a.postFrom(ctx, session, outgoing{id: id, to: in.To, kind: apppb.MessageKind_MESSAGE_KIND_ASK, text: in.Text, started: in.started, call: CallOf(ctx)})
+	if in.reserved != "" {
+		a.slots.posted(in.reserved)
+	}
 	if err != nil {
 		return "", err
 	}

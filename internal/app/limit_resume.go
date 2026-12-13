@@ -65,6 +65,9 @@ func (a *App) resumeAtReset(tx state.Tx, m *apppb.ResumeAtReset) error {
 	if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_SCHEDULED); err != nil {
 		return err
 	}
+	if err := a.activeSlot(tx, s.Id, false); err != nil {
+		return err
+	}
 	at := time.UnixMilli(o.GetLimitResetMs()).Add(a.limitSlack)
 	if now := time.Now(); at.Before(now) {
 		at = now

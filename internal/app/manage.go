@@ -152,7 +152,9 @@ func (a *App) unarchive(tx state.Tx, m *apppb.UnarchiveSession) error {
 	if !s.GetUnlisted() {
 		return nil
 	}
-	s.Unlisted = false
+	if err := a.relist(tx, s); err != nil {
+		return err
+	}
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}

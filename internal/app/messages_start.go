@@ -15,10 +15,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// maxDepth bounds how deep sessions start sessions: the user's may start
-// one, which may start one more.
-const maxDepth = 2
-
 // started is what session_start says.
 type started struct {
 	Session string `json:"session"`
@@ -45,6 +41,8 @@ type startArgs struct {
 	// fitEffort says Effort is a default's, which its model may not
 	// offer: then the model's own default.
 	fitEffort bool
+	// reserve holds a local slot until the first ask is posted.
+	reserve bool
 }
 
 func (a *App) startTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
@@ -110,16 +108,18 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 	if node, err = a.nodeNamed(in.Node); err != nil {
 		return "", err
 	}
-	var to, agent string
+	var to, agent, reserved string
 	if node == self {
 		agent = cmp.Or(in.Agent, c.agent)
 		if withKept(&in, agent) {
 			in.chosen = true
 		}
+		in.reserve = true
 		id, err := a.startSession(ctx, c, in)
 		if err != nil {
 			return "", asRefusal(err)
 		}
+		reserved = id
 		to = a.sessionURI(id)
 	} else {
 		in.Node = ""
@@ -133,7 +133,7 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 		}
 		to, agent = s.Session, s.Agent
 	}
-	got, err := a.ask(ctx, session, sendArgs{To: to, Text: in.Prompt, Reply: true, WaitSeconds: in.WaitSeconds, started: true})
+	got, err := a.ask(ctx, session, sendArgs{To: to, Text: in.Prompt, Reply: true, WaitSeconds: in.WaitSeconds, started: true, reserved: reserved})
 	if err != nil {
 		return "", err
 	}
@@ -196,15 +196,16 @@ func (a *App) startSession(ctx context.Context, c starter, in startArgs) (string
 		in.Model, in.Effort = a.lastModelOn(ctx, cmp.Or(in.Agent, c.agent), in.Provider, in.Effort)
 	}
 	id := uri.NewID().String()
-	return id, a.updateFrom(ctx, c.uri, func(tx state.Tx) error { return a.startFor(tx, c, id, in) })
+	err := a.updateFrom(ctx, c.uri, func(tx state.Tx) error { return a.startFor(tx, c, id, in) })
+	if err != nil && in.reserve {
+		a.slots.posted(id)
+	}
+	return id, err
 }
 
 // startFor makes session id as c's agent asks: within its bounds, at a
 // level no riskier than c's.
 func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
-	if c.depth >= maxDepth {
-		return &state.Rejection{Code: "too_deep", Message: "a session started by another cannot start more"}
-	}
 	m := &apppb.CreateSession{ClaudeAutoMemory: in.ClaudeAutoMemory, Id: id, Title: titleOf(in.Title, in.Prompt), Agent: in.Agent, Cwd: in.Cwd, Model: in.Model, Effort: in.Effort, Provider: in.Provider}
 	if in.From != "" {
 		from, here, err := a.sessionOn(in.From)
@@ -257,6 +258,9 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	if in.Child == nil || *in.Child {
 		parent = c.uri
 	}
+	if err := a.activeSlot(tx, id, in.reserve); err != nil {
+		return err
+	}
 	if err := a.createChild(tx, m, parent); err != nil {
 		return err
 	}
@@ -264,9 +268,8 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	if err != nil {
 		return err
 	}
-	// Unless a child, a started session still counts toward how deep its
-	// starter's sessions go.
-	s.Depth = c.depth + 1
+	// Depth records starts even when the new session is independent.
+	s.Depth = childDepth(c.depth)
 	if parent != "" {
 		a.children.note(c.uri, id)
 	}
@@ -481,24 +484,4 @@ func (a *App) stopSession(ctx context.Context, c starter, id string) (string, er
 		return nil
 	})
 	return was, err
-}
-
-// startedBy says whether s was started by the session named me, or by one
-// it started.
-func (a *App) startedBy(tx state.Tx, s *apppb.Session, me string) bool {
-	for range maxDepth {
-		if s.GetParent() == me {
-			return true
-		}
-		p, err := a.parseIn(s.GetParent(), uri.KindSession)
-		if err != nil || !a.local(p) {
-			return false
-		}
-		next, err := loadSession(tx, p.Session.String())
-		if err != nil {
-			return false
-		}
-		s = next
-	}
-	return false
 }

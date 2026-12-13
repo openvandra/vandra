@@ -6,6 +6,9 @@ import (
 )
 
 func (a *App) startEntry(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage, reason apppb.StartReason) error {
+	if err := a.admitSession(q.tx, s); err != nil {
+		return err
+	}
 	q.withSession = true
 	m.StartReason = reason
 	if err := q.start(m); err != nil {

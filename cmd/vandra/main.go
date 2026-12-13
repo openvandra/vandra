@@ -263,6 +263,8 @@ func runNode(args []string) error {
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
+	maxChildren := fl.Uint("max-session-children", app.DefaultMaxChildren, "maximum listed direct children per session on this Node")
+	maxActive := fl.Uint("max-active-sessions", app.DefaultMaxActive, "maximum active sessions on this Node")
 	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
 	routers := new(stringFlags)
 	fl.Var(routers, "router-plugin", "a router command, as id=command (repeatable)")
@@ -276,6 +278,9 @@ func runNode(args []string) error {
 	logPath := fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
 	tethered := fl.Bool("stdin-tether", false, "stop when standard input closes, as when the app that started the Node exits, or says \"stop\"")
 	_ = fl.Parse(args)
+	if *maxChildren == 0 || *maxActive == 0 {
+		return fmt.Errorf("session limits must be positive")
+	}
 
 	https, err := opts.httpsConfig()
 	if err != nil {
@@ -325,6 +330,7 @@ func runNode(args []string) error {
 	}
 	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.ExitEnv = exitEnv
+	cfg.SessionLimits = app.SessionLimits{MaxChildren: *maxChildren, MaxActive: *maxActive}
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {
 		cfg.Out = os.Stdout

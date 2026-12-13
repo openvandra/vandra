@@ -44,23 +44,71 @@ func (c *childIndex) started(parent string) []string {
 // descendants are the sessions s started, and those they started, that
 // still exist, as of tx.
 func (a *App) descendants(tx state.Tx, s *apppb.Session) ([]*apppb.Session, error) {
-	var out []*apppb.Session
-	next := []*apppb.Session{s}
-	for range maxDepth {
-		var found []*apppb.Session
-		for _, p := range next {
-			for _, id := range a.children.started(a.sessionURI(p.GetId())) {
-				c, err := loadSession(tx, id)
-				if isNotFound(err) {
-					continue
-				}
-				if err != nil {
-					return nil, err
-				}
-				found = append(found, c)
+	seen := map[string]bool{s.Id: true}
+	queue := []*apppb.Session{s}
+	for i := 0; i < len(queue); i++ {
+		parent := a.sessionURI(queue[i].Id)
+		for _, id := range a.children.started(parent) {
+			if seen[id] {
+				continue
 			}
+			c, err := loadSession(tx, id)
+			if isNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if c.Parent != parent {
+				continue
+			}
+			seen[id] = true
+			queue = append(queue, c)
 		}
-		out, next = append(out, found...), found
 	}
-	return out, nil
+	return queue[1:], nil
+}
+
+func childDepth(depth uint32) uint32 {
+	if depth == ^uint32(0) {
+		return depth
+	}
+	return depth + 1
+}
+
+func parentCycle() error {
+	return &state.Rejection{Code: "parent_cycle", Message: "the session's parent chain would contain a cycle"}
+}
+
+// walkParents validates the entire local chain even after a match. A corrupt
+// chain must never grant a session control over another one.
+func (a *App) walkParents(tx state.Tx, id, parent, caller string) (bool, error) {
+	seen := map[string]bool{id: true}
+	found := false
+	for parent != "" {
+		p, here, err := a.sessionOn(parent)
+		if err != nil {
+			return false, err
+		}
+		found = found || p.String() == caller
+		if !here {
+			break
+		}
+		id = p.Session.String()
+		if seen[id] {
+			return false, parentCycle()
+		}
+		seen[id] = true
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return false, err
+		}
+		parent = s.Parent
+	}
+	return found, nil
+}
+
+func (a *App) startedBy(tx state.Tx, s *apppb.Session, me string) bool {
+	found, err := a.walkParents(tx, s.Id, s.Parent, me)
+	return err == nil && found
 }

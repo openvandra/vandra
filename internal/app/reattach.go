@@ -57,38 +57,59 @@ type Reattacher interface {
 // sessionPage bounds the sessions read at once on starting.
 const sessionPage = 256
 
-// recoverTurns looks at every session left running by the last Node: each
-// turn is followed again or ended. It also learns which sessions started
-// which.
-func (a *App) recoverTurns(ctx context.Context) error {
+// indexSessions rebuilds the admission indexes before clients can submit work.
+func (a *App) indexSessions(ctx context.Context) error {
 	var after uint64
 	for {
 		page, err := a.srv.Read(ctx, sessions, after, sessionPage, 4<<20)
-		if err != nil {
+		if err != nil || len(page.Rows) == 0 {
 			return err
 		}
-		for _, e := range page.Rows {
-			after = e.Version
-			if e.Deleted {
-				continue
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			for _, e := range page.Rows {
+				after = e.Version
+				if e.Deleted {
+					continue
+				}
+				s := &apppb.Session{}
+				if err := proto.Unmarshal(e.Data, s); err != nil {
+					return err
+				}
+				a.children.note(s.Parent, s.Id)
+				active, err := occupiesSlot(tx, s)
+				if err != nil {
+					return err
+				}
+				if active {
+					a.slots.ids[s.Id] = false
+				}
 			}
-			s := &apppb.Session{}
-			if proto.Unmarshal(e.Data, s) != nil {
-				continue
-			}
-			if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-				a.touch(s.GetId())
-			}
-			a.children.note(s.GetParent(), s.GetId())
-			if r := s.GetRetry(); r != nil {
-				a.scheduleRetry(s.GetId(), time.UnixMilli(r.GetAtMs()))
-			}
-			a.recent.note(s.GetAgent(), s.GetProvider(), s.GetModel(), s.GetCreatedMs())
+			return nil
+		}); err != nil {
+			return err
 		}
-		if len(page.Rows) == 0 || after >= page.Head {
+		if after >= page.Head {
 			return nil
 		}
 	}
+}
+
+// recoverTurns looks at every session left running by the last Node: each
+// turn is followed again or ended.
+func (a *App) recoverTurns(ctx context.Context) error {
+	return a.eachEntity(ctx, sessions, func(data []byte) {
+		s := &apppb.Session{}
+		if proto.Unmarshal(data, s) != nil {
+			return
+		}
+		if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
+			a.touch(s.GetId())
+		}
+		if r := s.GetRetry(); r != nil {
+			a.scheduleRetry(s.GetId(), time.UnixMilli(r.GetAtMs()))
+		}
+		a.recent.note(s.GetAgent(), s.GetProvider(), s.GetModel(), s.GetCreatedMs())
+	})
 }
 
 // detached says whether t was left running for the next Node, as its

@@ -184,15 +184,13 @@ func (a *App) createAndSend(ctx context.Context, c state.Call, m *apppb.CreateSe
 		if !here {
 			return &state.Rejection{Code: "unsupported", Message: "parent must be a session on this Node"}
 		}
+		parent = p.String()
 		if p.Session.String() == m.GetId() {
-			return invalid("a session cannot be its own parent")
+			return parentCycle()
 		}
 		parentSess, err := loadSession(c.Tx, p.Session.String())
 		if err != nil {
 			return err
-		}
-		if parentSess.GetDepth() >= maxDepth {
-			return &state.Rejection{Code: "too_deep", Message: "a session started by another cannot start more"}
 		}
 		parentAgent := a.agent(parentSess.GetAgent())
 		if parentAgent == nil {
@@ -222,7 +220,7 @@ func (a *App) createAndSend(ctx context.Context, c state.Call, m *apppb.CreateSe
 		if parentLimit != apppb.PermissionRisk_PERMISSION_RISK_UNSPECIFIED && risk(a.agent(s.GetAgent()), s.GetPermission()) > parentLimit {
 			return &state.Rejection{Code: "forbidden", Message: "a started session runs at no riskier a level than its starter's"}
 		}
-		s.Depth = parentDepth + 1
+		s.Depth = childDepth(parentDepth)
 		if err := saveSession(c.Tx, s); err != nil {
 			return err
 		}
@@ -249,6 +247,14 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 // createChild creates the session m asks for, started by the session
 // whose URI is parent, if one.
 func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
+	if parent != "" {
+		if _, err := a.walkParents(tx, m.GetId(), parent, ""); err != nil {
+			return err
+		}
+		if err := a.childSlot(tx, parent, m.GetId()); err != nil {
+			return err
+		}
+	}
 	if m.GetFrom() == "" && m.GetCopy() == "" {
 		mode, err := loadAntigravity(tx)
 		if err != nil {
@@ -377,6 +383,12 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 			return &state.Rejection{Code: "exists", Message: "session already exists"}
 		}
 		return err
+	}
+	// Refuse before allocating a directory for a session with a first turn.
+	if m.GetPrompt() != "" {
+		if err := a.activeSlot(tx, s.Id, false); err != nil {
+			return err
+		}
 	}
 	if s.GetNative() != "" {
 		if err := bindNative(tx, s); err != nil {
@@ -579,7 +591,9 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	}
 	wrote := wroteIn(s)
 	dirty := s.GetUnlisted() || wrote
-	s.Unlisted = false
+	if err := a.relist(tx, s); err != nil {
+		return err
+	}
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 	}

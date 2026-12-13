@@ -64,6 +64,13 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 		}
 		return nil, err
 	}
+	if err := a.admitSession(tx, s); err != nil {
+		var refused *state.Rejection
+		if errors.As(err, &refused) {
+			return nil, nil
+		}
+		return nil, err
+	}
 	provider, gone, err := a.provider(tx, s)
 	if err != nil || gone {
 		return nil, err
@@ -71,7 +78,6 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	s.Turns++
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING
 	s.ActiveMs = time.Now().UnixMilli()
-	s.Unlisted = false
 	r := ref(s)
 	r.Provider = provider
 	a.bridgeEffort(s.GetAgent(), &r)
