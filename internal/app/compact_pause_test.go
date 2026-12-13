@@ -109,6 +109,15 @@ func TestPausedCompactionAcrossRestart(t *testing.T) {
 				if !f.starting(sid).GetKeepQueuePaused() {
 					t.Fatal("next compaction lost the pause")
 				}
+				// Finish the next compaction after LastTurn has been replaced.
+				f.offered.Agent = &compactGate{gate: f.agent}
+				f.restart()
+				f.started("compact")
+				f.agent.release <- nil
+				f.waitIdle(sid)
+				if got := queueKinds(f.queue(sid)); got != "waiting" || f.lastTurn(sid) != "TURN_STATUS_COMPLETED" {
+					t.Fatalf("queue %q after second compaction: %v", got, f.session(sid))
+				}
 			})
 		}
 	}
