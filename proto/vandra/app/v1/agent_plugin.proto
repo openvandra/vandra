@@ -766,4 +766,5 @@ message PluginContextWindow {
   int64 provider_window = 4;
   int64 reported_window = 5;
   int64 catalog_window = 6;
+  string session_id = 7;
 }

@@ -91,8 +91,9 @@ type Agent struct {
 	openings map[string]*opening
 	// windows are the engine's models' context windows, as answers said.
 	windows bridgeconv.Windows
-	// The CLI may resolve the same alias differently across providers.
-	sessionWindows bridgeconv.Windows
+	// Session defaults can resolve differently even on the same provider.
+	sessionWindows map[string]sessionWindow
+	windowOrder    []string
 
 	holdsOnce sync.Once
 	holdsDir  string

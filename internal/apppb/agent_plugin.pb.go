@@ -4538,6 +4538,7 @@ type PluginContextWindow struct {
 	ProviderWindow int64                  `protobuf:"varint,4,opt,name=provider_window,json=providerWindow,proto3" json:"provider_window,omitempty"`
 	ReportedWindow int64                  `protobuf:"varint,5,opt,name=reported_window,json=reportedWindow,proto3" json:"reported_window,omitempty"`
 	CatalogWindow  int64                  `protobuf:"varint,6,opt,name=catalog_window,json=catalogWindow,proto3" json:"catalog_window,omitempty"`
+	SessionId      string                 `protobuf:"bytes,7,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -4612,6 +4613,13 @@ func (x *PluginContextWindow) GetCatalogWindow() int64 {
 		return x.CatalogWindow
 	}
 	return 0
+}
+
+func (x *PluginContextWindow) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
 }
 
 var File_vandra_app_v1_agent_plugin_proto protoreflect.FileDescriptor
@@ -4927,14 +4935,16 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"n\n" +
 	"\x14PluginContextWindows\x12<\n" +
 	"\aentries\x18\x01 \x03(\v2\".vandra.app.v1.PluginContextWindowR\aentries\x12\x18\n" +
-	"\awindows\x18\x02 \x03(\x03R\awindows\"\xe7\x01\n" +
+	"\awindows\x18\x02 \x03(\x03R\awindows\"\x86\x02\n" +
 	"\x13PluginContextWindow\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12%\n" +
 	"\x0ereported_model\x18\x03 \x01(\tR\rreportedModel\x12'\n" +
 	"\x0fprovider_window\x18\x04 \x01(\x03R\x0eproviderWindow\x12'\n" +
 	"\x0freported_window\x18\x05 \x01(\x03R\x0ereportedWindow\x12%\n" +
-	"\x0ecatalog_window\x18\x06 \x01(\x03R\rcatalogWindowB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x0ecatalog_window\x18\x06 \x01(\x03R\rcatalogWindow\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\a \x01(\tR\tsessionIdB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_agent_plugin_proto_rawDescOnce sync.Once

@@ -45,10 +45,10 @@ func TestSessionContextWindows(t *testing.T) {
 			frames <- frame{Type: "assistant", UUID: "message", Message: json.RawMessage(`{"id":"reply","model":"main"}`)}
 			frames <- f
 			turn := newTurn(t.Context(), new(process), &recorder{h: new(harness)}, "", "")
-			if err := a.follow(turn, app.SessionRef{Provider: p, Model: tc.model}, frames); err != nil {
+			if err := a.follow(turn, app.SessionRef{ID: sid, Provider: p, Model: tc.model}, frames); err != nil {
 				t.Fatal(err)
 			}
-			got, err := a.ContextWindows(t.Context(), []*apppb.PluginContextWindow{windowEntry(p, tc.model)})
+			got, err := a.ContextWindows(t.Context(), []*apppb.PluginContextWindow{{SessionId: sid, Provider: p.ID, ProviderWindow: p.ContextWindow, Model: tc.model}})
 			if err != nil || len(got) != 1 || got[0] != tc.want {
 				t.Fatalf("windows %v, %v; want %d", got, err, tc.want)
 			}
@@ -100,5 +100,42 @@ func TestEngineLearnsTheAnsweringModelsWindow(t *testing.T) {
 				t.Fatalf("window %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestDefaultSessionsKeepTheirWindowsAndProcesses(t *testing.T) {
+	h := newHarness(t)
+	const other = "sessionbbbbbbbbbbbbbbbbbba"
+	for range 2 {
+		for _, tc := range []struct{ id, prompt string }{{sid, "window-small"}, {other, "window-large"}} {
+			h.ref.ID = tc.id
+			if _, err := h.turn(ctx(t), tc.prompt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := h.agent.ContextWindows(t.Context(), []*apppb.PluginContextWindow{
+		{SessionId: sid}, {SessionId: other}, {SessionId: sid, Provider: "changed"}, {SessionId: other, Model: "different"},
+	})
+	if err != nil || !slices.Equal(got, []int64{128_000, 1_000_000, 0, 0}) {
+		t.Fatalf("windows %v, %v", got, err)
+	}
+	if log := h.logLines(); len(log) != 2 {
+		t.Fatalf("expected one launch per session, got %q", log)
+	}
+}
+
+func TestNewSessionsCanStillReportWindowsWhenTheCacheFills(t *testing.T) {
+	a := new(Agent)
+	var f frame
+	if err := json.Unmarshal([]byte(`{"modelUsage":{"main":{"contextWindow":65536}}}`), &f); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i <= maxSessionWindows; i++ {
+		a.learnWindow(app.SessionRef{ID: strconv.Itoa(i)}, &turn{model: "main"}, f)
+	}
+	got, err := a.ContextWindows(t.Context(), []*apppb.PluginContextWindow{{SessionId: "0"}, {SessionId: strconv.Itoa(maxSessionWindows)}})
+	if err != nil || !slices.Equal(got, []int64{0, 65536}) {
+		t.Fatalf("windows %v, %v", got, err)
 	}
 }

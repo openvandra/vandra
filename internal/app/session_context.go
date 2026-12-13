@@ -20,7 +20,10 @@ type windowBatch struct {
 }
 
 func (b *windowBatch) add(s *apppb.ListedSession, u *apppb.SessionUsage) {
-	e := &apppb.PluginContextWindow{Provider: s.GetProvider(), Model: s.GetModel(), ReportedModel: u.GetModel(), ReportedWindow: s.GetContextWindow()}
+	e := &apppb.PluginContextWindow{
+		SessionId: s.GetId(), Provider: s.GetProvider(), Model: s.GetModel(),
+		ReportedModel: u.GetModel(), ReportedWindow: s.GetContextWindow(),
+	}
 	if u.GetEstimatedWindow() {
 		e.CatalogWindow = u.GetWindow()
 	}
