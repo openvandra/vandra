@@ -299,10 +299,11 @@ func TestExitDevice(t *testing.T) {
 				continue
 			}
 			if action == "failed-session" {
-				if session.LastTurn == nil || session.LastTurn.Status != apppb.TurnStatus_TURN_STATUS_FAILED || !strings.Contains(session.LastTurn.Error, "synthetic lender rejection") {
-					t.Fatalf("borrow hid the lender's error: %v", session.LastTurn)
+				if session.LastTurn == nil || session.LastTurn.Status != apppb.TurnStatus_TURN_STATUS_FAILED ||
+					!strings.Contains(session.LastTurn.Error, "the Exit engine could not answer this turn") || strings.Contains(session.LastTurn.Error, "synthetic lender rejection") {
+					t.Fatal("expected a redacted lender failure")
 				}
-				fmt.Println("exit: lender error reached borrower")
+				fmt.Println("exit: borrower received redacted failure")
 				return
 			}
 			if action == "revoked-session" {
