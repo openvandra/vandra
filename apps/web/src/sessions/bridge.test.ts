@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import {
   AgentSchema,
+  EngineProtection,
   EngineSchema,
   ExitEnginesSchema,
   ModelSchema,
@@ -19,7 +20,7 @@ import {
   fromBridgeValue,
 } from "./ModelPicker.tsx";
 import { modelsWith } from "./providers.ts";
-import { askEngines, exitMachine } from "./useBridging.ts";
+import { askEngines, exitMachine, exitProtection } from "./useBridging.ts";
 
 const bridge = create(ProviderSchema, {
   id: "r",
@@ -308,4 +309,14 @@ describe("asking machines for their engines", () => {
     );
     expect(Object.fromEntries(given)).toEqual({ up: ["x"], down: [], stuck: [] });
   });
+});
+
+it("expires per-engine reports without removing older offers", () => {
+  const now = 200000;
+  expect(exitProtection(EngineProtection.STANDARD, now, now)).toBe("standard");
+  expect(exitProtection(EngineProtection.PROTECTED_EPHEMERAL, now, now)).toBe(
+    "protected_ephemeral",
+  );
+  expect(exitProtection(EngineProtection.UNSPECIFIED, now, now)).toBe("unverified");
+  expect(exitProtection(EngineProtection.STANDARD, now - 120000, now)).toBe("unverified");
 });

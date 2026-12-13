@@ -23,6 +23,7 @@ import { toast } from "@/components/ui/toast";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
+import { useNow } from "./BackgroundWorkButton.tsx";
 import {
   type Bridge,
   bridgeLimits,
@@ -54,7 +55,7 @@ import {
   usesProviders,
 } from "./providers.ts";
 import { navigate } from "./route.ts";
-import { type BridgeMachine, useBridging } from "./useBridging.ts";
+import { type BridgeMachine, exitProtection, useBridging } from "./useBridging.ts";
 
 // A model's id in the picker says its provider too, and in the picker its
 // agent.
@@ -249,6 +250,7 @@ export function bridgeGroups(
   current?: { bridge: Bridge; model: string },
   known: Agent[] = [],
   first = "",
+  now = Date.now(),
 ): ModelGroup[] {
   return machines.flatMap((m) =>
     m.engines
@@ -283,7 +285,10 @@ export function bridgeGroups(
           id: bridgePick(m.node, g.id),
           place: m.node,
           subtitle: m.node.startsWith("exit:")
-            ? t("exits.via", { machine: m.name })
+            ? t("exits.via", {
+                machine: m.name,
+                protection: t(`exits.${exitProtection(engine.protection, m.fetchedMs, now)}`),
+              })
             : t("model.on", { machine: m.name }),
           models: g.models.map((model) => {
             const { efforts: _, defaultEffort: __, ...rest } = model;
@@ -464,6 +469,7 @@ export function ModelPicker({
   const [other, setOther] = useState<Other>();
   const [opened, setOpened] = useState(false);
   const isOpen = open ?? opened;
+  const protectionNow = useNow(isOpen);
   // The machine shown and the sections folded or opened by hand, while
   // the picker stays open.
   const [placeShown, setPlaceShown] = useState<string>();
@@ -589,7 +595,7 @@ export function ModelPicker({
     const machines = (bridging?.machines ?? []).map((m) =>
       m.node === here ? { ...m, engines: m.engines.filter((e) => e.agent !== runner.id) } : m,
     );
-    const bridged = bridgeGroups(machines, on, known, runner.id);
+    const bridged = bridgeGroups(machines, on, known, runner.id, protectionNow);
     const shown =
       on && bridged.some((g) => g.models.some((m) => m.id === bridgeValue(on.bridge, on.model)));
     // The bridge chosen, while its machine has not said yet or no longer
