@@ -93,6 +93,16 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 				return result, saveSession(tx, s)
 			}
 		}
+		// A sole compaction that could not be joined stays queued.
+		if len(q.index.Order) == 1 {
+			head, err := q.head()
+			if err != nil {
+				return nil, err
+			}
+			if head.GetCommand().GetCompact() != nil {
+				return nil, &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
+			}
+		}
 		if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
 			return nil, err
 		}
@@ -180,9 +190,6 @@ func (q *sessionQueue) matchingCompaction(instructions string) (*apppb.QueuedMes
 				return entry, nil
 			}
 			if i == 0 {
-				if len(q.index.Order) == 1 {
-					return nil, &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
-				}
 				// A different head must run before even an exact match.
 				break
 			}
