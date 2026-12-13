@@ -60,6 +60,8 @@ func TestUpdateCLI(t *testing.T) {
 			installs = append(installs, q.Key)
 			status.Current.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
 			updated[q.Key] = true
+		case busy && q.Key == nodes[0].Key:
+			status.Running = []string{"active"}
 		case updated[q.Key]:
 			status.Current.Version = "2"
 			status.Current.Built = 2
@@ -100,7 +102,11 @@ func TestUpdateCLI(t *testing.T) {
 		t.Errorf("checks %v, installs %v", checks, installs)
 	}
 	mu.Unlock()
-	if _, err := run("--node", "Away", "--wait", "3s"); err != nil {
+	// Both replies arrive after the deadline. Only the busy one times out.
+	if rows, err := run("--wait", "1ns"); err == nil || len(rows) != 1 || !strings.Contains(rows[0].Error, "active") || strings.Contains(rows[0].Error, "--wait") {
+		t.Fatalf("busy timeout: %+v %v", rows, err)
+	}
+	if _, err := run("--node", "Away", "--wait", "1ns"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()

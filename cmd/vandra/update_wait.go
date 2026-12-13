@@ -25,18 +25,15 @@ func (r *updateResult) install(dir string, wait time.Duration) error {
 		if err != nil {
 			return err
 		}
-		left := time.Until(deadline)
-		if left <= 0 {
-			return errors.New("wait expired before the Node confirmed it was idle")
-		}
 		running = s.Running
 		if len(running) == 0 {
 			break
 		}
-		time.Sleep(min(left, updatePoll))
-		if time.Now().After(deadline) {
-			break
+		left := time.Until(deadline)
+		if left <= 0 {
+			return fmt.Errorf("wait expired with running sessions: %s", strings.Join(running, ", "))
 		}
+		time.Sleep(min(left, updatePoll))
 	}
 	if len(running) > 0 {
 		return fmt.Errorf("running sessions: %s; retry when idle or use --wait DURATION", strings.Join(running, ", "))
