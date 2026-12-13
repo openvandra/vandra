@@ -185,3 +185,43 @@ func TestExitAccountPlanTracksKeyAndRemoval(t *testing.T) {
 	}
 	check(0)
 }
+
+func TestHostedExitDropsBridgePlanOnHostAccountChange(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db, nodeHosted: true}
+	apply := func(version string) {
+		t.Helper()
+		if err := e.setPolicy([]exit.LendingPolicy{{Agent: "codex", Bridges: true, Own: true, HomeVersion: version}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("first")
+	windows := []*apppb.LimitWindow{{Id: "codex:primary", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR}}
+	report := e.BridgeLimits("codex", nil)
+	if err := report(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	apply("first")
+	if len(e.Plans(t.Context(), []string{"home:codex"})) != 1 {
+		t.Fatal("unchanged policy lost plan")
+	}
+	apply("second")
+	if err := report(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.Plans([]string{"home:codex"}); err != nil || len(rows) != 0 {
+		t.Fatalf("stale bridge plan: %v %v", rows, err)
+	}
+	if err := e.BridgeLimits("codex", nil)(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	e = &exitEngines{database: db, nodeHosted: true}
+	apply("third")
+	if len(e.Plans(t.Context(), []string{"home:codex"})) != 0 {
+		t.Fatal("restart revived stale plan")
+	}
+}

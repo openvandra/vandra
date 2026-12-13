@@ -38,6 +38,7 @@ type exitEngines struct {
 	plugins         map[string]*agentplugin.Plugin
 	providers       []exitProvider
 	providerSources map[string]string
+	homeSources     map[string]string
 	mu              sync.Mutex
 	models          map[string][]*apppb.Model
 	states          map[string]exitAgentStatus
@@ -266,6 +267,7 @@ func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
 		return errors.New("too many lending policies")
 	}
 	next := map[string]exit.LendingPolicy{}
+	homes := map[string]string{}
 	for _, p := range rows {
 		if p.Agent != "claude" && p.Agent != "codex" {
 			return errors.New("unknown lending agent")
@@ -273,13 +275,20 @@ func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
 		if _, ok := next[p.Agent]; ok {
 			return errors.New("duplicate lending agent")
 		}
-		if !validPolicyPlans(p) {
+		if len(p.HomeVersion) > 16 || !validPolicyPlans(p) {
 			return errors.New("invalid lending plans")
 		}
 		next[p.Agent] = p
+		homes["home:"+p.Agent] = p.HomeVersion
 	}
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.nodeHosted && e.database != nil && (e.homeSources == nil || !maps.Equal(e.homeSources, homes)) {
+		if err := e.database.BindPlans(true, homes); err != nil {
+			return err
+		}
+		e.homeSources = homes
+	}
 	e.policy = next
-	e.mu.Unlock()
 	return nil
 }

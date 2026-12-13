@@ -271,7 +271,8 @@ func TestSignOutInvalidatesHomePlan(t *testing.T) {
 	limitsMust(t, err)
 	var plans apppb.ListedLimits
 	limitsMust(t, proto.Unmarshal(b, &plans))
-	if len(plans.Providers) != 0 || a.ExitPolicy(t.Context())[0].Own {
+	policy := a.ExitPolicy(t.Context())[0]
+	if len(plans.Providers) != 0 || policy.Own || policy.HomeVersion == "" {
 		t.Fatalf("signed out account still offered: %v", plans.Providers)
 	}
 }

@@ -55,8 +55,18 @@ func validLimits(windows []*apppb.LimitWindow) bool {
 	return true
 }
 
+// Keep the reset marker across Node and Exit restarts. No account
+// identifier is needed by the child to invalidate its own bridge reports.
+const homePlanVersion = "home-plan-version/"
+
 func clearHomePlan(tx state.Tx, id string) error {
-	return tx.Delete(limits, "home:"+id)
+	if err := tx.Delete(limits, "home:"+id); err != nil {
+		return err
+	}
+	if id == "claude" || id == "codex" {
+		return tx.Put(sharePrivate, homePlanVersion+id, []byte(newKeyVersion()))
+	}
+	return nil
 }
 
 // observeLimits keeps windows as agent saw them through p, nil for its

@@ -174,7 +174,11 @@ func (a *App) ExitPolicy(ctx context.Context) []exit.LendingPolicy {
 	rows := make([]exit.LendingPolicy, 0, 2)
 	_ = a.update(ctx, func(tx state.Tx) error {
 		for _, id := range []string{"claude", "codex"} {
-			p := exit.LendingPolicy{Agent: id}
+			version, _, err := tx.Get(sharePrivate, homePlanVersion+id)
+			if err != nil {
+				return err
+			}
+			p := exit.LendingPolicy{Agent: id, HomeVersion: string(version)}
 			if a.agent(id) != nil {
 				p.Bridges = mayUse(tx, id, apppb.AgentUse_AGENT_USE_BRIDGE) == nil
 				agent, err := loadAgent(tx, id)
