@@ -115,6 +115,9 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			// Claude Code says nothing while a tool runs; any frame shows
 			// it is not stuck.
 			out.Alive()
+			if f.Type == "result" && (f.Parent == nil || *f.Parent == "") {
+				a.learnWindow(s, t.model, f)
+			}
 			done, err := t.handle(f)
 			switch {
 			case !done && err != nil:
@@ -157,6 +160,7 @@ type turn struct {
 	out    app.Output
 	mode   string         // the permission mode the turn starts in
 	native string         // Claude Code's id for the session
+	model  string         // model of the latest main assistant message
 	msg    string         // id of the message being streamed
 	frames map[string]int // finished blocks seen per message id
 	block  *partial
@@ -384,6 +388,9 @@ func (t *turn) finished(f frame) error {
 	}
 	if json.Unmarshal(f.Message, &msg) != nil || msg.ID == "" || f.UUID == "" {
 		return nil
+	}
+	if msg.Model != "" && msg.Model != synthetic {
+		t.model = msg.Model
 	}
 	first := t.frames[msg.ID]
 	t.frames[msg.ID] += len(msg.Content)

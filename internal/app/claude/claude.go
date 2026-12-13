@@ -91,6 +91,8 @@ type Agent struct {
 	openings map[string]*opening
 	// windows are the engine's models' context windows, as answers said.
 	windows bridgeconv.Windows
+	// The CLI may resolve the same alias differently across providers.
+	sessionWindows bridgeconv.Windows
 
 	holdsOnce sync.Once
 	holdsDir  string
@@ -262,6 +264,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			return nil, nil, errReplayPending
 		}
 	}
+	window := a.contextWindow(windowEntry(s.Provider, s.Model))
+	key := processKey(s.Provider, window)
 	if a.procs == nil {
 		a.procs = map[string]*session{}
 	}
@@ -284,15 +288,15 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		cur.proc.mu.Lock()
 		sameNative := cur.proc.native == "" || cur.proc.native == s.Native
 		cur.proc.mu.Unlock()
-		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == providerKey(s.Provider) &&
+		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == key &&
 			sameNative
 		// One carrying work goes on with its provider whatever was saved to
 		// it since, and one an earlier Node started names it as that Node
 		// did. A different conversation cannot take the work it carries.
-		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider)) && sameNative
+		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(key) && sameNative
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
-		case carries && !sameRun && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider)) && sameNative:
+		case carries && !sameRun && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
 			// Only its model differs: Claude Code switches a running
 			// session's model when asked, and goes on with the work it
 			// carries.
@@ -342,7 +346,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		stale.close()
 	}
 
-	env, err := providerEnv(os.Environ(), s.Provider)
+	env, err := processEnv(os.Environ(), s.Provider, window)
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
 	}
@@ -386,7 +390,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	if err == nil {
 		p.mu.Lock()
 		p.mode = mode(s)
-		p.model, p.effort, p.provider = s.Model, s.Effort, providerKey(s.Provider)
+		p.model, p.effort, p.provider = s.Model, s.Effort, key
 		p.native = s.Native
 		p.installed = installed
 		p.session = s.ID

@@ -39,6 +39,7 @@ const (
 	capCompact        = "compact"
 	capCompactGuide   = "compactInstructions"
 	capUsage          = "usage"
+	capContextWindows = "context-windows"
 	capLinewise       = "usage-linewise"
 	capTitles         = "titles"
 	capReattach       = "reattach"
@@ -176,6 +177,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 	case "discoverModels":
 		if d, ok := a.(app.ModelDiscoverer); ok {
 			return &apppb.PluginEmpty{}, d.DiscoverModels(ctx)
+		}
+	case capContextWindows:
+		if w, ok := a.(app.ContextWindowResolver); ok {
+			var in apppb.PluginContextWindows
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			windows, err := w.ContextWindows(ctx, in.GetEntries())
+			return &apppb.PluginContextWindows{Windows: windows}, err
 		}
 	case "models":
 		if c, ok := a.(app.ModelCataloger); ok {
@@ -484,6 +494,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(usage, capUsage)
 	_, linewise := a.(app.Linewise)
 	has(linewise, capLinewise)
+	_, windows := a.(app.ContextWindowResolver)
+	has(windows, capContextWindows)
 	_, titles := a.(app.Titled)
 	has(titles, capTitles)
 	_, reattach := a.(app.Reattacher)

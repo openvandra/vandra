@@ -1,0 +1,69 @@
+package claude
+
+import (
+	"encoding/json"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+func TestSessionContextWindows(t *testing.T) {
+	for _, tc := range []struct {
+		model               string
+		provider, cli, want int64
+	}{
+		{"opus", 0, 0, 200_000},
+		{"opus[1m]", 0, 0, 1_000_000},
+		{"sonnet", 0, 0, 200_000},
+		{"claude-sonnet-4-5-20250929", 0, 0, 200_000},
+		{"claude-opus-5-5", 0, 0, 1_000_000},
+		{"unknown", 0, 0, 0},
+		{"unknown[1m]", 0, 0, 0},
+		{"opus[1m]", 0, 128_000, 128_000},
+		{"opus", 64_000, 128_000, 64_000},
+		{"unknown", 32_000, 0, 32_000},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			a := new(Agent)
+			p := &app.Provider{ID: "p", ContextWindow: tc.provider}
+			var f frame
+			if err := json.Unmarshal([]byte(`{"type":"result","subtype":"success","modelUsage":{"main":{"contextWindow":`+strconv.FormatInt(tc.cli, 10)+`},"background":{"contextWindow":42}}}`), &f); err != nil {
+				t.Fatal(err)
+			}
+			frames := make(chan frame, 2)
+			frames <- frame{Type: "assistant", UUID: "message", Message: json.RawMessage(`{"id":"reply","model":"main"}`)}
+			frames <- f
+			turn := newTurn(t.Context(), new(process), &recorder{h: new(harness)}, "", "")
+			if err := a.follow(turn, app.SessionRef{Provider: p, Model: tc.model}, frames); err != nil {
+				t.Fatal(err)
+			}
+			got, err := a.ContextWindows(t.Context(), []*apppb.PluginContextWindow{windowEntry(p, tc.model)})
+			if err != nil || len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("windows %v, %v; want %d", got, err, tc.want)
+			}
+			env, err := processEnv(nil, p, got[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == 0 && len(env) != 0 || tc.want != 0 && !slices.Contains(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW="+strconv.FormatInt(tc.want, 10)) {
+				t.Fatalf("compaction environment %v", env)
+			}
+		})
+	}
+}
+
+func TestWindowFromResolvedModel(t *testing.T) {
+	a := new(Agent)
+	entries := []*apppb.PluginContextWindow{
+		{Model: "opus[1m]", ReportedModel: "claude-opus-4-5-20251101", CatalogWindow: 200_000},
+		{Model: "opus", ReportedModel: "claude-opus-5-5", CatalogWindow: 1_000_000},
+		{Model: "opus", ReportedWindow: 128_000, CatalogWindow: 1_000_000},
+	}
+	got, err := a.ContextWindows(t.Context(), entries)
+	if err != nil || !slices.Equal(got, []int64{1_000_000, 1_000_000, 128_000}) {
+		t.Fatalf("windows %v, %v", got, err)
+	}
+}

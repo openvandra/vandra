@@ -4476,6 +4476,144 @@ func (x *PluginTerminalTitle) GetTitle() string {
 	return ""
 }
 
+// The Node asks once per list, in session order. The agent returns the
+// effective window for each entry in the same order, zero if unknown.
+type PluginContextWindows struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*PluginContextWindow `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Windows       []int64                `protobuf:"varint,2,rep,packed,name=windows,proto3" json:"windows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginContextWindows) Reset() {
+	*x = PluginContextWindows{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginContextWindows) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginContextWindows) ProtoMessage() {}
+
+func (x *PluginContextWindows) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginContextWindows.ProtoReflect.Descriptor instead.
+func (*PluginContextWindows) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *PluginContextWindows) GetEntries() []*PluginContextWindow {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *PluginContextWindows) GetWindows() []int64 {
+	if x != nil {
+		return x.Windows
+	}
+	return nil
+}
+
+type PluginContextWindow struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Provider       string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model          string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	ReportedModel  string                 `protobuf:"bytes,3,opt,name=reported_model,json=reportedModel,proto3" json:"reported_model,omitempty"`
+	ProviderWindow int64                  `protobuf:"varint,4,opt,name=provider_window,json=providerWindow,proto3" json:"provider_window,omitempty"`
+	ReportedWindow int64                  `protobuf:"varint,5,opt,name=reported_window,json=reportedWindow,proto3" json:"reported_window,omitempty"`
+	CatalogWindow  int64                  `protobuf:"varint,6,opt,name=catalog_window,json=catalogWindow,proto3" json:"catalog_window,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PluginContextWindow) Reset() {
+	*x = PluginContextWindow{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginContextWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginContextWindow) ProtoMessage() {}
+
+func (x *PluginContextWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginContextWindow.ProtoReflect.Descriptor instead.
+func (*PluginContextWindow) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *PluginContextWindow) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *PluginContextWindow) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *PluginContextWindow) GetReportedModel() string {
+	if x != nil {
+		return x.ReportedModel
+	}
+	return ""
+}
+
+func (x *PluginContextWindow) GetProviderWindow() int64 {
+	if x != nil {
+		return x.ProviderWindow
+	}
+	return 0
+}
+
+func (x *PluginContextWindow) GetReportedWindow() int64 {
+	if x != nil {
+		return x.ReportedWindow
+	}
+	return 0
+}
+
+func (x *PluginContextWindow) GetCatalogWindow() int64 {
+	if x != nil {
+		return x.CatalogWindow
+	}
+	return 0
+}
+
 var File_vandra_app_v1_agent_plugin_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
@@ -4786,7 +4924,17 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\fconversation\x18\x02 \x01(\tR\fconversation\"O\n" +
 	"\x13PluginTerminalTitle\x12\"\n" +
 	"\fconversation\x18\x01 \x01(\tR\fconversation\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05titleB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x05title\x18\x02 \x01(\tR\x05title\"n\n" +
+	"\x14PluginContextWindows\x12<\n" +
+	"\aentries\x18\x01 \x03(\v2\".vandra.app.v1.PluginContextWindowR\aentries\x12\x18\n" +
+	"\awindows\x18\x02 \x03(\x03R\awindows\"\xe7\x01\n" +
+	"\x13PluginContextWindow\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\x12%\n" +
+	"\x0ereported_model\x18\x03 \x01(\tR\rreportedModel\x12'\n" +
+	"\x0fprovider_window\x18\x04 \x01(\x03R\x0eproviderWindow\x12'\n" +
+	"\x0freported_window\x18\x05 \x01(\x03R\x0ereportedWindow\x12%\n" +
+	"\x0ecatalog_window\x18\x06 \x01(\x03R\rcatalogWindowB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_agent_plugin_proto_rawDescOnce sync.Once
@@ -4800,7 +4948,7 @@ func file_vandra_app_v1_agent_plugin_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_agent_plugin_proto_rawDescData
 }
 
-var file_vandra_app_v1_agent_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 72)
+var file_vandra_app_v1_agent_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 74)
 var file_vandra_app_v1_agent_plugin_proto_goTypes = []any{
 	(*PluginInitialize)(nil),           // 0: vandra.app.v1.PluginInitialize
 	(*PluginInfo)(nil),                 // 1: vandra.app.v1.PluginInfo
@@ -4874,26 +5022,28 @@ var file_vandra_app_v1_agent_plugin_proto_goTypes = []any{
 	(*PluginSignInResult)(nil),         // 69: vandra.app.v1.PluginSignInResult
 	(*PluginTerminalTitleRequest)(nil), // 70: vandra.app.v1.PluginTerminalTitleRequest
 	(*PluginTerminalTitle)(nil),        // 71: vandra.app.v1.PluginTerminalTitle
-	(*PermissionLevel)(nil),            // 72: vandra.app.v1.PermissionLevel
-	(ProviderKind)(0),                  // 73: vandra.app.v1.ProviderKind
-	(*Item)(nil),                       // 74: vandra.app.v1.Item
-	(*Model)(nil),                      // 75: vandra.app.v1.Model
-	(*AgentOwnProvider)(nil),           // 76: vandra.app.v1.AgentOwnProvider
-	(*Command)(nil),                    // 77: vandra.app.v1.Command
-	(*AgentAccount)(nil),               // 78: vandra.app.v1.AgentAccount
-	(*AgentRestrictions)(nil),          // 79: vandra.app.v1.AgentRestrictions
-	(*Request)(nil),                    // 80: vandra.app.v1.Request
-	(*QuestionAnswer)(nil),             // 81: vandra.app.v1.QuestionAnswer
-	(*LimitWindow)(nil),                // 82: vandra.app.v1.LimitWindow
-	(SubagentState)(0),                 // 83: vandra.app.v1.SubagentState
-	(*BridgeTurn)(nil),                 // 84: vandra.app.v1.BridgeTurn
-	(*BridgeEvent)(nil),                // 85: vandra.app.v1.BridgeEvent
+	(*PluginContextWindows)(nil),       // 72: vandra.app.v1.PluginContextWindows
+	(*PluginContextWindow)(nil),        // 73: vandra.app.v1.PluginContextWindow
+	(*PermissionLevel)(nil),            // 74: vandra.app.v1.PermissionLevel
+	(ProviderKind)(0),                  // 75: vandra.app.v1.ProviderKind
+	(*Item)(nil),                       // 76: vandra.app.v1.Item
+	(*Model)(nil),                      // 77: vandra.app.v1.Model
+	(*AgentOwnProvider)(nil),           // 78: vandra.app.v1.AgentOwnProvider
+	(*Command)(nil),                    // 79: vandra.app.v1.Command
+	(*AgentAccount)(nil),               // 80: vandra.app.v1.AgentAccount
+	(*AgentRestrictions)(nil),          // 81: vandra.app.v1.AgentRestrictions
+	(*Request)(nil),                    // 82: vandra.app.v1.Request
+	(*QuestionAnswer)(nil),             // 83: vandra.app.v1.QuestionAnswer
+	(*LimitWindow)(nil),                // 84: vandra.app.v1.LimitWindow
+	(SubagentState)(0),                 // 85: vandra.app.v1.SubagentState
+	(*BridgeTurn)(nil),                 // 86: vandra.app.v1.BridgeTurn
+	(*BridgeEvent)(nil),                // 87: vandra.app.v1.BridgeEvent
 }
 var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
-	72, // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
+	74, // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
 	4,  // 1: vandra.app.v1.PluginSessionRef.provider:type_name -> vandra.app.v1.PluginProvider
 	5,  // 2: vandra.app.v1.PluginSessionRef.tools:type_name -> vandra.app.v1.PluginTool
-	73, // 3: vandra.app.v1.PluginProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	75, // 3: vandra.app.v1.PluginProvider.kind:type_name -> vandra.app.v1.ProviderKind
 	6,  // 4: vandra.app.v1.PluginPrompt.files:type_name -> vandra.app.v1.PluginFile
 	3,  // 5: vandra.app.v1.PluginTurn.session:type_name -> vandra.app.v1.PluginSessionRef
 	7,  // 6: vandra.app.v1.PluginTurn.prompt:type_name -> vandra.app.v1.PluginPrompt
@@ -4904,43 +5054,44 @@ var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
 	12, // 11: vandra.app.v1.PluginStream.range:type_name -> vandra.app.v1.PluginRange
 	14, // 12: vandra.app.v1.PluginStream.meter:type_name -> vandra.app.v1.PluginMeterState
 	20, // 13: vandra.app.v1.PluginLinesRead.lines:type_name -> vandra.app.v1.PluginLineRead
-	74, // 14: vandra.app.v1.PluginLineRead.items:type_name -> vandra.app.v1.Item
+	76, // 14: vandra.app.v1.PluginLineRead.items:type_name -> vandra.app.v1.Item
 	32, // 15: vandra.app.v1.PluginLineRead.usage:type_name -> vandra.app.v1.PluginUsage
 	22, // 16: vandra.app.v1.PluginHistory.sessions:type_name -> vandra.app.v1.PluginPast
-	75, // 17: vandra.app.v1.PluginModels.models:type_name -> vandra.app.v1.Model
-	76, // 18: vandra.app.v1.PluginModels.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
-	77, // 19: vandra.app.v1.PluginCommands.commands:type_name -> vandra.app.v1.Command
-	78, // 20: vandra.app.v1.PluginAccount.account:type_name -> vandra.app.v1.AgentAccount
-	79, // 21: vandra.app.v1.PluginAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	77, // 17: vandra.app.v1.PluginModels.models:type_name -> vandra.app.v1.Model
+	78, // 18: vandra.app.v1.PluginModels.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
+	79, // 19: vandra.app.v1.PluginCommands.commands:type_name -> vandra.app.v1.Command
+	80, // 20: vandra.app.v1.PluginAccount.account:type_name -> vandra.app.v1.AgentAccount
+	81, // 21: vandra.app.v1.PluginAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	3,  // 22: vandra.app.v1.PluginSteer.session:type_name -> vandra.app.v1.PluginSessionRef
 	7,  // 23: vandra.app.v1.PluginSteer.prompt:type_name -> vandra.app.v1.PluginPrompt
 	3,  // 24: vandra.app.v1.PluginCompact.session:type_name -> vandra.app.v1.PluginSessionRef
 	29, // 25: vandra.app.v1.PluginLedger.files:type_name -> vandra.app.v1.PluginLedgerFile
 	31, // 26: vandra.app.v1.PluginUsage.tokens:type_name -> vandra.app.v1.PluginTokens
-	74, // 27: vandra.app.v1.PluginLive.item:type_name -> vandra.app.v1.Item
-	80, // 28: vandra.app.v1.PluginAsk.request:type_name -> vandra.app.v1.Request
-	81, // 29: vandra.app.v1.PluginAnswer.answers:type_name -> vandra.app.v1.QuestionAnswer
-	77, // 30: vandra.app.v1.PluginOutCommands.commands:type_name -> vandra.app.v1.Command
-	78, // 31: vandra.app.v1.PluginOutAccount.account:type_name -> vandra.app.v1.AgentAccount
-	79, // 32: vandra.app.v1.PluginOutAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
-	82, // 33: vandra.app.v1.PluginLimits.windows:type_name -> vandra.app.v1.LimitWindow
+	76, // 27: vandra.app.v1.PluginLive.item:type_name -> vandra.app.v1.Item
+	82, // 28: vandra.app.v1.PluginAsk.request:type_name -> vandra.app.v1.Request
+	83, // 29: vandra.app.v1.PluginAnswer.answers:type_name -> vandra.app.v1.QuestionAnswer
+	79, // 30: vandra.app.v1.PluginOutCommands.commands:type_name -> vandra.app.v1.Command
+	80, // 31: vandra.app.v1.PluginOutAccount.account:type_name -> vandra.app.v1.AgentAccount
+	81, // 32: vandra.app.v1.PluginOutAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	84, // 33: vandra.app.v1.PluginLimits.windows:type_name -> vandra.app.v1.LimitWindow
 	3,  // 34: vandra.app.v1.PluginReattach.session:type_name -> vandra.app.v1.PluginSessionRef
 	3,  // 35: vandra.app.v1.PluginSubagentRequest.session:type_name -> vandra.app.v1.PluginSessionRef
-	74, // 36: vandra.app.v1.PluginSubagentResult.items:type_name -> vandra.app.v1.Item
-	83, // 37: vandra.app.v1.PluginSubagentResult.state:type_name -> vandra.app.v1.SubagentState
+	76, // 36: vandra.app.v1.PluginSubagentResult.items:type_name -> vandra.app.v1.Item
+	85, // 37: vandra.app.v1.PluginSubagentResult.state:type_name -> vandra.app.v1.SubagentState
 	4,  // 38: vandra.app.v1.PluginServe.provider:type_name -> vandra.app.v1.PluginProvider
-	84, // 39: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
-	85, // 40: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
+	86, // 39: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
+	87, // 40: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
 	53, // 41: vandra.app.v1.PluginOutside.sessions:type_name -> vandra.app.v1.PluginOutsideSession
 	3,  // 42: vandra.app.v1.PluginCommandOutputRequest.session:type_name -> vandra.app.v1.PluginSessionRef
 	56, // 43: vandra.app.v1.PluginLiveSessions.sessions:type_name -> vandra.app.v1.PluginLiveSession
 	60, // 44: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
 	3,  // 45: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
-	46, // [46:46] is the sub-list for method output_type
-	46, // [46:46] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	73, // 46: vandra.app.v1.PluginContextWindows.entries:type_name -> vandra.app.v1.PluginContextWindow
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_agent_plugin_proto_init() }
@@ -4961,7 +5112,7 @@ func file_vandra_app_v1_agent_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_agent_plugin_proto_rawDesc), len(file_vandra_app_v1_agent_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   72,
+			NumMessages:   74,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
