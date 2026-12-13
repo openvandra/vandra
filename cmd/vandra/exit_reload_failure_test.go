@@ -14,7 +14,7 @@ func TestExitReloadFailureDropsPreviousProviders(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix fixture permissions")
 	}
-	dir := t.TempDir()
+	dir := privateExitDir(t)
 	key := filepath.Join(dir, "key")
 	if err := os.WriteFile(key, []byte("synthetic-key"), 0600); err != nil {
 		t.Fatal(err)
