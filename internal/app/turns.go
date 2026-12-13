@@ -19,6 +19,10 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
+	// Guarded by App.mu. Finish restoring rejected steering before dispatch.
+	steeringDone       chan struct{}
+	steeringCancel     context.CancelFunc
+	steeringClosed     bool
 	routeVia           atomic.Pointer[apppb.TurnVia]
 	routeMu            sync.Mutex
 	routed             bool
@@ -141,7 +145,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				t.cancel(nil)
 				return nil
 			}
-			return a.takeSteering(ctx, tx, id, t)
+			return a.takeSteering(tx, id, t)
 		case q != nil && held != nil && useOf(q) != apppb.AgentUse_AGENT_USE_PERSON && onOwnAccount(s) && a.gens.unreported(held.generation):
 			// A person's own turn is allowed on every account; any other
 			// may not be, so it starts once the account has first said
@@ -373,6 +377,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	if err == nil {
 		err = a.runRecovering(id, t)
 	}
+	a.finishSteering(t)
 	if detached(ctx, t, err) {
 		// The agent carries on; the next Node follows the turn.
 		a.mu.Lock()

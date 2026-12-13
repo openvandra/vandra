@@ -168,3 +168,30 @@ func TestWokenCompactOrder(t *testing.T) {
 		})
 	}
 }
+
+type refusingCompactSteer struct{ *compactGate }
+
+func (g refusingCompactSteer) Steer(ctx context.Context, _ SessionRef, _ Prompt) error {
+	g.started <- "steering"
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRestoreSteerBeforeLaterNormalCompact(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return refusingCompactSteer{&compactGate{gate: g}} })
+	create(f)
+	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+	f.must("session.send", send("first"))
+	f.started("first")
+	f.must("session.send", send("a"))
+	f.must("session.send", send("b"))
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Run: true, Id: f.queue(sid)[1].Id})
+	f.started("steering")
+	f.must("session.compact", compactNow())
+	f.agent.release <- nil
+	for _, text := range []string{"a", "b", "compact"} {
+		f.started(text)
+		f.agent.release <- nil
+	}
+	f.waitIdle(sid)
+}
