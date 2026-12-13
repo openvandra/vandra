@@ -28,6 +28,9 @@ func (e *exitEngines) BridgeLimits(agent string, p *bridge.Provider) func(contex
 		}
 		id = p.ID
 	}
+	e.mu.Lock()
+	source := e.providerSources[id]
+	e.mu.Unlock()
 	return func(_ context.Context, windows []*apppb.LimitWindow) error {
 		if len(windows) == 0 || len(windows) > app.MaxLimitWindows {
 			return nil
@@ -46,6 +49,9 @@ func (e *exitEngines) BridgeLimits(agent string, p *bridge.Provider) func(contex
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
+		if p != nil && (source == "" || e.providerSources[id] != source) {
+			return nil
+		}
 		var previous *apppb.ProviderLimits
 		rows, err := e.database.Plans([]string{id})
 		if err != nil {

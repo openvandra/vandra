@@ -2,12 +2,14 @@ package main
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
@@ -131,4 +133,55 @@ func TestHostedExitUsesLatestObservationPerWindow(t *testing.T) {
 	if rows = e.Plans(t.Context(), []string{id}); rows[0].Windows[1].ObservedAtMs != 10 {
 		t.Fatalf("retained host observation: %v", rows)
 	}
+}
+
+func TestExitAccountPlanTracksKeyAndRemoval(t *testing.T) {
+	dir := t.TempDir()
+	db, err := exit.OpenDatabase(filepath.Join(dir, "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db}
+	p := bridge.Provider{ID: "aaaaaaaaaaaaaaaaaaaaaaaaaa", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, SecretFile: filepath.Join(dir, "key")}
+	entries := []exitProvider{{Agent: "claude", Provider: p}}
+	replace := func(key string) {
+		t.Helper()
+		if err := os.WriteFile(p.SecretFile, []byte(key), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.replaceProviders(entries); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want int) {
+		t.Helper()
+		rows, err := db.Plans([]string{p.ID})
+		if err != nil || len(rows) != want {
+			t.Fatalf("plans %v, want %d: %v", rows, want, err)
+		}
+	}
+	replace("synthetic-a")
+	report := e.BridgeLimits("claude", &p)
+	windows := []*apppb.LimitWindow{{Id: "five_hour", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, Label: "5h"}}
+	if err := report(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	e = &exitEngines{database: db}
+	replace("synthetic-a")
+	check(1)
+	late := e.BridgeLimits("claude", &p)
+	replace("synthetic-b")
+	if err := late(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if err := e.BridgeLimits("claude", &p)(t.Context(), windows); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if err := e.replaceProviders(nil); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
 }

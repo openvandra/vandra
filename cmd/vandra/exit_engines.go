@@ -35,14 +35,15 @@ type exitProvider struct {
 	Provider bridge.Provider
 }
 type exitEngines struct {
-	plugins    map[string]*agentplugin.Plugin
-	providers  []exitProvider
-	mu         sync.Mutex
-	models     map[string][]*apppb.Model
-	states     map[string]exitAgentStatus
-	nodeHosted bool
-	policy     map[string]exit.LendingPolicy
-	database   *exit.Database
+	plugins         map[string]*agentplugin.Plugin
+	providers       []exitProvider
+	providerSources map[string]string
+	mu              sync.Mutex
+	models          map[string][]*apppb.Model
+	states          map[string]exitAgentStatus
+	nodeHosted      bool
+	policy          map[string]exit.LendingPolicy
+	database        *exit.Database
 	// windows are the context windows of the models its agents answered.
 	windows exit.Windows
 	// answers are the answers given, kept as a requester's link drops.
@@ -98,6 +99,10 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 	}
 	e.database, err = exit.OpenDatabase(filepath.Join(dir, "exit.db"))
 	if err != nil {
+		e.close()
+		return nil, err
+	}
+	if err = e.replaceProviders(e.providers); err != nil {
 		e.close()
 		return nil, err
 	}
@@ -253,10 +258,7 @@ func (e *exitEngines) reload(file string) (err error) {
 			return errors.New("exit provider dialect unavailable")
 		}
 	}
-	e.mu.Lock()
-	e.providers = entries
-	e.mu.Unlock()
-	return nil
+	return e.replaceProviders(entries)
 }
 
 func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {

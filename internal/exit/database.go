@@ -31,7 +31,7 @@ CREATE TABLE plan_limits (provider TEXT PRIMARY KEY, windows BLOB NOT NULL);
 PRAGMA user_version = 1;
 `
 
-// OpenDatabase creates version 1 or opens it unchanged. Unknown versions are
+// OpenDatabase creates or opens version 1. Unknown versions are
 // refused without deleting any data. Commits wait for durable WAL writes.
 func OpenDatabase(path string) (*Database, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
@@ -65,6 +65,10 @@ func OpenDatabase(path string) (*Database, error) {
 		err = fmt.Errorf("unsupported Exit database version %d", version)
 	}
 	if err != nil {
+		_ = tx.Rollback()
+		return fail(err)
+	}
+	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS plan_sources (provider TEXT PRIMARY KEY, source TEXT NOT NULL)`); err != nil {
 		_ = tx.Rollback()
 		return fail(err)
 	}
