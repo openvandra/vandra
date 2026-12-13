@@ -147,8 +147,6 @@ message Session {
   repeated WatchView watches = 51;
   // Context readings at or before this compaction are stale.
   int64 compacted_ms = 52;
-  // Cancellation leaves the queue paused until a message starts.
-  bool queue_paused = 53;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -302,6 +300,9 @@ message QueueIndex {
   repeated QueuedMessage steering = 5;
   // Recent authoritative outcomes survive queue removal and steering.
   repeated SentMessage sent = 6;
+  // Cancellation pauses waiting entries until the queue empties or a
+  // non-compaction turn completes successfully.
+  bool paused = 7;
 }
 
 message SentMessage {
@@ -347,6 +348,8 @@ message QueuedMessage {
   TokenSender via_token = 12;
   // Set when selected as Starting, until recorded on the turn.
   StartReason start_reason = 13;
+  // Snapshot taken when selecting a compaction, before handover.
+  bool keep_queue_paused = 14;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -4195,7 +4198,7 @@ enum StartReason {
   START_REASON_RUN = 3;
   // Cancellation started the head compaction and left the rest paused.
   START_REASON_CANCEL_COMPACT = 4;
-  // An idle request started a queued compaction, keeping the queue paused.
+  // An idle request started a queued compaction.
   START_REASON_IDLE_COMPACT = 5;
   // The agent began a turn on its own.
   START_REASON_WOKEN = 6;

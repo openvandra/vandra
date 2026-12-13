@@ -79,11 +79,16 @@ func checkDifferentHead(t *testing.T, queued bool) {
 	if f.turn(2).CompactQueueId != id {
 		t.Fatal("original head was replaced")
 	}
-	f.agent.release <- nil
-	f.waitIdle(sid)
 	if q := f.queue(sid); queueKinds(q) != "between,<compact>" || q[1].GetCommand().GetCompact().GetInstructions() != "different" {
 		t.Fatalf("queue %v", q)
 	}
+	f.agent.release <- nil
+	f.started("between")
+	f.agent.release <- nil
+	f.started("different")
+	f.started("compact")
+	f.agent.release <- nil
+	f.waitIdle(sid)
 }
 
 func TestCancelAndRunShareOneCompactionWithManualRequest(t *testing.T) {

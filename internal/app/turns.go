@@ -232,7 +232,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
 			if compact {
 				start.record.CompactQueueId = q.GetId()
-				start.record.KeepQueuePaused = keepQueuePaused(s, q)
+				start.record.KeepQueuePaused = q.GetKeepQueuePaused()
 				data, ok, err := tx.Get(usage, pastID(s.GetAgent(), s.GetNative()))
 				if err != nil {
 					return err
@@ -465,16 +465,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			return err
 		}
 		// Cancellation may commit after the agent returned success.
-		if ctx.Err() == nil && !a.stopPending(id) {
-			switch {
-			case cancelling && (status == apppb.TurnStatus_TURN_STATUS_COMPLETED || status == apppb.TurnStatus_TURN_STATUS_CANCELLED):
-				if err := a.advance(tx, s, apppb.StartReason_START_REASON_CANCEL_COMPACT); err != nil {
-					return err
-				}
-			case !paused && status == apppb.TurnStatus_TURN_STATUS_COMPLETED:
-				if err := a.advance(tx, s, apppb.StartReason_START_REASON_QUEUE); err != nil {
-					return err
-				}
+		completed := status == apppb.TurnStatus_TURN_STATUS_COMPLETED
+		if cancelling || completed && !paused {
+			advance := !paused && ctx.Err() == nil && (completed || status == apppb.TurnStatus_TURN_STATUS_CANCELLED)
+			if err := a.finishQueue(tx, s, cancelling, advance); err != nil {
+				return err
 			}
 		}
 		if err := a.turnEnded(tx, s, t.record); err != nil {

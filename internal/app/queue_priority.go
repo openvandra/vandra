@@ -33,16 +33,29 @@ func (a *App) startEntry(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessa
 	if err := q.start(m); err != nil {
 		return err
 	}
-	a.started(s, m)
+	a.started(s)
 	return nil
 }
 
-// Only ordinary completion drains the queue. An idle or cancelled session
-// may take just its head compaction, in the same transaction.
-func (a *App) advance(tx state.Tx, s *apppb.Session, reason apppb.StartReason) error {
+// finishQueue updates the pause even when shutdown prevents a new turn.
+// A paused compaction never reaches the normal completion path here.
+func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool) error {
 	q, err := loadQueue(tx, s.GetId())
-	if err != nil {
+	if err != nil || len(q.index.Order) == 0 {
 		return err
+	}
+	if q.index.Paused != cancelled {
+		q.index.Paused = cancelled
+		if err := q.save(); err != nil {
+			return err
+		}
+	}
+	if !advance || a.stopPending(s.GetId()) {
+		return nil
+	}
+	reason := apppb.StartReason_START_REASON_QUEUE
+	if cancelled {
+		reason = apppb.StartReason_START_REASON_CANCEL_COMPACT
 	}
 	return a.advanceQueue(q, s, reason)
 }
@@ -56,14 +69,6 @@ func (a *App) advanceQueue(q *sessionQueue, s *apppb.Session, reason apppb.Start
 		return nil
 	}
 	return a.startEntry(q, s, head, reason)
-}
-
-func keepQueuePaused(s *apppb.Session, entry *apppb.QueuedMessage) bool {
-	if entry.GetCommand().GetCompact() == nil {
-		return false
-	}
-	r := entry.GetStartReason()
-	return s.GetQueuePaused() || r == apppb.StartReason_START_REASON_CANCEL_COMPACT || r == apppb.StartReason_START_REASON_IDLE_COMPACT
 }
 
 // A steer can bypass the queue entirely, including while the agent is

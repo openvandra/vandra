@@ -44,26 +44,114 @@ func TestDirectCompactionsKeepCancellationPauseUntilMessageRuns(t *testing.T) {
 	f.waitIdle(sid)
 }
 
-func TestRunningCompactionKeepsCancellationPauseAcrossRestart(t *testing.T) {
-	f := newFixtureWith(t, func(g *gate) Agent { return resumableCompact{g} })
-	create(f)
-	setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
-	f.must("session.send", send("first"))
-	f.started("first")
-	f.must("session.send", send("waiting"))
-	f.must("session.compact", compactNow())
-	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
-	f.waitIdle(sid)
-	f.stop()
-	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].Id, Run: true})
-	f.restart()
-	f.started("compact")
-	f.stopWith(ErrDetached)
-	f.restart()
-	f.started("summary-turn")
-	f.agent.release <- nil
-	f.waitIdle(sid)
-	if got := queueKinds(f.queue(sid)); got != "waiting" || f.lastTurn(sid) != "TURN_STATUS_COMPLETED" || f.session(sid).Turns != 2 {
-		t.Fatalf("queue %q after restart: %v", got, f.session(sid))
+func TestPausedCompactionAcrossRestart(t *testing.T) {
+	for _, reason := range []apppb.StartReason{
+		apppb.StartReason_START_REASON_CANCEL_COMPACT,
+		apppb.StartReason_START_REASON_IDLE_COMPACT,
+		apppb.StartReason_START_REASON_RUN,
+		apppb.StartReason_START_REASON_DIRECT,
+	} {
+		for _, result := range []string{"success", "failure", "cancel"} {
+			t.Run(reason.String()+"/"+result, func(t *testing.T) {
+				f := newFixtureWith(t, func(g *gate) Agent { return resumableCompact{g} })
+				create(f)
+				setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
+				f.stop()
+				f.must("session.send", send("first"))
+				if reason == apppb.StartReason_START_REASON_CANCEL_COMPACT {
+					f.must("session.compact", compactNow())
+				}
+				f.must("session.send", send("waiting"))
+				if reason == apppb.StartReason_START_REASON_RUN || reason == apppb.StartReason_START_REASON_IDLE_COMPACT {
+					f.must("session.compact", compactNow())
+				}
+				f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+				switch reason {
+				case apppb.StartReason_START_REASON_RUN:
+					f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].Id, Run: true})
+				case apppb.StartReason_START_REASON_IDLE_COMPACT, apppb.StartReason_START_REASON_DIRECT:
+					f.must("session.compact", compactNow())
+				}
+				if m := f.starting(sid); m.GetStartReason() != reason || !m.GetKeepQueuePaused() {
+					t.Fatalf("selected %v", m)
+				}
+				f.restart()
+				f.started("compact")
+				f.stopWith(ErrDetached)
+				f.restart()
+				f.started("summary-turn")
+				if r := f.turnRecord(sid); r.StartReason != reason || !r.KeepQueuePaused {
+					t.Fatalf("reattached %v", r)
+				}
+				want := apppb.TurnStatus_TURN_STATUS_COMPLETED
+				waiting := "waiting"
+				switch result {
+				case "failure":
+					f.agent.release <- errors.New("429 rate limit")
+					want = apppb.TurnStatus_TURN_STATUS_FAILED
+				case "cancel":
+					// A paused compaction must not chain into a second head.
+					f.must("session.compact", compactNow())
+					q := f.queue(sid)
+					f.must("queue.reorder", &apppb.ReorderQueue{SessionId: sid, Ids: []int64{q[1].Id, q[0].Id}})
+					waiting = "<compact>,waiting"
+					f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+					want = apppb.TurnStatus_TURN_STATUS_CANCELLED
+				default:
+					f.agent.release <- nil
+				}
+				f.waitIdle(sid)
+				if got := queueKinds(f.queue(sid)); got != waiting || f.session(sid).GetLastTurn().GetStatus() != want || f.session(sid).Retry != nil {
+					t.Fatalf("queue %q after restart: %v", got, f.session(sid))
+				}
+				f.stop()
+				f.must("session.compact", compactNow())
+				if !f.starting(sid).GetKeepQueuePaused() {
+					t.Fatal("next compaction lost the pause")
+				}
+			})
+		}
+	}
+}
+
+func TestCancellationPauseClearsOnlyOnDrainOrMessageSuccess(t *testing.T) {
+	for _, action := range []string{"empty", "remove", "success", "failure"} {
+		t.Run(action, func(t *testing.T) {
+			f, g := newCompactFixture(t)
+			f.must("session.send", send("first"))
+			f.started("first")
+			if action != "empty" {
+				f.must("session.send", send("waiting"))
+			}
+			f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+			f.waitIdle(sid)
+			switch action {
+			case "remove":
+				f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].Id})
+			case "success", "failure":
+				f.must("session.send", send("resume"))
+				f.started("resume")
+				if action == "failure" {
+					g.release <- errors.New("failed")
+				} else {
+					g.release <- nil
+					f.started("waiting")
+					g.release <- nil
+				}
+				f.waitIdle(sid)
+			}
+			f.must("session.compact", compactNow())
+			f.started("compact")
+			f.must("session.send", send("new"))
+			g.release <- nil
+			if action != "failure" {
+				f.started("new")
+				g.release <- nil
+			}
+			f.waitIdle(sid)
+			if action == "failure" && queueKinds(f.queue(sid)) != "waiting,new" {
+				t.Fatalf("queue %v", f.queue(sid))
+			}
+		})
 	}
 }

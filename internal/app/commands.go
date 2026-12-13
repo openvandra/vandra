@@ -587,37 +587,28 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 	if err != nil {
 		return err
 	}
-	// A compaction can replace LastTurn without resuming the queue.
-	s.QueuePaused = true
 	if s.GetRetry() != nil {
 		if err := a.dropRetry(tx, s); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
+		if err := a.finishQueue(tx, s, true, false); err != nil {
+			return err
+		}
 		return saveSession(tx, s)
 	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING {
 		return &state.Rejection{Code: "not_running", Message: "no turn to cancel"}
 	}
-	if err := a.endTurn(tx, s); err != nil {
+	if err := a.endTurn(tx, s, true); err != nil {
 		return err
-	}
-	if s.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
-		if err := unsteerAll(tx, s.GetId()); err != nil {
-			return err
-		}
-		if !a.stopPending(s.GetId()) {
-			if err := a.advance(tx, s, apppb.StartReason_START_REASON_CANCEL_COMPACT); err != nil {
-				return err
-			}
-		}
 	}
 	return saveSession(tx, s)
 }
 
 // endTurn ends s's running turn: one not yet handed to the agent at once,
 // one it runs as the agent stops. The caller saves s.
-func (a *App) endTurn(tx state.Tx, s *apppb.Session) error {
+func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return err
@@ -635,6 +626,12 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session) error {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
+		if userCancel {
+			if err := unsteerAll(tx, s.GetId()); err != nil {
+				return err
+			}
+			return a.finishQueue(tx, s, true, !starting.GetKeepQueuePaused())
+		}
 	default:
 		s.State = apppb.SessionState_SESSION_STATE_CANCELLING
 		a.touch(s.GetId())

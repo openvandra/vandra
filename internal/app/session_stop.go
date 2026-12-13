@@ -68,7 +68,7 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
 	}
 	if s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
-		if err := a.endTurn(tx, s); err != nil {
+		if err := a.endTurn(tx, s, false); err != nil {
 			return err
 		}
 	}

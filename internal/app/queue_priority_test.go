@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,7 +113,7 @@ func TestIdleCompactionPrecedesNewWork(t *testing.T) {
 			case "head":
 				runQueued(f, token, q[0].Id)
 				reason = apppb.StartReason_START_REASON_RUN
-				want = ""
+				want = "a,b"
 			case "join":
 				code, out := f.api(loopback, token, "session.compact", `{"session":"`+sid+`"}`)
 				if code != 200 || out["state"] != "started" || out["joined"] != true || out["reusedId"] != fmt.Sprint(q[0].Id) {
@@ -124,19 +125,21 @@ func TestIdleCompactionPrecedesNewWork(t *testing.T) {
 			if r := f.turn(2); r.StartReason != reason {
 				t.Fatalf("turn %v", r)
 			}
+			if got := queueKinds(f.queue(sid)); got != want {
+				t.Fatalf("queue %q", got)
+			}
+			// Failure alone did not pause the queue.
 			g.release <- nil
-			if action == "head" {
-				f.started("a")
-				if f.turn(3).StartReason != apppb.StartReason_START_REASON_QUEUE {
+			for _, text := range strings.Split(want, ",") {
+				f.started(text)
+				if f.turnRecord(sid).StartReason != apppb.StartReason_START_REASON_QUEUE {
 					t.Fatal("missing queue reason")
 				}
 				g.release <- nil
-				f.started("b")
-				g.release <- nil
 			}
 			f.waitIdle(sid)
-			if got := queueKinds(f.queue(sid)); got != want || g.calls.Load() != 1 {
-				t.Fatalf("queue %q, calls %d", got, g.calls.Load())
+			if len(f.queue(sid)) != 0 || g.calls.Load() != 1 {
+				t.Fatalf("queue %v, calls %d", f.queue(sid), g.calls.Load())
 			}
 		})
 	}

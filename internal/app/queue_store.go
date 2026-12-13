@@ -92,7 +92,7 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 	q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_QUEUED, "")
 	if start {
 		m.StartReason = apppb.StartReason_START_REASON_DIRECT
-		q.index.Starting = m
+		q.selectStarting(m)
 		return q.save()
 	}
 	if err := q.put(m); err != nil {
@@ -115,6 +115,9 @@ func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
 func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 	q.index.Order = slices.DeleteFunc(q.index.Order, func(id int64) bool { return id == m.GetId() })
 	q.index.Bytes -= queuedBytes(m)
+	if len(q.index.Order) == 0 {
+		q.index.Paused = false
+	}
 }
 
 // remove drops queued entry m.
@@ -127,9 +130,14 @@ func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
 	return q.save()
 }
 
+func (q *sessionQueue) selectStarting(m *apppb.QueuedMessage) {
+	m.KeepQueuePaused = q.index.GetPaused() && m.GetCommand().GetCompact() != nil
+	q.index.Starting = m
+}
+
 // start makes queued entry m the starting one.
 func (q *sessionQueue) start(m *apppb.QueuedMessage) error {
-	q.index.Starting = m
+	q.selectStarting(m)
 	q.unlink(m)
 	if err := q.tx.Delete(queueCollection(q.session), turnID(m.GetId())); err != nil {
 		return err

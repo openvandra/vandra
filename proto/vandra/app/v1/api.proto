@@ -915,19 +915,19 @@ service Vandra {
       token_description:
         "Compacts the session's context. Returns state started or queued, "
         "with a one-based position when queued. joined is true when the call "
-        "joined an existing compaction. When idle, starts the first queued "
-        "compaction with matching instructions and returns its ID in reusedId. "
-        "Other entries stay paused. Compacting never resumes a queue paused "
-        "by cancellation. Run a message to resume it. Follow session.compacted for success."
+        "joined an existing compaction. A head compaction runs first. Otherwise, "
+        "when idle, starts the first queued match. reusedId identifies a reused entry. "
+        "Success advances the queue unless cancellation paused it. A pause lasts "
+        "until another kind of turn succeeds or the queue empties. Follow session.compacted for success."
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_GUEST
       level: SHARE_LEVEL_MANAGE
       description:
         "Has the session's agent compact its context, as its own compact "
-        "command does. When idle, reuses the first queued match and returns "
-        "its reusedId with state started and joined true. Compaction preserves "
-        "a cancellation pause until a message is started."
+        "command does. When idle, prioritizes a head compaction and otherwise "
+        "reuses the first queued match (started, joined, reusedId). Compaction preserves "
+        "a cancellation pause even on success or restart."
     };
   }
 
@@ -1078,7 +1078,7 @@ service Vandra {
         "started) stops at once; any other only once the user allows it when "
         "asked, so stop one only when the user asked you to. Returns its "
         "previous status. A head compaction may start immediately. Compacting "
-        "leaves queued messages paused until a message is started."
+        "leaves waiting messages paused until a non-compaction turn succeeds or the queue empties."
       token_description:
         "Cancels only the running turn. Use process_stop to end the agent process. "
         "A head compaction runs first and leaves messages paused. "
@@ -1105,7 +1105,7 @@ service Vandra {
         "from 1. Running the head compaction itself starts it when idle. "
         "alreadyStarted=true identifies a compaction already selected. "
         "Running a compaction keeps a cancelled queue paused on success or "
-        "failure. Run a message to resume the queue."
+        "failure. Complete a message turn to resume the queue."
     };
   }
 

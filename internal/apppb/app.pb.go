@@ -1636,7 +1636,7 @@ const (
 	StartReason_START_REASON_RUN StartReason = 3
 	// Cancellation started the head compaction and left the rest paused.
 	StartReason_START_REASON_CANCEL_COMPACT StartReason = 4
-	// An idle request started a queued compaction, keeping the queue paused.
+	// An idle request started a queued compaction.
 	StartReason_START_REASON_IDLE_COMPACT StartReason = 5
 	// The agent began a turn on its own.
 	StartReason_START_REASON_WOKEN StartReason = 6
@@ -1885,9 +1885,7 @@ type Session struct {
 	// Compact views of live Node-held watches, oldest first.
 	Watches []*WatchView `protobuf:"bytes,51,rep,name=watches,proto3" json:"watches,omitempty"`
 	// Context readings at or before this compaction are stale.
-	CompactedMs int64 `protobuf:"varint,52,opt,name=compacted_ms,json=compactedMs,proto3" json:"compacted_ms,omitempty"`
-	// Cancellation leaves the queue paused until a message starts.
-	QueuePaused   bool `protobuf:"varint,53,opt,name=queue_paused,json=queuePaused,proto3" json:"queue_paused,omitempty"`
+	CompactedMs   int64 `protobuf:"varint,52,opt,name=compacted_ms,json=compactedMs,proto3" json:"compacted_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2214,13 +2212,6 @@ func (x *Session) GetCompactedMs() int64 {
 		return x.CompactedMs
 	}
 	return 0
-}
-
-func (x *Session) GetQueuePaused() bool {
-	if x != nil {
-		return x.QueuePaused
-	}
-	return false
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -2874,7 +2865,10 @@ type QueueIndex struct {
 	// first in the queue.
 	Steering []*QueuedMessage `protobuf:"bytes,5,rep,name=steering,proto3" json:"steering,omitempty"`
 	// Recent authoritative outcomes survive queue removal and steering.
-	Sent          []*SentMessage `protobuf:"bytes,6,rep,name=sent,proto3" json:"sent,omitempty"`
+	Sent []*SentMessage `protobuf:"bytes,6,rep,name=sent,proto3" json:"sent,omitempty"`
+	// Cancellation pauses waiting entries until the queue empties or a
+	// non-compaction turn completes successfully.
+	Paused        bool `protobuf:"varint,7,opt,name=paused,proto3" json:"paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2949,6 +2943,13 @@ func (x *QueueIndex) GetSent() []*SentMessage {
 		return x.Sent
 	}
 	return nil
+}
+
+func (x *QueueIndex) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
 }
 
 type SentMessage struct {
@@ -3047,9 +3048,11 @@ type QueuedMessage struct {
 	// via_token is the token it was sent with, if it was.
 	ViaToken *TokenSender `protobuf:"bytes,12,opt,name=via_token,json=viaToken,proto3" json:"via_token,omitempty"`
 	// Set when selected as Starting, until recorded on the turn.
-	StartReason   StartReason `protobuf:"varint,13,opt,name=start_reason,json=startReason,proto3,enum=vandra.app.v1.StartReason" json:"start_reason,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	StartReason StartReason `protobuf:"varint,13,opt,name=start_reason,json=startReason,proto3,enum=vandra.app.v1.StartReason" json:"start_reason,omitempty"`
+	// Snapshot taken when selecting a compaction, before handover.
+	KeepQueuePaused bool `protobuf:"varint,14,opt,name=keep_queue_paused,json=keepQueuePaused,proto3" json:"keep_queue_paused,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *QueuedMessage) Reset() {
@@ -3171,6 +3174,13 @@ func (x *QueuedMessage) GetStartReason() StartReason {
 		return x.StartReason
 	}
 	return StartReason_START_REASON_UNKNOWN
+}
+
+func (x *QueuedMessage) GetKeepQueuePaused() bool {
+	if x != nil {
+		return x.KeepQueuePaused
+	}
+	return false
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -24392,7 +24402,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\xb5\v\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\x92\v\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -24443,8 +24453,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"stopped_ms\x182 \x01(\x03R\tstoppedMs\x122\n" +
 	"\awatches\x183 \x03(\v2\x18.vandra.app.v1.WatchViewR\awatches\x12!\n" +
-	"\fcompacted_ms\x184 \x01(\x03R\vcompactedMs\x12!\n" +
-	"\fqueue_paused\x185 \x01(\bR\vqueuePausedB\f\n" +
+	"\fcompacted_ms\x184 \x01(\x03R\vcompactedMsB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1cJ\x04\b,\x10-J\x04\b-\x10.\"\x99\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -24499,7 +24508,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"media_type\x18\x03 \x01(\tR\tmediaType\x12\x12\n" +
 	"\x04size\x18\x04 \x01(\x04R\x04size\x12*\n" +
 	"\x05image\x18\x05 \x01(\v2\x14.vandra.app.v1.ImageR\x05image\x12\x0e\n" +
-	"\x02at\x18\x06 \x01(\rR\x02at\"\xf0\x01\n" +
+	"\x02at\x18\x06 \x01(\rR\x02at\"\x88\x02\n" +
 	"\n" +
 	"QueueIndex\x12\x14\n" +
 	"\x05order\x18\x01 \x03(\x03R\x05order\x128\n" +
@@ -24507,7 +24516,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04last\x18\x03 \x01(\x03R\x04last\x12\x14\n" +
 	"\x05bytes\x18\x04 \x01(\x03R\x05bytes\x128\n" +
 	"\bsteering\x18\x05 \x03(\v2\x1c.vandra.app.v1.QueuedMessageR\bsteering\x12.\n" +
-	"\x04sent\x18\x06 \x03(\v2\x1a.vandra.app.v1.SentMessageR\x04sent\"\x8a\x02\n" +
+	"\x04sent\x18\x06 \x03(\v2\x1a.vandra.app.v1.SentMessageR\x04sent\x12\x16\n" +
+	"\x06paused\x18\a \x01(\bR\x06paused\"\x8a\x02\n" +
 	"\vSentMessage\x12\x17\n" +
 	"\asent_id\x18\x01 \x01(\tR\x06sentId\x126\n" +
 	"\x05state\x18\x02 \x01(\x0e2 .vandra.app.v1.SentMessage.StateR\x05state\x12\x12\n" +
@@ -24519,7 +24529,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\rSTATE_REMOVED\x10\x02\x12\x11\n" +
 	"\rSTATE_STEERED\x10\x03\x12\x11\n" +
 	"\rSTATE_STARTED\x10\x04\x12\x13\n" +
-	"\x0fSTATE_COMPACTED\x10\x05\"\xf5\x03\n" +
+	"\x0fSTATE_COMPACTED\x10\x05\"\xa1\x04\n" +
 	"\rQueuedMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12;\n" +
@@ -24534,7 +24544,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	" \x01(\bR\x05limit\x12.\n" +
 	"\x05watch\x18\v \x01(\v2\x18.vandra.app.v1.WatchWakeR\x05watch\x127\n" +
 	"\tvia_token\x18\f \x01(\v2\x1a.vandra.app.v1.TokenSenderR\bviaToken\x12=\n" +
-	"\fstart_reason\x18\r \x01(\x0e2\x1a.vandra.app.v1.StartReasonR\vstartReason\"\x9e\x01\n" +
+	"\fstart_reason\x18\r \x01(\x0e2\x1a.vandra.app.v1.StartReasonR\vstartReason\x12*\n" +
+	"\x11keep_queue_paused\x18\x0e \x01(\bR\x0fkeepQueuePaused\"\x9e\x01\n" +
 	"\x05Retry\x12\x13\n" +
 	"\x05at_ms\x18\x01 \x01(\x03R\x04atMs\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x12\x0e\n" +
