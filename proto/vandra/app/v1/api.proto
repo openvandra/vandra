@@ -713,6 +713,7 @@ service Vandra {
       description:
         "List the other agent sessions you can message: on this machine and "
         "on the user's other machines (Nodes).\n"
+        "compactions gives pending count, positions, priorities, sources and compactedBefore. "
         "Each row has the session's uri (use it as \"to\"), title, project and "
         "its directory (cwd), agent, model, node and state (idle or working), "
         "the most recently changed first; \"self\" marks your own session. Its "
@@ -729,7 +730,9 @@ service Vandra {
         "recently active first, each with its uri, id, title, agent, "
         "provider, model, effort, permission and permission_revision, state "
         "(idle or working), directory (cwd) and, when measured, contextTokens, "
-        "contextWindow and contextPercent. unreachable names the Nodes "
+        "contextWindow and contextPercent. compactions lists count and pending entries "
+        "with queueId, one-based position, priority and triggerSource, plus compactedBefore "
+        "and the effective urgent policy. unreachable names the Nodes "
         "that did not answer. Name a session by its uri: an id alone is of "
         "the token's Node, or else of the Node called."
     };
@@ -868,7 +871,7 @@ service Vandra {
       description:
         "Sends a message to a session: it runs as the session's next turn, "
         "waits in its queue while a turn runs, or with steer is given to the "
-        "running turn. A head or running compaction takes precedence even "
+        "running turn. A queued or running compaction takes precedence even "
         "over steering. It answers nothing: what the session says is read "
         "with session.follow, until \"idle\" waiting for the turn to end."
     };
@@ -1092,15 +1095,15 @@ service Vandra {
         "Stop the running turn of a session. One you started (or one it "
         "started) stops at once; any other only once the user allows it when "
         "asked, so stop one only when the user asked you to. Returns its "
-        "previous status. A head compaction may start immediately. Compacting "
+        "previous status. An enabled urgent compaction may start immediately. Compacting "
         "leaves waiting messages paused until a non-compaction turn succeeds or the queue empties."
       token_description:
         "Cancels only the running turn. Use process_stop to end the agent process. "
-        "A head compaction runs first and leaves messages paused. "
+        "Only an enabled urgent compaction may start on cancellation. Waiting messages remain paused. "
         "turn.started and turn.ended report start_reason (JSON startReason): "
         "START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, "
         "START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, "
-        "START_REASON_IDLE_COMPACT or START_REASON_WOKEN."
+        "START_REASON_IDLE_COMPACT or START_REASON_WOKEN. decisionId links a promotion or owner override to queue.decision."
     };
   }
 

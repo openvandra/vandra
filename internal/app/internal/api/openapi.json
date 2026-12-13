@@ -627,6 +627,7 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "compactedBefore": {
+                                    "description": "The turn immediately before the current or latest turn compacted successfully.",
                                     "type": "boolean"
                                   },
                                   "count": {
@@ -1833,6 +1834,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "compactedBefore": {
+                      "description": "The turn immediately before the current or latest turn compacted successfully.",
                       "type": "boolean"
                     },
                     "count": {
@@ -2103,7 +2105,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -2149,6 +2151,7 @@
                             "additionalProperties": false,
                             "properties": {
                               "compactedBefore": {
+                                "description": "The turn immediately before the current or latest turn compacted successfully.",
                                 "type": "boolean"
                               },
                               "count": {
@@ -2473,7 +2476,7 @@
     },
     "/api/session.send": {
       "post": {
-        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. A head or running compaction takes precedence even over steering. It answers nothing: what the session says is read with session.follow, until \"idle\" waiting for the turn to end.",
+        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. A queued or running compaction takes precedence even over steering. It answers nothing: what the session says is read with session.follow, until \"idle\" waiting for the turn to end.",
         "operationId": "session_send",
         "requestBody": {
           "content": {
@@ -2641,7 +2644,7 @@
     },
     "/api/turn.cancel": {
       "post": {
-        "description": "Cancels only the running turn. Use process_stop to end the agent process. A head compaction runs first and leaves messages paused. turn.started and turn.ended report start_reason (JSON startReason): START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, START_REASON_IDLE_COMPACT or START_REASON_WOKEN.",
+        "description": "Cancels only the running turn. Use process_stop to end the agent process. Only an enabled urgent compaction may start on cancellation. Waiting messages remain paused. turn.started and turn.ended report start_reason (JSON startReason): START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, START_REASON_IDLE_COMPACT or START_REASON_WOKEN. decisionId links a promotion or owner override to queue.decision.",
         "operationId": "turn_cancel",
         "requestBody": {
           "content": {

@@ -1634,7 +1634,7 @@ const (
 	StartReason_START_REASON_QUEUE StartReason = 2
 	// Explicit queue.remove with run started the entry immediately.
 	StartReason_START_REASON_RUN StartReason = 3
-	// Cancellation started the head compaction and left the rest paused.
+	// Cancellation started an urgent compaction and left the rest paused.
 	StartReason_START_REASON_CANCEL_COMPACT StartReason = 4
 	// An idle request started a queued compaction.
 	StartReason_START_REASON_IDLE_COMPACT StartReason = 5
@@ -2929,13 +2929,12 @@ func (x *Attachment) GetAt() uint32 {
 // Collection "queue/<session id>" holds what a session was sent and has
 // not handed to its agent yet: the queued entries, by id as 16 lowercase
 // hex digits, and in the row "index" their order and the entry about to
-// start. Every message and command goes through it; in an idle session an
-// entry starts at once.
+// start. Every message and command goes through it.
 type QueueIndex struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// order is the queue, oldest first, by entry id. The first starts the
-	// next turn after normal completion. Cancellation only starts a head
-	// compaction, leaving the rest paused even after it succeeds.
+	// order is the queue, oldest first, by entry id. The first enabled urgent
+	// compaction can run ahead of this order. Only such a compaction
+	// starts on cancellation, leaving waiting messages paused.
 	Order []int64 `protobuf:"varint,1,rep,packed,name=order,proto3" json:"order,omitempty"`
 	// starting is the entry taken from the queue for the turn about to
 	// start, until the Node hands it to the agent and keeps it in the turn's
@@ -11340,8 +11339,8 @@ func (x *ReorderQueue) GetIds() []int64 {
 
 // Command "session.compact" has the agent replace a session's context with
 // a summary of it, as a turn of its own, which "turn.cancel" stops.
-// While a turn runs it joins the queue, after the messages already there,
-// unless the queue's last entry is a compaction already; a full queue
+// Matching normal requests join only at the tail without independent
+// receipts. Matching urgent requests share a waiting entry. A full queue
 // rejects it as "busy". One whose agent cannot compact is rejected as
 // "unsupported"; one with no context yet, as "invalid".
 type CompactSession struct {
@@ -24658,12 +24657,13 @@ func (x *PendingCompact) GetTriggerSource() string {
 }
 
 type CompactStatus struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Count           *uint32                `protobuf:"varint,1,opt,name=count,proto3,oneof" json:"count,omitempty"`
-	Pending         []*PendingCompact      `protobuf:"bytes,2,rep,name=pending,proto3" json:"pending,omitempty"`
-	CompactedBefore *bool                  `protobuf:"varint,3,opt,name=compacted_before,json=compactedBefore,proto3,oneof" json:"compacted_before,omitempty"`
-	Mode            string                 `protobuf:"bytes,4,opt,name=mode,proto3" json:"mode,omitempty"`
-	Enabled         *bool                  `protobuf:"varint,5,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Count   *uint32                `protobuf:"varint,1,opt,name=count,proto3,oneof" json:"count,omitempty"`
+	Pending []*PendingCompact      `protobuf:"bytes,2,rep,name=pending,proto3" json:"pending,omitempty"`
+	// The turn immediately before the current or latest turn compacted successfully.
+	CompactedBefore *bool  `protobuf:"varint,3,opt,name=compacted_before,json=compactedBefore,proto3,oneof" json:"compacted_before,omitempty"`
+	Mode            string `protobuf:"bytes,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	Enabled         *bool  `protobuf:"varint,5,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }

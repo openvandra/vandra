@@ -764,16 +764,15 @@ export const AttachmentSchema: GenMessage<Attachment> = /*@__PURE__*/
  * Collection "queue/<session id>" holds what a session was sent and has
  * not handed to its agent yet: the queued entries, by id as 16 lowercase
  * hex digits, and in the row "index" their order and the entry about to
- * start. Every message and command goes through it; in an idle session an
- * entry starts at once.
+ * start. Every message and command goes through it.
  *
  * @generated from message vandra.app.v1.QueueIndex
  */
 export type QueueIndex = Message$1<"vandra.app.v1.QueueIndex"> & {
   /**
-   * order is the queue, oldest first, by entry id. The first starts the
-   * next turn after normal completion. Cancellation only starts a head
-   * compaction, leaving the rest paused even after it succeeds.
+   * order is the queue, oldest first, by entry id. The first enabled urgent
+   * compaction can run ahead of this order. Only such a compaction
+   * starts on cancellation, leaving waiting messages paused.
    *
    * @generated from field: repeated int64 order = 1;
    */
@@ -5564,8 +5563,8 @@ export const ReorderQueueSchema: GenMessage<ReorderQueue> = /*@__PURE__*/
 /**
  * Command "session.compact" has the agent replace a session's context with
  * a summary of it, as a turn of its own, which "turn.cancel" stops.
- * While a turn runs it joins the queue, after the messages already there,
- * unless the queue's last entry is a compaction already; a full queue
+ * Matching normal requests join only at the tail without independent
+ * receipts. Matching urgent requests share a waiting entry. A full queue
  * rejects it as "busy". One whose agent cannot compact is rejected as
  * "unsupported"; one with no context yet, as "invalid".
  *
@@ -12538,6 +12537,8 @@ export type CompactStatus = Message$1<"vandra.app.v1.CompactStatus"> & {
   pending: PendingCompact[];
 
   /**
+   * The turn immediately before the current or latest turn compacted successfully.
+   *
    * @generated from field: optional bool compacted_before = 3;
    */
   compactedBefore?: boolean | undefined;
@@ -13804,7 +13805,7 @@ export enum StartReason {
   RUN = 3,
 
   /**
-   * Cancellation started the head compaction and left the rest paused.
+   * Cancellation started an urgent compaction and left the rest paused.
    *
    * @generated from enum value: START_REASON_CANCEL_COMPACT = 4;
    */

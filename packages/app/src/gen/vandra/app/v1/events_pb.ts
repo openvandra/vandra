@@ -20,7 +20,7 @@ export const file_vandra_app_v1_events: GenFile = /*@__PURE__*/
  * Event is one thing that happened. type names its payload:
  * "session.created", "session.archived", "session.unarchived",
  * "session.updated", "session.status", "session.rewound",
- * "session.compacted", "turn.started", "turn.ended", "request.opened",
+ * "session.compacted", "queue.decision", "turn.started", "turn.ended", "request.opened",
  * "request.closed", "message.received", "message.settled",
  * "pairing.requested", "pairing.answered", "device.revoked",
  * "device.renamed", "agent.updated", "node.updated", "watch.attention".
@@ -341,7 +341,7 @@ export const SessionUnarchivedSchema: GenMessage<SessionUnarchived> = /*@__PURE_
 
 /**
  * SessionStatus reports a session's operational status when any of
- * running, quiet, retry, elsewhere or background changes.
+ * running, quiet, retry, elsewhere, background or compaction status changes.
  *
  * @generated from message vandra.app.v1.SessionStatus
  */

@@ -286,7 +286,7 @@ func (NodeUpdateKind) EnumDescriptor() ([]byte, []int) {
 // Event is one thing that happened. type names its payload:
 // "session.created", "session.archived", "session.unarchived",
 // "session.updated", "session.status", "session.rewound",
-// "session.compacted", "turn.started", "turn.ended", "request.opened",
+// "session.compacted", "queue.decision", "turn.started", "turn.ended", "request.opened",
 // "request.closed", "message.received", "message.settled",
 // "pairing.requested", "pairing.answered", "device.revoked",
 // "device.renamed", "agent.updated", "node.updated", "watch.attention".
@@ -1019,7 +1019,7 @@ func (*SessionUnarchived) Descriptor() ([]byte, []int) {
 }
 
 // SessionStatus reports a session's operational status when any of
-// running, quiet, retry, elsewhere or background changes.
+// running, quiet, retry, elsewhere, background or compaction status changes.
 type SessionStatus struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Running    bool                   `protobuf:"varint,1,opt,name=running,proto3" json:"running,omitempty"`
