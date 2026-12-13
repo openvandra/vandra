@@ -774,6 +774,180 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/process.list": {
+      "post": {
+        "description": "List sessions with an agent process in the latest snapshot of each Node you reach. Each row gives the id, uri, title, agent and state. queued and pending indicate queued messages and unanswered turn requests. Use the uri across Nodes. Unreachable Nodes are named and partial marks a truncated list.",
+        "operationId": "process_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "type": "boolean"
+                    },
+                    "processes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "pending": {
+                            "type": "boolean"
+                          },
+                          "queued": {
+                            "type": "boolean"
+                          },
+                          "state": {
+                            "enum": [
+                              "SESSION_STATE_IDLE",
+                              "SESSION_STATE_RUNNING",
+                              "SESSION_STATE_CANCELLING"
+                            ],
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "uri": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List sessions with an agent process in the latest snapshot of each Node you reach.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/process.start": {
+      "post": {
+        "description": "Ask to resume an idle session's agent process without starting a turn. Requires an existing conversation and an available provider. The next turn also starts the process automatically.",
+        "operationId": "process_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Ask to resume an idle session's agent process without starting a turn.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/process.stop": {
+      "post": {
+        "description": "Ask to stop the agent process, keeping the session and history. The next turn starts it again. Refuses queued messages, unanswered turn requests and pending retries. Set force to true to cancel a running turn first. To cancel only the turn, use turn_cancel.",
+        "operationId": "process_stop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "force": {
+                    "description": "For tokens only, allow cancelling the running turn. Queued messages, unanswered requests and pending retries still prevent a stop.",
+                    "type": "boolean"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Ask to stop the agent process, keeping the session and history.",
+        "x-vandra-level": "control"
+      }
+    },
     "/api/queue.edit": {
       "post": {
         "description": "Changes the text of a message waiting in a session's queue; answers nothing.",
@@ -1999,7 +2173,7 @@
     },
     "/api/turn.cancel": {
       "post": {
-        "description": "Stops the turn a session is running; answers nothing.",
+        "description": "Cancels only the running turn. Use process_stop to end the agent process.",
         "operationId": "turn_cancel",
         "requestBody": {
           "content": {
@@ -2038,7 +2212,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Stops the turn a session is running; answers nothing.",
+        "summary": "Cancels only the running turn.",
         "x-vandra-level": "message"
       }
     }

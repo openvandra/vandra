@@ -207,6 +207,7 @@ var tokenScoped = map[string]bool{
 	"api.catalogue":  true,
 	"session.list":   true,
 	"agent.list":     true,
+	processListQuery: true,
 	"request.list":   true,
 	"session.search": true,
 	"session.create": true,

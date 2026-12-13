@@ -7,6 +7,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // maxStops bounds the sessions whose processes are asked to stop or start
@@ -29,10 +30,31 @@ type stopAsk struct {
 	start bool
 }
 
-func (a *App) stopProcess(tx state.Tx, m *apppb.StopSession) error {
+func (a *App) stopProcess(ctx context.Context, c state.Call) error {
+	var m apppb.StopSession
+	if proto.Unmarshal(c.Payload, &m) != nil {
+		return invalid("malformed payload")
+	}
+	tx := c.Tx
 	s, err := a.stoppable(tx, m.GetSessionId())
 	if err != nil {
 		return err
+	}
+	if _, token := tokenFrom(ctx, c.Peer); token {
+		queued, pending, err := a.processWork(tx, s.GetId())
+		if err != nil {
+			return err
+		}
+		switch {
+		case pending:
+			return &state.Rejection{Code: "pending", Message: "the session has unanswered requests"}
+		case queued:
+			return &state.Rejection{Code: "queued", Message: "the session has queued messages"}
+		case s.GetRetry() != nil:
+			return &state.Rejection{Code: "retry", Message: "the session has a pending retry"}
+		case s.GetState() != apppb.SessionState_SESSION_STATE_IDLE && !m.GetForce():
+			return &state.Rejection{Code: "running", Message: "a turn is in progress; set force to true to cancel it first"}
+		}
 	}
 	if s.GetRetry() != nil {
 		if err := a.dropRetry(tx, s); err != nil {

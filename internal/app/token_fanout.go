@@ -17,7 +17,7 @@ import (
 
 // fanned are the token methods asked of every Node a token's scope
 // reaches, their answers merged.
-var fanned = map[string]bool{"session.list": true, "session.search": true, "request.list": true}
+var fanned = map[string]bool{processListQuery: true, "session.list": true, "session.search": true, "request.list": true}
 
 // The bounds of asking several Nodes: how many at once, and how long each.
 const (
@@ -74,11 +74,8 @@ func (a *App) fanOut(ctx context.Context, t *apppb.Token, m *api.Method, nodes [
 	return out
 }
 
-// fanOutTokenQuery asks a token's session.list or session.search of every
-// Node its scope reaches, and answers their answers merged: the latest
-// first, within the request's limit, naming the Nodes that did not
-// answer. A refusal of the token itself, as at its first Node, is the
-// answer's.
+// fanOutTokenQuery merges the answers of the Nodes the token reaches,
+// naming those that did not answer.
 func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Method, req *dynamicpb.Message) ([]byte, error) {
 	payload, err := deterministic.Marshal(req)
 	if err != nil {
@@ -101,6 +98,8 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 		unreachable = append(unreachable, a.nodeLabel(ans.node))
 	}
 	switch m.Name {
+	case processListQuery:
+		return proto.Marshal(mergeProcesses(got, unreachable))
 	case "request.list":
 		return proto.Marshal(mergeRequests(got, unreachable))
 	case "session.list":

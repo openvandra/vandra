@@ -87,6 +87,9 @@ func TestMCPToolsAreTheTokensAndCallsAreTheAPIs(t *testing.T) {
 	for _, tool := range list.Result.Tools {
 		listed[tool.Name] = true
 	}
+	if !listed["process_list"] || listed["process_start"] || listed["process_stop"] {
+		t.Fatalf("a READ token's process tools: %v", listed)
+	}
 	if !listed["session_read"] || listed["session_send"] || listed["session_create"] || listed["api_catalogue"] {
 		t.Fatalf("a READ token's tools: %v", listed)
 	}
