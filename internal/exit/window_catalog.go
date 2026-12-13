@@ -42,9 +42,7 @@ func (w *Windows) listed(e *apppb.Engine) []*apppb.EngineWindow {
 				continue
 			}
 			models := e.Providers[i].Models
-			if len(models) > 0 {
-				known, valid = true, slices.Contains(models, k.model)
-			}
+			known, valid = len(models) > 0, slices.Contains(models, k.model)
 		}
 		if k.model != "" && !valid {
 			if known {
