@@ -44,6 +44,9 @@ func matchesTarget(r selfupdate.Release, t *apppb.PlannedUpdate) bool {
 
 // Only the update has a deadline. Never cancel a turn to meet it.
 func (m *updateManager) preparePlanned(ctx context.Context, target *apppb.PlannedUpdate) (func(), error) {
+	if m.pauseTurns == nil {
+		return nil, errors.New("cannot update without pausing new turns")
+	}
 	resumeTurns, err := m.pauseTurns()
 	if err != nil {
 		return nil, err
