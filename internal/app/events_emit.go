@@ -218,14 +218,11 @@ func sessionChanged(tx state.Tx, old []byte, s *apppb.Session) error {
 	if was.background != background {
 		changed = append(changed, "background")
 	}
-	if len(changed) > 0 {
-		q, err := loadQueue(tx, s.Id)
-		if err != nil {
-			return err
-		}
-		return emitStatus(tx, s, changed, q)
+	q, err := loadQueue(tx, s.Id)
+	if err != nil {
+		return err
 	}
-	return nil
+	return q.publishStatus(s, changed)
 }
 
 func sessionRewound(tx state.Tx, s *apppb.Session, turn string) error {

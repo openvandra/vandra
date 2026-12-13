@@ -6,6 +6,7 @@ import (
 )
 
 func (a *App) startEntry(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage, reason apppb.StartReason) error {
+	q.withSession = true
 	m.StartReason = reason
 	if err := q.start(m); err != nil {
 		return err
@@ -20,6 +21,7 @@ func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool
 	if err != nil || len(q.index.Order) == 0 {
 		return err
 	}
+	q.withSession = true
 	if q.index.Paused != cancelled {
 		q.index.Paused = cancelled
 		if err := q.save(); err != nil {

@@ -8,34 +8,38 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Changes in queue position need a status event even if the running
-// session's own row did not change.
-func (q *sessionQueue) updatePending() error {
-	status, err := q.compactStatus(nil)
-	if err != nil {
-		return err
-	}
-	pending := &apppb.CompactStatus{Count: status.Count, Pending: status.Pending}
-	if proto.Equal(q.index.Compactions, pending) {
-		return nil
-	}
-	previous := q.index.Compactions
-	q.index.Compactions = pending
-	if previous == nil && pending.GetCount() == 0 {
-		return nil
-	}
-	s, err := loadSession(q.tx, q.session)
-	if err != nil {
-		return err
-	}
-	return emitStatus(q.tx, s, []string{"compactions"}, q)
-}
-
-func emitStatus(tx state.Tx, s *apppb.Session, changed []string, q *sessionQueue) error {
+// The cached pending list is the last published boundary. Queue-only
+// edits call this directly. Turn transitions wait for the final session.
+func (q *sessionQueue) publishStatus(s *apppb.Session, changed []string) error {
 	status, err := q.compactStatus(s)
 	if err != nil {
 		return err
 	}
+	pending := &apppb.CompactStatus{Count: status.Count, Pending: status.Pending}
+	previous := q.index.Compactions
+	if !proto.Equal(previous, pending) && (previous != nil || pending.GetCount() != 0) {
+		q.index.Compactions = pending
+		changed = append(changed, "compactions")
+		if s != nil {
+			if err := q.writeIndex(); err != nil {
+				return err
+			}
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	if s == nil {
+		s, err = loadSession(q.tx, q.session)
+		if err != nil {
+			return err
+		}
+		status, err = q.compactStatus(s)
+		if err != nil {
+			return err
+		}
+	}
+	tx := q.tx
 	e := sessionEvent(s)
 	e.Payload = &apppb.Event_SessionStatus{SessionStatus: &apppb.SessionStatus{
 		Running: sessionRunning(s.State), Quiet: s.QuietSinceMs != 0, Retry: s.Retry != nil, Elsewhere: s.Elsewhere != nil, Background: uint32(len(s.Background)), Changed: changed, Compactions: status}}

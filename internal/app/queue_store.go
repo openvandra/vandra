@@ -22,6 +22,8 @@ type sessionQueue struct {
 	tx      state.Tx
 	session string
 	index   *apppb.QueueIndex
+	// A turn transition publishes queue and session changes together in saveSession.
+	withSession bool
 }
 
 func loadQueue(tx state.Tx, session string) (*sessionQueue, error) {
@@ -34,9 +36,15 @@ func loadQueue(tx state.Tx, session string) (*sessionQueue, error) {
 }
 
 func (q *sessionQueue) save() error {
-	if err := q.updatePending(); err != nil {
-		return err
+	if !q.withSession {
+		if err := q.publishStatus(nil, nil); err != nil {
+			return err
+		}
 	}
+	return q.writeIndex()
+}
+
+func (q *sessionQueue) writeIndex() error {
 	return putMessage(q.tx, queueCollection(q.session), queueIndex, q.index)
 }
 

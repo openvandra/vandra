@@ -230,5 +230,6 @@ func unsteerAll(tx state.Tx, id string) error {
 		return err
 	}
 	q.index.Steering = nil
+	q.withSession = true
 	return q.restore(back)
 }
