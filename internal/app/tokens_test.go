@@ -193,7 +193,11 @@ func TestATokenLapsesAndIsKnownOnlyByItsSecret(t *testing.T) {
 	if _, ok := f.app.liveToken(f.ctx, formatToken(forged)); ok {
 		t.Error("a forged secret was taken")
 	}
-	if _, ok := f.app.liveToken(f.ctx, token[:len(token)-1]+"0"); ok {
+	last := "0"
+	if token[len(token)-1] == '0' {
+		last = "1"
+	}
+	if _, ok := f.app.liveToken(f.ctx, token[:len(token)-1]+last); ok {
 		t.Error("a token with a wrong checksum was taken")
 	}
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
