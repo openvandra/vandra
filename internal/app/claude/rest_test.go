@@ -361,6 +361,9 @@ func TestAProcessCarryingWorkIsKeptForTheTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.agent.Detach()
+	for _, key := range []string{"SHLVL", "OLDPWD", "_", "TERM_SESSION_ID", "XPC_SERVICE_NAME"} {
+		t.Setenv(key, "changed-at-restart")
+	}
 	next := h.nextNode()
 	next.PruneAround(func(string) (bool, bool) { return false, false })
 	next.Woken(func(string) {})

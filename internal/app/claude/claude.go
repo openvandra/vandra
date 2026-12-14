@@ -215,15 +215,26 @@ type launchEnvironment struct {
 	err    error
 }
 
-// Read the account token outside the agent lock. Fingerprint the same
-// environment we hand to start, including in-place token rotations.
+// Read the account token outside the agent lock. Hash the effective settings
+// after provider overrides so in-place token rotations invalidate reuse.
 func environmentFor(p *app.Provider) launchEnvironment {
 	env, err := providerEnv(os.Environ(), p)
 	if err != nil {
 		return launchEnvironment{err: err}
 	}
-	slices.Sort(env)
-	sum := sha256.Sum256([]byte(strings.Join(env, "\x00")))
+	// Shell and app launch metadata changes across Node restarts even when
+	// the provider, sign-in, network and Claude configuration are identical.
+	var relevant []string
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		key = strings.ToUpper(key)
+		if settingsKeys[key] || strings.HasPrefix(key, "ANTHROPIC_") || strings.HasPrefix(key, "CLAUDE_CODE_") ||
+			key == "CLAUDE_CONFIG_DIR" || key == "HOME" || key == "USERPROFILE" || key == "DISABLE_TELEMETRY" || key == "DISABLE_AUTOUPDATER" {
+			relevant = append(relevant, entry)
+		}
+	}
+	slices.Sort(relevant)
+	sum := sha256.Sum256([]byte(strings.Join(relevant, "\x00")))
 	return launchEnvironment{vars: env, digest: hex.EncodeToString(sum[:])}
 }
 
