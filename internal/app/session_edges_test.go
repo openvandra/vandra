@@ -1,9 +1,12 @@
 package app
 
 import (
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
 	"testing"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestSessionEdgeLifecycle(t *testing.T) {
@@ -13,7 +16,7 @@ func TestSessionEdgeLifecycle(t *testing.T) {
 	child := f.childAtRest(owner, dir)
 	edge := func() []byte {
 		t.Helper()
-		row, ok, err := f.srv.Get(f.ctx, "session-edges", "parent/"+child)
+		row, ok, err := f.srv.Get(f.ctx, sessionEdges, parentKey(child))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -22,16 +25,35 @@ func TestSessionEdgeLifecycle(t *testing.T) {
 		}
 		return row.Data
 	}
-	if edge() == nil {
-		t.Fatal("no durable parent edge after create")
+	check := func(target string) {
+		t.Helper()
+		var e apppb.SessionEdge
+		if err := proto.Unmarshal(edge(), &e); err != nil || e.GetType() != apppb.SessionEdgeType_SESSION_EDGE_TYPE_PARENT || e.From != f.app.sessionURI(child) || e.To != target || e.CreatedMs <= 0 || e.CreatedBy == nil {
+			t.Fatalf("bad edge: %v %v", &e, err)
+		}
 	}
+	check(f.app.sessionURI(owner))
 	move := func(parent string) { f.must("session.update", &apppb.UpdateSession{SessionId: child, Parent: &parent}) }
+	move(f.app.sessionURI(next))
+	check(f.app.sessionURI(next))
 	before := string(edge())
 	move(f.app.sessionURI(next))
-	if string(edge()) == before {
-		t.Fatal("move did not replace edge")
+	if string(edge()) != before {
+		t.Fatal("no-op move rewrote edge attribution")
 	}
 	f.edit(child, func(s *apppb.Session) { s.Parent = f.app.sessionURI(owner) })
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, child)
+		if err != nil {
+			return err
+		}
+		if f.app.startedBy(tx, s, f.app.sessionURI(owner)) || !f.app.startedBy(tx, s, f.app.sessionURI(next)) {
+			t.Error("projection granted control")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	f.stop()
 	f.restart()
 	if f.session(child).Parent != f.app.sessionURI(next) {
@@ -56,7 +78,7 @@ func TestLegacySessionEdgeImport(t *testing.T) {
 	_, leaf := f.tempProject()
 	f.edit(child, func(s *apppb.Session) { s.Parent = f.app.sessionURI(root); s.Unlisted = true })
 	f.edit(leaf, func(s *apppb.Session) { s.Parent = f.app.sessionURI(child) })
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return tx.Delete("session-edge-state", "imported") }); err != nil {
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return tx.Delete(edgeState, "imported") }); err != nil {
 		t.Fatal(err)
 	}
 	f.stop()
@@ -65,8 +87,47 @@ func TestLegacySessionEdgeImport(t *testing.T) {
 		t.Fatal("lost archived ancestry")
 	}
 	for _, id := range []string{child, leaf} {
-		if _, ok, err := f.srv.Get(f.ctx, "session-edges", "parent/"+id); err != nil || !ok {
+		if _, ok, err := f.srv.Get(f.ctx, sessionEdges, parentKey(id)); err != nil || !ok {
 			t.Fatalf("missing imported edge: %v", err)
 		}
+	}
+}
+
+func TestLegacyInvalidEdgesGrantNoControl(t *testing.T) {
+	f := newFixture(t)
+	_, a := f.tempProject()
+	_, b := f.tempProject()
+	_, other := f.tempProject()
+	net, _ := f.app.self()
+	remote := uri.URI{Kind: uri.KindSession, Network: uri.Network(net), Node: uri.ID{8}, Session: uri.NewID()}.String()
+	links := map[string]string{a: f.app.sessionURI(b), b: f.app.sessionURI(a), other: remote}
+	for id, parent := range links {
+		f.edit(id, func(s *apppb.Session) { s.Parent = parent })
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := tx.Put(sessions, uri.NewID().String(), []byte{0xff}); err != nil {
+			return err
+		}
+		return tx.Delete(edgeState, "imported")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.stop()
+	f.restart()
+	for id, parent := range links {
+		row, ok, err := f.srv.Get(f.ctx, edgeState, "rejected/"+id)
+		if err != nil || !ok || string(row.Data) != parent || f.session(id).Parent != "" {
+			t.Fatalf("invalid link: %v %v", ok, err)
+		}
+	}
+}
+
+func TestEdgeAttributesAgentStart(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	child := f.startedChild("work", 4)
+	row, ok, err := f.srv.Get(f.ctx, sessionEdges, parentKey(child))
+	var edge apppb.SessionEdge
+	if err != nil || !ok || proto.Unmarshal(row.Data, &edge) != nil || edge.CreatedBy.GetSession() != f.app.sessionURI(sidA) {
+		t.Fatalf("missing creator: %v %v", err, &edge)
 	}
 }

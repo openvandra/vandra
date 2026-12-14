@@ -12,7 +12,7 @@ import (
 
 // Sessions on two Nodes of one Network, reaching each other over the
 // transport, use the Node's tools across them as on one: find and ask,
-// start a session on the other Node and manage it there, and message
+// start an independent session on the other Node, and message
 // one whose Node is out of reach for a while.
 func TestRealDeepSeekSessionsWorkAcrossNodes(t *testing.T) {
 	one, two := newDeepseekPair(t)
@@ -48,23 +48,22 @@ func TestRealDeepSeekSessionsWorkAcrossNodes(t *testing.T) {
 		t.Fatalf("read across and said %q", got)
 	}
 
-	// Started across: a child on the other Node, under the session that
-	// started it, renamed there at once.
+	// Remote starts cannot grant cross-Node ownership.
 	const starter = "sessionstartertwoaaaaaaaaa"
 	two.create("codex", starter)
-	from = two.ask(starter, "Use session_create with node one and agent claude to start one session there, prompt: Reply with the single word FARREADY. "+
-		"Then rename that new session to Child on one with session_update. Then reply with exactly what the new session said.")
-	two.mustCall(starter, from, "session_create", "session_update")
+	from = two.ask(starter, "Use session_create with node one and agent claude to start one session there with title Remote work, prompt: Reply with the single word FARREADY. "+
+		"Then reply with exactly what the new session said.")
+	two.mustCall(starter, from, "session_create")
 	if got := two.said(starter, from); !strings.Contains(got, "FARREADY") {
 		t.Fatalf("started across and said %q", got)
 	}
 	var child *apppb.Session
 	for _, s := range one.Sessions() {
-		if s.GetParent() == two.SessionURI(starter) {
+		if s.GetTitle() == "Remote work" {
 			child = s
 		}
 	}
-	if child == nil || child.GetAgent() != "claude" || child.GetDepth() != 1 || child.GetTitle() != "Child on one" {
+	if child == nil || child.GetAgent() != "claude" || child.GetDepth() != 1 || child.GetParent() != "" {
 		t.Fatalf("child on one %v", child)
 	}
 
