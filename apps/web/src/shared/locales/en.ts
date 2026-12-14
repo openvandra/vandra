@@ -764,7 +764,10 @@ export const en = {
   "agents.found.SERVICE_PATH": "service path",
   "agents.found.LOGIN_PATH": "login path",
   "agents.found.KNOWN_DIRECTORY": "known directory",
-  "agents.waitingForWork": "Waiting for turns or background work ({n})",
+  "agents.waitingForWork":
+    "Waiting for background sessions ({sessions}) and active leases ({leases})",
+  "agents.checkingWork": "Checking for background work",
+  "agents.queuedBehind": "Queued behind {agent} · {reason} · {operation}",
   "agents.phase.WAITING": "Waiting",
   "agents.phase.RUNNING": "Installing",
   "agents.phase.VERIFYING": "Checking",

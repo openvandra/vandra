@@ -220,6 +220,7 @@ func (m *manager) Cancel(tx state.Tx, _ Origin, cancel *apppb.CancelAgentOperati
 // endOperation moves op to final phase p, failing as code if p is not success.
 func endOperation(op *apppb.AgentOperation, p apppb.AgentPhase, code, msg string) {
 	op.Phase = p
+	op.Wait, op.WaitingFor = nil, 0
 	op.EndedMs = time.Now().UnixMilli()
 	if code != "" {
 		op.Error = &apppb.AgentOperationError{Code: code, Message: truncate(msg, maxModelText)}
@@ -320,6 +321,7 @@ func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.Ag
 			endOperation(next, p, code, msg)
 		} else {
 			next.Phase = p
+			next.Wait, next.WaitingFor = nil, 0
 			if p == apppb.AgentPhase_AGENT_PHASE_RUNNING {
 				next.StartedMs = time.Now().UnixMilli()
 			}

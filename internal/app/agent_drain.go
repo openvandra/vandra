@@ -11,6 +11,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 var errBackground = errors.New("background check failed, retry later")
@@ -46,6 +47,7 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 		if leases == 0 && tasks == 0 {
 			// A different agent may be slow to report its live sessions.
 			// Let that refresh finish outside the drain deadline.
+			m.waitingFor(ctx, op, 0, 0, log)
 			log.Info("checking background work before agent update")
 			if err := m.a.refreshBackground(ctx); err != nil {
 				if ctx.Err() != nil {
@@ -110,7 +112,12 @@ func (m *manager) tryDrain(ctx context.Context, op *apppb.AgentOperation, agents
 		leases, now := m.a.gens.leaseActivity(uses)
 		if log.checked != nil {
 			if !maps.Equal(now, log.checked) {
+				release()
 				log.Info("turn activity changed during background refresh")
+				if log.output == nil {
+					log.output = m.logs.open(op.Id, nil)
+				}
+				_, _ = fmt.Fprintln(log.output, "A turn started during the background check. Checking again.")
 				return nil, false, nil
 			}
 		} else if leases == 0 {
@@ -161,10 +168,15 @@ func (m *manager) waitingFor(ctx context.Context, op *apppb.AgentOperation, leas
 		if log.output == nil {
 			log.output = m.logs.open(op.GetId(), nil)
 		}
-		_, _ = fmt.Fprintf(log.output, "Waiting for background work (sessions: %d, active leases: %d).\n", tasks, leases)
+		if n == 0 {
+			_, _ = fmt.Fprintln(log.output, "Checking for background work.")
+		} else {
+			_, _ = fmt.Fprintf(log.output, "Waiting for background work (sessions: %d, active leases: %d).\n", tasks, leases)
+		}
 		log.Info("agent operation waiting", "waiting_for", n, "leases", leases, "background_sessions", tasks)
 	}
-	if op.GetWaitingFor() == n {
+	wait := &apppb.AgentWait{Operation: op.Id, Agent: op.Agent, Phase: apppb.AgentPhase_AGENT_PHASE_WAITING, ActiveLeases: uint32(leases), BackgroundSessions: uint32(tasks), Refreshing: n == 0}
+	if proto.Equal(op.Wait, wait) {
 		return
 	}
 	if err := m.a.srv.Update(ctx, func(tx state.Tx) error {
@@ -173,8 +185,10 @@ func (m *manager) waitingFor(ctx context.Context, op *apppb.AgentOperation, leas
 			return err
 		}
 		cur.WaitingFor = n
+		cur.Wait = wait
 		return saveOperation(tx, cur)
 	}); err == nil {
 		op.WaitingFor = n
+		op.Wait = wait
 	}
 }

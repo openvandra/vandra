@@ -2696,4 +2696,18 @@ service Vandra {
       description: "Reports which session settings this Node can apply."
     };
   }
+
+  rpc AgentOperations(.vandra.app.v1.ListAgents) returns (.vandra.app.v1.ListedAgentOperations) {
+    option (method) = {
+      name: "agent.operations"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists recent agent installs and updates on a Node in queue order. "
+        "For waiting operations, wait identifies the operation holding the "
+        "queue and its background sessions, active leases or current phase. "
+        "Requires Node or Network scope."
+    };
+  }
 }

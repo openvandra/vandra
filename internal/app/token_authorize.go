@@ -211,6 +211,7 @@ var tokenScoped = map[string]bool{
 	"api.catalogue":      true,
 	"session.list":       true,
 	"agent.list":         true,
+	agentOperationsQuery: true,
 	processListQuery:     true,
 	limitsListQuery:      true,
 	"request.list":       true,
@@ -235,7 +236,7 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		return a.scopeHere(scope)
 	case limitsListQuery, agentListQuery:
 		return a.scopeHere(scope)
-	case "node.compactPolicy":
+	case "node.compactPolicy", agentOperationsQuery:
 		if !a.wholeNode(scope) {
 			return errTokenScope
 		}

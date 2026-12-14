@@ -1209,16 +1209,15 @@ type AgentOperation struct {
 	// revision is the AgentConfig revision it was asked against.
 	Revision int64      `protobuf:"varint,9,opt,name=revision,proto3" json:"revision,omitempty"`
 	Phase    AgentPhase `protobuf:"varint,10,opt,name=phase,proto3,enum=vandra.app.v1.AgentPhase" json:"phase,omitempty"`
-	// waiting_for counts the turns, background tasks and processes of the
-	// agent it waits on to end, in AGENT_PHASE_WAITING. Waiting interrupts
-	// none of them; turns asked meanwhile wait too, and then run with the
-	// new program.
+	// Active leases and sessions with background work on this operation.
 	WaitingFor uint32 `protobuf:"varint,11,opt,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
 	CreatedMs  int64  `protobuf:"varint,12,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
 	StartedMs  int64  `protobuf:"varint,13,opt,name=started_ms,json=startedMs,proto3" json:"started_ms,omitempty"`
 	EndedMs    int64  `protobuf:"varint,14,opt,name=ended_ms,json=endedMs,proto3" json:"ended_ms,omitempty"`
 	// error says why it failed, was canceled or interrupted.
-	Error         *AgentOperationError `protobuf:"bytes,15,opt,name=error,proto3" json:"error,omitempty"`
+	Error *AgentOperationError `protobuf:"bytes,15,opt,name=error,proto3" json:"error,omitempty"`
+	// wait describes the queue head while this operation waits.
+	Wait          *AgentWait `protobuf:"bytes,16,opt,name=wait,proto3" json:"wait,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1358,6 +1357,219 @@ func (x *AgentOperation) GetError() *AgentOperationError {
 	return nil
 }
 
+func (x *AgentOperation) GetWait() *AgentWait {
+	if x != nil {
+		return x.Wait
+	}
+	return nil
+}
+
+type AgentWait struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Operation          string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Agent              string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	Phase              AgentPhase             `protobuf:"varint,3,opt,name=phase,proto3,enum=vandra.app.v1.AgentPhase" json:"phase,omitempty"`
+	BackgroundSessions uint32                 `protobuf:"varint,4,opt,name=background_sessions,json=backgroundSessions,proto3" json:"background_sessions,omitempty"`
+	ActiveLeases       uint32                 `protobuf:"varint,5,opt,name=active_leases,json=activeLeases,proto3" json:"active_leases,omitempty"`
+	// With no work counted, a waiting head is checking for background work.
+	Refreshing    bool `protobuf:"varint,6,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentWait) Reset() {
+	*x = AgentWait{}
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentWait) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentWait) ProtoMessage() {}
+
+func (x *AgentWait) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentWait.ProtoReflect.Descriptor instead.
+func (*AgentWait) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *AgentWait) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *AgentWait) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *AgentWait) GetPhase() AgentPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return AgentPhase_AGENT_PHASE_UNSPECIFIED
+}
+
+func (x *AgentWait) GetBackgroundSessions() uint32 {
+	if x != nil {
+		return x.BackgroundSessions
+	}
+	return 0
+}
+
+func (x *AgentWait) GetActiveLeases() uint32 {
+	if x != nil {
+		return x.ActiveLeases
+	}
+	return 0
+}
+
+func (x *AgentWait) GetRefreshing() bool {
+	if x != nil {
+		return x.Refreshing
+	}
+	return false
+}
+
+// Read-only queue information for tokens scoped to the Node or Network.
+type ListedAgentOperations struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Operations    []*ListedAgentOperation `protobuf:"bytes,1,rep,name=operations,proto3" json:"operations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListedAgentOperations) Reset() {
+	*x = ListedAgentOperations{}
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListedAgentOperations) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListedAgentOperations) ProtoMessage() {}
+
+func (x *ListedAgentOperations) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListedAgentOperations.ProtoReflect.Descriptor instead.
+func (*ListedAgentOperations) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListedAgentOperations) GetOperations() []*ListedAgentOperation {
+	if x != nil {
+		return x.Operations
+	}
+	return nil
+}
+
+type ListedAgentOperation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Agent         string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	Phase         AgentPhase             `protobuf:"varint,3,opt,name=phase,proto3,enum=vandra.app.v1.AgentPhase" json:"phase,omitempty"`
+	Wait          *AgentWait             `protobuf:"bytes,4,opt,name=wait,proto3" json:"wait,omitempty"`
+	ErrorCode     string                 `protobuf:"bytes,5,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListedAgentOperation) Reset() {
+	*x = ListedAgentOperation{}
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListedAgentOperation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListedAgentOperation) ProtoMessage() {}
+
+func (x *ListedAgentOperation) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListedAgentOperation.ProtoReflect.Descriptor instead.
+func (*ListedAgentOperation) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListedAgentOperation) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ListedAgentOperation) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *ListedAgentOperation) GetPhase() AgentPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return AgentPhase_AGENT_PHASE_UNSPECIFIED
+}
+
+func (x *ListedAgentOperation) GetWait() *AgentWait {
+	if x != nil {
+		return x.Wait
+	}
+	return nil
+}
+
+func (x *ListedAgentOperation) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
 type AgentOperationError struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// code is one of "prefix_not_writable" (offer user_prefix where the
@@ -1375,7 +1587,7 @@ type AgentOperationError struct {
 
 func (x *AgentOperationError) Reset() {
 	*x = AgentOperationError{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1387,7 +1599,7 @@ func (x *AgentOperationError) String() string {
 func (*AgentOperationError) ProtoMessage() {}
 
 func (x *AgentOperationError) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1400,7 +1612,7 @@ func (x *AgentOperationError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentOperationError.ProtoReflect.Descriptor instead.
 func (*AgentOperationError) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{9}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AgentOperationError) GetCode() string {
@@ -1441,7 +1653,7 @@ type AddAgent struct {
 
 func (x *AddAgent) Reset() {
 	*x = AddAgent{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1453,7 +1665,7 @@ func (x *AddAgent) String() string {
 func (*AddAgent) ProtoMessage() {}
 
 func (x *AddAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1466,7 +1678,7 @@ func (x *AddAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddAgent.ProtoReflect.Descriptor instead.
 func (*AddAgent) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{10}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AddAgent) GetId() string {
@@ -1563,7 +1775,7 @@ type ConfigureAgent struct {
 
 func (x *ConfigureAgent) Reset() {
 	*x = ConfigureAgent{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +1787,7 @@ func (x *ConfigureAgent) String() string {
 func (*ConfigureAgent) ProtoMessage() {}
 
 func (x *ConfigureAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +1800,7 @@ func (x *ConfigureAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureAgent.ProtoReflect.Descriptor instead.
 func (*ConfigureAgent) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{11}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ConfigureAgent) GetId() string {
@@ -1655,7 +1867,7 @@ type RemoveAgent struct {
 
 func (x *RemoveAgent) Reset() {
 	*x = RemoveAgent{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1667,7 +1879,7 @@ func (x *RemoveAgent) String() string {
 func (*RemoveAgent) ProtoMessage() {}
 
 func (x *RemoveAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1680,7 +1892,7 @@ func (x *RemoveAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveAgent.ProtoReflect.Descriptor instead.
 func (*RemoveAgent) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{12}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RemoveAgent) GetId() string {
@@ -1709,7 +1921,7 @@ type RefreshAgents struct {
 
 func (x *RefreshAgents) Reset() {
 	*x = RefreshAgents{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1721,7 +1933,7 @@ func (x *RefreshAgents) String() string {
 func (*RefreshAgents) ProtoMessage() {}
 
 func (x *RefreshAgents) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1734,7 +1946,7 @@ func (x *RefreshAgents) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshAgents.ProtoReflect.Descriptor instead.
 func (*RefreshAgents) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{13}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RefreshAgents) GetAgent() string {
@@ -1764,7 +1976,7 @@ type InstallAgent struct {
 
 func (x *InstallAgent) Reset() {
 	*x = InstallAgent{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1776,7 +1988,7 @@ func (x *InstallAgent) String() string {
 func (*InstallAgent) ProtoMessage() {}
 
 func (x *InstallAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1789,7 +2001,7 @@ func (x *InstallAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallAgent.ProtoReflect.Descriptor instead.
 func (*InstallAgent) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{14}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *InstallAgent) GetOperationId() string {
@@ -1843,7 +2055,7 @@ type UpdateAgent struct {
 
 func (x *UpdateAgent) Reset() {
 	*x = UpdateAgent{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1855,7 +2067,7 @@ func (x *UpdateAgent) String() string {
 func (*UpdateAgent) ProtoMessage() {}
 
 func (x *UpdateAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1868,7 +2080,7 @@ func (x *UpdateAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgent.ProtoReflect.Descriptor instead.
 func (*UpdateAgent) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{15}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpdateAgent) GetOperationId() string {
@@ -1909,7 +2121,7 @@ type CancelAgentOperation struct {
 
 func (x *CancelAgentOperation) Reset() {
 	*x = CancelAgentOperation{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1921,7 +2133,7 @@ func (x *CancelAgentOperation) String() string {
 func (*CancelAgentOperation) ProtoMessage() {}
 
 func (x *CancelAgentOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1934,7 +2146,7 @@ func (x *CancelAgentOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelAgentOperation.ProtoReflect.Descriptor instead.
 func (*CancelAgentOperation) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{16}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CancelAgentOperation) GetId() string {
@@ -1960,7 +2172,7 @@ type AgentSignIn struct {
 
 func (x *AgentSignIn) Reset() {
 	*x = AgentSignIn{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1972,7 +2184,7 @@ func (x *AgentSignIn) String() string {
 func (*AgentSignIn) ProtoMessage() {}
 
 func (x *AgentSignIn) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1985,7 +2197,7 @@ func (x *AgentSignIn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSignIn.ProtoReflect.Descriptor instead.
 func (*AgentSignIn) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{17}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AgentSignIn) GetAgent() string {
@@ -2008,7 +2220,7 @@ type AgentSignInEvent struct {
 
 func (x *AgentSignInEvent) Reset() {
 	*x = AgentSignInEvent{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2020,7 +2232,7 @@ func (x *AgentSignInEvent) String() string {
 func (*AgentSignInEvent) ProtoMessage() {}
 
 func (x *AgentSignInEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2033,7 +2245,7 @@ func (x *AgentSignInEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSignInEvent.ProtoReflect.Descriptor instead.
 func (*AgentSignInEvent) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{18}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AgentSignInEvent) GetEvent() isAgentSignInEvent_Event {
@@ -2095,7 +2307,7 @@ type AgentSignInChallenge struct {
 
 func (x *AgentSignInChallenge) Reset() {
 	*x = AgentSignInChallenge{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[19]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2107,7 +2319,7 @@ func (x *AgentSignInChallenge) String() string {
 func (*AgentSignInChallenge) ProtoMessage() {}
 
 func (x *AgentSignInChallenge) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[19]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2120,7 +2332,7 @@ func (x *AgentSignInChallenge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSignInChallenge.ProtoReflect.Descriptor instead.
 func (*AgentSignInChallenge) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{19}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AgentSignInChallenge) GetUrl() string {
@@ -2156,7 +2368,7 @@ type AgentSignInDone struct {
 
 func (x *AgentSignInDone) Reset() {
 	*x = AgentSignInDone{}
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[20]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2168,7 +2380,7 @@ func (x *AgentSignInDone) String() string {
 func (*AgentSignInDone) ProtoMessage() {}
 
 func (x *AgentSignInDone) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[20]
+	mi := &file_vandra_app_v1_agent_manage_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2181,7 +2393,7 @@ func (x *AgentSignInDone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSignInDone.ProtoReflect.Descriptor instead.
 func (*AgentSignInDone) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{20}
+	return file_vandra_app_v1_agent_manage_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AgentSignInDone) GetSignedIn() bool {
@@ -2269,7 +2481,7 @@ const file_vandra_app_v1_agent_manage_proto_rawDesc = "" +
 	"restricted\x18\x01 \x01(\bR\n" +
 	"restricted\x121\n" +
 	"\aallowed\x18\x02 \x03(\x0e2\x17.vandra.app.v1.AgentUseR\aallowed\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\x95\x04\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xc3\x04\n" +
 	"\x0eAgentOperation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x122\n" +
@@ -2289,7 +2501,28 @@ const file_vandra_app_v1_agent_manage_proto_rawDesc = "" +
 	"\n" +
 	"started_ms\x18\r \x01(\x03R\tstartedMs\x12\x19\n" +
 	"\bended_ms\x18\x0e \x01(\x03R\aendedMs\x128\n" +
-	"\x05error\x18\x0f \x01(\v2\".vandra.app.v1.AgentOperationErrorR\x05error\"C\n" +
+	"\x05error\x18\x0f \x01(\v2\".vandra.app.v1.AgentOperationErrorR\x05error\x12,\n" +
+	"\x04wait\x18\x10 \x01(\v2\x18.vandra.app.v1.AgentWaitR\x04wait\"\xe6\x01\n" +
+	"\tAgentWait\x12\x1c\n" +
+	"\toperation\x18\x01 \x01(\tR\toperation\x12\x14\n" +
+	"\x05agent\x18\x02 \x01(\tR\x05agent\x12/\n" +
+	"\x05phase\x18\x03 \x01(\x0e2\x19.vandra.app.v1.AgentPhaseR\x05phase\x12/\n" +
+	"\x13background_sessions\x18\x04 \x01(\rR\x12backgroundSessions\x12#\n" +
+	"\ractive_leases\x18\x05 \x01(\rR\factiveLeases\x12\x1e\n" +
+	"\n" +
+	"refreshing\x18\x06 \x01(\bR\n" +
+	"refreshing\"\\\n" +
+	"\x15ListedAgentOperations\x12C\n" +
+	"\n" +
+	"operations\x18\x01 \x03(\v2#.vandra.app.v1.ListedAgentOperationR\n" +
+	"operations\"\xba\x01\n" +
+	"\x14ListedAgentOperation\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05agent\x18\x02 \x01(\tR\x05agent\x12/\n" +
+	"\x05phase\x18\x03 \x01(\x0e2\x19.vandra.app.v1.AgentPhaseR\x05phase\x12,\n" +
+	"\x04wait\x18\x04 \x01(\v2\x18.vandra.app.v1.AgentWaitR\x04wait\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x05 \x01(\tR\terrorCode\"C\n" +
 	"\x13AgentOperationError\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\xc4\x01\n" +
@@ -2405,35 +2638,38 @@ func file_vandra_app_v1_agent_manage_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_agent_manage_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_vandra_app_v1_agent_manage_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_vandra_app_v1_agent_manage_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_vandra_app_v1_agent_manage_proto_goTypes = []any{
-	(InstallMethod)(0),           // 0: vandra.app.v1.InstallMethod
-	(AgentFound)(0),              // 1: vandra.app.v1.AgentFound
-	(AgentAvailability)(0),       // 2: vandra.app.v1.AgentAvailability
-	(AgentUse)(0),                // 3: vandra.app.v1.AgentUse
-	(AgentAction)(0),             // 4: vandra.app.v1.AgentAction
-	(AgentPhase)(0),              // 5: vandra.app.v1.AgentPhase
-	(*AgentRecipe)(nil),          // 6: vandra.app.v1.AgentRecipe
-	(*AgentMethod)(nil),          // 7: vandra.app.v1.AgentMethod
-	(*AgentConfig)(nil),          // 8: vandra.app.v1.AgentConfig
-	(*CustomAgent)(nil),          // 9: vandra.app.v1.CustomAgent
-	(*AgentInstallations)(nil),   // 10: vandra.app.v1.AgentInstallations
-	(*AgentInstallation)(nil),    // 11: vandra.app.v1.AgentInstallation
-	(*AgentLatest)(nil),          // 12: vandra.app.v1.AgentLatest
-	(*AgentRestrictions)(nil),    // 13: vandra.app.v1.AgentRestrictions
-	(*AgentOperation)(nil),       // 14: vandra.app.v1.AgentOperation
-	(*AgentOperationError)(nil),  // 15: vandra.app.v1.AgentOperationError
-	(*AddAgent)(nil),             // 16: vandra.app.v1.AddAgent
-	(*ConfigureAgent)(nil),       // 17: vandra.app.v1.ConfigureAgent
-	(*RemoveAgent)(nil),          // 18: vandra.app.v1.RemoveAgent
-	(*RefreshAgents)(nil),        // 19: vandra.app.v1.RefreshAgents
-	(*InstallAgent)(nil),         // 20: vandra.app.v1.InstallAgent
-	(*UpdateAgent)(nil),          // 21: vandra.app.v1.UpdateAgent
-	(*CancelAgentOperation)(nil), // 22: vandra.app.v1.CancelAgentOperation
-	(*AgentSignIn)(nil),          // 23: vandra.app.v1.AgentSignIn
-	(*AgentSignInEvent)(nil),     // 24: vandra.app.v1.AgentSignInEvent
-	(*AgentSignInChallenge)(nil), // 25: vandra.app.v1.AgentSignInChallenge
-	(*AgentSignInDone)(nil),      // 26: vandra.app.v1.AgentSignInDone
+	(InstallMethod)(0),            // 0: vandra.app.v1.InstallMethod
+	(AgentFound)(0),               // 1: vandra.app.v1.AgentFound
+	(AgentAvailability)(0),        // 2: vandra.app.v1.AgentAvailability
+	(AgentUse)(0),                 // 3: vandra.app.v1.AgentUse
+	(AgentAction)(0),              // 4: vandra.app.v1.AgentAction
+	(AgentPhase)(0),               // 5: vandra.app.v1.AgentPhase
+	(*AgentRecipe)(nil),           // 6: vandra.app.v1.AgentRecipe
+	(*AgentMethod)(nil),           // 7: vandra.app.v1.AgentMethod
+	(*AgentConfig)(nil),           // 8: vandra.app.v1.AgentConfig
+	(*CustomAgent)(nil),           // 9: vandra.app.v1.CustomAgent
+	(*AgentInstallations)(nil),    // 10: vandra.app.v1.AgentInstallations
+	(*AgentInstallation)(nil),     // 11: vandra.app.v1.AgentInstallation
+	(*AgentLatest)(nil),           // 12: vandra.app.v1.AgentLatest
+	(*AgentRestrictions)(nil),     // 13: vandra.app.v1.AgentRestrictions
+	(*AgentOperation)(nil),        // 14: vandra.app.v1.AgentOperation
+	(*AgentWait)(nil),             // 15: vandra.app.v1.AgentWait
+	(*ListedAgentOperations)(nil), // 16: vandra.app.v1.ListedAgentOperations
+	(*ListedAgentOperation)(nil),  // 17: vandra.app.v1.ListedAgentOperation
+	(*AgentOperationError)(nil),   // 18: vandra.app.v1.AgentOperationError
+	(*AddAgent)(nil),              // 19: vandra.app.v1.AddAgent
+	(*ConfigureAgent)(nil),        // 20: vandra.app.v1.ConfigureAgent
+	(*RemoveAgent)(nil),           // 21: vandra.app.v1.RemoveAgent
+	(*RefreshAgents)(nil),         // 22: vandra.app.v1.RefreshAgents
+	(*InstallAgent)(nil),          // 23: vandra.app.v1.InstallAgent
+	(*UpdateAgent)(nil),           // 24: vandra.app.v1.UpdateAgent
+	(*CancelAgentOperation)(nil),  // 25: vandra.app.v1.CancelAgentOperation
+	(*AgentSignIn)(nil),           // 26: vandra.app.v1.AgentSignIn
+	(*AgentSignInEvent)(nil),      // 27: vandra.app.v1.AgentSignInEvent
+	(*AgentSignInChallenge)(nil),  // 28: vandra.app.v1.AgentSignInChallenge
+	(*AgentSignInDone)(nil),       // 29: vandra.app.v1.AgentSignInDone
 }
 var file_vandra_app_v1_agent_manage_proto_depIdxs = []int32{
 	7,  // 0: vandra.app.v1.AgentRecipe.methods:type_name -> vandra.app.v1.AgentMethod
@@ -2448,16 +2684,21 @@ var file_vandra_app_v1_agent_manage_proto_depIdxs = []int32{
 	4,  // 9: vandra.app.v1.AgentOperation.action:type_name -> vandra.app.v1.AgentAction
 	0,  // 10: vandra.app.v1.AgentOperation.method:type_name -> vandra.app.v1.InstallMethod
 	5,  // 11: vandra.app.v1.AgentOperation.phase:type_name -> vandra.app.v1.AgentPhase
-	15, // 12: vandra.app.v1.AgentOperation.error:type_name -> vandra.app.v1.AgentOperationError
-	9,  // 13: vandra.app.v1.AddAgent.custom:type_name -> vandra.app.v1.CustomAgent
-	0,  // 14: vandra.app.v1.InstallAgent.method:type_name -> vandra.app.v1.InstallMethod
-	25, // 15: vandra.app.v1.AgentSignInEvent.challenge:type_name -> vandra.app.v1.AgentSignInChallenge
-	26, // 16: vandra.app.v1.AgentSignInEvent.done:type_name -> vandra.app.v1.AgentSignInDone
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	18, // 12: vandra.app.v1.AgentOperation.error:type_name -> vandra.app.v1.AgentOperationError
+	15, // 13: vandra.app.v1.AgentOperation.wait:type_name -> vandra.app.v1.AgentWait
+	5,  // 14: vandra.app.v1.AgentWait.phase:type_name -> vandra.app.v1.AgentPhase
+	17, // 15: vandra.app.v1.ListedAgentOperations.operations:type_name -> vandra.app.v1.ListedAgentOperation
+	5,  // 16: vandra.app.v1.ListedAgentOperation.phase:type_name -> vandra.app.v1.AgentPhase
+	15, // 17: vandra.app.v1.ListedAgentOperation.wait:type_name -> vandra.app.v1.AgentWait
+	9,  // 18: vandra.app.v1.AddAgent.custom:type_name -> vandra.app.v1.CustomAgent
+	0,  // 19: vandra.app.v1.InstallAgent.method:type_name -> vandra.app.v1.InstallMethod
+	28, // 20: vandra.app.v1.AgentSignInEvent.challenge:type_name -> vandra.app.v1.AgentSignInChallenge
+	29, // 21: vandra.app.v1.AgentSignInEvent.done:type_name -> vandra.app.v1.AgentSignInDone
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_agent_manage_proto_init() }
@@ -2470,12 +2711,12 @@ func file_vandra_app_v1_agent_manage_proto_init() {
 		(*AgentConfig_Custom)(nil),
 	}
 	file_vandra_app_v1_agent_manage_proto_msgTypes[6].OneofWrappers = []any{}
-	file_vandra_app_v1_agent_manage_proto_msgTypes[10].OneofWrappers = []any{
+	file_vandra_app_v1_agent_manage_proto_msgTypes[13].OneofWrappers = []any{
 		(*AddAgent_Recipe)(nil),
 		(*AddAgent_Custom)(nil),
 	}
-	file_vandra_app_v1_agent_manage_proto_msgTypes[11].OneofWrappers = []any{}
-	file_vandra_app_v1_agent_manage_proto_msgTypes[18].OneofWrappers = []any{
+	file_vandra_app_v1_agent_manage_proto_msgTypes[14].OneofWrappers = []any{}
+	file_vandra_app_v1_agent_manage_proto_msgTypes[21].OneofWrappers = []any{
 		(*AgentSignInEvent_Challenge)(nil),
 		(*AgentSignInEvent_Done)(nil),
 	}
@@ -2485,7 +2726,7 @@ func file_vandra_app_v1_agent_manage_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_agent_manage_proto_rawDesc), len(file_vandra_app_v1_agent_manage_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   21,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

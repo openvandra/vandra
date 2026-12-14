@@ -115,9 +115,10 @@ func TestUpdateSlowBackgroundRefresh(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	a := New()
+	openState(a, memStore())
 	gen, _ := a.gens.register(Offered{ID: "alpha"}, "")
 	gen.owned = true
-	m := &manager{a: a, tasks: func(context.Context, string) int { return 0 }}
+	m := &manager{a: a, logs: newOperationLogs(func(string) {}), tasks: func(context.Context, string) int { return 0 }}
 	done := make(chan error, 1)
 	go func() {
 		_, err := m.drain(ctx, &apppb.AgentOperation{Id: op1, Agent: "alpha"}, []string{"alpha"}, func(g *generation) bool { return g == gen })

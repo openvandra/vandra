@@ -285,8 +285,10 @@ function AgentRow({
               {line.name}
             </ItemLink>
           </ItemTitle>
-          {operation?.phase === AgentPhase.WAITING && operation.waitingFor > 0 && (
-            <ItemDescription>{line.status.label}</ItemDescription>
+          {operation?.phase === AgentPhase.WAITING && operation.wait && (
+            <ItemDescription className="line-clamp-none wrap-anywhere">
+              {line.status.label}
+            </ItemDescription>
           )}
           {operation && (
             <Progress
