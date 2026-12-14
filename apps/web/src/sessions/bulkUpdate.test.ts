@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentOperationSchema, AgentPhase } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { advance, answered, bulkUpdate, confirm, confirming } from "./bulkUpdate.ts";
+import { advance, answered, bulkUpdate, confirm, confirming, updateScope } from "./bulkUpdate.ts";
 
 const op = (id: string, phase: AgentPhase) => create(AgentOperationSchema, { id, phase });
 
@@ -52,4 +52,10 @@ describe("bulkUpdate", () => {
     const plan = bulkUpdate([{ key: "a", entry: false, update: true, waitFor: ["op"] }]);
     expect(advance(plan, () => undefined).ask).toEqual([]);
   });
+});
+
+it("counts only the installations included in the update", () => {
+  expect(updateScope(2, 0)).toEqual({ count: 2, scope: "machine.updateVandra" });
+  expect(updateScope(0, 3)).toEqual({ count: 3, scope: "machine.updateAgents" });
+  expect(updateScope(2, 3)).toEqual({ count: 5, scope: "machine.updateAll" });
 });

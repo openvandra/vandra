@@ -109,3 +109,12 @@ export function confirm(plan: BulkUpdate, keys: string[], go: boolean): BulkUpda
 // machine.
 export const underway = (plan: BulkUpdate, key?: string) =>
   key === undefined ? Object.values(plan).some(unsettled) : !!plan[key] && unsettled(plan[key]);
+
+export function updateScope(vandra: number, agents: number) {
+  const scope = !vandra
+    ? "machine.updateAgents"
+    : !agents
+      ? "machine.updateVandra"
+      : "machine.updateAll";
+  return { count: vandra + agents, scope } as const;
+}

@@ -47,6 +47,7 @@ import {
   confirm,
   confirming,
   underway,
+  updateScope,
 } from "./bulkUpdate.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { type AgentLine, machineAgents } from "./machineAgents.ts";
@@ -174,7 +175,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
         : [],
     ),
   );
-  const count = vandra.length + agentUpdates.length;
+  const { count, scope } = updateScope(vandra.length, agentUpdates.length);
   const updateAll = async () => {
     setCheckErrors({});
     setSending(true);
@@ -250,7 +251,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
       <AgentAppHeader />
       <AgentAppPage title={t("machine.allTitle")}>
         <section className="flex flex-col gap-2">
-          <div className="flex min-h-8 items-center gap-2 px-3">
+          <div className="flex min-h-8 flex-wrap items-center gap-2 px-3">
             <h2 className="font-medium text-muted-foreground text-xs">{t("machine.versions")}</h2>
             <Button
               size="xs"
@@ -262,7 +263,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
               {checking
                 ? t("update.checking")
                 : count > 0
-                  ? t("machine.updateAll", { n: count })
+                  ? t(scope, { n: count })
                   : t("machine.checkAll")}
             </Button>
           </div>
