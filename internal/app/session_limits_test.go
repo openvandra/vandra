@@ -198,3 +198,25 @@ func TestSessionLimitsAfterRestart(t *testing.T) {
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: child.Id})
 	f.must("session.create", f.childRequest(sid, dir))
 }
+
+func TestLateReplyWaitsForActiveSlot(t *testing.T) {
+	f := newFixture(t)
+	f.app.SessionLimits.MaxActive = 1
+	create(f)
+	_, child := f.tempProject()
+	f.must("session.send", &apppb.SendMessage{SessionId: child, Text: "working"})
+	f.started("working")
+	id := uri.NewID().String()
+	in := &apppb.Inbound{Session: sid, From: &apppb.MessageParty{Uri: f.app.sessionURI(child)}, Kind: apppb.MessageKind_MESSAGE_KIND_REPLY, Text: "late result", Uri: f.app.messageURI(child, id), ReplyTo: f.app.messageURI(sid, uri.NewID().String())}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return f.app.hand(tx, id, in) }); err != nil {
+		t.Fatal(err)
+	}
+	if f.session(sid).State != apppb.SessionState_SESSION_STATE_IDLE {
+		t.Fatal("reply exceeded active limit")
+	}
+	f.agent.release <- nil
+	f.waitIdle(child)
+	f.started(envelope(in, false))
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}

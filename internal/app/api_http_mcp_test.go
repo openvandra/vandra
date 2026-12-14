@@ -260,3 +260,16 @@ func TestTokenMoveSession(t *testing.T) {
 	}
 	t.Fatalf("missing parent in list: %v", list)
 }
+
+func TestTokenCannotTransferAnOutOfScopeDescendant(t *testing.T) {
+	f := newFixture(t)
+	dir, root := f.tempProject()
+	outside, _ := f.tempProject()
+	child := f.childAtRest(root, dir)
+	leaf := f.childAtRest(child, outside)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: dir}}}, time.Hour)
+	code, got := f.api(loopback, token, "session.update", `{"session":"`+child+`","parent":""}`)
+	if code != 403 || f.session(child).Parent != f.app.sessionURI(root) || f.session(leaf).Depth != 2 {
+		t.Fatalf("unexpected transfer: %d %v", code, got)
+	}
+}

@@ -249,3 +249,8 @@ func TestManageGuestCannotPromoteCompaction(t *testing.T) {
 		t.Fatal("guest ran compaction early")
 	}
 }
+
+func TestManageGuestCannotDetachSession(t *testing.T) {
+	f, p := managed(t)
+	refused(t, "forbidden", f.command(p, "session.update", &apppb.UpdateSession{SessionId: sessionID, Parent: proto.String("")}))
+}
