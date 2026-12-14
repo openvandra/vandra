@@ -13,6 +13,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   addAgent,
+  AgentPhase,
   cancelAgentOperation,
   configureAgent,
   installAgent,
@@ -284,6 +285,9 @@ function AgentRow({
               {line.name}
             </ItemLink>
           </ItemTitle>
+          {operation?.phase === AgentPhase.WAITING && operation.waitingFor > 0 && (
+            <ItemDescription>{line.status.label}</ItemDescription>
+          )}
           {operation && (
             <Progress
               value={phaseProgress(operation.phase)}

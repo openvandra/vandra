@@ -766,6 +766,7 @@ export const ko = {
   "agents.found.SERVICE_PATH": "서비스 경로",
   "agents.found.LOGIN_PATH": "로그인 경로",
   "agents.found.KNOWN_DIRECTORY": "알려진 디렉토리",
+  "agents.waitingForWork": "진행 중인 턴 또는 백그라운드 작업 대기 중 ({n})",
   "agents.phase.WAITING": "대기 중",
   "agents.phase.RUNNING": "설치 중",
   "agents.phase.VERIFYING": "확인 중",

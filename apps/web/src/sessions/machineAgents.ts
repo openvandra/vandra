@@ -168,7 +168,10 @@ function agentLine(config: AgentConfig, input: MachineAgentsInput): AgentLine {
   if (operation) {
     line.status = {
       tone: "info",
-      label: t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey),
+      label:
+        operation.phase === AgentPhase.WAITING && operation.waitingFor > 0
+          ? t("agents.waitingForWork", { n: operation.waitingFor })
+          : t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey),
       busy: true,
     };
     // The Node cancels an operation only before it verifies.

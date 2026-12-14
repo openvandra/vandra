@@ -755,6 +755,7 @@ export const zhHans = {
   "agents.found.SERVICE_PATH": "服务路径",
   "agents.found.LOGIN_PATH": "登录路径",
   "agents.found.KNOWN_DIRECTORY": "已知目录",
+  "agents.waitingForWork": "等待 {n} 项工作结束（轮次或后台任务）",
   "agents.phase.WAITING": "等待中",
   "agents.phase.RUNNING": "安装中",
   "agents.phase.VERIFYING": "检查中",
