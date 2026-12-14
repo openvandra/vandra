@@ -200,6 +200,7 @@ func nodeFlags(fl *flag.FlagSet) nodeOptions {
 }
 
 func runNode(args []string) error {
+	dropCredentials()
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
