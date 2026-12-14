@@ -12,8 +12,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  addAgent,
   AgentPhase,
+  addAgent,
   cancelAgentOperation,
   configureAgent,
   installAgent,
