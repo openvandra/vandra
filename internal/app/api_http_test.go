@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,33 @@ func (f *fixture) tempProject() (string, string) {
 	return dir, id
 }
 
+func TestAnswerHidesRequestsOutsideTokenScope(t *testing.T) {
+	f := newFixture(t)
+	dir, in := f.tempProject()
+	_, out := f.tempProject()
+	project, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: dir}}}, time.Hour)
+	session, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}, time.Hour)
+	for id, token := range map[string]string{"project": project, "session": session} {
+		body := `{"request_id":"` + id + `"}`
+		status, response := f.api(loopback, token, "request.answer", body)
+		if status != 404 || response["code"] != "not_found" {
+			t.Fatalf("missing: %d %v", status, response)
+		}
+		for _, node := range []bool{false, true} {
+			if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+				return putMessage(tx, requests, id, &apppb.Request{Id: id, SessionId: out,
+					Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "test", Node: node}}})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			code, got := f.api(loopback, token, "request.answer", body)
+			if code != status || !reflect.DeepEqual(got, response) {
+				t.Errorf("outside scope (node %v): %d %v, want %d %v", node, code, got, status, response)
+			}
+		}
+	}
+}
+
 // A bearer token is never taken over plain HTTP from another machine, as
 // the local network's listener serves: only over TLS, or from this one.
 func TestTheAPIRefusesPlainHTTPFromAnotherMachine(t *testing.T) {
@@ -89,6 +117,7 @@ func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
 	_, out := f.tempProject()
 	read, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: proj}}}, time.Hour)
 	message, msgTok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}, time.Hour)
+	control, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 	forged := message[:len(tokenPrefix)] + strings.Repeat("A", tokenBodyLen)
 	forged += toBase62(crc(forged), tokenCheckLen)
 	send := func(s string) string { return `{"session_id":"` + s + `","text":"hi"}` }
@@ -107,6 +136,7 @@ func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
 		{"level too low", read, "session.send", send(in), 403, "forbidden"},
 		// What a token's schema leaves out it may not send over HTTP either.
 		{"field not a token's", message, "session.send", `{"session":"` + in + `","text":"hi","sentId":"bbbbbbbbbbbbbbbbbbbbbbbbba"}`, 400, "invalid"},
+		{"missing request", control, "request.answer", `{"request_id":"r"}`, 404, "not_found"},
 		{"level too low to approve", message, "request.answer", `{"request_id":"r"}`, 403, "forbidden"},
 		{"session out of scope", message, "session.send", send(out), 403, "forbidden"},
 		{"project out of scope", read, "session.read", `{"session":"` + out + `"}`, 403, "forbidden"},

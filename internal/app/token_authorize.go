@@ -283,14 +283,20 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if r.GetRemember() || r.GetStart() != nil {
 			return errDeviceOnly
 		}
+		// Scope is checked before dispatch. Do not reveal whether the
+		// request exists to a token below the method's level.
+		if t.GetLevel() < m.TokenLevel {
+			return errTokenLevel
+		}
 		row, ok, err := a.srv.Get(ctx, requests, r.GetRequestId())
 		if err != nil {
 			return err
 		}
+		// A request outside the token's scope is indistinguishable from
+		// a missing one, even when only a device may answer it.
 		q := &apppb.Request{}
-		if !ok || proto.Unmarshal(row.Data, q) != nil {
-			// Reviews of guests' messages are a device's to answer.
-			return errTokenScope
+		if !ok || proto.Unmarshal(row.Data, q) != nil || a.sessionInScope(ctx, scope, q.GetSessionId()) != nil {
+			return tokenRefusal("not_found", "no pending request "+r.GetRequestId())
 		}
 		// The Node's own asks are the user's to answer, on a device: a
 		// consent to act on another session, a session to start (on any
@@ -299,7 +305,7 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if q.GetPermission().GetNode() || q.GetStart() != nil || q.GetSecret() != nil {
 			return errDeviceOnly
 		}
-		return a.sessionInScope(ctx, scope, q.GetSessionId())
+		return nil
 	case "session.search":
 		// It finds past sessions of any agent, not only this Node's: a
 		// project's token finds its project's, a session's none.

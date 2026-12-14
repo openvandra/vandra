@@ -234,6 +234,12 @@ func TestTokenScope(t *testing.T) {
 	f.must("session.create", &apppb.CreateSession{Id: out, Cwd: elsewhere, Agent: "gate"})
 	remote := uri.URI{Kind: uri.KindSession, Network: uri.Network(keywire.NetworkID{1}), Node: uri.ID(other), Session: uri.NewID()}.String()
 	here := f.app.sessionURI(out)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putMessage(tx, requests, "outside", &apppb.Request{Id: "outside", SessionId: out,
+			Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "Bash"}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Scopes as token.create keeps them, of this Node and of another:
 	// another's reaches nothing here.
@@ -282,9 +288,12 @@ func TestTokenScope(t *testing.T) {
 		{"copy one in under a parent", func() (string, proto.Message) {
 			return "session.create", &apppb.CreateSession{Copy: in, Parent: f.app.sessionURI(out), Prompt: "go"}
 		}, "network node", "forbidden"},
-		{"answer a request that is not one", func() (string, proto.Message) {
-			return "request.answer", &apppb.AnswerRequest{RequestId: "review-1", OptionId: "allow"}
-		}, "", "forbidden"},
+		{"answer a missing request", func() (string, proto.Message) {
+			return "request.answer", &apppb.AnswerRequest{RequestId: "missing", OptionId: "allow"}
+		}, "", "not_found"},
+		{"answer a request outside the project", func() (string, proto.Message) {
+			return "request.answer", &apppb.AnswerRequest{RequestId: "outside", OptionId: "allow"}
+		}, "network node", "not_found"},
 		{"search", func() (string, proto.Message) { return "session.search", &apppb.Search{Text: "x"} }, "network node project", "forbidden"},
 	} {
 		for who, scope := range scopes {
