@@ -158,7 +158,7 @@ func (a *App) resumeFailed(ctx context.Context, id string) error {
 		}
 		s.Retry = nil
 		if _, err := a.submit(tx, s, &apppb.QueuedMessage{Text: retryText(r), Messages: r.GetMessages(), Retry: r.GetAttempt(), Limit: r.GetLimit()}, true); err != nil {
-			if noActiveSlot(err) {
+			if admissionFull(err) {
 				a.scheduleRetry(id, time.Now().Add(time.Second))
 				return nil
 			}

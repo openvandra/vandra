@@ -66,3 +66,42 @@ func TestSleepingRetryReleasesSlot(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(other)
 }
+
+func TestSettleUnderLoad(t *testing.T) {
+	f := newFixture(t)
+	f.app.SessionLimits.MaxActive = 1
+	create(f)
+	_, child := f.tempProject()
+	f.must("session.send", &apppb.SendMessage{SessionId: child, Text: "working"})
+	f.started("working")
+	for _, kind := range []apppb.MessageKind{apppb.MessageKind_MESSAGE_KIND_NOTICE, apppb.MessageKind_MESSAGE_KIND_REPLY} {
+		m := &apppb.Message{Id: uri.NewID().String(), Session: sid, Kind: apppb.MessageKind_MESSAGE_KIND_ASK, Status: apppb.MessageStatus_MESSAGE_STATUS_DELIVERED, To: f.app.sessionURI(child), Target: &apppb.MessageParty{Uri: f.app.sessionURI(child)}}
+		in := &apppb.Inbound{From: m.Target, Kind: kind, Text: "result", Uri: f.app.messageURI(child, uri.NewID().String()), ReplyTo: f.app.messageURI(sid, m.Id)}
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			if err := f.app.saveMessage(tx, m); err != nil {
+				return err
+			}
+			return f.app.settle(tx, in)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.app.message(f.ctx, m.Id)
+		if err != nil || got.Taken {
+			t.Fatalf("ask: %v %v", got, err)
+		}
+		if kind == apppb.MessageKind_MESSAGE_KIND_NOTICE {
+			if got.Error != "result" || len(f.queue(sid)) != 0 {
+				t.Fatal("failure notice did not settle in place")
+			}
+			continue
+		}
+		if got.Reply != "result" || len(f.queue(sid)) != 1 {
+			t.Fatal("late result was lost")
+		}
+		f.agent.release <- nil
+		f.waitIdle(child)
+		f.started(envelope(in, false))
+		f.agent.release <- nil
+		f.waitIdle(sid)
+	}
+}

@@ -83,12 +83,9 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	// Also one archived while it runs, as a turn the Node recovered may
 	// be, which a queued message would not list again.
 	dirty := s.GetUnlisted()
-	if err := a.relist(tx, s); err != nil {
-		return err
-	}
 	m := &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}
 	changed, err := a.submit(tx, s, m, false)
-	if noActiveSlot(err) && in.GetReplyTo() != "" && in.Kind == apppb.MessageKind_MESSAGE_KIND_REPLY {
+	if admissionFull(err) && (in.Kind == apppb.MessageKind_MESSAGE_KIND_REPLY || in.Kind == apppb.MessageKind_MESSAGE_KIND_NOTICE) {
 		changed, err = a.deferReply(tx, s, m)
 	}
 	if err != nil {

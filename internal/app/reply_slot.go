@@ -8,13 +8,13 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-func noActiveSlot(err error) bool {
+func admissionFull(err error) bool {
 	var r *state.Rejection
-	return errors.As(err, &r) && r.Code == "node_active_limit"
+	return errors.As(err, &r) && (r.Code == "node_active_limit" || r.Code == "child_limit")
 }
 
-// A settled reply already belongs to the asker. Keep it in the bounded
-// queue if dispatch would exceed the Node limit. The retry scheduler
+// Keep replies and notices in the bounded queue when dispatch would
+// exceed capacity. The retry scheduler
 // coalesces further replies and reconstructs the wake from the queue.
 func (a *App) deferReply(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage) (bool, error) {
 	q, err := loadQueue(tx, s.Id)
@@ -31,15 +31,15 @@ func (a *App) deferReply(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage) 
 }
 
 func (a *App) resumeReplies(tx state.Tx, s *apppb.Session) error {
-	if s.Unlisted || s.Elsewhere != nil || sessionRunning(s.State) {
+	if s.Elsewhere != nil || sessionRunning(s.State) {
 		return nil
 	}
 	q, err := loadQueue(tx, s.Id)
 	if err != nil || !q.index.WaitingForSlot {
 		return err
 	}
-	if err := a.activeSlot(tx, s.Id, false); err != nil {
-		if noActiveSlot(err) {
+	if err := a.admitSession(tx, s); err != nil {
+		if admissionFull(err) {
 			a.scheduleRetry(s.Id, time.Now().Add(time.Second))
 			return nil
 		}

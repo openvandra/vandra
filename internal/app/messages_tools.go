@@ -281,27 +281,35 @@ func (a *App) settled(ctx context.Context, w *waiter) ([]*apppb.Message, bool, s
 // returnTaken sends on to their sessions the replies taken for w, which
 // ended before handing them to its agent.
 func (a *App) returnTaken(ctx context.Context, w *waiter) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
-		for id := range w.asks {
-			m, ok, err := loadMessage(tx, id)
-			if err != nil || !ok || !m.GetTaken() || m.GetStatus() != apppb.MessageStatus_MESSAGE_STATUS_REPLIED {
-				continue
-			}
-			m.Taken = false
-			if err := a.saveMessage(tx, m); err != nil {
-				return err
-			}
-			reply, err := uri.Parse(m.GetReplyUri())
-			if err != nil {
-				continue
-			}
-			in := &apppb.Inbound{Uri: m.GetReplyUri(), Kind: apppb.MessageKind_MESSAGE_KIND_REPLY, Text: m.GetReply(),
-				ReplyTo: a.messageURI(m.GetSession(), m.GetId()), Session: m.GetSession(), From: m.GetTarget(), ReceivedMs: time.Now().UnixMilli()}
-			if err := a.hand(tx, reply.Message.String(), in); err != nil {
-				return err
-			}
+	var result error
+	for id := range w.asks {
+		err := a.releaseTaken(ctx, id, true)
+		if err != nil {
+			// A rejected handoff rolls back the transaction, including Taken.
+			// Keep the settled result available even when it cannot start a turn.
+			result = errors.Join(result, err, a.releaseTaken(ctx, id, false))
 		}
-		return nil
+	}
+	return result
+}
+
+func (a *App) releaseTaken(ctx context.Context, id string, deliver bool) error {
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		m, ok, err := loadMessage(tx, id)
+		if err != nil || !ok || !m.Taken || m.Status != apppb.MessageStatus_MESSAGE_STATUS_REPLIED {
+			return err
+		}
+		m.Taken = false
+		if err := a.saveMessage(tx, m); err != nil || !deliver {
+			return err
+		}
+		reply, err := uri.Parse(m.ReplyUri)
+		if err != nil {
+			return err
+		}
+		in := &apppb.Inbound{Uri: m.ReplyUri, Kind: apppb.MessageKind_MESSAGE_KIND_REPLY, Text: m.Reply,
+			ReplyTo: a.messageURI(m.Session, m.Id), Session: m.Session, From: m.Target, ReceivedMs: time.Now().UnixMilli()}
+		return a.hand(tx, reply.Message.String(), in)
 	})
 }
 
