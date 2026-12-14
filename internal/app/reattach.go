@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -59,11 +60,19 @@ const sessionPage = 256
 
 // indexSessions rebuilds the admission indexes before clients can submit work.
 func (a *App) indexSessions(ctx context.Context) error {
+	_, imported, err := a.srv.Get(ctx, edgeState, "imported")
+	if err != nil {
+		return err
+	}
+	rows := make(map[string]*parentRow)
 	var after uint64
 	for {
 		page, err := a.srv.Read(ctx, sessions, after, sessionPage, 4<<20)
-		if err != nil || len(page.Rows) == 0 {
+		if err != nil {
 			return err
+		}
+		if len(page.Rows) == 0 {
+			break
 		}
 		if err := a.srv.Update(ctx, func(tx state.Tx) error {
 			for _, e := range page.Rows {
@@ -73,9 +82,14 @@ func (a *App) indexSessions(ctx context.Context) error {
 				}
 				s := &apppb.Session{}
 				if err := proto.Unmarshal(e.Data, s); err != nil {
+					slog.Warn("skipping unreadable session during indexing", "session", e.ID)
+					continue
+				}
+				r, err := a.readParentRow(tx, s, !imported)
+				if err != nil {
 					return err
 				}
-				a.children.note(s.Parent, s.Id)
+				rows[s.Id] = r
 				active, err := occupiesSlot(tx, s)
 				if err != nil {
 					return err
@@ -89,9 +103,10 @@ func (a *App) indexSessions(ctx context.Context) error {
 			return err
 		}
 		if after >= page.Head {
-			return nil
+			break
 		}
 	}
+	return a.restoreParents(ctx, rows, !imported)
 }
 
 // recoverTurns looks at every session left running by the last Node: each

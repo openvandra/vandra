@@ -1883,8 +1883,9 @@ type Session struct {
 	// sent a message to through a client, once it has been at rest with
 	// nothing pending for 24 hours.
 	Unlisted bool `protobuf:"varint,30,opt,name=unlisted,proto3" json:"unlisted,omitempty"`
-	// parent is the current owner URI. Depth is informational and is reset
-	// for the local subtree when ownership changes.
+	// parent projects the PARENT edge for clients. Depth counts starts for
+	// independent agent launches and resets to zero on detach. Moves
+	// refresh the whole subtree. Depth never restricts admission.
 	Parent string `protobuf:"bytes,32,opt,name=parent,proto3" json:"parent,omitempty"`
 	Depth  uint32 `protobuf:"varint,33,opt,name=depth,proto3" json:"depth,omitempty"`
 	// elsewhere is set while a process outside this Node runs the session,
@@ -9618,8 +9619,8 @@ type CreateSession struct {
 	// id or URI too: for a session's agent default this one, for a token
 	// the Node its scope names, else the one it calls.
 	Node string `protobuf:"bytes,18,opt,name=node,proto3" json:"node,omitempty"`
-	// child, for a session's agent, keeps the new session under its own
-	// (default true), where it can stop and change it.
+	// child keeps a local start under the calling session (default true).
+	// Remote starts are independent and cannot set child to true.
 	Child *bool `protobuf:"varint,19,opt,name=child,proto3,oneof" json:"child,omitempty"`
 	// via, for a session's agent and instead of provider, has the model
 	// answered by an agent of a machine of the Network.

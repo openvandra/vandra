@@ -73,7 +73,7 @@ func TestPrivateCollectionsRefusedToMembersAndPublicAllowed(t *testing.T) {
 		sharePrivate, shareBlobs, terminalPrompts, natives, messages, inbox,
 		ownsOff, ownHidden, agentIndex, projectCount, projectDefaultsCount,
 		prepareIndex, providerRemoved, providerMoves, bridgeOffers,
-		exitPreference, turnScans, "unknown-internal",
+		exitPreference, turnScans, sessionEdges, edgeState, "unknown-internal",
 	} {
 		sub, err := cl.Subscribe(ctx, col, nil)
 		if err == nil {

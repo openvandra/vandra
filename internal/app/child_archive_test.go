@@ -104,8 +104,7 @@ func (f *fixture) madeChild(parent string) string {
 	id := uri.NewID().String()
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: id, Title: "child", Cwd: f.t.TempDir()})
 	p := f.app.sessionURI(parent)
-	f.edit(id, func(s *apppb.Session) { s.Parent = p })
-	f.app.children.note(p, id)
+	f.must("session.update", &apppb.UpdateSession{SessionId: id, Parent: &p})
 	return id
 }
 

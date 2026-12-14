@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+import "vandra/app/v1/events.proto";
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// Store only the forward direction. Only PARENT is writable today.
+enum SessionEdgeType {
+  SESSION_EDGE_TYPE_UNSPECIFIED = 0;
+  SESSION_EDGE_TYPE_PARENT = 1;
+  SESSION_EDGE_TYPE_DEPENDS_ON = 2;
+  SESSION_EDGE_TYPE_REVIEWS = 3;
+  SESSION_EDGE_TYPE_SUPERSEDES = 4;
+}
+
+// A directed relation owned by the Node hosting the source session.
+// The inverse of PARENT is derived from the child-to-owner edge.
+message SessionEdge {
+  // Canonical session URIs, including Network and Node.
+  string from = 1;
+  string to = 2;
+  SessionEdgeType type = 3;
+  int64 created_ms = 4;
+  EventActor created_by = 5;
+}

@@ -59,9 +59,14 @@ func (a *App) descendants(tx state.Tx, s *apppb.Session) ([]*apppb.Session, erro
 			if err != nil {
 				return nil, err
 			}
-			if c.Parent != parent {
+			actual, err := a.parentOf(tx, id)
+			if err != nil {
+				return nil, err
+			}
+			if actual != parent {
 				continue
 			}
+			c.Parent = actual
 			seen[id] = true
 			queue = append(queue, c)
 		}
@@ -92,24 +97,30 @@ func (a *App) walkParents(tx state.Tx, id, parent, caller string) (bool, error) 
 		}
 		found = found || p.String() == caller
 		if !here {
-			break
+			return false, invalid("parent must be on this Node")
 		}
 		id = p.Session.String()
 		if seen[id] {
 			return false, parentCycle()
 		}
 		seen[id] = true
-		s, err := loadSession(tx, id)
+		if _, err := loadSession(tx, id); err != nil {
+			return false, err
+		}
+		parent, err = a.parentOf(tx, id)
 		if err != nil {
 			return false, err
 		}
-		parent = s.Parent
 	}
 	return found, nil
 }
 
 func (a *App) startedBy(tx state.Tx, s *apppb.Session, me string) bool {
-	found, err := a.walkParents(tx, s.Id, s.Parent, me)
+	parent, err := a.parentOf(tx, s.Id)
+	if err != nil || parent == "" {
+		return false
+	}
+	found, err := a.walkParents(tx, s.Id, parent, me)
 	return err == nil && found
 }
 

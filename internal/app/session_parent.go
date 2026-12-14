@@ -24,6 +24,10 @@ func (a *App) updateCmd(ctx context.Context, c state.Call) error {
 // reparent validates the proposed edge against the final permission of s.
 // The caller saves s in the same transaction as the descendant depths.
 func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches func(*apppb.Session) bool) error {
+	old, err := a.parentOf(tx, s.Id)
+	if err != nil {
+		return err
+	}
 	var depth uint32
 	denied := &state.Rejection{Code: "forbidden", Message: "changing parent requires control of the parent and the subtree"}
 	if parent != "" {
@@ -62,7 +66,7 @@ func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches fun
 		}
 		depth = childDepth(owner.Depth)
 	}
-	if parent == s.Parent {
+	if parent == old {
 		return nil
 	}
 	descendants, err := a.descendants(tx, s)
@@ -84,7 +88,10 @@ func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches fun
 			}
 		}
 	}
-	a.children.move(s.Id, s.Parent, parent)
+	if err := a.writeParent(tx, s.Id, parent); err != nil {
+		return err
+	}
+	a.children.move(s.Id, old, parent)
 	s.Parent, s.Depth = parent, depth
 	return nil
 }

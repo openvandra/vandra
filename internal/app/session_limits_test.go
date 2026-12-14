@@ -71,7 +71,9 @@ func TestSessionParentCycles(t *testing.T) {
 	self := f.childRequest(sid, dir)
 	self.Id = sid
 	f.reject("parent_cycle", "session.create", self)
-	f.edit(sid, func(s *apppb.Session) { s.Parent = f.app.sessionURI(child) })
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return f.app.writeParent(tx, sid, f.app.sessionURI(child)) }); err != nil {
+		t.Fatal(err)
+	}
 	f.app.children.note(f.app.sessionURI(child), sid)
 	f.reject("parent_cycle", "session.create", f.childRequest(child, dir))
 	root := f.session(sid)

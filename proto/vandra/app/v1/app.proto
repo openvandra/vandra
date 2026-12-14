@@ -82,8 +82,9 @@ message Session {
   // sent a message to through a client, once it has been at rest with
   // nothing pending for 24 hours.
   bool unlisted = 30;
-  // parent is the current owner URI. Depth is informational and is reset
-  // for the local subtree when ownership changes.
+  // parent projects the PARENT edge for clients. Depth counts starts for
+  // independent agent launches and resets to zero on detach. Moves
+  // refresh the whole subtree. Depth never restricts admission.
   string parent = 32;
   uint32 depth = 33;
   // elsewhere is set while a process outside this Node runs the session,
@@ -1622,8 +1623,8 @@ message CreateSession {
   // id or URI too: for a session's agent default this one, for a token
   // the Node its scope names, else the one it calls.
   string node = 18;
-  // child, for a session's agent, keeps the new session under its own
-  // (default true), where it can stop and change it.
+  // child keeps a local start under the calling session (default true).
+  // Remote starts are independent and cannot set child to true.
   optional bool child = 19 [(token_omit) = true];
   // via, for a session's agent and instead of provider, has the model
   // answered by an agent of a machine of the Network.

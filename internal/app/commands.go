@@ -425,6 +425,11 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 		s.UserSent = proto.Bool(true)
 	}
+	if parent != "" {
+		if err := a.writeParent(tx, s.Id, parent); err != nil {
+			return err
+		}
+	}
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}

@@ -26,21 +26,25 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	cid := p.Session.String()
-	if s := two.session(cid); s.GetParent() != one.app.sessionURI(sidA) || s.GetDepth() != 1 || s.GetCwd() != dir || s.GetPermission() != "ask" {
+	if s := two.session(cid); s.GetParent() != "" || s.GetDepth() != 1 || s.GetCwd() != dir || s.GetPermission() != "ask" {
 		t.Fatalf("started: %v", s)
 	}
-	if got := one.call(sidA, "session_update", map[string]any{"session": child, "title": "Reviewer"}); got["title"] != "Reviewer" || two.session(cid).GetTitle() != "Reviewer" {
-		t.Fatalf("update: %v", got)
+	// Remote work remains independent. Even the starter needs consent.
+	if _, said := one.consent(sidA, fmt.Sprintf(`call session_update {"session":%q,"title":"Reviewer"}`, child), consentAllow); !strings.Contains(said, `"title":"Reviewer"`) || two.session(cid).Title != "Reviewer" {
+		t.Fatal(said)
 	}
-	if got := one.call(sidA, "turn_cancel", map[string]any{"session": child}); got["previous_status"] != "idle" {
-		t.Fatalf("stop: %v", got)
+	if _, said := one.consent(sidA, fmt.Sprintf(`call turn_cancel {"session":%q}`, child), consentAllow); !strings.Contains(said, `"previous_status":"idle"`) {
+		t.Fatal(said)
+	}
+	if _, said := one.consent(sidA, fmt.Sprintf(`call session_update {"session":%q,"permission":"full"}`, child), consentAllow); !strings.Contains(said, "refused (forbidden)") {
+		t.Fatal(said)
 	}
 	for _, tc := range []struct {
 		from, call, want string
 	}{
 		// No riskier there than the starter is here.
 		{sidA, `call session_create {"prompt":"go","node":"two","cwd":` + strconv.Quote(dir) + `,"permission":"full"}`, "refused (forbidden)"},
-		{sidA, fmt.Sprintf(`call session_update {"session":%q,"permission":"full"}`, child), "refused (forbidden)"},
+		{sidA, `call session_create {"prompt":"go","node":"two","child":true}`, "refused (unsupported)"},
 		{sidA, `call session_create {"prompt":"go","node":"three"}`, "there are this Node, two"},
 	} {
 		one.send(tc.from, tc.call)

@@ -194,6 +194,10 @@ func Run(ctx context.Context, cfg Config) error {
 	if err := migrateLegacyState(ctx, db, srv, application.Collections()); err != nil {
 		return err
 	}
+	// Importing session edges requires the roster identity before the
+	// transport is ready. No clients can call the Node during registration.
+	nodes := newAppNodes(id, nil)
+	application.Nodes = nodes
 	if err := application.Register(srv); err != nil {
 		return err
 	}
@@ -463,7 +467,7 @@ func Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 	}
-	nodes := newAppNodes(id, network)
+	nodes.net = network
 	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), relaysMoved: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)
@@ -475,7 +479,6 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer func() { _ = host.SetEnabled(context.Background(), false) }()
-	application.Nodes = nodes
 	syncOwners := func() {
 		if !selfStillOwner(id.Roster, id.Signer.Public()) {
 			cfg.Log.Warn("this Node was removed from the Network; stopping")

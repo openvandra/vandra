@@ -37,7 +37,11 @@ func (a *App) childSlot(tx state.Tx, parent, id string) error {
 		if err != nil {
 			return err
 		}
-		if s.Parent == parent && !s.Unlisted {
+		actual, err := a.parentOf(tx, other)
+		if err != nil {
+			return err
+		}
+		if actual == parent && !s.Unlisted {
 			listed++
 			if listed >= limit {
 				return &state.Rejection{Code: "child_limit", Message: fmt.Sprintf("this parent already has the maximum number of listed direct children on this Node (%d)", limit)}
@@ -49,7 +53,11 @@ func (a *App) childSlot(tx state.Tx, parent, id string) error {
 
 func (a *App) relist(tx state.Tx, s *apppb.Session) error {
 	if s.Unlisted {
-		if err := a.childSlot(tx, s.Parent, s.Id); err != nil {
+		parent, err := a.parentOf(tx, s.Id)
+		if err != nil {
+			return err
+		}
+		if err := a.childSlot(tx, parent, s.Id); err != nil {
 			return err
 		}
 		s.Unlisted = false

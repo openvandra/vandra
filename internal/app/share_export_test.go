@@ -304,7 +304,13 @@ func (h ShareTest) authorize(ctx context.Context, peer keywire.Peer, name string
 
 // NoteChild records session child of this Node as started by parent, as
 // a session's agent starting it does.
-func (h ShareTest) NoteChild(parent string, child *apppb.Session) {
+func (h ShareTest) NoteChild(ctx context.Context, parent string, child *apppb.Session) error {
 	child.Parent = h.App.sessionURI(parent)
 	h.App.children.note(child.Parent, child.Id)
+	return h.Server.Update(ctx, func(tx state.Tx) error {
+		if err := h.App.writeParent(tx, child.Id, child.Parent); err != nil {
+			return err
+		}
+		return putMessage(tx, sessions, child.Id, child)
+	})
 }

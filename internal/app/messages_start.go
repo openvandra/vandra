@@ -125,6 +125,9 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 		reserved = id
 		to = a.sessionURI(id)
 	} else {
+		if q.Parent != "" || q.GetChild() {
+			return "", refused("unsupported", "parent must be on this Node")
+		}
 		in.Node = ""
 		got, err := a.actOn(ctx, node, c, "session_create", in)
 		if err != nil {
@@ -259,7 +262,15 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	}
 	parent := ""
 	if in.Child == nil || *in.Child {
-		parent = c.uri
+		_, here, err := a.sessionOn(c.uri)
+		if err != nil {
+			return err
+		}
+		if here {
+			parent = c.uri
+		} else if in.Child != nil {
+			return &state.Rejection{Code: "unsupported", Message: "parent must be on this Node"}
+		}
 	}
 	if err := a.activeSlot(tx, id, in.reserve); err != nil {
 		return err
