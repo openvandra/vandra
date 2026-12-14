@@ -131,3 +131,36 @@ func TestEdgeAttributesAgentStart(t *testing.T) {
 		t.Fatalf("missing creator: %v %v", err, &edge)
 	}
 }
+
+func TestInvalidStoredParentDoesNotPreventStartup(t *testing.T) {
+	f := newFixture(t)
+	dir, owner := f.tempProject()
+	child := f.childAtRest(owner, dir)
+	other := f.childAtRest(owner, dir)
+	mismatch, err := proto.Marshal(&apppb.SessionEdge{From: f.app.sessionURI(child), To: f.app.sessionURI(owner), Type: parentType})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string][]byte{child: {0xff}, other: mismatch}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		for id, b := range bad {
+			if err := tx.Put(sessionEdges, parentKey(id), b); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.stop()
+	f.restart()
+	for id, b := range bad {
+		row, ok, err := f.srv.Get(f.ctx, edgeState, "rejected/"+id)
+		if err != nil || !ok || string(row.Data) != string(b) || f.session(id).Parent != "" || f.session(id).Depth != 0 {
+			t.Fatalf("bad edge not isolated: %v %v", ok, err)
+		}
+		if _, ok, err := f.srv.Get(f.ctx, sessionEdges, parentKey(id)); err != nil || ok {
+			t.Fatalf("edge retained: %v %v", ok, err)
+		}
+	}
+}

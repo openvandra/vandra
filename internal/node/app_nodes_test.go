@@ -129,3 +129,15 @@ func TestAppNodesOthersExcludesConflicts(t *testing.T) {
 		t.Fatalf("Others() = %+v", got)
 	}
 }
+
+func TestClientBeforeNetworkReady(t *testing.T) {
+	id, err := loadIdentity(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := newAppNodes(id, nil)
+	_, self := nodes.Self()
+	if client, err := nodes.Client(t.Context(), self); err == nil || client != nil || len(nodes.clients) != 0 {
+		t.Fatal("cached a client before the Network was ready")
+	}
+}
