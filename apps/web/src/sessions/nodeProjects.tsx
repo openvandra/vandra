@@ -1,4 +1,4 @@
-import { mergeSessions, parseUri, scopedId, uriNodeId } from "@vandra/app";
+import { mergeSessions, scopedId, sessionUri } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { NodeMark, NodeName } from "./NodeLabel.tsx";
@@ -22,12 +22,14 @@ export function nodeProjects(
   nodes: NodeClient[],
   models: Map<string, NodeModel>,
   {
+    network,
     here,
     withHistory = false,
   }: {
+    network: Uint8Array;
     here?: string;
     withHistory?: boolean;
-  } = {},
+  },
 ) {
   const sources = nodes.flatMap(({ entry }) => {
     const model = models.get(entry.key);
@@ -62,6 +64,24 @@ export function nodeProjects(
   const waitingByNode = new Map(
     [...models].map(([key, model]) => [key, waitingSessions(model.requests)]),
   );
+  // Resolve canonical URIs within the owning Node before filtering archives.
+  // A matching session ID on another Network or Node cannot own this branch.
+  const uris = new Map<string, string>();
+  const edges: SessionEdge[] = [];
+  for (const { node, rows } of sources) {
+    if (!node.node) continue;
+    const local = new Map<string, string>();
+    for (const row of rows) {
+      const uri = sessionUri(network, node.node, row.id);
+      const id = scopedId(node.key, row.id);
+      local.set(uri, id);
+      uris.set(id, uri);
+    }
+    for (const row of rows) {
+      const owner = local.get(row.parent);
+      if (owner) edges.push({ type: "parent", from: scopedId(node.key, row.id), to: owner });
+    }
+  }
   const conversation = (key: string, id: string) => {
     const source = byId.get(scopedId(key, id))!;
     const waiting = waitingByNode.get(key)!;
@@ -69,6 +89,7 @@ export function nodeProjects(
     return {
       ...row,
       id: source.id,
+      foldKey: uris.get(source.id),
       ...(multi && source.node.key !== here
         ? {
             mark: <NodeMark node={source.node} />,
@@ -82,22 +103,6 @@ export function nodeProjects(
         : {}),
     };
   };
-  // The mirror currently supplies only the ownership edge.
-  const byNodeId = new Map(
-    nodes.flatMap(({ entry }) => (entry.node ? [[uriNodeId(entry.node), entry.key]] : [])),
-  );
-  const edges: SessionEdge[] = [];
-  for (const { id, row } of sessions) {
-    if (!row.parent) continue;
-    try {
-      const u = parseUri(row.parent);
-      const key = byNodeId.get(u.node);
-      if (u.kind === "session" && u.session && key)
-        edges.push({ type: "parent", from: id, to: scopedId(key, u.session) });
-    } catch {
-      // An unresolvable owner leaves the session in its original list.
-    }
-  }
   const listed = sources
     .flatMap(({ node, rows, history, projects }) => {
       const waiting = waitingSessions(models.get(node.key)!.requests);

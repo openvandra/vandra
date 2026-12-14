@@ -1,9 +1,10 @@
+import { sessionUri } from "@vandra/app";
 import { afterEach, expect, it, vi } from "vitest";
 import { readSidebarFolds, saveSidebarFolds } from "./sidebarFolds.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("remembers explicit opens and closes per Node without storing unrelated folds", () => {
+it("remembers explicit opens and closes per Network without storing unrelated folds", () => {
   let value: string | null = null;
   vi.stubGlobal("localStorage", {
     getItem: () => value,
@@ -12,8 +13,11 @@ it("remembers explicit opens and closes per Node without storing unrelated folds
     },
   });
   expect(readSidebarFolds()).toEqual({});
-  saveSidebarFolds({ "a:p:folded": true, "b:p:folded": false, "a:project": true });
-  expect(readSidebarFolds()).toEqual({ "a:p:folded": true, "b:p:folded": false });
+  const fold = (n: number) =>
+    `${sessionUri(new Uint8Array(32).fill(n), "0b".repeat(16), "a".repeat(26))}:folded`;
+  const choices = { [fold(1)]: true, [fold(2)]: false };
+  saveSidebarFolds({ ...choices, "a:project": true, "unknown:folded": true });
+  expect(readSidebarFolds()).toEqual(choices);
 });
 
 it("ignores corrupt preferences and tolerates blocked storage", () => {

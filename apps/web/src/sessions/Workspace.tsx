@@ -257,8 +257,8 @@ export function Workspace({
   const locale = useMessageLocale();
   // biome-ignore lint/correctness/useExhaustiveDependencies: Conversation fallbacks are catalog text.
   const views = useMemo(
-    () => nodeProjects(nodes, models, { here: entryKey }),
-    [nodes, models, entryKey, locale],
+    () => nodeProjects(nodes, models, { network, here: entryKey }),
+    [nodes, models, network, entryKey, locale],
   );
   const mentionable = useMemo(
     () =>
@@ -298,7 +298,10 @@ export function Workspace({
   const sidebarLoose = useMemo(() => fewerChildren(views.loose, shownId), [views.loose, shownId]);
   // Usage is not shown on a new conversation, so no hours are needed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Project conversations include translated fallbacks.
-  const draftRows = useMemo(() => projectsList(nodes, models, new Map()), [nodes, models, locale]);
+  const draftRows = useMemo(
+    () => projectsList(nodes, models, new Map(), network),
+    [nodes, models, network, locale],
+  );
   const [draftKey, setDraftKey] = useState(0);
   // Bumped when the devices step ends, to show the machine page.
   const [, setMetCount] = useState(0);
@@ -641,6 +644,7 @@ export function Workspace({
           header={<AgentAppHeader />}
         >
           <MachinePage
+            network={network}
             {...routeNode}
             nodes={nodes}
             models={models}

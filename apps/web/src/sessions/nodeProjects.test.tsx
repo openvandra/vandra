@@ -6,6 +6,7 @@ import type { NodeModel } from "./nodeModels.ts";
 import { nodeProjects } from "./nodeProjects.tsx";
 import { fewerChildren } from "./projects.ts";
 
+const network = new Uint8Array(32).fill(1);
 const key = "a".repeat(64);
 const nodes = [{ entry: { key, name: "box" } }] as unknown as NodeClient[];
 const session = (id: string, created: number, more: Record<string, unknown> = {}) =>
@@ -41,7 +42,7 @@ it("lists projects by name and conversations by when each last stopped", () => {
     session("new", 5),
     session("loose", 4, { scratch: true, cwd: "/scratch/x" }),
   ];
-  const views = nodeProjects(nodes, models(sessions));
+  const views = nodeProjects(nodes, models(sessions), { network });
   expect(views.projects.map((p) => p.path)).toEqual(["/w/app", "/w/lib", "/w/zed"]);
   // One that never stopped stands at when it started; one running, at
   // when it last stopped, until its turn ends.
@@ -57,14 +58,14 @@ it("lists conversations started from another by when each last stopped too", () 
     string,
     string,
   ];
-  const under = { parent: sessionUri(new Uint8Array(32).fill(1), node, parent) };
+  const under = { parent: sessionUri(network, node, parent) };
   const sessions = [
     session(parent, 1),
     // Started before the newer one and stopped after it: listed first.
     session(older, 3, { ...under, stoppedMs: 100n }),
     session(newer, 4, { ...under, stoppedMs: 5n }),
   ];
-  const [top] = nodeProjects(withNode, models(sessions)).projects[0]!.conversations;
+  const [top] = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
   expect(ids(top!.children ?? [])).toEqual([older, newer]);
 });
 
@@ -72,14 +73,14 @@ it("promotes the live subtree when its middle session is archived", () => {
   const node = "0b".repeat(16);
   const withNode = [{ entry: { key, node } }] as unknown as NodeClient[];
   const id = (letter: string) => `${letter.repeat(25)}a`;
-  const uri = (letter: string) => sessionUri(new Uint8Array(32).fill(1), node, id(letter));
+  const uri = (letter: string) => sessionUri(network, node, id(letter));
   const sessions = [
     session(id("a"), 1),
     session(id("b"), 2, { parent: uri("a"), unlisted: true }),
     session(id("c"), 3, { parent: uri("b") }),
     session(id("d"), 4, { parent: uri("c"), state: SessionState.RUNNING }),
   ];
-  const rows = nodeProjects(withNode, models(sessions)).projects[0]!.conversations;
+  const rows = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
   expect(ids(rows)).toEqual([id("a")]);
   expect(ids(rows[0]!.children!)).toEqual([id("c")]);
   expect(ids(rows[0]!.children![0]!.children!)).toEqual([id("d")]);
@@ -87,7 +88,48 @@ it("promotes the live subtree when its middle session is archived", () => {
 
   // The next mirror detaches the branch without changing the old tree.
   sessions[2] = session(id("c"), 3, { parent: "" });
-  const updated = nodeProjects(withNode, models(sessions)).projects[0]!.conversations;
+  const updated = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
   expect(ids(updated)).toEqual([id("c"), id("a")]);
   expect(ids(updated[0]!.children!)).toEqual([id("d")]);
+});
+
+it("keeps a foreign Network's identically named owner out of the tree", () => {
+  const node = "0b".repeat(16);
+  const withNode = [{ entry: { key, node } }] as unknown as NodeClient[];
+  const parent = "a".repeat(26);
+  const child = `${"c".repeat(25)}a`;
+  const sessions = [
+    session(parent, 1),
+    session(child, 2, { parent: sessionUri(new Uint8Array(32).fill(2), node, parent), depth: 4 }),
+  ];
+  const rows = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
+  expect(ids(rows)).toEqual([child, parent]);
+});
+
+it("uses the canonical session URI for expansion across Networks", () => {
+  const node = "0b".repeat(16);
+  const withNode = [{ entry: { key, node } }] as unknown as NodeClient[];
+  const id = "a".repeat(26);
+  for (const network of [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)]) {
+    const views = nodeProjects(withNode, models([session(id, 1)]), { network });
+    expect(views.projects[0]!.conversations[0]!.foldKey).toBe(sessionUri(network, node, id));
+  }
+});
+
+it("leaves a remote ownership link at the root even when both Nodes are visible", () => {
+  const other = "b".repeat(64);
+  const ownerNode = "0b".repeat(16);
+  const both = [
+    { entry: { key, node: ownerNode } },
+    { entry: { key: other, node: "0c".repeat(16) } },
+  ] as unknown as NodeClient[];
+  const owner = "a".repeat(26);
+  const child = `${"c".repeat(25)}a`;
+  const state = models([session(owner, 1)]);
+  state.set(
+    other,
+    models([session(child, 2, { parent: sessionUri(network, ownerNode, owner) })]).get(key)!,
+  );
+  const rows = nodeProjects(both, state, { network }).projects.flatMap((p) => p.conversations);
+  expect(ids(rows)).toEqual([owner, child]);
 });

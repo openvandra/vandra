@@ -5,7 +5,10 @@ function folds(value: unknown): Record<string, boolean> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([id, open]) => id.endsWith(":folded") && typeof open === "boolean")
+      .filter(
+        ([id, open]) =>
+          id.startsWith("vandra://") && id.endsWith(":folded") && typeof open === "boolean",
+      )
       .slice(-limit),
   );
 }

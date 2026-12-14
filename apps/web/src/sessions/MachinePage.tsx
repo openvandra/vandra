@@ -74,6 +74,7 @@ const projectColumns = 4;
 // its projects, and the conversations in none, over the composer that
 // starts one there.
 export function MachinePage({
+  network,
   nodes,
   models,
   nodeKey,
@@ -83,6 +84,7 @@ export function MachinePage({
   onPick,
   onAddProject,
 }: {
+  network: Uint8Array;
   nodes: NodeClient[];
   models: Map<string, NodeModel>;
   nodeKey: string;
@@ -100,7 +102,10 @@ export function MachinePage({
     () => new Map([...models].map(([key, model]) => [key, model.hours])),
     [models],
   );
-  const rows = useMemo(() => projectsList(nodes, models, hours), [nodes, models, hours]);
+  const rows = useMemo(
+    () => projectsList(nodes, models, hours, network),
+    [nodes, models, hours, network],
+  );
   const node = nodes.find(({ entry }) => entry.key === nodeKey) ?? nodes[0]!;
   const model = models.get(node.entry.key);
   const online = node.entry.state === "connected";

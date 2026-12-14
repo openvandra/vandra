@@ -64,6 +64,7 @@ import {
 
 type AppConversation = {
   id: string
+  foldKey?: string | undefined
   title: string
   /** A running turn may also be waiting for input. */
   running?: boolean
@@ -630,7 +631,7 @@ function ConversationRow({
   const timeColumn = conversation.time !== undefined || timed
   const children = conversation.children ?? []
   const summary = conversation.summary ?? childSummary(children, navigation.current?.conversation)
-  const [open, setOpen] = useFold(`${conversation.id}:folded`, summary.current)
+  const [open, setOpen] = useFold(`${conversation.foldKey ?? conversation.id}:folded`, summary.current)
   const shown = childFold(children, open)
   const total = summary.total
   const counts = total ? labels.childCount(total, summary.running) : ""
