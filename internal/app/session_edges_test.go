@@ -69,6 +69,9 @@ func TestSessionEdgeLifecycle(t *testing.T) {
 	if f.session(child).Parent != "" || edge() != nil {
 		t.Fatal("detached edge returned")
 	}
+	if row, ok, err := f.srv.Get(f.ctx, edgeState, "rejected/"+child); err != nil || !ok || string(row.Data) != f.app.sessionURI(owner) {
+		t.Fatal("missing stale projection audit record")
+	}
 }
 
 func TestLegacySessionEdgeImport(t *testing.T) {

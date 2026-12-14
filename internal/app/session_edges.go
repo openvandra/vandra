@@ -15,6 +15,8 @@ const (
 	parentType   = apppb.SessionEdgeType_SESSION_EDGE_TYPE_PARENT
 )
 
+var errInvalidParent = errors.New("invalid parent edge")
+
 // Parent edges are single-valued by source. Their inverse is the child index.
 func parentKey(id string) string { return "parent/" + id }
 
@@ -24,11 +26,8 @@ func (a *App) parentOf(tx state.Tx, id string) (string, error) {
 		return "", err
 	}
 	var edge apppb.SessionEdge
-	if err := proto.Unmarshal(b, &edge); err != nil {
-		return "", err
-	}
-	if edge.Type != parentType || edge.From != a.sessionURI(id) || edge.To == "" {
-		return "", errors.New("invalid parent edge")
+	if proto.Unmarshal(b, &edge) != nil || edge.Type != parentType || edge.From != a.sessionURI(id) || edge.To == "" {
+		return "", errInvalidParent
 	}
 	return edge.To, nil
 }

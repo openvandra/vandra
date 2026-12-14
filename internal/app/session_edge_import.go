@@ -1,7 +1,9 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -10,16 +12,21 @@ import (
 
 // One compact entry per session during startup. Keep full rows in the store.
 type parentRow struct {
-	parent string
-	target string
-	depth  uint32
-	stored bool
-	repair bool
-	done   bool
+	parent  string
+	target  string
+	depth   uint32
+	stored  bool
+	corrupt bool
+	repair  bool
+	done    bool
 }
 
 func (a *App) readParentRow(tx state.Tx, s *apppb.Session, importing bool) (*parentRow, error) {
 	parent, err := a.parentOf(tx, s.Id)
+	if errors.Is(err, errInvalidParent) {
+		// Never fall back to a projection when an authoritative edge is corrupt.
+		return &parentRow{corrupt: true, repair: true, done: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -85,11 +92,19 @@ func (a *App) restoreParents(ctx context.Context, rows map[string]*parentRow, im
 				if err != nil {
 					return err
 				}
-				if r.parent != "" && r.target == "" {
-					if err := tx.Put(edgeState, "rejected/"+id, []byte(r.parent)); err != nil {
+				if r.target == "" {
+					// Keep a stale projection written by an older binary for audit.
+					rejected := []byte(cmp.Or(r.parent, s.Parent))
+					if r.corrupt {
+						rejected, _, err = tx.Get(sessionEdges, parentKey(id))
+						if err != nil {
+							return err
+						}
+					}
+					if err := tx.Put(edgeState, "rejected/"+id, rejected); err != nil {
 						return err
 					}
-					if r.stored {
+					if r.stored || r.corrupt {
 						if err := a.writeParent(tx, id, ""); err != nil {
 							return err
 						}
@@ -111,7 +126,7 @@ func (a *App) restoreParents(ctx context.Context, rows map[string]*parentRow, im
 			}); err != nil {
 				return err
 			}
-			if r.parent != "" && r.target == "" {
+			if r.target == "" {
 				slog.Warn("discarded invalid session parent", "session", id)
 			}
 		}
