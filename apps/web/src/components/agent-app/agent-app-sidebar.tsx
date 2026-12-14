@@ -37,6 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { listed, listExpansion, someRow } from "./listed"
 import {
@@ -697,7 +698,7 @@ function ConversationRow({
             </span>
           )}
           {total > 0 && (
-            <span title={counts} className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+            <Badge variant="secondary" title={counts} className="tabular-nums">
               {!open && summary.attention && (
                 <ConversationStatusMark status={summary.attention} label={labels.status[summary.attention]} />
               )}
@@ -705,7 +706,7 @@ function ConversationRow({
                 <span className="size-2 shrink-0 rounded-full bg-success" />
               )}
               <span aria-hidden="true">{summary.running}/{total}</span>
-            </span>
+            </Badge>
           )}
           {/* At its end, with no time after it: beside its button while
               that shows, which the row leaves room for only then. */}

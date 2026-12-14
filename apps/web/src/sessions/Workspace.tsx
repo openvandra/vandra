@@ -940,6 +940,7 @@ export function Workspace({
         sidebar={
           area === "projects" ? (
             <SessionSidebar
+              dependencies={views.dependencies}
               onSearch={() => setSearching(true)}
               header={sidebarHeader}
               projects={sidebarProjects}

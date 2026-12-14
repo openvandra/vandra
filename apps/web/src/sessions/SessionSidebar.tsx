@@ -1,13 +1,24 @@
 import { type ComponentProps, useState } from "react";
 import { AgentAppSidebar } from "@/components/agent-app/agent-app-sidebar";
+import {
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@/components/ui/sidebar";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FoldProvider } from "@/hooks/use-fold";
 import { t } from "../shared/messages.ts";
+import type { Dependencies, SessionEdge } from "./sessionEdges.ts";
 import { readSidebarFolds, saveSidebarFolds } from "./sidebarFolds.ts";
 
-export function SessionSidebar(props: ComponentProps<typeof AgentAppSidebar>) {
+export function SessionSidebar({
+  dependencies,
+  ...props
+}: ComponentProps<typeof AgentAppSidebar> & { dependencies: Dependencies }) {
   const [choices] = useState(readSidebarFolds);
-  const [view, setView] = useState<"parent" | "depends_on">("parent");
+  const [view, setView] = useState<SessionEdge["type"]>("parent");
   return (
     <FoldProvider defaultValue={choices} onValueChange={saveSidebarFolds}>
       <AgentAppSidebar
@@ -30,9 +41,30 @@ export function SessionSidebar(props: ComponentProps<typeof AgentAppSidebar>) {
           </Tabs>
         }
       >
-        {view === "depends_on" ? (
+        {view === "parent" ? undefined : dependencies.size ? (
+          [...dependencies].map(([source, targets]) => (
+            <SidebarGroup key={source.id}>
+              <SidebarGroupLabel render={<a href={props.href?.({ conversation: source.id })} />}>
+                <span className="truncate">{source.title}</span>
+              </SidebarGroupLabel>
+              <SidebarMenu>
+                {[...targets].map((target) => (
+                  <SidebarMenuItem key={target.id}>
+                    <SidebarMenuButton
+                      render={<a href={props.href?.({ conversation: target.id })} />}
+                      isActive={props.current?.conversation === target.id}
+                    >
+                      {target.icon}
+                      <span>{target.title}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))
+        ) : (
           <p className="p-4 text-sm text-muted-foreground">{t("sidebar.noDependencies")}</p>
-        ) : undefined}
+        )}
       </AgentAppSidebar>
     </FoldProvider>
   );

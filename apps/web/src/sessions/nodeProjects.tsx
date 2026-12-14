@@ -11,6 +11,7 @@ import {
   projectsOf,
   waitingSessions,
 } from "./projects.ts";
+import { type SessionEdge, sessionRelations } from "./sessionEdges.ts";
 import { subagentOfRow, subagentRows, withSubagents } from "./subagents.ts";
 
 // nodeProjects merges every Node's sessions and projects. Directories known
@@ -81,22 +82,22 @@ export function nodeProjects(
         : {}),
     };
   };
-  // A conversation started from another sits under it, where both are in
-  // one list.
+  // The mirror currently supplies only the ownership edge.
   const byNodeId = new Map(
     nodes.flatMap(({ entry }) => (entry.node ? [[uriNodeId(entry.node), entry.key]] : [])),
   );
-  const parentOf = (id: string) => {
-    const parent = byId.get(id)?.row.parent;
-    if (!parent) return undefined;
+  const edges: SessionEdge[] = [];
+  for (const { id, row } of sessions) {
+    if (!row.parent) continue;
     try {
-      const u = parseUri(parent);
+      const u = parseUri(row.parent);
       const key = byNodeId.get(u.node);
-      return u.kind === "session" && u.session && key ? scopedId(key, u.session) : undefined;
+      if (u.kind === "session" && u.session && key)
+        edges.push({ type: "parent", from: id, to: scopedId(key, u.session) });
     } catch {
-      return undefined;
+      // An unresolvable owner leaves the session in its original list.
     }
-  };
+  }
   const listed = sources
     .flatMap(({ node, rows, history, projects }) => {
       const waiting = waitingSessions(models.get(node.key)!.requests);
@@ -123,10 +124,11 @@ export function nodeProjects(
   const unplaced = started
     .filter(({ row }) => inLists(row) && (row.scratch || row.home))
     .map(({ node, row }) => conversation(node.key, row.id));
-  // Each under the conversation it was started from, in whichever list.
+  const lists = [...listed.map((p) => p.conversations), unplaced];
+  const { parents, dependencies } = sessionRelations(edges, lists);
   const nested = nestUnder(
-    [...listed.map((p) => p.conversations), unplaced],
-    parentOf,
+    lists,
+    (id) => parents.get(id),
     (id) => order.get(id)!,
   );
   // And under each its agent's own subagents, as its Node lists them.
@@ -152,7 +154,7 @@ export function nodeProjects(
       ? [{ ...p, conversations: withOwn[i]! }]
       : [],
   );
-  return { sessions, projects, loose: withOwn.at(-1)! };
+  return { sessions, projects, dependencies, loose: withOwn.at(-1)! };
 }
 
 // folderName is a project's name: its directory's.
