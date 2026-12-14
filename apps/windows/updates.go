@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/Bowl42/vandra/apps/windows/relaunch"
 )
 
 // updates notices a new version installed in place of this app, as the
@@ -49,6 +51,7 @@ func watchUpdates(exe string, onUpdate func()) *updates {
 // startDetached starts the program at exe on its own.
 func startDetached(exe string, args ...string) error {
 	cmd := exec.Command(exe, args...)
+	cmd.Env = relaunch.Environment(os.Getenv)
 	cmd.Dir = filepath.Dir(exe)
 	if err := cmd.Start(); err != nil {
 		return err

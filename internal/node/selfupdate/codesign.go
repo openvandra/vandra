@@ -24,7 +24,7 @@ func (codesignTool) Verify(ctx context.Context, app, team string) error {
 	// The Team ID alone is only text in a certificate; the requirement also
 	// asks that Apple issued it.
 	req := fmt.Sprintf("=anchor apple generic and certificate leaf[subject.OU] = %q", team)
-	if out, err := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", req, app).CombinedOutput(); err != nil {
+	if out, err := updateTool(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", req, app).CombinedOutput(); err != nil {
 		return fmt.Errorf("codesign --verify: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -32,7 +32,7 @@ func (codesignTool) Verify(ctx context.Context, app, team string) error {
 
 func (codesignTool) Team(ctx context.Context, app string) (string, error) {
 	// codesign describes the signature on standard error.
-	out, err := exec.CommandContext(ctx, "/usr/bin/codesign", "--display", "--verbose=2", app).CombinedOutput()
+	out, err := updateTool(ctx, "/usr/bin/codesign", "--display", "--verbose=2", app).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("codesign --display: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -50,4 +50,12 @@ func teamOf(out string) (string, error) {
 		}
 	}
 	return "", errors.New("codesign names no team")
+}
+
+// The macOS tools use absolute paths. They need no account, agent or
+// loader variables from the process that started the Node.
+func updateTool(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+	return cmd
 }

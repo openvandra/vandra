@@ -124,7 +124,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let front = NSApp.isActive
         // The settings this app was given in its environment go on to the
         // new one, which would otherwise start on the default directory.
-        let env = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("VANDRA_") }
+        let settings = [
+            "VANDRA_DIR", "VANDRA_LISTEN", "VANDRA_LOGS", "VANDRA_AGENTS", "VANDRA_SCRATCH",
+            "VANDRA_WEBVIEW", "VANDRA_UPDATE_MANIFEST", "VANDRA_PAIRING_TRUSTED_HOSTS",
+        ]
+        let env = ProcessInfo.processInfo.environment.filter { settings.contains($0.key) }
             .flatMap { ["--env", "\($0.key)=\($0.value)"] }
         node.drainThenDetach {
             // Opened once this app has gone, so that the new one is the
@@ -134,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // ends, and a log that cannot be written must not stop the open.
             let open = Process()
             open.executableURL = URL(fileURLWithPath: "/bin/sh")
+            open.environment = ["PATH": "/usr/bin:/bin"]
             open.arguments = [
                 "-c",
                 """

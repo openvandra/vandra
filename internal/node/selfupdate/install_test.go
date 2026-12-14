@@ -155,3 +155,13 @@ func assertOnly(t *testing.T, dir, name string) {
 		t.Fatalf("%s holds %v, want only %s", dir, entries, name)
 	}
 }
+
+func TestUpdateToolEnvironment(t *testing.T) {
+	t.Setenv("VANDRA_SYNTHETIC_PRIVATE", "not-for-tools")
+	cmd := updateTool(t.Context(), "/usr/bin/codesign", "--version")
+	for _, v := range cmd.Environ() {
+		if v == "VANDRA_SYNTHETIC_PRIVATE=not-for-tools" {
+			t.Fatal("update tool inherited a private variable")
+		}
+	}
+}
