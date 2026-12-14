@@ -157,10 +157,14 @@ func newFilesIndex(ctx context.Context, top string) (*safegit.Repo, func(), erro
 			index = filepath.Join(top, index)
 		}
 		// Not a pipe or device the repository put there: one would hold this.
-		src, _, err := openRegular(index)
+		src, info, err := openRegular(index)
 		if err == nil {
 			_, err = io.Copy(tmp, io.LimitReader(src, 1<<30))
 			_ = src.Close()
+			// Git rechecks same-size edits at or after the index timestamp.
+			if err == nil {
+				err = os.Chtimes(tmp.Name(), info.ModTime(), info.ModTime())
+			}
 		} else if errors.Is(err, os.ErrNotExist) {
 			err = nil
 		}

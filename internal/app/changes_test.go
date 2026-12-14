@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -86,6 +87,41 @@ func TestChangesListsWhatIsUncommittedNewFilesIncluded(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "?? new.txt") {
 		t.Fatalf("status:\n%s", out)
+	}
+}
+
+func TestChangesDetectsSameSizeEditAtIndexTime(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	filesGit(t, dir, "init", "-b", "main")
+	// Simulate a filesystem where ctime cannot distinguish the two writes.
+	filesGit(t, dir, "config", "--local", "core.trustctime", "false")
+	stamp := time.Unix(1700000000, 0)
+	path := filepath.Join(dir, "committed.txt")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("before\n")
+	filesGit(t, dir, "add", "committed.txt")
+	filesGit(t, dir, "commit", "-m", "test: base")
+	if err := os.Chtimes(filepath.Join(dir, ".git", "index"), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	write("latest\n")
+	c, err := changes(t.Context(), dir, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "committed.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.GetDiff(), "+latest") {
+		t.Fatalf("missing working tree edit: %s", c.GetDiff())
 	}
 }
 
