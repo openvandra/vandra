@@ -79,7 +79,7 @@ func runUpdate(args []string, out io.Writer) error {
 	var names stringFlags
 	fl.Var(&names, "node", "exact name or signing key prefix (repeatable)")
 	all := fl.Bool("all", false, "update this Network’s owner Nodes, local last (excludes borrowed Exits)")
-	anyway := fl.Bool("update-anyway", false, "allow restarts to interrupt running turns, like Update anyway in the app")
+	anyway := fl.Bool("update-anyway", false, "cancel active agent installs and allow restarts to interrupt turns, like Update anyway in the app")
 	dry := fl.Bool("dry-run", false, "check only, without downloading or installing packages")
 	asJSON := fl.Bool("json", false, "write a JSON array of results")
 	wait := fl.Duration("wait", 0, "maximum time per Node to wait for active turns (e.g. 5m)")

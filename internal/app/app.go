@@ -844,7 +844,7 @@ func (a *App) Register(srv *state.State) error {
 	r.Handle(lanQuery, resultCommand(lanSetter{a}.Query))
 	r.Handle(lanAPIQuery, resultCommand(lanAPISetter{a}.Query))
 	r.HandleQuery(inspectUpdateQuery, ownerUpdate{a})
-	r.Handle(applyUpdateCommand, resultCommand(ownerUpdate{a}.apply))
+	r.HandleUnlocked(applyUpdateCommand, unlockedCommand(ownerUpdate{a}.apply), state.WithDeadline(apiCallLimit))
 	r.HandleUnlocked(updateAllCommand, unlockedCommand(a.updateBatch), state.WithDeadline(apiCallLimit))
 	r.HandleUnlocked(updateCheckQuery, unlockedCommand(updateChecker{a}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleUnlocked(updateInstallQuery, unlockedCommand(updateInstaller{a}.Query), state.WithDeadline(apiCallLimit))

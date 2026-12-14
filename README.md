@@ -31,8 +31,8 @@ The CLI preflights the entire batch. Without a wait, a busy Node needing
 an update blocks `--all` before any installation. A current Node with active
 turns does not block it. A dry run reports busy sessions without installing.
 Use `--wait 5m` to wait up to five minutes per Node. Only choose
-`--update-anyway` if you accept interrupting active turns on the selected
-Nodes, as with **Update anyway** in the App. A borrowed run that cannot
+`--update-anyway` if you accept cancelling agent installations and
+interrupting active turns on the selected Nodes, as with **Update anyway** in the App. A borrowed run that cannot
 drain in time still stops the update.
 
 ### HTTP and MCP
@@ -61,7 +61,8 @@ needs a new ID. Installation replies report acceptance. Check the running
 version after reconnecting. The App and API submit updates for eligible
 Nodes, entry last, and report individual refusals. Inspect each batch
 result. To confirm interruption after a refusal, retry the affected Node
-with a new ID and `"force":true`. Batch force covers every selected Node.
+with a new ID and `"force":true`. Force can cancel agent installations
+and interrupt turns on every selected Node.
 
 ## Running a relay
 

@@ -36,7 +36,7 @@ func (r *updateResult) install(dir string, wait time.Duration) error {
 		time.Sleep(min(left, updatePoll))
 	}
 	if len(running) > 0 && !r.plan.Force {
-		return fmt.Errorf("running sessions: %s; retry when idle or use --wait DURATION", strings.Join(running, ", "))
+		return fmt.Errorf("running sessions: %s; retry when idle, use --wait DURATION or explicitly allow interruption with --update-anyway", strings.Join(running, ", "))
 	}
 	s, err := r.request(dir, false, r.plan)
 	if err != nil {

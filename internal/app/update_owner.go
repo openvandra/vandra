@@ -70,8 +70,8 @@ func (h ownerUpdate) apply(ctx context.Context, _ keywire.Peer, b []byte) ([]byt
 	if h.a.Updates == nil {
 		return nil, noUpdates
 	}
-	if !q.Force && h.a.turnsRunning() {
-		return nil, &state.Rejection{Code: "running", Message: "agent turns are running on this Node"}
+	if err := h.a.prepareNodeUpdate(ctx, q.Force); err != nil {
+		return nil, err
 	}
 	info, err := h.a.Updates.ApplyUpdate(ctx, &q)
 	if errors.Is(err, ErrAgentsInstalling) {
