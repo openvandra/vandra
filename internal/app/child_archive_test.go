@@ -139,7 +139,8 @@ func TestLegacyChildKept(t *testing.T) {
 // Children that look quiet but turn out not to be hold back none after
 // them.
 func TestRejectedChildrenBlockNone(t *testing.T) {
-	f, _ := newMessagingFixture(t)
+	// The first sweep's worth of candidates and one more must all fit.
+	f, _ := newMessagingFixture(t, func(a *App) { a.SessionLimits.MaxChildren = childSweepMost + 1 })
 	for range childSweepMost {
 		// A turn whose end the Node has no record of.
 		id := f.madeChild(sidA)
