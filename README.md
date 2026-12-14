@@ -45,14 +45,22 @@ Send a bearer-authenticated POST to `/mcp`. For example, to check one
 Node without installing, use the following JSON-RPC message.
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_checkUpdate","arguments":{"node":"studio","operationId":"check-001"}}}
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "node_checkUpdate",
+    "arguments": { "node": "studio", "operationId": "check-001" }
+  }
+}
 ```
 
-| MCP tool | HTTP POST | Example arguments |
-| --- | --- | --- |
-| `node_checkUpdate` | `/api/node.checkUpdate` | `{"operationId":"check-001","node":"studio"}` |
+| MCP tool             | HTTP POST                 | Example arguments                               |
+| -------------------- | ------------------------- | ----------------------------------------------- |
+| `node_checkUpdate`   | `/api/node.checkUpdate`   | `{"operationId":"check-001","node":"studio"}`   |
 | `node_installUpdate` | `/api/node.installUpdate` | `{"operationId":"install-001","node":"studio"}` |
-| `node_updateAll` | `/api/node.updateAll` | `{"operationId":"fleet-001"}` |
+| `node_updateAll`     | `/api/node.updateAll`     | `{"operationId":"fleet-001"}`                   |
 
 Omit `node` to use the token's Node or the receiving Node. Use a fresh
 `operationId` for each operation. Retry at the same endpoint with the same
