@@ -67,7 +67,7 @@ func TestEndpointKeyIsReadFromItsFile(t *testing.T) {
 func TestAccountTokenGoesInTheEnvironment(t *testing.T) {
 	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, "oat-token")
 	env, err := providerEnv(nodeEnv, p)
-	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "ANTHROPIC_MODEL=m", "CLAUDE_CODE_OAUTH_TOKEN=oat-token"}) {
+	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=oat-token"}) {
 		t.Fatalf("env %v %v", env, err)
 	}
 	args := providerArgs(p)
@@ -192,5 +192,24 @@ func TestABridgedClaudeCodeCompactsWithinTheAnsweringModelsWindow(t *testing.T) 
 	}
 	if providerKey(p) == unknown {
 		t.Fatal("a process started without the window would be used with it")
+	}
+}
+
+func TestChildEnvAccountAliases(t *testing.T) {
+	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, "synthetic")
+	keys := []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"}
+	env := []string{"anthropic_base_url=https://example.invalid"}
+	for _, k := range keys {
+		env = append(env, strings.ToLower(k)+"=wrong")
+	}
+	got, err := providerEnv(env, p)
+	if err != nil || !slices.Equal(got, []string{"CLAUDE_CODE_OAUTH_TOKEN=synthetic"}) {
+		t.Error("account inherited routing or model overrides")
+	}
+	settings := providerSettings(p)["env"].(map[string]string)
+	for _, k := range keys {
+		if v, ok := settings[k]; !ok || v != "" {
+			t.Errorf("missing reset for %s", k)
+		}
 	}
 }

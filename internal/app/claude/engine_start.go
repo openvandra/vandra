@@ -148,14 +148,14 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		return fail(err)
 	}
 	r.offers(turn)
-	env, err := providerEnv(os.Environ(), p)
+	env, err := providerEnv(settingsEnv(os.Environ()), p)
 	if err != nil {
 		return fail(err)
 	}
 	// No bound of the requester's on the answer: its Claude Code assumes
 	// one for a model it knows only by name, as "opus", where this Claude
 	// Code knows the model's own, as a session of its own would use.
-	env = append(settingsEnv(env), engineVars...)
+	env = append(env, engineVars...)
 	// Its own temporary files, the images it is given among them, which it
 	// names to the model by their paths, in the key's folder: named alike
 	// for each run of the key's session, and removed with its runs.
