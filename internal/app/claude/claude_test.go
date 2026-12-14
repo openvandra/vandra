@@ -531,6 +531,7 @@ func (h *harness) child() int {
 // of that one; the user's own settings still apply.
 func TestParentClaudeCodeIsNotInherited(t *testing.T) {
 	h := newHarness(t)
+	t.Setenv("ANTHROPIC_BASE_URL", "")
 	for k, v := range map[string]string{
 		"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "parent", "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/parent.sock",
 		"CLAUDE_CODE_USE_BEDROCK": "1",
