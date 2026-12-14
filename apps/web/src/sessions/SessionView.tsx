@@ -90,7 +90,6 @@ import { ImageOverlay } from "./ImageOverlay.tsx";
 import { commandsWaitForNextMessage } from "./levelNotice.ts";
 import { MentionHere } from "./MentionLook.tsx";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
-import type { ModelChoice } from "./ModelPicker.tsx";
 import {
   approvals,
   canCancel,
@@ -102,6 +101,7 @@ import {
   turnNotice,
   turnPrompts,
 } from "./model.ts";
+import type { ModelChange } from "./modelChoice.ts";
 import { moment } from "./moment.ts";
 import { NameVia } from "./NameVia.ts";
 import { PendingMessage } from "./PendingMessage.tsx";
@@ -258,9 +258,13 @@ export function SessionView({
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
   const setModel = useCallback(
-    async (choice: ModelChoice) => {
-      const out = await commands.setModel(session.id, choice);
-      setModelError(out.accepted ? undefined : out.message);
+    async (choice: ModelChange) => {
+      try {
+        const out = await commands.updateSession(session.id, choice);
+        setModelError(out.accepted ? undefined : out.message);
+      } catch (error) {
+        setModelError(String(error));
+      }
     },
     [commands, session.id],
   );

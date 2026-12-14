@@ -34,12 +34,13 @@ import {
   engineSources,
   fromBridgePick,
 } from "./bridge.ts";
-import type { ModelChoice } from "./modelChoice.ts";
+import { effortFor, effortSteps, type ModelChoice } from "./modelChoice.ts";
 import { familyHeading } from "./modelFamily.ts";
 import { agentFolds, viaLabel } from "./modelVia.ts";
 import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
 import { LimitBar, LimitPercentage, PlanLimitsHeader } from "./PlanLimits.tsx";
-import { settle, type Told } from "./pickerDone.ts";
+import { bridgePicks, type OpenedBridge } from "./pickerBridge.ts";
+import { effortOnly, settle, type Told } from "./pickerDone.ts";
 import {
   limitPercent,
   limitsFor,
@@ -78,11 +79,6 @@ const badgeGivesWay =
 
 // noChoice is the value of an agent the picker is not on.
 export const noChoice: ModelChoice = { provider: AGENT, model: "", effort: "" };
-
-// effortFor keeps effort for model if it has it, else its default.
-export function effortFor(model: Model | undefined, effort: string): string {
-  return model?.efforts.some((e) => e.id === effort) ? effort : "";
-}
 
 // effortName names how hard a choice has its model think, its default
 // where none is picked; "" for a model that takes no effort.
@@ -165,12 +161,7 @@ export function pickerGroups(
           ...(route ? { badge: route.name || route.id } : {}),
           ...(detail && detail !== route?.id && detail !== route?.name ? { detail } : {}),
           ...sectionOf(m),
-          ...(picks.efforts.length > 0
-            ? {
-                efforts: picks.efforts.map((e) => ({ value: e.id, label: e.name || e.id })),
-                ...(picks.defaultEffort ? { defaultEffort: picks.defaultEffort } : {}),
-              }
-            : {}),
+          ...effortSteps(picks, t("model.default")),
         };
       });
     // Families as they first come, those of none after them.
@@ -438,6 +429,7 @@ export function ModelPicker({
   limits = noPlanLimits,
   value,
   onValueChange,
+  onEffortOnly,
   onAgentChange,
   open,
   onOpenChange,
@@ -451,6 +443,7 @@ export function ModelPicker({
   limits?: PlanLimits;
   value: ModelChoice;
   onValueChange: (choice: ModelChoice, agent: string) => void;
+  onEffortOnly?: (change: Pick<ModelChoice, "effort">) => void;
   // onAgentChange, given, starts the conversation on another of agents,
   // with its own model.
   onAgentChange?: (agent: string) => void;
@@ -490,11 +483,16 @@ export function ModelPicker({
     }
   }, [isOpen, ask, forget]);
   // A bridge just made, chosen once the Node's providers show it.
-  const [pending, setPending] = useState<{ choice: ModelChoice; agent: string }>();
+  const [picks] = useState(bridgePicks);
+  const [pending, setPending] = useState<OpenedBridge>();
   useEffect(() => {
-    if (pending && bridging?.providers.some((p) => p.id === pending.choice.provider)) {
+    if (node !== undefined) return picks.clear;
+  }, [node, picks]);
+  useEffect(() => {
+    if (pending && bridging?.providers.some((p) => p.id === pending.provider)) {
       setPending(undefined);
-      onValueChange(pending.choice, pending.agent);
+      const said = pending.take();
+      if (said) onValueChange(said.choice, said.agent);
     }
   }, [pending, bridging?.providers, onValueChange]);
   // What a gesture told, said as one choice once it is done: a touch
@@ -526,6 +524,12 @@ export function ModelPicker({
       void bridgeTo(remote.bridge, remote.model, remote.runner, now.effort);
       return;
     }
+    const effort = effortOnly(now);
+    if (effort && picks.adjust(effort.effort)) return;
+    if (onEffortOnly && effort) {
+      onEffortOnly(effort);
+      return;
+    }
     // Another agent starts from its own model; where no model is chosen
     // yet, none still is.
     const fresh =
@@ -542,6 +546,7 @@ export function ModelPicker({
       return effortFor(m, effort);
     });
     if (!out) return;
+    picks.clear();
     if ("said" in out) {
       const bridge = bridgeOf(bridging?.providers ?? providers, out.said.choice.provider);
       if (bridge) {
@@ -695,11 +700,16 @@ export function ModelPicker({
   const machine = current && machineOf(current.node);
   // A bridge's plan is its account's, wherever on the Network it was seen.
   const window = tightestWindow(current ? machine && bridgeLimits(machine.limits, current) : row);
+  const via = current
+    ? { node: current.node, agent: current.engine, provider: current.engineProvider }
+    : { node: here, agent: agent.id, provider: value.provider };
+  // A route badge already names the provider. Never borrow the local
+  // account for a bridge or an explicitly selected provider.
+  const account = !current && !via.provider && !chosenModel?.badge ? accountName(agent) : undefined;
   const label = viaLabel({
     runsOn: { node: here, agent: agent.id },
-    via: current
-      ? { node: current.node, agent: current.engine, provider: current.engineProvider }
-      : { node: here, agent: agent.id, provider: value.provider },
+    via,
+    account,
     machine: machine?.name ?? "",
     source:
       chosenGroup?.label ||
@@ -725,15 +735,11 @@ export function ModelPicker({
   const bridgeTo = async (bridge: Bridge, model: string, runner: string, effort = "") => {
     if (!bridging) return;
     try {
-      const id = await openBridge(bridging.client, { ...bridge, name: bridgeLabel(bridge) });
-      setPending({
-        choice: {
-          provider: id,
-          model,
-          effort: effortFor(bridgeModel(bridging.machines, bridge, model), effort),
-        },
-        agent: runner,
-      });
+      const opened = await picks.open(
+        openBridge(bridging.client, { ...bridge, name: bridgeLabel(bridge) }),
+        { agent: runner, model, effort, offer: bridgeModel(bridging.machines, bridge, model) },
+      );
+      if (opened) setPending(opened);
     } catch (error) {
       // The Node keeps the session's choice as it was: say so.
       toast.add({
@@ -827,10 +833,10 @@ export function ModelPicker({
         className={`${field ? "min-w-0 flex-1" : "shrink-999"} ${chosenModel?.badge ? badgeGivesWay : ""}`}
         // Another agent's provider is said by the agent's mark.
         showGroupIcon={label.agent !== undefined}
-        // The provider, but for the agent's own sign-in.
         showGroup={
           !agent.terminal &&
-          (label.text !== (chosenModel?.label ?? "") || label.agent !== undefined)
+          // A change of effort alone must not change which source is shown.
+          !!(via.provider || label.agent || account)
         }
         // Thinking, where it is not the model's default.
         showEffort={!!effort && effort.id !== (model?.defaultEffort ?? "")}

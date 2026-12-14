@@ -326,7 +326,7 @@ function GuestContent({
                   model: session.model,
                   effort: session.effort,
                 }}
-                onChoiceChange={(choice) => void act(commands.setModel(session.id, choice))}
+                onChoiceChange={(choice) => void act(commands.updateSession(session.id, choice))}
                 level={session.permission}
                 onLevelChange={(level) =>
                   void act(commands.setPermission(session.id, level, session.permissionRevision))

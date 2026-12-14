@@ -189,9 +189,9 @@ describe("bridges", () => {
       "Other",
     ]);
     expect(groups[1]!.models.some((m) => m.section)).toBe(false);
-    expect(groups[0]!.models.find((m) => m.label === "gpt")?.efforts).toEqual([
-      { value: "high", label: "high" },
-    ]);
+    const gpt = groups[0]!.models.find((m) => m.label === "gpt");
+    expect(gpt?.defaultEffort).toBe("");
+    expect(gpt?.efforts?.map((e) => e.value)).toEqual(["", "high"]);
     expect(groups[1]!.models.some((m) => m.efforts)).toBe(false);
     const picked = groups[1]!.models.find((m) => m.label === "a/c")!.id;
     expect(fromBridgeValue(picked)).toEqual({
