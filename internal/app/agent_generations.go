@@ -45,7 +45,8 @@ type generation struct {
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 
-	leases int
+	leases      int
+	leaseStarts uint64
 	// retired is set once another generation replaced it or the agent was
 	// retired; done closes when it is retired and leased by nothing.
 	retired bool
@@ -142,6 +143,7 @@ func (g *generations) tryAcquire(id string) (l *lease, gated bool) {
 		return nil, false
 	}
 	cur.leases++
+	cur.leaseStarts++
 	return &lease{generation: cur, g: g}, false
 }
 
@@ -195,20 +197,30 @@ func (g *generations) refresh(id string) {
 // leasedWhere counts the leases held of the generations, current or
 // retired, that match says are wanted.
 func (g *generations) leasedWhere(match func(*generation) bool) int {
+	n, _ := g.leaseActivity(match)
+	return n
+}
+
+// leaseActivity also remembers turns that start and end during an
+// ungated background refresh, even when both samples see zero leases.
+func (g *generations) leaseActivity(match func(*generation) bool) (int, map[*generation]uint64) {
+	starts := make(map[*generation]uint64)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	n := 0
 	for _, cur := range g.current {
 		if match(cur) {
 			n += cur.leases
+			starts[cur] = cur.leaseStarts
 		}
 	}
 	for old := range g.draining {
 		if match(old) {
 			n += old.leases
+			starts[old] = old.leaseStarts
 		}
 	}
-	return n
+	return n, starts
 }
 
 // report notes that gen's account said the uses it permits; it says

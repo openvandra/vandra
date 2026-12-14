@@ -108,3 +108,52 @@ func TestGateLiftBeforeWaitRegistration(t *testing.T) {
 		t.Fatal("missed the lift before registration")
 	}
 }
+
+// A refresh can outlast the entire lease gate budget. Work begun and
+// finished during it still invalidates the refresh.
+func TestUpdateSlowBackgroundRefresh(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	a := New()
+	gen, _ := a.gens.register(Offered{ID: "alpha"}, "")
+	gen.owned = true
+	m := &manager{a: a, tasks: func(context.Context, string) int { return 0 }}
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.drain(ctx, &apppb.AgentOperation{Id: op1, Agent: "alpha"}, []string{"alpha"}, func(g *generation) bool { return g == gen })
+		done <- err
+	}()
+	refresh := func() chan error {
+		t.Helper()
+		select {
+		case reply := <-a.backgroundCheck:
+			return reply
+		case err := <-done:
+			t.Fatalf("replaced before fresh task snapshot: %v", err)
+		case <-ctx.Done():
+			t.Fatal("no background refresh")
+		}
+		return nil
+	}
+	first := refresh()
+	l, gated := a.gens.tryAcquire("alpha")
+	if gated || l == nil {
+		t.Fatal("refresh blocked a new turn")
+	}
+	l.release()
+	first <- nil
+	second := refresh()
+	time.Sleep(maxLeaseDrain + 100*time.Millisecond)
+	if a.gens.gateOf("alpha") != nil {
+		t.Fatal("slow refresh held the gate")
+	}
+	second <- nil
+	select {
+	case err := <-done:
+		if err != nil || a.gens.currentOf("alpha") != nil {
+			t.Fatalf("failed to withdraw after slow refresh: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("slow refresh prevented the update")
+	}
+}

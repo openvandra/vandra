@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ type drainStatus struct {
 	*slog.Logger
 	output        *operationLog
 	leases, tasks int
+	checked       map[*generation]uint64
 }
 
 // drain waits outside the gates for background work. After yielding a
@@ -26,15 +28,32 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 	log := &drainStatus{Logger: slog.With("operation", op.GetId(), "agent", op.GetAgent())}
 	yielded := false
 	for ctx.Err() == nil {
-		leases := m.a.gens.leasedWhere(uses)
+		leases, starts := m.a.gens.leaseActivity(uses)
 		tasks := m.taskCount(ctx, agents)
-		if tasks == 0 && (!yielded || leases == 0) {
+		if leases == 0 && tasks == 0 {
+			// A different agent may be slow to report its live sessions.
+			// Let that refresh finish outside the drain deadline.
+			log.Info("checking background work before agent update")
+			if err := m.a.refreshBackground(ctx); err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				log.Warn("agent update waiting for background refresh")
+			} else {
+				tasks = m.taskCount(ctx, agents)
+				if tasks == 0 {
+					log.checked = starts
+				}
+			}
+		}
+		if tasks == 0 && (log.checked != nil || leases > 0 && !yielded) {
 			curs, ready, err := m.tryDrain(ctx, op, agents, uses, log)
 			if err != nil || ready {
 				return curs, err
 			}
+			log.checked = nil
 			yielded = true
-		} else {
+		} else if leases+tasks > 0 {
 			m.waitingFor(ctx, op, leases, tasks, log)
 		}
 		select {
@@ -74,8 +93,14 @@ func (m *manager) tryDrain(ctx context.Context, op *apppb.AgentOperation, agents
 	defer stop()
 	log.Info("agent gates acquired", "agents", agents)
 	for window.Err() == nil {
-		leases := m.a.gens.leasedWhere(uses)
-		if leases == 0 {
+		leases, now := m.a.gens.leaseActivity(uses)
+		if log.checked != nil {
+
+			if !maps.Equal(now, log.checked) {
+				log.Info("lease activity changed during background refresh")
+				return nil, false, nil
+			}
+		} else if leases == 0 {
 			if err := m.a.refreshBackground(window); err != nil {
 				log.Warn("agent update waiting for background refresh")
 				return nil, false, ctx.Err()
