@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -36,7 +37,8 @@ func (a *App) inspectAndApply(ctx context.Context, id keywire.NodeID, install, f
 	}
 	u := plan.Current
 	if u.State == apppb.UpdateState_UPDATE_STATE_ERROR {
-		return nil, invalid(u.Error)
+		// A failed fetch is not a permanent rejection of this operation.
+		return nil, errors.New(u.Error)
 	}
 	if u.Unsupported != "" && install {
 		return nil, &state.Rejection{Code: "unavailable", Message: u.Unsupported}
@@ -106,6 +108,14 @@ func (a *App) updateBatch(ctx context.Context, peer keywire.Peer, args []byte) (
 		} else {
 			row.Update, err = a.inspectAndApply(ctx, id, true, q.Force)
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		// Do not record a completed batch for a retryable child failure.
+		// Successful installs replay from their own ledger on retry.
+		if token && transientUpdateFailure(err) {
+			return nil, err
+		}
 		if err != nil {
 			_, row.Code, row.Error = apiFailure(err)
 			row.Error = truncate(row.Error, maxErrorMessage)
@@ -113,4 +123,9 @@ func (a *App) updateBatch(ctx context.Context, peer keywire.Peer, args []byte) (
 		result.Results = append(result.Results, row)
 	}
 	return proto.Marshal(&result)
+}
+
+func transientUpdateFailure(err error) bool {
+	var f *state.Failure
+	return errors.As(err, &f) && (f.Code == "internal" || f.Code == "timeout")
 }

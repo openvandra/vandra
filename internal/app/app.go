@@ -892,7 +892,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(tokenPullQuery, tokenPuller{a})
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})
 	r.HandleQuery(tokenForwardQuery, tokenForwarder{a, tokenForwardQuery})
-	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a, tokenForwardCommand}.Query))
+	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a, tokenForwardCommand}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(voiceChangedQuery, voiceTold{a})
 	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
 	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})

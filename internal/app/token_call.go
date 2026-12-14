@@ -240,6 +240,10 @@ func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) 
 		return nil, &state.Rejection{Code: "busy", Message: "the token has as many calls under way as it may"}
 	}
 	answer, err := a.makeTokenCall(ctx, t, m, [16]byte(f.GetCommandId()), f.GetPayload())
+	// Keep temporary update failures out of the forwarding ledger too.
+	if (m.Name == updateCheckQuery || m.Name == updateInstallQuery) && transientUpdateFailure(err) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, asRejection(err)
 	}

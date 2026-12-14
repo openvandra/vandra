@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -146,4 +147,64 @@ func TestUpdateBatchRequiresExplicitConfirmation(t *testing.T) {
 	}
 	f.agent.release <- nil
 	f.waitIdle(sid)
+}
+
+type interruptedUpdates struct {
+	countedUpdates
+	interrupt func() error
+}
+
+func (u *interruptedUpdates) InspectUpdate(ctx context.Context, check bool) (UpdateInfo, string, *apppb.PlannedUpdate, error) {
+	if u.checks.Load() == 0 {
+		u.checks.Add(1)
+		return UpdateInfo{}, "", nil, u.interrupt()
+	}
+	info, platform, plan, err := u.countedUpdates.InspectUpdate(ctx, check)
+	info.State, info.Error = UpdateError, "previous failure"
+	return info, platform, plan, err
+}
+
+func TestUpdateBatchCancelledDuringLastInspection(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	u := &interruptedUpdates{interrupt: func() error {
+		cancel()
+		return ctx.Err()
+	}}
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Updates = u })
+	b, err := f.app.updateBatch(ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.UpdateAll{OperationId: "cancel"}))
+	if !errors.Is(err, context.Canceled) || b != nil || u.applied.Load() != 0 {
+		t.Fatalf("cancelled update returned %x, %v", b, err)
+	}
+}
+
+func TestUpdateRetryAfterInspectionFailure(t *testing.T) {
+	for _, method := range []string{updateCheckQuery, updateInstallQuery, updateAllCommand} {
+		t.Run(method, func(t *testing.T) {
+			one, two, _, _ := newNodeFixtures(t, func(a *App) {
+				a.Updates = &interruptedUpdates{interrupt: func() error { return errors.New("manifest unavailable") }}
+			})
+			token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
+			local, remote := one.app.Updates.(*interruptedUpdates), two.app.Updates.(*interruptedUpdates)
+			body := `{"operationId":"retry","node":"two"}`
+			failures := 1
+			if method == updateAllCommand {
+				body = `{"operationId":"retry"}`
+				failures = 2
+			}
+			for range failures {
+				if code, out := one.api(loopback, token, method, body); code != 500 {
+					t.Fatalf("inspection failure: %d %v", code, out)
+				}
+			}
+			for range 2 {
+				if code, out := one.api(loopback, token, method, body); code != 200 {
+					t.Fatalf("retry: %d %v", code, out)
+				}
+			}
+			if remote.checks.Load() != 2 || (method != updateCheckQuery && remote.applied.Load() != 1) || (method == updateAllCommand && local.applied.Load() != 1) {
+				t.Fatal("retry skipped a failed check or repeated a successful install")
+			}
+		})
+	}
 }
