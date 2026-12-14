@@ -183,7 +183,7 @@ func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	s := e.states[id]
 	if e.nodeHosted {
 		p := e.policy[id]
-		return s.Allowed && p.Bridges, s.Own && p.Bridges && p.Own
+		return s.Allowed && p.Bridges, s.Own && p.Bridges && e.sameHome(id)
 	}
 	return s.Allowed, s.Own
 }

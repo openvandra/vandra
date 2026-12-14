@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -89,6 +90,21 @@ func TestChildEnvNodeStartup(t *testing.T) {
 		t.Setenv(token, "synthetic-parent")
 		if len(app.ClearAgentEnv().Env("claude")) != 0 {
 			t.Errorf("imported parent sign-in with %s", marker)
+		}
+	}
+}
+
+func TestHostedExitUsesNodeHomes(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "relative-claude")
+	t.Setenv("CODEX_HOME", filepath.Join(t.TempDir(), "codex"))
+	env, err := nodeExitEnv(app.NativeSignIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+		home := os.Getenv(key)
+		if !filepath.IsAbs(home) || !slices.Contains(env, key+"="+home) {
+			t.Errorf("Exit does not share the Node's %s", key)
 		}
 	}
 }

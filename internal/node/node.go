@@ -65,7 +65,7 @@ type Config struct {
 	Relays *[]string
 	// Exit, when given, fixes participation in Exits for this run.
 	Exit *bool
-	// ExitEnv carries native sign-in settings removed from the Node environment.
+	// ExitEnv carries the selected native homes and scoped Claude sign-in.
 	ExitEnv []string
 	// LAN, when true, turns on serving the local network and cannot be
 	// changed while the Node runs.

@@ -4,7 +4,7 @@ import "strings"
 
 // The Exit inherits native Claude OAuth and OS runtime settings, never
 // the supervising Node's application configuration.
-func hostedExitEnv(environ []string) []string {
+func hostedExitEnv(environ, selected []string) []string {
 	out := make([]string, 0, 32)
 	for _, entry := range environ {
 		key, _, ok := strings.Cut(entry, "=")
@@ -21,6 +21,16 @@ func hostedExitEnv(environ []string) []string {
 			"USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
 			"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT":
 			out = append(out, entry)
+		}
+	}
+	// Only take homes from the Node's startup snapshot, including on restart.
+	for _, entry := range selected {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok {
+			switch key {
+			case "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN":
+				out = append(out, entry)
+			}
 		}
 	}
 	return out

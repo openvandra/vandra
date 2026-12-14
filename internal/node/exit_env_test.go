@@ -22,7 +22,7 @@ func TestHostedExitEnvironmentContainsOnlyNativeRuntimeSettings(t *testing.T) {
 		"openai_base_url=synthetic", "CODEX_THREAD_ID=parent", "GEMINI_API_KEY=synthetic",
 		"VANDRA_NETWORK_KEY=synthetic", "VANDRA_SYNTHETIC_SECRET=synthetic", "UNRELATED_CONFIG=synthetic",
 	}
-	if got := hostedExitEnv(slices.Concat(keep, strip)); !slices.Equal(got, keep) {
+	if got := hostedExitEnv(slices.Concat(keep, strip), []string{"ANTHROPIC_API_KEY=synthetic"}); !slices.Equal(got, keep) {
 		t.Fatalf("unexpected inherited names: %d", len(got))
 	}
 }
