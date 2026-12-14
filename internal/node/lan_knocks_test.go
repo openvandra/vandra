@@ -31,6 +31,7 @@ func TestOnlyPagesThatMayKnockDoAtTheLANListener(t *testing.T) {
 		{"192.168.1.10:7878", ""},
 		{"192.168.1.10:7878", "http://192.168.1.10:7878"},
 		{"192.168.1.10:7878", app.WebApp},
+		{"192.168.1.10:7878", "http://127.0.0.1:47878"},
 		{"192.168.1.10:7878", "https://pair.example.test"},
 		{"Studio.local:7878", app.WebApp},
 		{"studio.local:7878", "http://studio.local:7878"},
@@ -41,6 +42,9 @@ func TestOnlyPagesThatMayKnockDoAtTheLANListener(t *testing.T) {
 	}
 	for _, c := range [][2]string{
 		{"192.168.1.10:7878", "https://elsewhere.example"},
+		{"192.168.1.10:7878", "http://127.0.0.1:47879"},
+		{"192.168.1.10:7878", "http://localhost:47878"},
+		{"rebound.example.test:7878", "http://127.0.0.1:47878"},
 		{"rebound.example.test:7878", app.WebApp},
 		{"rebound.example.test:7878", "http://rebound.example.test:7878"},
 		{"other.local:7878", app.WebApp},
