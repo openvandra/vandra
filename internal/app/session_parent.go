@@ -29,6 +29,7 @@ func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches fun
 		return err
 	}
 	var depth uint32
+	var limit apppb.PermissionRisk
 	denied := &state.Rejection{Code: "forbidden", Message: "changing parent requires control of the parent and the subtree"}
 	if parent != "" {
 		if s.NativeTerminal {
@@ -52,12 +53,15 @@ func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches fun
 		if _, err := a.walkParents(tx, s.Id, parent, ""); err != nil {
 			return err
 		}
-		pa, ca := a.agent(owner.Agent), a.agent(s.Agent)
-		if pa == nil || ca == nil {
-			return &state.Rejection{Code: "unavailable", Message: "parent or child agent is unavailable"}
+		pa := a.agent(owner.Agent)
+		if pa == nil {
+			return &state.Rejection{Code: "unavailable", Message: "parent agent is unavailable"}
 		}
-		if len(pa.Permissions()) > 0 && risk(ca, s.Permission) > capLimit(risk(pa, owner.Permission)) {
-			return &state.Rejection{Code: "forbidden", Message: "the session exceeds its new parent's permission"}
+		if len(pa.Permissions()) > 0 {
+			limit = capLimit(risk(pa, owner.Permission))
+			if err := a.checkTransferRisk(s, limit); err != nil {
+				return err
+			}
 		}
 		if !s.Unlisted {
 			if err := a.childSlot(tx, parent, s.Id); err != nil {
@@ -79,6 +83,11 @@ func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches fun
 		if reaches != nil && !reaches(child) {
 			return denied
 		}
+		if limit != apppb.PermissionRisk_PERMISSION_RISK_UNSPECIFIED {
+			if err := a.checkTransferRisk(child, limit); err != nil {
+				return err
+			}
+		}
 		next := childDepth(depths[child.Parent])
 		depths[a.sessionURI(child.Id)] = next
 		if child.Depth != next {
@@ -93,5 +102,18 @@ func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches fun
 	}
 	a.children.move(s.Id, old, parent)
 	s.Parent, s.Depth = parent, depth
+	return nil
+}
+
+// An owner can manage the whole subtree, including a descendant whose
+// permission the user raised after its creation.
+func (a *App) checkTransferRisk(s *apppb.Session, limit apppb.PermissionRisk) error {
+	agent := a.agent(s.Agent)
+	if agent == nil {
+		return &state.Rejection{Code: "unavailable", Message: "child agent is unavailable"}
+	}
+	if risk(agent, s.Permission) > limit {
+		return &state.Rejection{Code: "forbidden", Message: "the subtree exceeds its new parent's permission"}
+	}
 	return nil
 }

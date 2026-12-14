@@ -1,10 +1,11 @@
 package app
 
 import (
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"github.com/Bowl42/vandra/internal/apppb"
 	"strings"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestMoveSessionBoundaries(t *testing.T) {
@@ -57,5 +58,18 @@ func TestAgentMovesOnlyWithinItsTree(t *testing.T) {
 	got := f.call(sidA, "session_update", map[string]any{"session": child, "parent": parent})
 	if got["parent"] != parent {
 		t.Fatal(got)
+	}
+}
+
+func TestMoveRefusesRiskierDescendant(t *testing.T) {
+	f := newFixture(t)
+	dir, root := f.tempProject()
+	_, owner := f.tempProject()
+	leaf := f.childAtRest(root, dir)
+	f.edit(leaf, func(s *apppb.Session) { s.Permission = "full" })
+	parent := f.app.sessionURI(owner)
+	f.reject("forbidden", "session.update", &apppb.UpdateSession{SessionId: root, Parent: &parent})
+	if f.session(root).Parent != "" || f.session(leaf).Depth != 1 {
+		t.Fatal("rejected move transferred control")
 	}
 }
