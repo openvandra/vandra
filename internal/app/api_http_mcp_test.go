@@ -183,3 +183,43 @@ func TestTheBodiesHeldAtOnceAreBounded(t *testing.T) {
 		t.Fatalf("%d bytes still held after the calls ended", f.app.apiBodies.used)
 	}
 }
+
+func TestProjectTokenParentMCP(t *testing.T) {
+	f := newFixture(t)
+	dir, id := f.tempProject()
+	_, other := f.tempProject()
+	scope := &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: dir}}}
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, scope, time.Hour)
+	call := func(parent string, deny bool) string {
+		t.Helper()
+		w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"session_create","arguments":{"agent":"gate","cwd":"`+dir+`","prompt":"work","parent":"`+parent+`"}}}`)
+		var res struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if json.Unmarshal(w.Body.Bytes(), &res) != nil || len(res.Result.Content) != 1 || res.Result.IsError != deny {
+			t.Fatalf("create: %s", w.Body)
+		}
+		return res.Result.Content[0].Text
+	}
+	if msg := call(f.app.sessionURI(other), true); !strings.HasPrefix(msg, "forbidden:") {
+		t.Fatal(msg)
+	}
+	for depth := 1; depth <= 5; depth++ {
+		parent := f.app.sessionURI(id)
+		msg := call(parent, false)
+		var child struct{ Id string }
+		if json.Unmarshal([]byte(msg), &child) != nil || child.Id == "" {
+			t.Fatal(msg)
+		}
+		f.started("work")
+		f.agent.release <- nil
+		f.waitIdle(child.Id)
+		id = child.Id
+		if s := f.session(id); s.Parent != parent || int(s.Depth) != depth {
+			t.Fatal(s)
+		}
+	}
+}

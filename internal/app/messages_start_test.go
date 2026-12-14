@@ -54,8 +54,8 @@ func TestAStartedSessionIsNoRiskierThanItsStarter(t *testing.T) {
 func TestAgentStartsAtAnyDepth(t *testing.T) {
 	f, _ := newMessagingFixture(t)
 	id := sidA
-	for range 4 {
-		got := f.call(id, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
+	for range 5 {
+		got := f.call(id, "session_create", map[string]any{"parent": f.app.sessionURI(id), "prompt": "go", "wait_seconds": 4})
 		child, err := uri.Parse(got["session"].(string))
 		if err != nil {
 			t.Fatal(err)

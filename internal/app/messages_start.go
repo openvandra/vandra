@@ -53,8 +53,11 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 	if q.GetFrom() != "" {
 		return "", errors.New("session_create takes no from: to copy a session, pass its uri as copy")
 	}
-	if q.GetId() != "" || q.GetFork() || q.GetForkAt() != "" || q.GetView() || q.GetNativeTerminal() || q.GetTerminalPrompt() != "" || q.GetParent() != "" {
-		return "", errors.New("id, fork, fork_at, view, native_terminal, terminal_prompt and parent are chosen by the Node for a session's agent")
+	if q.GetId() != "" || q.GetFork() || q.GetForkAt() != "" || q.GetView() || q.GetNativeTerminal() || q.GetTerminalPrompt() != "" {
+		return "", errors.New("id, fork, fork_at, view, native_terminal, terminal_prompt are chosen by the Node for a session's agent")
+	}
+	if q.Parent != "" && (q.Parent != a.sessionURI(session) || !q.GetChild() && q.Child != nil) {
+		return "", errors.New("parent must name the calling session and requires child")
 	}
 	in := startArgs{Prompt: q.GetPrompt(), Title: q.GetTitle(), Node: q.GetNode(), Agent: q.GetAgent(), Provider: q.GetProvider(),
 		Model: q.GetModel(), Effort: q.GetEffort(), From: q.GetCopy(), Permission: q.GetPermission(), Cwd: q.GetCwd(),

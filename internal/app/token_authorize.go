@@ -136,6 +136,20 @@ func tokenSets(m *api.Method, req *dynamicpb.Message) error {
 	return nil
 }
 
+func (a *App) authorizeParent(ctx context.Context, scope *apppb.TokenScope, parent string) error {
+	if parent == "" {
+		return nil
+	}
+	p, here, err := a.sessionOn(parent)
+	if err != nil {
+		return err
+	}
+	if !here {
+		return errNotHere
+	}
+	return a.sessionInScope(ctx, scope, p.Session.String())
+}
+
 // sessionInScope refuses session id of this Node unless scope reaches it;
 // one the Node does not have is refused alike, telling nothing.
 func (a *App) sessionInScope(ctx context.Context, scope *apppb.TokenScope, id string) error {
@@ -254,10 +268,8 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 			return err
 		}
 		project, inProject := k.(*apppb.TokenScope_Project)
-		// A session made with a parent is recorded as that session's,
-		// which a project's token does not name.
-		if inProject && c.GetParent() != "" {
-			return errTokenScope
+		if err := a.authorizeParent(ctx, scope, c.GetParent()); err != nil {
+			return err
 		}
 		// A copy takes the directory of the session it copies, which
 		// must be in scope; any other session is made in the directory
