@@ -120,7 +120,6 @@ func (q *exitQuality) worthComparing(via string, now time.Time) bool {
 	if cost < 150*time.Millisecond && q.challenger == "" && now.Sub(q.compared) < 2*time.Minute {
 		return false
 	}
-	q.compared = now
 	return true
 }
 
@@ -135,6 +134,8 @@ func (q *exitQuality) resetChallenge() {
 func (q *exitQuality) better(relays []string, current, candidate string, now time.Time) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	// A failed attempt must not consume the entire idle comparison window.
+	q.compared = now
 	best, cost := q.best(relays, now)
 	old, ok := q.score(current, now)
 	if !ok || best != candidate || best == "" || old-cost < max(50*time.Millisecond, old/4) || now.Sub(q.switched) < time.Minute {
