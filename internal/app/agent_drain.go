@@ -95,9 +95,8 @@ func (m *manager) tryDrain(ctx context.Context, op *apppb.AgentOperation, agents
 	for window.Err() == nil {
 		leases, now := m.a.gens.leaseActivity(uses)
 		if log.checked != nil {
-
 			if !maps.Equal(now, log.checked) {
-				log.Info("lease activity changed during background refresh")
+				log.Info("turn activity changed during background refresh")
 				return nil, false, nil
 			}
 		} else if leases == 0 {

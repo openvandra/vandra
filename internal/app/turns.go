@@ -331,6 +331,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	}
 	start.homeVersion = version
 	start.lease = held
+	held.startTurn()
 	start.ctx, start.cancel = context.WithCancelCause(ctx)
 	start.alive.Store(time.Now().UnixNano())
 	a.mu.Lock()

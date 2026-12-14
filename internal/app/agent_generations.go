@@ -45,8 +45,8 @@ type generation struct {
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 
-	leases      int
-	leaseStarts uint64
+	leases     int
+	turnStarts uint64
 	// retired is set once another generation replaced it or the agent was
 	// retired; done closes when it is retired and leased by nothing.
 	retired bool
@@ -143,7 +143,6 @@ func (g *generations) tryAcquire(id string) (l *lease, gated bool) {
 		return nil, false
 	}
 	cur.leases++
-	cur.leaseStarts++
 	return &lease{generation: cur, g: g}, false
 }
 
@@ -211,13 +210,13 @@ func (g *generations) leaseActivity(match func(*generation) bool) (int, map[*gen
 	for _, cur := range g.current {
 		if match(cur) {
 			n += cur.leases
-			starts[cur] = cur.leaseStarts
+			starts[cur] = cur.turnStarts
 		}
 	}
 	for old := range g.draining {
 		if match(old) {
 			n += old.leases
-			starts[old] = old.leaseStarts
+			starts[old] = old.turnStarts
 		}
 	}
 	return n, starts
@@ -280,6 +279,14 @@ func (g *generations) running() []*generation {
 }
 
 // release ends the lease; later calls do nothing.
+// Only dispatched turns can leave new background work. A title poll
+// still holds a lease but does not invalidate a refresh once it finishes.
+func (l *lease) startTurn() {
+	l.g.mu.Lock()
+	l.turnStarts++
+	l.g.mu.Unlock()
+}
+
 func (l *lease) release() {
 	l.once.Do(func() {
 		l.g.mu.Lock()

@@ -140,10 +140,20 @@ func TestUpdateSlowBackgroundRefresh(t *testing.T) {
 	if gated || l == nil {
 		t.Fatal("refresh blocked a new turn")
 	}
+	l.startTurn()
 	l.release()
 	first <- nil
 	second := refresh()
-	time.Sleep(maxLeaseDrain + 100*time.Millisecond)
+	// Terminal title polls keep taking short leases throughout a slow
+	// refresh. Completed reads must not force another refresh.
+	for range 3 {
+		poll, gated := a.gens.tryAcquire("alpha")
+		if gated || poll == nil {
+			t.Fatal("refresh blocked title polling")
+		}
+		poll.release()
+		time.Sleep(maxLeaseDrain/3 + 50*time.Millisecond)
+	}
 	if a.gens.gateOf("alpha") != nil {
 		t.Fatal("slow refresh held the gate")
 	}
