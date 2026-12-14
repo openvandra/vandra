@@ -1,8 +1,13 @@
 // Package safegit runs git for the Node in directories it does not control.
-// A repository's own configuration can name programs for git to run (hooks,
-// filters, diff drivers, an fsmonitor, a pager); the Node must never run
-// them. Every command gets the overrides below through GIT_CONFIG_COUNT,
-// which, unlike -c, keeps a key whose subsection holds "=" intact.
+// A repository's configuration can name programs for git to run (hooks,
+// filters, diff drivers, transports, an fsmonitor, a pager); the Node must
+// never run them.
+//
+// System and global configuration are not read at all: git sees an empty
+// global file, and only the user's settings that cannot run anything are
+// carried over. What is left, the repository's own configuration and what
+// it includes, is overridden key by key through GIT_CONFIG_COUNT, which,
+// unlike -c, keeps a key whose subsection holds "=" intact.
 package safegit
 
 import (
@@ -12,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -19,9 +25,9 @@ import (
 )
 
 // ErrConditionalInclude refuses a write whose configuration could change
-// while it runs: an includeIf on the branch or the git directory can turn
-// true in a worktree being created.
-var ErrConditionalInclude = errors.New("the repository's configuration includes files by branch or directory; the Node will not create worktrees in it")
+// while it runs: an includeIf condition can turn true in a worktree being
+// created.
+var ErrConditionalInclude = errors.New("the repository's configuration includes files under conditions; the Node will not create worktrees in it")
 
 // hookEvents are githooks(5)'s events. hook.<event>.enabled=false stops
 // hooks defined in configuration (Git 2.50 and later) as well as hook
@@ -35,11 +41,15 @@ var hookEvents = []string{
 	"p4-pre-submit", "post-index-change",
 }
 
+// protocols are git's transports; protocol.<name>.allow outranks
+// protocol.allow, so each is closed by name.
+var protocols = []string{"file", "git", "ssh", "http", "https", "ext"}
+
 // fixed are the overrides every command gets, whatever the repository says.
 var fixed = func() [][2]string {
 	kv := [][2]string{
 		{"core.hooksPath", os.DevNull},
-		{"core.fsmonitor", "false"},
+		{"core.fsmonitor", ""},
 		{"core.pager", "cat"},
 		{"core.editor", "true"},
 		{"sequence.editor", "true"},
@@ -48,21 +58,29 @@ var fixed = func() [][2]string {
 		{"core.gitProxy", ""},
 		{"core.alternateRefsCommand", ""},
 		{"diff.external", ""},
-		{"protocol.allow", "never"},
-		{"protocol.ext.allow", "never"},
+		{"diff.ignoreSubmodules", "all"},
+		{"diff.submodule", "short"},
+		{"status.submoduleSummary", "false"},
 		{"submodule.recurse", "false"},
+		{"fetch.recurseSubmodules", "false"},
+		{"protocol.allow", "never"},
 		{"gc.auto", "0"},
 		{"maintenance.auto", "false"},
 		{"gc.recentObjectsHook", ""},
 		{"commit.gpgSign", "false"},
 		{"tag.gpgSign", "false"},
 		{"push.gpgSign", "false"},
+		{"log.showSignature", "false"},
 		{"gpg.program", ""},
+		{"gpg.openpgp.program", ""},
 		{"gpg.ssh.program", ""},
 		{"gpg.x509.program", ""},
 		{"gpg.ssh.defaultKeyCommand", ""},
 		{"credential.helper", ""},
 		{"credential.interactive", "false"},
+	}
+	for _, p := range protocols {
+		kv = append(kv, [2]string{"protocol." + p + ".allow", "never"})
 	}
 	for _, e := range hookEvents {
 		kv = append(kv, [2]string{"hook." + e + ".enabled", "false"})
@@ -70,58 +88,80 @@ var fixed = func() [][2]string {
 	return kv
 }()
 
-// driverKeys are, per section, the keys of a named driver that run a
-// program, and what each is set to instead.
-var driverKeys = map[string][][2]string{
-	"filter":  {{"process", ""}, {"clean", "cat"}, {"smudge", "cat"}, {"required", "false"}},
-	"diff":    {{"textconv", ""}, {"command", ""}},
-	"merge":   {{"driver", ""}},
-	"trailer": {{"cmd", ""}, {"command", ""}},
+// named are, per section, the keys of a named subsection that run a
+// program or reach another repository, and what each is set to instead.
+// An empty filter command passes content through; an empty diff command
+// makes git refuse rather than run anything.
+var named = map[string][][2]string{
+	"filter":    {{"process", ""}, {"clean", ""}, {"smudge", ""}, {"required", "false"}},
+	"diff":      {{"textconv", ""}, {"command", ""}},
+	"merge":     {{"driver", ""}},
+	"trailer":   {{"cmd", ""}, {"command", ""}},
+	"protocol":  {{"allow", "never"}},
+	"remote":    {{"uploadpack", ""}, {"receivepack", ""}, {"vcs", ""}, {"promisor", "false"}},
+	"submodule": {{"ignore", "all"}, {"update", "none"}, {"fetchRecurseSubmodules", "false"}},
 }
 
-// maxDrivers bounds the named drivers one repository may define.
-const maxDrivers = 512
+// carried are the user's global settings kept for the Node's git. None
+// can run a program; each changes what git reads, writes or trusts.
+var carried = map[string]bool{
+	"core.excludesfile": true, "core.autocrlf": true, "core.eol": true, "core.safecrlf": true,
+	"core.longpaths": true, "core.precomposeunicode": true, "safe.directory": true,
+}
 
-// Repo is git for one directory, with that directory's drivers known.
+// maxNamed bounds the named subsections one repository may define.
+const maxNamed = 512
+
+// Repo is git for one directory, with that directory's configuration known.
 type Repo struct {
 	git, dir string
 	env      []string
 }
 
-// Open finds the drivers dir's configuration defines, so that each
-// command can disable them.
+// Open reads dir's configuration once: the subsections it names, to
+// override, and the user's carried settings.
 func Open(ctx context.Context, dir string) (*Repo, error) {
 	git, err := Path()
 	if err != nil {
 		return nil, err
 	}
-	r := &Repo{git: git, dir: dir, env: environment(nil)}
-	names, err := r.names(ctx, "--includes", `^(filter|diff|merge|trailer)\.`)
+	r := &Repo{git: git, dir: dir}
+	sections := strings.Join(keys(named), "|")
+	entries, err := r.config(ctx, base(true), "--includes", "--show-scope", "--null", "--get-regexp",
+		`^(`+sections+`)\.|^(`+strings.ReplaceAll(strings.Join(keys(carried), "|"), ".", `\.`)+`)$`)
 	if err != nil {
 		return nil, err
 	}
 	var extra [][2]string
 	seen := map[string]bool{}
-	for _, name := range names {
-		section, rest, ok := strings.Cut(name, ".")
-		i := strings.LastIndexByte(rest, '.')
-		if !ok || i < 0 {
-			continue // no subsection: diff.external and such are fixed
-		}
-		sub := rest[:i]
-		keys := driverKeys[section]
-		if keys == nil || seen[section+"\x00"+sub] {
+	for _, e := range entries {
+		if e.scope == "global" {
+			if carried[e.key] {
+				extra = append(extra, [2]string{e.key, e.value})
+			}
 			continue
 		}
-		seen[section+"\x00"+sub] = true
-		if len(seen) > maxDrivers {
-			return nil, fmt.Errorf("the repository defines more than %d git drivers", maxDrivers)
+		if e.scope != "local" && e.scope != "worktree" {
+			continue // system is never read; command is this package's own
 		}
-		for _, kv := range keys {
-			extra = append(extra, [2]string{section + "." + sub + "." + kv[0], kv[1]})
+		section, rest, ok := strings.Cut(e.key, ".")
+		i := strings.LastIndexByte(rest, '.')
+		if !ok || i < 0 || named[section] == nil {
+			continue
+		}
+		sub := section + "." + rest[:i]
+		if seen[sub] {
+			continue
+		}
+		seen[sub] = true
+		if len(seen) > maxNamed {
+			return nil, fmt.Errorf("the repository's configuration names more than %d subsections", maxNamed)
+		}
+		for _, kv := range named[section] {
+			extra = append(extra, [2]string{sub + "." + kv[0], kv[1]})
 		}
 	}
-	r.env = environment(extra)
+	r.env = withOverrides(base(false), extra)
 	return r, nil
 }
 
@@ -140,32 +180,30 @@ func (r *Repo) Command(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 // CheckWrite refuses to change r's repository if the configuration it
-// controls could include more once the change is under way. The user's
-// own global configuration is theirs; includeIf by directory is common
-// there.
+// controls includes files under any condition other than one on the
+// configuration itself (hasconfig:), which a worktree being made cannot
+// turn.
 func (r *Repo) CheckWrite(ctx context.Context) error {
-	names, err := r.names(ctx, "--local", "--includes", `^includeif\.`)
+	scopes := [][]string{{"--local"}}
+	// The worktree's own file, whether or not git reads it now.
+	out, err := r.Command(ctx, "rev-parse", "--path-format=absolute", "--git-path", "config.worktree").Output()
 	if err != nil {
-		return err
+		return fmt.Errorf("git rev-parse: %w", err)
 	}
-	// A worktree's own configuration file is read only with this extension.
-	ext, err := r.Command(ctx, "config", "--local", "--type=bool", "--get", "extensions.worktreeConfig").Output()
-	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-		return fmt.Errorf("git config: %w", err)
+	if file := strings.TrimSpace(string(out)); file != "" {
+		if _, err := os.Lstat(file); err == nil {
+			scopes = append(scopes, []string{"--file", file})
+		}
 	}
-	if strings.TrimSpace(string(ext)) == "true" {
-		n, err := r.names(ctx, "--worktree", "--includes", `^includeif\.`)
+	for _, scope := range scopes {
+		entries, err := r.config(ctx, r.env, append(scope, "--includes", "--null", "--get-regexp", `^includeif\.`)...)
 		if err != nil {
 			return err
 		}
-		names = append(names, n...)
-	}
-	for _, name := range names {
-		rest := strings.TrimPrefix(name, "includeif.")
-		cond := strings.ToLower(rest[:max(strings.LastIndexByte(rest, '.'), 0)])
-		for _, p := range []string{"onbranch:", "gitdir:", "gitdir/i:"} {
-			if strings.HasPrefix(cond, p) {
+		for _, e := range entries {
+			rest := strings.TrimPrefix(e.key, "includeif.")
+			cond := strings.ToLower(rest[:max(strings.LastIndexByte(rest, '.'), 0)])
+			if !strings.HasPrefix(cond, "hasconfig:") {
 				return ErrConditionalInclude
 			}
 		}
@@ -173,12 +211,13 @@ func (r *Repo) CheckWrite(ctx context.Context) error {
 	return nil
 }
 
-// names lists the configuration keys matching pattern, exactly as git
-// spells them, subsections included.
-func (r *Repo) names(ctx context.Context, opts ...string) ([]string, error) {
-	pattern := opts[len(opts)-1]
-	args := append(append([]string{"config"}, opts[:len(opts)-1]...), "--null", "--name-only", "--get-regexp", pattern)
-	cmd := r.Command(ctx, args...)
+type entry struct{ scope, key, value string }
+
+// config runs git config with env, parsing its NUL-separated output, with
+// the scope first when asked for.
+func (r *Repo) config(ctx context.Context, env []string, args ...string) ([]entry, error) {
+	cmd := hidden.CommandContext(ctx, r.git, append([]string{"--no-pager", "-C", r.dir, "config"}, args...)...)
+	cmd.Env = env
 	var out, stderr bytes.Buffer
 	stdout := &limited{b: &out, n: 1 << 20}
 	cmd.Stdout, cmd.Stderr = stdout, &limited{b: &stderr, n: 4096}
@@ -193,37 +232,88 @@ func (r *Repo) names(ctx context.Context, opts ...string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git config: %w: %s", err, bytes.TrimSpace(stderr.Bytes()))
 	}
-	var names []string
-	for _, n := range bytes.Split(out.Bytes(), []byte{0}) {
-		if len(n) > 0 {
-			names = append(names, string(n))
-		}
+	scoped := false
+	for _, a := range args {
+		scoped = scoped || a == "--show-scope"
 	}
-	return names, nil
+	fields := bytes.Split(bytes.TrimSuffix(out.Bytes(), []byte{0}), []byte{0})
+	var entries []entry
+	for i := 0; i < len(fields); i++ {
+		var e entry
+		if scoped {
+			if i+1 >= len(fields) {
+				return nil, errors.New("git config printed a scope with no entry")
+			}
+			e.scope, i = string(fields[i]), i+1
+		}
+		k, v, _ := bytes.Cut(fields[i], []byte{'\n'})
+		e.key, e.value = string(k), string(v)
+		entries = append(entries, e)
+	}
+	return entries, nil
 }
 
-// environment is the Node's environment without what would steer git or
-// hand it credentials, plus the overrides.
-func environment(extra [][2]string) []string {
+// base is the Node's environment without what would steer git or hand it
+// credentials. PATH keeps only absolute directories: git runs what
+// configuration names through the shell, and a relative entry would find
+// it in the repository. Unless global is set, git reads no system or
+// global configuration at all.
+func base(global bool) []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
+		k, v, _ := strings.Cut(kv, "=")
 		switch u := strings.ToUpper(k); {
 		case strings.HasPrefix(u, "GIT_"), u == "SSH_ASKPASS", u == "VANDRA_TOKEN":
 			continue
+		case u == "PATH":
+			kv = k + "=" + absolute(v)
 		}
 		env = append(env, kv)
 	}
 	env = append(env,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0",
-		"GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "GIT_EDITOR=true")
+		"GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "GIT_EDITOR=true",
+		"GIT_NO_LAZY_FETCH=1", "GIT_PROTOCOL_FROM_USER=0")
+	if !global {
+		env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull)
+	}
+	return withOverrides(env, nil)
+}
+
+func absolute(list string) string {
+	var keep []string
+	for _, dir := range filepath.SplitList(list) {
+		if filepath.IsAbs(dir) {
+			keep = append(keep, dir)
+		}
+	}
+	return strings.Join(keep, string(os.PathListSeparator))
+}
+
+// withOverrides sets the fixed overrides, then extra, as GIT_CONFIG_COUNT
+// entries, replacing any already in env.
+func withOverrides(env []string, extra [][2]string) []string {
+	out := make([]string, 0, len(env)+2*(len(fixed)+len(extra))+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "GIT_CONFIG_COUNT=") && !strings.HasPrefix(kv, "GIT_CONFIG_KEY_") && !strings.HasPrefix(kv, "GIT_CONFIG_VALUE_") {
+			out = append(out, kv)
+		}
+	}
 	all := append(append([][2]string(nil), fixed...), extra...)
-	env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(all)))
+	out = append(out, "GIT_CONFIG_COUNT="+strconv.Itoa(len(all)))
 	for i, kv := range all {
 		n := strconv.Itoa(i)
-		env = append(env, "GIT_CONFIG_KEY_"+n+"="+kv[0], "GIT_CONFIG_VALUE_"+n+"="+kv[1])
+		out = append(out, "GIT_CONFIG_KEY_"+n+"="+kv[0], "GIT_CONFIG_VALUE_"+n+"="+kv[1])
 	}
-	return env
+	return out
+}
+
+func keys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }
 
 // limited keeps the first n bytes written, noting whether more came.

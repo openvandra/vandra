@@ -21,8 +21,9 @@ var pinned = sync.OnceValues(func() (string, error) {
 
 // Path is the git program the Node runs: the first on PATH that is a
 // native executable, not a script such as a wrapper someone put before
-// it, found once and kept, so a later change to a directory on PATH
-// cannot substitute it.
+// it, with its links resolved, found once and kept, so a later change to
+// a directory on PATH cannot substitute it. The Node calls it at start,
+// before any agent runs.
 func Path() (string, error) { return pinned() }
 
 func find(list string) (string, error) {
@@ -30,8 +31,8 @@ func find(list string) (string, error) {
 		if !filepath.IsAbs(dir) {
 			continue // relative entries depend on the working directory
 		}
-		p := filepath.Join(dir, program)
-		if native(p) {
+		p, err := filepath.EvalSymlinks(filepath.Join(dir, program))
+		if err == nil && native(p) {
 			return p, nil
 		}
 	}
@@ -42,7 +43,7 @@ func find(list string) (string, error) {
 // overrides given through GIT_CONFIG_COUNT.
 func supported(git string) error {
 	cmd := exec.Command(git, "version")
-	cmd.Env = []string{"PATH=" + filepath.Dir(git)}
+	cmd.Env = base(false)
 	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("git version: %w", err)

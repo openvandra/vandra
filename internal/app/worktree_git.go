@@ -43,6 +43,9 @@ func worktreeGitWrite(ctx context.Context, dir string, args ...string) ([]byte, 
 	return runGit(ctx, r, args...)
 }
 
+// GitPath finds and keeps the git the Node runs; see safegit.Path.
+func GitPath() (string, error) { return safegit.Path() }
+
 func runGit(ctx context.Context, r *safegit.Repo, args ...string) ([]byte, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()

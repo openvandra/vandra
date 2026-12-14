@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"io"
 	"os"
+
+	"golang.org/x/sys/unix"
 )
 
 const program = "git"
@@ -19,14 +21,20 @@ var magics = [][]byte{
 	{0xca, 0xfe, 0xba, 0xbe},
 }
 
+// native reports whether path is a regular file this process may execute
+// and starts as a native executable. It never waits on a pipe.
 func native(path string) bool {
-	f, err := os.Open(path)
+	if unix.Access(path, unix.X_OK) != nil {
+		return false
+	}
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return false
 	}
+	f := os.NewFile(uintptr(fd), path)
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
 	head := make([]byte, 4)

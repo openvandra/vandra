@@ -1,15 +1,18 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -107,7 +110,9 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 		return nil, err
 	}
 	defer done()
-	diff := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", from}
+	// Never into submodules: their configuration is theirs, and git
+	// passes them none of the overrides.
+	diff := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "-M", from}
 	if path != "" {
 		diff = append(diff, "--", path)
 	}
@@ -170,11 +175,79 @@ func newFilesIndex(ctx context.Context, top string) (*safegit.Repo, func(), erro
 		return nil, nil, err
 	}
 	r = r.WithIndex(tmp.Name())
-	if _, _, err := runGit(ctx, r, "add", "--intent-to-add", "--all", "--", "."); err != nil {
+	// Adding looks into submodules, which run their own configuration:
+	// leave them out.
+	links, err := gitlinks(ctx, r)
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	add := []string{"add", "--intent-to-add", "--all", "--", "."}
+	for _, path := range links {
+		add = append(add, ":(exclude,literal)"+path)
+	}
+	if _, _, err := runGit(ctx, r, add...); err != nil {
 		done()
 		return nil, nil, err
 	}
 	return r, done, nil
+}
+
+const (
+	// maxGitlinks bounds the submodules a listing of changes leaves out.
+	maxGitlinks = 4096
+	// maxIndexListing bounds the index read to find them.
+	maxIndexListing = 256 << 20
+)
+
+// gitlinks are the paths of the submodules in r's index, read as a
+// stream: an index lists every file.
+func gitlinks(ctx context.Context, r *safegit.Repo) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	cmd := r.Command(ctx, "ls-files", "--stage", "-z")
+	cmd.WaitDelay = time.Second
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	links, err := readGitlinks(bufio.NewReaderSize(io.LimitReader(stdout, maxIndexListing+1), 64<<10))
+	if err != nil {
+		_ = cmd.Process.Kill()
+	}
+	waitErr := cmd.Wait()
+	if err != nil {
+		return nil, err
+	}
+	return links, waitErr
+}
+
+func readGitlinks(r *bufio.Reader) ([]string, error) {
+	var links []string
+	read := 0
+	for {
+		entry, err := r.ReadSlice(0)
+		read += len(entry)
+		if read > maxIndexListing {
+			return nil, errors.New("the repository's index exceeds the listing limit")
+		}
+		if errors.Is(err, io.EOF) && len(entry) == 0 {
+			return links, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading the index listing: %w", err)
+		}
+		meta, path, ok := bytes.Cut(entry[:len(entry)-1], []byte{'\t'})
+		if ok && bytes.HasPrefix(meta, []byte("160000 ")) {
+			if len(links) == maxGitlinks {
+				return nil, errors.New("the repository has too many submodules to leave out")
+			}
+			links = append(links, string(path))
+		}
+	}
 }
 
 // baseOf is what branch is compared with: the remote's default branch,

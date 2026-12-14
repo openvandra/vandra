@@ -5,15 +5,18 @@ package safegit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"golang.org/x/sys/unix"
 )
 
 // fixture runs the test's own git, with no configuration of the
@@ -53,7 +56,7 @@ func hostile(t *testing.T) (repo, marks string) {
 	write(t, filepath.Join(repo, ".gitattributes"), "*.txt filter=a=b diff=x=y\n", 0o600)
 	fixture(t, repo, "add", ".")
 	fixture(t, repo, "commit", "-m", "test: base")
-	write(t, filepath.Join(repo, "a.txt"), "two\n", 0o600)
+	write(t, filepath.Join(repo, "a.txt"), "two lines\n", 0o600)
 	touch := func(name string) string { return "touch " + filepath.Join(marks, name) }
 	script := filepath.Join(marks, "fsmonitor.sh")
 	write(t, script, "#!/bin/sh\n"+touch("fsmonitor")+"\n", 0o700)
@@ -163,12 +166,24 @@ func TestInheritedGitEnvironmentIsIgnored(t *testing.T) {
 	t.Setenv("GIT_CONFIG_KEY_0", "core.pager")
 	t.Setenv("GIT_CONFIG_VALUE_0", "touch "+filepath.Join(marks, "env"))
 	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "elsewhere"))
+	external := filepath.Join(marks, "external.sh")
+	write(t, external, "#!/bin/sh\ntouch "+filepath.Join(marks, "external")+"\n", 0o700)
+	t.Setenv("GIT_EXTERNAL_DIFF", external)
+	write(t, filepath.Join(repo, ".gitattributes"), "*.txt filter=a=b diff=x=y\n# changed\n", 0o600)
 	r, err := Open(context.Background(), repo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run(t, r, "status", "--porcelain")
 	run(t, r, "log", "-1")
+	// An inherited GIT_EXTERNAL_DIFF would outrank the configuration, which
+	// makes a diff with no external program fail instead.
+	if out, err := r.Command(context.Background(), "diff", "HEAD", "--", ".gitattributes").CombinedOutput(); err == nil {
+		t.Errorf("a diff ran an external program: %s", out)
+	}
+	if err := os.Remove(external); err != nil {
+		t.Fatal(err)
+	}
 	noMarks(t, marks)
 }
 
@@ -178,7 +193,7 @@ func TestConditionalIncludesRefuseWrites(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	for _, cond := range []string{"onbranch:vandra/", "gitdir:/tmp/", "gitdir/i:/TMP/"} {
+	for _, cond := range []string{"onbranch:vandra/", "gitdir:/tmp/", "gitdir/i:/TMP/", "worktree:**/w/", "worktree/i:**/W/", "future:anything"} {
 		repo := t.TempDir()
 		fixture(t, repo, "init", "-b", "main")
 		fixture(t, repo, "config", "includeIf."+cond+".path", filepath.Join(t.TempDir(), "later.inc"))
@@ -190,11 +205,14 @@ func TestConditionalIncludesRefuseWrites(t *testing.T) {
 			t.Errorf("%s: %v", cond, err)
 		}
 	}
-	// A worktree's own configuration file counts once the extension is on.
+	// A worktree's own configuration file counts once the extension is on,
+	// even when an included file turns it on.
 	repo := t.TempDir()
 	fixture(t, repo, "init", "-b", "main")
-	fixture(t, repo, "config", "extensions.worktreeConfig", "true")
-	fixture(t, repo, "config", "--worktree", "includeIf.onbranch:vandra/.path", filepath.Join(t.TempDir(), "later.inc"))
+	ext := filepath.Join(t.TempDir(), "ext.inc")
+	write(t, ext, "[extensions]\n\tworktreeConfig = true\n", 0o600)
+	fixture(t, repo, "config", "include.path", ext)
+	write(t, filepath.Join(repo, ".git", "config.worktree"), "[includeIf \"onbranch:vandra/\"]\n\tpath = later.inc\n", 0o600)
 	r, err := Open(context.Background(), repo)
 	if err != nil {
 		t.Fatal(err)
@@ -211,6 +229,7 @@ func TestConditionalIncludesRefuseWrites(t *testing.T) {
 	repo = t.TempDir()
 	fixture(t, repo, "init", "-b", "main")
 	fixture(t, repo, "config", "include.path", filepath.Join(t.TempDir(), "always.inc"))
+	fixture(t, repo, "config", "includeIf.hasconfig:remote.*.url:https://example.invalid/**.path", filepath.Join(t.TempDir(), "remote.inc"))
 	r, err = Open(context.Background(), repo)
 	if err != nil {
 		t.Fatal(err)
@@ -244,10 +263,163 @@ func TestPathSkipsScriptsAndRelativeEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := find(strings.Join([]string{".", shims, bin}, string(os.PathListSeparator)))
-	if err != nil || got != filepath.Join(bin, "git") {
+	if err != nil || got != real {
 		t.Fatalf("got %q, %v", got, err)
 	}
 	if _, err := find(shims); err == nil {
 		t.Error("a script was taken for git")
+	}
+}
+
+// A partial clone's missing object is not fetched: that would run the
+// repository's upload-pack command, which its own protocol setting
+// outranking protocol.allow would otherwise let through.
+func TestLazyFetchRunsNoTransport(t *testing.T) {
+	_, marks := hostile(t)
+	origin, repo := t.TempDir(), filepath.Join(t.TempDir(), "clone")
+	fixture(t, origin, "init", "-b", "main")
+	write(t, filepath.Join(origin, "big.txt"), "content\n", 0o600)
+	fixture(t, origin, "add", ".")
+	fixture(t, origin, "commit", "-m", "test: base")
+	fixture(t, origin, "config", "uploadpack.allowFilter", "true")
+	fixture(t, origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+	if out, err := exec.Command("git", "-c", "protocol.file.allow=always", "clone", "-q", "--filter=blob:none", "--no-checkout",
+		"file://"+origin, repo).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v: %s", err, out)
+	}
+	appendConfig(t, repo, "[remote \"origin\"]\n\tuploadpack = touch "+filepath.Join(marks, "uploadpack")+"; git-upload-pack\n"+
+		"[protocol \"file\"]\n\tallow = always\n[protocol \"git\"]\n\tallow = always\n"+
+		"[core]\n\tgitProxy = touch "+filepath.Join(marks, "gitproxy")+" #\n")
+	r, err := Open(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := r.Command(context.Background(), "cat-file", "-p", "HEAD:big.txt").CombinedOutput(); err == nil {
+		t.Errorf("a missing object was fetched: %s", out)
+	}
+	if out, err := r.Command(context.Background(), "worktree", "add", "-b", "w", "--", filepath.Join(t.TempDir(), "w"), "HEAD").CombinedOutput(); err == nil {
+		t.Errorf("a worktree needing missing objects was made: %s", out)
+	}
+	noMarks(t, marks)
+}
+
+// A relative PATH entry would find a program the repository holds; the
+// filter it names is never run either.
+func TestRelativePathFindsNothingInTheRepository(t *testing.T) {
+	repo, marks := hostile(t)
+	write(t, filepath.Join(repo, "cat"), "#!/bin/sh\ntouch "+filepath.Join(marks, "relative-cat")+"\nexec /bin/cat\n", 0o700)
+	appendConfig(t, repo, "[filter \"plain\"]\n\tclean = cat\n\tsmudge = cat\n")
+	write(t, filepath.Join(repo, ".gitattributes"), "*.txt filter=plain\n", 0o600)
+	t.Setenv("PATH", "."+string(os.PathListSeparator)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r, err := Open(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, r, "diff", "--no-ext-diff", "--no-textconv", "HEAD")
+	run(t, r, "status", "--porcelain")
+	noMarks(t, marks)
+}
+
+// Global configuration is not read: what it would run never runs, while
+// the settings carried over (here an excludes file) still apply.
+func TestGlobalConfigurationRunsNothing(t *testing.T) {
+	repo, marks := hostile(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	write(t, filepath.Join(home, "ignore"), "*.log\n", 0o600)
+	write(t, filepath.Join(home, ".gitconfig"), "[core]\n\texcludesFile = "+filepath.Join(home, "ignore")+"\n"+
+		"\tfsmonitor = "+filepath.Join(marks, "fsmonitor.sh")+"\n\tpager = touch "+filepath.Join(marks, "global-pager")+"\n"+
+		"[filter \"g\"]\n\tclean = touch "+filepath.Join(marks, "global-clean")+"\n"+
+		"[diff]\n\tsubmodule = diff\n[protocol \"file\"]\n\tallow = always\n"+
+		"[includeIf \"worktree:**/\"]\n\tpath = "+filepath.Join(home, "later.inc")+"\n", 0o600)
+	write(t, filepath.Join(repo, ".gitattributes"), "*.txt filter=g\n", 0o600)
+	write(t, filepath.Join(repo, "x.log"), "ignored\n", 0o600)
+	r, err := Open(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := run(t, r, "ls-files", "-o", "--exclude-standard"); strings.Contains(out, "x.log") {
+		t.Errorf("the user's excludes file was not carried over: %s", out)
+	}
+	run(t, r, "diff", "--no-ext-diff", "--no-textconv", "HEAD")
+	if err := r.CheckWrite(context.Background()); err != nil {
+		t.Errorf("the user's own includeIf: %v", err)
+	}
+	noMarks(t, marks)
+}
+
+// A configuration naming too many subsections to override is refused.
+func TestTooManyNamedSubsectionsFail(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repo := t.TempDir()
+	fixture(t, repo, "init", "-b", "main")
+	var b strings.Builder
+	for i := range maxNamed + 1 {
+		fmt.Fprintf(&b, "[filter \"f%d\"]\n\tclean = x\n", i)
+	}
+	appendConfig(t, repo, b.String())
+	if _, err := Open(context.Background(), repo); err == nil {
+		t.Error("opened a repository naming more subsections than can be overridden")
+	}
+}
+
+// A pipe named git on PATH is passed over without waiting on it.
+func TestFindDoesNotWaitOnAPipe(t *testing.T) {
+	dir := t.TempDir()
+	if err := unix.Mkfifo(filepath.Join(dir, "git"), 0o700); err != nil {
+		t.Skip(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := find(dir); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a pipe was taken for git")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("finding git waited on a pipe")
+	}
+}
+
+// Every hook event the installed git documents is switched off.
+func TestEveryDocumentedHookEventIsOff(t *testing.T) {
+	out, err := exec.Command("man", "-P", "cat", "githooks").Output()
+	if err != nil || len(out) == 0 {
+		t.Skip("githooks(5) is not installed")
+	}
+	known := map[string]bool{}
+	for _, e := range hookEvents {
+		known[e] = true
+	}
+	in := false
+	// Bold is printed by overstriking: a character, a backspace, again.
+	plain := regexp.MustCompile(".\b").ReplaceAllString(string(out), "")
+	for _, line := range strings.Split(plain, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if line != "" && line[0] != ' ' && line[0] != '\t' {
+			in = trimmed == "HOOKS"
+			continue
+		}
+		if in && strings.HasPrefix(line, "   ") && !strings.HasPrefix(line, "    ") && trimmed != "" &&
+			strings.Trim(trimmed, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" && !known[trimmed] {
+			t.Errorf("githooks(5) documents %q, which is not switched off", trimmed)
+		}
+	}
+}
+
+func appendConfig(t *testing.T, repo, text string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(repo, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
