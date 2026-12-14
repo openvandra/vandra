@@ -564,3 +564,16 @@ func (r *recorder) Limits(w []*apppb.LimitWindow) error {
 	r.h.limits = append(r.h.limits, w)
 	return nil
 }
+
+func TestChildEnvReuse(t *testing.T) {
+	h := newHarness(t)
+	for _, value := range []string{"first", "first", "second"} {
+		t.Setenv("HTTPS_PROXY", "http://"+value+".invalid")
+		if _, err := h.turn(ctx(t), "hi"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.launches() != 2 {
+		t.Fatal("expected one restart after environment change")
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,6 +209,24 @@ func native(s app.SessionRef) string {
 
 func (*Agent) Forks() {}
 
+type launchEnvironment struct {
+	vars   []string
+	digest string
+	err    error
+}
+
+// Read the account token outside the agent lock. Fingerprint the same
+// environment we hand to start, including in-place token rotations.
+func environmentFor(p *app.Provider) launchEnvironment {
+	env, err := providerEnv(os.Environ(), p)
+	if err != nil {
+		return launchEnvironment{err: err}
+	}
+	slices.Sort(env)
+	sum := sha256.Sum256([]byte(strings.Join(env, "\x00")))
+	return launchEnvironment{vars: env, digest: hex.EncodeToString(sum[:])}
+}
+
 // acquire returns s's process, starting one if needed, and marks it busy.
 // One being ended is waited for, and then replaced.
 // A process being ended is waited for, and then replaced; one taken on
@@ -216,12 +235,13 @@ func (*Agent) Forks() {}
 // this one rather than taken for its own.
 func (a *Agent) acquire(ctx context.Context, s app.SessionRef) (*process, error) {
 	installed := a.Installed()
+	launch := environmentFor(s.Provider)
 	bound := time.NewTimer(replayWait)
 	defer bound.Stop()
 	waited := false
 	for {
 		a.mu.Lock()
-		p, wait, err := a.acquireLocked(ctx, s, installed, waited)
+		p, wait, err := a.acquireLocked(ctx, s, installed, waited, launch)
 		if wait == nil {
 			return p, err
 		}
@@ -240,7 +260,7 @@ func (a *Agent) acquire(ctx context.Context, s app.SessionRef) (*process, error)
 // waited says the turn has waited replayWait for the replay. Whether a
 // session has background tasks is as the retire loop last learnt it: no
 // turn waits on asking.
-func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed string, waited bool) (*process, <-chan struct{}, error) {
+func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed string, waited bool, launch launchEnvironment) (*process, <-chan struct{}, error) {
 	var stale *process
 	if a.closing {
 		a.mu.Unlock()
@@ -288,7 +308,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		cur.proc.mu.Lock()
 		sameNative := cur.proc.native == "" || cur.proc.native == s.Native
 		cur.proc.mu.Unlock()
-		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == key &&
+		sameEnv := launch.err == nil && cur.proc.environment == launch.digest
+		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == key && sameEnv &&
 			sameNative
 		// One carrying work goes on with its provider whatever was saved to
 		// it since, and one an earlier Node started names it as that Node
@@ -296,6 +317,10 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(key) && sameNative
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
+		case carries && !sameEnv:
+			// Leave outstanding work alone without sending it a new turn.
+			a.mu.Unlock()
+			return nil, nil, errCarriesWork
 		case carries && !sameRun && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
 			// Only its model differs: Claude Code switches a running
 			// session's model when asked, and goes on with the work it
@@ -346,7 +371,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		stale.close()
 	}
 
-	env, err := providerEnv(os.Environ(), s.Provider)
+	err := launch.err
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
 	}
@@ -380,7 +405,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		}
 	}
 	if err == nil {
-		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s), env, s.Cwd, s.Tools, false)
+		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s), launch.vars, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -393,6 +418,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.model, p.effort, p.provider = s.Model, s.Effort, key
 		p.native = s.Native
 		p.installed = installed
+		p.environment = launch.digest
 		p.session = s.ID
 		p.mu.Unlock()
 		p.keep()

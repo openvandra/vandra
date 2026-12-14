@@ -112,6 +112,8 @@ func TestNewSessionRefreshesAccountWithoutOlderProcessOverwritingIt(t *testing.T
 		t.Fatal(err)
 	}
 	h.ref = original
+	// Revisit the first process with its original launch environment.
+	t.Setenv("VANDRA_FAKE_ACCOUNT", `{"subscriptionType":"pro"}`)
 	if _, err := h.turn(ctx(t), "hello"); err != nil {
 		t.Fatal(err)
 	}
