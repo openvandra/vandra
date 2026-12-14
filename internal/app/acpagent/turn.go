@@ -304,7 +304,7 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		}
 		opts, err := p.p.SetConfigOption(ctx, id, configID, set.value)
 		if err != nil {
-			return err
+			return fmt.Errorf("%s could not select %s %q: %w", a.cfg.Name, set.what, set.value, err)
 		}
 		p.open.setConfig(id, opts)
 		if a.Config != nil {
