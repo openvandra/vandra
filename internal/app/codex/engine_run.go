@@ -72,23 +72,7 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 	if err := r.p.call(ctx, "config/read", map[string]any{"cwd": dir, "includeLayers": false}, &cfg); err != nil {
 		return fail(err)
 	}
-	overrides := map[string]any{
-		"web_search":                "disabled",
-		"tools.update_plan.enabled": false,
-		"tools.experimental_request_user_input.enabled": false,
-		"skills.include_instructions":                   false,
-	}
-	for _, feature := range []string{"shell_tool", "view_image", "multi_agent", "apps", "plugins", "image_generation", "memories", "goals", "hooks"} {
-		overrides["features."+feature] = false
-	}
-	for name := range cfg.Config.MCP {
-		overrides["mcp_servers."+name+".enabled"] = false
-	}
-	params := map[string]any{
-		"ephemeral": true, "experimentalRawEvents": true, "environments": []any{},
-		"cwd": dir, "approvalPolicy": "never", "sandbox": "read-only",
-		"dynamicTools": tools, "config": overrides,
-	}
+	params := engineThreadParams(dir, tools, cfg.Config.MCP)
 	if turn.GetSystem() != "" {
 		params["developerInstructions"] = turn.GetSystem()
 	}
@@ -153,6 +137,31 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 	// One Codex turn may span several bridged turns parked on dynamic calls.
 	r.msgs, r.unsub = r.p.subscribe(r.thread, "")
 	return r, nil
+}
+
+func engineThreadParams(dir string, tools []any, servers map[string]json.RawMessage) map[string]any {
+	overrides := map[string]any{
+		"web_search":                "disabled",
+		"tools.update_plan.enabled": false,
+		"tools.experimental_request_user_input.enabled": false,
+		"skills.include_instructions":                   false,
+		"include_permissions_instructions":              false,
+		"include_environment_context":                   false,
+		"include_environment_context_time":              false,
+		"include_apps_instructions":                     false,
+		"include_collaboration_mode_instructions":       false,
+	}
+	for _, feature := range []string{"shell_tool", "view_image", "multi_agent", "apps", "plugins", "image_generation", "memories", "goals", "hooks"} {
+		overrides["features."+feature] = false
+	}
+	for name := range servers {
+		overrides["mcp_servers."+name+".enabled"] = false
+	}
+	return map[string]any{
+		"ephemeral": true, "experimentalRawEvents": true, "environments": []any{},
+		"cwd": dir, "approvalPolicy": "never", "sandbox": "read-only",
+		"dynamicTools": tools, "config": overrides,
+	}
 }
 
 var engineName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)

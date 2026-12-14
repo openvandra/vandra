@@ -486,6 +486,17 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 		if strings.Contains(req.body, "HOST_ONLY") {
 			t.Fatalf("host configuration reached model: %s", req.body)
 		}
+		if strings.Contains(strings.Join(req.texts, "\n"), "sandbox_mode") {
+			t.Error("Exit sandbox mode reached model input")
+		}
+		for _, marker := range []string{
+			"<permissions instructions>", "`sandbox_mode` is `read-only`", "<environment_context>",
+			"vandra-bridge-", "<apps_instructions>", "<collaboration_mode>",
+		} {
+			if strings.Contains(req.body, marker) {
+				t.Errorf("Exit context reached model: %q", marker)
+			}
+		}
 		if len(req.tools) != len(engineEchoTools) {
 			t.Fatalf("host tools reached model: %v", req.tools)
 		}
