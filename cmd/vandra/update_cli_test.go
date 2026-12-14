@@ -27,16 +27,16 @@ func TestUpdateCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	nodes := []node.UpdateNode{{Name: "Home", Key: "aaaa11", Local: true}, {Name: "Away", Key: "aaaa22"}}
 	var mu sync.Mutex
-	var checks, installs []string
+	var checks, installs, forced []string
 	busy := nodes[0].Key
 	localCurrent := false
 	wrongBuild := false
 	updated := map[string]bool{}
 	serve := func(c net.Conn) {
-		defer c.Close()
+		defer func() { _ = c.Close() }()
 		line, _ := bufio.NewReader(c).ReadString('\n')
 		if line == "update nodes\n" {
 			_ = json.NewEncoder(c).Encode(nodes)
@@ -63,9 +63,12 @@ func TestUpdateCLI(t *testing.T) {
 			}
 		case q.Install != nil:
 			installs = append(installs, q.Key)
+			if q.Install.Force {
+				forced = append(forced, q.Key)
+			}
 			status.Current.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
 			updated[q.Key] = true
-		case q.Key == busy:
+		case q.Key == busy && !updated[q.Key]:
 			status.Running = []string{"active"}
 		case updated[q.Key]:
 			status.Current.Version = "2"
@@ -126,6 +129,16 @@ func TestUpdateCLI(t *testing.T) {
 	if len(installs) != 0 {
 		t.Errorf("started installs despite a busy local Node: %v", installs)
 	}
+	mu.Unlock()
+	if _, err := run("--all", "--update-anyway"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if !slices.Equal(forced, []string{"aaaa22", "aaaa11"}) {
+		t.Fatalf("confirmation not forwarded: %v", forced)
+	}
+	clear(updated)
+	installs = nil
 	localCurrent = true
 	mu.Unlock()
 	checkBusyPreview()

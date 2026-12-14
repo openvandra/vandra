@@ -33,7 +33,7 @@ var ErrUpdateReserved = errors.New("an update of this Node is under way")
 // the "update" collection and drive with the "update.*" queries.
 type Updates interface {
 	// Owner inspection never triggers automatic updates. Applying a plan
-	// requires the exact signed release and never forces a restart.
+	// requires the exact signed release and explicit consent to interrupt turns.
 	InspectUpdate(context.Context, bool) (UpdateInfo, string, *apppb.PlannedUpdate, error)
 	ApplyUpdate(context.Context, *apppb.PlannedUpdate) (UpdateInfo, error)
 

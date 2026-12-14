@@ -35,7 +35,7 @@ func (r *updateResult) install(dir string, wait time.Duration) error {
 		}
 		time.Sleep(min(left, updatePoll))
 	}
-	if len(running) > 0 {
+	if len(running) > 0 && !r.plan.Force {
 		return fmt.Errorf("running sessions: %s; retry when idle or use --wait DURATION", strings.Join(running, ", "))
 	}
 	s, err := r.request(dir, false, r.plan)
@@ -84,7 +84,7 @@ func (r *updateResult) verify(dir string) error {
 				reconnect = time.Time{}
 				continue
 			default:
-				return errors.New("Node is not running the selected release")
+				return errors.New("the Node is not running the selected release")
 			}
 		}
 		if reconnect.IsZero() {
@@ -95,7 +95,7 @@ func (r *updateResult) verify(dir string) error {
 		}
 	}
 	if last != nil {
-		return fmt.Errorf("Node did not reconnect: %w", last)
+		return fmt.Errorf("the Node did not reconnect: %w", last)
 	}
 	return errors.New("timed out waiting for the selected build")
 }

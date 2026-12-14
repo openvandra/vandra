@@ -116,7 +116,7 @@ func TestUpdateDrainTimeoutResumesWithoutCancellingRun(t *testing.T) {
 	if _, err := m.preparePlanned(wait, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("drain: %v", err)
 	}
-	resume, err := a.PauseTurns()
+	resume, err := a.PauseTurns(false)
 	if err != nil {
 		t.Fatal("turn admission still paused", err)
 	}

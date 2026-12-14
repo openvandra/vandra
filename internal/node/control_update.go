@@ -55,5 +55,5 @@ func (n *nodeOwners) update(ctx context.Context, request string) (string, error)
 		}
 		return string(b), err
 	}
-	return "", errors.New("Node is no longer an owner of this Network")
+	return "", errors.New("the Node is no longer an owner of this Network")
 }
