@@ -107,7 +107,13 @@ func ParseCause(msg string) Cause {
 	case tooLong.MatchString(msg):
 		c.Class = CauseTooLong
 	case c.Status == 400 || c.Type == "invalid_request_error":
-		c.Class = CauseInvalidRequest
+		// API keys can hit a spending cap or run out of credit under
+		// the same 400 as an invalid token limit.
+		if strings.Contains(low, "usage limit") || strings.Contains(low, "credit balance is too low") {
+			c.Class = CauseUsageLimit
+		} else {
+			c.Class = CauseInvalidRequest
+		}
 	case c.Status == 529 || c.Type == "overloaded_error" || strings.Contains(low, "overloaded"):
 		c.Class = CauseOverloaded
 	case c.Status == 429 || c.Type == "rate_limit_error" || strings.Contains(low, "limit"):

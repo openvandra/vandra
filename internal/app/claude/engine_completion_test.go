@@ -49,6 +49,8 @@ func TestEngineReportsAPIErrorsToRequester(t *testing.T) {
 		kind   apppb.BridgeErrorKind
 	}{
 		{`API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"synthetic failure"}}`, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID},
+		{`API Error: 400 {"error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits."}}`, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA},
+		{`API Error: 400 {"error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the API."}}`, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA},
 		{"API Error: 400 Invalid token limit", apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID},
 		{`API Error: {"error":{"type":"invalid_request_error","message":"Invalid author"}}`, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID},
 		{"API Error: 529 Try again later", apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY},
