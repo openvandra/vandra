@@ -20,7 +20,7 @@ func TestCredentialsHelper(t *testing.T) {
 func TestChildrenInheritTheOwnerTokenOnlyFromAPICommands(t *testing.T) {
 	for command, keeps := range map[string]bool{
 		"node": false, "exit": false, "agent-plugin": false,
-		"api": true, "mcp": true, "compact": true, "compact-policy": true,
+		"api": true, "mcp": true, "compact": true, "compact-policy": true, "session-parent": true,
 	} {
 		t.Setenv("VANDRA_TOKEN", "synthetic-owner-token")
 		t.Setenv("VANDRA_TEST_PRINT_TOKEN", "1")

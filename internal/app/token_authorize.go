@@ -115,6 +115,12 @@ func (a *App) authorizeTokenScope(ctx context.Context, t *apppb.Token, m *api.Me
 		req.Set(m.Session, protoreflect.ValueOfString(named))
 	}
 	out.session = named
+	if m.Name == "session.update" {
+		parent := req.Get(m.Input.Fields().ByName("parent")).String()
+		if err := a.authorizeParent(ctx, t.GetScope(), parent); err != nil {
+			return out, err
+		}
+	}
 	return out, a.sessionInScope(ctx, t.GetScope(), named)
 }
 

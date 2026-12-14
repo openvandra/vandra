@@ -82,7 +82,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			all = append(all, changed{e.Version, s.GetNative(), s.GetCompactedMs(), &apppb.ListedSession{
 				Compactions: &apppb.CompactStatus{Mode: mode, Enabled: proto.Bool(effective), CompactedBefore: proto.Bool(s.CompactedBefore), Count: proto.Uint32(0)},
 				Id:          s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: listedMemory(&s),
-				State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
+				Parent: s.Parent, Depth: s.Depth, State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
 				Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
 				Uri: l.a.sessionURI(s.GetId()), ActiveMs: max(s.GetCreatedMs(), s.GetActiveMs(), s.GetStoppedMs()),
 			}})

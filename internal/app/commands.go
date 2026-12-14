@@ -45,7 +45,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"request.answerSecret":     peerHandler(a.answerSecret),
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
-		"session.update":           peerHandler(a.updateSessionCmd),
+		"session.update":           a.updateCmd,
 		"router.save":              peerHandler(a.saveRouter),
 		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               handler(a.editQueued),

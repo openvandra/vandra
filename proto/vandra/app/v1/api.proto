@@ -901,8 +901,8 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
-        "Change a session: its title, provider, model, effort, Claude auto memory or permission. "
-        "Only what you pass changes.\n"
+        "Change a session: its title, provider, model, effort, Claude auto memory, permission or parent. "
+        "Only what you pass changes. A new parent gains control over the subtree. Use its local session URI or an empty string to detach.\n"
         "Your own session and those you started (or they started) change at "
         "once; any other only once the user allows it when asked, so change "
         "one only when the user asked you to. If they do not, it is refused "

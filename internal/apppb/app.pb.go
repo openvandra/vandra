@@ -1883,8 +1883,8 @@ type Session struct {
 	// sent a message to through a client, once it has been at rest with
 	// nothing pending for 24 hours.
 	Unlisted bool `protobuf:"varint,30,opt,name=unlisted,proto3" json:"unlisted,omitempty"`
-	// parent is the URI of the session whose agent started this one, and
-	// depth how many such starts lead to it from a session the user started.
+	// parent is the current owner URI. Depth is informational and is reset
+	// for the local subtree when ownership changes.
 	Parent string `protobuf:"bytes,32,opt,name=parent,proto3" json:"parent,omitempty"`
 	Depth  uint32 `protobuf:"varint,33,opt,name=depth,proto3" json:"depth,omitempty"`
 	// elsewhere is set while a process outside this Node runs the session,
@@ -9609,7 +9609,7 @@ type CreateSession struct {
 	NativeTerminal bool   `protobuf:"varint,14,opt,name=native_terminal,json=nativeTerminal,proto3" json:"native_terminal,omitempty"`
 	TerminalPrompt string `protobuf:"bytes,15,opt,name=terminal_prompt,json=terminalPrompt,proto3" json:"terminal_prompt,omitempty"`
 	// parent is the URI of a session of this Node to keep the new one
-	// under, as one it started, if any; it then needs a prompt.
+	// under. Requires a prompt. An agent may name only its own session.
 	Parent string `protobuf:"bytes,16,opt,name=parent,proto3" json:"parent,omitempty"`
 	// prompt, if set, is sent to the new session as its first message, which
 	// starts its first turn; a session's agent must give one.
@@ -9955,8 +9955,10 @@ type UpdateSession struct {
 	// claude_auto_memory controls automatic reading and writing of Claude Code
 	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
 	ClaudeAutoMemory *string `protobuf:"bytes,10,opt,name=claude_auto_memory,proto3,oneof" json:"claude_auto_memory,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// parent is a session URI on the same Node. An empty string detaches the subtree.
+	Parent        *string `protobuf:"bytes,11,opt,name=parent,proto3,oneof" json:"parent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateSession) Reset() {
@@ -10055,6 +10057,13 @@ func (x *UpdateSession) GetCompactPriority() string {
 func (x *UpdateSession) GetClaudeAutoMemory() string {
 	if x != nil && x.ClaudeAutoMemory != nil {
 		return *x.ClaudeAutoMemory
+	}
+	return ""
+}
+
+func (x *UpdateSession) GetParent() string {
+	if x != nil && x.Parent != nil {
+		return *x.Parent
 	}
 	return ""
 }
@@ -13776,6 +13785,8 @@ type ListedSession struct {
 	// claude_auto_memory controls automatic reading and writing of Claude Code
 	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
 	ClaudeAutoMemory string `protobuf:"bytes,18,opt,name=claude_auto_memory,proto3" json:"claude_auto_memory,omitempty"`
+	Parent           string `protobuf:"bytes,19,opt,name=parent,proto3" json:"parent,omitempty"`
+	Depth            uint32 `protobuf:"varint,20,opt,name=depth,proto3" json:"depth,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -13934,6 +13945,20 @@ func (x *ListedSession) GetClaudeAutoMemory() string {
 		return x.ClaudeAutoMemory
 	}
 	return ""
+}
+
+func (x *ListedSession) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *ListedSession) GetDepth() uint32 {
+	if x != nil {
+		return x.Depth
+	}
+	return 0
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -25735,7 +25760,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\vattachments\x18\x02 \x03(\v2\x19.vandra.app.v1.AttachmentR\vattachments\"2\n" +
 	"\x0eCreatedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03uri\x18\x02 \x01(\tR\x03uri\"\x93\x04\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xbb\x04\n" +
 	"\rUpdateSession\x12!\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x19\n" +
@@ -25750,7 +25775,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06router\x18\b \x01(\tB\x04\xd0\xf3\x18\x01H\x06R\x06router\x88\x01\x01\x12.\n" +
 	"\x10compact_priority\x18\t \x01(\tH\aR\x0fcompactPriority\x88\x01\x01\x123\n" +
 	"\x12claude_auto_memory\x18\n" +
-	" \x01(\tH\bR\x12claude_auto_memory\x88\x01\x01B\b\n" +
+	" \x01(\tH\bR\x12claude_auto_memory\x88\x01\x01\x12\x1b\n" +
+	"\x06parent\x18\v \x01(\tH\tR\x06parent\x88\x01\x01B\b\n" +
 	"\x06_titleB\v\n" +
 	"\t_providerB\b\n" +
 	"\x06_modelB\t\n" +
@@ -25759,7 +25785,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x14_permission_revisionB\t\n" +
 	"\a_routerB\x13\n" +
 	"\x11_compact_priorityB\x15\n" +
-	"\x13_claude_auto_memory\"7\n" +
+	"\x13_claude_auto_memoryB\t\n" +
+	"\a_parent\"7\n" +
 	"\x0eArchiveSession\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\"9\n" +
@@ -26047,7 +26074,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"live_epochR\tlive_head\"2\n" +
 	"\bReadTurn\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xa9\x05\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xd7\x05\n" +
 	"\rListedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -26070,7 +26097,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0econtext_window\x18\x0f \x01(\x03H\x01R\rcontextWindow\x88\x01\x01\x12,\n" +
 	"\x0fcontext_percent\x18\x10 \x01(\x01H\x02R\x0econtextPercent\x88\x01\x01\x12>\n" +
 	"\vcompactions\x18\x11 \x01(\v2\x1c.vandra.app.v1.CompactStatusR\vcompactions\x12.\n" +
-	"\x12claude_auto_memory\x18\x12 \x01(\tR\x12claude_auto_memoryB\x11\n" +
+	"\x12claude_auto_memory\x18\x12 \x01(\tR\x12claude_auto_memory\x12\x16\n" +
+	"\x06parent\x18\x13 \x01(\tR\x06parent\x12\x14\n" +
+	"\x05depth\x18\x14 \x01(\rR\x05depthB\x11\n" +
 	"\x0f_context_tokensB\x11\n" +
 	"\x0f_context_windowB\x12\n" +
 	"\x10_context_percent\"R\n" +

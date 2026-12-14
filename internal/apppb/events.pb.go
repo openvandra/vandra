@@ -1284,11 +1284,12 @@ func (x *SessionCompacted) GetReattached() bool {
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",
-// "model", "effort", "provider", "claude_auto_memory" or "router".
+// "model", "effort", "provider", "claude_auto_memory", "router" or "parent".
 type SessionUpdated struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Fields        []string               `protobuf:"bytes,1,rep,name=fields,proto3" json:"fields,omitempty"`
 	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Parent        string                 `protobuf:"bytes,3,opt,name=parent,proto3" json:"parent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1333,6 +1334,13 @@ func (x *SessionUpdated) GetFields() []string {
 func (x *SessionUpdated) GetTitle() string {
 	if x != nil {
 		return x.Title
+	}
+	return ""
+}
+
+func (x *SessionUpdated) GetParent() string {
+	if x != nil {
+		return x.Parent
 	}
 	return ""
 }
@@ -2316,10 +2324,11 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\n" +
 	"reattached\x18\x04 \x01(\bR\n" +
 	"reattachedB\x10\n" +
-	"\x0e_before_tokens\">\n" +
+	"\x0e_before_tokens\"V\n" +
 	"\x0eSessionUpdated\x12\x16\n" +
 	"\x06fields\x18\x01 \x03(\tR\x06fields\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"\xf6\x01\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06parent\x18\x03 \x01(\tR\x06parent\"\xf6\x01\n" +
 	"\vTurnStarted\x12\x12\n" +
 	"\x04turn\x18\x01 \x01(\tR\x04turn\x12\x14\n" +
 	"\x05woken\x18\x02 \x01(\bR\x05woken\x12\x1a\n" +

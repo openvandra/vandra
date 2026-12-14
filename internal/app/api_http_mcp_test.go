@@ -143,7 +143,7 @@ func TestMCPToolSchemasKeepToWhatATokenSets(t *testing.T) {
 	for _, tool := range list.Result.Tools {
 		props[tool.Name] = tool.InputSchema.Properties
 	}
-	if props["session_send"]["sentId"] != nil || props["session_create"]["parent"] == nil || props["session_update"]["permissionRevision"] == nil ||
+	if props["session_send"]["sentId"] != nil || props["session_create"]["parent"] == nil || props["session_update"]["parent"] == nil || props["session_update"]["permissionRevision"] == nil ||
 		props["session_create"]["node"] == nil {
 		t.Fatalf("schemas: send %v, create %v, update %v", props["session_send"], props["session_create"], props["session_update"])
 	}
@@ -222,4 +222,41 @@ func TestProjectTokenParentMCP(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
+}
+
+func TestTokenMoveSession(t *testing.T) {
+	f := newFixture(t)
+	dir, id := f.tempProject()
+	_, other := f.tempProject()
+	child := f.childAtRest(id, dir)
+	leaf := f.childAtRest(child, dir)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: dir}}}, time.Hour)
+	move := func(target, parent string, want int) {
+		t.Helper()
+		code, out := f.api(loopback, token, "session.update", `{"session":"`+target+`","parent":"`+parent+`"}`)
+		if code != want {
+			t.Fatalf("move: %d %v", code, out)
+		}
+	}
+	move(child, f.app.sessionURI(other), 403)
+	move(child, "", 200)
+	if f.session(child).Parent != "" || f.session(leaf).Depth != 1 {
+		t.Fatal("subtree was not detached")
+	}
+	move(child, f.app.sessionURI(id), 200)
+	if f.session(child).Parent != f.app.sessionURI(id) || f.session(leaf).Depth != 2 {
+		t.Fatal("subtree was not restored")
+	}
+
+	code, list := f.api(loopback, token, "session.list", "{}")
+	if code != 200 {
+		t.Fatal(list)
+	}
+	for _, item := range list["sessions"].([]any) {
+		row := item.(map[string]any)
+		if row["id"] == child && row["parent"] == f.app.sessionURI(id) {
+			return
+		}
+	}
+	t.Fatalf("missing parent in list: %v", list)
 }

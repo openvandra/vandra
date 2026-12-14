@@ -22,6 +22,8 @@ const listTimeout = 5 * time.Second
 
 // listed is a row of session_list.
 type listed struct {
+	Parent           string          `json:"parent,omitempty"`
+	Depth            uint32          `json:"depth,omitempty"`
 	ClaudeAutoMemory string          `json:"claude_auto_memory,omitempty"`
 	Compactions      json.RawMessage `json:"compactions,omitempty"`
 	URI              string          `json:"uri"`
@@ -127,7 +129,7 @@ func (a *App) listOn(ctx context.Context, node keywire.NodeID, name string, quer
 		if err != nil {
 			continue
 		}
-		r := listed{URI: uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: id}.String(),
+		r := listed{Parent: s.Parent, Depth: s.Depth, URI: uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: id}.String(),
 			Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), ClaudeAutoMemory: s.GetClaudeAutoMemory(), Node: name, State: "idle"}
 		if s.Compactions != nil {
 			r.Compactions, err = protojson.Marshal(s.Compactions)

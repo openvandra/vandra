@@ -100,3 +100,28 @@ func TestAPIStandardInput(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionParentCommand(t *testing.T) {
+	t.Setenv("VANDRA_TOKEN", "vandra_synthetic")
+	for _, arg := range []string{"vandra://example/session/parent", "root"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var m map[string]string
+			want := arg
+			if arg == "root" {
+				want = ""
+			}
+			if err := json.NewDecoder(r.Body).Decode(&m); err != nil || r.URL.Path != "/api/session.update" || m["session"] != "example" {
+				t.Errorf("unexpected update %v %v", m, err)
+			}
+			if got, ok := m["parent"]; !ok || got != want {
+				t.Errorf("parent: %v", m)
+			}
+			_, _ = w.Write([]byte("{}"))
+		}))
+		err := runSessionParent([]string{"--node", srv.URL, "example", arg}, io.Discard)
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

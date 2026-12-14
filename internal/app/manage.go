@@ -50,7 +50,7 @@ func (a *App) chooseClaudeMemory(s *apppb.Session, value *string) error {
 	return nil
 }
 
-func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSession) error {
+func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSession, reaches func(*apppb.Session) bool) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -129,6 +129,11 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 			return invalid("router unavailable on this Node")
 		}
 		s.Router = m.GetRouter()
+	}
+	if m.Parent != nil {
+		if err := a.reparent(tx, s, *m.Parent, reaches); err != nil {
+			return err
+		}
 	}
 	if err := saveSession(tx, s); err != nil {
 		return err

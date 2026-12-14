@@ -139,6 +139,7 @@ func changeSummary(in updateArgs) string {
 			out = append(out, fmt.Sprintf("%s to %q", name, *v))
 		}
 	}
+	add("parent", in.Parent, "no parent")
 	add("title", in.Title, `""`)
 	add("provider", in.Provider, "the agent's own")
 	add("model", in.Model, "the default")

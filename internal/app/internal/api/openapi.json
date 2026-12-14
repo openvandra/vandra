@@ -800,6 +800,9 @@
                                 },
                                 "type": "array"
                               },
+                              "parent": {
+                                "type": "string"
+                              },
                               "title": {
                                 "type": "string"
                               }
@@ -2377,7 +2380,7 @@
                     "type": "string"
                   },
                   "parent": {
-                    "description": "parent is the URI of a session of this Node to keep the new one under, as one it started, if any; it then needs a prompt.",
+                    "description": "parent is the URI of a session of this Node to keep the new one under. Requires a prompt. An agent may name only its own session.",
                     "type": "string"
                   },
                   "permission": {
@@ -2670,6 +2673,9 @@
                           "cwd": {
                             "type": "string"
                           },
+                          "depth": {
+                            "type": "integer"
+                          },
                           "effort": {
                             "type": "string"
                           },
@@ -2677,6 +2683,9 @@
                             "type": "string"
                           },
                           "model": {
+                            "type": "string"
+                          },
+                          "parent": {
                             "type": "string"
                           },
                           "permission": {
@@ -3059,6 +3068,10 @@
                   },
                   "model": {
                     "description": "model is the agent's id of the model to run; \"\" for its default.",
+                    "type": "string"
+                  },
+                  "parent": {
+                    "description": "parent is a session URI on the same Node. An empty string detaches the subtree.",
                     "type": "string"
                   },
                   "permission": {

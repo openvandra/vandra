@@ -79,6 +79,7 @@ const usage = `usage:
                      [--models M,...] [--account] <name>
                                      add a catalogued provider, a relay, or a Claude
                                      account; read the key or token from standard input unless --no-key
+  vandra session-parent [--node URL] SESSION PARENT_URI|root
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
   vandra compact-policy [--session SESSION] [on|off|inherit]
   vandra call [--dir DIR] <method or collection> ['<json>' | -]
@@ -104,6 +105,8 @@ func main() {
 	dropCredentials(os.Args[1])
 	var err error
 	switch os.Args[1] {
+	case "session-parent":
+		err = runSessionParent(os.Args[2:], os.Stdout)
 	case "compact", "compact-policy":
 		err = runCompact(os.Args[1], os.Args[2:], os.Stdout)
 	case "call":

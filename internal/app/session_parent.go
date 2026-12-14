@@ -1,0 +1,90 @@
+package app
+
+import (
+	"context"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+func (a *App) updateCmd(ctx context.Context, c state.Call) error {
+	var m apppb.UpdateSession
+	if proto.Unmarshal(c.Payload, &m) != nil {
+		return invalid("malformed payload")
+	}
+	t, _ := tokenFrom(ctx, c.Peer)
+	var reaches func(*apppb.Session) bool
+	if t != nil {
+		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
+	}
+	return a.updateSessionCmd(c.Tx, c.Peer, &m, reaches)
+}
+
+// reparent validates the proposed edge against the final permission of s.
+// The caller saves s in the same transaction as the descendant depths.
+func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches func(*apppb.Session) bool) error {
+	var depth uint32
+	denied := &state.Rejection{Code: "forbidden", Message: "changing parent requires control of the parent and the subtree"}
+	if parent != "" {
+		if s.NativeTerminal {
+			return invalid("a native terminal session cannot have a parent")
+		}
+		p, here, err := a.sessionOn(parent)
+		if err != nil {
+			return err
+		}
+		if !here {
+			return &state.Rejection{Code: "unsupported", Message: "parent must be a session on this Node"}
+		}
+		parent = p.String()
+		owner, err := loadSession(tx, p.Session.String())
+		if err != nil {
+			return err
+		}
+		if reaches != nil && !reaches(owner) {
+			return denied
+		}
+		if _, err := a.walkParents(tx, s.Id, parent, ""); err != nil {
+			return err
+		}
+		pa, ca := a.agent(owner.Agent), a.agent(s.Agent)
+		if pa == nil || ca == nil {
+			return &state.Rejection{Code: "unavailable", Message: "parent or child agent is unavailable"}
+		}
+		if len(pa.Permissions()) > 0 && risk(ca, s.Permission) > capLimit(risk(pa, owner.Permission)) {
+			return &state.Rejection{Code: "forbidden", Message: "the session exceeds its new parent's permission"}
+		}
+		if !s.Unlisted {
+			if err := a.childSlot(tx, parent, s.Id); err != nil {
+				return err
+			}
+		}
+		depth = childDepth(owner.Depth)
+	}
+	if parent == s.Parent {
+		return nil
+	}
+	descendants, err := a.descendants(tx, s)
+	if err != nil {
+		return err
+	}
+	// descendants is breadth first, including unlisted intermediate sessions.
+	depths := map[string]uint32{a.sessionURI(s.Id): depth}
+	for _, child := range descendants {
+		if reaches != nil && !reaches(child) {
+			return denied
+		}
+		next := childDepth(depths[child.Parent])
+		depths[a.sessionURI(child.Id)] = next
+		if child.Depth != next {
+			child.Depth = next
+			if err := saveSession(tx, child); err != nil {
+				return err
+			}
+		}
+	}
+	a.children.move(s.Id, s.Parent, parent)
+	s.Parent, s.Depth = parent, depth
+	return nil
+}

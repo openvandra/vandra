@@ -82,8 +82,8 @@ message Session {
   // sent a message to through a client, once it has been at rest with
   // nothing pending for 24 hours.
   bool unlisted = 30;
-  // parent is the URI of the session whose agent started this one, and
-  // depth how many such starts lead to it from a session the user started.
+  // parent is the current owner URI. Depth is informational and is reset
+  // for the local subtree when ownership changes.
   string parent = 32;
   uint32 depth = 33;
   // elsewhere is set while a process outside this Node runs the session,
@@ -1613,7 +1613,7 @@ message CreateSession {
   bool native_terminal = 14 [(token_omit) = true];
   string terminal_prompt = 15 [(token_omit) = true];
   // parent is the URI of a session of this Node to keep the new one
-  // under, as one it started, if any; it then needs a prompt.
+  // under. Requires a prompt. An agent may name only its own session.
   string parent = 16;
   // prompt, if set, is sent to the new session as its first message, which
   // starts its first turn; a session's agent must give one.
@@ -1678,6 +1678,8 @@ message UpdateSession {
   // claude_auto_memory controls automatic reading and writing of Claude Code
   // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
   optional string claude_auto_memory = 10 [json_name = "claude_auto_memory"];
+  // parent is a session URI on the same Node. An empty string detaches the subtree.
+  optional string parent = 11;
 }
 
 // Command "session.archive" unlists a session, and those it started at
@@ -2339,6 +2341,8 @@ message ListedSession {
   // claude_auto_memory controls automatic reading and writing of Claude Code
   // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
   string claude_auto_memory = 18 [json_name = "claude_auto_memory"];
+  string parent = 19;
+  uint32 depth = 20;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the

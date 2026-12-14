@@ -112,3 +112,20 @@ func (a *App) startedBy(tx state.Tx, s *apppb.Session, me string) bool {
 	found, err := a.walkParents(tx, s.Id, s.Parent, me)
 	return err == nil && found
 }
+
+// The transaction may still roll back. Keep both candidate edges until
+// the next move, when the stored parent settles which one committed.
+// Readers always verify the edge against their transaction.
+func (c *childIndex) move(id, old, parent string) {
+	c.mu.Lock()
+	for key, ids := range c.of {
+		if key != old {
+			delete(ids, id)
+			if len(ids) == 0 {
+				delete(c.of, key)
+			}
+		}
+	}
+	c.mu.Unlock()
+	c.note(parent, id)
+}

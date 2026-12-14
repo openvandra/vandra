@@ -55,7 +55,7 @@ type settingField struct {
 }
 
 // settingFields are the session fields "session.updated" tells of.
-var settingFields = func() [7]settingField {
+var settingFields = func() [8]settingField {
 	fields := (&apppb.Session{}).ProtoReflect().Descriptor().Fields()
 	out := [...]settingField{
 		{name: "title", get: (*apppb.Session).GetTitle},
@@ -65,6 +65,7 @@ var settingFields = func() [7]settingField {
 		{name: "provider", get: (*apppb.Session).GetProvider},
 		{name: "claude_auto_memory", get: (*apppb.Session).GetClaudeAutoMemory},
 		{name: "router", get: (*apppb.Session).GetRouter},
+		{name: "parent", get: (*apppb.Session).GetParent},
 	}
 	for i := range out {
 		out[i].num = fields.ByName(protoreflect.Name(out[i].name)).Number()
@@ -183,7 +184,7 @@ func sessionChanged(tx state.Tx, old []byte, s *apppb.Session) error {
 	}
 	if len(fields) > 0 {
 		e := sessionEvent(s)
-		e.Payload = &apppb.Event_SessionUpdated{SessionUpdated: &apppb.SessionUpdated{Fields: fields, Title: truncate(s.GetTitle(), maxEventText)}}
+		e.Payload = &apppb.Event_SessionUpdated{SessionUpdated: &apppb.SessionUpdated{Fields: fields, Parent: s.Parent, Title: truncate(s.GetTitle(), maxEventText)}}
 		if _, err := emit(tx, e); err != nil {
 			return err
 		}
