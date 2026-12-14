@@ -67,8 +67,24 @@ describe("machineAgents", () => {
   it("shows no removed agent, and offers it to add again", () => {
     const configs = [config({ removed: true })];
     expect(machineAgents(input({ configs }))).toEqual([]);
-    expect(addable([recipe], configs).map((r) => r.id)).toEqual(["alpha"]);
+    expect(addable([recipe], configs).map((r) => r.agentId)).toEqual(["alpha"]);
     expect(addable([recipe], [config()])).toEqual([]);
+  });
+
+  it("adds a recipe without taking over a removed custom agent's sessions", () => {
+    const custom = create(AgentConfigSchema, {
+      id: "alpha",
+      source: { case: "custom", value: { executable: "/opt/local" } },
+      removed: true,
+    });
+    const [option] = addable([recipe], [custom]);
+    expect(option).toMatchObject({ id: "alpha", name: "Alpha", agentId: "alpha-2" });
+
+    const added = config();
+    added.id = option!.agentId;
+    expect(addable([recipe], [custom, added])).toEqual([]);
+    added.removed = true;
+    expect(addable([recipe], [custom, added])[0]?.agentId).toBe(added.id);
   });
 
   it("offers an update only where the Node says it is newer and can update it in place", () => {

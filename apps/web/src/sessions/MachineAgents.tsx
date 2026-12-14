@@ -57,6 +57,7 @@ import { CustomAgentDialog, ProgramPathDialog } from "./AgentDialogs.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { Facts } from "./Facts.tsx";
 import {
+  type AddableRecipe,
   type AgentAction,
   type AgentLine,
   addable,
@@ -166,7 +167,7 @@ export function MachineAgents({ client }: { client: Remote }) {
             void run(
               "+",
               addAgent(client, {
-                id: r.id,
+                id: r.agentId,
                 name: r.name,
                 source: { case: "recipe", value: r.id },
                 enabled: true,
@@ -565,8 +566,8 @@ function AddAgentMenu({
   onRecipe,
   onCustom,
 }: {
-  recipes: { id: string; name: string }[];
-  onRecipe: (r: { id: string; name: string }) => void;
+  recipes: AddableRecipe[];
+  onRecipe: (r: AddableRecipe) => void;
   onCustom: (acp: boolean) => void;
 }) {
   return (

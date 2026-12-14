@@ -232,10 +232,22 @@ function installationNote(
   return current.latest?.version ? problem : t("agents.checkFailed", { problem });
 }
 
-// addable are the catalog's agents not added to the Node, to add.
-export function addable(catalog: AgentRecipe[], configs: AgentConfig[]): AgentRecipe[] {
-  const added = new Set(configs.filter((c) => !c.removed).map((c) => c.id));
-  return catalog.filter((r) => !added.has(r.id));
+export type AddableRecipe = { id: string; name: string; agentId: string };
+
+// A session keeps its agent id after removal. Only the same recipe can
+// reclaim it, even if a custom agent once used the recipe's default id.
+export function addable(catalog: AgentRecipe[], configs: AgentConfig[]): AddableRecipe[] {
+  const taken = [...configs.map((c) => c.id), ...catalog.map((r) => r.id)];
+  const options: AddableRecipe[] = [];
+  for (const { id, name } of catalog) {
+    const matches = configs.filter((c) => c.source.case === "recipe" && c.source.value === id);
+    if (matches.some((c) => !c.removed)) continue;
+    const previous = configs.find((c) => c.id === id);
+    const agentId =
+      previous && !matches.includes(previous) ? (matches[0]?.id ?? customAgentId(id, taken)) : id;
+    options.push({ id, name, agentId });
+  }
+  return options;
 }
 
 // customAgentId is an id for an agent the person names, unlike any the
