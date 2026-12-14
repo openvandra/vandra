@@ -39,8 +39,9 @@ func find(list string) (string, error) {
 	return "", errors.New("git is not installed")
 }
 
-// supported refuses a git older than 2.31, which would ignore the
-// overrides given through GIT_CONFIG_COUNT.
+// supported refuses a git older than 2.32, which would ignore the
+// overrides given through GIT_CONFIG_COUNT (2.31) or read the user's
+// global configuration in spite of GIT_CONFIG_GLOBAL (2.32).
 func supported(git string) error {
 	cmd := exec.Command(git, "version")
 	cmd.Env = base(false)
@@ -48,12 +49,16 @@ func supported(git string) error {
 	if err != nil {
 		return fmt.Errorf("git version: %w", err)
 	}
-	major, minor, ok := version(string(out))
+	return recent(string(out))
+}
+
+func recent(out string) error {
+	major, minor, ok := version(out)
 	if !ok {
-		return fmt.Errorf("unrecognized git version %q", strings.TrimSpace(string(out)))
+		return fmt.Errorf("unrecognized git version %q", strings.TrimSpace(out))
 	}
-	if major < 2 || major == 2 && minor < 31 {
-		return fmt.Errorf("git %d.%d is too old; the Node needs git 2.31 or later", major, minor)
+	if major < 2 || major == 2 && minor < 32 {
+		return fmt.Errorf("git %d.%d is too old; the Node needs git 2.32 or later", major, minor)
 	}
 	return nil
 }

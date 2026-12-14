@@ -182,15 +182,31 @@ func newFilesIndex(ctx context.Context, top string) (*safegit.Repo, func(), erro
 		done()
 		return nil, nil, err
 	}
-	add := []string{"add", "--intent-to-add", "--all", "--", "."}
-	for _, path := range links {
-		add = append(add, ":(exclude,literal)"+path)
-	}
-	if _, _, err := runGit(ctx, r, add...); err != nil {
+	if err := addIntents(ctx, r, links); err != nil {
 		done()
 		return nil, nil, err
 	}
 	return r, done, nil
+}
+
+// addIntents adds every file but the submodules at links to r's index as
+// intended, the pathspecs on standard input, which, unlike arguments,
+// has no length limit.
+func addIntents(ctx context.Context, r *safegit.Repo, links []string) error {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	var specs bytes.Buffer
+	specs.WriteString(".\x00")
+	for _, path := range links {
+		specs.WriteString(":(exclude,literal)" + path + "\x00")
+	}
+	cmd := r.Command(ctx, "add", "--intent-to-add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul")
+	cmd.Stdin = &specs
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git add: %w", err)
+	}
+	return nil
 }
 
 const (

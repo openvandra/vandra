@@ -114,7 +114,8 @@ func TestChangesDoNotRunASubmodulesConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(parent, "sub", "s.txt"), []byte("two\n"), 0o600); err != nil {
+	// A new size: an equal one in the same second can pass for unchanged.
+	if err := os.WriteFile(filepath.Join(parent, "sub", "s.txt"), []byte("two lines\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := changes(context.Background(), parent, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, ""); err != nil {

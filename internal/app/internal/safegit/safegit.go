@@ -103,7 +103,11 @@ var named = map[string][][2]string{
 }
 
 // carried are the user's global settings kept for the Node's git. None
-// can run a program; each changes what git reads, writes or trusts.
+// can run a program; each changes what git reads, writes or trusts. They
+// are passed with the overrides, which outrank the repository's own
+// configuration, so one the repository sets is not carried; git reads
+// safe.directory from no repository, so that is always carried, a "*" in
+// it included, as the user's own git trusts what it names.
 var carried = map[string]bool{
 	"core.excludesfile": true, "core.autocrlf": true, "core.eol": true, "core.safecrlf": true,
 	"core.longpaths": true, "core.precomposeunicode": true, "safe.directory": true,
@@ -132,18 +136,23 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	if err != nil {
 		return nil, err
 	}
-	var extra [][2]string
-	seen := map[string]bool{}
+	var extra, global [][2]string
+	seen, set := map[string]bool{}, map[string]bool{}
 	for _, e := range entries {
 		if e.scope == "global" {
 			if carried[e.key] {
-				extra = append(extra, [2]string{e.key, e.value})
+				value := e.value
+				if e.implicit {
+					value = "true" // a bare key is a true boolean
+				}
+				global = append(global, [2]string{e.key, value})
 			}
 			continue
 		}
 		if e.scope != "local" && e.scope != "worktree" {
 			continue // system is never read; command is this package's own
 		}
+		set[e.key] = true
 		section, rest, ok := strings.Cut(e.key, ".")
 		i := strings.LastIndexByte(rest, '.')
 		if !ok || i < 0 || named[section] == nil {
@@ -159,6 +168,11 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 		}
 		for _, kv := range named[section] {
 			extra = append(extra, [2]string{sub + "." + kv[0], kv[1]})
+		}
+	}
+	for _, kv := range global {
+		if kv[0] == "safe.directory" || !set[kv[0]] {
+			extra = append(extra, kv)
 		}
 	}
 	r.env = withOverrides(base(false), extra)
@@ -180,9 +194,8 @@ func (r *Repo) Command(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 // CheckWrite refuses to change r's repository if the configuration it
-// controls includes files under any condition other than one on the
-// configuration itself (hasconfig:), which a worktree being made cannot
-// turn.
+// controls includes files under any condition other than one on its
+// remotes' URLs, which a worktree being made cannot turn.
 func (r *Repo) CheckWrite(ctx context.Context) error {
 	scopes := [][]string{{"--local"}}
 	// The worktree's own file, whether or not git reads it now.
@@ -191,7 +204,12 @@ func (r *Repo) CheckWrite(ctx context.Context) error {
 		return fmt.Errorf("git rev-parse: %w", err)
 	}
 	if file := strings.TrimSpace(string(out)); file != "" {
-		if _, err := os.Lstat(file); err == nil {
+		info, err := os.Stat(file)
+		switch {
+		case err == nil && !info.Mode().IsRegular():
+			// git would wait on a pipe the repository put there.
+			return errors.New("the repository's worktree configuration is not a regular file")
+		case err == nil:
 			scopes = append(scopes, []string{"--file", file})
 		}
 	}
@@ -203,7 +221,7 @@ func (r *Repo) CheckWrite(ctx context.Context) error {
 		for _, e := range entries {
 			rest := strings.TrimPrefix(e.key, "includeif.")
 			cond := strings.ToLower(rest[:max(strings.LastIndexByte(rest, '.'), 0)])
-			if !strings.HasPrefix(cond, "hasconfig:") {
+			if !strings.HasPrefix(cond, "hasconfig:remote.*.url:") {
 				return ErrConditionalInclude
 			}
 		}
@@ -211,7 +229,11 @@ func (r *Repo) CheckWrite(ctx context.Context) error {
 	return nil
 }
 
-type entry struct{ scope, key, value string }
+// entry is one setting; implicit when the key stands alone, with no "=".
+type entry struct {
+	scope, key, value string
+	implicit          bool
+}
 
 // config runs git config with env, parsing its NUL-separated output, with
 // the scope first when asked for.
@@ -246,8 +268,8 @@ func (r *Repo) config(ctx context.Context, env []string, args ...string) ([]entr
 			}
 			e.scope, i = string(fields[i]), i+1
 		}
-		k, v, _ := bytes.Cut(fields[i], []byte{'\n'})
-		e.key, e.value = string(k), string(v)
+		k, v, found := bytes.Cut(fields[i], []byte{'\n'})
+		e.key, e.value, e.implicit = string(k), string(v), !found
 		entries = append(entries, e)
 	}
 	return entries, nil

@@ -18,7 +18,7 @@ func TestCredentialsHelper(t *testing.T) {
 // What the Node, a lending Exit and the plugins start does not inherit the
 // owner's token; the commands that call a Node with it keep it.
 func TestChildrenInheritTheOwnerTokenOnlyFromAPICommands(t *testing.T) {
-	for command, keeps := range map[string]bool{"node": false, "exit": false, "agent-plugin": false, "api": true} {
+	for command, keeps := range map[string]bool{"node": false, "exit": false, "agent-plugin": false, "api": true, "mcp": true} {
 		t.Setenv("VANDRA_TOKEN", "synthetic-owner-token")
 		t.Setenv("VANDRA_TEST_PRINT_TOKEN", "1")
 		dropCredentials(command)

@@ -193,7 +193,7 @@ func TestConditionalIncludesRefuseWrites(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	for _, cond := range []string{"onbranch:vandra/", "gitdir:/tmp/", "gitdir/i:/TMP/", "worktree:**/w/", "worktree/i:**/W/", "future:anything"} {
+	for _, cond := range []string{"onbranch:vandra/", "gitdir:/tmp/", "gitdir/i:/TMP/", "worktree:**/w/", "worktree/i:**/W/", "future:anything", "hasconfig:branch.*.merge:**"} {
 		repo := t.TempDir()
 		fixture(t, repo, "init", "-b", "main")
 		fixture(t, repo, "config", "includeIf."+cond+".path", filepath.Join(t.TempDir(), "later.inc"))
@@ -220,6 +220,23 @@ func TestConditionalIncludesRefuseWrites(t *testing.T) {
 	if err := r.CheckWrite(context.Background()); !errors.Is(err, ErrConditionalInclude) {
 		t.Errorf("config.worktree: %v", err)
 	}
+	// One that is a pipe is refused rather than waited on.
+	if err := os.Remove(filepath.Join(repo, ".git", "config.worktree")); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(filepath.Join(repo, ".git", "config.worktree"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- r.CheckWrite(context.Background()) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a pipe was taken for the worktree's configuration")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("checking a write waited on a pipe")
+	}
 	// The user's own includeIf by directory, common for identities, and a
 	// repository's unconditional include leave writes alone.
 	home := t.TempDir()
@@ -242,11 +259,13 @@ func TestConditionalIncludesRefuseWrites(t *testing.T) {
 func TestVersions(t *testing.T) {
 	for in, want := range map[string]bool{
 		"git version 2.56.0\n": true, "git version 2.39.5 (Apple Git-154)\n": true,
-		"git version 2.31.0.windows.1\n": true, "git version 2.30.9\n": false, "git version 1.9.0": false,
+		"git version 2.32.0.windows.1\n": true, "git version 3.0.0\n": true,
+		// 2.31 takes GIT_CONFIG_COUNT but reads the global file regardless.
+		"git version 2.31.8\n": false, "git version 2.30.9\n": false, "git version 1.9.0": false,
+		"git version x.y": false,
 	} {
-		major, minor, ok := version(in)
-		if got := ok && (major > 2 || major == 2 && minor >= 31); got != want {
-			t.Errorf("%q: %d.%d %v", in, major, minor, ok)
+		if err := recent(in); (err == nil) != want {
+			t.Errorf("%q: %v", in, err)
 		}
 	}
 }
@@ -310,7 +329,16 @@ func TestRelativePathFindsNothingInTheRepository(t *testing.T) {
 	write(t, filepath.Join(repo, "cat"), "#!/bin/sh\ntouch "+filepath.Join(marks, "relative-cat")+"\nexec /bin/cat\n", 0o700)
 	appendConfig(t, repo, "[filter \"plain\"]\n\tclean = cat\n\tsmudge = cat\n")
 	write(t, filepath.Join(repo, ".gitattributes"), "*.txt filter=plain\n", 0o600)
-	t.Setenv("PATH", "."+string(os.PathListSeparator)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", "."+string(os.PathListSeparator)+string(os.PathListSeparator)+os.Getenv("PATH")+string(os.PathListSeparator)+"bin")
+	for _, kv := range base(false) {
+		if path, ok := strings.CutPrefix(kv, "PATH="); ok {
+			for _, dir := range filepath.SplitList(path) {
+				if !filepath.IsAbs(dir) {
+					t.Errorf("git is given the relative PATH entry %q", dir)
+				}
+			}
+		}
+	}
 	r, err := Open(context.Background(), repo)
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +422,7 @@ func TestEveryDocumentedHookEventIsOff(t *testing.T) {
 	for _, e := range hookEvents {
 		known[e] = true
 	}
-	in := false
+	in, documented := false, 0
 	// Bold is printed by overstriking: a character, a backspace, again.
 	plain := regexp.MustCompile(".\b").ReplaceAllString(string(out), "")
 	for _, line := range strings.Split(plain, "\n") {
@@ -404,9 +432,15 @@ func TestEveryDocumentedHookEventIsOff(t *testing.T) {
 			continue
 		}
 		if in && strings.HasPrefix(line, "   ") && !strings.HasPrefix(line, "    ") && trimmed != "" &&
-			strings.Trim(trimmed, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" && !known[trimmed] {
-			t.Errorf("githooks(5) documents %q, which is not switched off", trimmed)
+			strings.Trim(trimmed, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" {
+			documented++
+			if !known[trimmed] {
+				t.Errorf("githooks(5) documents %q, which is not switched off", trimmed)
+			}
 		}
+	}
+	if documented == 0 {
+		t.Error("no hook events were found in githooks(5); its layout has changed")
 	}
 }
 
@@ -421,5 +455,29 @@ func appendConfig(t *testing.T, repo, text string) {
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A carried setting keeps its meaning: a bare key is true, and one the
+// repository sets itself is the repository's.
+func TestCarriedSettingsKeepTheirMeaning(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	write(t, filepath.Join(home, ".gitconfig"), "[core]\n\tautocrlf\n\teol = crlf\n", 0o600)
+	repo := t.TempDir()
+	fixture(t, repo, "init", "-b", "main")
+	fixture(t, repo, "config", "core.eol", "lf")
+	r, err := Open(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{"core.autocrlf": "true", "core.eol": "lf"} {
+		if got := strings.TrimSpace(run(t, r, "config", "--get", key)); got != want {
+			t.Errorf("%s is %q, want %q", key, got, want)
+		}
 	}
 }
