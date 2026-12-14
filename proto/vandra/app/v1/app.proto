@@ -150,6 +150,9 @@ message Session {
   string compact_priority = 53;
   bool compacted_before = 54;
   bool last_compacted = 55;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  string claude_auto_memory = 56;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -497,6 +500,7 @@ message Agent {
   bool terminal = 28;
   // Retained for existing conversations, unavailable for new work.
   bool new_work_disabled = 29;
+  SessionCapabilities session_capabilities = 30;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with
@@ -1596,7 +1600,8 @@ message CreateSession {
   string provider = 10;
   // copy is the id of a session of this Node to continue from, as a copy,
   // with its agent and directory: agent and cwd are then left empty. Its
-  // agent must have made its transcript. A session's agent passes a
+  // agent must have made its transcript. Copies inherit claude_auto_memory
+  // unless explicitly overridden. A session's agent passes a
   // session's uri, on node, its own to fork its conversation.
   string copy = 11;
   // fork_at, with fork or copy, is the item of the original's transcript
@@ -1626,6 +1631,9 @@ message CreateSession {
   // wait_seconds, for a session's agent, is how long to wait for the new
   // session's first answer (default 120, at most 3600).
   optional double wait_seconds = 21 [(token_omit) = true];
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  optional string claude_auto_memory = 22 [json_name = "claude_auto_memory"];
 }
 
 // Result of command "session.create".
@@ -1658,6 +1666,9 @@ message UpdateSession {
   optional string router = 8 [(token_omit) = true];
   // inherit (default), on or off. Controls urgent promotion only.
   optional string compact_priority = 9;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  optional string claude_auto_memory = 10 [json_name = "claude_auto_memory"];
 }
 
 // Command "session.archive" unlists a session, and those it started at
@@ -2316,6 +2327,9 @@ message ListedSession {
   optional int64 context_window = 15;
   optional double context_percent = 16;
   CompactStatus compactions = 17;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  string claude_auto_memory = 18 [json_name = "claude_auto_memory"];
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -3532,8 +3546,8 @@ message Shared {
 // Commands, for the levels above: "session.send" (SendMessage, its session
 // forced to the share's), "queue.remove" and "queue.edit" (its own queued
 // messages only, below MANAGE), "turn.cancel" and "request.answer" as the
-// level allows; for MANAGE also "session.update" (without router or
-// dangerous permission), "session.compact", "session.archive" and
+// level allows; for MANAGE also "session.update" (without router,
+// claude_auto_memory or dangerous permission), "session.compact", "session.archive" and
 // "queue.reorder". Guests send the same payloads as Members, authorized
 // via the authenticated peer's share.
 // Queries for MANAGE: "file.find" and "git.changes", confined to the
@@ -4269,4 +4283,9 @@ message CompactPolicy {
 
 message GetCompactPolicy {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+}
+
+// SessionCapabilities are session settings supported by this Node and plugin.
+message SessionCapabilities {
+  bool claude_auto_memory = 1;
 }

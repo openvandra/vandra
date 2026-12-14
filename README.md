@@ -72,6 +72,53 @@ result. To confirm interruption after a refusal, retry the affected Node
 with a new ID and `"force":true`. Force can cancel agent installations
 and interrupt turns on every selected Node.
 
+## Claude Code auto memory
+
+Claude Code sessions in the same project share a memory directory. To keep
+one session from automatically using that directory, open **More → Advanced**
+in the conversation and choose **Off**. Other sessions keep their settings.
+
+For Claude Code chat sessions, set `claude_auto_memory` with the MCP tools
+`session_create` and `session_update` and read it with `session_list`. The
+HTTP API methods are `session.create`, `session.update` and `session.list`.
+Tokens need control access to change the setting. Guests cannot change it,
+even with manage access.
+
+| Value     | Effect from the next turn                                             |
+| --------- | --------------------------------------------------------------------- |
+| `default` | Inherit Claude Code settings and environment.                         |
+| `on`      | Set `autoMemoryEnabled` to true and clear the inherited disable flag. |
+| `off`     | Set `autoMemoryEnabled` to false and set the disable flag.            |
+
+Omitting the field keeps the current value on update and inherits the
+source value on copy. Pass `default` to reset it. Vandra lets the current
+turn finish and resumes the conversation with the new setting next turn.
+This does not erase earlier context.
+
+The menu requires a Node and Claude plugin that advertise support. Older
+Nodes can silently ignore unknown fields. When forwarding an explicit
+setting, Vandra checks the target's support first and refuses the request
+if it cannot confirm support.
+
+### Reading shared instructions with auto memory off
+
+Claude Code has one switch for automatic reads and writes. In our tests,
+`off` stopped automatic loading of `MEMORY.md`. To provide shared instructions,
+the project owner can explicitly import a file in the project's `CLAUDE.md`.
+For example, `@memory/MEMORY.md` works for a file inside the project.
+
+Claude Code normally stores memory outside the project. Its
+[external import instructions](https://code.claude.com/docs/en/memory)
+require approval in an interactive terminal in that project first. We
+verified that noninteractive sessions skipped unapproved external imports.
+We did not test loading after approval. Vandra leaves instruction files alone.
+
+**Off does not restrict file tools.** An authorized tool can still write
+to the memory directory. Also, `on` clears the disable flag inherited from
+the parent process, but a user setting under `env` can set it again.
+See the [Claude Code test notes](test/bridge/claude-memory.md) for measured
+results and limits.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at

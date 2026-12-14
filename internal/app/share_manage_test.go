@@ -22,6 +22,11 @@ type providedFake struct{ fakeagent.Agent }
 func (providedFake) ProviderDialects() []string { return []string{"openai.responses"} }
 func (providedFake) ClaudeAccount() bool        { return false }
 
+func TestManageGuestCannotChangeProjectMemory(t *testing.T) {
+	f, guest := managed(t)
+	refused(t, "forbidden", f.command(guest, "session.update", &apppb.UpdateSession{ClaudeAutoMemory: proto.String("on")}))
+}
+
 func managed(t *testing.T) (shareFixture, keywire.Peer) {
 	t.Helper()
 	f := sharing(t)

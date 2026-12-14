@@ -31,7 +31,7 @@ var (
 	maxWorking   = 128
 )
 
-// errCarriesWork refuses a turn with another effort or provider than
+// errCarriesWork refuses a turn with different memory, effort or provider settings from
 // those of a Claude Code an earlier Node left with work not known done,
 // which runs the session until it is; another model it is switched to.
 // errNoRoom refuses a turn needing a Claude Code of its own while as many
@@ -208,6 +208,8 @@ func native(s app.SessionRef) string {
 	return uuidString(hex.EncodeToString(sum[:16]))
 }
 
+func (*Agent) SupportsClaudeMemory() {}
+
 func (*Agent) Forks() {}
 
 type launchEnvironment struct {
@@ -320,20 +322,21 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		cur.proc.mu.Lock()
 		sameNative := cur.proc.native == "" || cur.proc.native == s.Native
 		cur.proc.mu.Unlock()
+		sameSettings := cur.proc.effort == s.Effort && cur.proc.memory == s.ClaudeAutoMemory
 		sameEnv := launch.err == nil && cur.proc.environment == launch.digest
-		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == key && sameEnv &&
+		same := cur.proc.model == s.Model && sameSettings && cur.proc.provider == key && sameEnv &&
 			sameNative
 		// One carrying work goes on with its provider whatever was saved to
 		// it since, and one an earlier Node started names it as that Node
 		// did. A different conversation cannot take the work it carries.
-		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(key) && sameNative
+		sameRun := cur.proc.model == s.Model && sameSettings && providerOf(cur.proc.provider) == providerOf(key) && sameNative
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
 		case carries && !sameEnv:
 			// Leave outstanding work alone without sending it a new turn.
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case carries && !sameRun && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
+		case carries && !sameRun && sameSettings && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
 			// Only its model differs: Claude Code switches a running
 			// session's model when asked, and goes on with the work it
 			// carries.
@@ -384,6 +387,10 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 
 	err := launch.err
+	var settings []string
+	if err == nil {
+		settings, err = sessionSettings(s.Provider, s.ClaudeAutoMemory)
+	}
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
 	}
@@ -417,7 +424,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		}
 	}
 	if err == nil {
-		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s), launch.vars, s.Cwd, s.Tools, false)
+		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
+		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s, settings), env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -427,6 +435,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	if err == nil {
 		p.mu.Lock()
 		p.mode = mode(s)
+		p.memory = s.ClaudeAutoMemory
 		p.model, p.effort, p.provider = s.Model, s.Effort, key
 		p.native = s.Native
 		p.installed = installed
@@ -520,7 +529,7 @@ func (a *Agent) idlest() string {
 	return id
 }
 
-func (a *Agent) args(s app.SessionRef) []string {
+func (a *Agent) args(s app.SessionRef, settings []string) []string {
 	args := []string{
 		"--print", "--verbose",
 		"--input-format", "stream-json", "--output-format", "stream-json",
@@ -531,7 +540,7 @@ func (a *Agent) args(s app.SessionRef) []string {
 		"--permission-mode", mode(s), "--allow-dangerously-skip-permissions",
 	}
 	args = append(args, settingsArgs(s)...)
-	args = append(args, providerArgs(s.Provider)...)
+	args = append(args, settings...)
 	if a.Files != "" {
 		args = append(args, "--add-dir", a.Files)
 	}

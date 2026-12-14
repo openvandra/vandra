@@ -32,6 +32,24 @@ func validTitle(title string) error {
 	return nil
 }
 
+func (a *App) chooseClaudeMemory(s *apppb.Session, value *string) error {
+	if value == nil {
+		return nil
+	}
+	if !capabilitiesFor(s.GetAgent(), a.agent(s.GetAgent())).GetClaudeAutoMemory() || s.GetNativeTerminal() {
+		return invalid("claude_auto_memory is supported only by Claude Code (claude) chat sessions")
+	}
+	switch *value {
+	case "default":
+		s.ClaudeAutoMemory = ""
+	case "on", "off":
+		s.ClaudeAutoMemory = *value
+	default:
+		return invalid("claude_auto_memory must be default, on or off")
+	}
+	return nil
+}
+
 func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSession) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
@@ -44,6 +62,9 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 		default:
 			return invalid("compactPriority must be inherit, on or off")
 		}
+	}
+	if err := a.chooseClaudeMemory(s, m.ClaudeAutoMemory); err != nil {
+		return err
 	}
 	if m.Title != nil {
 		if err := validTitle(m.GetTitle()); err != nil {

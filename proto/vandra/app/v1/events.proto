@@ -128,7 +128,7 @@ message SessionCompacted {
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",
-// "model", "effort", "provider" or "router".
+// "model", "effort", "provider", "claude_auto_memory" or "router".
 message SessionUpdated {
   repeated string fields = 1;
   string title = 2;

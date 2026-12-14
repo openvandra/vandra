@@ -59,6 +59,7 @@ const (
 	capRestrict       = "restricts"
 	capRunning        = "processes"
 	capStops          = "stops"
+	capClaudeMemory   = "claude_auto_memory"
 	capFork           = "fork"
 	capPlanLimits     = "plan_limits"
 	capForkPoints     = "fork_points"
@@ -530,6 +531,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(running, capRunning)
 	_, stops := a.(app.Stopping)
 	has(stops, capStops)
+	_, memory := a.(app.ClaudeMemory)
+	has(memory, capClaudeMemory)
 	_, forking := a.(app.Forking)
 	has(forking, capFork)
 	_, forkPoints := a.(app.ForkChecker)

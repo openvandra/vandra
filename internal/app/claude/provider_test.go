@@ -32,7 +32,7 @@ func TestWithoutAProviderTheNodesSignInStays(t *testing.T) {
 	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "ANTHROPIC_API_KEY=node-key", "CLAUDE_CODE_USE_BEDROCK=1", "ANTHROPIC_MODEL=m"}) {
 		t.Fatalf("env %v %v", env, err)
 	}
-	if providerArgs(nil) != nil {
+	if mustSettings(t, nil, "") != nil {
 		t.Fatal("settings without a provider")
 	}
 }
@@ -43,7 +43,7 @@ func TestEndpointKeyIsReadFromItsFile(t *testing.T) {
 	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "ANTHROPIC_MODEL=m"}) {
 		t.Fatalf("env %v %v", env, err)
 	}
-	args := providerArgs(p)
+	args := mustSettings(t, p, "")
 	if len(args) != 2 || args[0] != "--settings" || strings.Contains(args[1], "sk-provider") {
 		t.Fatalf("args %v", args)
 	}
@@ -70,7 +70,7 @@ func TestAccountTokenGoesInTheEnvironment(t *testing.T) {
 	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=oat-token"}) {
 		t.Fatalf("env %v %v", env, err)
 	}
-	args := providerArgs(p)
+	args := mustSettings(t, p, "")
 	if strings.Contains(args[1], "oat-token") || strings.Contains(args[1], "CLAUDE_CODE_OAUTH_TOKEN") || strings.Contains(args[1], "apiKeyHelper") {
 		t.Fatalf("args %v", args)
 	}
@@ -89,7 +89,7 @@ func TestABridgedClaudeCodeSendsNoTelemetryFromThisNode(t *testing.T) {
 		var settings struct {
 			Env map[string]string `json:"env"`
 		}
-		if err := json.Unmarshal([]byte(providerArgs(p)[1]), &settings); err != nil {
+		if err := json.Unmarshal([]byte(mustSettings(t, p, "")[1]), &settings); err != nil {
 			t.Fatal(err)
 		}
 		return settings.Env
@@ -124,7 +124,7 @@ func TestABridgedClaudeCodeSendsItsAliasesAsPicked(t *testing.T) {
 		var settings struct {
 			Env map[string]string `json:"env"`
 		}
-		if err := json.Unmarshal([]byte(providerArgs(p)[1]), &settings); err != nil {
+		if err := json.Unmarshal([]byte(mustSettings(t, p, "")[1]), &settings); err != nil {
 			t.Fatal(err)
 		}
 		return settings.Env

@@ -81,7 +81,8 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 		if !a.isSelf(node) {
 			call.Node = uri.ID(node).String()
 		}
-		if answer, err = a.tokenCallAt(ctx, node, t, m, id, payload); err != nil {
+		field := m.Input.Fields().ByName("claude_auto_memory")
+		if answer, err = a.tokenCallAt(ctx, node, t, m, id, payload, field != nil && req.Has(field)); err != nil {
 			return nil, err
 		}
 	}
@@ -125,7 +126,7 @@ func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Messag
 }
 
 // tokenCallAt makes a token's call at node: here, or there for this Node.
-func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Token, m *api.Method, id [16]byte, payload []byte) ([]byte, error) {
+func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Token, m *api.Method, id [16]byte, payload []byte, memory bool) ([]byte, error) {
 	if a.isSelf(node) {
 		if m.Name == requestListQuery {
 			ctx = context.WithValue(ctx, localRequestListKey{}, true)
@@ -142,6 +143,14 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 	cl, err := a.Nodes.Client(ctx, node)
 	if err != nil {
 		return nil, &state.Rejection{Code: "unavailable", Message: "the Node " + a.nodeLabel(node) + " cannot be reached"}
+	}
+	if memory {
+		if t.GetLevel() < m.TokenLevel {
+			return nil, errTokenLevel
+		}
+		if err := requireClaudeMemory(ctx, cl); err != nil {
+			return nil, err
+		}
 	}
 	var b []byte
 	switch tokenRoute(m) {

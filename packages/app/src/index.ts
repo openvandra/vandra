@@ -464,6 +464,7 @@ export class AppCommands {
     settings: {
       nativeTerminal?: boolean;
       terminalPrompt?: string;
+      claudeAutoMemory?: string;
       permission?: string;
       provider?: string;
       model?: string;
@@ -499,7 +500,13 @@ export class AppCommands {
     id: string,
     from: string,
     at: string,
-    settings: { permission?: string; provider?: string; model?: string; effort?: string } = {},
+    settings: {
+      permission?: string;
+      provider?: string;
+      model?: string;
+      effort?: string;
+      claudeAutoMemory?: string;
+    } = {},
   ): Promise<CommandOutcome> {
     return this.#send(API.sessionCreate, {
       id,
@@ -523,6 +530,7 @@ export class AppCommands {
       model?: string;
       effort?: string;
       permission?: string;
+      claudeAutoMemory?: string;
       permissionRevision?: bigint;
       router?: string;
     },

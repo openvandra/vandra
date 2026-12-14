@@ -100,7 +100,7 @@ func (a *App) updateBatch(ctx context.Context, peer keywire.Peer, args []byte) (
 			method, _ := tokenMethod(updateInstallQuery)
 			child := updateCommandID(t.Id, updateAllCommand+"/"+row.Node, q.OperationId)
 			var b []byte
-			b, err = a.tokenCallAt(ctx, id, t, method, child, mustMarshal(&apppb.InstallUpdate{OperationId: q.OperationId, Force: q.Force}))
+			b, err = a.tokenCallAt(ctx, id, t, method, child, mustMarshal(&apppb.InstallUpdate{OperationId: q.OperationId, Force: q.Force}), false)
 			if err == nil {
 				row.Update = &apppb.Update{}
 				err = proto.Unmarshal(b, row.Update)

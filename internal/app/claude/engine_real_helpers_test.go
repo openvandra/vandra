@@ -1,4 +1,4 @@
-//go:build bridgereal
+//go:build bridgereal || claudereal
 
 package claude
 

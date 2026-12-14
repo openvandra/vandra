@@ -142,6 +142,7 @@ func changeSummary(in updateArgs) string {
 	add("title", in.Title, `""`)
 	add("provider", in.Provider, "the agent's own")
 	add("model", in.Model, "the default")
+	add("claude_auto_memory", in.ClaudeAutoMemory, "the default")
 	add("effort", in.Effort, "the default")
 	add("permission", in.Permission, `""`)
 	if len(out) == 0 {

@@ -728,7 +728,7 @@ service Vandra {
       token_description:
         "Lists the sessions of every Node the token reaches, the most "
         "recently active first, each with its uri, id, title, agent, "
-        "provider, model, effort, permission and permission_revision, state "
+        "provider, model, effort, claude_auto_memory, permission and permission_revision, state "
         "(idle or working), directory (cwd) and, when measured, contextTokens, "
         "contextWindow and contextPercent. compactions lists count and pending entries "
         "with queueId, one-based position, priority and triggerSource, plus compactedBefore "
@@ -889,7 +889,7 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
-        "Change a session: its title, provider, model, effort or permission. "
+        "Change a session: its title, provider, model, effort, Claude auto memory or permission. "
         "Only what you pass changes.\n"
         "Your own session and those you started (or they started) change at "
         "once; any other only once the user allows it when asked, so change "
@@ -897,15 +897,15 @@ service Vandra {
         "(declined).\n"
         "provider: the name of one of the user's providers; \"\" for the "
         "agent's own. model and effort: \"\" for the agent's default. A change "
-        "of provider, model or effort takes effect from the session's next "
+        "of provider, model, effort or Claude auto memory takes effect from the session's next "
         "turn, not the one running.\n"
         "permission: a level id of that session's agent, never riskier than "
         "your own level.\n"
         "Change only what the user asked for. Returns where the session now "
         "stands."
       token_description:
-        "Changes compactPriority (inherit/on/off), title, provider, model, effort or permission, "
-        "only those given, a change of provider, model or effort from its "
+        "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, "
+        "only those given, a change of provider, model, effort or Claude auto memory from its "
         "next turn on; a permission goes with the permission_revision "
         "session_list answers. It answers nothing."
     };
@@ -2685,6 +2685,15 @@ service Vandra {
       description:
         "Follows a session here for a token at the asking Node, with the "
         "same authorization and wait limit as a local follow."
+    };
+  }
+
+  rpc SessionCapabilities(.google.protobuf.Empty) returns (.vandra.app.v1.SessionCapabilities) {
+    option (method) = {
+      name: "session.capabilities"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description: "Reports which session settings this Node can apply."
     };
   }
 }

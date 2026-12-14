@@ -55,14 +55,15 @@ type settingField struct {
 }
 
 // settingFields are the session fields "session.updated" tells of.
-var settingFields = func() []settingField {
+var settingFields = func() [7]settingField {
 	fields := (&apppb.Session{}).ProtoReflect().Descriptor().Fields()
-	out := []settingField{
+	out := [...]settingField{
 		{name: "title", get: (*apppb.Session).GetTitle},
 		{name: "permission", get: (*apppb.Session).GetPermission},
 		{name: "model", get: (*apppb.Session).GetModel},
 		{name: "effort", get: (*apppb.Session).GetEffort},
 		{name: "provider", get: (*apppb.Session).GetProvider},
+		{name: "claude_auto_memory", get: (*apppb.Session).GetClaudeAutoMemory},
 		{name: "router", get: (*apppb.Session).GetRouter},
 	}
 	for i := range out {
@@ -92,7 +93,7 @@ var sessionFieldNums = func() struct {
 // sessionPrev holds the tracked fields of a stored session row read in one
 // wire scan without decoding the full protobuf.
 type sessionPrev struct {
-	settings        [6][]byte
+	settings        [len(settingFields)][]byte
 	compactedBefore bool
 	running         bool
 	quiet           bool
@@ -129,7 +130,7 @@ func prevOf(b []byte) (sessionPrev, error) {
 				out.background++
 				n = protowire.ConsumeFieldValue(num, typ, b)
 			default:
-				if i := slices.IndexFunc(settingFields, func(f settingField) bool { return f.num == num }); i >= 0 {
+				if i := slices.IndexFunc(settingFields[:], func(f settingField) bool { return f.num == num }); i >= 0 {
 					out.settings[i], n = protowire.ConsumeBytes(b)
 				} else {
 					n = protowire.ConsumeFieldValue(num, typ, b)

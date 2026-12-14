@@ -96,18 +96,38 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 	return env, nil
 }
 
-// providerArgs are the settings that point a process at p, above the
-// user's own: an endpoint's URL, and its key read by a command on its file
-// so that the key is in neither arguments nor environment.
-func providerArgs(p *app.Provider) []string {
-	if p == nil {
-		return nil
+func memoryEnv(env []string, memory string) []string {
+	if memory == "" || memory == "default" {
+		return env
 	}
-	b, _ := json.Marshal(providerSettings(p))
-	return []string{"--settings", string(b)}
+	const key = "CLAUDE_CODE_DISABLE_AUTO_MEMORY="
+	env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, key) })
+	if memory == "off" {
+		env = append(env, key+"1")
+	}
+	return env
 }
 
-// providerSettings are the settings providerArgs gives, none for nil.
+// sessionSettings are the settings that point a process at p, above the
+// user's own: an endpoint's URL, and its key read by a command on its file
+// so that the key is in neither arguments nor environment.
+func sessionSettings(p *app.Provider, memory string) ([]string, error) {
+	settings := providerSettings(p)
+	switch memory {
+	case "", "default":
+		if p == nil {
+			return nil, nil
+		}
+	case "on", "off":
+		settings["autoMemoryEnabled"] = memory == "on"
+	default:
+		return nil, fmt.Errorf("claude: invalid claude_auto_memory %q", memory)
+	}
+	b, _ := json.Marshal(settings)
+	return []string{"--settings", string(b)}, nil
+}
+
+// providerSettings are the settings sessionSettings gives, none for nil.
 func providerSettings(p *app.Provider) map[string]any {
 	if p == nil {
 		return map[string]any{}

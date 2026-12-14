@@ -306,9 +306,10 @@ type PluginSessionRef struct {
 	// names a new session after id names the one it starts then anew.
 	Rewinds uint32 `protobuf:"varint,12,opt,name=rewinds,proto3" json:"rewinds,omitempty"`
 	// The agent's own turn id, if bound before reattachment.
-	NativeTurn    string `protobuf:"bytes,13,opt,name=native_turn,json=nativeTurn,proto3" json:"native_turn,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NativeTurn       string `protobuf:"bytes,13,opt,name=native_turn,json=nativeTurn,proto3" json:"native_turn,omitempty"`
+	ClaudeAutoMemory string `protobuf:"bytes,14,opt,name=claude_auto_memory,json=claudeAutoMemory,proto3" json:"claude_auto_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PluginSessionRef) Reset() {
@@ -428,6 +429,13 @@ func (x *PluginSessionRef) GetRewinds() uint32 {
 func (x *PluginSessionRef) GetNativeTurn() string {
 	if x != nil {
 		return x.NativeTurn
+	}
+	return ""
+}
+
+func (x *PluginSessionRef) GetClaudeAutoMemory() string {
+	if x != nil {
+		return x.ClaudeAutoMemory
 	}
 	return ""
 }
@@ -4655,7 +4663,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	" \x01(\tR\x0fterminalProgram\x120\n" +
 	"\x14terminal_prompt_flag\x18\v \x01(\tR\x12terminalPromptFlag\x120\n" +
 	"\x14terminal_resume_flag\x18\f \x01(\tR\x12terminalResumeFlagJ\x04\b\x05\x10\x06\"\r\n" +
-	"\vPluginEmpty\"\x8b\x03\n" +
+	"\vPluginEmpty\"\xb9\x03\n" +
 	"\x10PluginSessionRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x16\n" +
@@ -4673,7 +4681,8 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x05tools\x18\v \x03(\v2\x19.vandra.app.v1.PluginToolR\x05tools\x12\x18\n" +
 	"\arewinds\x18\f \x01(\rR\arewinds\x12\x1f\n" +
 	"\vnative_turn\x18\r \x01(\tR\n" +
-	"nativeTurn\"\x9a\x02\n" +
+	"nativeTurn\x12,\n" +
+	"\x12claude_auto_memory\x18\x0e \x01(\tR\x10claudeAutoMemory\"\x9a\x02\n" +
 	"\x0ePluginProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +

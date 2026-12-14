@@ -311,6 +311,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capRunning)
 	case reflect.TypeFor[app.Stopping]():
 		return has(capStops)
+	case reflect.TypeFor[app.ClaudeMemory]():
+		return has(capClaudeMemory)
 	case reflect.TypeFor[app.Forking]():
 		return has(capFork)
 	case reflect.TypeFor[app.ForkChecker]():
@@ -442,6 +444,8 @@ func (p *Plugin) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.Agent
 
 // RestrictsUses is declared by the plugins whose account may restrict uses.
 func (p *Plugin) RestrictsUses() {}
+
+func (p *Plugin) SupportsClaudeMemory() {}
 
 func (p *Plugin) Forks() {}
 

@@ -329,6 +329,13 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 		s.NativeTerminal = true
 	}
+	memory := m.ClaudeAutoMemory
+	if memory == nil && s.GetClaudeAutoMemory() != "" {
+		memory = &s.ClaudeAutoMemory
+	}
+	if err := a.chooseClaudeMemory(s, memory); err != nil {
+		return err
+	}
 	if _, ok := as[Forking](agent); !ok && s.GetForkFrom() != "" {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot copy a conversation"}
 	}
@@ -435,6 +442,7 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 		return &state.Rejection{Code: "invalid", Message: "the session has no transcript to copy yet"}
 	}
 	s.Agent, s.Cwd, s.ForkFrom = o.GetAgent(), o.GetCwd(), o.GetNative()
+	s.ClaudeAutoMemory = o.GetClaudeAutoMemory()
 	// The copied transcript carries the original's titles, which a person's
 	// name for it outranks, even when the copy is given a new title.
 	s.Named = o.GetNamed()

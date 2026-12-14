@@ -29,6 +29,7 @@ type started struct {
 
 // startArgs is what session_start is given.
 type startArgs struct {
+	ClaudeAutoMemory                                                           *string `json:"claude_auto_memory,omitempty"`
 	Prompt, Title, Node, Agent, Provider, Model, Effort, From, Permission, Cwd string
 	// Child is true unless given false.
 	Child       *bool    `json:",omitempty"`
@@ -59,7 +60,7 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 	}
 	in := startArgs{Prompt: q.GetPrompt(), Title: q.GetTitle(), Node: q.GetNode(), Agent: q.GetAgent(), Provider: q.GetProvider(),
 		Model: q.GetModel(), Effort: q.GetEffort(), From: q.GetCopy(), Permission: q.GetPermission(), Cwd: q.GetCwd(),
-		Child: q.Child, WaitSeconds: q.WaitSeconds}
+		ClaudeAutoMemory: q.ClaudeAutoMemory, Child: q.Child, WaitSeconds: q.WaitSeconds}
 	if v := q.GetVia(); v != nil {
 		in.Via = &viaArgs{Node: v.GetNode(), Agent: v.GetAgent(), Provider: v.GetProvider()}
 	}
@@ -204,7 +205,7 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	if c.depth >= maxDepth {
 		return &state.Rejection{Code: "too_deep", Message: "a session started by another cannot start more"}
 	}
-	m := &apppb.CreateSession{Id: id, Title: titleOf(in.Title, in.Prompt), Agent: in.Agent, Cwd: in.Cwd, Model: in.Model, Effort: in.Effort, Provider: in.Provider}
+	m := &apppb.CreateSession{ClaudeAutoMemory: in.ClaudeAutoMemory, Id: id, Title: titleOf(in.Title, in.Prompt), Agent: in.Agent, Cwd: in.Cwd, Model: in.Model, Effort: in.Effort, Provider: in.Provider}
 	if in.From != "" {
 		from, here, err := a.sessionOn(in.From)
 		if err != nil {
