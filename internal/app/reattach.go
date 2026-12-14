@@ -90,11 +90,14 @@ func (a *App) indexSessions(ctx context.Context) error {
 					return err
 				}
 				rows[s.Id] = r
-				active, err := occupiesSlot(tx, s)
+				q, err := loadQueue(tx, s.Id)
 				if err != nil {
 					return err
 				}
-				if active {
+				if q.index.WaitingForSlot {
+					a.scheduleRetry(s.Id, time.Now())
+				}
+				if sessionRunning(s.State) || q.occupiesSlot() {
 					a.slots.ids[s.Id] = false
 				}
 			}

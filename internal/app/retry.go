@@ -141,7 +141,7 @@ func (a *App) resumeFailed(ctx context.Context, id string) error {
 		}
 		r := s.GetRetry()
 		if r == nil {
-			return nil
+			return a.resumeReplies(tx, s)
 		}
 		if at := time.UnixMilli(r.GetAtMs()); time.Now().Before(at) {
 			a.scheduleRetry(id, at)
@@ -158,6 +158,10 @@ func (a *App) resumeFailed(ctx context.Context, id string) error {
 		}
 		s.Retry = nil
 		if _, err := a.submit(tx, s, &apppb.QueuedMessage{Text: retryText(r), Messages: r.GetMessages(), Retry: r.GetAttempt(), Limit: r.GetLimit()}, true); err != nil {
+			if noActiveSlot(err) {
+				a.scheduleRetry(id, time.Now().Add(time.Second))
+				return nil
+			}
 			return err
 		}
 		return saveSession(tx, s)

@@ -86,7 +86,11 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	if err := a.relist(tx, s); err != nil {
 		return err
 	}
-	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}, false)
+	m := &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}
+	changed, err := a.submit(tx, s, m, false)
+	if noActiveSlot(err) && in.GetReplyTo() != "" && in.Kind == apppb.MessageKind_MESSAGE_KIND_REPLY {
+		changed, err = a.deferReply(tx, s, m)
+	}
 	if err != nil {
 		return err
 	}

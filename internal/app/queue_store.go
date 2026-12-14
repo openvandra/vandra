@@ -126,6 +126,7 @@ func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 	q.index.Bytes -= queuedBytes(m)
 	if len(q.index.Order) == 0 {
 		q.index.Paused = false
+		q.index.WaitingForSlot = false
 	}
 }
 
@@ -141,6 +142,7 @@ func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
 
 func (q *sessionQueue) selectStarting(m *apppb.QueuedMessage) {
 	m.KeepQueuePaused = q.index.GetPaused() && m.GetCommand().GetCompact() != nil
+	q.index.WaitingForSlot = false
 	q.index.Starting = m
 }
 

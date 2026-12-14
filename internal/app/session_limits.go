@@ -82,14 +82,18 @@ func (slots *sessionSlots) posted(id string) {
 }
 
 func occupiesSlot(tx state.Tx, s *apppb.Session) (bool, error) {
-	if sessionRunning(s.State) || s.Retry != nil {
+	if sessionRunning(s.State) {
 		return true, nil
 	}
 	q, err := loadQueue(tx, s.Id)
 	if err != nil {
 		return false, err
 	}
-	return q.starting() != nil || !q.index.Paused && len(q.index.Order) > 0, nil
+	return q.occupiesSlot(), nil
+}
+
+func (q *sessionQueue) occupiesSlot() bool {
+	return q.starting() != nil || !q.index.WaitingForSlot && !q.index.Paused && len(q.index.Order) > 0
 }
 
 func (a *App) admitSession(tx state.Tx, s *apppb.Session) error {

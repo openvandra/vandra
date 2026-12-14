@@ -310,6 +310,8 @@ message QueueIndex {
   // non-compaction turn completes successfully.
   bool paused = 7;
   CompactStatus compactions = 8;
+  // A late reply awaits admission before its turn can start.
+  bool waiting_for_slot = 9;
 }
 
 message SentMessage {

@@ -2963,10 +2963,12 @@ type QueueIndex struct {
 	Sent []*SentMessage `protobuf:"bytes,6,rep,name=sent,proto3" json:"sent,omitempty"`
 	// Cancellation pauses waiting entries until the queue empties or a
 	// non-compaction turn completes successfully.
-	Paused        bool           `protobuf:"varint,7,opt,name=paused,proto3" json:"paused,omitempty"`
-	Compactions   *CompactStatus `protobuf:"bytes,8,opt,name=compactions,proto3" json:"compactions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Paused      bool           `protobuf:"varint,7,opt,name=paused,proto3" json:"paused,omitempty"`
+	Compactions *CompactStatus `protobuf:"bytes,8,opt,name=compactions,proto3" json:"compactions,omitempty"`
+	// A late reply awaits admission before its turn can start.
+	WaitingForSlot bool `protobuf:"varint,9,opt,name=waiting_for_slot,json=waitingForSlot,proto3" json:"waiting_for_slot,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *QueueIndex) Reset() {
@@ -3053,6 +3055,13 @@ func (x *QueueIndex) GetCompactions() *CompactStatus {
 		return x.Compactions
 	}
 	return nil
+}
+
+func (x *QueueIndex) GetWaitingForSlot() bool {
+	if x != nil {
+		return x.WaitingForSlot
+	}
+	return false
 }
 
 type SentMessage struct {
@@ -25151,7 +25160,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"media_type\x18\x03 \x01(\tR\tmediaType\x12\x12\n" +
 	"\x04size\x18\x04 \x01(\x04R\x04size\x12*\n" +
 	"\x05image\x18\x05 \x01(\v2\x14.vandra.app.v1.ImageR\x05image\x12\x0e\n" +
-	"\x02at\x18\x06 \x01(\rR\x02at\"\xc8\x02\n" +
+	"\x02at\x18\x06 \x01(\rR\x02at\"\xf2\x02\n" +
 	"\n" +
 	"QueueIndex\x12\x14\n" +
 	"\x05order\x18\x01 \x03(\x03R\x05order\x128\n" +
@@ -25161,7 +25170,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bsteering\x18\x05 \x03(\v2\x1c.vandra.app.v1.QueuedMessageR\bsteering\x12.\n" +
 	"\x04sent\x18\x06 \x03(\v2\x1a.vandra.app.v1.SentMessageR\x04sent\x12\x16\n" +
 	"\x06paused\x18\a \x01(\bR\x06paused\x12>\n" +
-	"\vcompactions\x18\b \x01(\v2\x1c.vandra.app.v1.CompactStatusR\vcompactions\"\x8a\x02\n" +
+	"\vcompactions\x18\b \x01(\v2\x1c.vandra.app.v1.CompactStatusR\vcompactions\x12(\n" +
+	"\x10waiting_for_slot\x18\t \x01(\bR\x0ewaitingForSlot\"\x8a\x02\n" +
 	"\vSentMessage\x12\x17\n" +
 	"\asent_id\x18\x01 \x01(\tR\x06sentId\x126\n" +
 	"\x05state\x18\x02 \x01(\x0e2 .vandra.app.v1.SentMessage.StateR\x05state\x12\x12\n" +
