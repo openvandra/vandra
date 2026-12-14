@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -207,6 +208,14 @@ func TestProjectTokenParentMCP(t *testing.T) {
 	if msg := call(f.app.sessionURI(other), true); !strings.HasPrefix(msg, "forbidden:") {
 		t.Fatal(msg)
 	}
+	net, _ := f.app.self()
+	remote := uri.URI{Kind: uri.KindSession, Network: uri.Network(net), Node: uri.ID{9}, Session: uri.NewID()}.String()
+	if msg := call(remote, true); !strings.HasPrefix(msg, "unsupported:") {
+		t.Fatal(msg)
+	}
+	req := f.childRequest(id, dir)
+	req.Parent = remote
+	f.reject("unsupported", "session.create", req)
 	for depth := 1; depth <= 5; depth++ {
 		parent := f.app.sessionURI(id)
 		msg := call(parent, false)

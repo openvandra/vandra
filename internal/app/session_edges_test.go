@@ -59,6 +59,9 @@ func TestSessionEdgeLifecycle(t *testing.T) {
 	if f.session(child).Parent != f.app.sessionURI(next) {
 		t.Fatal("stale projection won over edge")
 	}
+	if row, ok, err := f.srv.Get(f.ctx, edgeState, "rejected/"+child); err != nil || !ok || string(row.Data) != f.app.sessionURI(owner) {
+		t.Fatal("missing rollback audit for conflicting parent")
+	}
 	move("")
 	if edge() != nil {
 		t.Fatal("detached edge persisted")
@@ -155,8 +158,19 @@ func TestInvalidStoredParentDoesNotPreventStartup(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	_, at := f.feed(nil)
 	f.stop()
 	f.restart()
+	events, _ := f.feed(&at.Cursor)
+	cleared := map[string]bool{}
+	for _, event := range events {
+		if update := event.GetSessionUpdated(); update != nil && update.Parent == "" && len(update.Fields) == 1 && update.Fields[0] == "parent" {
+			cleared[event.Session] = true
+		}
+	}
+	if !cleared[child] || !cleared[other] {
+		t.Fatalf("missing repair events: %v", events)
+	}
 	for id, b := range bad {
 		row, ok, err := f.srv.Get(f.ctx, edgeState, "rejected/"+id)
 		if err != nil || !ok || string(row.Data) != string(b) || f.session(id).Parent != "" || f.session(id).Depth != 0 {
