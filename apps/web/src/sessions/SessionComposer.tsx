@@ -330,7 +330,7 @@ function SessionComposerBox({
         request={
           request && (
             // Leave room for the shell, takeover bar and dock outside the scroll area.
-            <div className="min-h-0 max-h-[calc(100dvh_-_--spacing(32)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
+            <div className="min-h-0 max-h-(--request-height) overflow-y-auto overscroll-contain [--request-height:calc(100dvh_-_--spacing(32)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]">
               {request}
             </div>
           )

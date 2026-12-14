@@ -54,14 +54,22 @@ export function PermissionRequest({
   if (request.kind.case !== "permission") return null;
   const p = request.kind.value;
   return (
-    <AgentRequest ref={card} icon={permissionIcon}>
+    // Let the input take the remaining height after the title, description
+    // and actions. The card itself can scroll if the options alone need more.
+    <AgentRequest
+      ref={card}
+      icon={permissionIcon}
+      className="max-h-(--request-height) grid-rows-[auto_auto_1fr] overflow-y-auto"
+    >
       <AgentRequestTitle className="flex flex-wrap items-center gap-2">
         {t("request.permission", { tool: p.tool })}
         <GuestAttribution guest={request.guest} />
       </AgentRequestTitle>
-      <AgentRequestDescription className="whitespace-pre-wrap">{p.title}</AgentRequestDescription>
+      <AgentRequestDescription className="wrap-anywhere whitespace-pre-wrap">
+        {p.title}
+      </AgentRequestDescription>
       {(p.detail || p.inputTruncated || p.input !== "") && (
-        <AgentRequestContent className="grid max-h-[min(--spacing(80),40dvh)] gap-3 overflow-y-auto overscroll-contain">
+        <AgentRequestContent className="grid min-h-12 max-h-[min(--spacing(80),40dvh)] gap-3 overflow-y-auto">
           {p.detail && <Markdown text={p.detail} streaming={false} />}
           {p.inputTruncated ? (
             <p className="text-sm text-muted-foreground">{t("request.truncated")}</p>
@@ -88,6 +96,7 @@ export function PermissionRequest({
         {options.map((o, i, all) => (
           <Button
             key={o.id}
+            className="min-h-fit min-w-fit max-w-full wrap-anywhere whitespace-normal"
             size="sm"
             variant={i === all.length - 1 ? "default" : "ghost"}
             onClick={() => void answer(o.id)}
