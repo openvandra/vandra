@@ -11,7 +11,7 @@ import {
   projectsOf,
   waitingSessions,
 } from "./projects.ts";
-import { type SessionEdge, sessionRelations } from "./sessionEdges.ts";
+import { type SessionEdge, sessionParents } from "./sessionEdges.ts";
 import { subagentOfRow, subagentRows, withSubagents } from "./subagents.ts";
 
 // nodeProjects merges every Node's sessions and projects. Directories known
@@ -130,7 +130,7 @@ export function nodeProjects(
     .filter(({ row }) => inLists(row) && (row.scratch || row.home))
     .map(({ node, row }) => conversation(node.key, row.id));
   const lists = [...listed.map((p) => p.conversations), unplaced];
-  const { parents, dependencies } = sessionRelations(edges, lists);
+  const parents = sessionParents(edges);
   const nested = nestUnder(
     lists,
     (id) => parents.get(id),
@@ -159,7 +159,7 @@ export function nodeProjects(
       ? [{ ...p, conversations: withOwn[i]! }]
       : [],
   );
-  return { sessions, projects, dependencies, loose: withOwn.at(-1)! };
+  return { sessions, projects, loose: withOwn.at(-1)! };
 }
 
 // folderName is a project's name: its directory's.

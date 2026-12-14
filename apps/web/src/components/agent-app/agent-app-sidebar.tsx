@@ -117,6 +117,8 @@ type AppConversation = {
  */
 /** The children's list: its rows from 8px past the parent's icon. */
 // The parent's icon's middle: 16px in, in a top row as in a child.
+// Beyond the indentation cap, repeating elbows would overlap the last guide.
+const indentLevels = 3
 const branches = "relative flex min-w-0 flex-col ps-6"
 /** A child row: its icon 8px in, its highlight from the stub's end. */
 const childRow = "ps-2"
@@ -632,7 +634,7 @@ function ConversationRow({
   const children = conversation.children ?? []
   const summary = conversation.summary ?? childSummary(children, navigation.current?.conversation)
   const [open, setOpen] = useFold(`${conversation.foldKey ?? conversation.id}:folded`, summary.current)
-  const shown = childFold(children, open)
+  const shown = childFold(children, open, navigation.current?.conversation)
   const total = summary.total
   const counts = total ? labels.childCount(total, summary.running) : ""
   const status = conversation.status
@@ -784,7 +786,7 @@ function ConversationRow({
           // Its parent's line goes on past it, to the next under that.
           className={cn("relative list-none", branch === "middle" && through)}
         >
-          <ul className={depth < 3 ? branches : "relative flex min-w-0 flex-col"}>
+          <ul className={depth < indentLevels ? branches : "relative flex min-w-0 flex-col"}>
             {shown.map((child, index) => (
               <ConversationRow
                 key={child.id}
@@ -793,7 +795,7 @@ function ConversationRow({
                 timed={timed}
                 menu={menu}
                 navigation={navigation}
-                branch={index === shown.length - 1 ? "last" : "middle"}
+                branch={depth >= indentLevels ? undefined : index === shown.length - 1 ? "last" : "middle"}
                 depth={depth + 1}
               />
             ))}
@@ -1486,8 +1488,6 @@ function SidebarEdge({ label }: { label: string }) {
  * links where `href` gives an address.
  */
 function AgentAppSidebar({
-  viewSelector,
-  children,
   projects: projectsProp,
   conversations: conversationsProp,
   conversationCount: conversationCountProp,
@@ -1521,8 +1521,6 @@ function AgentAppSidebar({
    * `groups`, the groups' by default, in their order.
    */
   projects?: AppSidebarProject[]
-  /** Switch between the default list and alternate content supplied as children. */
-  viewSelector?: React.ReactNode
   /**
    * The places projects live, e.g. machines: with more than one, tabs
    * lists them by project (all merged) or by group, a section each.
@@ -1670,9 +1668,7 @@ function AgentAppSidebar({
         ? { onNewConversation: () => onNewConversation(currentProject) }
         : {})}
       beforeContent={
-        viewSelector ? (
-          <SidebarHeader>{viewSelector}</SidebarHeader>
-        ) : canGroup && (
+        canGroup && (
           <SidebarHeader className="py-2 group-data-[variant=inset]:px-0">
             {/* A segmented control: it changes how the rows below are
                 grouped, so no panels of its own. */}
@@ -1698,7 +1694,7 @@ function AgentAppSidebar({
       }
       {...props}
     >
-      {children ?? (grouped ? (
+      {grouped ? (
         groups?.map((group) => (
           <GroupSection
             key={group.id}
@@ -1753,7 +1749,7 @@ function AgentAppSidebar({
             </SidebarGroup>
           )}
         </>
-      ))}
+      )}
     </SidebarShell>
   )
 }

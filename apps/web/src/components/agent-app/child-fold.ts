@@ -33,6 +33,9 @@ export function childSummary(children: Child[], current?: string): ChildSummary 
   return summary
 }
 
-export function childFold<T extends Child>(children: T[], open: boolean) {
-  return open ? children : children.filter((child) => child.inline)
+export function childFold<T extends Child>(children: T[], open: boolean, current?: string) {
+  // Navigation reveals the selected path without changing the saved choice.
+  return open ? children : children.filter(
+    (child) => child.inline || child.id === current || child.summary?.current
+  )
 }
