@@ -412,6 +412,7 @@ type App struct {
 	// gated are the sessions waiting on each gated agent, by agent id;
 	// under mu.
 	gated       map[string]map[string]struct{}
+	replacing   map[string]bool
 	transcripts *transcripts
 	liveLogs    *liveLogs
 	imageFit    *imageFit
@@ -656,7 +657,8 @@ type App struct {
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
-	backgroundPoke chan struct{}
+	backgroundPoke  chan struct{}
+	backgroundCheck chan chan error
 	// loadPoke asks the loading loop to look again.
 	loadPoke chan struct{}
 	// taskReads are sessions whose transcripts to read, for whether they
@@ -698,6 +700,7 @@ func New(offered ...Offered) *App {
 		accountsPoke:         make(chan struct{}, 1),
 		accountProbesPending: map[string]chan struct{}{},
 		gated:                map[string]map[string]struct{}{},
+		replacing:            map[string]bool{},
 		dirty:                map[string]struct{}{},
 		wake:                 make(chan struct{}, 1),
 		active:               map[string]*turn{},
@@ -735,6 +738,7 @@ func New(offered ...Offered) *App {
 		stopping:             map[string]struct{}{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
+		backgroundCheck:      make(chan chan error),
 		loadPoke:             make(chan struct{}, 1),
 		taskReads:            make(chan string, 16),
 		ledgerPoke:           make(chan struct{}, 1),
@@ -831,6 +835,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
 	r.HandleQuery(searchQuery, searcher{a})
 	r.HandleQuery(agentListQuery, agentLister{a})
+	r.HandleQuery(agentOperationsQuery, operationLister{a})
 	r.HandleQuery(processListQuery, processLister{a})
 	r.HandleQuery(limitsListQuery, limitsLister{a})
 	r.HandleQuery(requestListQuery, requestLister{a})

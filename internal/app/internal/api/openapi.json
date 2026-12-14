@@ -222,6 +222,113 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/agent.operations": {
+      "post": {
+        "description": "Lists recent agent installs and updates on a Node in queue order. For waiting operations, wait identifies the operation holding the queue and its background sessions, active leases or current phase. Requires Node or Network scope.",
+        "operationId": "agent_operations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose agents to list, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "operations": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "errorCode": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "phase": {
+                            "enum": [
+                              "AGENT_PHASE_WAITING",
+                              "AGENT_PHASE_RUNNING",
+                              "AGENT_PHASE_VERIFYING",
+                              "AGENT_PHASE_SUCCEEDED",
+                              "AGENT_PHASE_FAILED",
+                              "AGENT_PHASE_CANCELED",
+                              "AGENT_PHASE_INTERRUPTED"
+                            ],
+                            "type": "string"
+                          },
+                          "wait": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "activeLeases": {
+                                "type": "integer"
+                              },
+                              "agent": {
+                                "type": "string"
+                              },
+                              "backgroundSessions": {
+                                "type": "integer"
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "phase": {
+                                "enum": [
+                                  "AGENT_PHASE_WAITING",
+                                  "AGENT_PHASE_RUNNING",
+                                  "AGENT_PHASE_VERIFYING",
+                                  "AGENT_PHASE_SUCCEEDED",
+                                  "AGENT_PHASE_FAILED",
+                                  "AGENT_PHASE_CANCELED",
+                                  "AGENT_PHASE_INTERRUPTED"
+                                ],
+                                "type": "string"
+                              },
+                              "refreshing": {
+                                "description": "With no work counted, a waiting head is checking for background work.",
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists recent agent installs and updates on a Node in queue order.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/api.catalogue": {
       "post": {
         "description": "Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.",

@@ -168,7 +168,7 @@ function agentLine(config: AgentConfig, input: MachineAgentsInput): AgentLine {
   if (operation) {
     line.status = {
       tone: "info",
-      label: t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey),
+      label: operationLabel(operation),
       busy: true,
     };
     // The Node cancels an operation only before it verifies.
@@ -261,4 +261,18 @@ export function customAgentId(name: string, taken: Iterable<string>): string {
 // is; an empty line is none.
 export function argLines(text: string): string[] {
   return text.split(/\r?\n/).filter((line) => line !== "");
+}
+
+function operationLabel(operation: AgentOperation): string {
+  const wait = operation.wait;
+  if (operation.phase !== AgentPhase.WAITING || !wait)
+    return t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey);
+  const reason = wait.refreshing
+    ? t("agents.checkingWork")
+    : wait.phase === AgentPhase.WAITING
+      ? t("agents.waitingForWork", { sessions: wait.backgroundSessions, leases: wait.activeLeases })
+      : t(`agents.phase.${AgentPhase[wait.phase]}` as MessageKey);
+  return wait.operation === operation.id
+    ? reason
+    : t("agents.queuedBehind", { agent: wait.agent, operation: wait.operation, reason });
 }

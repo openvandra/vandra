@@ -777,6 +777,10 @@ export const ja = {
   "agents.found.SERVICE_PATH": "サービス用パス",
   "agents.found.LOGIN_PATH": "ログイン用パス",
   "agents.found.KNOWN_DIRECTORY": "既知のディレクトリ",
+  "agents.waitingForWork":
+    "バックグラウンド処理中のセッション（{sessions}）と使用中のリース（{leases}）の終了待ち",
+  "agents.checkingWork": "バックグラウンド処理を確認中",
+  "agents.queuedBehind": "{agent} の後に待機中 · {reason} · {operation}",
   "agents.phase.WAITING": "待機中",
   "agents.phase.RUNNING": "インストール中",
   "agents.phase.VERIFYING": "確認中",

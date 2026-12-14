@@ -51,12 +51,17 @@ func (a *App) withdrawAgent(ctx context.Context, id string) {
 	if old == nil {
 		return
 	}
+	a.drain(old)
+	a.removeGeneration(ctx, old)
+}
+
+func (a *App) removeGeneration(ctx context.Context, old *generation) {
+	id := old.ID
 	a.mu.Lock()
 	delete(a.models, id)
 	delete(a.ownProviders, id)
 	delete(a.agentCommands, id)
 	a.mu.Unlock()
-	a.drain(old)
 	_ = a.srv.Update(ctx, func(tx state.Tx) error { return tx.Delete(agents, id) })
 }
 
@@ -147,12 +152,42 @@ func (a *App) agentIDs() []string {
 
 // waitGate has session looked at again once agent's gate is lifted.
 func (a *App) waitGate(agent, session string) {
+	a.waitForAgent(agent, session)
+	// The gate may have lifted between tryAcquire and registration.
+	if a.gens.gateOf(agent) == nil {
+		a.lifted(agent)
+	}
+}
+
+func (a *App) waitForAgent(agent, session string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.waitForAgentLocked(agent, session)
+}
+
+func (a *App) waitForAgentLocked(agent, session string) {
 	if a.gated[agent] == nil {
 		a.gated[agent] = map[string]struct{}{}
 	}
 	a.gated[agent][session] = struct{}{}
+}
+
+// A message accepted before withdrawal still belongs to the session.
+// Wait for reconciliation if the agent is temporarily absent.
+func (a *App) waitReplacement(agent, session string) bool {
+	a.mu.Lock()
+	if a.replacing[agent] {
+		a.waitForAgentLocked(agent, session)
+		a.mu.Unlock()
+		return true
+	}
+	a.mu.Unlock()
+	// Reconciliation may have completed since tryAcquire found no agent.
+	if a.gens.currentOf(agent) != nil {
+		a.touch(session)
+		return true
+	}
+	return false
 }
 
 // holdAgent gates agent id, as for an update: no turn starts on it until
