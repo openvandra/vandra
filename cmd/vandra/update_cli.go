@@ -26,14 +26,14 @@ type updateResult struct {
 }
 
 func (r *updateResult) print(out io.Writer) {
-	fmt.Fprintf(out, "%s (%.12s)  %s -> %s  %s  %s", r.Name, r.Key, r.Current, r.Target, r.Package, r.Action)
+	_, _ = fmt.Fprintf(out, "%s (%.12s)  %s -> %s  %s  %s", r.Name, r.Key, r.Current, r.Target, r.Package, r.Action)
 	if len(r.Running) > 0 {
-		fmt.Fprintf(out, "  running sessions: %s", strings.Join(r.Running, ", "))
+		_, _ = fmt.Fprintf(out, "  running sessions: %s", strings.Join(r.Running, ", "))
 	}
 	if r.Error != "" {
-		fmt.Fprintf(out, "  %s", r.Error)
+		_, _ = fmt.Fprintf(out, "  %s", r.Error)
 	}
-	fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out)
 }
 
 func updateTargets(nodes []node.UpdateNode, names []string, all bool) ([]node.UpdateNode, error) {
@@ -78,13 +78,14 @@ func runUpdate(args []string, out io.Writer) error {
 	dir := fl.String("dir", defaultDir(), "directory of the running local Node")
 	var names stringFlags
 	fl.Var(&names, "node", "exact name or signing key prefix (repeatable)")
-	all := fl.Bool("all", false, "update all owner Nodes, local last")
+	all := fl.Bool("all", false, "update this Network’s owner Nodes, local last (excludes borrowed Exits)")
+	anyway := fl.Bool("update-anyway", false, "cancel active agent installs and allow restarts to interrupt turns, like Update anyway in the app")
 	dry := fl.Bool("dry-run", false, "check only, without downloading or installing packages")
 	asJSON := fl.Bool("json", false, "write a JSON array of results")
 	wait := fl.Duration("wait", 0, "maximum time per Node to wait for active turns (e.g. 5m)")
 	fl.Usage = func() {
-		fmt.Fprintln(fl.Output(), "Usage: vandra update [--dir DIR] [--node NAME_OR_PREFIX ... | --all] [--dry-run] [--wait DURATION] [--json]")
-		fmt.Fprintln(fl.Output(), "Defaults to the local Node. Busy Nodes are refused unless you wait.", updateHelp)
+		_, _ = fmt.Fprintln(fl.Output(), "Usage: vandra update [--dir DIR] [--node NAME_OR_PREFIX ... | --all] [--dry-run] [--wait DURATION | --update-anyway] [--json]")
+		_, _ = fmt.Fprintln(fl.Output(), "Defaults to the local Node. A busy Node needing an update blocks --all unless you wait or explicitly allow interruption.", updateHelp)
 		fl.PrintDefaults()
 	}
 	if err := fl.Parse(args); err != nil {
@@ -92,6 +93,9 @@ func runUpdate(args []string, out io.Writer) error {
 			return nil
 		}
 		return err
+	}
+	if *anyway && *wait != 0 {
+		return errors.New("--update-anyway and --wait are mutually exclusive")
 	}
 	if fl.NArg() != 0 || *all && len(names) > 0 || *wait < 0 {
 		return errors.New("expected a nonnegative wait and either repeated --node or --all; see vandra update --help")
@@ -119,12 +123,13 @@ func runUpdate(args []string, out io.Writer) error {
 			r.Action = "failed"
 			r.Error = err.Error()
 			failed = true
-		} else if *all && !*dry && *wait == 0 && r.plan != nil && len(r.Running) > 0 {
+		} else if *all && !*dry && !*anyway && *wait == 0 && r.plan != nil && len(r.Running) > 0 {
 			r.Action = "busy"
-			r.Error = "cannot update all Nodes while turns are running; retry when idle or use --wait DURATION"
+			r.Error = "cannot update all Nodes while turns are running; retry when idle, use --wait DURATION or explicitly allow interruption with --update-anyway"
 			r.plan = nil
 			failed = true
 		} else if r.plan != nil {
+			r.plan.Force = *anyway
 			if selected != nil && (selected.Version != r.plan.Version || selected.Built != r.plan.Built) {
 				r.Action = "failed"
 				r.Error = "release changed between Nodes; check again"
@@ -136,6 +141,9 @@ func runUpdate(args []string, out io.Writer) error {
 		}
 		if r.Error == "" && (*dry || r.plan != nil) && len(r.Running) > 0 {
 			r.Action = "busy"
+			if *anyway && r.plan != nil && !*dry {
+				r.Action = "update anyway (may interrupt running turns)"
+			}
 		}
 		if !*asJSON {
 			r.print(out)

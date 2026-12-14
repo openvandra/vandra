@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -94,7 +93,7 @@ func swap(bundle, next, old string) error {
 }
 
 func ditto(ctx context.Context, zip, dir string) error {
-	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", "-k", zip, dir).CombinedOutput(); err != nil {
+	if out, err := updateTool(ctx, "/usr/bin/ditto", "-x", "-k", zip, dir).CombinedOutput(); err != nil {
 		return fmt.Errorf("ditto: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -29,10 +29,10 @@ func (a *App) runningSessions() []string {
 
 // PauseTurns closes admission under the same lock that admits a step.
 // A step may have committed its start but not yet published it in active.
-func (a *App) PauseTurns() (func(), error) {
+func (a *App) PauseTurns(force bool) (func(), error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.active) != 0 || a.stepping || a.turnPause != nil {
+	if (!force && len(a.active) != 0) || a.stepping || a.turnPause != nil {
 		return nil, errors.New("a turn is running or starting; retry once idle")
 	}
 	a.turnPause = make(chan struct{})
@@ -70,17 +70,20 @@ func (h ownerUpdate) apply(ctx context.Context, _ keywire.Peer, b []byte) ([]byt
 	if h.a.Updates == nil {
 		return nil, noUpdates
 	}
-	if h.a.turnsRunning() {
-		return nil, &state.Rejection{Code: "running", Message: "agent turns are running on this Node"}
+	if err := h.a.prepareNodeUpdate(ctx, q.Force); err != nil {
+		return nil, err
 	}
 	info, err := h.a.Updates.ApplyUpdate(ctx, &q)
+	if errors.Is(err, ErrAgentsInstalling) {
+		return nil, &state.Rejection{Code: "installing", Message: err.Error()}
+	}
 	if err != nil {
 		return nil, invalid(truncate(err.Error(), maxUpdateText))
 	}
 	return proto.Marshal(&apppb.UpdateInspection{Current: updateRow(info)})
 }
 
-// OwnerUpdate routes only local control requests. A network request always
+// OwnerUpdate routes a single authorized operation. A network request always
 // terminates here and cannot select another Node.
 func (a *App) OwnerUpdate(ctx context.Context, id keywire.NodeID, check bool, target *apppb.PlannedUpdate) (*apppb.UpdateInspection, error) {
 	var b []byte

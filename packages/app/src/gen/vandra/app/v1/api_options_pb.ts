@@ -291,7 +291,7 @@ export enum TokenLevel {
   CONTROL = 3,
 
   /**
-   * MANAGE is above CONTROL, for what changes the Node itself.
+   * MANAGE is above CONTROL, for operations such as updating the Node itself.
    *
    * @generated from enum value: TOKEN_LEVEL_MANAGE = 4;
    */

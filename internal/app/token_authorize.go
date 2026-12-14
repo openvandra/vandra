@@ -205,6 +205,9 @@ func inProject(s *apppb.Session, dir string) bool {
 // any session of the Node may run with.
 var tokenScoped = map[string]bool{
 	"node.compactPolicy": true,
+	updateCheckQuery:     true,
+	updateInstallQuery:   true,
+	updateAllCommand:     true,
 	"api.catalogue":      true,
 	"session.list":       true,
 	"agent.list":         true,
@@ -220,6 +223,16 @@ var tokenScoped = map[string]bool{
 func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Method, req *dynamicpb.Message) error {
 	scope := t.GetScope()
 	switch m.Name {
+	case updateAllCommand:
+		if scope.GetNetwork() == nil {
+			return errTokenScope
+		}
+		return nil
+	case updateCheckQuery, updateInstallQuery:
+		if scope.GetNetwork() == nil && scope.GetNode() == nil {
+			return errTokenScope
+		}
+		return a.scopeHere(scope)
 	case limitsListQuery, agentListQuery:
 		return a.scopeHere(scope)
 	case "node.compactPolicy":

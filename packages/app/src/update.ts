@@ -7,6 +7,8 @@ import {
   InstallUpdateSchema,
   SetUpdateSchema,
   type Update,
+  UpdateAllResultSchema,
+  UpdateAllSchema,
   UpdateSchema,
 } from "./gen/vandra/app/v1/update_pb.ts";
 
@@ -41,4 +43,19 @@ export async function setUpdateAutoCheck(
 ): Promise<Update> {
   const args = toBinary(SetUpdateSchema, create(SetUpdateSchema, { autoCheck }));
   return decodeUpdate(await commandResult(client, declared(API.nodeSetUpdate).name, args));
+}
+
+// Submit one wave of machines after their agent updates finish.
+export async function updateAllNodes(
+  client: Pick<Remote, "command">,
+  operationId: string,
+  nodes: string[],
+  force: boolean,
+) {
+  if (!nodes.length) throw new Error("An update wave requires at least one Node");
+  const args = toBinary(UpdateAllSchema, create(UpdateAllSchema, { operationId, nodes, force }));
+  return fromBinary(
+    UpdateAllResultSchema,
+    await commandResult(client, declared(API.nodeUpdateAll).name, args),
+  ).results;
 }

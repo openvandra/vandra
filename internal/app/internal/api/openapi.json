@@ -1017,6 +1017,106 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/node.checkUpdate": {
+      "post": {
+        "description": "Check the signed release for one Node without installing. Requires a Node or Network MANAGE token and operationId.",
+        "operationId": "node_checkUpdate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "Node name, ID or URI. Defaults to the token's Node or the receiving Node.",
+                    "type": "string"
+                  },
+                  "operationId": {
+                    "description": "Required for tokens. Reuse the same ID only for retries of this operation.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "operationId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "autoCheck": {
+                      "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
+                      "type": "boolean"
+                    },
+                    "available": {
+                      "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
+                      "type": "string"
+                    },
+                    "built": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "checkedMs": {
+                      "description": "checked_ms is when the Node last heard from the release server, 0 if never.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "error": {
+                      "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "osVersion": {
+                      "description": "os_version is the release of the system the Node runs on: macOS's version such as \"26.1\", Windows' such as \"11 (26100)\", or a Linux distribution's name and version such as \"Ubuntu 24.04.1 LTS\"; empty if not known.",
+                      "type": "string"
+                    },
+                    "restarts": {
+                      "description": "restarts says the Node starts the new build itself once installed; otherwise it is ready once the Node is restarted.",
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "enum": [
+                        "UPDATE_STATE_IDLE",
+                        "UPDATE_STATE_CHECKING",
+                        "UPDATE_STATE_DOWNLOADING",
+                        "UPDATE_STATE_READY",
+                        "UPDATE_STATE_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "unsupported": {
+                      "description": "unsupported says why this Node cannot install releases itself, empty when it can.",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "version names the running build; built is when it was committed, in unix seconds, 0 for a development build, which is never offered one.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Check the signed release for one Node without installing.",
+        "x-vandra-level": "manage"
+      }
+    },
     "/api/node.compactPolicy": {
       "post": {
         "description": "Reads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read.",
@@ -1061,6 +1161,237 @@
           }
         },
         "summary": "Reads or sets urgent compaction promotion on this Node (default enabled).",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/node.installUpdate": {
+      "post": {
+        "description": "Start a signed update on one Node. Requires a Node or Network MANAGE token and operationId. Active turns block installation unless force is true.",
+        "operationId": "node_installUpdate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "force": {
+                    "description": "Update anyway. Restarting may interrupt active turns.",
+                    "type": "boolean"
+                  },
+                  "node": {
+                    "description": "Node name, ID or URI. Defaults to the token's Node or the receiving Node.",
+                    "type": "string"
+                  },
+                  "operationId": {
+                    "description": "Required for tokens. Reuse the same ID only for retries of this operation.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "operationId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "autoCheck": {
+                      "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
+                      "type": "boolean"
+                    },
+                    "available": {
+                      "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
+                      "type": "string"
+                    },
+                    "built": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "checkedMs": {
+                      "description": "checked_ms is when the Node last heard from the release server, 0 if never.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "error": {
+                      "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "osVersion": {
+                      "description": "os_version is the release of the system the Node runs on: macOS's version such as \"26.1\", Windows' such as \"11 (26100)\", or a Linux distribution's name and version such as \"Ubuntu 24.04.1 LTS\"; empty if not known.",
+                      "type": "string"
+                    },
+                    "restarts": {
+                      "description": "restarts says the Node starts the new build itself once installed; otherwise it is ready once the Node is restarted.",
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "enum": [
+                        "UPDATE_STATE_IDLE",
+                        "UPDATE_STATE_CHECKING",
+                        "UPDATE_STATE_DOWNLOADING",
+                        "UPDATE_STATE_READY",
+                        "UPDATE_STATE_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "unsupported": {
+                      "description": "unsupported says why this Node cannot install releases itself, empty when it can.",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "version names the running build; built is when it was committed, in unix seconds, 0 for a development build, which is never offered one.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Start a signed update on one Node.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/node.updateAll": {
+      "post": {
+        "description": "Start signed Vandra updates on the Network's owner Nodes, entry last. Borrowed Exits are excluded. Tokens require Network MANAGE scope and operationId. Inspect each result for refusals. Force may interrupt running turns.",
+        "operationId": "node_updateAll",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "force": {
+                    "description": "Update anyway. Restarting may interrupt active turns.",
+                    "type": "boolean"
+                  },
+                  "operationId": {
+                    "description": "Required for tokens. Reuse the same ID only for retries of this operation.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "operationId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "results": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "error": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "node": {
+                            "type": "string"
+                          },
+                          "update": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "autoCheck": {
+                                "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
+                                "type": "boolean"
+                              },
+                              "available": {
+                                "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
+                                "type": "string"
+                              },
+                              "built": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "checkedMs": {
+                                "description": "checked_ms is when the Node last heard from the release server, 0 if never.",
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "error": {
+                                "description": "error says why the last check or install failed.",
+                                "type": "string"
+                              },
+                              "notes": {
+                                "type": "string"
+                              },
+                              "osVersion": {
+                                "description": "os_version is the release of the system the Node runs on: macOS's version such as \"26.1\", Windows' such as \"11 (26100)\", or a Linux distribution's name and version such as \"Ubuntu 24.04.1 LTS\"; empty if not known.",
+                                "type": "string"
+                              },
+                              "restarts": {
+                                "description": "restarts says the Node starts the new build itself once installed; otherwise it is ready once the Node is restarted.",
+                                "type": "boolean"
+                              },
+                              "state": {
+                                "enum": [
+                                  "UPDATE_STATE_IDLE",
+                                  "UPDATE_STATE_CHECKING",
+                                  "UPDATE_STATE_DOWNLOADING",
+                                  "UPDATE_STATE_READY",
+                                  "UPDATE_STATE_ERROR"
+                                ],
+                                "type": "string"
+                              },
+                              "unsupported": {
+                                "description": "unsupported says why this Node cannot install releases itself, empty when it can.",
+                                "type": "string"
+                              },
+                              "version": {
+                                "description": "version names the running build; built is when it was committed, in unix seconds, 0 for a development build, which is never offered one.",
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Start signed Vandra updates on the Network's owner Nodes, entry last.",
         "x-vandra-level": "manage"
       }
     },

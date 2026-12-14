@@ -28,7 +28,7 @@ func raceOwnerInstall(t *testing.T, m *updateManager, plan *apppb.PlannedUpdate,
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
 	var attempts atomic.Int32
-	m.pauseTurns = func() (func(), error) {
+	m.pauseTurns = func(bool) (func(), error) {
 		if attempts.Add(1) == 1 {
 			close(entered)
 		}

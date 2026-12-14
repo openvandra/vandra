@@ -75,7 +75,7 @@ type updateManager struct {
 	// drain, when set, refuses new runs for others and waits, until ctx
 	// ends, for those running to finish; resume takes them again.
 	drain      func(ctx context.Context) (resume func(), err error)
-	pauseTurns func() (func(), error)
+	pauseTurns func(bool) (func(), error)
 	// relaunching and detach are UpdateConfig's.
 	relaunching <-chan struct{}
 	detach      func()

@@ -47,7 +47,7 @@ func (m *updateManager) preparePlanned(ctx context.Context, target *apppb.Planne
 	if m.pauseTurns == nil {
 		return nil, errors.New("cannot update without pausing new turns")
 	}
-	resumeTurns, err := m.pauseTurns()
+	resumeTurns, err := m.pauseTurns(target.GetForce())
 	if err != nil {
 		return nil, err
 	}

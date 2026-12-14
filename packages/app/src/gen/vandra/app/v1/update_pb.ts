@@ -4,13 +4,14 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import { file_vandra_app_v1_api_fields } from "./api_fields_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file vandra/app/v1/update.proto.
  */
 export const file_vandra_app_v1_update: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3VwZGF0ZS5wcm90bxINdmFuZHJhLmFwcC52MSLnAQoGVXBkYXRlEg8KB3ZlcnNpb24YASABKAkSDQoFYnVpbHQYAiABKAMSEQoJYXZhaWxhYmxlGAMgASgJEg0KBW5vdGVzGAQgASgJEikKBXN0YXRlGAUgASgOMhoudmFuZHJhLmFwcC52MS5VcGRhdGVTdGF0ZRINCgVlcnJvchgGIAEoCRISCgphdXRvX2NoZWNrGAcgASgIEhIKCmNoZWNrZWRfbXMYCCABKAMSEwoLdW5zdXBwb3J0ZWQYCSABKAkSEAoIcmVzdGFydHMYCiABKAgSEgoKb3NfdmVyc2lvbhgLIAEoCSINCgtDaGVja1VwZGF0ZSIeCg1JbnN0YWxsVXBkYXRlEg0KBWZvcmNlGAEgASgIIh8KCVNldFVwZGF0ZRISCgphdXRvX2NoZWNrGAEgASgIIh4KDUluc3BlY3RVcGRhdGUSDQoFY2hlY2sYASABKAgiPwoNUGxhbm5lZFVwZGF0ZRIPCgd2ZXJzaW9uGAEgASgJEg0KBWJ1aWx0GAIgASgDEg4KBnNoYTI1NhgDIAEoCSKLAQoQVXBkYXRlSW5zcGVjdGlvbhImCgdjdXJyZW50GAEgASgLMhUudmFuZHJhLmFwcC52MS5VcGRhdGUSEAoIcGxhdGZvcm0YAiABKAkSLAoGdGFyZ2V0GAMgASgLMhwudmFuZHJhLmFwcC52MS5QbGFubmVkVXBkYXRlEg8KB3J1bm5pbmcYBCADKAkqqwEKC1VwZGF0ZVN0YXRlEhwKGFVQREFURV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVVQREFURV9TVEFURV9JRExFEAESGQoVVVBEQVRFX1NUQVRFX0NIRUNLSU5HEAISHAoYVVBEQVRFX1NUQVRFX0RPV05MT0FESU5HEAMSFgoSVVBEQVRFX1NUQVRFX1JFQURZEAQSFgoSVVBEQVRFX1NUQVRFX0VSUk9SEAVCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3VwZGF0ZS5wcm90bxINdmFuZHJhLmFwcC52MSLnAQoGVXBkYXRlEg8KB3ZlcnNpb24YASABKAkSDQoFYnVpbHQYAiABKAMSEQoJYXZhaWxhYmxlGAMgASgJEg0KBW5vdGVzGAQgASgJEikKBXN0YXRlGAUgASgOMhoudmFuZHJhLmFwcC52MS5VcGRhdGVTdGF0ZRINCgVlcnJvchgGIAEoCRISCgphdXRvX2NoZWNrGAcgASgIEhIKCmNoZWNrZWRfbXMYCCABKAMSEwoLdW5zdXBwb3J0ZWQYCSABKAkSEAoIcmVzdGFydHMYCiABKAgSEgoKb3NfdmVyc2lvbhgLIAEoCSI3CgtDaGVja1VwZGF0ZRIaCgxvcGVyYXRpb25faWQYAiABKAlCBMjzGAESDAoEbm9kZRgDIAEoCSJICg1JbnN0YWxsVXBkYXRlEg0KBWZvcmNlGAEgASgIEhoKDG9wZXJhdGlvbl9pZBgCIAEoCUIEyPMYARIMCgRub2RlGAMgASgJIh8KCVNldFVwZGF0ZRISCgphdXRvX2NoZWNrGAEgASgIIh4KDUluc3BlY3RVcGRhdGUSDQoFY2hlY2sYASABKAgiTgoNUGxhbm5lZFVwZGF0ZRIPCgd2ZXJzaW9uGAEgASgJEg0KBWJ1aWx0GAIgASgDEg4KBnNoYTI1NhgDIAEoCRINCgVmb3JjZRgEIAEoCCKLAQoQVXBkYXRlSW5zcGVjdGlvbhImCgdjdXJyZW50GAEgASgLMhUudmFuZHJhLmFwcC52MS5VcGRhdGUSEAoIcGxhdGZvcm0YAiABKAkSLAoGdGFyZ2V0GAMgASgLMhwudmFuZHJhLmFwcC52MS5QbGFubmVkVXBkYXRlEg8KB3J1bm5pbmcYBCADKAkiSwoJVXBkYXRlQWxsEhoKDG9wZXJhdGlvbl9pZBgBIAEoCUIEyPMYARINCgVmb3JjZRgCIAEoCBITCgVub2RlcxgDIAMoCUIE0PMYASJyChBOb2RlVXBkYXRlUmVzdWx0EgwKBG5vZGUYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRjb2RlGAMgASgJEg0KBWVycm9yGAQgASgJEiUKBnVwZGF0ZRgFIAEoCzIVLnZhbmRyYS5hcHAudjEuVXBkYXRlIkMKD1VwZGF0ZUFsbFJlc3VsdBIwCgdyZXN1bHRzGAEgAygLMh8udmFuZHJhLmFwcC52MS5Ob2RlVXBkYXRlUmVzdWx0KqsBCgtVcGRhdGVTdGF0ZRIcChhVUERBVEVfU1RBVEVfVU5TUEVDSUZJRUQQABIVChFVUERBVEVfU1RBVEVfSURMRRABEhkKFVVQREFURV9TVEFURV9DSEVDS0lORxACEhwKGFVQREFURV9TVEFURV9ET1dOTE9BRElORxADEhYKElVQREFURV9TVEFURV9SRUFEWRAEEhYKElVQREFURV9TVEFURV9FUlJPUhAFQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_fields]);
 
 /**
  * Collection "update" holds one row, "update": the build this Node runs
@@ -115,6 +116,19 @@ export const UpdateSchema: GenMessage<Update> = /*@__PURE__*/
  * @generated from message vandra.app.v1.CheckUpdate
  */
 export type CheckUpdate = Message<"vandra.app.v1.CheckUpdate"> & {
+  /**
+   * Required for tokens. Reuse the same ID only for retries of this operation.
+   *
+   * @generated from field: string operation_id = 2;
+   */
+  operationId: string;
+
+  /**
+   * Node name, ID or URI. Defaults to the token's Node or the receiving Node.
+   *
+   * @generated from field: string node = 3;
+   */
+  node: string;
 };
 
 /**
@@ -138,9 +152,25 @@ export const CheckUpdateSchema: GenMessage<CheckUpdate> = /*@__PURE__*/
  */
 export type InstallUpdate = Message<"vandra.app.v1.InstallUpdate"> & {
   /**
+   * Update anyway. Restarting may interrupt active turns.
+   *
    * @generated from field: bool force = 1;
    */
   force: boolean;
+
+  /**
+   * Required for tokens. Reuse the same ID only for retries of this operation.
+   *
+   * @generated from field: string operation_id = 2;
+   */
+  operationId: string;
+
+  /**
+   * Node name, ID or URI. Defaults to the token's Node or the receiving Node.
+   *
+   * @generated from field: string node = 3;
+   */
+  node: string;
 };
 
 /**
@@ -190,7 +220,7 @@ export const InspectUpdateSchema: GenMessage<InspectUpdate> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_update, 4);
 
 /**
- * The exact signed release selected during inspection. No force option.
+ * The exact signed release selected during inspection.
  *
  * @generated from message vandra.app.v1.PlannedUpdate
  */
@@ -209,6 +239,13 @@ export type PlannedUpdate = Message<"vandra.app.v1.PlannedUpdate"> & {
    * @generated from field: string sha256 = 3;
    */
   sha256: string;
+
+  /**
+   * The caller explicitly confirmed restarting over active turns.
+   *
+   * @generated from field: bool force = 4;
+   */
+  force: boolean;
 };
 
 /**
@@ -249,6 +286,93 @@ export type UpdateInspection = Message<"vandra.app.v1.UpdateInspection"> & {
  */
 export const UpdateInspectionSchema: GenMessage<UpdateInspection> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_update, 6);
+
+/**
+ * The desktop client may submit just the machines ready after agent updates.
+ *
+ * @generated from message vandra.app.v1.UpdateAll
+ */
+export type UpdateAll = Message<"vandra.app.v1.UpdateAll"> & {
+  /**
+   * Required for tokens. Reuse the same ID only for retries of this operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * Update anyway. Restarting may interrupt active turns.
+   *
+   * @generated from field: bool force = 2;
+   */
+  force: boolean;
+
+  /**
+   * @generated from field: repeated string nodes = 3;
+   */
+  nodes: string[];
+};
+
+/**
+ * Describes the message vandra.app.v1.UpdateAll.
+ * Use `create(UpdateAllSchema)` to create a new message.
+ */
+export const UpdateAllSchema: GenMessage<UpdateAll> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 7);
+
+/**
+ * @generated from message vandra.app.v1.NodeUpdateResult
+ */
+export type NodeUpdateResult = Message<"vandra.app.v1.NodeUpdateResult"> & {
+  /**
+   * @generated from field: string node = 1;
+   */
+  node: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string code = 3;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string error = 4;
+   */
+  error: string;
+
+  /**
+   * @generated from field: vandra.app.v1.Update update = 5;
+   */
+  update?: Update | undefined;
+};
+
+/**
+ * Describes the message vandra.app.v1.NodeUpdateResult.
+ * Use `create(NodeUpdateResultSchema)` to create a new message.
+ */
+export const NodeUpdateResultSchema: GenMessage<NodeUpdateResult> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 8);
+
+/**
+ * @generated from message vandra.app.v1.UpdateAllResult
+ */
+export type UpdateAllResult = Message<"vandra.app.v1.UpdateAllResult"> & {
+  /**
+   * @generated from field: repeated vandra.app.v1.NodeUpdateResult results = 1;
+   */
+  results: NodeUpdateResult[];
+};
+
+/**
+ * Describes the message vandra.app.v1.UpdateAllResult.
+ * Use `create(UpdateAllResultSchema)` to create a new message.
+ */
+export const UpdateAllResultSchema: GenMessage<UpdateAllResult> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 9);
 
 /**
  * @generated from enum vandra.app.v1.UpdateState

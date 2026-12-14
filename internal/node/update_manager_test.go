@@ -133,11 +133,11 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer ln.Close()
+			defer func() { _ = ln.Close() }()
 			owners := &nodeOwners{application: a, roster: id.Roster, signer: id.Signer}
 			go serveControl(t.Context(), ln, nil, nil, nil, nil, owners, m.log, nil, nil, nil)
 			paused := false
-			m.pauseTurns = func() (func(), error) {
+			m.pauseTurns = func(bool) (func(), error) {
 				if mode == "late turn" {
 					return nil, errors.New("agent started")
 				}

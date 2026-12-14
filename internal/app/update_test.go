@@ -85,7 +85,7 @@ func TestUpdatePauseNeverCancelsAnActiveTurn(t *testing.T) {
 	create(f)
 	f.must("session.send", send("alive"))
 	f.started("alive")
-	if _, err := f.app.PauseTurns(); err == nil {
+	if _, err := f.app.PauseTurns(false); err == nil {
 		t.Fatal("paused with an active turn")
 	}
 	f.app.mu.Lock()
@@ -99,7 +99,7 @@ func TestUpdatePauseNeverCancelsAnActiveTurn(t *testing.T) {
 	var resume func()
 	f.eventually("pause when idle", func() bool {
 		var err error
-		resume, err = f.app.PauseTurns()
+		resume, err = f.app.PauseTurns(false)
 		return err == nil
 	})
 	defer resume()
@@ -111,12 +111,12 @@ func TestUpdatePauseNeverCancelsAnActiveTurn(t *testing.T) {
 	f.waitIdle(sid)
 }
 
-func TestUpdateDeniesHTTPToken(t *testing.T) {
+func TestUpdateInternalMethodsDenyHTTPToken(t *testing.T) {
 	a := &App{}
 	token := &apppb.Token{Id: sid}
 	ctx := withToken(t.Context(), token)
 	peer := keywire.Peer{Key: tokenPeerKey(sid)}
-	for name, kind := range map[string]state.Kind{inspectUpdateQuery: state.KindQuery, applyUpdateCommand: state.KindCommand, updateInstallQuery: state.KindCommand, updateCheckQuery: state.KindCommand} {
+	for name, kind := range map[string]state.Kind{inspectUpdateQuery: state.KindQuery, applyUpdateCommand: state.KindCommand, updateSetQuery: state.KindCommand} {
 		if err := a.Authorize(ctx, state.AuthRequest{Peer: peer, Kind: kind, Name: name}); err == nil {
 			t.Errorf("token allowed %s", name)
 		}
