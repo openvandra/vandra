@@ -13,7 +13,7 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/Bowl42/vandra/internal/app/internal/safegit"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -85,10 +85,11 @@ func (f filer) queryMember(ctx context.Context, args []byte) ([]byte, error) {
 // gitFiles lists what git tracks or would track in dir, relative to dir.
 // It fails when dir is not in a work tree or git is missing.
 func gitFiles(ctx context.Context, dir string, limits fileLimits, add func(string)) (bool, error) {
-	// Listing must not start a repository's fsmonitor or take its index lock.
-	cmd := hidden.CommandContext(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false",
-		"ls-files", "-co", "--exclude-standard", "-z")
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	r, err := safegit.Open(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	cmd := r.Command(ctx, "ls-files", "-co", "--exclude-standard", "-z")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return false, err

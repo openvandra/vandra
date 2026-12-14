@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"os/exec"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/Bowl42/vandra/internal/app/internal/safegit"
 )
 
 const (
@@ -17,19 +16,37 @@ const (
 )
 
 // worktreeGit bounds both the time and stdout of one git invocation. Stderr
-// is discarded; a cut listing keeps only its complete records.
+// is discarded; a cut listing keeps only its complete records. The
+// repository's own configuration never makes it run a program.
 func worktreeGit(ctx context.Context, dir string, args ...string) ([]byte, bool, error) {
-	return gitWith(ctx, dir, nil, args...)
-}
-
-// gitWith is worktreeGit with env added to the Node's environment.
-func gitWith(ctx context.Context, dir string, env []string, args ...string) ([]byte, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := hidden.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	if env != nil {
-		cmd.Env = append(os.Environ(), env...)
+	r, err := safegit.Open(ctx, dir)
+	if err != nil {
+		return nil, false, err
 	}
+	return runGit(ctx, r, args...)
+}
+
+// worktreeGitWrite is worktreeGit for a command that changes the
+// repository, refused when its configuration could change meanwhile.
+func worktreeGitWrite(ctx context.Context, dir string, args ...string) ([]byte, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	r, err := safegit.Open(ctx, dir)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := r.CheckWrite(ctx); err != nil {
+		return nil, false, err
+	}
+	return runGit(ctx, r, args...)
+}
+
+func runGit(ctx context.Context, r *safegit.Repo, args ...string) ([]byte, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	cmd := r.Command(ctx, args...)
 	cmd.WaitDelay = time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

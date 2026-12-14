@@ -13,6 +13,7 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/safegit"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -101,23 +102,23 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 		return out, nil // nothing to compare the branch with
 	}
 
-	env, done, err := newFilesIndex(ctx, top)
+	r, done, err := newFilesIndex(ctx, top)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	diff := []string{"diff", "--no-color", "--no-ext-diff", "-M", from}
+	diff := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", from}
 	if path != "" {
 		diff = append(diff, "--", path)
 	}
-	numstat, partial, err := gitWith(ctx, top, env, slices.Insert(slices.Clone(diff), 1, "--numstat", "-z")...)
+	numstat, partial, err := runGit(ctx, r, slices.Insert(slices.Clone(diff), 1, "--numstat", "-z")...)
 	if err != nil {
 		return nil, err
 	}
 	out.Files, out.Partial = parseNumstat(numstat)
 	slices.SortFunc(out.Files, func(x, y *apppb.ChangedFile) int { return strings.Compare(x.GetPath(), y.GetPath()) })
 	out.Partial = out.Partial || partial
-	text, partial, err := gitWith(ctx, top, env, diff...)
+	text, partial, err := runGit(ctx, r, diff...)
 	if err != nil {
 		return nil, err
 	}
@@ -132,10 +133,14 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 	return out, nil
 }
 
-// newFilesIndex returns the environment for git to use a copy of top's
-// index in which every new file is meant to be added, so that a diff shows
-// new files as well, without the repository's own index changing.
-func newFilesIndex(ctx context.Context, top string) ([]string, func(), error) {
+// newFilesIndex returns git for top using a copy of its index in which
+// every new file is meant to be added, so that a diff shows new files as
+// well, without the repository's own index changing.
+func newFilesIndex(ctx context.Context, top string) (*safegit.Repo, func(), error) {
+	r, err := safegit.Open(ctx, top)
+	if err != nil {
+		return nil, nil, err
+	}
 	tmp, err := os.CreateTemp("", "vandra-index-")
 	if err != nil {
 		return nil, nil, err
@@ -146,26 +151,30 @@ func newFilesIndex(ctx context.Context, top string) ([]string, func(), error) {
 		if !filepath.IsAbs(index) {
 			index = filepath.Join(top, index)
 		}
-		if src, err := os.Open(index); err == nil {
+		// Not a pipe or device the repository put there: one would hold this.
+		src, _, err := openRegular(index)
+		if err == nil {
 			_, err = io.Copy(tmp, io.LimitReader(src, 1<<30))
 			_ = src.Close()
-			if err != nil {
-				_ = tmp.Close()
-				done()
-				return nil, nil, err
-			}
+		} else if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
+			_ = tmp.Close()
+			done()
+			return nil, nil, err
 		}
 	}
 	if err := tmp.Close(); err != nil {
 		done()
 		return nil, nil, err
 	}
-	env := []string{"GIT_INDEX_FILE=" + tmp.Name(), "GIT_OPTIONAL_LOCKS=0"}
-	if _, _, err := gitWith(ctx, top, env, "add", "--intent-to-add", "--all", "--", "."); err != nil {
+	r = r.WithIndex(tmp.Name())
+	if _, _, err := runGit(ctx, r, "add", "--intent-to-add", "--all", "--", "."); err != nil {
 		done()
 		return nil, nil, err
 	}
-	return env, done, nil
+	return r, done, nil
 }
 
 // baseOf is what branch is compared with: the remote's default branch,

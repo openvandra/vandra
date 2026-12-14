@@ -114,10 +114,10 @@ func (a *App) rebuild(ctx context.Context, s *apppb.Session, branch string) erro
 		}
 	}
 	// Forgets worktrees whose directories are gone, as cwd's.
-	if _, _, err := worktreeGit(ctx, repo, "worktree", "prune"); err != nil {
+	if _, _, err := worktreeGitWrite(ctx, repo, "worktree", "prune"); err != nil {
 		return gitFailed(err)
 	}
-	if _, _, err := worktreeGit(ctx, repo, args...); err != nil {
+	if _, _, err := worktreeGitWrite(ctx, repo, args...); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && branch != "" {
 			return fmt.Errorf("git could not check out branch %q there; it may be checked out elsewhere", branch)
