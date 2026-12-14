@@ -76,6 +76,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
+	dropCredentials(os.Args[1])
 	var err error
 	switch os.Args[1] {
 	case "api":
@@ -201,7 +202,6 @@ func nodeFlags(fl *flag.FlagSet) nodeOptions {
 }
 
 func runNode(args []string) error {
-	dropCredentials()
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
