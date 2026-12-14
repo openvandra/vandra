@@ -7,9 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -20,33 +18,64 @@ import (
 func TestAStartGivingUpLeavesTheBackfillToFinish(t *testing.T) {
 	dir := t.TempDir()
 	a := fakeCodex(t, `for a; do case $a in sqlite_home=*) d=${a#sqlite_home=}; d=${d#\"}; d=${d%\"};; esac; done
-if [ ! -e "$d/state_5.sqlite" ]; then echo $$ >> `+dir+`/backfills; sleep 1; : > "$d/state_5.sqlite"; fi
+if [ ! -e "$d/state_5.sqlite" ]; then
+  echo $$ >> "$d/backfills"
+  while [ ! -e "$d/finish" ]; do sleep 0.05; done
+  : > "$d/state_5.sqlite"
+fi
 read -r line
 echo '{"id":1,"result":{"userAgent":"vandra/0.163.0 (test)"}}'
 while read -r line; do :; done
 `)
 	a.EngineState = filepath.Join(dir, "engine")
 	t.Cleanup(a.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	_, err := a.startEngine(ctx)
-	cancel()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("got %v", err)
+	// Cancel only once the child is backfilling, regardless of launch latency.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	first, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	done := make(chan error, 1)
+	go func() {
+		r, err := a.startEngine(first)
+		if r != nil {
+			r.close()
+		}
+		done <- err
+	}()
+	backfills := filepath.Join(a.EngineState, "backfills")
+	for {
+		if b, _ := os.ReadFile(backfills); len(b) > 0 {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("start returned before backfill: %v", err)
+		case <-ctx.Done():
+			t.Fatal("backfill did not start")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
-	var pid int
-	for deadline := time.Now().Add(5 * time.Second); pid == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		b, _ := os.ReadFile(filepath.Join(dir, "backfills"))
-		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	giveUp()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("start did not return on cancellation")
 	}
-	if pid == 0 || syscall.Kill(pid, 0) != nil {
-		t.Fatal("the backfilling process was ended")
+	if err := os.WriteFile(filepath.Join(a.EngineState, "finish"), nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	r, err := a.startEngine(context.Background())
+	r, err := a.startEngine(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.close()
-	if b, _ := os.ReadFile(filepath.Join(dir, "backfills")); len(strings.Fields(string(b))) != 1 {
+	if _, err := os.Stat(filepath.Join(a.EngineState, "state_5.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(backfills); len(strings.Fields(string(b))) != 1 {
 		t.Fatalf("backfilled by %q", b)
 	}
 }
