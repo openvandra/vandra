@@ -2092,6 +2092,11 @@ message ListedPermission {
   // detail is Markdown the agent gave with it: a plan, or why it asks.
   string detail = 3;
   repeated Option options = 4;
+  // Only on the Node receiving the token. Raw tool arguments may contain
+  // secrets and are visible to READ tokens in scope.
+  optional string input = 5;
+  // Present even when false for local requests. A truncated input may be empty.
+  optional bool input_truncated = 6;
 }
 
 message ListedAgents {

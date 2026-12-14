@@ -100,8 +100,8 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 	switch m.Name {
 	case processListQuery:
 		return proto.Marshal(mergeProcesses(got, unreachable))
-	case "request.list":
-		return proto.Marshal(mergeRequests(got, unreachable))
+	case requestListQuery:
+		return proto.Marshal(a.mergeRequests(answers, unreachable))
 	case "session.list":
 		var q apppb.ListSessions
 		if err := remarshal(req, &q); err != nil {
@@ -150,12 +150,23 @@ func mergeListed(answers [][]byte, limit int, unreachable []string) *apppb.Liste
 
 // mergeRequests is every Node's requests, oldest first, within the size
 // of an answer.
-func mergeRequests(answers [][]byte, unreachable []string) *apppb.ListedRequests {
+func (a *App) mergeRequests(answers []fanAnswer, unreachable []string) *apppb.ListedRequests {
 	var all []*apppb.ListedRequest
 	out := &apppb.ListedRequests{Requests: []*apppb.ListedRequest{}, Unreachable: unreachable}
-	for _, b := range answers {
+	for _, ans := range answers {
+		if ans.err != nil {
+			continue
+		}
 		var l apppb.ListedRequests
-		if proto.Unmarshal(b, &l) == nil {
+		if proto.Unmarshal(ans.answer, &l) == nil {
+			// Trust the transport destination, never a row's claimed Node.
+			if !a.isSelf(ans.node) {
+				for _, r := range l.GetRequests() {
+					if p := r.GetPermission(); p != nil {
+						p.Input, p.InputTruncated = nil, nil
+					}
+				}
+			}
 			all = append(all, l.GetRequests()...)
 			out.Partial = out.Partial || l.GetPartial()
 		}

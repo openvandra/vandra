@@ -116,6 +116,9 @@ func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Messag
 // tokenCallAt makes a token's call at node: here, or there for this Node.
 func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Token, m *api.Method, id [16]byte, payload []byte) ([]byte, error) {
 	if a.isSelf(node) {
+		if m.Name == requestListQuery {
+			ctx = context.WithValue(ctx, localRequestListKey{}, true)
+		}
 		return a.makeTokenCall(ctx, t, m, id, payload)
 	}
 	if a.Nodes == nil {

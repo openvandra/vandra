@@ -761,7 +761,8 @@ service Vandra {
         "options by id) and each set of questions (each question's id, "
         "header and text, its choices by label and description, and whether "
         "it takes several choices or a typed answer), with the request's id "
-        "and its session. A request.opened event says when one opens."
+        "and its session. Local permissions include input and inputTruncated. "
+        "Raw arguments may contain secrets. A request.opened event says when one opens."
     };
   }
 

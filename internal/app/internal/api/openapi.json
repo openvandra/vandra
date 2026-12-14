@@ -1333,7 +1333,7 @@
     },
     "/api/request.list": {
       "post": {
-        "description": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session. A request.opened event says when one opens.",
+        "description": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session. Local permissions include input and inputTruncated. Raw arguments may contain secrets. A request.opened event says when one opens.",
         "operationId": "request_list",
         "requestBody": {
           "content": {
@@ -1380,6 +1380,14 @@
                               "detail": {
                                 "description": "detail is Markdown the agent gave with it: a plan, or why it asks.",
                                 "type": "string"
+                              },
+                              "input": {
+                                "description": "Only on the Node receiving the token. Raw tool arguments may contain secrets and are visible to READ tokens in scope.",
+                                "type": "string"
+                              },
+                              "inputTruncated": {
+                                "description": "Present even when false for local requests. A truncated input may be empty.",
+                                "type": "boolean"
                               },
                               "options": {
                                 "items": {

@@ -12333,10 +12333,15 @@ type ListedPermission struct {
 	// title summarizes the use, such as the command to run.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// detail is Markdown the agent gave with it: a plan, or why it asks.
-	Detail        string    `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
-	Options       []*Option `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Detail  string    `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	Options []*Option `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
+	// Only on the Node receiving the token. Raw tool arguments may contain
+	// secrets and are visible to READ tokens in scope.
+	Input *string `protobuf:"bytes,5,opt,name=input,proto3,oneof" json:"input,omitempty"`
+	// Present even when false for local requests. A truncated input may be empty.
+	InputTruncated *bool `protobuf:"varint,6,opt,name=input_truncated,json=inputTruncated,proto3,oneof" json:"input_truncated,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListedPermission) Reset() {
@@ -12395,6 +12400,20 @@ func (x *ListedPermission) GetOptions() []*Option {
 		return x.Options
 	}
 	return nil
+}
+
+func (x *ListedPermission) GetInput() string {
+	if x != nil && x.Input != nil {
+		return *x.Input
+	}
+	return ""
+}
+
+func (x *ListedPermission) GetInputTruncated() bool {
+	if x != nil && x.InputTruncated != nil {
+		return *x.InputTruncated
+	}
+	return false
 }
 
 type ListedAgents struct {
@@ -25129,12 +25148,16 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"permission\x18\x04 \x01(\v2\x1f.vandra.app.v1.ListedPermissionH\x00R\n" +
 	"permission\x128\n" +
 	"\tquestions\x18\x05 \x01(\v2\x18.vandra.app.v1.QuestionsH\x00R\tquestionsB\x06\n" +
-	"\x04kind\"\x85\x01\n" +
+	"\x04kind\"\xec\x01\n" +
 	"\x10ListedPermission\x12\x12\n" +
 	"\x04tool\x18\x01 \x01(\tR\x04tool\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12/\n" +
-	"\aoptions\x18\x04 \x03(\v2\x15.vandra.app.v1.OptionR\aoptions\"\x7f\n" +
+	"\aoptions\x18\x04 \x03(\v2\x15.vandra.app.v1.OptionR\aoptions\x12\x19\n" +
+	"\x05input\x18\x05 \x01(\tH\x00R\x05input\x88\x01\x01\x12,\n" +
+	"\x0finput_truncated\x18\x06 \x01(\bH\x01R\x0einputTruncated\x88\x01\x01B\b\n" +
+	"\x06_inputB\x12\n" +
+	"\x10_input_truncated\"\x7f\n" +
 	"\fListedAgents\x122\n" +
 	"\x06agents\x18\x01 \x03(\v2\x1a.vandra.app.v1.ListedAgentR\x06agents\x12;\n" +
 	"\tproviders\x18\x02 \x03(\v2\x1d.vandra.app.v1.ListedProviderR\tproviders\"\xb9\x01\n" +
@@ -26840,6 +26863,7 @@ func file_vandra_app_v1_app_proto_init() {
 		(*ListedRequest_Permission)(nil),
 		(*ListedRequest_Questions)(nil),
 	}
+	file_vandra_app_v1_app_proto_msgTypes[122].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[137].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[200].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[206].OneofWrappers = []any{
