@@ -194,14 +194,15 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}})
 		}
 		a.settled = true
-		low := strings.ToLower(msg)
 		switch {
-		case a.reset != 0 || cause.Class == bridge.CauseUsageLimit || strings.Contains(low, "limit"):
+		case a.reset != 0 || cause.Class == bridge.CauseUsageLimit:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA
 			cause.Class = bridge.CauseUsageLimit
-		case cause.Class == bridge.CauseAuth || strings.Contains(low, "auth") || strings.Contains(low, "log in") || strings.Contains(low, "login"):
+		case cause.Class == bridge.CauseInvalidRequest:
+			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID
+		case cause.Class == bridge.CauseAuth:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH
-		case strings.Contains(low, "overloaded"):
+		case cause.Class == bridge.CauseOverloaded:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
 		}
 		return 0, a.fail(kind, msg, cause)

@@ -42,3 +42,28 @@ func TestEngineWaitsForSDKCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestEngineReportsAPIErrorsToRequester(t *testing.T) {
+	for _, tc := range []struct {
+		result string
+		kind   apppb.BridgeErrorKind
+	}{
+		{`API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"synthetic failure"}}`, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID},
+		{"API Error: 400 Invalid token limit", apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID},
+		{`API Error: {"error":{"type":"invalid_request_error","message":"Invalid author"}}`, apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID},
+		{"API Error: 529 Try again later", apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY},
+		{"API Error: 500 Internal error", apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_FAILED},
+	} {
+		var failure *apppb.BridgeError
+		a := answering{r: &run{}, send: func(e *apppb.BridgeEvent) error {
+			failure = e.GetError()
+			return nil
+		}}
+		if _, err := a.frame(frame{Type: "result", IsError: true, Result: tc.result}); err != nil {
+			t.Fatal(err)
+		}
+		if failure.GetKind() != tc.kind || failure.GetMessage() != tc.result {
+			t.Errorf("%q: got %v, want %v with original message", tc.result, failure, tc.kind)
+		}
+	}
+}
