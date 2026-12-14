@@ -18,7 +18,11 @@ import (
 // limit also work when a test timeout or SIGKILL bypasses Cleanup.
 func Shell(t *testing.T, finish string) (string, func() []int) {
 	t.Helper()
-	dir := t.TempDir()
+	return shell(t, t.TempDir(), finish)
+}
+
+func shell(t *testing.T, dir, finish string) (string, func() []int) {
+	t.Helper()
 	groups := func() []int {
 		files, err := os.ReadDir(dir)
 		if err != nil {
@@ -36,18 +40,25 @@ func Shell(t *testing.T, finish string) (string, func() []int) {
 	}
 	t.Cleanup(func() {
 		ids := groups()
-		for _, id := range ids {
-			if err := syscall.Kill(-id, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-				t.Errorf("kill wait group %d: %v", id, err)
-			}
+		// A PID file can outlive its process. Only the live group leader
+		// may signal its group. Removing the directory also prevents late starts.
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
 		}
 		CheckGone(t, ids)
 	})
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-	return fmt.Sprintf(`: > %s/$$ || exit 1
+	return fmt.Sprintf(`pgid=$(ps -o pgid= -p "$$") || exit 1
+[ "$pgid" -eq "$$" ] || exit 1
+marker=%s/$$
+: > "$marker" || exit 1
+trap 'rm -f "$marker"' EXIT
 left=300
 while [ ! -e %s ]; do
-  kill -0 %d 2>/dev/null && [ "$left" -gt 0 ] || exit 1
+  if [ ! -e "$marker" ] || ! kill -0 %d 2>/dev/null || [ "$left" -le 0 ]; then
+    kill -s KILL 0
+    exit 1
+  fi
   left=$((left-1))
   sleep 0.05 || exit 1
 done
