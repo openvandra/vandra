@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"fmt"
 	"sync"
 
@@ -9,12 +8,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-const (
-	DefaultMaxChildren = 16
-	DefaultMaxActive   = 32
-)
-
-// SessionLimits applies to sessions hosted by this Node. Zero selects the default.
+// SessionLimits applies to sessions hosted by this Node. Zero selects host capacity.
 type SessionLimits struct {
 	MaxChildren uint
 	MaxActive   uint
@@ -24,7 +18,7 @@ func (a *App) childSlot(tx state.Tx, parent, id string) error {
 	if parent == "" {
 		return nil
 	}
-	limit := cmp.Or(a.SessionLimits.MaxChildren, DefaultMaxChildren)
+	limit := a.capacity().MaxChildren
 	var listed uint
 	for _, other := range a.children.started(parent) {
 		if other == id {
@@ -69,8 +63,9 @@ func (a *App) relist(tx state.Tx, s *apppb.Session) error {
 // before refusing, so neither completed turns nor rolled-back starts leak slots.
 // A true entry reserves the gap between a local agent's create and first ask.
 type sessionSlots struct {
-	mu  sync.Mutex
-	ids map[string]bool
+	memory uint64
+	mu     sync.Mutex
+	ids    map[string]bool
 }
 
 func (slots *sessionSlots) posted(id string) {
@@ -110,7 +105,7 @@ func (a *App) activeSlot(tx state.Tx, id string, reserve bool) error {
 	if slots.ids[id] {
 		return nil
 	}
-	limit := cmp.Or(a.SessionLimits.MaxActive, DefaultMaxActive)
+	limit := a.capacity().MaxActive
 	if uint(len(slots.ids)) >= limit {
 		for other, pending := range slots.ids {
 			if pending {

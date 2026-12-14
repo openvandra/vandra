@@ -266,8 +266,8 @@ func runNode(args []string) error {
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
-	maxChildren := fl.Uint("max-session-children", app.DefaultMaxChildren, "maximum listed direct children per session on this Node")
-	maxActive := fl.Uint("max-active-sessions", app.DefaultMaxActive, "maximum active sessions on this Node")
+	maxChildren := fl.Uint("max-session-children", 0, "listed direct children per session (0 sizes by CPU and memory)")
+	maxActive := fl.Uint("max-active-sessions", 0, "active sessions on this Node (0 sizes by CPU and memory)")
 	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
 	routers := new(stringFlags)
 	fl.Var(routers, "router-plugin", "a router command, as id=command (repeatable)")

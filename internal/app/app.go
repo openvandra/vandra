@@ -817,6 +817,7 @@ func New(offered ...Offered) *App {
 // existing sessions before admitting work.
 func (a *App) Register(srv *state.State) error {
 	a.srv = srv
+	a.slots.memory = sessionMemory()
 	a.slots.ids = make(map[string]bool)
 	if err := a.indexSessions(context.Background()); err != nil {
 		return err

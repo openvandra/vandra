@@ -93,11 +93,12 @@ func TestSessionParentCycles(t *testing.T) {
 
 func TestListedDirectChildLimit(t *testing.T) {
 	f := newFixture(t)
+	f.app.SessionLimits.MaxChildren = 3
 	create(f)
 	dir := f.session(sid).Cwd
 	first := f.childAtRest(sid, dir)
 	f.childAtRest(first, dir)
-	for range 15 {
+	for range 2 {
 		f.childAtRest(sid, dir)
 	}
 	next := f.childRequest(sid, dir)
@@ -115,16 +116,16 @@ func TestListedDirectChildLimit(t *testing.T) {
 }
 
 func TestNodeActiveSessionLimit(t *testing.T) {
-	f, _ := newMessagingFixture(t)
+	f, _ := newMessagingFixture(t, func(a *App) { a.SessionLimits.MaxActive = 4 })
 	dir := f.session(sidA).Cwd
 	f.send(sidA, "hold")
-	for range 31 {
+	for range 3 {
 		f.must("session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Prompt: "hold"})
 	}
 	f.send(sidA, "queued")
 	f.reject("node_active_limit", "session.send", &apppb.SendMessage{SessionId: sidB, Text: "wait"})
 	f.reject("node_active_limit", "session.create", f.childRequest(sidA, dir))
-	if len(f.rows(sessions)) != 33 || len(f.queue(sidB)) != 0 {
+	if len(f.rows(sessions)) != 5 || len(f.queue(sidB)) != 0 {
 		t.Fatal("refused work was created or queued")
 	}
 	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sidA})
@@ -221,4 +222,21 @@ func TestLateReplyWaitsForActiveSlot(t *testing.T) {
 	f.started(envelope(in, false))
 	f.agent.release <- nil
 	f.waitIdle(sid)
+}
+
+func TestSessionCapacity(t *testing.T) {
+	var auto SessionLimits
+	small := auto.capacity(2, 8<<30)
+	large := auto.capacity(16, 64<<30)
+	constrained := auto.capacity(16, 2<<30)
+	if small.MaxActive >= large.MaxActive || small.MaxChildren >= large.MaxChildren || constrained.MaxActive >= small.MaxActive || constrained.MaxChildren >= small.MaxChildren {
+		t.Fatalf("capacity did not scale: small=%v large=%v constrained=%v", small, large, constrained)
+	}
+	if auto.capacity(1, 1).MaxActive == 0 || auto.capacity(1, 0).MaxActive == 0 {
+		t.Fatal("small or unknown memory prevented all work")
+	}
+	huge := SessionLimits{MaxActive: ^uint(0), MaxChildren: ^uint(0)}
+	if got := huge.capacity(1, 0); got.MaxActive != hardActive || got.MaxChildren != hardChildren || auto.capacity(4096, 1<<50) != got {
+		t.Fatalf("unsafe capacity: %v", got)
+	}
 }
